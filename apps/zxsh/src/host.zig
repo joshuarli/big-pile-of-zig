@@ -45,6 +45,7 @@ pub const Call = enum(u32) {
     fs_gitroot,
     fs_copy_tree,
     fs_statvfs,
+    fs_filesystem_stats,
     fs_fsync,
     fs_root_install_file,
     fs_root_install_file_sha256,
@@ -732,7 +733,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -1003,6 +1004,9 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
     .fs_statvfs = .{ .owner = .module, .module = "fs", .name = "statvfs", .output = .statvfs, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .fs_filesystem_stats = .{ .owner = .module, .module = "fs", .name = "filesystem_stats", .output = .filesystem_stats, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
     .fs_fsync = .{ .owner = .module, .module = "fs", .name = "fsync", .output = .unit, .effects = fs, .params = &.{
@@ -3061,6 +3065,13 @@ pub const copy_tree_fields = [_]ShapeField{
     .{ .name = "symlinks", .item = .int },
 };
 
+pub const filesystem_stats_fields = [_]ShapeField{
+    .{ .name = "available_1k", .item = .int },
+    .{ .name = "blocks_1k", .item = .int },
+    .{ .name = "capacity_percent", .item = .int },
+    .{ .name = "used_1k", .item = .int },
+};
+
 pub const statvfs_fields = [_]ShapeField{
     .{ .name = "block_size", .item = .int },
     .{ .name = "blocks", .item = .int },
@@ -3552,6 +3563,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .path_limits => shapeType(&path_limits_fields, table, arena),
         .copy_tree => shapeType(&copy_tree_fields, table, arena),
         .statvfs => shapeType(&statvfs_fields, table, arena),
+        .filesystem_stats => shapeType(&filesystem_stats_fields, table, arena),
         .copy_file => copyFileType(table, arena),
         .temp_file => shapeType(&temp_file_fields, table, arena),
         .mount => shapeType(&mount_fields, table, arena),
@@ -3685,6 +3697,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .path_limits => matchesShape(&path_limits_fields, view, ty),
         .copy_tree => matchesShape(&copy_tree_fields, view, ty),
         .statvfs => matchesShape(&statvfs_fields, view, ty),
+        .filesystem_stats => matchesShape(&filesystem_stats_fields, view, ty),
         .copy_file => matchesCopyFile(view, ty),
         .temp_file => matchesShape(&temp_file_fields, view, ty),
         .mount => matchesShape(&mount_fields, view, ty),

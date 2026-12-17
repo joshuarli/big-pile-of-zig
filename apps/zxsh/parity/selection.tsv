@@ -5889,3 +5889,5 @@ local/bpoz297/branch-uint-negative	local:cases/bpoz297/branch-uint-negative.xsh	
 local/bpoz298/record-branch-shapes	local:cases/bpoz298/record-branch-shapes.xsh	[]
 local/bpoz298/check-record-branch-shapes	local:cases/bpoz298/record-branch-shapes.xsh	[]	{}	xsht-check
 local/bpoz298/check-record-branch-shapes-reject	local:cases/bpoz298/record-branch-shapes-reject.xsh	[]	{}	xsht-check
+local/bpoz299/fs-filesystem-stats	local:cases/bpoz299/fs-filesystem-stats.xsh	[]
+local/bpoz299/check-fs-filesystem-stats	local:cases/bpoz299/fs-filesystem-stats.xsh	[]	{}	xsht-check

@@ -7241,7 +7241,14 @@ const Machine = struct {
         return @bitCast(((used *| 100) +| (denominator - 1)) / denominator);
     }
 
-    fn mountRecord(self: *Machine, fields: []const ir.types.Field, source: MountSource, stats: StatVfs) Error!Slot {
+    const FilesystemCounters = struct {
+        blocks_1k: u64,
+        available_1k: u64,
+        used_1k: u64,
+        capacity_percent: i64,
+    };
+
+    fn filesystemCounters(stats: StatVfs) FilesystemCounters {
         const block_size: u128 = if (stats.f_frsize == 0) stats.f_bsize else stats.f_frsize;
         const toK = struct {
             fn of(blocks: u128, size: u128) u64 {
@@ -7251,6 +7258,16 @@ const Machine = struct {
         const blocks_1k = toK(stats.f_blocks, block_size);
         const available_1k = toK(stats.f_bavail, block_size);
         const used_1k = blocks_1k -| toK(stats.f_bfree, block_size);
+        return .{
+            .blocks_1k = blocks_1k,
+            .available_1k = available_1k,
+            .used_1k = used_1k,
+            .capacity_percent = capacityPercent(used_1k, available_1k),
+        };
+    }
+
+    fn mountRecord(self: *Machine, fields: []const ir.types.Field, source: MountSource, stats: StatVfs) Error!Slot {
+        const counters = filesystemCounters(stats);
         const files: u64 = @intCast(stats.f_files);
         const files_free: u64 = @intCast(stats.f_ffree);
         const files_used = files -| files_free;
@@ -7261,9 +7278,9 @@ const Machine = struct {
         const mounted_on = try self.ownPath(try self.heap.dupe(u8, source.mounted_on));
         defer self.release(mounted_on);
         const values = [_]Slot{
-            .{ .int = @bitCast(available_1k) },
-            .{ .int = @bitCast(blocks_1k) },
-            .{ .int = capacityPercent(used_1k, available_1k) },
+            .{ .int = @bitCast(counters.available_1k) },
+            .{ .int = @bitCast(counters.blocks_1k) },
+            .{ .int = counters.capacity_percent },
             .{ .int = source.device },
             .{ .int = @bitCast(files) },
             .{ .int = capacityPercent(files_used, files_free) },
@@ -7273,7 +7290,7 @@ const Machine = struct {
             fstype,
             mounted_on,
             .{ .boolean = stats.f_flag & 1 != 0 },
-            .{ .int = @bitCast(used_1k) },
+            .{ .int = @bitCast(counters.used_1k) },
         };
         return .{ .record = try self.newRecord(fields, &values) };
     }
@@ -13063,6 +13080,19 @@ const Machine = struct {
                 if (file < 0) return self.hostFailure("fs-temp-file", null, std.posix.errno(file), span);
                 _ = std.c.close(file);
                 const values = [_]Slot{ .{ .path = .{ .bytes = "file", .obj = null } }, root };
+                return self.rootObservationRecord(result_type, &values);
+            },
+            .fs_filesystem_stats => {
+                const path = try self.hostPath(scratch, args.path(0));
+                var stats: StatVfs = undefined;
+                if (statvfs(path, &stats) != 0) return self.hostFailure("fs-statvfs", try lossyUtf8(scratch, path), std.posix.errno(-1), span);
+                const counters = filesystemCounters(stats);
+                const values = [_]Slot{
+                    .{ .int = @bitCast(counters.available_1k) },
+                    .{ .int = @bitCast(counters.blocks_1k) },
+                    .{ .int = counters.capacity_percent },
+                    .{ .int = @bitCast(counters.used_1k) },
+                };
                 return self.rootObservationRecord(result_type, &values);
             },
             .fs_statvfs => {
