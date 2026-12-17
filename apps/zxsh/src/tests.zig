@@ -9800,19 +9800,26 @@ test "process plans preserve argv, environment, streams, and exit status" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    const outcomes = try runScriptTests(arena,
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").xsh_test_helper, arena);
+    const outcomes = try runScriptTestsWithCandidate(arena,
         \\proc execute(ctx: TestContext, vars: Record) [fs, process, error] -> Result[Int] {
         \\  let dir = test.temp_dir(ctx)?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
-        \\  let plan = process.command_argv(p"/bin/sh", ["chosen", "-c", "printf '%s:%s' \"$0\" \"$FLAG\"; cat; printf err >&2; exit 7"], dir, vars, b"input", out, err)
+        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "printf '%s' \"$FLAG\"; cat; printf err >&2; exit 7"], dir, vars, b"input", out, err)
         \\  let status = process.run(plan)?
-        \\  assert out.read_bytes()? == b"chosen:valueinput"
+        \\  assert out.read_bytes()? == b"valueinput"
         \\  assert err.read_text()? == "err"
         \\  Ok(status.exit_code()?)
         \\}
         \\test command { |ctx|
         \\  assert execute(ctx, {FLAG: "value"})? == 7
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let argv0_out = fp"{dir}/argv0-out"
+        \\  let argv0_err = fp"{dir}/argv0-err"
+        \\  let probe_plan = process.command_argv(ctx.xsh_bin, ["chosen", "show-argv0"], dir, {}, b"", argv0_out, argv0_err)
+        \\  assert process.run(probe_plan)?.exit_code()? == 0
+        \\  assert argv0_out.read_text()? == "63686f73656e\n"
         \\}
         \\test missing { |ctx|
         \\  let dir = test.temp_dir(ctx)?
@@ -9825,7 +9832,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let word = b"x\xff" as Path
-        \\  let plan = process.command_argv(p"/bin/sh", [p"ignored", p"-c", p"printf %s \"$1\"", p"zero", word], dir, {}, b"", out, err)
+        \\  let plan = process.command_argv(p"/bin/sh", [p"sh", p"-c", p"printf %s \"$1\"", p"zero", word], dir, {}, b"", out, err)
         \\  assert process.run(plan)?.exit_code()? == 0
         \\  assert out.read_bytes()? == b"x\xff"
         \\}
@@ -9837,7 +9844,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\test shared_output { |ctx|
         \\  let dir = test.temp_dir(ctx)?
         \\  let out = fp"{dir}/out"
-        \\  let plan = process.command_argv(p"/bin/sh", ["x", "-c", "printf a; printf b >&2; printf c"], dir, {}, b"", out, out)
+        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "printf a; printf b >&2; printf c"], dir, {}, b"", out, out)
         \\  let status = process.run(plan)?
         \\  assert status.exit_code()? == 0
         \\  assert out.read_bytes()? == b"abc"
@@ -9845,7 +9852,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\test path_environment { |ctx|
         \\  let dir = test.temp_dir(ctx)?
         \\  let out = fp"{dir}/out"
-        \\  let plan = process.command_argv(p"/bin/sh", ["x", "-c", "printf %s \"$FLAG\""], dir, {FLAG: [p"/a", p"/b"]}, b"", out, fp"{dir}/err")
+        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "printf %s \"$FLAG\""], dir, {FLAG: [p"/a", p"/b"]}, b"", out, fp"{dir}/err")
         \\  let status = process.run(plan)?
         \\  assert status.exit_code()? == 0
         \\  assert out.read_bytes()? == b"/a:/b"
@@ -9858,12 +9865,12 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\}
         \\test signaled { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let plan = process.command_argv(p"/bin/sh", ["x", "-c", "kill -TERM $$"], dir, {}, b"", fp"{dir}/out", fp"{dir}/err")
+        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "kill -s TERM $$"], dir, {}, b"", fp"{dir}/out", fp"{dir}/err")
         \\  let status = process.run(plan)?
         \\  if let Ok(_) = status.exit_code() { assert false }
         \\}
         \\
-    , root, .fromSeconds(60));
+    , root, .fromSeconds(60), null, candidate);
     try testing.expectEqual(@as(usize, 8), outcomes.len);
     for (outcomes) |outcome| try testing.expect(outcome == .passed);
 }

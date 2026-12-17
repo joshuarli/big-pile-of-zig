@@ -26,6 +26,7 @@ const Mode = enum {
     @"self-signal",
     session,
     @"show-argv",
+    @"show-argv0",
     @"show-fds",
     @"signal-parent-after",
     @"signal-parent-sequence",
@@ -128,16 +129,8 @@ pub fn main(init: std.process.Init.Minimal) !void {
             const report = try std.fmt.bufPrint(&buffer, "{d} {d}\n", .{ c.getpid(), getsid(0) });
             if (args.next()) |path| fileWrite(path, report) else writeAll(c.STDOUT_FILENO, report, null);
         },
-        .@"show-argv" => for (args.remaining) |arg| {
-            const line = try allocator.alloc(u8, arg.len * 2 + 1);
-            const hex = "0123456789abcdef";
-            for (arg, 0..) |byte, index| {
-                line[index * 2] = hex[byte >> 4];
-                line[index * 2 + 1] = hex[byte & 15];
-            }
-            line[line.len - 1] = '\n';
-            writeAll(c.STDOUT_FILENO, line, null);
-        },
+        .@"show-argv" => for (args.remaining) |arg| try writeHexLine(allocator, arg),
+        .@"show-argv0" => try writeHexLine(allocator, words[0]),
         .@"show-fds" => try showFds(allocator),
         .@"signal-parent-after", .@"signal-parent-then-sleep" => {
             const signal = args.signal();
@@ -204,6 +197,17 @@ fn writeAll(fd: c.fd_t, bytes: []const u8, path: ?[]const u8) void {
             else => |code| if (path) |name| pathFailure("write", name, code) else osFailure("write", code),
         }
     }
+}
+
+fn writeHexLine(allocator: std.mem.Allocator, arg: []const u8) !void {
+    const line = try allocator.alloc(u8, arg.len * 2 + 1);
+    const hex = "0123456789abcdef";
+    for (arg, 0..) |byte, index| {
+        line[index * 2] = hex[byte >> 4];
+        line[index * 2 + 1] = hex[byte & 15];
+    }
+    line[line.len - 1] = '\n';
+    writeAll(c.STDOUT_FILENO, line, null);
 }
 
 fn completionOutput(args: *Args) noreturn {

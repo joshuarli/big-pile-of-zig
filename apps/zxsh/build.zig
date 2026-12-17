@@ -121,6 +121,7 @@ pub fn build(b: *std.Build) void {
     const test_paths = b.addOptions();
     test_paths.addOptionPath("zxsht", tool.getEmittedBin());
     test_paths.addOptionPath("zxsh", exe.getEmittedBin());
+    test_paths.addOptionPath("xsh_test_helper", test_helper.getEmittedBin());
     tests.root_module.addOptions("test_paths", test_paths);
     b.step("test", "Run zxsh tests").dependOn(&b.addRunArtifact(tests).step);
 }
