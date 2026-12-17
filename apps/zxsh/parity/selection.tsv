@@ -5946,3 +5946,5 @@ local/bpoz326/time-calendar-ms	local:cases/bpoz326/time-calendar-ms.xsh	[]
 local/bpoz326/check-time-calendar-ms	local:cases/bpoz326/time-calendar-ms.xsh	[]	{}	xsht-check
 local/bpoz327/crypto-ed25519	local:cases/bpoz327/crypto-ed25519.xsh	[]
 local/bpoz327/check-crypto-ed25519	local:cases/bpoz327/crypto-ed25519.xsh	[]	{}	xsht-check
+local/bpoz328/unix-fd-stat	local:cases/bpoz328/unix-fd-stat.xsh	[]
+local/bpoz328/check-unix-fd-stat	local:cases/bpoz328/unix-fd-stat.xsh	[]	{}	xsht-check

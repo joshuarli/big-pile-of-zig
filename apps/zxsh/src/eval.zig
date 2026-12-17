@@ -8119,6 +8119,27 @@ const Machine = struct {
         } };
     }
 
+    fn statObservationRecord(self: *Machine, stat: HostStat, result_type: ir.Type) Error!Slot {
+        const values = [_]Slot{
+            .{ .int = stat.atime_ns },
+            if (stat.birth_ns) |birth| .{ .int = birth } else .none,
+            .{ .int = stat.blksize },
+            .{ .int = stat.blocks },
+            .{ .int = stat.ctime_ns },
+            .{ .int = stat.dev },
+            .{ .int = stat.gid },
+            .{ .int = stat.ino },
+            staticText(hostKind(stat.mode, true)),
+            .{ .int = stat.mode },
+            .{ .int = stat.mtime_ns },
+            .{ .int = stat.nlink },
+            .{ .int = stat.rdev },
+            .{ .int = stat.size },
+            .{ .int = stat.uid },
+        };
+        return self.rootObservationRecord(result_type, &values);
+    }
+
     fn hostKind(mode: u32, detailed: bool) []const u8 {
         return switch (mode & std.posix.S.IFMT) {
             std.posix.S.IFDIR => "dir",
@@ -13011,24 +13032,18 @@ const Machine = struct {
                     .stat => |value| value,
                     .errno => |code| return self.hostFailure("fs-stat", try lossyUtf8(scratch, raw), code, span),
                 };
-                const values = [_]Slot{
-                    .{ .int = stat.atime_ns },
-                    if (stat.birth_ns) |birth| .{ .int = birth } else .none,
-                    .{ .int = stat.blksize },
-                    .{ .int = stat.blocks },
-                    .{ .int = stat.ctime_ns },
-                    .{ .int = stat.dev },
-                    .{ .int = stat.gid },
-                    .{ .int = stat.ino },
-                    staticText(hostKind(stat.mode, true)),
-                    .{ .int = stat.mode },
-                    .{ .int = stat.mtime_ns },
-                    .{ .int = stat.nlink },
-                    .{ .int = stat.rdev },
-                    .{ .int = stat.size },
-                    .{ .int = stat.uid },
+                return self.statObservationRecord(stat, result_type);
+            },
+            .unix_fd_stat => {
+                const fd = switch (try self.hostDescriptor(args.int(0), "invalid-argument", "fd must be a non-negative descriptor number", "unix-fd", span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
                 };
-                return self.rootObservationRecord(result_type, &values);
+                const stat = switch (hostStat(fd, null, false)) {
+                    .stat => |value| value,
+                    .errno => |code| return self.hostFailure("unix-fd-stat", null, code, span),
+                };
+                return self.statObservationRecord(stat, result_type);
             },
             .fs_link => {
                 const source = try self.hostPath(scratch, args.path(0));

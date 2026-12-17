@@ -10005,6 +10005,27 @@ test "crypto.ed25519_verify checks RFC 8032 vectors and malformed inputs" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "unix.fd_stat reads descriptor metadata and reports a closed descriptor" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let root = fs.tempdir()?
+        \\let root_path = root.host_path()?
+        \\let host_path = fp"{root_path}/data"
+        \\host_path.write("abcdefg", mode: 0o644)?
+        \\let fd = unix.open_fd(host_path, nonblock: false)?
+        \\assert unix.fd_stat(fd)?.size == 7
+        \\host_path.write("ab", mode: 0o644)?
+        \\assert unix.fd_stat(fd)?.size == 2
+        \\unix.close_fd(fd)
+        \\if let Err(failure) = unix.fd_stat(fd) {
+        \\  assert (failure.errno ?? -1) == 9
+        \\} else { assert false }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "unix.read_utmp decodes complete native records and ignores a partial tail" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);

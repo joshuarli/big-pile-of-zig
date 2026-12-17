@@ -108,6 +108,7 @@ pub const Call = enum(u32) {
     bytes_strings,
     float_sqrt,
     unix_open_fd,
+    unix_fd_stat,
     unix_close_fd,
     unix_read_fd,
     unix_write_fd,
@@ -1187,6 +1188,9 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "whence", .arg = .str, .optional = true },
     } },
     .unix_fd_info = .{ .owner = .module, .module = "unix", .name = "fd_info", .output = .fd_status, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+    } },
+    .unix_fd_stat = .{ .owner = .module, .module = "unix", .name = "fd_stat", .output = .stat, .effects = process, .params = &.{
         .{ .name = "fd", .arg = .int },
     } },
     .unix_redirect_fd = .{ .owner = .module, .module = "unix", .name = "redirect_fd", .output = .unit, .effects = process, .params = &.{
