@@ -5881,3 +5881,5 @@ local/bpoz294/check-defer-run	local:cases/bpoz294/defer-run.xsh	[]	{}	xsht-check
 local/bpoz294/check-defer-run-missing-error	local:cases/bpoz294/defer-run-missing-error.xsh	[]	{}	xsht-check
 local/bpoz295/error-family-is-patterns	local:cases/bpoz295/error-family-is-patterns.xsh	[]
 local/bpoz295/check-error-family-is-patterns	local:cases/bpoz295/error-family-is-patterns.xsh	[]	{}	xsht-check
+local/bpoz296/direct-error-fallback	local:cases/bpoz296/direct-error-fallback.xsh	[]
+local/bpoz296/check-direct-error-fallback	local:cases/bpoz296/direct-error-fallback.xsh	[]	{}	xsht-check

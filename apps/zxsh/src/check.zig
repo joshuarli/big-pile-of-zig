@@ -1517,6 +1517,7 @@ const Context = struct {
     origin_default: ?u32 = null,
     origin_bare_tail: ?u32 = null,
     command_statement: ?u32 = null,
+    fallback_error_lhs: bool = false,
     in_default_return: bool = false,
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
@@ -22704,7 +22705,19 @@ const Checker = struct {
             if (b.lhs.kind == .variant or (freshTextErr(b.lhs) and self.isTextFailureResult(ty)) or (resultConstructor(b.lhs) and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result))) ty else null
         else set_expected;
         const left_diagnostics = self.diags.items.items.len;
-        var lhs = try self.checkOperandExpected(b.lhs, left_expected);
+        const direct_err = blk: {
+            if (b.op != .fallback) break :blk false;
+            const value = unparen(b.lhs);
+            if (value.kind != .call) break :blk false;
+            const call = value.kind.call;
+            break :blk std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1;
+        };
+        var lhs = blk: {
+            const saved = self.ctx.fallback_error_lhs;
+            self.ctx.fallback_error_lhs = direct_err;
+            defer self.ctx.fallback_error_lhs = saved;
+            break :blk try self.checkOperandExpected(b.lhs, left_expected);
+        };
         if (b.op.isMembership()) {
             const container = unparen(b.rhs);
             if (container.kind == .call and self.builtinRange(container.kind.call.callee)) {
@@ -22744,18 +22757,22 @@ const Checker = struct {
                 }
                 const inferred = self.facts.table.isOpen(lhs);
                 const descriptor = self.facts.table.desc(lhs);
-                const failure: ?Type = if (inferred) blk: {
+                const descriptor_failure: ?Type = switch (descriptor) {
+                    .result => try self.facts.table.errorValue(self.arena),
+                    .typed_result => |result| switch (self.facts.table.desc(result.failure)) {
+                        .error_family, .failure, .result, .typed_result => result.failure,
+                        else => if (result.failure == .str or result.failure == .null) result.failure else null,
+                    },
+                    else => null,
+                };
+                const failure: ?Type = descriptor_failure orelse if (inferred) blk: {
                     // Check the Result receiver before using its failure in the handler.
                     if (!proven_fallback and descriptor == .variable) {
                         if (try self.inferProjection(lhs, b.lhs.span, .{ .result_part = .failure })) |ty| break :blk ty;
                     }
                     self.facts.types[b.rhs.id] = .poison;
                     return self.unsupportedTypeExpr(e, "an error fallback block on an inferred value");
-                } else switch (descriptor) {
-                    .result => try self.facts.table.errorValue(self.arena),
-                    .typed_result => |result| result.failure,
-                    else => null,
-                };
+                } else null;
                 if (failure == null) try self.err("check.fallback-block-result", "error fallback block requires a Result value", b.lhs.span, "error fallback block requires a Result value");
                 if (!binding.used) try self.err("check.fallback-block-params", "error fallback block requires one parameter: name it with `{ |error| ... }` or use `.`", b.rhs.span, "error fallback block requires one parameter: name it with `{ |error| ... }` or use `.`");
                 if (failure) |ty| {
@@ -22763,9 +22780,10 @@ const Checker = struct {
                     try self.facts.fallback_bindings.put(self.arena, b.rhs.id, ref);
                 }
                 const handler = b.rhs.kind.block;
-                const raw_payload: ?Type = if (inferred or failure == null) null else self.facts.table.view().fallbackPayload(lhs);
+                const raw_payload: ?Type = if (failure == null) null else self.facts.table.view().fallbackPayload(lhs);
                 const fallback_payload: ?Type = if (raw_payload) |payload| blk: {
-                    if (self.facts.table.isOpen(self.solver.resolve(payload)) or payload == .unit) break :blk null;
+                    if (payload == .unit) break :blk null;
+                    if (self.facts.table.isOpen(self.solver.resolve(payload))) break :blk payload;
                     const unit_result = switch (self.facts.table.desc(payload)) {
                         .result => |item| item == .unit,
                         .typed_result => |result| result.item == .unit,
@@ -22780,7 +22798,7 @@ const Checker = struct {
                     break :blk payload;
                 } else if (diverges(handler)) try self.divergingBlockValue(handler, .expression, fallback_payload) else try self.blockValueExpected(handler, .expression, fallback_payload);
                 self.facts.types[b.rhs.id] = value;
-                if (inferred) {
+                if (inferred and descriptor == .variable) {
                     if (value == .poison) return .poison;
                     return (try self.inferProjection(lhs, e.span, .{ .fallback_handler = value })) orelse .poison;
                 }
@@ -24634,9 +24652,18 @@ const Checker = struct {
                 else
                     self.facts.table.result(self.arena, success);
             }
-            self.facts.builtins[e.id] = .result_error;
-            if (failure_desc == .failure) return self.facts.table.result(self.arena, .unit);
-            return self.facts.table.typedResult(self.arena, .unit, failure);
+            const success = if (self.ctx.fallback_error_lhs) try self.solver.fresh(e.span) else .unit;
+            if (failure_desc == .failure) {
+                self.facts.builtins[e.id] = .result_error;
+                return self.facts.table.result(self.arena, .unit);
+            }
+            const result = try self.facts.table.typedResult(self.arena, success, failure);
+            if (self.ctx.fallback_error_lhs and self.facts.table.isOpen(result)) {
+                try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
+            } else {
+                self.facts.builtins[e.id] = .result_error;
+            }
+            return result;
         }
         if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1 and result_expected != null and wanted_desc == .typed_result) {
             const item = wanted_desc.typed_result.item;
