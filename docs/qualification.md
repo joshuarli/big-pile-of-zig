@@ -107,7 +107,8 @@ a downstream evidence job proves that the shard union is complete and that
 every required test lane succeeded exactly once before uploading the combined
 records and logs. The amd64 M3 shard runs `make lint` before qualification, so
 lint shares a runner already needed by the pipeline instead of occupying an
-extra concurrent job slot. The manually dispatched
+extra concurrent job slot; its compiler cache is kept outside the checkout so
+the qualification copy and independent-cache proofs do not see it. The manually dispatched
 `qualification-macos.yml` runs `make test`, the HTTP fuzz corpus, the negative
 controls and full `verify`, then checks and uploads the evidence. CI evidence
 alone does not grant production approval.

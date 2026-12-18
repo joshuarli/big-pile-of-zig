@@ -128,8 +128,21 @@ jobs:
           QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
         run: python3 tests/gates/linux/qualification_image.py load
 
+      - name: Restore lint compiler cache
+        if: matrix.arch == 'amd64' && matrix.shard == 'm3'
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/zig-lint-local
+            ${{ runner.temp }}/zig-lint-global
+          key: zig-lint-cache-${{ matrix.arch }}-${{ hashFiles('tools/ziglint/**', 'libs/stdx/**', 'libs/cli/**', 'build.zig', 'zig') }}
+          restore-keys: zig-lint-cache-${{ matrix.arch }}-
+
       - name: Lint
         if: matrix.arch == 'amd64' && matrix.shard == 'm3'
+        env:
+          ZIG_LOCAL_CACHE_DIR: ${{ runner.temp }}/zig-lint-local
+          ZIG_GLOBAL_CACHE_DIR: ${{ runner.temp }}/zig-lint-global
         run: make lint
 
       - name: Native Linux qualification
