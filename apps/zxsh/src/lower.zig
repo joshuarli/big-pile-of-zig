@@ -4243,6 +4243,11 @@ const Lowerer = struct {
             try self.emit(.{ .op = .const_function_ref, .a = slot, .b = handle });
             return slot;
         }
+        if (e.kind == .binary) return self.binary(e, e.kind.binary);
+        return self.nonBinaryValue(e);
+    }
+
+    fn nonBinaryValue(self: *Lowerer, e: *const ast.Expr) Error!u32 {
         switch (e.kind) {
             .schema_type => unreachable,
             .result_match => |m| {
@@ -4473,7 +4478,7 @@ const Lowerer = struct {
                     },
                 }
             },
-            .binary => |b| return self.binary(e, b),
+            .binary => unreachable,
             .call => |call| {
                 if (self.facts.enum_constructors.get(e.id)) |variant| {
                     const args = try self.arena.alloc(u32, call.args.len);

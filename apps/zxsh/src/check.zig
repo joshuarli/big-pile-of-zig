@@ -13187,6 +13187,11 @@ const Checker = struct {
                 if (handle_expected or self.facts.funcs[target].decl.kind == .pure) return self.liftPureHandle(e, target);
             }
         }
+        if (e.kind == .binary) return self.binaryType(e, e.kind.binary, result_expected);
+        return self.nonBinaryType(e, result_expected);
+    }
+
+    fn nonBinaryType(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
         switch (e.kind) {
             .result_match => return self.resultMatchValue(e),
             .schema_type => return self.unsupportedTypeExpr(e, "a generic schema argument"),
@@ -13444,7 +13449,7 @@ const Checker = struct {
                 } else try self.mismatch(u.operand.span, want, ty);
                 return want;
             },
-            .binary => |b| return self.binaryType(e, b, result_expected),
+            .binary => unreachable,
             .call => |call| return self.callType(e, call, result_expected),
             .list => |items| return self.listType(e, items),
             .collect => |body| return self.collectType(e, body),
@@ -22879,12 +22884,19 @@ const Checker = struct {
             const call = value.kind.call;
             break :blk std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1;
         };
-        var lhs = blk: {
+        const lhs = blk: {
             const saved = self.ctx.fallback_error_lhs;
             self.ctx.fallback_error_lhs = direct_err;
             defer self.ctx.fallback_error_lhs = saved;
             break :blk try self.checkOperandExpected(b.lhs, left_expected);
         };
+        return self.finishBinaryType(e, lhs, right_first, result_expected, set_expected, left_diagnostics, control);
+    }
+
+    fn finishBinaryType(self: *Checker, e: *const ast.Expr, left: Type, right_first: ?Type, result_expected: ?Type, set_expected: ?Type, left_diagnostics: usize, control: bool) error{OutOfMemory}!Type {
+        const b = e.kind.binary;
+        const equality = b.op.isEquality();
+        var lhs = left;
         if (b.op.isMembership()) {
             const container = unparen(b.rhs);
             if (container.kind == .call and self.builtinRange(container.kind.call.callee)) {

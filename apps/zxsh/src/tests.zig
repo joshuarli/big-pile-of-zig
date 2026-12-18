@@ -11571,6 +11571,9 @@ test "Linux CLI lowers deep conditional and compound defaults on the standard st
         .{ i, i - 1 },
     );
     try source.writer.writeAll("print step_80()\n");
+    try source.writer.writeAll("print (1");
+    for (0..100) |_| try source.writer.writeAll(" + 1");
+    try source.writer.writeAll(")\n");
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = source.written() });
     const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
     const result = try std.process.run(arena, testing.io, .{
@@ -11579,7 +11582,7 @@ test "Linux CLI lowers deep conditional and compound defaults on the standard st
     });
     try testing.expectEqualStrings("", result.stderr);
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try testing.expectEqualStrings("87\n", result.stdout);
+    try testing.expectEqualStrings("87\n101\n", result.stdout);
 }
 
 test "nested scripts keep the runner working directory and a sanitized temporary path" {
