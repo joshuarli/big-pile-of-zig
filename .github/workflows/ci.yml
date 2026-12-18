@@ -171,6 +171,7 @@ jobs:
           name: qualification-linux-${{ matrix.arch }}-${{ matrix.shard }}-${{ github.sha }}
           path: qualification-out/linux-qualification/
           if-no-files-found: error
+          overwrite: true
 
   linux-evidence:
     needs: linux
@@ -224,3 +225,4 @@ jobs:
             qualification-shards-amd64/
             qualification-shards-arm64/
           if-no-files-found: error
+          overwrite: true
