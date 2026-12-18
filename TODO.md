@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 329
+Next: 333
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -18,6 +18,24 @@ Next: 329
 - **Where:** apps/zxsh/src/check.zig, parser.zig, infer.zig
 - **Problem:** At the frontier of 32ef6027, 112 of the 895 Z5 closing files carry these labels. Labels: ERR check.type-mismatch (58 files), ERR check.local-inference (36), ERR check.unresolved-name (12), ERR parse.expected-token (7), and other ERR codes. Each is a program Rust prepares cleanly and zxsh rejects, or an error that follows a refusal in the same file. More false check errors found by the BPOZ-284 and BPOZ-285 lanes: core/lib/perm.xsh:162-163 (a bare record returned into Result[Owner, Error] is not wrapped in Ok as Rust does; blocks test-chroot and test-uu-chroot), core/wc.xsh (Error? against Error; test-uu-wc.xsh), and a check.type-mismatch in core/tests/test-ln.xsh. Linux Z5 audit: the native ratchet does not prove the checker frontier is clear; the as-conversion repro in BPOZ-315 still yields false errors.
 - **Recommendation:** For each file run `zxsht check` and reduce the first error that is not a consequence of a refusal to a minimal script; fix the rule against Rust's checker. Report errors that only follow a refusal with the label that causes them. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-329 · P1 · Reduce Linux qualification hosted-runner footprint fleet-wide
+
+- **Area:** Linux qualification CI
+- **Where:** .github/workflows/ci.yml; fleet runner capacity
+- **Problem:** The sharded Linux qualification layout uses 19 concurrent hosted-runner slots, about 95% of the account's stated GitHub Free concurrency. This protects one BPOZ pipeline's latency but can queue or starve unrelated fleet work whenever other repositories are active.
+- **Recommendation:** Optimize fleet-wide throughput rather than only BPOZ latency: evaluate niceforge or other owned capacity, measure queueing and runner-minute cost across concurrent fleet consumers, and only then choose a lower-slot or external-capacity design that preserves exact qualification coverage.
+- **Fix with:** architect
+- **Effort:** L
+
+### BPOZ-330 · P1 · Consume structured Linux qualification execution evidence
+
+- **Area:** Linux qualification CI
+- **Where:** build.zig; scripts/gate-linux.sh; tests/gates/linux/check_sharded_record.py
+- **Problem:** Coverage validation parses human-readable Zig build summaries with regular expressions. Output meant for people is not a stable execution contract, so formatting changes can weaken or break the evidence gate without any test lane changing behavior.
+- **Recommendation:** Emit machine-readable qualification execution records from the build/test runner boundary, validate their schema and exact lane coverage, and keep human-readable summaries as presentation rather than evidence.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -236,6 +254,24 @@ Next: 329
 - **Problem:** All 17,166 cases finished, with ten failures spanning sandbox namespaces, mountpoint, deep paths, unreadable du input, Unix datagram nc and cksum hardware diagnostics.
 - **Recommendation:** Run namespace and mount fixtures on an authorized environment; isolate path length, utility oracles and CPU feature expectations before attributing any remaining repro to XSH.
 - **Fix with:** Fixture-qualified reference results and minimal reproductions for confirmed XSH bugs
+- **Effort:** M
+
+### BPOZ-331 · P2 · Port Linux qualification helper infrastructure from Python to XSH
+
+- **Area:** Linux qualification CI
+- **Where:** tests/gates/linux/*.py; scripts/gate-linux.sh; scripts/verify-linux-container.sh
+- **Problem:** The sharded qualification workflow introduced several hundred lines of Python helper and validation infrastructure. That is useful bootstrap tooling but should not become a permanent Python dependency in a repository whose owned automation direction is XSH.
+- **Recommendation:** Once ZXSH supports the required filesystem, process, archive and JSON behavior with qualified Linux evidence, port the helpers to XSH, keep behavioral fixtures, and remove the Python entry points when no caller needs them.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-332 · P2 · Make Linux qualification image external inputs reproducible
+
+- **Area:** Linux qualification CI
+- **Where:** tests/peers/ssh/Dockerfile.openssh; tests/gates/linux/qualification_image.py
+- **Problem:** The qualification image cache key covers owned Dockerfile and script inputs, but not mutable Alpine repository contents or package resolution. A cache miss can therefore build a different tool environment at the same key inputs.
+- **Recommendation:** Pin the Alpine base and package repository snapshot or package versions in a lock-owned input, include that input in the cache key, and prove a clean rebuild produces the expected package set.
+- **Fix with:** reference-parity
 - **Effort:** M
 
 ### BPOZ-17 · P3 · Curated lint-rule backlog for imported sources is unfinished
