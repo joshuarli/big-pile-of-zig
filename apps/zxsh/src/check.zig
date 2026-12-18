@@ -10590,11 +10590,16 @@ const Checker = struct {
                 else => null,
             };
             var foreign_fields: ?[]const Type = null;
-            const certainty = if (qualified) |selection| host_ssh.isCertainty(descriptor.enumeration.module, descriptor.enumeration.name) and
-                selection.target.kind == .field and selection.target.kind.field.target.kind == .name and
-                std.mem.eql(u8, selection.target.kind.field.target.kind.name, "ssh") and std.mem.eql(u8, selection.target.kind.field.name, "Certainty") and
-                self.lookup("ssh") == null else false;
-            if (qualified != null and !certainty) {
+            const builtin = if (qualified) |selection| blk: {
+                if (selection.target.kind != .field or selection.target.kind.field.target.kind != .name) break :blk false;
+                const field = selection.target.kind.field;
+                const module = field.target.kind.name;
+                if (self.lookup(module) != null) break :blk false;
+                if (std.mem.eql(u8, module, "ssh") and std.mem.eql(u8, field.name, "Certainty"))
+                    break :blk host_ssh.isCertainty(descriptor.enumeration.module, descriptor.enumeration.name);
+                break :blk try archive_codec.moduleType(&self.facts.table, self.arena, module, field.name) == subject.*;
+            } else false;
+            if (qualified != null and !builtin) {
                 const selection = qualified.?;
                 if (selection.target.kind != .name) return self.unsupported(pattern.span, "this qualified enum match pattern");
                 const binding = self.lookup(selection.target.kind.name) orelse return self.unsupported(pattern.span, "this qualified enum match pattern");

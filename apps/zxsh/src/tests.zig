@@ -10,6 +10,37 @@ const grep = @import("xsht_grep.zig");
 
 const testing = std.testing;
 
+test "archive listing retains ArchiveEntry and matches qualified entry kinds" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure label(kind: archive.EntryKind) -> Str {
+        \\  match kind {
+        \\    archive.EntryKind.Directory => "directory"
+        \\    archive.EntryKind.File => "file"
+        \\    else => "other"
+        \\  }
+        \\}
+        \\proc entries_of(location: Path) -> Result[List[ArchiveEntry], Error] {
+        \\  let entries = archive.list(location, .Tar)? |> collect()
+        \\  Ok(entries)
+        \\}
+        \\tempdir dir {
+        \\  fp"{dir}/item".write("hi")
+        \\  let location = fp"{dir}/items.tar"
+        \\  archive.create(location, dir, [p"item"], .Tar)?
+        \\  for entry in entries_of(location)? {
+        \\    print (label(entry.kind))
+        \\    print (entry.path.display())
+        \\  }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("file\nitem\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "unix descriptor status describes the opened file kind" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
