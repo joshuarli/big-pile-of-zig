@@ -116,6 +116,21 @@ test "temporary directory host errors carry facets without raw errno" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "inferred list literals widen to Any without weakening declared items" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let report: Any = {n: 7}
+        \\print (json.encode({value: [true, report]})?)
+        \\print (json.encode([report, true])?)
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("{\"value\":[true,{\"n\":7}]}\n[{\"n\":7},true]\n", ran.stdout);
+    try expectDiagnostic(state.allocator(), "let report: Any = {n: 7}\nlet values: List[Bool] = [true, report]\n", "check.dynamic-boundary");
+    try expectDiagnostic(state.allocator(), "let values = [true, 1]\n", "check.type-mismatch");
+}
+
 test "inferred list spread mismatch uses the whole spread span" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
