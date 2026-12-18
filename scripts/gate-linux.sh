@@ -277,13 +277,13 @@ test_shard_fixed() {
 test_shard_modules() {
     case "$1" in
         tests-compress)
-            printf '%s\n' compress extract cpio csv datetime digest dirs ini json
+            printf '%s\n' compress extract cpio
             ;;
         tests-system)
             printf '%s\n' sys net patch posix-regex process regex rootfs walk yaml
             ;;
         tests-network)
-            printf '%s\n' stdx ssh text toml trust
+            printf '%s\n' stdx ssh text toml trust csv datetime digest dirs ini json
             ;;
         *) return 1 ;;
     esac
