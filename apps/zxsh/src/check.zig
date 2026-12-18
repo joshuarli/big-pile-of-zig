@@ -7798,6 +7798,10 @@ const Checker = struct {
             return;
         }
         if (e.kind == .run_capture) return;
+        if (value.kind == .@"try") {
+            const operand = unparen(value.kind.@"try");
+            if (self.facts.builtins[operand.id] == .result_error or self.facts.generic_constructors.get(operand.id) == .result_error) return;
+        }
         if (try self.discardedCopyUpdate(e, ty)) return;
         if (self.isResultType(ty)) {
             const name = if (descriptor == .result and self.facts.table.view().isRecord(descriptor.result)) "Result[Record, Error]" else try self.valueTypeName(ty);

@@ -9993,6 +9993,22 @@ test "typed Result assertions propagate only into AssertionError" {
     try testing.expectEqualStrings("assertion failed: value > 3\nleft: 1\nright: 3\n", ran.stdout);
 }
 
+test "a propagated Err has no success value to discard" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\proc checked(flag: Bool) -> Result[Int, Error] {
+        \\  if flag { Err(error.failure("bad"))? }
+        \\  Ok(2)
+        \\}
+        \\assert checked(false)? == 2
+        \\assert (checked(true) ?? 7) == 7
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(arena, "proc checked(flag: Bool) -> Result[Int, Error] { if flag { Ok(3)? }; Ok(2) }\n", "check.ignored-result");
+}
+
 test "the verifier refuses malformed null instructions" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
