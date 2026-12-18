@@ -10,6 +10,32 @@ const grep = @import("xsht_grep.zig");
 
 const testing = std.testing;
 
+test "match widening a Result to Result[Any] preserves success and failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc get(flag: Bool) -> Result[Int, Error] {
+        \\  if flag { return Ok(5) }
+        \\  error.fail("no value")?
+        \\  Ok(0)
+        \\}
+        \\for flag in [true, false] {
+        \\  let outcome: Result[Any, Error] = match "get" {
+        \\    "get" => get(flag)
+        \\    else => Ok(3)
+        \\  }
+        \\  match outcome {
+        \\    Ok(value) => { print json.encode({value: value})? }
+        \\    Err(failure) => { print $failure.message }
+        \\  }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("{\"value\":5}\nno value\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "archive listing retains ArchiveEntry and matches qualified entry kinds" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
