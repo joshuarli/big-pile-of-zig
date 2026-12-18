@@ -12810,7 +12810,7 @@ const Checker = struct {
                 target = view.present(descriptor.typed_result.item);
             } else break;
         }
-        if (view.desc(target) != .record) return;
+        if (view.desc(target) != .record or view.desc(target).record.len == 0) return;
         for (value.kind.record) |field| {
             if (view.field(target, field.name) == null) {
                 try self.err("check.schema-field", "unknown schema field", field.span, "unknown schema field");

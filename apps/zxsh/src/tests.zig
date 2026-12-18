@@ -9993,6 +9993,21 @@ test "typed Result assertions propagate only into AssertionError" {
     try testing.expectEqualStrings("assertion failed: value > 3\nleft: 1\nright: 3\n", ran.stdout);
 }
 
+test "an empty record branch does not close the alternate record schema" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\for term in ["", "vt100"] {
+        \\  let env_record = if term == "" { {} } else { {TERM: term} }
+        \\  print (json.encode(env_record)?)
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("{}\n{\"TERM\":\"vt100\"}\n", ran.stdout);
+    try expectDiagnostic(arena, "let x = if true { {a: 1} } else { {a: 1, b: 2} }\n", "check.schema-field");
+}
+
 test "object literals preserve null in Any fields and reject it in Str fields" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
