@@ -1391,6 +1391,7 @@ def new_native_run_dir(directory: Path | None, platform: str) -> Path:
     if parent.stat().st_dev != checkout.stat().st_dev:
         raise ValueError(f'native staging must be on the checkout filesystem: {parent}')
     run_dir = Path(tempfile.mkdtemp(prefix='', dir=parent))
+    run_dir.chmod(0o700)
     try:
         check_native_socket_path(run_dir)
     except ValueError:
@@ -3721,7 +3722,19 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
             ok = False
         print(f'{"ok  " if ok else "FAIL"} control native-staging-{label}')
         failures += not ok
-    return len(controls) + len(staging), failures
+    setgid_parent = Path(tempfile.mkdtemp(prefix='m', dir=ROOT / '.work'))
+    try:
+        setgid_parent.chmod(0o2700)
+        try:
+            staged = new_native_run_dir(setgid_parent, LINUX)
+            ok = stat.S_IMODE(staged.stat().st_mode) == 0o700
+        except (OSError, ValueError):
+            ok = False
+    finally:
+        remove_tree(setgid_parent)
+    print(f'{"ok  " if ok else "FAIL"} control native-staging-setgid-parent')
+    failures += not ok
+    return len(controls) + len(staging) + 1, failures
 
 
 def main() -> int:
