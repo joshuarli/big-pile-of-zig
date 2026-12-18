@@ -102,10 +102,12 @@ and the logical `tests` profile runs as `tests-compress`, `tests-system` and
 `GATE_LINUX_PROFILES` and executes in the same qualification container.
 
 The qualification image is rebuilt when the Dockerfile or its copied inputs
-change; otherwise the exact-input Actions cache supplies the image. The cache
-key has no fallback key, so a changed input cannot silently reuse a stale image.
-Each shard log records the loaded image ID because the Alpine package repository
-is an external input not represented by that key.
+change; otherwise the Actions cache supplies the image. The key has no fallback
+key, so a changed owned input cannot silently reuse a stale image. Alpine
+package repository contents are an external input not represented by the key;
+changing the Dockerfile is the deliberate refresh path. Each shard log records
+the loaded image ID, so runs with different image content are not treated as
+interchangeable.
 
 `tests/gates/linux/check-record.sh` requires each shard record's revision to
 equal `${{ github.sha }}`, its compiler to be 0.17.1, and at least one profile

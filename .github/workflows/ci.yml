@@ -131,7 +131,7 @@ jobs:
         if: steps.qualification-image.outputs.cache-hit == 'true'
         env:
           QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
-        run: docker load -i "$QUALIFICATION_IMAGE_TAR"
+        run: tests/gates/linux/qualification-image.sh load
 
       - name: Native Linux qualification
         env:
@@ -145,12 +145,12 @@ jobs:
         env:
           QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
           BPOZ_LINUX_QUALIFICATION_IMAGE: ${{ env.QUALIFICATION_IMAGE }}
-        run: docker save -o "$QUALIFICATION_IMAGE_TAR" "$BPOZ_LINUX_QUALIFICATION_IMAGE"
+        run: tests/gates/linux/qualification-image.sh save
 
       - name: Check recorded revision and compiler
         env:
           EXPECTED_REVISION: ${{ github.sha }}
-        run: sh tests/gates/linux/check-record.sh qualification-out/linux-qualification "$EXPECTED_REVISION"
+        run: sh tests/gates/linux/check-record.sh qualification-out/linux-qualification
 
       - name: Upload structured evidence
         if: always()
@@ -189,13 +189,15 @@ jobs:
           path: qualification-shards
           merge-multiple: false
 
+      - name: Check evidence validator
+        run: python3 tests/gates/linux/test_check_sharded_record.py
+
       - name: Validate complete sharded coverage
         env:
           EXPECTED_REVISION: ${{ github.sha }}
-        run: sh tests/gates/linux/check-sharded-record.sh qualification-shards "$EXPECTED_REVISION"
+        run: sh tests/gates/linux/check-sharded-record.sh qualification-shards
 
       - name: Upload combined evidence
-        if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: qualification-linux-${{ matrix.arch }}-${{ github.sha }}

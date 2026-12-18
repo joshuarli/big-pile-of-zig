@@ -297,7 +297,9 @@ run_test_lanes() {
     if [ "$shard" = tests ]; then
         printf '%s\n' test-xsh-contract test-component fuzz-http > "$fixed_list"
         registry="$repo/tests/xsh-contract/registry.tsv"
-        awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" { print $3 }' "$registry" | sort -u > "$module_list" || die 'could not read the qualification registry'
+        modules_raw="$work/modules.raw"
+        awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" { print $3 }' "$registry" > "$modules_raw" || die 'could not read the qualification registry'
+        sort -u "$modules_raw" > "$module_list" || die 'could not sort the required module set'
         printf '%s\n' stdx >> "$module_list"
     else
         test_shard_fixed "$shard" > "$fixed_list" || die "unknown test shard: $shard"

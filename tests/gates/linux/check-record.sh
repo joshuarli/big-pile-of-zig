@@ -1,8 +1,17 @@
 #!/bin/sh
 set -eu
 
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    echo "usage: $0 RESULTS-DIR [EXPECTED-REVISION]" >&2
+    exit 2
+fi
 dir=$1
-expected_revision=$2
+expected_revision=${2:-${EXPECTED_REVISION:-}}
+if [ -z "$expected_revision" ]; then
+    echo "usage: $0 RESULTS-DIR EXPECTED-REVISION" >&2
+    echo "or set EXPECTED_REVISION" >&2
+    exit 2
+fi
 record="$dir/results.json"
 
 if [ ! -f "$record" ]; then

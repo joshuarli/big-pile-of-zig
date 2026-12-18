@@ -8,12 +8,17 @@ die() {
     exit 1
 }
 
-if [ "$#" -ne 2 ]; then
-    printf 'usage: %s SHARD-RESULTS-DIR EXPECTED-REVISION\n' "$0" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    printf 'usage: %s SHARD-RESULTS-DIR [EXPECTED-REVISION]\n' "$0" >&2
     exit 2
 fi
 root=$1
-expected_revision=$2
+expected_revision=${2:-${EXPECTED_REVISION:-}}
+if [ -z "$expected_revision" ]; then
+    printf 'usage: %s SHARD-RESULTS-DIR EXPECTED-REVISION\n' "$0" >&2
+    printf 'or set EXPECTED_REVISION\n' "$0" >&2
+    exit 2
+fi
 [ -d "$root" ] || die "missing shard results directory: $root"
 command -v jaq >/dev/null 2>&1 || die 'missing required tool: jaq'
 
@@ -55,10 +60,12 @@ for results in "$root"/*/results.json; do
 done
 [ "$shard_count" -gt 0 ] || die 'no shards found'
 
-duplicates=$(sort "$profiles" | uniq -d)
+LC_ALL=C sort "$profiles" > "$tmp/profiles.sorted" || die 'could not sort shard profiles'
+duplicates=$(uniq -d "$tmp/profiles.sorted") || die 'could not find duplicate shard profiles'
 [ -z "$duplicates" ] || die "profiles appear in more than one shard: $duplicates"
-printf '%s\n' isolation M0 M1 M2 M3 M4 offline-checkout offline-relocated tests-compress tests-system tests-network | LC_ALL=C sort -u > "$tmp/expected-profiles"
-LC_ALL=C sort -u "$profiles" > "$tmp/actual-profiles"
+printf '%s\n' isolation M0 M1 M2 M3 M4 offline-checkout offline-relocated tests-compress tests-system tests-network > "$tmp/expected-profiles.raw"
+LC_ALL=C sort -u "$tmp/expected-profiles.raw" > "$tmp/expected-profiles" || die 'could not sort expected profiles'
+LC_ALL=C sort -u "$profiles" > "$tmp/actual-profiles" || die 'could not sort actual profiles'
 if ! diff -u "$tmp/expected-profiles" "$tmp/actual-profiles"; then
     die 'sharded profiles do not match the required profile set'
 fi
@@ -75,7 +82,8 @@ count_success_step() {
 }
 
 registry="$repo/tests/xsh-contract/registry.tsv"
-awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" { print $3 }' "$registry" | sort -u > "$tmp/modules" || die 'could not read the qualification registry'
+awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" { print $3 }' "$registry" > "$tmp/modules.raw" || die 'could not read the qualification registry'
+LC_ALL=C sort -u "$tmp/modules.raw" > "$tmp/modules" || die 'could not sort the required module set'
 printf '%s\n' stdx >> "$tmp/modules"
 : > "$tmp/expected-unit-steps.raw"
 while IFS= read -r module; do
@@ -94,7 +102,8 @@ LC_ALL=C sort -u "$tmp/actual-unit-steps" > "$tmp/actual-unit-steps.sorted"
 if ! diff -u "$tmp/expected-unit-steps" "$tmp/actual-unit-steps.sorted"; then
     die 'executed unit test steps do not match the required module set'
 fi
-printf '%s\n' test-component test-xsh-contract fuzz-http | LC_ALL=C sort -u > "$tmp/expected-fixed-steps"
+printf '%s\n' test-component test-xsh-contract fuzz-http > "$tmp/expected-fixed-steps.raw"
+LC_ALL=C sort -u "$tmp/expected-fixed-steps.raw" > "$tmp/expected-fixed-steps" || die 'could not sort expected fixed steps'
 : > "$tmp/actual-fixed-steps"
 for step in test-component test-xsh-contract fuzz-http; do
     count=$(count_success_step "$step")
