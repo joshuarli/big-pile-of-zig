@@ -16514,6 +16514,8 @@ const Checker = struct {
             }
             if (self.facts.table.isOpen(inferred) or self.facts.table.isOpen(actual)) {
                 try self.unifyTypes(inferred, actual, item.span);
+            } else if (actual == .any and self.facts.table.assignable(inferred, .any)) {
+                inferred = .any;
             } else if (inferred != actual and (self.hasErasedRecordField(inferred) or self.hasErasedRecordField(actual))) {
                 try self.unsupported(item.span, "a list of records whose field types differ");
                 return .poison;
