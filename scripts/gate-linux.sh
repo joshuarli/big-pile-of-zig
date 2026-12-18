@@ -11,7 +11,7 @@ die() {
 }
 
 usage() {
-    printf 'usage: %s M0|M1|M2|M3|M4|isolation|offline|all\n' "$0" >&2
+    printf 'usage: %s M0|M1|M2|M3|M4|isolation|offline|tests|all|profiles PROFILE...\n' "$0" >&2
 }
 
 host_os=$(uname -s)
@@ -19,10 +19,15 @@ host_os=$(uname -s)
 
 mode=${1:-}
 case "$mode" in
-    M0|M1|M2|M3|M4|isolation|offline|all) ;;
+    M0|M1|M2|M3|M4|isolation|offline|tests|all|profiles) ;;
     *) usage; exit 2 ;;
 esac
-if [ "$#" -ne 1 ]; then
+if [ "$mode" = profiles ]; then
+    if [ "$#" -lt 2 ]; then
+        usage
+        exit 2
+    fi
+elif [ "$#" -ne 1 ]; then
     usage
     exit 2
 fi
@@ -202,92 +207,137 @@ run_isolation() {
     printf 'gate-linux: isolation PASS; loopback and AF_UNIX preserved, egress and source reads denied, child status propagated, fresh and relocated caches\n'
 }
 
+run_offline_copy() {
+    label=$1
+    snapshot=$2
+    profile=$3
+    dir="$work/offline-$label"
+    log="$work/offline-$label.log"
+    : > "$log"
+    mkdir -p "$dir" "$work/cache/offline-$label/global" "$work/cache/offline-$label/local"
+    tar -xf "$snapshot" -C "$dir" || die "snapshot extraction failed for $label"
+    (
+        cd "$dir" || exit 1
+        git init -q
+        git -c user.email=offline@invalid -c user.name=offline add -A
+        git -c user.email=offline@invalid -c user.name=offline commit -qm 'offline snapshot'
+    ) || die "could not initialise the $label checkout"
+    status=0
+    (
+        cd "$dir" || exit 1
+        PATH="$sentinel:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        export PATH
+        ZIG_GLOBAL_CACHE_DIR="$work/cache/offline-$label/global"
+        ZIG_LOCAL_CACHE_DIR="$work/cache/offline-$label/local"
+        export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
+        unset ZIG_LIB_DIR ZIG_EXE || true
+        printf '== offline %s: ./zig version ==\n' "$label" >> "$log"
+        sandbox-exec -p "$profile" ./zig version >> "$log" 2>&1 || exit 1
+        printf '== offline %s: ./zig build check test-unit-stdx test-component graph --summary all ==\n' "$label" >> "$log"
+        sandbox-exec -p "$profile" ./zig build check test-unit-stdx test-component graph --summary all >> "$log" 2>&1 || exit 1
+    ) || status=$?
+    if [ "$status" -ne 0 ]; then
+        cat "$log" >&2
+        return "$status"
+    fi
+    check_fresh_cache "$work/cache/offline-$label" "offline $label" || return 1
+    cat "$log"
+}
+
 run_offline() {
+    selection=${1:-all}
     install_shims
     make_sentinel
     profile=$(sandbox_profile)
     snapshot="$work/offline.tar"
     git -C "$repo" archive --format=tar -o "$snapshot" HEAD || die 'git archive failed'
-    for label in checkout relocated; do
-        dir="$work/offline-$label"
-        mkdir -p "$dir" "$work/cache/offline-$label/global" "$work/cache/offline-$label/local"
-        tar -xf "$snapshot" -C "$dir" || die "snapshot extraction failed for $label"
-        (
-            cd "$dir" || exit 1
-            git init -q
-            git -c user.email=offline@invalid -c user.name=offline add -A
-            git -c user.email=offline@invalid -c user.name=offline commit -qm 'offline snapshot'
-        ) || die "could not initialise the $label checkout"
-        log="$work/offline-$label.log"
-        status=0
-        (
-            cd "$dir" || exit 1
-            PATH="$sentinel:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-            export PATH
-            ZIG_GLOBAL_CACHE_DIR="$work/cache/offline-$label/global"
-            ZIG_LOCAL_CACHE_DIR="$work/cache/offline-$label/local"
-            export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
-            unset ZIG_LIB_DIR ZIG_EXE || true
-            printf '== offline %s: ./zig version ==\n' "$label" >> "$log"
-            sandbox-exec -p "$profile" ./zig version >> "$log" 2>&1 || exit 1
-            for lane in check stdx component graph; do
-                case "$lane" in
-                    check) set -- build check ;;
-                    stdx) set -- build test-unit -Dmodule=stdx ;;
-                    component) set -- build test-component ;;
-                    graph) set -- build graph ;;
-                esac
-                printf '== offline %s: ./zig %s ==\n' "$label" "$*" >> "$log"
-                sandbox-exec -p "$profile" ./zig "$@" >> "$log" 2>&1 || exit 1
-            done
-        ) || status=$?
-        if [ "$status" -ne 0 ]; then
-            cat "$log" >&2
-            return "$status"
-        fi
-        check_fresh_cache "$work/cache/offline-$label" "offline $label" || return 1
-    done
+    case "$selection" in
+        all)
+            run_offline_copy checkout "$snapshot" "$profile" || return 1
+            run_offline_copy relocated "$snapshot" "$profile" || return 1
+            ;;
+        checkout|relocated)
+            run_offline_copy "$selection" "$snapshot" "$profile" || return 1
+            ;;
+        *) die "unknown offline selection: $selection" ;;
+    esac
     check_sentinel || return 1
-    printf 'gate-linux: offline PASS; committed tree, isolated reads, independent caches, relocated checkout\n'
+    printf 'gate-linux: offline PASS (%s); committed tree, isolated reads, independent caches\n' "$selection"
+}
+
+test_shard_fixed() {
+    case "$1" in
+        tests-compress) printf '%s\n' test-component ;;
+        tests-system) printf '%s\n' test-xsh-contract ;;
+        tests-network) printf '%s\n' fuzz-http ;;
+        *) return 1 ;;
+    esac
+}
+
+test_shard_modules() {
+    case "$1" in
+        tests-compress)
+            printf '%s\n' compress extract cpio
+            ;;
+        tests-system)
+            printf '%s\n' sys net patch posix-regex process regex rootfs walk yaml
+            ;;
+        tests-network)
+            printf '%s\n' stdx ssh text toml trust csv datetime digest dirs ini json
+            ;;
+        *) return 1 ;;
+    esac
 }
 
 run_test_lanes() {
-    printf '== gate-linux: required test and fuzz lanes ==\n'
+    shard=${1:-tests}
+    printf '== gate-linux: required test and fuzz lanes (%s) ==\n' "$shard"
+    fixed_list="$work/test-fixed.txt"
+    module_list="$work/modules.txt"
+    if [ "$shard" = tests ]; then
+        printf '%s\n' test-xsh-contract test-component fuzz-http > "$fixed_list"
+        registry="$repo/tests/xsh-contract/registry.tsv"
+        modules_raw="$work/modules.raw"
+        awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" { print $3 }' "$registry" > "$modules_raw" || die 'could not read the qualification registry'
+        sort -u "$modules_raw" > "$module_list" || die 'could not sort the required module set'
+        printf '%s\n' stdx >> "$module_list"
+    else
+        test_shard_fixed "$shard" > "$fixed_list" || die "unknown test shard: $shard"
+        test_shard_modules "$shard" > "$module_list" || die "unknown test shard: $shard"
+    fi
+    [ -s "$module_list" ] || die 'no required contract modules found for the test lanes'
+    set --
+    while IFS= read -r step; do
+        [ -n "$step" ] || continue
+        set -- "$@" "$step"
+    done < "$fixed_list"
+    while IFS= read -r module; do
+        [ -n "$module" ] || continue
+        set -- "$@" "test-unit-$module"
+    done < "$module_list"
+    printf 'gate-linux: ./zig build'
+    for step in "$@"; do
+        printf ' %s' "$step"
+    done
+    printf '\n'
+    lane_log="$work/test-lanes.log"
     status=0
-    ./zig build test-xsh-contract || status=1
-    ./zig build test-component || status=1
-    ./zig build fuzz -Dmodule=http || status=1
-    ./zig build test-unit -Dmodule=stdx || status=1
-    sys_log="$work/sys-unit.log"
-    ./zig build test-unit -Dmodule=sys > "$sys_log" 2>&1 || status=1
-    cat "$sys_log"
-    if ! rg -Fq 'sys netlink live: nlctrl=' "$sys_log" ||
-        ! rg -Fq 'RTM_GETLINK=ran' "$sys_log"; then
+    ./zig build "$@" --summary all > "$lane_log" 2>&1 || status=1
+    cat "$lane_log"
+    if rg -Fxq 'sys' "$module_list" &&
+        { ! rg -Fq 'sys netlink live: nlctrl=' "$lane_log" ||
+            ! rg -Fq 'RTM_GETLINK=ran' "$lane_log"; }; then
         printf 'gate-linux: the live netlink cases did not execute; linux is unqualified\n' >&2
         status=1
     fi
-    registry="$repo/tests/xsh-contract/registry.tsv"
-    modules_raw="$work/modules.raw"
-    modules="$work/modules.txt"
-    awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" && $3 != "sys" { print $3 }' "$registry" > "$modules_raw" || die 'could not read the qualification registry'
-    sort -u "$modules_raw" > "$modules" || die 'could not sort the required modules'
-    modules=$(cat "$modules")
-    [ -n "$modules" ] || die 'no required contract modules found in the registry'
-    while IFS= read -r module; do
-        [ -n "$module" ] || continue
-        printf 'gate-linux: ./zig build test-unit -Dmodule=%s\n' "$module"
-        ./zig build test-unit "-Dmodule=$module" || status=1
-    done <<EOF
-$modules
-EOF
     return "$status"
 }
 
-all_profiles() {
+run_profiles() {
     execution=${VERIFY_EXECUTION:-}
     case "$execution" in
         native|emulated) ;;
-        *) die 'all requires VERIFY_EXECUTION=native or VERIFY_EXECUTION=emulated' ;;
+        *) die 'profiles require VERIFY_EXECUTION=native or VERIFY_EXECUTION=emulated' ;;
     esac
     mkdir -p "$logs_dir" || die 'cannot create the results directory'
     records="$work/records.jsonl"
@@ -310,20 +360,31 @@ all_profiles() {
             --arg detail "$detail" >> "$records"
     }
 
+    for name in "$@"; do
+        case "$name" in
+            isolation|M0|M1|M2|M3|M4|offline|offline-checkout|offline-relocated|tests|tests-compress|tests-system|tests-network) ;;
+            *) die "unknown profile: $name" ;;
+        esac
+    done
+
     if [ "$execution" = emulated ]; then
-        for name in isolation M0 M1 M2 M3 M4 offline tests; do
+        for name in "$@"; do
             record "$name" emulated unavailable 'Rosetta kills every zig invocation; no lane executed'
             printf 'gate-linux: %s UNAVAILABLE; emulated execution has no executed lanes\n' "$name"
         done
     else
-        for name in isolation M0 M1 M2 M3 M4 offline tests; do
+        for name in "$@"; do
             printf '== gate-linux: profile %s ==\n' "$name"
             profile_status=0
             case "$name" in
                 isolation) run_isolation > "$logs_dir/$name.log" 2>&1 || profile_status=$? ;;
                 M0|M1|M2|M3|M4) run_milestone "$name" > "$logs_dir/$name.log" 2>&1 || profile_status=$? ;;
-                offline) run_offline > "$logs_dir/$name.log" 2>&1 || profile_status=$? ;;
+                offline) run_offline all > "$logs_dir/$name.log" 2>&1 || profile_status=$? ;;
+                offline-checkout) run_offline checkout > "$logs_dir/$name.log" 2>&1 || profile_status=$? ;;
+                offline-relocated) run_offline relocated > "$logs_dir/$name.log" 2>&1 || profile_status=$? ;;
                 tests) run_test_lanes > "$logs_dir/$name.log" 2>&1 || profile_status=$? ;;
+                tests-compress|tests-system|tests-network) run_test_lanes "$name" > "$logs_dir/$name.log" 2>&1 || profile_status=$? ;;
+                *) die "unknown profile: $name" ;;
             esac
             cat "$logs_dir/$name.log"
             if [ "$profile_status" -eq 0 ]; then
@@ -349,12 +410,21 @@ all_profiles() {
     if [ "$failed" -ne 0 ]; then
         die "$failed required profiles did not pass"
     fi
-    printf 'gate-linux: all required profiles passed\n'
+    printf 'gate-linux: all requested profiles passed\n'
+}
+
+all_profiles() {
+    run_profiles isolation M0 M1 M2 M3 M4 offline tests
 }
 
 case "$mode" in
     M0|M1|M2|M3|M4) run_milestone "$mode" ;;
     isolation) run_isolation ;;
     offline) run_offline ;;
+    tests) run_test_lanes ;;
     all) all_profiles ;;
+    profiles)
+        shift
+        run_profiles "$@"
+        ;;
 esac

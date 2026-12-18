@@ -40,7 +40,26 @@ cp -R /src-ro /src
 ln -sf /usr/share/zoneinfo/UTC /etc/localtime
 cd /src
 status=0
-VERIFY_EXECUTION="${VERIFY_EXECUTION:-native}" sh scripts/gate-linux.sh all || status=$?
+if [ -n "${GATE_LINUX_PROFILES:-}" ]; then
+    set -- profiles
+    remaining=$GATE_LINUX_PROFILES
+    while [ -n "$remaining" ]; do
+        case "$remaining" in
+            *,*)
+                profile=${remaining%%,*}
+                remaining=${remaining#*,}
+                ;;
+            *)
+                profile=$remaining
+                remaining=
+                ;;
+        esac
+        set -- "$@" "$profile"
+    done
+else
+    set -- all
+fi
+VERIFY_EXECUTION="${VERIFY_EXECUTION:-native}" sh scripts/gate-linux.sh "$@" || status=$?
 mkdir -p /out/linux-qualification
 if [ -d zig-out/linux-qualification ]; then
     cp -R zig-out/linux-qualification/. /out/linux-qualification/

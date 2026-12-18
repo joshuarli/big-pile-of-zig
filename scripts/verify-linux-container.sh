@@ -43,15 +43,7 @@ fi
 mkdir -p "$outdir" || die "cannot create $outdir"
 outdir=$(CDPATH='' cd -- "$outdir" && pwd -P)
 source=$(CDPATH='' cd -- "$source" && pwd -P)
-python_root=${BPOZ_LINUX_PYTHON_ROOT:-}
-if [ -z "$python_root" ]; then
-    python=$(command -v python3.15) || die "owned Python 3.15 is required for TLS interop"
-    python=$(realpath "$python") || die "cannot resolve the Python executable"
-    bindir=$(dirname "$python")
-    python_root=$(dirname "$bindir")
-fi
-[ -x "$python_root/bin/python3.15" ] || die "missing Python 3.15 under $python_root"
-python_root=$(CDPATH='' cd -- "$python_root" && pwd -P)
+container_python=/opt/laputa/cpython/bin/python3.15
 
 if [ "$mode" = qualify ]; then
     host_arch=$(uname -m)
@@ -62,12 +54,23 @@ if [ "$mode" = qualify ]; then
     fi
 fi
 
-image=$("$docker" build --quiet --platform "linux/$arch" --target qualification \
-    -f "$source/tests/peers/ssh/Dockerfile.openssh" "$source/tests/peers/ssh")
+image_tag=${BPOZ_LINUX_QUALIFICATION_IMAGE:-}
+if [ -n "$image_tag" ] && "$docker" image inspect "$image_tag" >/dev/null 2>&1; then
+    image=$image_tag
+else
+    image=$("$docker" build --quiet --platform "linux/$arch" --target qualification \
+        -f "$source/tests/peers/ssh/Dockerfile.openssh" "$source/tests/peers/ssh")
+    if [ -n "$image_tag" ]; then
+        "$docker" tag "$image" "$image_tag" >/dev/null || die "could not tag the qualification image"
+        image=$image_tag
+    fi
+fi
+image_id=$("$docker" image inspect "$image" --format '{{.Id}}') || die 'could not inspect the qualification image'
+printf 'verify-linux-container: image %s\n' "$image_id"
+
 if [ "$mode" = verify ]; then
     "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
-        -e "VERIFY_EXECUTION=$execution" -e TLS_INTEROP_PYTHON=/tls-python/bin/python3.15 \
-        -v "$python_root:/tls-python:ro" \
+        -e "VERIFY_EXECUTION=$execution" -e "TLS_INTEROP_PYTHON=$container_python" \
         -v "$source:/src-ro:ro" -v "$outdir:/out" \
         "$image" \
         sh /src-ro/scripts/verify-linux-container-inner.sh
@@ -75,8 +78,8 @@ else
     "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
         --cap-add=SYS_ADMIN --cap-add=NET_ADMIN \
         --security-opt apparmor=unconfined \
-        -e "VERIFY_EXECUTION=$execution" -e TLS_INTEROP_PYTHON=/tls-python/bin/python3.15 \
-        -v "$python_root:/tls-python:ro" \
+        -e "VERIFY_EXECUTION=$execution" -e "TLS_INTEROP_PYTHON=$container_python" \
+        -e "GATE_LINUX_PROFILES=${GATE_LINUX_PROFILES-}" \
         -v "$source:/src-ro:ro" -v "$outdir:/out" \
         "$image" \
         sh /src-ro/tests/gates/linux/container-inner.sh

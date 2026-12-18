@@ -177,22 +177,36 @@ pub fn build(b: *std.Build) void {
         const dep = openDependency(&ctx, pkg);
         ctx.dependencies.put(pkg.name, dep) catch @panic("OOM");
 
+        var package_unit_step: ?*std.Build.Step = null;
         if (std.mem.eql(u8, pkg.name, "http")) {
             const step = requireDepStep(dep, "test-unit", pkg.name);
             unit.dependOn(step);
             offline_unit.dependOn(step);
             integration.dependOn(requireDepStep(dep, "test-integration", pkg.name));
             e2e.dependOn(requireDepStep(dep, "test-e2e", pkg.name));
+            package_unit_step = step;
         } else if (pkg.has_test) {
             const step = requireDepStep(dep, "test", pkg.name);
             unit.dependOn(step);
             if (!std.mem.eql(u8, pkg.name, "zio")) offline_unit.dependOn(step);
+            package_unit_step = step;
+        }
+        if (package_unit_step) |step| {
+            const module_unit = b.step(
+                b.fmt("test-unit-{s}", .{pkg.name}),
+                b.fmt("Unit tests for {s}", .{pkg.name}),
+            );
+            module_unit.dependOn(step);
         }
         if (pkg.bench == .portable or (pkg.bench == .linux and target.result.os.tag == .linux)) {
             attachPackageStep(b, bench, dep, pkg.name);
         }
         if (pkg.has_fuzz) {
             attachPackageStep(b, fuzz, dep, pkg.name);
+        }
+        if (std.mem.eql(u8, pkg.name, "http")) {
+            const module_fuzz = b.step("fuzz-http", "Build and run HTTP fuzz entry points");
+            module_fuzz.dependOn(requireDepStep(dep, "fuzz", pkg.name));
         }
     }
 

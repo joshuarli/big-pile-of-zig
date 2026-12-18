@@ -44,13 +44,17 @@ emulated. Native x86_64 coverage comes from the x86_64 CI runner.
 1. `isolation` — the isolation controls above, fresh and relocated.
 2. `M0`, `M1`, `M2`, `M3`, `M4` — the committed-tree milestone gates.
 3. `offline` — `check`, `stdx` unit, component and graph lanes in fresh and
-   relocated committed-tree checkouts with isolated source reads.
+   relocated committed-tree checkouts with isolated source reads. CI partitions
+   this logical profile into `offline-checkout` and `offline-relocated`;
+   `offline` remains the unsharded local and final-qualification lane.
 4. `tests` — the contract registry lane, `stdx`, the component lane, the HTTP
    corpus fuzz lane, and the unit lane of every module named as a required
    behavior runner in `tests/xsh-contract/registry.tsv`. The module set is read
    from the registry, so adding or removing a required module changes the lane
    set rather than leaving coverage silently behind. Every process exit is
-   checked.
+   checked. CI partitions this logical profile into `tests-compress`,
+   `tests-system` and `tests-network`; `tests` remains the unsharded local and
+   final-qualification lane.
 
 The list includes the Linux-only `sys` and `netlink` unit and live cases: the
 live probe records `not-run` when the kernel denies access, but a required
@@ -67,8 +71,10 @@ release, filesystem fragment size and available blocks. Each `results.json`
 also records the exact revision, host, compiler's native target, compiler
 version, caller execution attestation, and the per-profile exit status and log
 path. The qualification image uses the fleet Alpine base, the fleet OpenSSH client,
-and the same LibreSSL-backed server as the standalone OpenSSH peer. The gate
-uses the vendored Zig compiler.
+and the same LibreSSL-backed server as the standalone OpenSSH peer. It also
+carries the owned Rustls Python interpreter used by TLS interop, so a shard has
+no host-side tool setup beyond checkout and the cached image. The gate uses the
+vendored Zig compiler.
 
 ## Commands
 
@@ -90,10 +96,36 @@ the branch into lane scratch first. Scratch stays under `.work/tmp`.
 
 `.github/workflows/ci.yml` runs `make test-ci` on native x86_64 and arm64
 runners. That target runs `verify-linux-container.sh <arch> native "$(pwd)"
-qualification-out qualify`. `tests/gates/linux/check-record.sh` then requires
-the record's revision to equal `${{ github.sha }}`, its compiler to be 0.17.1,
-and at least one profile to have executed. The job uploads `qualification-out/linux-qualification/` as
-`qualification-linux-<arch>-<sha>`.
+qualification-out qualify`. CI fans the logical profile set out by runner:
+`isolation` and `M0` share one shard, `M1` through `M4` each have one, the
+logical `offline` profile runs as `offline-checkout` and `offline-relocated`,
+and the logical `tests` profile runs as `tests-compress`, `tests-system` and
+`tests-network`. On amd64, `tests-network` shares the `isolation`/`M0` runner
+so the fanout needs 19 concurrent Linux slots rather than 20; the profile still
+runs once on each architecture. Each shard passes its comma-separated profile
+list through `GATE_LINUX_PROFILES` and executes in the same qualification
+container.
+
+The qualification image is rebuilt when the Dockerfile or its copied inputs
+change; otherwise the Actions cache supplies the image. The key has no fallback
+key, so a changed owned input cannot silently reuse a stale image. Alpine
+package repository contents are an external input not represented by the key;
+changing the Dockerfile is the deliberate refresh path. Each shard log records
+the loaded image ID, so runs with different image content are not treated as
+interchangeable.
+
+`tests/gates/linux/check_record.py` requires each shard record's revision to
+equal `${{ github.sha }}`, its compiler to be 0.17.1, and at least one profile
+to have executed. The shard uploads `qualification-out/linux-qualification/` as
+`qualification-linux-<arch>-<shard>-<sha>`. A downstream `linux-evidence`
+job downloads both architectures' shard artifacts and runs
+`tests/gates/linux/check_sharded_record.py` for each architecture. That check
+requires every shard record to be native, passing, and targeted at the matrix
+architecture; the union to contain the required profile set without duplicates;
+and the build summaries to show every required module unit step and fixed test
+step succeeded in exactly one shard with a nested test execution. The shard
+count is deliberately not part of the contract; the union is. It uploads both
+shard record directory trees together as `qualification-linux-<sha>`.
 
 ## Known gaps on Linux
 
@@ -127,10 +159,12 @@ The final candidate is qualified at one frozen revision with:
 
 The retained `out/linux-qualification/results.json` records the exact revision,
 target, compiler, execution class and the status of all eight native profiles
-(`isolation`, `M0`–`M4`, `offline`, `tests`). Every required case emits its
-`xsh-contract: case <case> pass` marker in the module log, including the live
-netlink probes; off-host observations emit `skipped-target` instead of a false
-mismatch. Logs are in `out/linux-qualification/logs/`.
+(`isolation`, `M0`–`M4`, `offline`, `tests`). This final-qualification record is
+the unsharded layout; CI uses the sharded artifact layout described above.
+Every required case emits its `xsh-contract: case <case> pass` marker in the
+module log, including the live netlink probes; off-host observations emit
+`skipped-target` instead of a false mismatch. Logs are in
+`out/linux-qualification/logs/`.
 
 Earlier revisions in this campaign recorded `M1=fail` for an unprefixed xattr
 name, `datetime`/`ssh` failures for missing zoneinfo and `ssh-agent`, a `tests`

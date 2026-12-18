@@ -99,9 +99,18 @@ missing execution attestation, and 1 on a failed gate including an unknown seed.
 ## Continuous integration
 
 On pushes and pull requests to `main`, `.github/workflows/ci.yml` runs
-`make test-ci`: the eight native Linux `qualify` profiles on x86_64 and arm64
-runners. It checks each record's revision and compiler and uploads the records
-and logs. `lint.yml` runs `make lint`. The manually dispatched
+`make test-ci`: the eight logical native Linux `qualify` profiles on x86_64 and
+arm64 runners, partitioned into per-profile CI shards with the offline copies
+split across two shards and the test lanes split across three. On amd64 the
+network test shard shares the isolation/M0 runner to reduce hosted-runner
+slot demand; the logical lane still runs exactly once per architecture. It checks each
+shard record's revision and compiler, then
+a downstream evidence job proves that the shard union is complete and that
+every required test lane succeeded exactly once before uploading the combined
+records and logs. The arm64 M3 shard runs `make lint` before qualification, so
+lint shares a runner already needed by the pipeline instead of occupying an
+extra concurrent job slot; its compiler cache is kept outside the checkout so
+the qualification copy and independent-cache proofs do not see it. The manually dispatched
 `qualification-macos.yml` runs `make test`, the HTTP fuzz corpus, the negative
 controls and full `verify`, then checks and uploads the evidence. CI evidence
 alone does not grant production approval.
