@@ -567,6 +567,7 @@ pub const Arg = enum {
     archive_compression,
     archive_collision,
     archive_source,
+    fs_durability,
     archive_format,
     path_list,
     uint,
@@ -593,6 +594,7 @@ pub const Arg = enum {
 
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
+            .fs_durability => fs_durability,
             .archive_format => archive_format,
             .archive_compression => archive_compression,
             .archive_collision => archive_collision,
@@ -622,7 +624,7 @@ pub const Arg = enum {
             .ssh_session => .ssh_session,
             .any => .any,
             .net_job => .net_job,
-            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
+            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .fs_durability, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
             .uint => .uint,
             .digest => .digest,
             .json_value => .any,
@@ -641,6 +643,7 @@ pub const Arg = enum {
             .optional_uint => table.optional(arena, .uint),
             .archive_compression => archive_codec.compressionType(table, arena),
             .archive_collision => archive_codec.collisionType(table, arena),
+            .fs_durability => table.enumeration(arena, std.math.maxInt(u32), fs_durability.name, fs_durability.variants, null),
             .archive_format => archive_codec.formatType(table, arena),
             .archive_links => archive_extract.policyType(table, arena, archive_extract.Links),
             .archive_special => archive_extract.policyType(table, arena, archive_extract.Special),
@@ -682,6 +685,12 @@ pub const Arg = enum {
             .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
             .uint => ty == .uint or ty == .int,
             .int => ty == .int or ty == .uint,
+            .fs_durability => {
+                if (desc != .enumeration or desc.enumeration.module != std.math.maxInt(u32) or desc.enumeration.payloads != null or
+                    !std.mem.eql(u8, desc.enumeration.name, fs_durability.name) or desc.enumeration.variants.len != fs_durability.variants.len) return false;
+                for (desc.enumeration.variants, fs_durability.variants) |actual, expected| if (!std.mem.eql(u8, actual, expected)) return false;
+                return true;
+            },
             .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, arg.enumeration().?.name),
             .archive_source => ty == .path or ty == .bytes or (desc == .stream and desc.stream == .bytes),
             .path_list => view.isList(ty) and view.item(ty) == .path,
@@ -718,6 +727,8 @@ pub const Arg = enum {
 /// order, which is the order of their runtime ordinals.
 pub const Enumeration = struct { name: []const u8, variants: []const []const u8 };
 
+pub const Durability = enum { Barrier, Full };
+pub const fs_durability: Enumeration = .{ .name = "fs.Durability", .variants = std.meta.fieldNames(Durability) };
 pub const archive_format: Enumeration = .{ .name = archive_codec.format_name, .variants = &archive_codec.format_variants };
 pub const archive_compression: Enumeration = .{ .name = archive_codec.compression_name, .variants = std.meta.fieldNames(archive_codec.Compression) };
 pub const archive_collision: Enumeration = .{ .name = archive_codec.collision_name, .variants = std.meta.fieldNames(archive_codec.Collision) };
@@ -728,7 +739,7 @@ pub const archive_ownership: Enumeration = .{ .name = archive_extract.ownership_
 
 /// The enum a type annotation `module.Name` names.
 pub fn namedEnumeration(module: []const u8, name: []const u8) ?Enumeration {
-    for ([_]Enumeration{ archive_format, archive_compression, archive_collision, archive_links, archive_special, archive_modes, archive_ownership }) |candidate| {
+    for ([_]Enumeration{ fs_durability, archive_format, archive_compression, archive_collision, archive_links, archive_special, archive_modes, archive_ownership }) |candidate| {
         const dot = std.mem.indexOfScalar(u8, candidate.name, '.').?;
         if (std.mem.eql(u8, candidate.name[0..dot], module) and std.mem.eql(u8, candidate.name[dot + 1 ..], name)) return candidate;
     }
@@ -886,6 +897,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .root_fsync = .{ .owner = .root_method, .module = "FsRoot", .name = "fsync", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .rel_path },
+        .{ .name = "durability", .arg = .fs_durability, .optional = true },
     } },
     .root_syncfs = .{ .owner = .root_method, .module = "FsRoot", .name = "syncfs", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
     .root_tempdir = .{ .owner = .root_method, .module = "FsRoot", .name = "tempdir", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{
@@ -904,6 +916,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "data", .arg = .text_or_bytes },
         .{ .name = "mode", .arg = .int, .optional = true },
         .{ .name = "replace", .arg = .str, .optional = true },
+        .{ .name = "durability", .arg = .fs_durability, .optional = true },
     } },
     .root_chmod = .{ .owner = .root_method, .module = "FsRoot", .name = "chmod", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .rel_path },
@@ -1047,6 +1060,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .fs_fsync = .{ .owner = .module, .module = "fs", .name = "fsync", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
+        .{ .name = "durability", .arg = .fs_durability, .optional = true },
     } },
     .fs_root_install_file = .{ .owner = .module, .module = "fs", .name = "root_install_file", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "source_root", .arg = .fs_root },

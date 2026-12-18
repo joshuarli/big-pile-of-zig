@@ -6642,6 +6642,18 @@ const Machine = struct {
         });
     }
 
+    fn syncDurable(fd: std.posix.fd_t, option: ?Slot) std.posix.E {
+        const durability: host_api.Durability = if (option) |value| @enumFromInt(value.tag.ordinal) else .Full;
+        while (true) {
+            const result = if (builtin.os.tag == .macos)
+                std.c.fcntl(fd, if (durability == .Full) std.c.F.FULLFSYNC else std.c.F.BARRIERFSYNC)
+            else
+                std.c.fsync(fd);
+            const code = std.posix.errno(result);
+            if (code != .INTR) return code;
+        }
+    }
+
     fn rootedWriteAtomic(self: *Machine, root: Root, args: HostOperands, span: u32) Error!Slot {
         const io = self.host.io;
         const kind = "fs-root-write";
@@ -6665,7 +6677,8 @@ const Machine = struct {
             const code = std.posix.errno(std.c.fchmod(file.file.handle, @intCast(m)));
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
         }
-        file.file.sync(io) catch |err| return self.rootFileFailure(kind, err, span);
+        const synced = syncDurable(file.file.handle, args.get(5));
+        if (synced != .SUCCESS) return self.hostFailure(kind, null, synced, span);
         const leaf = try self.arena.dupeSentinel(u8, scoped.name, 0);
         const absent = switch (hostStat(scoped.dir.handle, leaf, false)) {
             .errno => |code| if (code == .NOENT) true else return self.hostFailure(kind, null, code, span),
@@ -6687,7 +6700,7 @@ const Machine = struct {
         if (builtin.os.tag == .linux and regular and absent) {
             file.link(io) catch |err| return self.rootFileFailure(kind, err, span);
         } else file.replace(io) catch |err| return self.rootFileFailure(kind, err, span);
-        return self.hostUnit(std.posix.errno(std.c.fsync(scoped.dir.handle)), kind, null, span);
+        return self.hostUnit(syncDurable(scoped.dir.handle, args.get(5)), kind, null, span);
     }
 
     fn rootedReadRegular(self: *Machine, root: Root, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
@@ -6769,7 +6782,7 @@ const Machine = struct {
             .root_fsync => {
                 const fd = rootfs.confine.open(root.fd, path, .read, 0, true) catch |err| return self.rootFileFailure("fs-root-fsync", err, span);
                 defer _ = std.c.close(fd);
-                return self.hostUnit(std.posix.errno(std.c.fsync(fd)), "fs-root-fsync", null, span);
+                return self.hostUnit(syncDurable(fd, args.get(2)), "fs-root-fsync", null, span);
             },
             .root_mkdir, .root_symlink, .root_readlink => return self.rootedEntryCall(call, root.fd, args, span),
             .root_read_regular => return self.rootedReadRegular(root, args, result_type, span),
@@ -13295,7 +13308,7 @@ const Machine = struct {
                 const fd = std.c.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
                 if (fd < 0) return self.hostFailure("fs-fsync", null, std.posix.errno(fd), span);
                 defer _ = std.c.close(fd);
-                return self.hostUnit(std.posix.errno(std.c.fsync(fd)), "fs-fsync", null, span);
+                return self.hostUnit(syncDurable(fd, args.get(1)), "fs-fsync", null, span);
             },
             .fs_sync => {
                 std.c.sync();

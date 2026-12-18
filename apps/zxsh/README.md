@@ -244,7 +244,10 @@ and 8,192 items) and nothing is live at the end.
   `write_atomic` replaces a symlink itself by default. With
   `replace: "regular_or_absent"` it checks the destination without following
   links before renaming. Concurrent writers can change the entry between
-  the check and rename.
+  the check and rename. Rooted `write_atomic` syncs the file before replacement
+  and its parent directory afterward. It and both forms of `fsync` accept
+  `durability: .Barrier` or `.Full` (default). Linux uses `fsync` for both.
+  macOS uses `F_BARRIERFSYNC` and `F_FULLFSYNC` respectively.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
   handles. `with name = handle { ... }` closes the handle on scope exit,
   including early return and failure; aliases observe the same close state.

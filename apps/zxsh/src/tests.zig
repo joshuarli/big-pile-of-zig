@@ -14992,6 +14992,29 @@ test "an inferred proc completes through an if whose branches end in fallible ca
     try testing.expectEqualStrings("hi\nyo\n", ran.stderr);
 }
 
+test "rooted atomic replacement and file sync accept both durability levels" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test atomic_replace { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let root = fs.open_root(dir)?
+        \\  root.write_atomic(p"result", "first", durability: .Barrier)?
+        \\  root.fsync(p"result", durability: .Barrier)?
+        \\  root.write_atomic(p"result", b"second", mode: 0o600, durability: .Full)?
+        \\  fs.fsync(fp"{dir}/result", durability: .Full)?
+        \\  assert root.read_text(p"result")? == "second"
+        \\}
+        \\
+    , root, .zero);
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
 test "an inferred proc with propagated errors returns a unit Result" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
