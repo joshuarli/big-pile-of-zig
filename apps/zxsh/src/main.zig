@@ -35,9 +35,10 @@ fn recordShutdown(signal: std.posix.SIG) callconv(.c) void {
     zxsh.eval.shutdown.record(@intCast(@intFromEnum(signal)));
 }
 
-/// XSH SPEC 12.1: inherited ignored `SIGINT` and `SIGTERM` stay ignored.
+/// Inherited ignored SIGINT and SIGTERM stay ignored. SIGCHLD must retain child exit statuses.
 pub fn installShutdownHandlers() void {
     zxsh.eval.shutdown.clear();
+    std.posix.sigaction(.CHLD, &.{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 }, null);
     const action: std.posix.Sigaction = .{ .handler = .{ .handler = recordShutdown }, .mask = std.posix.sigemptyset(), .flags = std.posix.SA.RESTART };
     for ([_]std.posix.SIG{ .INT, .TERM }) |signal| {
         var previous: std.posix.Sigaction = undefined;

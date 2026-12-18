@@ -7,6 +7,32 @@ const testing = std.testing;
 
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
 
+test "zxsh retains child statuses when its parent ignored SIGCHLD" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    const alloc = testing.allocator;
+    const root = try tmp.dir.realPathFileAlloc(io, ".", alloc);
+    defer alloc.free(root);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(io, test_paths.zxsh, alloc);
+    defer alloc.free(candidate);
+    try tmp.dir.writeFile(io, .{ .sub_path = "child.xsh", .data =
+        \\let status = process.run(process.command_argv("/bin/sh", ["sh", "-c", "exit 7"]))?
+        \\assert status.exited_with(7)
+    });
+    var child = try process.Child.spawn(alloc, io, .{
+        .argv = &.{ candidate, "child.xsh" },
+        .cwd = root,
+        .ignored_signals = &.{@intFromEnum(std.posix.SIG.CHLD)},
+        .stdin = .ignore,
+    });
+    defer child.deinit(io);
+    var output = try child.output(alloc, io, .{ .max_bytes = 4096, .timeout = .{ .duration = .{ .raw = .fromSeconds(3), .clock = .awake } } });
+    defer output.deinit(alloc);
+    try testing.expect(!output.timed_out);
+    try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
+}
+
 test "ordinary zxsh ignores observation variable paths without touching files" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
