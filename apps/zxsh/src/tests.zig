@@ -11546,6 +11546,17 @@ test "Linux CLI handles legacy head option captures under an address-space cap" 
     try testing.expectEqualStrings("", result.stdout);
 }
 
+test "invalid fallback receivers do not expose synthetic handler bindings" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "bad.xsh",
+        \\proc bad() -> Result[Int] { let v = 42 ?? { fail f"bad: {.message}" }; Ok(v) }
+    , .run);
+    try testing.expect(result == .rejected);
+    try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+    try testing.expectEqualStrings("check.fallback-block-result", result.rejected.diagnostics[0].code);
+}
+
 test "Linux CLI lowers deep conditional and compound defaults on the standard stack" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);

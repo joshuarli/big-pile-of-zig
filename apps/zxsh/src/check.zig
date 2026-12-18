@@ -22946,10 +22946,8 @@ const Checker = struct {
                 } else null;
                 if (failure == null) try self.err("check.fallback-block-result", "error fallback block requires a Result value", b.lhs.span, "error fallback block requires a Result value");
                 if (!binding.used) try self.err("check.fallback-block-params", "error fallback block requires one parameter: name it with `{ |error| ... }` or use `.`", b.rhs.span, "error fallback block requires one parameter: name it with `{ |error| ... }` or use `.`");
-                if (failure) |ty| {
-                    const ref = try self.declare(binding.name, ty, false, binding.span);
-                    try self.facts.fallback_bindings.put(self.arena, b.rhs.id, ref);
-                }
+                const ref = try self.declare(binding.name, failure orelse .poison, false, binding.span);
+                try self.facts.fallback_bindings.put(self.arena, b.rhs.id, ref);
                 const handler = b.rhs.kind.block;
                 const raw_payload: ?Type = if (failure == null) null else self.facts.table.view().fallbackPayload(lhs);
                 const fallback_payload: ?Type = if (raw_payload) |payload| blk: {
@@ -22969,6 +22967,7 @@ const Checker = struct {
                     break :blk payload;
                 } else if (diverges(handler)) try self.divergingBlockValue(handler, .expression, fallback_payload) else try self.blockValueExpected(handler, .expression, fallback_payload);
                 self.facts.types[b.rhs.id] = value;
+                if (failure == null) return .poison;
                 if (inferred and descriptor == .variable) {
                     if (value == .poison) return .poison;
                     return (try self.inferProjection(lhs, e.span, .{ .fallback_handler = value })) orelse .poison;
