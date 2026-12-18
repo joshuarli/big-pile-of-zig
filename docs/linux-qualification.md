@@ -112,13 +112,14 @@ interchangeable.
 `tests/gates/linux/check-record.sh` requires each shard record's revision to
 equal `${{ github.sha }}`, its compiler to be 0.17.1, and at least one profile
 to have executed. The shard uploads `qualification-out/linux-qualification/` as
-`qualification-linux-<arch>-<shard>-<sha>`. A downstream per-architecture
-`linux-evidence` job downloads the shard artifacts and runs
-`tests/gates/linux/check-sharded-record.sh`. That check requires every shard
-record to be native and passing, the union to contain the required profile set
-without duplicates, and the build summaries to show every required module unit
-step and fixed test step succeeded in exactly one shard. It uploads the shard
-record directories together as `qualification-linux-<arch>-<sha>`.
+`qualification-linux-<arch>-<shard>-<sha>`. A downstream `linux-evidence`
+job downloads both architectures' shard artifacts and runs
+`tests/gates/linux/check-sharded-record.sh` for each architecture. That check
+requires every shard record to be native, passing, and targeted at the matrix
+architecture; the union to contain the required profile set without duplicates;
+and the build summaries to show every required module unit step and fixed test
+step succeeded in exactly one shard. It uploads both shard record directory
+trees together as `qualification-linux-<sha>`.
 
 ## Known gaps on Linux
 
