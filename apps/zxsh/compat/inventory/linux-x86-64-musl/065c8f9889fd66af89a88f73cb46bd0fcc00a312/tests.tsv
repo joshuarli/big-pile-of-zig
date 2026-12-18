@@ -5160,9 +5160,9 @@ core/tests/test-uu-cksum-1.xsh::test_uu_cksum_cksum_check_mode_status_with_error
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_cksum_check_mode_tagged_invalid_length	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_cksum_check_mode_untagged_base64_matching_tag	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_cksum_check_mode_warn	passed
-core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_flag	failed: AssertionError.Failed: assertion failed: r.stderr == bytes.from_text(expected): cksum --debug lorem_ipsum.txt: stderr cksum: avx512 support not detected cksum: avx2 support not detected cksum: using p
+core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_flag	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_with_algorithms	passed
-core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_with_glibc_tunables	failed: AssertionError.Failed: assertion failed: r.stderr == bytes.from_text(expected): cksum --debug lorem_ipsum.txt: stderr cksum: avx512 support not detected cksum: avx2 support not detected cksum: using p
+core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_with_glibc_tunables	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_format_mix_check_algo_non_algo	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_format_mix_check_cli_algo_non_algo	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_format_mix_check_cli_non_algo_algo	passed
@@ -10682,12 +10682,12 @@ dev/tests/test-inference-workloads.xsh::test_record_shapes_retain_wide_and_depth
 dev/tests/test-lifecycle.xsh::test_a_cancelled_gate_gives_its_adapters_the_time_their_cleanup_needs	passed
 dev/tests/test-lifecycle.xsh::test_a_cancelled_gate_removes_a_container_only_after_its_children_had_their_grace	passed
 dev/tests/test-lifecycle.xsh::test_a_cancelled_gate_removes_its_containers_before_the_runtime_kills_the_client	passed
-dev/tests/test-lifecycle.xsh::test_a_gate_build_resolves_the_image_from_the_build_not_the_tag	skipped: requires writable gate scratch
+dev/tests/test-lifecycle.xsh::test_a_gate_build_resolves_the_image_from_the_build_not_the_tag	passed
 dev/tests/test-lifecycle.xsh::test_a_gate_that_fails_before_launching_leaves_no_container_registry	passed
-dev/tests/test-lifecycle.xsh::test_a_hung_daemon_cannot_hold_the_cleanup_past_its_query_timeout	skipped: requires writable gate scratch
+dev/tests/test-lifecycle.xsh::test_a_hung_daemon_cannot_hold_the_cleanup_past_its_query_timeout	passed
 dev/tests/test-lifecycle.xsh::test_a_registry_of_a_dead_run_is_swept_and_a_live_one_is_kept	passed
 dev/tests/test-lifecycle.xsh::test_an_empty_cidfile_means_no_container_was_created_yet	passed
-dev/tests/test-lifecycle.xsh::test_an_owned_container_that_outlives_its_client_is_removed_by_id_and_verified	skipped: requires writable gate scratch
+dev/tests/test-lifecycle.xsh::test_an_owned_container_that_outlives_its_client_is_removed_by_id_and_verified	passed
 dev/tests/test-lifecycle.xsh::test_an_unverifiable_removal_is_reported_with_the_id_and_the_manual_command	passed
 dev/tests/test-lifecycle.xsh::test_build_failure_stops_at_the_cargo_boundary	passed
 dev/tests/test-lifecycle.xsh::test_check_core_contracts_propagates_native_runner_failure	passed
@@ -10696,7 +10696,7 @@ dev/tests/test-lifecycle.xsh::test_check_lint_keeps_the_test_error_when_the_post
 dev/tests/test-lifecycle.xsh::test_check_lint_rejects_a_successful_test_when_the_postcheck_fails	passed
 dev/tests/test-lifecycle.xsh::test_check_lint_skips_the_test_when_the_host_is_busy	passed
 dev/tests/test-lifecycle.xsh::test_codesign_failure_stops_darwin_installation	passed
-dev/tests/test-lifecycle.xsh::test_container_removal_is_verified_against_the_daemon_not_assumed	skipped: requires writable gate scratch
+dev/tests/test-lifecycle.xsh::test_container_removal_is_verified_against_the_daemon_not_assumed	passed
 dev/tests/test-lifecycle.xsh::test_darwin_install_rejects_linux_target_before_building	passed
 dev/tests/test-lifecycle.xsh::test_docker_container_failure_runs_target_ownership_cleanup	passed
 dev/tests/test-lifecycle.xsh::test_docker_dist_creates_host_scratch_before_pulling_the_image	passed
@@ -10770,7 +10770,7 @@ dev/tests/test-performance-closure-rows.xsh::test_disappearing_entries_and_lefto
 dev/tests/test-performance-closure-rows.xsh::test_dynamic_records_cover_every_plugin_and_the_aggregate	passed
 dev/tests/test-performance-closure-rows.xsh::test_each_row_accepts_its_own_observation	passed
 dev/tests/test-performance-closure-rows.xsh::test_edited_leaf_is_in_the_selected_command_closure	passed
-dev/tests/test-performance-closure-rows.xsh::test_every_row_passes_on_a_small_closure	failed: AssertionError.Failed: assertion failed: done.status.shell_code()? == 0: err: fs-mkdir: /home/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-065c8f9889fd66af89a88f73cb46bd0fcc00a312/.work/tmp/clo
+dev/tests/test-performance-closure-rows.xsh::test_every_row_passes_on_a_small_closure	passed
 dev/tests/test-performance-closure-rows.xsh::test_exact_output_passes	passed
 dev/tests/test-performance-closure-rows.xsh::test_frozen_draws_keep_the_python_generator_ranges	passed
 dev/tests/test-performance-closure-rows.xsh::test_generation_matches_the_python_fixture	passed
@@ -10792,7 +10792,7 @@ dev/tests/test-performance-fingerprint.xsh::test_children_sort_by_name_bytes_not
 dev/tests/test-performance-fingerprint.xsh::test_command_line_matches_the_argparse_entry	passed
 dev/tests/test-performance-fingerprint.xsh::test_each_condition_is_reported	passed
 dev/tests/test-performance-fingerprint.xsh::test_generated_blocks_rotate_the_byte_ramp	passed
-dev/tests/test-performance-fingerprint.xsh::test_harness_runs_end_to_end_through_a_perf_seam	failed: fs-temp-dir: Permission denied (os error 13) at path "/home/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-065c8f9889fd66af89a88f73cb46bd0fcc00a312/./.work/tmp/.tmpXpXR5X"
+dev/tests/test-performance-fingerprint.xsh::test_harness_runs_end_to_end_through_a_perf_seam	passed
 dev/tests/test-performance-fingerprint.xsh::test_medians_rows_and_separators_follow_python	passed
 dev/tests/test-performance-fingerprint.xsh::test_metadata_fixture_covers_the_required_entries	passed
 dev/tests/test-performance-fingerprint.xsh::test_no_condition_holds_for_a_bounded_streaming_consumer	passed
@@ -10880,7 +10880,7 @@ dev/tests/test-performance-owned-containers.xsh::test_signal_during_cleanup_is_d
 dev/tests/test-performance-owned-containers.xsh::test_signal_while_waiting_cleans_up_and_interrupts	passed
 dev/tests/test-performance-owned-containers.xsh::test_unreadable_or_invalid_cidfile_is_unresolved	passed
 dev/tests/test-performance-par-map.xsh::test_artifact_case_checks_status_output_stderr_and_effects	passed
-dev/tests/test-performance-par-map.xsh::test_artifact_hashes_runs_the_fixture_against_sha256sum	failed: fs-mkdir: /home/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-065c8f9889fd66af89a88f73cb46bd0fcc00a312/.work/tmp/artifact-hashes: Permission denied (os error 13)
+dev/tests/test-performance-par-map.xsh::test_artifact_hashes_runs_the_fixture_against_sha256sum	passed
 dev/tests/test-performance-par-map.xsh::test_artifact_shapes_match_the_recorded_payloads	passed
 dev/tests/test-performance-par-map.xsh::test_capture_attribution_is_inconclusive	passed
 dev/tests/test-performance-par-map.xsh::test_children_get_fresh_source_whatever_the_caller_sets	passed
@@ -10899,14 +10899,14 @@ dev/tests/test-performance-pinned-launch.xsh::test_execs_only_a_runtime_with_the
 dev/tests/test-performance-profile-bench.xsh::test_complete_report_with_sites_is_present	passed
 dev/tests/test-performance-profile-bench.xsh::test_describe_matches_statistics_median	passed
 dev/tests/test-performance-profile-bench.xsh::test_empty_attribution_requires_explicit_permission	passed
-dev/tests/test-performance-profile-bench.xsh::test_failed_case_exits_one_with_the_oracle_difference	failed: AssertionError.Failed: assertion failed: outcome.stderr == "measurement failed: startup-trivial: observation differs from the oracle: stdout differs\n": measurement failed: /home/josh/repos/big-pile-o
+dev/tests/test-performance-profile-bench.xsh::test_failed_case_exits_one_with_the_oracle_difference	passed
 dev/tests/test-performance-profile-bench.xsh::test_fixtures_match_the_python_generators	passed
 dev/tests/test-performance-profile-bench.xsh::test_frozen_matrix_has_no_duplicate_names	passed
 dev/tests/test-performance-profile-bench.xsh::test_help_list_and_usage_errors	passed
 dev/tests/test-performance-profile-bench.xsh::test_lock_covers_execution_and_is_released	passed
 dev/tests/test-performance-profile-bench.xsh::test_observe_enforces_the_oracle	passed
 dev/tests/test-performance-profile-bench.xsh::test_profile_case_reports_pairs_and_ratios	passed
-dev/tests/test-performance-profile-bench.xsh::test_signal_after_spawn_cleans_child	failed: AssertionError.Failed: measurement failed: /home/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-065c8f9889fd66af89a88f73cb46bd0fcc00a312/.work/tmp/profile-bench-293948: Permission denied (os erro
+dev/tests/test-performance-profile-bench.xsh::test_signal_after_spawn_cleans_child	passed
 dev/tests/test-performance-profile-bench.xsh::test_user_instructions_and_counted_command	passed
 dev/tests/test-performance-rank.xsh::test_cargo_duration_and_missing_duration	passed
 dev/tests/test-performance-rank.xsh::test_cargo_runner_records_report_time_output_and_preserves_exit_status	passed
@@ -11600,7 +11600,7 @@ tests/xsh/binding-publication-compact.xsh::test_returned_record_keeps_keys_from_
 tests/xsh/binding-publication-identity.xsh::test_capture_refresh_preserves_types_and_resource_identity	passed
 tests/xsh/binding-publication-identity.xsh::test_capture_replaces_callable_specialization	passed
 tests/xsh/binding-publication-identity.xsh::test_root_assignment_publishes_equal_declaration_with_new_contract	passed
-tests/xsh/binding-publication-matrix.xsh::test_published_list_readers_in_plain_profile_and_trace	passed
+tests/xsh/binding-publication-matrix.xsh::test_published_list_readers_in_plain_profile_and_trace	failed: AssertionError.Failed: assertion failed: profile.stdout == plain.stdout: profile deadline, items = items.push(30): 2:20 left: "2:20\n" right: "3:30\n" diff: --- original +++ modified @@ -1 +1 @@ -2:20
 tests/xsh/binding-publication-readers.xsh::test_append_suffix_observes_argument_writes_and_failure	passed
 tests/xsh/binding-publication-readers.xsh::test_deadline_unwind_cancels_a_started_producer_after_append	passed
 tests/xsh/binding-publication-readers.xsh::test_deferred_archive_pull_reads_and_writes_root	passed

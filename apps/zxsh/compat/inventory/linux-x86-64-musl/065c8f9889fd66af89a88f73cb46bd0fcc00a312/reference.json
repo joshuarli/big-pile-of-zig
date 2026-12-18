@@ -2,24 +2,32 @@
   "command": "xsht test --events-jsonl EVENTS (verification profile, from the repository root)",
   "counts": {
     "cancelled": 0,
-    "failed": 8,
+    "failed": 2,
     "not_executed": 0,
-    "passed": 16821,
-    "skipped": 337,
+    "passed": 16831,
+    "skipped": 333,
     "timed_out": 0
   },
-  "events_sha256": "da307ded59c39709767b6234ad4b1295f2f1151ee960b8b2b1f7197ba10fdd83",
+  "events_sha256": "1a33d941c69f4d7efdfa76ad293b22e160d2b4e7eb0abbde83a3df494385e78b",
   "platform": "linux-x86-64-musl",
   "provenance": {
     "build": {
       "cargo_lock_sha256": "9a478728cfbd4cbe8caba706692d44624f14395c04ed88d893cb8929d59ea232",
-      "command": "cargo build --locked --profile verification --target x86_64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper",
+      "command": "taskset -c 8,9,10,11,12,13,14,15 cargo build --locked --offline --profile verification --target x86_64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper",
       "container_image": "bpoz-xsh-test:065c8f98",
-      "container_image_digest": "sha256:73aedaa90b43c1bba1030124fa940bc0da043c8ad6d768b7ad3456866cc153cc",
+      "container_image_digest": "sha256:b47e88459674e96651754b80b7084b1c69a86d4e259a9180e55ab4326eb74183",
       "container_platform": "linux/amd64",
-      "date": "2026-12-17",
+      "date": "2026-12-18",
       "dockerfile": "Dockerfile.test",
       "dockerfile_sha256": "75fa99cfa52516740402b84dc4bcfeb93a80ccb8498779468e4326fada4ec436",
+      "environment": {
+        "CARGO_BUILD_JOBS": "8",
+        "CARGO_INCREMENTAL": "0",
+        "CARGO_PROFILE_VERIFICATION_CODEGEN_UNITS": "1",
+        "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER": "rust-lld",
+        "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS": "-C target-feature=+crt-static -C link-arg=--defsym=__isoc23_sscanf=sscanf -C link-arg=--defsym=__isoc23_strtol=strtol",
+        "HOME": "/home/compat"
+      },
       "profile": "verification",
       "source": "clean detached git worktree at 065c8f9889fd66af89a88f73cb46bd0fcc00a312",
       "target": "x86_64-unknown-linux-musl"
@@ -32,6 +40,7 @@
         "command": "TMPDIR=/tmp ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS",
         "cwd": "repository root",
         "home": "/home/compat",
+        "scratch": "writable .work/tmp in clean runtime worktree",
         "tmpdir": "/tmp",
         "umask": "0022",
         "user": "compat (uid 1000, gid 1000)"
@@ -40,8 +49,8 @@
       "umask": "0022"
     },
     "requalification": {
-      "date": "2026-12-17",
-      "reason": "The earlier local Linux reference hashes could not be reproduced by rebuilding the exact pinned revision in the pinned Dockerfile.test image. This record is a fresh build and full native suite run at the same pin; reference hash verification remains strict against the recorded digests."
+      "date": "2026-12-18",
+      "reason": "The original binaries were unavailable and independent builds at this revision produced different hashes. Retain the exact verified binaries with this receipt for replay."
     },
     "revision": "065c8f9889fd66af89a88f73cb46bd0fcc00a312",
     "toolchain": {
@@ -60,8 +69,8 @@
   },
   "revision": "065c8f9889fd66af89a88f73cb46bd0fcc00a312",
   "selected": 17166,
-  "tests_sha256": "0fb9e075a501756c5f55e7d71dd4ba0262deb4b81be5b68f6d0f649e01f89dd5",
-  "xsh_sha256": "030b91de1128b8acf5dd9eff4560a556642e2714d677d68598673759e52db0c4",
-  "xsh_test_helper_sha256": "a8c82c6f636094a887bc982d34608d9cfcacd8597afd37af986def7c33a95b05",
-  "xsht_sha256": "c9fd3fdd4229cc6e0bc79dce20053559e255e2f55f32393a1064b325e3c53b94"
+  "tests_sha256": "1f1d631193fc5a7bdecb0c2c5fb0a40f4e0b1967944f2b59738a837f9cfdf0d5",
+  "xsh_sha256": "c3f9c5b789aa0d6cc7b6b5a616f86819ec0cc516d24f42426955c2c90621d229",
+  "xsh_test_helper_sha256": "e33bc84e337b50ac26bdb4872f234451e909d7a283e2ab8df7634dbd842a296e",
+  "xsht_sha256": "f513e8f25114d807b4a48602f04902978bea3df4ed263e8347b2e20ad893bebd"
 }
