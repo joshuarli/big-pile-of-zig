@@ -3196,7 +3196,7 @@ test "regex captures are released on reuse and allocation failure" {
     try testing.checkAllAllocationFailures(heap.allocator(), runUnderAllocator, .{ program, 0 });
 }
 
-test "repeated regex captures reuse compiled search storage" {
+test "alternating regex captures reuse compiled search storage" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -3205,12 +3205,14 @@ test "repeated regex captures reuse compiled search storage" {
         const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
             \\for _ in range({d}) {{
             \\  assert rx"^([0-9]*)(.*)$".captures("12B") == ["12B", "12", "B"]
+            \\  assert rx"^([A-Z]+)([0-9]+)$".captures("B12") == ["B12", "B", "12"]
             \\}}
             \\assert rx"^(a)$".captures("a") == ["a", "a"]
             \\
         , .{count}), &.{});
         try testing.expectEqualStrings("", ran.stderr);
         try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqual(0, ran.stats.live_bytes);
         bytes.* = ran.stats.allocated_bytes;
     }
     try testing.expect(allocated[1] < 2 * allocated[0]);
