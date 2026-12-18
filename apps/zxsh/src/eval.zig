@@ -18504,26 +18504,23 @@ const Machine = struct {
         return .{ .result_fail = result };
     }
 
-    fn nextArchiveEntry(self: *Machine, cursor: *StreamCursor) (Error || error{Failed})!Slot {
+    fn nextArchiveEntry(self: *Machine, cursor: *StreamCursor, span: u32) Error!Slot {
         const entries = cursor.source.archive;
         if (cursor.finished or cursor.remaining == 0) return .none;
         const meta = entries.listing.next() catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Failed => {
                 cursor.finished = true;
-                const failure = entries.listing.failure;
-                const message = if (failure.errno) |code| try osErrorMessage(self.arena, code) else failure.message;
-                const shown = if (failure.offset) |offset|
-                    try std.fmt.allocPrint(self.arena, "{s}: {s} (offset {d})", .{ @tagName(failure.kind), message, offset })
-                else
-                    try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ @tagName(failure.kind), message });
-                const kind = try std.fmt.allocPrint(self.arena, "ArchiveError.{s}", .{@tagName(failure.kind)});
-                return self.fail(.{ .adapter_error = .{ .kind = kind, .message = shown, .span = cursor.origin } });
+                return self.archiveFailure(entries);
             },
         } orelse {
             cursor.finished = true;
             return .none;
         };
+        if (std.mem.indexOfScalar(u8, meta.name, 0) != null or std.mem.indexOfScalar(u8, meta.link orelse "", 0) != null) {
+            cursor.finished = true;
+            return self.failureValue("paths cannot contain NUL bytes", "nul-path", span);
+        }
         return self.archiveRecord(entries, meta);
     }
 
@@ -21311,7 +21308,23 @@ const Machine = struct {
                                 entry.* = .none;
                                 break :blk item;
                             },
-                            .archive => try self.nextArchiveEntry(cursor),
+                            .archive => blk: {
+                                const entry = try self.nextArchiveEntry(cursor, inst.span);
+                                if (entry != .result_fail) break :blk entry;
+                                defer self.release(entry);
+                                const prior = entry.result_fail;
+                                const span = prior.payload_span orelse cursor.origin;
+                                if (frame.recovery != null) return self.fail(.{ .result_failure = try self.propagatedFailure(prior, span, null) });
+                                if (self.returnsResult(frame.*)) {
+                                    const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
+                                    return self.returnPropagatedResult(try self.propagatedFailure(prior, span, call), frame.cleanup_base);
+                                }
+                                return self.fail(.{ .adapter_error = .{
+                                    .kind = prior.kindName(),
+                                    .message = try self.arena.dupe(u8, prior.detail.text.bytes),
+                                    .span = span,
+                                } });
+                            },
                             .producer, .foreign => unreachable,
                         };
                         if (value != .none) {

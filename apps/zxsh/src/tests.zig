@@ -36,6 +36,39 @@ test "match widening a Result to Result[Any] preserves success and failure" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "archive pulls return truncated headers and invalid paths to the caller" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.join(arena, &.{ root, "input.tar" });
+    const script =
+        \\proc inspect(location: Path) -> Result[Unit, Error] {
+        \\  let entries = archive.list(location, .Tar)? |> collect()
+        \\  print (entries.len())
+        \\  Ok()
+        \\}
+        \\match inspect(env.get("INPUT")? as Path) {
+        \\  Ok(_) => print "ok"
+        \\  Err(e) => print (e.message)
+        \\}
+        \\
+    ;
+    for ([_]?[]const u8{ null, "12 path=a\x00b\n", "16 linkpath=c\x00d\n" }) |pax| {
+        const tar = if (pax) |header| try @import("archive_list.zig").testTar(&.{
+            .{ "PaxHeader", 'x', header }, .{ "item", '2', "" },
+        }, 1024) else null;
+        defer if (tar) |bytes| testing.allocator.free(bytes);
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "input.tar", .data = tar orelse "not an archive" });
+        const ran = try runCounted(arena, script, &.{.{ "INPUT", path }});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(if (pax == null) "Truncated: archive ended inside a header (offset 14)\n" else "paths cannot contain NUL bytes\n", ran.stdout);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+}
+
 test "archive listing retains ArchiveEntry and matches qualified entry kinds" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -1092,7 +1092,7 @@ fn keptFailure(listing: *const Listing, out: *std.ArrayList(u8)) !Failure {
     return failure;
 }
 
-fn testTar(members: []const struct { []const u8, u8, []const u8 }, trailer: usize) ![]u8 {
+pub fn testTar(members: []const struct { []const u8, u8, []const u8 }, trailer: usize) ![]u8 {
     const gpa = std.testing.allocator;
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
