@@ -8034,7 +8034,7 @@ const Lowerer = struct {
                 value = try self.convertRecordUint(value, payload, at, "value violates UInt constraint in Record");
             }
             const value_type = if (value == ir.none) .unit else self.slots.items[value];
-            if (value_type != dest_type and view.assignable(value_type, payload)) {
+            if (!view.assignable(value_type, dest_type) and view.assignable(value_type, payload)) {
                 if (payload == .unit) {
                     value = ir.none;
                 } else if (value_type == .unit) {
