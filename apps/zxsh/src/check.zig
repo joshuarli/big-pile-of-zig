@@ -5575,9 +5575,9 @@ const Checker = struct {
     }
 
     fn genericSchema(self: *Checker, args: []const *ast.Expr, present: Type) bool {
-        if (args.len != 1 or args[0].kind != .schema_type) return false;
         return switch (self.facts.table.desc(present)) {
-            .map, .set, .nonempty, .result, .typed_result, .@"union" => true,
+            .map => true,
+            .set, .nonempty, .result, .typed_result, .@"union" => args.len == 1 and args[0].kind == .schema_type,
             else => false,
         };
     }
