@@ -16448,7 +16448,7 @@ const Machine = struct {
             .cli_stop = failure.cli_stop,
             .kind = failure.kind,
             .label = failure.kind_label,
-            .origin = if (failure.typed != null) null else failure.origin,
+            .origin = null,
             .payload_span = failure.payload_span,
             .cleanup_rendered = failure.cleanup_rendered,
         };
@@ -25643,6 +25643,7 @@ const Machine = struct {
                 const in_producer = self.frames.items[last_frame].stream != null;
                 const call_site = self.resultFailureCallSpan();
                 const plain_text = e.typed_string and e.annotations == null;
+                const caused = if (e.annotations) |annotations| annotations.cause != null else false;
                 const hook_span = if (self.hook_frame) |depth| self.frames.items[depth - 1].call_span else null;
                 const report_site = call_site orelse hook_span;
                 if (!plain_text and (if (in_producer) self.streamFailureNeedsExcerpt() else report_site != null or crossed)) {
@@ -25660,7 +25661,8 @@ const Machine = struct {
                         try w.writeAll("err: error: propagated error\n");
                     }
                     try w.print("executable: {s}\nat ", .{self.host.executable});
-                } else if (e.annotations) |annotations| {
+                } else if (caused) {
+                    const annotations = e.annotations.?;
                     try w.writeAll("err: ");
                     if (e.typed == null and e.kind_label == null and e.kind == .validation) try w.writeAll("Error.");
                     try w.print("{s}: ", .{e.kindName()});

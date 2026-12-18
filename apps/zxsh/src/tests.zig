@@ -10396,6 +10396,34 @@ test "contextual failure diagnostics show the cause and context" {
     try testing.expect(std.mem.indexOf(u8, err.written(), "caused by: Error.validation: \"inner\"") != null);
 }
 
+test "context-only failures render plainly and caught untyped failures propagate at their new site" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const typed = try runCounted(state.allocator(),
+        \\error Problem = Bad(message: Str)
+        \\proc fail() -> Result[Unit, Problem] { Err(Problem.Bad(message: "bad")) }
+        \\let caught = try { fail()? }
+        \\let decorated = caught.context("stage")
+        \\decorated?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), typed.status);
+    try testing.expect(std.mem.startsWith(u8, typed.stderr, "err: Problem.Bad: bad (stage)\n"));
+    try testing.expect(std.mem.indexOf(u8, typed.stderr, "context \"stage\"") == null);
+    try testing.expect(std.mem.indexOf(u8, typed.stderr, "at t.xsh:5:1-5:11\n") != null);
+    const untyped = try runCounted(state.allocator(),
+        \\proc fail() [error] -> Result[Unit] { fail "bad" }
+        \\let caught = try { fail()? }
+        \\let decorated = caught.context("stage")
+        \\decorated?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), untyped.status);
+    try testing.expect(std.mem.startsWith(u8, untyped.stderr, "err: validation: bad (stage)\n"));
+    try testing.expect(std.mem.indexOf(u8, untyped.stderr, "context \"stage\"") == null);
+    try testing.expect(std.mem.indexOf(u8, untyped.stderr, "at t.xsh:4:1-4:11\n") != null);
+}
+
 test "Bytes.split preserves empty fields and splits an empty separator by raw byte" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
