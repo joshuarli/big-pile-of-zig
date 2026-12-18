@@ -10088,6 +10088,10 @@ const Checker = struct {
             };
             if (self.ctx.inferred_pure) {
                 joined = try self.joinReturnTypes(prior, actual, arm.value.span);
+            } else if (saved_open_tail == expression.id and prior == .unit and self.resultItem(actual) == .unit) {
+                joined = actual;
+            } else if (saved_open_tail == expression.id and actual == .unit and self.resultItem(prior) == .unit) {
+                joined = prior;
             } else if (actual == .null and prior != .unit and !self.facts.table.view().isOptional(prior)) {
                 joined = try self.facts.table.optional(self.arena, prior);
             } else if (prior == .null and actual != .unit and !self.facts.table.view().isOptional(actual)) {
@@ -22014,7 +22018,7 @@ const Checker = struct {
         const constructor = contextualResultConstructor(expression);
         const actual = if (site == .grouped_block_tail)
             try self.checkOperand(expression)
-        else if (constructor)
+        else if (constructor or (value.kind == .if_expr and exprUsesResultContext(value)))
             try self.checkExprExpected(expression, result)
         else switch (expression.kind) {
             .list, .record, .map, .variant, .variant_payload => try self.checkArgType(expression, item, .result_constructor),

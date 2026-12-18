@@ -10020,6 +10020,41 @@ test "typed Result assertions propagate only into AssertionError" {
     try testing.expectEqualStrings("assertion failed: value > 3\nleft: 1\nright: 3\n", ran.stdout);
 }
 
+test "match completion carries the declared Result through conditional constructors" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc recover(r: Result[Int], again: Bool) -> Result[List[Int], Error] {
+        \\  match r {
+        \\    Ok(value) => Ok([value])
+        \\    Err(failure) => if again { Ok([]) } else { Err(failure) }
+        \\  }
+        \\}
+        \\assert recover(Ok(4), false)? == [4]
+        \\assert recover(Err(error.failure("bad")), true)?.is_empty()
+        \\assert (recover(Err(error.failure("bad")), false) ?? [9]) == [9]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "an inferred procedure can finish with either Unit or a fallible Unit call" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc work() -> Result[Unit, Error] { fail "bad" }
+        \\proc help() -> Unit { print "help" }
+        \\proc dispatch(command: Str) [io, error] {
+        \\  match command {
+        \\    "work" => work()
+        \\    else => help()
+        \\  }
+        \\}
+        \\dispatch("help")
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("help\n", ran.stdout);
+}
+
 test "account host calls project a wider passwd entry before verification" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
