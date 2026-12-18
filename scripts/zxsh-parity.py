@@ -109,8 +109,8 @@ PASSING = PROGRESS / 'passing.txt'
 CHECK_TIMEOUT = 60.0
 TEST_TIMEOUT = 60.0
 UNSUPPORTED_SUFFIX = ' is not supported by zxsh yet'
-REFUSED_CALL = 'crypto.ed25519_verify(b"", b"", b"")'
-REFUSED_NAMED_CALL = 'crypto.ed25519_verify(message: b"", public_key: b"", signature: b"")'
+REFUSED_CALL = 'json.declared_keys("{}")'
+REFUSED_NAMED_CALL = 'json.declared_keys(text: "{}")'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
 # Per stream, enforced while the process runs.
@@ -3190,10 +3190,8 @@ def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple
     that zxsh refuses. REFUSED_CALL is that call, and both authored case files spell it as an escaped byte
     string. Rust checks it clean in a [net, error] proc, an [io, error] proc and an unannotated proc, so it
     needs no effect; every linux.* call, which Z6 owns, requires the process effect and fails the [net, error]
-    proc. Among the effect-free calls zxsh refuses, ed25519 verification is outside the Z4 net, ssh, test.mock
-    and archive tickets, only its own stdlib test and snippet use it, and it exposes the native crypto backend
-    whose production claim waits for the BPOZ-11 sign-off at Z7. When zxsh supports it, change REFUSED_CALL and
-    the two case files to another such call."""
+    proc. When zxsh supports json.declared_keys, change both call forms, the two case files and the
+    exact-id witness to another effect-free call that Rust can also execute successfully."""
     return native_case_controls(reference, tool, base, 'cases/bpoz202/check-preparation.xsh', {
         'refused_net': 'unsupported',
         'refused_io': 'unsupported',

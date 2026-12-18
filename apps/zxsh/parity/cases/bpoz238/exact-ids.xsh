@@ -3,7 +3,7 @@ test selected {
 }
 
 proc verified() [error] -> Bool {
-  let _ = crypto.ed25519_verify(b"", b"", b"")?
+  let _ = json.declared_keys("{}")?
   true
 }
 
