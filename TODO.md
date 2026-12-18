@@ -57,15 +57,6 @@ Next: 333
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-194 · P2 · A 262143-element comprehension into bytes.concat times out in zxsht
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/eval.zig list comprehension and bytes.concat; core/tests/test-gnu-cut.xsh
-- **Problem:** The singleton list fix in 2e2c6cf8 removed the quadratic growth. The direct 262143-item test passes in Debug and ReleaseSafe. 4aa8581f checks allocation growth and the full GNU cut boundary. Confirm the unchanged GNU cut file in the full native gate.
-- **Recommendation:** Check core/tests/test-gnu-cut.xsh for watchdog or file rejection under the native Linux runner. Retain the allocation bounds and the unchanged target file.
-- **Fix with:** make-it-fast
-- **Effort:** S
-
 ### BPOZ-288 · P2 · Types, methods and match forms the corpus uses are refused
 
 - **Area:** XSH campaign Z5
@@ -118,15 +109,6 @@ Next: 333
 - **Problem:** The BPOZ-296 lane implemented the rest of the xsht check and lint surface that tests/xsh/tooling-check.xsh and tooling-lint.xsh use (timing line, --strict message, --summary, unknown-option message, duplicate test names, imported parse errors; report .work/tmp/codex/bpoz-296.last). These parts are refused by name with zxsh.unsupported and their tests count as unsupported: `xsht check --annotate` (8 tooling-check tests), `--compare-with` and `--candidate-root` (2), directory arguments and project discovery for check and lint (config-aware discovery through xsht-config.ini include/exclude per directory, import-graph roots for lint; 10 tests plus the earlier discovery refusals), `xsht lint` rules, and `lint --fix` of fixes carried by check diagnostics (Rust applies them with a full reformat). Known differences no consumer test reaches: "duplicate module name" for a test sharing a type or error name and for a type sharing a function name is not reported; check.standard-module-alias (`use env as x`) is missing; statement `f (1, 2)` says "expected `)`" where Rust says "expected `)` after typed command argument"; statement `f.a.b (1)` is a parse error where Rust treats it as a command; `xs |> first .name` with an unresolved receiver omits Rust's extra check.field-access; `{x, 2}` and `{x, true}` are refused rather than reported as parse.set-literal; the timing line attributes all preparation time to the check stage. Recorded by the BPOZ-183 lane for `xsht test`: a timeout's detail differs from Rust when the test was waiting on a command ("canceled: process work was canceled by signal 15" in Rust) or ran a loop directly in its body; zxsht prints results in declaration order where Rust prints them as they finish (the paired comparison sorts them); files still run one after another where Rust schedules across files. Linux Z5 audit: tooling-check.xsh and tooling-lint.xsh tally 6 and 23 unsupported IDs respectively; checked-body comparison and lint rule refusals reproduce directly.
 - **Recommendation:** Read the Rust xsht crate for each option and message, pair each against Rust first (the runner's xsht modes), then implement; an option not yet implemented is refused by name as zxsh.unsupported, never run as something else. Closes when the 35 tests match their recorded outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-310 · P2 · Compound `+=` on an indexed list element copies the element, so split -n r/N is quadratic and a native test is flaky
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/lower.zig place assignment (list_place_get, list_concat, list_set)
-- **Problem:** The indexed append fix landed in 540f9e27. The allocation regression, paired alias and self-append case, pinned split r/1 and r/3 output comparisons and four selected native tests passed on Linux. The original timeout was observed under 12-worker macOS contention. Confirm recovery in the full native gate before closing.
-- **Recommendation:** Run the full native Linux progress gate at the pinned reference. Check test_uu_split_filter_broken_pipe in the results and retain the macOS flake as unverified until that host replays it.
-- **Fix with:** make-it-fast
 - **Effort:** M
 
 ### BPOZ-311 · P2 · The frontier run intermittently records cat-test failures, failing the zxsh-parity gate
@@ -251,8 +233,8 @@ Next: 333
 
 - **Area:** zxsh parity
 - **Where:** Linux target inventory tests.tsv and the corresponding XSH tests
-- **Problem:** All 17,166 cases finished, with ten failures spanning sandbox namespaces, mountpoint, deep paths, unreadable du input, Unix datagram nc and cksum hardware diagnostics.
-- **Recommendation:** Run namespace and mount fixtures on an authorized environment; isolate path length, utility oracles and CPU feature expectations before attributing any remaining repro to XSH.
+- **Problem:** The retained 065c8f98 Linux reference has two failures among 17,166 tests. The sandbox check cannot create a namespace with bwrap. The binding-publication-matrix profile deadline case returned 2:20 where plain execution returned 3:30.
+- **Recommendation:** Restore the qualified binaries with scripts/zxsh-inventory.py --restore-linux-reference. Recheck the sandbox case on an authorized namespace-capable executor and isolate the profile deadline before attributing the outcome to XSH. Keep the retained outcomes intact.
 - **Fix with:** Fixture-qualified reference results and minimal reproductions for confirmed XSH bugs
 - **Effort:** M
 
