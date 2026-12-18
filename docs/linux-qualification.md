@@ -100,8 +100,11 @@ qualification-out qualify`. CI fans the logical profile set out by runner:
 `isolation` and `M0` share one shard, `M1` through `M4` each have one, the
 logical `offline` profile runs as `offline-checkout` and `offline-relocated`,
 and the logical `tests` profile runs as `tests-compress`, `tests-system` and
-`tests-network`. Each shard passes its comma-separated profile list through
-`GATE_LINUX_PROFILES` and executes in the same qualification container.
+`tests-network`. On amd64, `tests-network` shares the `isolation`/`M0` runner
+so the fanout needs 19 concurrent Linux slots rather than 20; the profile still
+runs once on each architecture. Each shard passes its comma-separated profile
+list through `GATE_LINUX_PROFILES` and executes in the same qualification
+container.
 
 The qualification image is rebuilt when the Dockerfile or its copied inputs
 change; otherwise the Actions cache supplies the image. The key has no fallback
@@ -120,8 +123,9 @@ job downloads both architectures' shard artifacts and runs
 requires every shard record to be native, passing, and targeted at the matrix
 architecture; the union to contain the required profile set without duplicates;
 and the build summaries to show every required module unit step and fixed test
-step succeeded in exactly one shard with a nested test execution. It uploads
-both shard record directory trees together as `qualification-linux-<sha>`.
+step succeeded in exactly one shard with a nested test execution. The shard
+count is deliberately not part of the contract; the union is. It uploads both
+shard record directory trees together as `qualification-linux-<sha>`.
 
 ## Known gaps on Linux
 

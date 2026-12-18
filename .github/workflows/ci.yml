@@ -27,8 +27,8 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-26.04
-            shard: isolation-m0
-            profiles: isolation,M0
+            shard: isolation-m0-tests-network
+            profiles: isolation,M0,tests-network
           - arch: amd64
             runner: ubuntu-26.04
             shard: m1
@@ -61,10 +61,6 @@ jobs:
             runner: ubuntu-26.04
             shard: tests-system
             profiles: tests-system
-          - arch: amd64
-            runner: ubuntu-26.04
-            shard: tests-network
-            profiles: tests-network
           - arch: arm64
             runner: ubuntu-26.04-arm
             shard: isolation-m0

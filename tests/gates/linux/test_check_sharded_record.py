@@ -185,6 +185,24 @@ def main() -> None:
         shutil.rmtree(missing_profile / "offline-relocated")
         expect_fail(missing_profile, "sharded profiles do not match")
 
+        combined_shard = temporary_path / "combined-shard"
+        copy_fixture(valid, combined_shard)
+        source = combined_shard / "isolation-m0"
+        target = combined_shard / "isolation-m0-tests-network"
+        source.rename(target)
+        network = combined_shard / "tests-network"
+        for log in (network / "logs").iterdir():
+            log.rename(target / "logs" / log.name)
+        result_path = target / "results.json"
+        combined_result = json.loads(result_path.read_text())
+        network_result = json.loads((network / "results.json").read_text())
+        combined_result["profiles"].extend(network_result["profiles"])
+        combined_result["counts"]["native"] += 1
+        combined_result["counts"]["pass"] += 1
+        result_path.write_text(json.dumps(combined_result))
+        shutil.rmtree(network)
+        expect_pass(combined_shard)
+
         wrong_architecture = temporary_path / "wrong-architecture"
         copy_fixture(valid, wrong_architecture)
         expect_fail(wrong_architecture, "expected aarch64-linux for arm64", "arm64")

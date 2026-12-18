@@ -101,7 +101,9 @@ missing execution attestation, and 1 on a failed gate including an unknown seed.
 On pushes and pull requests to `main`, `.github/workflows/ci.yml` runs
 `make test-ci`: the eight logical native Linux `qualify` profiles on x86_64 and
 arm64 runners, partitioned into per-profile CI shards with the offline copies
-split across two shards and the test lanes split across three. It checks each
+split across two shards and the test lanes split across three. On amd64 the
+network test shard shares the isolation/M0 runner to reduce hosted-runner
+slot demand; the logical lane still runs exactly once per architecture. It checks each
 shard record's revision and compiler, then
 a downstream evidence job proves that the shard union is complete and that
 every required test lane succeeded exactly once before uploading the combined
