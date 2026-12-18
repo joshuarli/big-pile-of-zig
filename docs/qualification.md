@@ -105,7 +105,7 @@ split across two shards and the test lanes split across three. It checks each
 shard record's revision and compiler, then
 a downstream evidence job proves that the shard union is complete and that
 every required test lane succeeded exactly once before uploading the combined
-records and logs. The amd64 M3 shard runs `make lint` before qualification, so
+records and logs. The arm64 M3 shard runs `make lint` before qualification, so
 lint shares a runner already needed by the pipeline instead of occupying an
 extra concurrent job slot; its compiler cache is kept outside the checkout so
 the qualification copy and independent-cache proofs do not see it. The manually dispatched
