@@ -364,7 +364,7 @@ const Run = struct {
             .errno => |code| return self.failOs(.Io, code, null, null),
         };
         if (removed != .SUCCESS) return self.failOs(.Io, removed, null, null);
-        return @as(u32, mode) & 0o777;
+        return @as(u32, mode) & 0o2777;
     }
 
     fn openStage(self: *Run) Error!void {
@@ -652,9 +652,16 @@ const Run = struct {
                 return componentOrder(right.path, left.path);
             }
         }.deeper);
+        const inherited: u32 = switch (self.request.modes) {
+            .Plain => switch (lstat(self.stage, ".")) {
+                .stat => |stat| stat.mode & 0o2000,
+                .errno => |code| return self.failOs(.Io, code, null, "reading the staging directory mode"),
+            },
+            .Exact => 0,
+        };
         for (modes.items) |entry| {
             if (self.target == .existing and try self.isDirectory(self.holder, entry.path)) continue;
-            const code = try self.setMode(self.stage, entry.path, entry.mode);
+            const code = try self.setMode(self.stage, entry.path, entry.mode | inherited);
             if (code != .SUCCESS) return self.failOs(.Io, code, null, "setting a directory mode");
         }
         if (self.target == .fresh) {
@@ -1007,6 +1014,29 @@ fn testExtract(tar: []const u8, dest: []const u8, request: Request) !?Failure {
     full.dest = dest;
     const failure = try extract(std.testing.allocator, arena_state.allocator(), std.testing.io, full) orelse return null;
     return .{ .kind = failure.kind, .message = "", .entry = null };
+}
+
+test "archive extract preserves the inherited set-group-ID bit" {
+    if (builtin.os.tag != .linux) return;
+    const gpa = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base = try std.fmt.allocPrintSentinel(gpa, ".zig-cache/tmp/{s}", .{tmp.sub_path}, 0);
+    defer gpa.free(base);
+    try std.testing.expectEqual(@as(c_int, 0), c.fchmodat(c.AT.FDCWD, base, @intCast(0o2755), 0));
+    const tar = try testTar(gpa, &.{
+        .{ "pkg/a.txt", '0', "", "alpha\n" },
+    });
+    defer gpa.free(tar);
+    const out = try std.fmt.allocPrint(gpa, "{s}/new/out", .{base});
+    defer gpa.free(out);
+    try std.testing.expectEqual(@as(?Failure, null), try testExtract(tar, out, .{ .source = undefined, .dest = undefined, .format = .tar }));
+    const out_z = try std.fmt.allocPrintSentinel(gpa, "{s}", .{out}, 0);
+    defer gpa.free(out_z);
+    try std.testing.expect(lstat(c.AT.FDCWD, out_z).stat.mode & 0o2000 != 0);
+    const member_dir = try std.fmt.allocPrintSentinel(gpa, "{s}/pkg", .{out}, 0);
+    defer gpa.free(member_dir);
+    try std.testing.expect(lstat(c.AT.FDCWD, member_dir).stat.mode & 0o2000 != 0);
 }
 
 test "archive extract publishes a tree with its hard link and refuses an escape" {
