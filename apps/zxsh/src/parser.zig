@@ -2281,22 +2281,12 @@ const Parser = struct {
             self.skipNewlines();
             const atom = try self.parseRetrySelectorAtom();
             if (self.tok.tag == .lbrace) {
-                const cap_start = self.tok.span;
-                var brace_depth: usize = 0;
-                while (true) {
-                    if (self.tok.tag == .lbrace) brace_depth += 1;
-                    if (self.tok.tag == .rbrace) {
-                        brace_depth -= 1;
-                        const cap_end = self.tok.span;
-                        self.advance();
-                        if (brace_depth == 0) {
-                            if (reject == null) reject = .{ .kind = .capture, .span = cap_start.join(cap_end) };
-                            break;
-                        }
-                        continue;
-                    }
-                    if (self.tok.tag == .eof) break;
-                    self.advance();
+                var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+                const pattern = try self.parseBindingFields(&literals);
+                if (atom.kind != .field or literals.items.len != 0) return self.unsupported(on, "retry selection patterns");
+                for (pattern.fields) |field| {
+                    if (field.target != .name or field.target.name == null) return self.unsupported(field.span, "retry field patterns");
+                    if (reject == null) reject = .{ .kind = .capture, .span = field.span };
                 }
             }
             if (self.isIdent("as")) {

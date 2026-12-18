@@ -6363,7 +6363,10 @@ test "retry selectors name the whole failure family and allow inferred error-fre
     try testing.expectEqualStrings("done\n2\n", ran.stdout);
     try expectFirstCode(state.allocator(), "error Other = Failed(message: Str)\nlet r: Result[Unit, AssertionError] = retry [] on (Other) { assert false }\n", "check.pattern-type");
     try expectFirstCode(state.allocator(), "error Other = Failed(message: Str)\nlet r: Result[Unit, AssertionError] = retry [] on (\n  Other\n) { assert false }\n", "check.pattern-type");
-    try expectFirstCode(state.allocator(), "error F = Busy | Gone\nlet r = retry [] on (\n  F.Busy {..} |\n  F.Gone {..}\n) { 5 }\n", "check.pattern-test-binding");
+    const wildcard = try runCounted(state.allocator(), "error F = Busy | Gone\nlet r = retry [] on (\n  F.Busy {..} |\n  F.Gone {..}\n) { 5 }\nprint (r ?? 0)\n", &.{});
+    try testing.expectEqual(@as(u8, 0), wildcard.status);
+    try testing.expectEqualStrings("5\n", wildcard.stdout);
+    try expectFirstCode(state.allocator(), "error F = Busy | Gone\nlet r = retry [] on (\n  F.Busy {..} |\n  F.Gone {message}\n) { 5 }\n", "check.pattern-test-binding");
     try expectRefusedSource(state.allocator(), "proc fails() -> Int { let value = \"x\".parse_int()?; value }\nlet r = retry [] { fails() }\n");
 }
 
