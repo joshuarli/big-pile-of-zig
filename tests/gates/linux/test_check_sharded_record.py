@@ -85,10 +85,13 @@ def valid_fixture(root):
         (root / shard / "logs" / (shard + ".log")).write_text("".join(lines))
 
 
-def run_validator(root):
+def run_validator(root, arch="amd64"):
+    env = os.environ.copy()
+    env["QUALIFICATION_ARCH"] = arch
     return subprocess.run(
         ["sh", str(VALIDATOR), str(root), REVISION],
         cwd=REPO,
+        env=env,
         text=True,
         capture_output=True,
         check=False,
@@ -101,8 +104,8 @@ def expect_pass(root):
         raise AssertionError("valid fixture failed:\n" + result.stdout + result.stderr)
 
 
-def expect_fail(root, needle):
-    result = run_validator(root)
+def expect_fail(root, needle, arch="amd64"):
+    result = run_validator(root, arch)
     output = result.stdout + result.stderr
     if result.returncode == 0:
         raise AssertionError(needle + " fixture unexpectedly passed")
@@ -160,6 +163,10 @@ def main():
         copy_fixture(valid, missing_profile)
         shutil.rmtree(missing_profile / "offline-relocated")
         expect_fail(missing_profile, "sharded profiles do not match")
+
+        wrong_architecture = temporary / "wrong-architecture"
+        copy_fixture(valid, wrong_architecture)
+        expect_fail(wrong_architecture, "expected aarch64-linux for arm64", "arm64")
 
     print("test-check-sharded-record: positive, duplicate, missing, malformed, and incomplete fixtures behaved as required")
 

@@ -22,6 +22,14 @@ fi
 [ -d "$root" ] || die "missing shard results directory: $root"
 command -v jaq >/dev/null 2>&1 || die 'missing required tool: jaq'
 
+expected_target_prefix=
+case "${QUALIFICATION_ARCH:-}" in
+    '') ;;
+    amd64) expected_target_prefix=x86_64 ;;
+    arm64) expected_target_prefix=aarch64 ;;
+    *) die "unknown QUALIFICATION_ARCH: $QUALIFICATION_ARCH" ;;
+esac
+
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-sharded-record.XXXXXX") || die 'cannot create scratch directory'
 cleanup() {
     status=$?
@@ -54,6 +62,13 @@ for results in "$root"/*/results.json; do
     sh tests/gates/linux/check-record.sh "$shard_dir" "$expected_revision" >/dev/null
     execution=$(jaq -r '.execution' "$results")
     [ "$execution" = native ] || die "$shard_name: expected native execution, got $execution"
+    target=$(jaq -r '.target' "$results")
+    if [ -n "$expected_target_prefix" ]; then
+        case "$target" in
+            "$expected_target_prefix"-linux*) ;;
+            *) die "$shard_name: target is $target, expected $expected_target_prefix-linux for $QUALIFICATION_ARCH" ;;
+        esac
+    fi
     not_passed=$(jaq -r '[.profiles[] | select(.status != "pass") | .profile] | join(",")' "$results")
     [ -z "$not_passed" ] || die "$shard_name: profiles did not pass: $not_passed"
     jaq -r '.profiles[].profile' "$results" >> "$profiles"
