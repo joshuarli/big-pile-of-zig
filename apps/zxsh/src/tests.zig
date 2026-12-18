@@ -4143,16 +4143,25 @@ test "record schema requirement Results can be stored and matched" {
     try testing.expectEqualStrings("", err.written());
 }
 
-test "map schema requirements are named as unsupported" {
+test "map schema aliases validate values and support chained lookups" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "type T = Map[Str, Int]\nlet x: Any = [1]\nlet _ = x.require(T)?\n", .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a non-scalar schema argument") != null);
-        },
-    }
+    const ran = try runCounted(arena_state.allocator(),
+        \\type Object = Map[Str, Any]
+        \\type Counts = Map[Str, Int]
+        \\let raw = json.decode("{\"tools\":{\"name\":\"hello\",\"enabled\":true}}")?
+        \\let tools = raw.require(Object)?.get("tools")?.require(Object)?
+        \\print tools.get("name")?.require(Str)?
+        \\let x: Any = [1]
+        \\assert x.require(Counts) is Err(_)
+        \\assert x.require(Object) is Err(_)
+        \\assert tools.get("missing") is Err(_)
+        \\let row: Any = {n: 7}
+        \\print row.require(Counts)?.get("n")?
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("hello\n7\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
 }
 
 test "record type patterns on Any check the value's fields" {
