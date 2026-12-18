@@ -470,8 +470,8 @@ Before the first full `test-unit` run from a fresh checkout, run
 `./scripts/fetch-rustls-python.sh` to provision the locked Rustls Python 3.15
 peer. The tests resolve the cached launcher; set `TLS_INTEROP_PYTHON` to an
 explicit Rustls Python executable only when needed. Linux
-container qualification mounts this Python read-only; set `BPOZ_LINUX_PYTHON_ROOT`
-to the target Linux installation for cross-architecture runs. The M3 downloader
+container qualification uses the same owned Python already baked into the
+architecture-specific qualification image. The M3 downloader
 uses the same interpreter. OpenSSL reference tests require an executable that
 supports the tested TLS 1.3 suites and groups, plus the development libraries
 located by `pkg-config`. The ML-DSA-65 interop tests report a skip when the

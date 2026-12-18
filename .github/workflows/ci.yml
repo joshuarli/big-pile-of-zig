@@ -115,11 +115,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: laputa-systems/buildlib/setup@v0.15.0
-        with:
-          tools: cpython
-          lock: .github/tools.lock.json
-
       - name: Restore qualification image
         id: qualification-image
         uses: actions/cache@v6.1.0

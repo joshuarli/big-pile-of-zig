@@ -35,6 +35,7 @@ COPY --from=build /out/ /
 COPY licenses/musl-COPYRIGHT /usr/share/licenses/musl/COPYRIGHT
 RUN --mount=from=client,source=/ssh.tar.xz,target=/ssh.tar.xz \
     tar -xJf /ssh.tar.xz -C /usr/bin && mkdir -p /var/empty /etc/ssh
+COPY --from=tools /opt/laputa/cpython /opt/laputa/cpython
 
 FROM oci.17166969.xyz/fleet/alpine@sha256:2d75a80170d9754876d0afe00242df944d95f78d69098c39b1651fcb5aa789c4 AS runtime
 COPY --from=build /out/ /

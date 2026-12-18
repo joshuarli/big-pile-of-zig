@@ -71,8 +71,10 @@ release, filesystem fragment size and available blocks. Each `results.json`
 also records the exact revision, host, compiler's native target, compiler
 version, caller execution attestation, and the per-profile exit status and log
 path. The qualification image uses the fleet Alpine base, the fleet OpenSSH client,
-and the same LibreSSL-backed server as the standalone OpenSSH peer. The gate
-uses the vendored Zig compiler.
+and the same LibreSSL-backed server as the standalone OpenSSH peer. It also
+carries the owned Rustls Python interpreter used by TLS interop, so a shard has
+no host-side tool setup beyond checkout and the cached image. The gate uses the
+vendored Zig compiler.
 
 ## Commands
 
