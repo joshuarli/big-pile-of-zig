@@ -979,6 +979,8 @@ pub const Facts = struct {
     main_spreads: std.AutoHashMapUnmanaged(u32, bool) = .empty,
     eager_result_uses: std.AutoHashMapUnmanaged(u32, void) = .empty,
     host_calls: std.AutoHashMapUnmanaged(u32, host.Call) = .empty,
+    user_record: ?Type = null,
+    group_record: ?Type = null,
     /// Conditions of type `Result[Bool]`, which propagate their failure as `?` does.
     result_conditions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// Conditions that test a `Status`, which holds when the process succeeded.
@@ -19614,6 +19616,11 @@ const Checker = struct {
                 .record => .erased_record,
                 .ssh_error => try host_ssh.family(&self.facts.table, self.arena),
                 .socket_address, .optional_socket_address => .any,
+                .user_record, .group_record => blk: {
+                    const shape = if (param.arg == .user_record) &self.facts.user_record else &self.facts.group_record;
+                    if (shape.* == null) shape.* = try param.arg.wanted(&self.facts.table, self.arena);
+                    break :blk shape.*.?;
+                },
                 else => try param.arg.wanted(&self.facts.table, self.arena),
             };
         }

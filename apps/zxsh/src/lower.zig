@@ -6394,18 +6394,34 @@ const Lowerer = struct {
         const present_receiver = guard.present;
         const args = try self.argumentsWithMode(m.args, m.named, self.facts.call_plans.get(expression.id).?, .snapshot);
         const operands = try std.mem.concat(self.arena, u32, &.{ &.{present_receiver}, args });
+        try self.adaptHostOperands(call, operands);
+        const result_ty = self.facts.table.view().present(self.typeOf(expression));
+        const result = try self.temp(result_ty);
+        try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .d = ir.none, .span = try self.spanPair(expression.span, expression.span) });
+        return self.finishGuardedSelection(guard, result);
+    }
+
+    fn adaptHostOperands(self: *Lowerer, call: @import("host.zig").Call, operands: []u32) Error!void {
         for (operands, 0..) |*operand, index| {
             if (operand.* == ir.none) continue;
             const arg = @import("host.zig").operandArg(call, index);
+            const account = switch (arg) {
+                .user_record => self.facts.user_record,
+                .group_record => self.facts.group_record,
+                else => null,
+            };
+            if (account) |wanted| {
+                if (!self.facts.table.view().recordWidthFits(self.slots.items[operand.*], wanted)) continue;
+                const projected = try self.temp(wanted);
+                try self.emit(.{ .op = .record_view, .a = projected, .b = operand.* });
+                operand.* = projected;
+                continue;
+            }
             const widen: ?ir.Type = if (self.slots.items[operand.*] == .uint and arg == .int) .int else if (self.slots.items[operand.*] == .rel_path and arg == .path) .path else null;
             const widened = try self.temp(widen orelse continue);
             try self.copyInto(widened, operand.*);
             operand.* = widened;
         }
-        const result_ty = self.facts.table.view().present(self.typeOf(expression));
-        const result = try self.temp(result_ty);
-        try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .d = ir.none, .span = try self.spanPair(expression.span, expression.span) });
-        return self.finishGuardedSelection(guard, result);
     }
 
     fn hostMethod(self: *Lowerer, expression: *const ast.Expr, call: @import("host.zig").Call, result_type: ir.Type) Error!u32 {
@@ -6414,14 +6430,7 @@ const Lowerer = struct {
         const positional = if (@import("host.zig").codecSchemaCall(call)) method.args[0..2] else method.args;
         const args = try self.argumentsWithMode(positional, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
         const operands = try std.mem.concat(self.arena, u32, &.{ if (receiver) |*value| value[0..1] else &.{}, args });
-        for (operands, 0..) |*operand, index| {
-            if (operand.* == ir.none) continue;
-            const arg = @import("host.zig").operandArg(call, index);
-            const widen: ?ir.Type = if (self.slots.items[operand.*] == .uint and arg == .int) .int else if (self.slots.items[operand.*] == .rel_path and arg == .path) .path else null;
-            const widened = try self.temp(widen orelse continue);
-            try self.copyInto(widened, operand.*);
-            operand.* = widened;
-        }
+        try self.adaptHostOperands(call, operands);
         const result = try self.temp(result_type);
         const schema = if (@import("host.zig").codecSchemaCall(call)) @intFromEnum(self.typeOf(method.args[2])) else ir.none;
         try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .d = schema, .span = try self.spanPair(expression.span, expression.span) });

@@ -9993,6 +9993,21 @@ test "typed Result assertions propagate only into AssertionError" {
     try testing.expectEqualStrings("assertion failed: value > 3\nleft: 1\nright: 3\n", ran.stdout);
 }
 
+test "account host calls project a wider passwd entry before verification" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\type Entry = {name: Str, password: Str, uid: Int, gid: Int, gecos: Str, home: Path, shell: Str}
+        \\proc select(user: Entry) [fs, process, error, env, io] -> Result[Int] {
+        \\  applet.su_session(user, false, false, null, "", [])?
+        \\}
+        \\type GroupEntry = {gid: Int, members: List[Str], name: Str, password: Str}
+        \\proc apply(group: GroupEntry) [fs, error] { fs.chgrp(p"missing", group) }
+    );
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, program));
+}
+
 test "an empty record branch does not close the alternate record schema" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
