@@ -1637,6 +1637,7 @@ def native_case_verdict(expected: str, event: dict | None, preparation_refusals:
 TEST_ROOT = re.compile(r"""(?<![^\s"'])/(?:[^/\s"']+/)*xsh-test-\d+-\d+-\d+-[^/\s"']+""")
 
 LINUX_MOLD_RECORDED_SKIP = 'dev/tests/test-lifecycle.xsh::test_docker_image_and_container_failures_are_staged'
+LINUX_EXT_RECORDED_SKIP = 'core/tests/test-gnu-rm.xsh::test_gnu_rm_ext3_perf_log'
 # Recorded as skipped because the recording host refused unprivileged user or
 # pid namespaces; a host that allows them is scored by the live reference.
 LINUX_NAMESPACE_RECORDED_SKIPS = frozenset({
@@ -1808,7 +1809,8 @@ def live_reference_needed(case_id: str, expected: str | None, verdict: str,
         return True
     if platform != LINUX:
         return False
-    if (case_id == LINUX_MOLD_RECORDED_SKIP or case_id in LINUX_NAMESPACE_RECORDED_SKIPS) and expected == 'skipped':
+    if expected == 'skipped' and (case_id in (LINUX_MOLD_RECORDED_SKIP, LINUX_EXT_RECORDED_SKIP)
+                                  or case_id in LINUX_NAMESPACE_RECORDED_SKIPS):
         return bool(candidate and candidate['outcome'] == 'passed')
     fixture = (LINUX_ENVIRONMENT_FAILURES.get(case_id, (None, None))[0]
                or MOUNTPOINT_SHOW_FAILURES.get(case_id) or CARGO_MUSL_FAILURES.get(case_id))
@@ -1860,6 +1862,9 @@ def recorded_failure_controls() -> tuple[int, int]:
         ('mold-now-passes', LINUX_MOLD_RECORDED_SKIP, 'skipped', passed, LINUX, True),
         ('mold-failure', LINUX_MOLD_RECORDED_SKIP, 'skipped', failed('assertion failed'), LINUX, False),
         ('mold-other-platform', LINUX_MOLD_RECORDED_SKIP, 'skipped', passed, DARWIN, False),
+        ('ext-now-passes', LINUX_EXT_RECORDED_SKIP, 'skipped', passed, LINUX, True),
+        ('ext-failure', LINUX_EXT_RECORDED_SKIP, 'skipped', failed('assertion failed'), LINUX, False),
+        ('ext-other-platform', LINUX_EXT_RECORDED_SKIP, 'skipped', passed, DARWIN, False),
         ('unrelated-skip', 'other.xsh::test', 'skipped', passed, LINUX, False),
         *((f'namespace-skip-{case_id.rsplit("::", 1)[1]}-{suffix}', case_id, 'skipped', candidate, platform, expected)
           for case_id in sorted(LINUX_NAMESPACE_RECORDED_SKIPS)
