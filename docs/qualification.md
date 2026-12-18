@@ -105,7 +105,9 @@ split across two shards and the test lanes split across three. It checks each
 shard record's revision and compiler, then
 a downstream evidence job proves that the shard union is complete and that
 every required test lane succeeded exactly once before uploading the combined
-records and logs. `lint.yml` runs `make lint`. The manually dispatched
+records and logs. The amd64 M3 shard runs `make lint` before qualification, so
+lint shares a runner already needed by the pipeline instead of occupying an
+extra concurrent job slot. The manually dispatched
 `qualification-macos.yml` runs `make test`, the HTTP fuzz corpus, the negative
 controls and full `verify`, then checks and uploads the evidence. CI evidence
 alone does not grant production approval.
