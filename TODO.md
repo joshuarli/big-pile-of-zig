@@ -61,8 +61,8 @@ Next: 333
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/eval.zig list comprehension and bytes.concat; core/tests/test-gnu-cut.xsh
-- **Problem:** Blocked: the owner deferred all performance work on 2026-12-12; unblock when the owner resumes performance work. Found by the native-runner lane at 2c92eebef: `let boundary = bytes.concat([b"a" for _ in range(262143)])` inside a test passes in Rust xsht and exceeds a 5 s limit in the debug zxsht, so the first case of core/tests/test-gnu-cut.xsh hits the 120 s file watchdog and the file is rejected. The cost is not yet attributed between the comprehension, the list growth and bytes.concat.
-- **Recommendation:** Measure each of the three steps at 1e4, 1e5 and 262143 elements in debug and release builds, find the superlinear one, fix it, and pin a bounded-time app test.
+- **Problem:** The singleton list fix in 2e2c6cf8 removed the quadratic growth. The direct 262143-item test passes in Debug and ReleaseSafe. 4aa8581f checks allocation growth and the full GNU cut boundary. Confirm the unchanged GNU cut file in the full native gate.
+- **Recommendation:** Check core/tests/test-gnu-cut.xsh for watchdog or file rejection under the native Linux runner. Retain the allocation bounds and the unchanged target file.
 - **Fix with:** make-it-fast
 - **Effort:** S
 
@@ -124,8 +124,8 @@ Next: 333
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/lower.zig place assignment (list_place_get, list_concat, list_set)
-- **Problem:** Blocked: the owner deferred all performance work on 2026-12-12; unblock when the owner resumes performance work. `buckets[slot] += [item]` lowers to list_place_get into a temporary, list_concat into a new temporary and list_set back, so the inner list is shared with its parent during the concat and every append copies it. core/split.xsh round_robin appends every input line that way: `split -n r/1` over 10,240 lines of 32 bytes takes 2.3 s in a Debug zxsh and 1.2 s in ReleaseSafe, against 0.16 s for Rust XSH (the sample is dominated by Machine.newList, memset and release). core/tests/test-uu-split-1.xsh::test_uu_split_filter_broken_pipe runs that command with a 5 s process timeout; under the native runner's 12 workers on macOS it timed out in 2 of about 10 runs (err: timeout: process timed out at core/tests/support/uu.xsh:189), so the full native run intermittently reports 1 differ. Present at least since 6d2abc90; not caused by the BPOZ-307 fixes.
-- **Recommendation:** Move the element out of its parent for the duration of the compound update (a take that leaves the slot empty, then list_set), so list_concat can append in place when the element is uniquely owned; add a paired case and a timing-insensitive app test that counts element copies.
+- **Problem:** The indexed append fix landed in 540f9e27. The allocation regression, paired alias and self-append case, pinned split r/1 and r/3 output comparisons and four selected native tests passed on Linux. The original timeout was observed under 12-worker macOS contention. Confirm recovery in the full native gate before closing.
+- **Recommendation:** Run the full native Linux progress gate at the pinned reference. Check test_uu_split_filter_broken_pipe in the results and retain the macOS flake as unverified until that host replays it.
 - **Fix with:** make-it-fast
 - **Effort:** M
 
