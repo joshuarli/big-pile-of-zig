@@ -131,7 +131,7 @@ jobs:
         if: steps.qualification-image.outputs.cache-hit == 'true'
         env:
           QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
-        run: tests/gates/linux/qualification-image.sh load
+        run: python3 tests/gates/linux/qualification_image.py load
 
       - name: Native Linux qualification
         env:
@@ -145,12 +145,12 @@ jobs:
         env:
           QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
           BPOZ_LINUX_QUALIFICATION_IMAGE: ${{ env.QUALIFICATION_IMAGE }}
-        run: tests/gates/linux/qualification-image.sh save
+        run: python3 tests/gates/linux/qualification_image.py save
 
       - name: Check recorded revision and compiler
         env:
           EXPECTED_REVISION: ${{ github.sha }}
-        run: sh tests/gates/linux/check-record.sh qualification-out/linux-qualification
+        run: python3 tests/gates/linux/check_record.py qualification-out/linux-qualification
 
       - name: Upload structured evidence
         if: always()
@@ -191,6 +191,9 @@ jobs:
           path: qualification-shards-arm64
           merge-multiple: false
 
+      - name: Check image cache helper
+        run: python3 tests/gates/linux/test_qualification_image.py
+
       - name: Check evidence validator
         run: python3 tests/gates/linux/test_check_sharded_record.py
 
@@ -198,13 +201,13 @@ jobs:
         env:
           EXPECTED_REVISION: ${{ github.sha }}
           QUALIFICATION_ARCH: amd64
-        run: sh tests/gates/linux/check-sharded-record.sh qualification-shards-amd64
+        run: python3 tests/gates/linux/check_sharded_record.py qualification-shards-amd64
 
       - name: Validate arm64 sharded coverage
         env:
           EXPECTED_REVISION: ${{ github.sha }}
           QUALIFICATION_ARCH: arm64
-        run: sh tests/gates/linux/check-sharded-record.sh qualification-shards-arm64
+        run: python3 tests/gates/linux/check_sharded_record.py qualification-shards-arm64
 
       - name: Upload combined evidence
         uses: actions/upload-artifact@v7.0.2

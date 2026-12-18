@@ -109,17 +109,17 @@ changing the Dockerfile is the deliberate refresh path. Each shard log records
 the loaded image ID, so runs with different image content are not treated as
 interchangeable.
 
-`tests/gates/linux/check-record.sh` requires each shard record's revision to
+`tests/gates/linux/check_record.py` requires each shard record's revision to
 equal `${{ github.sha }}`, its compiler to be 0.17.1, and at least one profile
 to have executed. The shard uploads `qualification-out/linux-qualification/` as
 `qualification-linux-<arch>-<shard>-<sha>`. A downstream `linux-evidence`
 job downloads both architectures' shard artifacts and runs
-`tests/gates/linux/check-sharded-record.sh` for each architecture. That check
+`tests/gates/linux/check_sharded_record.py` for each architecture. That check
 requires every shard record to be native, passing, and targeted at the matrix
 architecture; the union to contain the required profile set without duplicates;
 and the build summaries to show every required module unit step and fixed test
-step succeeded in exactly one shard. It uploads both shard record directory
-trees together as `qualification-linux-<sha>`.
+step succeeded in exactly one shard with a nested test execution. It uploads
+both shard record directory trees together as `qualification-linux-<sha>`.
 
 ## Known gaps on Linux
 
