@@ -13,3 +13,10 @@ let incompatible = process.command_argv(shell, ["sh"], detach: true, same_group:
 if let Err(failure) = process.spawn(incompatible) { print (failure.message) }
 let missing = process.command_argv("/no-such-bpoz299-executable", ["missing"])
 if let Err(failure) = process.spawn(missing) { print (failure.message) }
+var attempts = 0
+while attempts < 100 {
+  if (fs.children(p"tmp", stat: false)? |> count()) == 0 { break }
+  attempts += 1
+  time.sleep(10ms)?
+}
+assert (fs.children(p"tmp", stat: false)? |> count()) == 0
