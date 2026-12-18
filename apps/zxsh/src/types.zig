@@ -798,7 +798,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         for (e.variants[0..vi]) |prior| if (std.mem.eql(u8, variant, prior)) return "a repeated enum variant";
                     }
                 },
-                .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .failure or (self.descs[@intFromEnum(t)] == .optional and self.desc(self.descs[@intFromEnum(t)].optional) == .callable)) return "a result of an invalid type",
+                .result => |t| if (!earlier(t, i) or (self.desc(t) == .optional and self.desc(self.desc(t).optional) == .callable)) return "a result of an invalid type",
                 .typed_result => |r| {
                     if (!earlier(r.item, i) or !earlier(r.failure, i)) return "a typed result of invalid types";
                     const failure = self.desc(r.failure);
@@ -827,7 +827,8 @@ fn ViewFor(comptime Descriptor: type) type {
                 .list, .nonempty => |t| if (!earlier(t, i) or (self.isOpaqueReference(t) and self.desc(t) != .callable)) return "a list of an invalid item type",
                 .set => |t| if (!t.isSetItem() or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
-                .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",
+                .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or
+                    (self.isOpaqueReference(m.value) and self.desc(m.value) != .failure)) return "a map of invalid types",
                 .cli_reset_list => |option| if (!earlier(option.list(), i) or self.desc(option.list()) != .list or
                     (option.members[1] != .null and option.members[1] != .bool)) return "invalid resettable CLI list",
                 .optional => |t| {

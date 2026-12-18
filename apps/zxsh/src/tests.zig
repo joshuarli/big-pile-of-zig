@@ -3985,6 +3985,26 @@ test "generic schema arguments are named as unsupported" {
     }
 }
 
+test "caught errors survive storage in a record's map" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Settlement = {causes: Map[Error]}
+        \\var causes: Map[Error] = {}
+        \\match "bad".parse_int() {
+        \\  Err(failure) => { causes = causes.set("task", failure) }
+        \\  Ok(_) => { exit 1 }
+        \\}
+        \\let saved = Settlement(causes:)
+        \\assert saved.causes.get("missing") is Err(_)
+        \\assert saved.causes.get("task") is Ok(_)
+        \\let item = saved.causes.get("task")?
+        \\assert item.message != ""
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "map types with Unit values are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
