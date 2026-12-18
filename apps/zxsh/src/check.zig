@@ -8375,7 +8375,7 @@ const Checker = struct {
                     return self.err("check.try-context", "`assert` requires a Result-returning context", stmt.span, "`assert` requires a Result-returning context");
                 }
                 if (self.ctx.retry_attempt) |attempt| {
-                    if (!try self.joinRetryFailure(attempt, assertion_family, stmt.span)) return;
+                    try self.joinRetryFailure(attempt, assertion_family, stmt.span);
                     if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "an assertion in a pure retry attempt");
                     attempt.assertion_span = stmt.span;
                 } else if (!self.ctx.in_recovery) try self.requireAssertionEffect(stmt.span);
@@ -11224,7 +11224,7 @@ const Checker = struct {
 
     fn checkRunFailure(self: *Checker, span: Span, message: []const u8, note: ?[]const u8, needs_result: bool) error{OutOfMemory}!void {
         if (self.ctx.retry_attempt) |attempt| {
-            _ = try self.joinRetryFailure(attempt, try self.facts.table.processError(self.arena), span);
+            try self.joinRetryFailure(attempt, try self.facts.table.processError(self.arena), span);
             return;
         }
         if (self.ctx.in_recovery) {
@@ -21262,13 +21262,18 @@ const Checker = struct {
         if (item == .poison or self.diags.items.items.len != before) return .poison;
         if (attempt.returning) |returning| try self.facts.retry_returns.put(self.arena, expr.id, returning);
         const result_kind = self.facts.table.desc(item);
-        if (attempt.implicit_stream_failure and (result_kind == .typed_result or (want != null and want.? == .typed_result) or (attempt.failure != null and attempt.failure.? != .any))) {
+        if (attempt.implicit_stream_failure and (result_kind == .typed_result or (want != null and want.? == .typed_result) or (attempt.failure != null and self.facts.table.desc(attempt.failure.?) != .failure))) {
             return self.unsupportedTypeExpr(expr, "implicit stream failure in a retry with a typed failure");
         }
-        // A Result tail already carries its own error type. Every explicit
-        // propagation in this attempt must use that same error representation.
-        if (result_kind == .result or result_kind == .typed_result) {
-            const failure: Type = if (result_kind == .result) .any else result_kind.typed_result.failure;
+        if (result_kind == .result) {
+            if (attempt.failure) |failure| {
+                const broad = try self.facts.table.errorValue(self.arena);
+                if (!self.facts.table.assignable(failure, broad)) return self.unsupportedTypeExpr(expr, "mixed retry failure types");
+            }
+            return item;
+        }
+        if (result_kind == .typed_result) {
+            const failure = result_kind.typed_result.failure;
             if (attempt.failure != null and attempt.failure.? != failure) return self.unsupportedTypeExpr(expr, "mixed retry failure types");
             return item;
         }
@@ -21287,14 +21292,12 @@ const Checker = struct {
             else => null,
         } else null;
         const success = if (never_completes) item_expected orelse returning_payload orelse item else item;
-        if (expected) |context| if (attempt.assertion_span) |assertion_span| {
-            const failure = attempt.failure.?;
+        if (expected) |context| if (attempt.assertion_span != null) {
             const desc = self.facts.table.desc(context);
-            if (desc == .typed_result and desc.typed_result.failure != failure) try self.mismatch(assertion_span, desc.typed_result.failure, failure);
             if (desc == .result or desc == .typed_result) return context;
         };
-        const failure = attempt.failure orelse if (want != null and want.? == .typed_result) want.?.typed_result.failure else .any;
-        return if (failure == .any) self.facts.table.result(self.arena, success) else self.facts.table.typedResult(self.arena, success, failure);
+        const failure = attempt.failure orelse if (want != null and want.? == .typed_result) want.?.typed_result.failure else try self.facts.table.errorValue(self.arena);
+        return self.facts.table.typedResult(self.arena, success, failure);
     }
 
     fn checkPropagationType(self: *Checker, ty: Type, at: Span) error{OutOfMemory}!Type {
@@ -21309,8 +21312,8 @@ const Checker = struct {
                     return .poison;
                 },
             };
-            const failure: Type = if (descriptor == .result) .any else descriptor.typed_result.failure;
-            if (!try self.joinRetryFailure(attempt, failure, at)) return .poison;
+            const failure: Type = if (descriptor == .result) try self.facts.table.errorValue(self.arena) else descriptor.typed_result.failure;
+            try self.joinRetryFailure(attempt, failure, at);
             return item;
         }
         const in_stream = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
@@ -21387,22 +21390,24 @@ const Checker = struct {
         }
     }
 
-    fn joinRetryFailure(self: *Checker, attempt: *RetryAttempt, failure: Type, at: Span) error{OutOfMemory}!bool {
+    fn joinRetryFailure(self: *Checker, attempt: *RetryAttempt, failure: Type, at: Span) error{OutOfMemory}!void {
+        if (attempt.expected_result) |expected| {
+            switch (self.facts.table.desc(expected)) {
+                .result => try self.mismatch(at, try self.facts.table.errorValue(self.arena), failure),
+                .typed_result => |typed| try self.mismatch(at, typed.failure, failure),
+                else => {},
+            }
+        }
         const prior = attempt.failure orelse {
             attempt.failure = failure;
-            return true;
+            return;
         };
-        if (prior == failure) return true;
-        if (!self.convertsToError(prior) or !self.convertsToError(failure)) {
-            try self.unsupported(at, "joining these retry failure types");
-            return false;
+        if (prior == failure or self.facts.table.assignable(failure, prior)) return;
+        if (self.facts.table.assignable(prior, failure)) {
+            attempt.failure = failure;
+            return;
         }
-        attempt.failure = .any;
-        return true;
-    }
-
-    fn convertsToError(self: *Checker, failure: Type) bool {
-        return failure == .any or self.facts.table.desc(failure) == .error_family;
+        attempt.failure = try self.facts.table.errorValue(self.arena);
     }
 
     fn recoveryMethodOperand(self: *Checker, inner: *const ast.Expr, at: Span, expected: ?Type) error{OutOfMemory}!Type {
@@ -26925,7 +26930,7 @@ const Checker = struct {
             } else if (self.facts.funcs[index].declared) |declared| {
                 if (allows(declared, .@"error")) {
                     handles_error = true;
-                    if (!try self.joinRetryFailure(attempt, .any, e.span)) return;
+                    try self.joinRetryFailure(attempt, try self.facts.table.errorValue(self.arena), e.span);
                 }
             } else unsolved_retry_call = true;
         } else if (self.ctx.in_recovery) handles_error = true;

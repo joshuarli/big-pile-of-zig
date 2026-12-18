@@ -5894,7 +5894,7 @@ test "retry selectors name the whole failure family and allow inferred error-fre
     try expectRefusedSource(state.allocator(), "proc fails() -> Int { let value = \"x\".parse_int()?; value }\nlet r = retry [] { fails() }\n");
 }
 
-test "retry joins assertion failures with untyped propagation as Error" {
+test "retry joins mixed supported failures as Error" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const ran = try runCounted(state.allocator(),
@@ -5911,7 +5911,154 @@ test "retry joins assertion failures with untyped propagation as Error" {
     if (ran.status != 0) std.debug.print("{s}", .{ran.stderr});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("done\n3\n", ran.stdout);
-    try expectRefusedSource(state.allocator(), "proc untyped() -> Result[Int] { Err(error.failure(\"untyped\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { let _ = untyped()?; let _ = string_failure()? }\n");
+
+    const cases = [_]struct { source: []const u8, stdout: []const u8 }{
+        .{
+            .source =
+            \\var attempts = 0
+            \\proc string_failure() -> Result[Int, Str] { Err("bad") }
+            \\let result = retry [0ms] {
+            \\  attempts += 1
+            \\  if attempts == 1 { let _ = string_failure()? }
+            \\  assert false
+            \\}
+            \\match result { Ok(_) => print "ok"; Err(AssertionError.Failed {message}) => print "assert"; Err(_) => print "other" }
+            \\print $attempts
+            \\
+            ,
+            .stdout = "assert\n2\n",
+        },
+        .{
+            .source =
+            \\var attempts = 0
+            \\proc untyped() -> Result[Int] { attempts += 1; Err(error.failure("untyped")) }
+            \\proc string_failure() -> Result[Int, Str] { attempts += 1; Err("bad") }
+            \\let result = retry [0ms] {
+            \\  if attempts == 0 {
+            \\    let _ = string_failure()?
+            \\  } else {
+            \\    let _ = untyped()?
+            \\  }
+            \\}
+            \\match result { Ok(_) => print "ok"; Err(_) => print "err" }
+            \\print $attempts
+            \\
+            ,
+            .stdout = "err\n2\n",
+        },
+        .{
+            .source =
+            \\error LocalError = Failed(message: Str)
+            \\var attempts = 0
+            \\proc family_failure() -> Result[Int, LocalError] { attempts += 1; Err(LocalError.Failed(message: "family")) }
+            \\proc string_failure() -> Result[Int, Str] { attempts += 1; Err("bad") }
+            \\let result = retry [0ms] {
+            \\  if attempts == 0 {
+            \\    let _ = string_failure()?
+            \\  } else {
+            \\    let _ = family_failure()?
+            \\  }
+            \\}
+            \\match result { Ok(_) => print "ok"; Err(LocalError.Failed {message}) => print $message; Err(_) => print "other" }
+            \\print $attempts
+            \\
+            ,
+            .stdout = "family\n2\n",
+        },
+        .{
+            .source =
+            \\proc untyped() -> Result[Int] { Err(error.failure("untyped")) }
+            \\let result = retry [] { assert true; untyped() }
+            \\match result { Ok(_) => print "ok"; Err(_) => print "err" }
+            \\
+            ,
+            .stdout = "err\n",
+        },
+        .{
+            .source =
+            \\proc string_failure() -> Result[Int, Str] { Err("bad") }
+            \\let result = retry [] { assert true; let _ = string_failure()? }
+            \\match result { Ok(_) => print "ok"; Err(error) => print $error.message }
+            \\
+            ,
+            .stdout = "bad\n",
+        },
+        .{
+            .source =
+            \\var attempts = 0
+            \\proc untyped() -> Result[Int] { attempts += 1; Err(error.failure("untyped")) }
+            \\proc string_failure() -> Result[Int, Str] { attempts += 1; Err("bad") }
+            \\let result = retry [0ms] {
+            \\  if attempts == 0 { let _ = string_failure()? }
+            \\  assert true
+            \\  untyped()
+            \\}
+            \\match result { Ok(_) => print "ok"; Err(error) => print $error.message }
+            \\print $attempts
+            \\
+            ,
+            .stdout = "untyped\n2\n",
+        },
+        .{
+            .source =
+            \\error LocalError = Failed(message: Str)
+            \\var attempts = 0
+            \\proc untyped() -> Result[Int] { attempts += 1; Err(error.failure("untyped")) }
+            \\proc family_failure() -> Result[Int, LocalError] { attempts += 1; Err(LocalError.Failed(message: "family")) }
+            \\proc string_failure() -> Result[Int, Str] { attempts += 1; Err("bad") }
+            \\let result = retry [0ms] {
+            \\  if attempts == 0 { let _ = string_failure()? }
+            \\  if attempts == 1 { let _ = family_failure()? }
+            \\  untyped()
+            \\}
+            \\match result { Ok(_) => print "ok"; Err(error) => print $error.message }
+            \\print $attempts
+            \\
+            ,
+            .stdout = "family\n2\n",
+        },
+        .{
+            .source =
+            \\error LocalError = Failed(message: Str)
+            \\var attempts = 0
+            \\proc untyped() -> Result[Int] { attempts += 1; Err(error.failure("untyped")) }
+            \\proc family_failure() -> Result[Int, LocalError] { attempts += 1; Err(LocalError.Failed(message: "family")) }
+            \\let result = retry [0ms] {
+            \\  if attempts == 0 { let _ = family_failure()? }
+            \\  untyped()
+            \\}
+            \\match result { Ok(_) => print "ok"; Err(error) => print $error.message }
+            \\print $attempts
+            \\
+            ,
+            .stdout = "untyped\n2\n",
+        },
+    };
+    for (cases) |case| {
+        const mixed = try runCounted(state.allocator(), case.source, &.{});
+        if (mixed.status != 0) std.debug.print("{s}", .{mixed.stderr});
+        try testing.expectEqual(@as(u8, 0), mixed.status);
+        try testing.expectEqualStrings(case.stdout, mixed.stdout);
+    }
+    try expectRefusedSource(state.allocator(), "proc untyped() -> Result[Int] { Err(error.failure(\"untyped\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { let _ = string_failure()?; untyped() }\n");
+    try expectRefusedSource(state.allocator(), "proc untyped() -> Result[Int] { Err(error.failure(\"untyped\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { let _ = untyped()?; string_failure() }\n");
+    try expectFirstCode(state.allocator(), "proc untyped() -> Result[Int] { Err(error.failure(\"untyped\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result: Result[Unit, Error] = retry [] { let _ = untyped()?; let _ = string_failure()? }\n", "check.type-mismatch");
+    try expectFirstCode(state.allocator(), "proc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result: Result[Unit, Str] = retry [] { assert true; let _ = string_failure()? }\n", "check.type-mismatch");
+
+    const display_cases = [_][]const u8{
+        "proc untyped() -> Result[Int] { Err(error.failure(\"untyped\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { let _ = untyped()?; let _ = string_failure()? }\nprint $result\n",
+        "proc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { assert true; let _ = string_failure()? }\nprint $result\n",
+        "error LocalError = Failed(message: Str)\nproc family_failure() -> Result[Int, LocalError] { Err(LocalError.Failed(message: \"bad\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { let _ = family_failure()?; let _ = string_failure()? }\nprint $result\n",
+    };
+    for (display_cases) |source| {
+        switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |rejected| {
+                try testing.expectEqualStrings("check.display-conversion", rejected.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, rejected.diagnostics[0].label, "Result[Unit, Error]") != null);
+            },
+        }
+    }
 }
 
 test "removed membership methods are rejected on maps and records" {

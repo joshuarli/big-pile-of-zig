@@ -747,7 +747,7 @@ fn checkRetryFailure(slots: Slots, source: ir.Type, destination: u32) ?[]const u
     const target_desc = slots.table().desc(target_type);
     return switch (source_desc) {
         .result => if (target_desc == .result) null else "bad retry failure type",
-        .typed_result => |typed| if (target_desc == .typed_result and target_desc.typed_result.failure == typed.failure) null else if (target_desc == .result and slots.table().desc(typed.failure) == .error_family) null else "bad retry failure type",
+        .typed_result => |typed| if (target_desc == .typed_result and target_desc.typed_result.failure == typed.failure) null else if (target_desc == .result and (typed.failure == .str or slots.table().desc(typed.failure) == .error_family)) null else "bad retry failure type",
         else => "bad retry failure type",
     };
 }
