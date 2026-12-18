@@ -7681,6 +7681,26 @@ test "text adapters release allocations on failure" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "suspended stream cleanups restore context labels" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\stream rows() [error] -> Stream[Int] {
+        \\  ctx "phase" {
+        \\    yield 1
+        \\    let parsed = "bad".parse_int()?
+        \\    yield parsed
+        \\  }
+        \\}
+        \\rows() |> each { |n| let _ = n }
+        \\
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqual(@as(usize, 2), std.mem.count(u8, ran.stderr, "invalid integer `bad` (ctx: phase)"));
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "allocation failures release contextualized retry errors" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
