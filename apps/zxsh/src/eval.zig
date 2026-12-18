@@ -2456,7 +2456,7 @@ const Machine = struct {
     /// Reuse one released success box for the next result.
     spare_success: ?*ResultSuccess = null,
     legacy_matches: std.StringHashMapUnmanaged(?bool) = .empty,
-    regex_search: ?*RegexSearch = null,
+    regex_searches: [2]?*RegexSearch = .{ null, null },
     net_runtime: ?*net_transport.Transport = null,
     test_mocks: test_mock.Registry(Slot) = .{},
     net_jobs: NetJobs = .{},
@@ -2516,7 +2516,7 @@ const Machine = struct {
         var legacy_keys = self.legacy_matches.keyIterator();
         while (legacy_keys.next()) |key| self.heap.free(key.*);
         self.legacy_matches.deinit(self.heap);
-        self.clearRegexSearch();
+        for (self.regex_searches) |entry| if (entry) |search| self.freeRegexSearch(search);
         if (self.net_runtime) |transport| transport.destroy();
         self.test_mocks.deinit(self.heap, self, release);
         self.* = undefined;
@@ -5140,9 +5140,7 @@ const Machine = struct {
         cache: regex.Cache,
     };
 
-    fn clearRegexSearch(self: *Machine) void {
-        const previous = self.regex_search orelse return;
-        self.regex_search = null;
+    fn freeRegexSearch(self: *Machine, previous: *RegexSearch) void {
         previous.cache.deinit();
         previous.compiled.deinit();
         self.heap.free(previous.pattern);
@@ -5150,10 +5148,17 @@ const Machine = struct {
     }
 
     fn cachedRegexSearch(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!*RegexSearch {
-        if (self.regex_search) |previous| {
-            if (std.mem.eql(u8, previous.pattern, pattern)) return previous;
+        for (self.regex_searches, 0..) |entry, index| {
+            const previous = entry orelse continue;
+            if (std.mem.eql(u8, previous.pattern, pattern)) {
+                if (index != 0) std.mem.swap(?*RegexSearch, &self.regex_searches[0], &self.regex_searches[1]);
+                return previous;
+            }
         }
-        self.clearRegexSearch();
+        if (self.regex_searches[1]) |old| {
+            self.regex_searches[1] = null;
+            self.freeRegexSearch(old);
+        }
         const search = try self.heap.create(RegexSearch);
         errdefer self.heap.destroy(search);
         search.pattern = try self.heap.dupe(u8, pattern);
@@ -5164,7 +5169,8 @@ const Machine = struct {
         };
         errdefer search.compiled.deinit();
         search.cache = try search.compiled.cache(self.heap);
-        self.regex_search = search;
+        self.regex_searches[1] = self.regex_searches[0];
+        self.regex_searches[0] = search;
         return search;
     }
 
