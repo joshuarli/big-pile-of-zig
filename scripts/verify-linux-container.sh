@@ -62,8 +62,20 @@ if [ "$mode" = qualify ]; then
     fi
 fi
 
-image=$("$docker" build --quiet --platform "linux/$arch" --target qualification \
-    -f "$source/tests/peers/ssh/Dockerfile.openssh" "$source/tests/peers/ssh")
+image_tag=${BPOZ_LINUX_QUALIFICATION_IMAGE:-}
+if [ -n "$image_tag" ] && "$docker" image inspect "$image_tag" >/dev/null 2>&1; then
+    image=$image_tag
+else
+    image=$("$docker" build --quiet --platform "linux/$arch" --target qualification \
+        -f "$source/tests/peers/ssh/Dockerfile.openssh" "$source/tests/peers/ssh")
+    if [ -n "$image_tag" ]; then
+        "$docker" tag "$image" "$image_tag" >/dev/null || die "could not tag the qualification image"
+        image=$image_tag
+    fi
+fi
+image_id=$("$docker" image inspect "$image" --format '{{.Id}}') || die 'could not inspect the qualification image'
+printf 'verify-linux-container: image %s\n' "$image_id"
+
 if [ "$mode" = verify ]; then
     "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
         -e "VERIFY_EXECUTION=$execution" -e TLS_INTEROP_PYTHON=/tls-python/bin/python3.15 \
@@ -76,6 +88,7 @@ else
         --cap-add=SYS_ADMIN --cap-add=NET_ADMIN \
         --security-opt apparmor=unconfined \
         -e "VERIFY_EXECUTION=$execution" -e TLS_INTEROP_PYTHON=/tls-python/bin/python3.15 \
+        -e "GATE_LINUX_PROFILES=${GATE_LINUX_PROFILES-}" \
         -v "$python_root:/tls-python:ro" \
         -v "$source:/src-ro:ro" -v "$outdir:/out" \
         "$image" \

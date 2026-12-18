@@ -19,7 +19,7 @@ defaults:
 
 jobs:
   linux:
-    name: linux-${{ matrix.arch }}
+    name: linux-${{ matrix.arch }}-${{ matrix.shard }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -27,15 +27,92 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-26.04
+            shard: isolation-m0
+            profiles: isolation,M0
+          - arch: amd64
+            runner: ubuntu-26.04
+            shard: m1
+            profiles: M1
+          - arch: amd64
+            runner: ubuntu-26.04
+            shard: m2
+            profiles: M2
+          - arch: amd64
+            runner: ubuntu-26.04
+            shard: m3
+            profiles: M3
+          - arch: amd64
+            runner: ubuntu-26.04
+            shard: m4
+            profiles: M4
+          - arch: amd64
+            runner: ubuntu-26.04
+            shard: offline-checkout
+            profiles: offline-checkout
+          - arch: amd64
+            runner: ubuntu-26.04
+            shard: offline-relocated
+            profiles: offline-relocated
+          - arch: amd64
+            runner: ubuntu-26.04
+            shard: tests-compress
+            profiles: tests-compress
+          - arch: amd64
+            runner: ubuntu-26.04
+            shard: tests-system
+            profiles: tests-system
+          - arch: amd64
+            runner: ubuntu-26.04
+            shard: tests-network
+            profiles: tests-network
           - arch: arm64
             runner: ubuntu-26.04-arm
-    timeout-minutes: 120
+            shard: isolation-m0
+            profiles: isolation,M0
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            shard: m1
+            profiles: M1
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            shard: m2
+            profiles: M2
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            shard: m3
+            profiles: M3
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            shard: m4
+            profiles: M4
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            shard: offline-checkout
+            profiles: offline-checkout
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            shard: offline-relocated
+            profiles: offline-relocated
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            shard: tests-compress
+            profiles: tests-compress
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            shard: tests-system
+            profiles: tests-system
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+            shard: tests-network
+            profiles: tests-network
+    timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      QUALIFICATION_IMAGE: "bpoz-linux-qualification:${{ matrix.arch }}"
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: laputa-systems/buildlib/setup@v0.15.0
@@ -43,10 +120,32 @@ jobs:
           tools: cpython jaq
           lock: .github/tools.lock.json
 
+      - name: Restore qualification image
+        id: qualification-image
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
+          key: linux-qualification-image-${{ matrix.arch }}-${{ hashFiles('tests/peers/ssh/Dockerfile.openssh', 'tests/peers/ssh/entry-openssh.sh', 'tests/peers/ssh/licenses/**') }}
+
+      - name: Load qualification image
+        if: steps.qualification-image.outputs.cache-hit == 'true'
+        env:
+          QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
+        run: docker load -i "$QUALIFICATION_IMAGE_TAR"
+
       - name: Native Linux qualification
         env:
           QUALIFICATION_ARCH: ${{ matrix.arch }}
+          GATE_LINUX_PROFILES: ${{ matrix.profiles }}
+          BPOZ_LINUX_QUALIFICATION_IMAGE: ${{ env.QUALIFICATION_IMAGE }}
         run: make test-ci
+
+      - name: Save qualification image
+        if: always() && steps.qualification-image.outputs.cache-hit != 'true'
+        env:
+          QUALIFICATION_IMAGE_TAR: ${{ runner.temp }}/qualification-image-${{ matrix.arch }}.tar
+          BPOZ_LINUX_QUALIFICATION_IMAGE: ${{ env.QUALIFICATION_IMAGE }}
+        run: docker save -o "$QUALIFICATION_IMAGE_TAR" "$BPOZ_LINUX_QUALIFICATION_IMAGE"
 
       - name: Check recorded revision and compiler
         env:
@@ -57,6 +156,48 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: qualification-linux-${{ matrix.arch }}-${{ github.sha }}
+          name: qualification-linux-${{ matrix.arch }}-${{ matrix.shard }}-${{ github.sha }}
           path: qualification-out/linux-qualification/
+          if-no-files-found: error
+
+  linux-evidence:
+    name: linux-evidence-${{ matrix.arch }}
+    needs: linux
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+          - arch: arm64
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: laputa-systems/buildlib/setup@v0.15.0
+        with:
+          tools: jaq
+          lock: .github/tools.lock.json
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: qualification-linux-${{ matrix.arch }}-*-${{ github.sha }}
+          path: qualification-shards
+          merge-multiple: false
+
+      - name: Validate complete sharded coverage
+        env:
+          EXPECTED_REVISION: ${{ github.sha }}
+        run: sh tests/gates/linux/check-sharded-record.sh qualification-shards "$EXPECTED_REVISION"
+
+      - name: Upload combined evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: qualification-linux-${{ matrix.arch }}-${{ github.sha }}
+          path: qualification-shards/
           if-no-files-found: error

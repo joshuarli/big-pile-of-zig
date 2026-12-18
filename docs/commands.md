@@ -60,6 +60,12 @@ QUALIFY_OPTIMIZE=ReleaseFast ./zig build qualification-handshake
 ./zig build qualification-all
 ```
 
+`test-unit-<module>` names the same package-owned lane that
+`test-unit -Dmodule=<module>` selects; `fuzz-http` likewise names the HTTP
+corpus lane selected by `fuzz -Dmodule=http`. They exist so one build
+invocation can aggregate several module lanes without a module filter; use the
+filtered form when iterating on one module manually.
+
 To qualify an owned Zig 0.17.1 candidate, verify its archive against a trusted
 producer manifest and extract it into a private directory. Use the absolute
 installation prefix containing `bin/zig` and `lib/zig`. Record the payload
@@ -846,7 +852,9 @@ TCP and `AF_UNIX` and requires external TCP to be unreachable.
 
 `./scripts/gate-linux.sh offline` replays the committed tree's `check`, `stdx`
 unit, component and graph lanes in fresh and relocated checkouts with isolated
-source reads and independent caches.
+source reads and independent caches. CI runs the two independent copies as the
+`offline-checkout` and `offline-relocated` shards; the unsharded `offline`
+profile remains the local and final-qualification lane.
 
 `VERIFY_EXECUTION=native ./scripts/gate-linux.sh all` runs the required
 profiles — `isolation`, `M0` through `M4`, `offline`, the contract registry lane
@@ -860,9 +868,22 @@ profile fails or is unavailable. `VERIFY_EXECUTION=emulated` records every
 profile unavailable without executing a lane, because Rosetta kills the
 compiler; it never claims a pass.
 
+`VERIFY_EXECUTION=native ./scripts/gate-linux.sh profiles PROFILE...` runs a
+selected subset and writes the same record shape. The offline profile has two
+CI shards, `offline-checkout` and `offline-relocated`; the test profile has
+three, `tests-compress`, `tests-system` and `tests-network`. Together the test
+shards run the fixed lanes and every required module exactly once. The
+unsharded `offline` and `tests` profiles remain the full local and
+final-qualification lanes.
+
+Set `GATE_LINUX_PROFILES` to a comma-separated profile list when invoking
+`verify-linux-container.sh` in `qualify` mode to run the same subset inside the
+container. An empty value runs `all`.
+
 `./scripts/verify-linux-container.sh arm64 native <clean-checkout> <out-dir> qualify`
-runs the same `all` profile set on native `linux/arm64` in the digest-pinned
-Alpine container and copies results and logs to `<out-dir>/linux-qualification/`.
+runs the selected profile set (`all` unless `GATE_LINUX_PROFILES` selects a
+subset) on native `linux/arm64` in the digest-pinned Alpine container and copies
+results and logs to `<out-dir>/linux-qualification/`.
 Qualify mode adds `SYS_ADMIN` and `NET_ADMIN` and disables Docker's default
 AppArmor profile for that container, which otherwise denies the mounts used by
 the inner sandbox. Before running the profiles it checks that the sandbox hides
