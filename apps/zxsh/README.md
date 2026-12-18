@@ -1167,6 +1167,11 @@ The loop body can push more items while iterating. A push after exhaustion
 fails with `stream-push`. Leaving the loop early cancels the queue, and a
 later push fails with `stream-canceled`.
 
+In `for item in work |> par-map(jobs: n) { |x| ... } { ... }`, a queue
+feeds up to `n` workers. The loop receives results in completion order
+and can push new work as slots become free. A nullable callback result
+is unsupported. Early exit cancels outstanding work and waits for cleanup.
+
 `par-map(jobs: 1)` accepts a block, named callback or field projection.
 A List can omit the worker count or supply a positive count at runtime.
 The default uses the available CPU count up to six. A value-producing block

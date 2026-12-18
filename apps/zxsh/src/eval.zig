@@ -1249,7 +1249,7 @@ const StreamCursor = struct {
         process_lines: *ProcessLines,
         directory: *DirectoryEntries,
         directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
-        queue: struct { entries: *ListObj, next: usize = 0, canceled: bool = false },
+        queue: struct { entries: *ListObj, next: usize = 0, canceled: bool = false, work: ?*WorkList = null },
         archive: *ArchiveEntries,
         codec_sequence: *CodecSequence,
         /// A stream that crossed into a multi-worker par-map stage; pulling
@@ -2302,6 +2302,7 @@ test "par-map bounds workers and arbitrates independently reported failures by i
 }
 
 const ParallelStage = struct {
+    first_index: usize = 0,
     parent: *const Machine,
     slots: []const Slot,
     input: []const Slot,
@@ -2384,6 +2385,116 @@ const ParallelWorker = struct {
             stage.output[worker.index] = machine.returned.?;
         }
         machine.returned = null;
+    }
+};
+
+const WorkList = struct {
+    dispatched: usize = 0,
+    function: u32,
+    jobs: usize,
+    running: std.ArrayList(*Item) = .empty,
+    mutex: std.Io.Mutex = .init,
+    ready: std.Io.Condition = .init,
+    first: ?*Item = null,
+    last: ?*Item = null,
+    stopped: bool = false,
+
+    const io = ParallelAllocator.sync_io;
+    const Item = struct {
+        work: *WorkList,
+        snapshot: Machine,
+        stage: ParallelStage,
+        worker: ParallelWorker,
+        output: [1]Slot = .{.none},
+        thread: std.Thread,
+        next: ?*Item = null,
+
+        fn run(item: *Item) void {
+            item.worker.run();
+            const work = item.work;
+            work.mutex.lockUncancelable(io);
+            defer work.mutex.unlock(io);
+            if (item.worker.failure != null or item.worker.transferred) work.stopped = true;
+            if (work.last) |last| last.next = item else work.first = item;
+            work.last = item;
+            work.ready.signal(io);
+        }
+
+        fn destroy(item: *Item, parent: *Machine) void {
+            const worker = &item.worker;
+            worker.machine.release(item.output[0]);
+            if (worker.control) |value| worker.machine.release(value);
+            worker.machine.deinit();
+            worker.environment.deinit();
+            item.snapshot.deinit();
+            worker.arena.deinit();
+            parent.heap.destroy(item);
+        }
+    };
+
+    fn start(work: *WorkList, parent: *Machine, slots: []const Slot, input: Slot, span: u32) (Error || error{Failed})!void {
+        try work.running.ensureUnusedCapacity(parent.heap, 1);
+        const item = try parent.heap.create(Item);
+        errdefer parent.heap.destroy(item);
+        item.* = .{ .work = work, .snapshot = undefined, .stage = undefined, .worker = undefined, .thread = undefined };
+        const heap = std.heap.smp_allocator;
+        item.worker = .{
+            .stage = &item.stage, .arena = .init(heap), .machine = undefined, .environment = undefined,
+        };
+        errdefer item.worker.arena.deinit();
+        const arena = item.worker.arena.allocator();
+        const env = try arena.create(std.process.Environ.Map);
+        env.* = try parent.activeEnv().clone(arena);
+        item.worker.environment = .{ .base = env, .parallel_depth = parent.parallel_depth };
+        item.worker.machine = .{
+            .arena = arena, .heap = heap, .host = parent.host, .p = parent.p, .capture_return = true,
+            .cwd = try arena.dupe(u8, parent.cwd), .process_cwd = parent.process_cwd,
+            .inherited_deadline = if (parent.nearestWithin()) |scope| scope.when else null,
+            .parallel_depth = parent.parallel_depth + 1,
+        };
+        item.snapshot = .{ .arena = arena, .heap = arena, .host = parent.host, .p = parent.p };
+        const snapshot = &item.snapshot;
+        snapshot.initialized = try arena.dupe(bool, parent.initialized);
+        snapshot.globals = try arena.alloc(Slot, parent.globals.len);
+        @memset(snapshot.globals, .none);
+        const captures = parent.p.functions[work.function].worker_slots.?;
+        const saved = try arena.alloc(Slot, slots.len);
+        @memset(saved, .none);
+        for (parent.globals, 0..) |value, index| {
+            if (parent.initialized[index]) snapshot.globals[index] = try snapshot.captureForWork(parent, value, span);
+        }
+        for (parent.p.extra[captures.start + 1..captures.end()]) |slot| saved[slot] = try snapshot.captureForWork(parent, slots[slot], span);
+        const source = try arena.alloc(Slot, 1);
+        source[0] = try snapshot.captureForWork(parent, input, span);
+        item.stage = .{ .parent = snapshot, .slots = saved, .input = source, .output = &item.output, .function = work.function, .span = span, .first_index = work.dispatched };
+        item.thread = std.Thread.spawn(.{}, Item.run, .{item}) catch |err| {
+            const message = try std.fmt.allocPrint(parent.arena, "could not start a par-map worker: {s}", .{@errorName(err)});
+            return parent.fail(.{ .runtime_error = .{ .kind = "stream-jobs", .message = message, .span = span } });
+        };
+        work.running.appendAssumeCapacity(item);
+        work.dispatched += 1;
+    }
+
+    fn take(work: *WorkList) *Item {
+        work.mutex.lockUncancelable(io);
+        while (work.first == null) work.ready.waitUncancelable(io, &work.mutex);
+        const item = work.first.?;
+        work.first = item.next;
+        if (work.first == null) work.last = null;
+        work.mutex.unlock(io);
+        item.thread.join();
+        _ = work.running.swapRemove(std.mem.indexOfScalar(*Item, work.running.items, item).?);
+        return item;
+    }
+
+    fn close(work: *WorkList, parent: *Machine) void {
+        for (work.running.items) |item| item.stage.stop.canceled.store(true, .release);
+        for (work.running.items) |item| {
+            item.thread.join();
+            item.destroy(parent);
+        }
+        work.running.deinit(parent.heap);
+        parent.heap.destroy(work);
     }
 };
 
@@ -2786,7 +2897,10 @@ const Machine = struct {
                     self.heap.destroy(entries);
                 },
                 .directory_snapshot => |snapshot| self.release(.{ .list = snapshot.entries }),
-                .queue => |queue| self.release(.{ .list = queue.entries }),
+                .queue => |queue| {
+                    if (queue.work) |work| work.close(self);
+                    self.release(.{ .list = queue.entries });
+                },
                 .codec_sequence => |sequence| {
                     self.closeCodecSequence(stream);
                     self.heap.destroy(sequence);
@@ -3602,7 +3716,65 @@ const Machine = struct {
         return false;
     }
 
-    const ParallelOutcome = union(enum) { list: *ListObj, returned: struct { value: Slot, propagated: bool } };
+    const ParallelOutcome = union(enum) { list: *ListObj, item: Slot, returned: struct { value: Slot, propagated: bool } };
+
+    fn captureForWork(snapshot: *Machine, parent: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
+        return snapshot.transferSlot(value, span) catch |err| switch (err) {
+            error.Failed => parent.fail(.{ .dynamic_unsupported = .{ .message = "this value cannot be captured by a work list", .span = span } }),
+            else => |other| other,
+        };
+    }
+
+    fn nextWorkItem(self: *Machine, slots: []const Slot, inst: ir.Inst, jobs: usize) (Error || error{Failed, WithinExpired, ShutdownPending})!ParallelOutcome {
+        const cursor = slots[inst.b].stream;
+        if (cursor.source != .queue) return self.fail(.{ .dynamic_unsupported = .{ .message = "a live parallel loop requires a queue", .span = inst.span } });
+        const queue = &cursor.source.queue;
+        if (queue.canceled) return self.fail(.{ .runtime_error = .{ .kind = "stream-canceled", .message = "queue stream was canceled", .span = inst.span } });
+        if (cursor.finished) return .{ .item = .none };
+        if (queue.work == null) {
+            const work = try self.heap.create(WorkList);
+            work.* = .{ .function = inst.d, .jobs = jobs };
+            queue.work = work;
+        }
+        const work = queue.work.?;
+        if (work.function != inst.d) return self.fail(.{ .dynamic_unsupported = .{ .message = "a queue already has a parallel consumer", .span = inst.span } });
+        while (work.running.items.len < work.jobs and queue.next < queue.entries.items.items.len) {
+            work.mutex.lockUncancelable(ParallelAllocator.sync_io);
+            const stopped = work.stopped;
+            work.mutex.unlock(ParallelAllocator.sync_io);
+            if (stopped) break;
+            const entry = &queue.entries.items.items[queue.next];
+            try work.start(self, slots, entry.*, inst.span);
+            self.store(entry, .none);
+            queue.next += 1;
+        }
+        if (work.running.items.len == 0) {
+            cursor.finished = true;
+            queue.work = null;
+            work.close(self);
+            return .{ .item = .none };
+        }
+        const item = work.take();
+        defer item.destroy(self);
+        const worker = &item.worker;
+        try self.checkWithin();
+        if (worker.failure) |err| {
+            if (worker.machine.shutdown_handled and self.shutdownRequested()) return error.ShutdownPending;
+            if (err != error.Failed) return err;
+            const failure = worker.machine.failure.?;
+            if (failure == .dynamic_unsupported) return self.fail(.{ .dynamic_unsupported = .{
+                .message = try self.arena.dupe(u8, failure.dynamic_unsupported.message), .span = failure.dynamic_unsupported.span,
+            } });
+            if (failure == .null_unwrapped) return self.fail(failure);
+            return self.fail(.{ .worker_fault = try failure.worker_fault.copy(self.arena) });
+        }
+        try self.host.out.writeAll(worker.output.written());
+        try self.host.err.writeAll(worker.diagnostics.written());
+        self.exporting = true;
+        defer self.exporting = false;
+        if (worker.control) |value| return .{ .returned = .{ .value = try self.transferSlot(value, inst.span), .propagated = worker.propagated } };
+        return .{ .item = try self.transferSlot(item.output[0], inst.span) };
+    }
 
     fn validateExtremaItem(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!void {
         switch (value) {
@@ -3660,6 +3832,7 @@ const Machine = struct {
         // XSH runs par-map with one worker when the host cannot report its CPU count.
         const jobs: i64 = if (inst.c == ir.none) @intCast(@min(@max(std.Thread.getCpuCount() catch 1, 1), 6)) else slots[inst.c].int;
         if (jobs <= 0) return self.fail(.{ .stream_jobs = inst.span });
+        if (slots[inst.b] == .stream) return self.nextWorkItem(slots, inst, @intCast(jobs));
         const input = slots[inst.b].list.items.items;
         const count = parallelWorkerCount(@intCast(jobs), input.len);
         const result = try self.newList(&.{}, input.len);
@@ -16436,7 +16609,7 @@ const Machine = struct {
         const fault = try self.arena.create(WorkerFault);
         fault.* = .{
             .failure = try WorkerFault.copyFailure(primary, self.arena),
-            .item = worker.index,
+            .item = worker.stage.first_index + worker.index,
             .source = self.host.source,
             .crossed_call = self.crossedFailureCall(primary) or self.activeAction() != null,
             .call_span = self.frames.items[self.frames.items.len - 1].call_span,
@@ -18865,6 +19038,10 @@ const Machine = struct {
                             if (stream.source == .process_lines) try self.closeOwnedProcessLines(stream, index);
                             if (stream.source == .directory) self.closeDirectory(stream);
                             if (stream.source == .queue and !stream.finished) {
+                                if (stream.source.queue.work) |work| {
+                                    work.close(self);
+                                    stream.source.queue.work = null;
+                                }
                                 stream.source.queue.canceled = true;
                                 stream.finished = true;
                             }
@@ -21323,6 +21500,7 @@ const Machine = struct {
                 .list_len => s[inst.a] = .{ .int = @intCast((switch (s[inst.b]) { .list, .set => |items| items, else => unreachable }).items.items.len) },
                 .worker_count => if (s[inst.a].int <= 0) return self.fail(.{ .stream_jobs = inst.span }),
                 .par_map => switch (try self.mapInWorkers(s, inst)) {
+                    .item => |value| self.store(&s[inst.a], value),
                     .list => |list| self.store(&s[inst.a], .{ .list = list }),
                     .returned => |control| {
                         const value = control.value;

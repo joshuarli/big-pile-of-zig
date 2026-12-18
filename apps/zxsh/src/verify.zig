@@ -2404,12 +2404,20 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .list_sort_by => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().isSortKey(s.item(inst.b)) or !s.is(inst.c, .bool)) return "bad list_sort_by",
         .worker_count => if (!s.is(inst.a, .int) or inst.span == ir.none) return "bad worker count",
         .par_map => {
-            if (!s.list(inst.a) or !s.list(inst.b) or (inst.c != ir.none and !s.is(inst.c, .int)) or inst.span == ir.none or inst.d >= p.functions.len) return "bad par-map";
+            if ((inst.c != ir.none and !s.is(inst.c, .int)) or inst.span == ir.none or inst.d >= p.functions.len) return "bad par-map";
+            const source = s.table().desc(s.typeOf(inst.b) orelse return "bad par-map");
+            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad par-map");
             const worker = p.functions[inst.d];
             const inputs = worker.worker_slots orelse return "bad par-map worker";
             if (worker.worker_return != (if (f.kind == .stream) ir.Type.unit else f.worker_return orelse f.ret)) return "bad par-map enclosing return";
             const slots = p.extra[inputs.start..inputs.end()];
-            if (p.slot_types[worker.slots.start + slots[0]] != s.item(inst.b) or worker.ret != s.item(inst.a)) return "bad par-map item";
+            const item = p.slot_types[worker.slots.start + slots[0]];
+            if (source == .stream) {
+                if (result != .optional or source.stream != item or result.optional != worker.ret) return "bad work list item";
+            } else {
+                if (!s.list(inst.a) or !s.list(inst.b)) return "bad par-map";
+                if (item != s.item(inst.b) or worker.ret != s.item(inst.a)) return "bad par-map item";
+            }
             for (slots[1..]) |slot| {
                 if (!s.is(slot, p.slot_types[worker.slots.start + slot])) return "bad par-map capture";
             }

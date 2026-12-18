@@ -1438,6 +1438,28 @@ const Lowerer = struct {
         try globals.appendSlice(self.arena, captures.globals.items);
     }
 
+    fn registerParallelCallback(self: *Lowerer, expression: *const ast.Expr, result: ir.Type) Error!void {
+        const stage = expression.kind.parallel_pipeline;
+        const layout = self.facts.parallel_stages.get(expression.id).?;
+        try self.parallel_callbacks.append(self.arena, .{
+            .parent = self.functions.items.len,
+            .instruction = self.here(),
+            .body = stage.callback.body,
+            .instance = self.instance,
+            .locals = if (self.instance) |instance| instance.locals else self.facts.entry_locals.items,
+            .item = layout.workers,
+            .result = result,
+            .enclosing_return = self.current_return,
+            .recovery = if (self.recovery) |recovery| blk: {
+                if (recovery.retry or !self.facts.worker_recoveries.contains(expression.id)) break :blk null;
+                const ty = self.slots.items[recovery.result];
+                const desc = self.facts.table.desc(ty);
+                break :blk if (desc == .result or (desc == .typed_result and self.facts.table.desc(desc.typed_result.failure) == .error_family)) ty else null;
+            } else null,
+            .span = expression.span,
+        });
+    }
+
     fn parMap(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
         const stage = expression.kind.parallel_pipeline;
         const where = try self.span(stage.source.span);
@@ -1468,23 +1490,7 @@ const Lowerer = struct {
         if (layout == .workers) {
             const result_type = self.typeOf(expression);
             const result = try self.temp(result_type);
-            try self.parallel_callbacks.append(self.arena, .{
-                .parent = self.functions.items.len,
-                .instruction = self.here(),
-                .body = stage.callback.body,
-                .instance = self.instance,
-                .locals = if (self.instance) |instance| instance.locals else self.facts.entry_locals.items,
-                .item = layout.workers,
-                .result = self.facts.table.desc(result_type).list,
-                .enclosing_return = self.current_return,
-                .recovery = if (self.recovery) |recovery| blk: {
-                    if (recovery.retry or !self.facts.worker_recoveries.contains(expression.id)) break :blk null;
-                    const ty = self.slots.items[recovery.result];
-                    const desc = self.facts.table.desc(ty);
-                    break :blk if (desc == .result or (desc == .typed_result and self.facts.table.desc(desc.typed_result.failure) == .error_family)) ty else null;
-                } else null,
-                .span = expression.span,
-            });
+            try self.registerParallelCallback(expression, self.facts.table.desc(result_type).list);
             try self.emit(.{ .op = .par_map, .a = result, .b = input, .c = jobs, .span = stage_span });
             return result;
         }
@@ -3188,10 +3194,12 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .scope_enter, .span = iterable_span });
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
+                    const work = expression_stream != null and pipeline.kind == .parallel_pipeline;
                     const cursor = if (direct_stream) |stream| blk: {
                         break :blk try self.openStream(stream, iterable_span);
                     } else blk: {
                         const slot = if (bound_stream) |stream| stream.slot else source: {
+                            if (work) break :source try self.expr(pipeline.kind.parallel_pipeline.source);
                             const value = try self.expr(f.iterable);
                             const desc = self.facts.table.desc(self.slots.items[value]);
                             const item = switch (desc) { .result => |payload| payload, .typed_result => |payload| payload.item, else => break :source value };
@@ -3201,8 +3209,12 @@ const Lowerer = struct {
                         break :blk slot;
                     };
                     const next = try self.temp(if (direct_stream) |stream| stream.next else if (bound_stream) |stream| stream.next else expression_stream.?);
+                    const jobs = if (work and pipeline.kind.parallel_pipeline.jobs != null) try self.expr(pipeline.kind.parallel_pipeline.jobs.?) else ir.none;
                     const top = self.here();
-                    try self.emit(.{ .op = .stream_next, .a = next, .b = cursor, .span = iterable_span });
+                    if (work) {
+                        try self.registerParallelCallback(pipeline, self.facts.table.view().present(self.slots.items[next]));
+                        try self.emit(.{ .op = .par_map, .a = next, .b = cursor, .c = jobs, .span = iterable_span });
+                    } else try self.emit(.{ .op = .stream_next, .a = next, .b = cursor, .span = iterable_span });
                     const empty = try self.temp(.bool);
                     try self.emit(.{ .op = .is_null, .a = empty, .b = next });
                     const branch = self.here();

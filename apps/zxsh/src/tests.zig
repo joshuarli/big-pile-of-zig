@@ -4062,6 +4062,38 @@ test "pushing distinguishes a drained queue from an abandoned loop" {
     }
 }
 
+test "a queue starts newly pushed work before a slower sibling finishes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let work = ["slow", "fast"].to_queue()
+        \\var seen: List[Str] = []
+        \\for name in work |> par-map(jobs: 2) { |name|
+        \\  if name == "slow" { time.sleep(300ms) }
+        \\  name
+        \\} {
+        \\  seen += [name]
+        \\  if name == "fast" { work.push("new") }
+        \\}
+        \\print (seen.join(","))
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("fast,new,slow\n", ran.stdout);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "parallel queue faults identify the dispatched item" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\for value in [2, 0].to_queue() |> par-map(jobs: 2) { |n| 10 / n } {
+        \\  print $value
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "item 1 failed: division by zero") != null);
+}
+
 test "caught errors survive storage in a record's map" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

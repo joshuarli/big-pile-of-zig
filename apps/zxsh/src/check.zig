@@ -1348,6 +1348,7 @@ const Binding = struct {
     failed_constructor_default: bool = false,
     inferred_method_result: bool = false,
     entry_stream: bool = false,
+    queue: bool = false,
     stream_may_fail: bool = false,
     host_stream_result: bool = false,
     result_initializer: ?*const ast.Expr = null,
@@ -8810,8 +8811,10 @@ const Checker = struct {
             binding.inferred_nullable_payload = inferred_nullable_payload;
             binding.process_error = process_error;
             binding.host_stream_result = !l.mutable and self.isHostStreamResult(initializer);
+            binding.queue = !l.mutable and self.facts.builtins[initializer.id] == .list_to_queue;
             if (!l.mutable and self.resultItem(ty) != null) binding.result_initializer = initializer;
             if (stream_alias) |source| {
+                binding.queue = source.queue;
                 binding.stream_may_fail = source.stream_may_fail or if (self.ctx.func) |function|
                     source.ref.local < self.facts.funcs[function].params.len
                 else
@@ -15644,8 +15647,23 @@ const Checker = struct {
         const tail = statements[statements.len - 1];
         const identity = statements.len == 1 and tail.kind == .expr and tail.kind.expr.kind == .name and std.mem.eql(u8, tail.kind.expr.kind.name, callback.binding);
         const jobs = if (stage.jobs) |value| unparen(value) else null;
-        const workers = !identity and (jobs == null or jobs.?.kind != .int or jobs.?.kind.int != 1);
-        const list = if (stage.source.kind == .call and self.builtinRange(stage.source.kind.call.callee)) blk: {
+        const queue = if (self.stream_result_iterator == expression.id) source: {
+            if (stage.source.kind == .method and std.mem.eql(u8, stage.source.kind.method.name, "to_queue")) {
+                const ty = try self.checkExpr(stage.source);
+                if (ty == .poison) return .poison;
+                if (self.facts.builtins[stage.source.id] != .list_to_queue) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+                break :source ty;
+            }
+            if (stage.source.kind != .name) break :source null;
+            const binding = self.lookup(stage.source.kind.name) orelse break :source null;
+            if (!binding.queue) break :source null;
+            const stream = (try self.boundStream(binding)) orelse break :source null;
+            break :source try self.checkExprExpected(stage.source, stream.cursor);
+        } else null;
+        const workers = queue != null or (!identity and (jobs == null or jobs.?.kind != .int or jobs.?.kind.int != 1));
+        const list = if (queue) |stream| blk: {
+            break :blk try self.facts.table.list(self.arena, self.facts.table.desc(stream).stream);
+        } else if (stage.source.kind == .call and self.builtinRange(stage.source.kind.call.callee)) blk: {
             if (try self.checkRangeBounds(stage.source, stage.source.kind.call)) |bounds| try self.facts.range_collections.put(self.arena, stage.source.id, bounds);
             const collected = (try self.listOf(.int)).?;
             self.facts.types[stage.source.id] = collected;
@@ -15662,7 +15680,7 @@ const Checker = struct {
         if (list == .poison) return .poison;
         if (!self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         if (stage.jobs) |value| try self.checkArgAs(value, .int);
-        if (identity) {
+        if (identity and queue == null) {
             try self.facts.parallel_stages.put(self.arena, expression.id, .identity);
             return list;
         }
@@ -15685,6 +15703,11 @@ const Checker = struct {
         }
         try self.facts.parallel_stages.put(self.arena, expression.id, if (workers) .{ .workers = mapped.local } else .{ .single_worker = mapped.local });
         if (worker_recovery) try self.facts.worker_recoveries.put(self.arena, expression.id, {});
+        if (queue != null) {
+            if (mapped.ty == .null or self.facts.table.desc(mapped.ty) == .optional)
+                return self.unsupportedTypeExpr(expression, "a nullable work list item");
+            return self.facts.table.stream(self.arena, mapped.ty);
+        }
         return (try self.listOf(mapped.ty)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
     }
 
@@ -22643,7 +22666,8 @@ const Checker = struct {
             ((then == .null and otherwise == declared_payload) or (then == declared_payload and otherwise == .null));
         const nullable_branch = !proc_completion and
             ((then == .null and otherwise != .any) or (otherwise == .null and then != .any));
-        const inferred_pattern = stmt.kind == .if_let and (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise));
+        const inferred_pattern = (stmt.kind == .if_let or (self.ctx.parallel_worker and view.desc(then) == .result and view.desc(otherwise) == .result)) and
+            (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise));
         const inferred_branch = if (self.ctx.func) |function|
             self.facts.funcs[function].signature == .active and (view.desc(then) == .variable or view.desc(otherwise) == .variable)
         else
@@ -24277,7 +24301,7 @@ const Checker = struct {
         const ty = value: {
             const saved_stream_iterator = self.stream_result_iterator;
             defer self.stream_result_iterator = saved_stream_iterator;
-            self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and (expression.kind == .call or fallibleStreamLoop(stmt.?, expression))) expression.id else null;
+            self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and (expression.kind == .call or expression.kind == .parallel_pipeline or fallibleStreamLoop(stmt.?, expression))) expression.id else null;
             const position: Position = if (stmt) |statement| position: {
                 const iteration = statement.kind.@"for";
                 break :position if (iteration.pipeline or iteration.comprehension != null) .none else .for_body;
@@ -29648,6 +29672,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
     const tail = stmts[stmts.len - 1];
     switch (tail.kind) {
         .expr => {},
+        .@"if" => if (!isValueIf(tail)) return false,
         .result_match => |match| if (match.value_form == null) return false,
         .env_scope => |scope| if (scope.kind != .env or !scope.propagated or !endsInValue(scope.body)) return false,
         else => return false,
