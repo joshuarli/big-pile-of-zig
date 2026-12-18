@@ -234,7 +234,9 @@ and 8,192 items) and nothing is live at the end.
   `file` and `temp_root` as paths.
 - Filesystem resources: `fs.open_root(path)` and `fs.tempdir()` return
   `FsRoot` handles, and `fs.lock(path, shared:, nonblocking:)` returns an
-  `FsLock`. A `with` scope acquires bindings in order and releases them in
+  `FsLock`. Locks can target files or existing directories. A final symlink
+  is refused even with a trailing slash.
+  A `with` scope acquires bindings in order and releases them in
   reverse order after the body defers. A release failure becomes the scope's
   error after normal completion. On early exit, it is printed as a cleanup
   error and the original control transfer continues.

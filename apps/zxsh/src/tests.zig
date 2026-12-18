@@ -15100,6 +15100,31 @@ test "an inferred proc completes through an if whose branches end in fallible ca
     try testing.expectEqualStrings("hi\nyo\n", ran.stderr);
 }
 
+test "directory locks contend on the directory and refuse symlink leaves" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test directory_lock { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let held = fs.lock(dir)?
+        \\  assert fs.lock(dir, nonblocking: true) is Err(_)
+        \\  fs.unlock(held)
+        \\  assert fs.lock(dir, nonblocking: true) is Ok(_)
+        \\  let link = fp"{dir}/link"
+        \\  link.symlink(to: dir)?
+        \\  test.error_kind(fs.lock(link, nonblocking: true), "fs-lock")?
+        \\  test.error_kind(fs.lock(fp"{link}/", nonblocking: true), "fs-lock")?
+        \\}
+        \\
+    , root, .zero);
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
 test "rooted atomic replacement and file sync accept both durability levels" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -6850,9 +6850,23 @@ const Machine = struct {
     fn lockFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
         const shown = args.get(0).?.path;
         const path = try self.hostPath(scratch, shown.bytes);
-        const fd = switch (hostOpen(path, .{ .ACCMODE = .RDWR, .CREAT = true, .CLOEXEC = true }, 0o666)) {
+        var target = path;
+        var opened = hostOpen(path, .{ .ACCMODE = .RDWR, .CREAT = true, .NOFOLLOW = true, .CLOEXEC = true }, 0o666);
+        if (opened == .errno and opened.errno == .ISDIR) {
+            const trimmed = std.mem.trimEnd(u8, path, "/");
+            if (trimmed.len > 0 and trimmed.len < path.len) target = try scratch.dupeSentinel(u8, trimmed, 0);
+            opened = hostOpen(target, .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true }, 0);
+        }
+        const fd = switch (opened) {
             .fd => |fd| fd,
-            .errno => |code| return self.hostFailure("fs-lock", null, code, span),
+            .errno => |code| {
+                if (code == .LOOP or code == .NOTDIR) {
+                    const leaf = hostStat(std.posix.AT.FDCWD, target, false);
+                    if (leaf == .stat and leaf.stat.mode & std.posix.S.IFMT == std.posix.S.IFLNK)
+                        return self.hostFailure("fs-lock", "lock path is a symlink", .LOOP, span);
+                }
+                return self.hostFailure("fs-lock", null, code, span);
+            },
         };
         var owned = true;
         defer if (owned) { _ = std.c.close(fd); };
