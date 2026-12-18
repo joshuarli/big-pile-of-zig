@@ -64,7 +64,10 @@ pub fn errorType(table: *types.Table, arena: Allocator) error{OutOfMemory}!Type 
 
 /// The type an annotation names when it is one of this module's.
 pub fn namedType(table: *types.Table, arena: Allocator, name: []const u8) error{OutOfMemory}!?Type {
-    if (std.mem.eql(u8, name, "ArchiveEntry")) return try @import("archive_list.zig").entryType(table, arena);
+    if (std.mem.eql(u8, name, "ArchiveEntry")) {
+        const entry = try @import("archive_list.zig").entryType(table, arena);
+        return entry;
+    }
     if (std.mem.eql(u8, name, "ArchiveError")) {
         const value = try errorType(table, arena);
         return value;
