@@ -181,6 +181,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Require successful shards
+        env:
+          LINUX_RESULT: ${{ needs.linux.result }}
+        run: test "$LINUX_RESULT" = success
+
       - name: Download amd64 shard evidence
         uses: actions/download-artifact@v8.0.2
         with:
