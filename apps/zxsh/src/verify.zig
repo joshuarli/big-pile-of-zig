@@ -154,6 +154,8 @@ fn verifyCallEntrypoints(p: ir.Program, view: ir.types.View, function: ir.Functi
     return null;
 }
 
+/// Checks the direct call graph. Workers must also check each resolved
+/// closed_call and proc_call target with workerCode before entering it.
 pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfMemory}!bool {
     var seen = try std.DynamicBitSetUnmanaged.initEmpty(gpa, p.functions.len);
     defer seen.deinit(gpa);
@@ -179,7 +181,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             .test_stop, .test_timeout, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .main_arity,
-            .pure_call, .closed_call, .run_stream, .tempdir_enter => return false,
+            .pure_call, .run_stream, .tempdir_enter => return false,
             else => {},
         };
     }
