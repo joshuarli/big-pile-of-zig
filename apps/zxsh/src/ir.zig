@@ -136,6 +136,8 @@ pub const Op = enum(u16) {
     stream_default,
     stream_own,
     stream_next,
+    list_to_queue,
+    stream_push,
     stream_yield,
     sqlite_open,
     sqlite_close,

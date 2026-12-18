@@ -4033,6 +4033,35 @@ test "generic schema arguments are named as unsupported" {
     }
 }
 
+test "a queue iterates in push order without mutating its source list" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let input = ["a", "b"]
+        \\let work = input.to_queue()
+        \\var seen: List[Str] = []
+        \\for item in work {
+        \\  seen += [item]
+        \\  if item == "a" { work.push("c") }
+        \\}
+        \\assert seen == ["a", "b", "c"]
+        \\assert input == ["a", "b"]
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "pushing distinguishes a drained queue from an abandoned loop" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{ "", "break" }, [_][]const u8{ "the queue was already drained to its end", "queue stream was canceled" }) |body, message| {
+        const text = try std.fmt.allocPrint(state.allocator(), "let work = [1, 2].to_queue()\nfor item in work {{ print $item; {s} }}\nwork.push(3)\n", .{body});
+        const ran = try runCounted(state.allocator(), text, &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, message) != null);
+    }
+}
+
 test "caught errors survive storage in a record's map" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

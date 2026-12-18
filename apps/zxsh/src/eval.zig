@@ -1249,6 +1249,7 @@ const StreamCursor = struct {
         process_lines: *ProcessLines,
         directory: *DirectoryEntries,
         directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
+        queue: struct { entries: *ListObj, next: usize = 0, canceled: bool = false },
         archive: *ArchiveEntries,
         codec_sequence: *CodecSequence,
         /// A stream that crossed into a multi-worker par-map stage; pulling
@@ -2785,6 +2786,7 @@ const Machine = struct {
                     self.heap.destroy(entries);
                 },
                 .directory_snapshot => |snapshot| self.release(.{ .list = snapshot.entries }),
+                .queue => |queue| self.release(.{ .list = queue.entries }),
                 .codec_sequence => |sequence| {
                     self.closeCodecSequence(stream);
                     self.heap.destroy(sequence);
@@ -18848,6 +18850,10 @@ const Machine = struct {
                             if (stream.source == .codec_sequence) self.closeCodecSequence(stream);
                             if (stream.source == .process_lines) try self.closeOwnedProcessLines(stream, index);
                             if (stream.source == .directory) self.closeDirectory(stream);
+                            if (stream.source == .queue and !stream.finished) {
+                                stream.source.queue.canceled = true;
+                                stream.finished = true;
+                            }
                             if (stream.source == .directory_snapshot or stream.source == .archive or stream.source == .foreign) stream.finished = true;
                             if (stream.finished or stream.source.producer.pc == 0) {
                                 self.release(.{ .stream = stream });
@@ -21064,6 +21070,30 @@ const Machine = struct {
                 },
                 .stream_limit => s[inst.a].stream.remaining = @intCast(@max(0, s[inst.b].int)),
                 .path_lines_open => self.store(&s[inst.a], try self.openFileLines(s[inst.b].path.bytes, inst.span)),
+                .list_to_queue => {
+                    const cursor = try self.heap.create(StreamCursor);
+                    errdefer self.heap.destroy(cursor);
+                    const entries = try self.newList(&.{s[inst.b].list.items.items}, 0);
+                    cursor.* = .{ .refs = 1, .origin = inst.span, .source = .{ .queue = .{ .entries = entries } } };
+                    self.store(&s[inst.a], .{ .stream = cursor });
+                },
+                .stream_push => {
+                    const cursor = s[inst.a].stream;
+                    if (cursor.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "par-map-captured-write", .message = "a par-map callback cannot push to a queue its caller owns", .span = inst.span } });
+                    if (cursor.source != .queue) return self.fail(.{ .runtime_error = .{ .kind = "stream-push", .message = "only a queue from `List.to_queue()` accepts pushed items", .span = inst.span } });
+                    if (cursor.source.queue.canceled) return self.fail(.{ .runtime_error = .{ .kind = "stream-canceled", .message = "queue stream was canceled", .span = inst.span } });
+                    if (cursor.finished) return self.fail(.{ .runtime_error = .{ .kind = "stream-push", .message = "the queue was already drained to its end", .span = inst.span } });
+                    const queue = &cursor.source.queue;
+                    const entries = &queue.entries.items;
+                    if (queue.next != 0 and queue.next >= entries.items.len - queue.next) {
+                        const pending = entries.items[queue.next..];
+                        std.mem.copyForwards(Slot, entries.items[0..pending.len], pending);
+                        entries.items.len = pending.len;
+                        queue.next = 0;
+                    }
+                    try entries.ensureUnusedCapacity(self.heap, 1);
+                    entries.appendAssumeCapacity(share(s[inst.b]));
+                },
                 .stream_next => {
                     const cursor = s[inst.b].stream;
                     if (cursor.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
@@ -21073,6 +21103,17 @@ const Machine = struct {
                             .file_lines => try self.nextFileLine(cursor, inst.span),
                             .process_lines => try self.nextProcessLine(cursor),
                             .directory, .directory_snapshot => try self.nextDirectoryEntry(cursor, inst.span),
+                            .queue => |*queue| blk: {
+                                if (cursor.finished or cursor.remaining == 0 or queue.next == queue.entries.items.items.len) {
+                                    cursor.finished = true;
+                                    break :blk .none;
+                                }
+                                const entry = &queue.entries.items.items[queue.next];
+                                queue.next += 1;
+                                const item = entry.*;
+                                entry.* = .none;
+                                break :blk item;
+                            },
                             .archive => try self.nextArchiveEntry(cursor),
                             .producer, .foreign => unreachable,
                         };

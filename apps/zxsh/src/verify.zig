@@ -1729,6 +1729,17 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const cursor_type = s.typeOf(inst.a) orelse return "bad limited stream cursor";
             if (pure or s.table().desc(cursor_type) != .stream or !s.is(inst.b, .int)) return "bad stream limit";
         },
+        .list_to_queue => {
+            const dst = s.typeOf(inst.a) orelse return "bad queue destination";
+            const source = s.typeOf(inst.b) orelse return "bad queue source";
+            if (!s.table().isList(source) or s.table().desc(dst) != .stream or inst.span == ir.none) return "bad queue conversion";
+            const item = s.table().item(source);
+            if (item != s.table().desc(dst).stream or (item != .str and item != .int)) return "bad queue item";
+        },
+        .stream_push => {
+            const cursor = s.typeOf(inst.a) orelse return "bad queue cursor";
+            if (s.table().desc(cursor) != .stream or !s.flows(inst.b, s.table().desc(cursor).stream) or inst.span == ir.none) return "bad queue push";
+        },
         .stream_next => {
             if (inst.d != ir.none and (inst.d != ir.stream_delegate_pull or f.kind != .stream)) return "bad delegated stream pull";
             if (inst.c != 0 and (inst.d != ir.stream_delegate_pull or inst.c - 1 >= p.spans.len)) return "bad delegated stream pull";
@@ -2595,12 +2606,12 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             break :blk buffer[0..len];
         },
         .map_reduce => blk: { buffer[0] = inst.a; buffer[1] = inst.b; buffer[2] = inst.c; break :blk buffer[0..3]; },
-        .stream_limit => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
+        .stream_limit, .stream_push => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
         .require_fs_entry_list => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .stream_own => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .env_path_change => blk: { buffer[0] = inst.b; if (inst.c == ir.none) break :blk buffer[0..1]; buffer[1] = inst.c; break :blk buffer[0..2]; },
         .path_touch_from => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },
-        .stream_next, .path_lines_open => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
+        .list_to_queue, .stream_next, .path_lines_open => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .within_begin => blk: { buffer[0] = inst.c; break :blk buffer[0..1]; },
         .stream_yield, .stream_propagate, .retry_sleep => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .require_uint_record, .list_sum, .list_min, .list_max => blk: {
@@ -2924,7 +2935,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .const_proc_handle, .proc_call, .glob_literal => inst.a,
         .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_pipeline_capture, .run_stream, .status_test, .status_kind, .spawn, .spawn_env_list, .process_call => inst.a,
         .assert_compare_detail, .assert_join_detail, .assert_skip_detail, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => inst.a,
-        .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
+        .list_to_queue, .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_lock_field, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .host_call, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .time_millis, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
         .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_strip_prefix, .path_starts_with, .path_ends_with, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .failure_kind, .error_field, .is_error_variant => inst.a,

@@ -303,6 +303,8 @@ pub const Builtin = enum {
     set_to_list,
     list_join,
     list_push,
+    list_to_queue,
+    stream_push,
     list_extend,
     list_is_empty,
     list_get,
@@ -17656,6 +17658,14 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .postfix);
         const receiver_expr = unparen(m.receiver);
+        if (!propagated and m.args.len == 1 and std.mem.eql(u8, m.name, "push") and receiver_expr.kind == .name) {
+            if (self.lookup(receiver_expr.kind.name)) |binding| if (try self.boundStream(binding)) |stream| {
+                _ = try self.checkOperandExpected(m.receiver, stream.cursor);
+                try self.checkArgAs(m.args[0], self.facts.table.desc(stream.cursor).stream);
+                self.facts.builtins[e.id] = .stream_push;
+                return .unit;
+            };
+        }
         const expected_list_receiver = if (!propagated and std.mem.eql(u8, m.name, "to_set") and receiver_expr.kind == .list and receiver_expr.kind.list.len == 0) blk: {
             const want = expected orelse break :blk null;
             if (self.facts.table.desc(want) != .set) break :blk null;
@@ -17836,6 +17846,12 @@ const Checker = struct {
                     return self.facts.table.list(self.arena, key);
                 }
             }
+        }
+        if (!propagated and self.isList(receiver) and m.args.len == 0 and std.mem.eql(u8, m.name, "to_queue")) {
+            const item = self.itemOf(receiver);
+            if (item != .str and item != .int) return self.unsupportedTypeExpr(e, "a queue with this item type");
+            self.facts.builtins[e.id] = .list_to_queue;
+            return self.facts.table.stream(self.arena, item);
         }
         if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
         if (self.isList(receiver) and self.facts.table.isOpen(receiver) and m.args.len == 1 and m.named.len == 0 and !propagated) {
