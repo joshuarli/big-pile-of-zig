@@ -29941,6 +29941,7 @@ fn commandTargetNeedsParens(target: *const ast.Expr) bool {
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (position == .for_body) return switch (inner.kind) {
+        .collect_stream => true,
         .pipeline => |stage| stage.named_callback != null and stage.suffix == .none,
         .sort_pipeline => |stage| if (stage.key) |key| key.named != null else false,
         .count_pipeline => |stage| stage.key.named != null,
