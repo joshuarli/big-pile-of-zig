@@ -20939,7 +20939,7 @@ const Machine = struct {
                         .pure_handle, .proc_handle => |callee| callee,
                         else => unreachable,
                     };
-                    try self.checkCallTarget(target, inst.span);
+                    try self.checkIndirectTarget(target, inst.span);
                     const caller = frame.*;
                     try self.newFrame(target, inst.a, inst.span);
                     const callee = &self.frames.items[self.frames.items.len - 1];
@@ -22081,6 +22081,13 @@ const Machine = struct {
         return true;
     }
 
+    fn checkIndirectTarget(self: *Machine, target: u32, span: u32) (Error || error{Failed})!void {
+        if (self.parallel_worker != null and !try @import("verify.zig").workerCode(self.heap, self.p, target)) {
+            return self.fail(.{ .dynamic_unsupported = .{ .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = span } });
+        }
+        try self.checkCallTarget(target, span);
+    }
+
     fn checkCallTarget(self: *Machine, target: u32, span: u32) error{Failed}!void {
         if (self.frames.items.len - 1 >= max_call_depth) {
             return self.fail(.{ .stack_overflow = .{ .span = span, .callee = target } });
@@ -22351,10 +22358,7 @@ const Machine = struct {
             var path: SchemaPath = .{};
             if (try self.checkSchema(source[arg], ty, &path, 0, .require, null) != null) return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
         }
-        if (self.parallel_worker != null and !try @import("verify.zig").workerCode(self.heap, self.p, target)) {
-            return self.fail(.{ .dynamic_unsupported = .{ .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = inst.span } });
-        }
-        try self.checkCallTarget(target, inst.span);
+        try self.checkIndirectTarget(target, inst.span);
         try self.newFrame(target, inst.a, inst.span);
         const frame = &self.frames.items[self.frames.items.len - 1];
         frame.wraps_proc_result = true;

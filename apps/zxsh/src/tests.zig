@@ -8249,6 +8249,37 @@ test "workers print, open databases and hand back closed handles" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "workers verify record callbacks and guard hidden writes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const run =
+        \\type Observe = proc(name: Str) -> Result[Str, Error]
+        \\type Task = {probe: Observe}
+        \\proc inspect(tasks: Map[Task], jobs: Int) -> Result[List[Str], Error] {
+        \\  ["slow", "fast"] |> par-map(jobs: jobs) { |name|
+        \\    let task = tasks.get(name)?
+        \\    task.probe(name)?
+        \\  } |> collect()
+        \\}
+        \\let task = Task(probe: probe)
+        \\let tasks: Map[Task] = {slow: task, fast: task}
+        \\print (inspect(tasks, 2)?.join(","))
+        \\
+    ;
+    const ok = try runCounted(arena, "proc probe(name: Str) -> Result[Str, Error] { Ok(name) }\n" ++ run, &.{});
+    try testing.expectEqual(@as(u8, 0), ok.status);
+    try testing.expectEqualStrings("slow,fast\n", ok.stdout);
+    try testing.expectEqualStrings("", ok.stderr);
+    const write = try runCounted(arena, "var shared = 0\nproc probe(name: Str) -> Result[Str, Error] { shared = 1; Ok(name) }\n" ++ run, &.{});
+    try testing.expectEqual(@as(u8, 3), write.status);
+    try testing.expect(std.mem.indexOf(u8, write.stderr, "cannot assign to captured binding `shared`") != null);
+    const refused = try runCounted(arena, "proc read() { let _ = io.stdin_bytes()? }\nproc probe(name: Str) -> Result[Str, Error] { print $name; read(); Ok(name) }\n" ++ run, &.{});
+    try testing.expectEqual(@as(u8, 2), refused.status);
+    try testing.expectEqualStrings("", refused.stdout);
+    try testing.expect(std.mem.indexOf(u8, refused.stderr, "err[zxsh.unsupported]: external effects or nested workers") != null);
+}
+
 test "a worker refuses external effects reached through a proc" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
