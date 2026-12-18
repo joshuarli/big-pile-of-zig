@@ -14898,13 +14898,7 @@ const Machine = struct {
             envp[observation_index] = (std.mem.printSentinel(&entry, format, .{fd}, 0) catch unreachable).ptr;
             break :attempt std.c.errno(std.c.execve(executable, argv, envp));
         } else std.c.errno(std.c.execve(executable, argv, envp));
-        const final_code = if (code == .NOEXEC) fallback: {
-            const fallback_argv = try scratch.allocSentinel(?[*:0]const u8, words.len + 1, null);
-            fallback_argv[0] = executable.ptr;
-            fallback_argv[1] = executable.ptr;
-            for (argv[1..words.len], fallback_argv[2..]) |arg, *entry| entry.* = arg;
-            break :fallback std.c.errno(std.c.execve("/bin/sh", fallback_argv, envp));
-        } else code;
+        const final_code = code;
         // Rust XSH continues relative operations in the caller's directory on failure.
         const restore = if (saved_cwd) |fd| std.c.errno(std.c.fchdir(fd)) else .SUCCESS;
         const failure = try self.hostFailure(kind, null, final_code, span);
@@ -16594,8 +16588,16 @@ const Machine = struct {
                 .identity = identity,
             };
         }
-        const entry_defer_span = self.entryDeferSpan();
-        const primary = if (entry_defer_span) |span| try self.renderEntryDeferFailure(result, span) else rendered;
+        const action_index = self.activeAction();
+        const entry_defer_span = if (action_index) |index| self.unwinds.items[index].entry_defer_span else null;
+        const primary = if (entry_defer_span) |span| try self.renderEntryDeferFailure(result, span) else primary: {
+            var buffer: std.Io.Writer.Allocating = .init(self.arena);
+            const frame_count = self.frames.items.len;
+            if (action_index) |index| self.frames.items.len = @max(1, self.unwinds.items[index].owner);
+            defer self.frames.items.len = frame_count;
+            try self.reportFailure(&buffer.writer, .{ .result_failure = result }, null);
+            break :primary buffer.written();
+        };
         return .{
             .failure = .{ .rendered = primary },
             .rendered = primary,
@@ -17101,7 +17103,7 @@ const Machine = struct {
                 const detail = try fileErrorDetail(self.arena, err);
                 const message = try std.fmt.allocPrint(self.arena, "{s} at path \"{s}\"", .{ detail.message, path });
                 const failure = try self.failureValue(message, "fs-temp-dir", span);
-                self.setHostFailureErrno(failure.result_fail, detail.errno);
+                if (detail.errno) |errno| failure.result_fail.facets.insert(@import("types.zig").hostErrorFacetFromErrno(errno));
                 self.release(value);
                 return failure;
             };

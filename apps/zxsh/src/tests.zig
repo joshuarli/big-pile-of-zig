@@ -23,6 +23,84 @@ test "unix descriptor status describes the opened file kind" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "unix exec_env reports ENOEXEC instead of shell-falling-back" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\tempdir dir {
+        \\  let executable = fp"{dir}/executable"
+        \\  executable.write("exec-format\n")
+        \\  executable.chmod(0o755)
+        \\  let environment: Map[Str, Str] = {}
+        \\  match unix.exec_env(process.command_argv(executable, [executable]), environment) {
+        \\    Ok(_) => print "unexpected"
+        \\    Err(failure) => print f"errno {failure.errno ?? -1}: {failure.message}"
+        \\  }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expect(std.mem.startsWith(u8, ran.stdout, "errno 8: Exec format error"));
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "temporary directory host errors carry facets without raw errno" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\match fs.tempdir_in(p"/definitely-missing-zxsh-parent") {
+        \\  Ok(_) => print "unexpected"
+        \\  Err(failure) => print f"errno {failure.errno ?? -1} notfound {failure is NotFound}: {failure.message}"
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expect(std.mem.startsWith(u8, ran.stdout, "errno -1 notfound true: No such file or directory"));
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "inferred list spread mismatch uses the whole spread span" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source = "let xs = [1, @[\"x\"]]\n";
+    switch (try zxsh.prepare(state.allocator(), "spread.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code);
+            try testing.expectEqualStrings("@[\"x\"]", source[r.diagnostics[0].span.start..r.diagnostics[0].span.end]);
+        },
+    }
+}
+
+test "inferred list literals infer empty splices independently" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let inferred = [@[], "x"]
+        \\assert inferred == ["x"]
+        \\let nested = [1, @[@[], 2]]
+        \\assert nested == [1, 2]
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "empty spread-only lists defer item inference" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc main() {
+        \\  let empty = [@[], @[]]
+        \\  assert empty == []
+        \\  assert empty + ["ready"] == ["ready"]
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "shape stages take methods, key stages take call keys, and text converts with as" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -4476,6 +4554,130 @@ test "inferred record copy adds a field" {
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("2\ntrue\n2\ns\ns\n", ran.stdout);
     try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "inferred record copies defer open override types" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Parsed = {code: List[Int], at: Int}
+        \\pure same(value) { value }
+        \\let start: Parsed = {code: [7], at: 4}
+        \\pure reset(state, cond: Bool) { if cond { same({...state, code: []}) } else { state } }
+        \\let cleared = reset(start, true)
+        \\assert cleared.code.len() == 0
+        \\assert cleared.at == 4
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "nested try recovery keeps nested Result success types" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let inner: Result[Int, Str] = Ok(3)
+        \\pure wrapped(value: Result[Int, Str]) -> Result[Result[Int, Str]] { Ok(value) }
+        \\match try { wrapped(inner)? } {
+        \\  Ok(value) => {
+        \\    assert value == inner
+        \\    print "ok"
+        \\  }
+        \\  Err(_) => assert false
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "inferred mixed Result failures use unknown success names" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source = "pure attempt(flag, value) {\n  if flag { return Err(\"stop\") }\n  if !flag { return Err(error.failure(\"structured\")) }\n  Ok(value)\n}\nlet result = attempt(true, 7)\n";
+    switch (try zxsh.prepare(state.allocator(), "mixed-result.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code);
+            try testing.expectEqualStrings("expected Result[<unknown>, Str], found Result[<unknown>, Error]", r.diagnostics[0].label);
+        },
+    }
+}
+
+test "typed direct stream collection reports only its producer contract" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source = "stream failing() [error] -> Stream[Int] { yield \"bad\".parse_int()? }\nlet result: Result[List[Int], Str] = try { failing() |> collect }\nmatch result { Ok(_) => print \"ok\"; Err(_) => print \"caught\" }\n";
+    switch (try zxsh.prepare(state.allocator(), "typed-stream.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("compact.indexed-build", r.diagnostics[0].code);
+        },
+    }
+}
+
+test "record UInt constraints survive value joins" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result_match = try runCounted(state.allocator(),
+        \\type Signed = {result: Int, data: Bytes}
+        \\type Unsigned = {result: UInt, data: Bytes}
+        \\pure signed() -> Result[Signed, Str] { Ok({result: -1, data: b""}) }
+        \\pure unsigned() -> Unsigned { {result: 0, data: b""} }
+        \\let outcome = signed()
+        \\let out = match outcome {
+        \\  Err(_) => unsigned()
+        \\  Ok(reply) => {result: reply.result, data: reply.data}
+        \\}
+        \\print $out.result
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), result_match.status);
+    try testing.expect(std.mem.startsWith(u8, result_match.stderr, "err[runtime.error]: value violates UInt constraint in Record\n"));
+
+    const scalar_match = try runCounted(state.allocator(),
+        \\type Signed = {result: Int, data: Bytes}
+        \\type Unsigned = {result: UInt, data: Bytes}
+        \\let signed: Signed = {result: -1, data: b""}
+        \\let unsigned: Unsigned = {result: 0, data: b""}
+        \\let out = match false {
+        \\  true => unsigned
+        \\  false => signed
+        \\}
+        \\print $out.result
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), scalar_match.status);
+    try testing.expect(std.mem.startsWith(u8, scalar_match.stderr, "err[runtime.error]: value violates UInt constraint in Record\n"));
+
+    const conditional = try runCounted(state.allocator(),
+        \\type Signed = {result: Int, data: Bytes}
+        \\type Unsigned = {result: UInt, data: Bytes}
+        \\let signed: Signed = {result: -1, data: b""}
+        \\let unsigned: Unsigned = {result: 0, data: b""}
+        \\let out = if false { unsigned } else { signed }
+        \\print $out.result
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), conditional.status);
+    try testing.expect(std.mem.startsWith(u8, conditional.stderr, "err[runtime.error]: value violates UInt constraint in Record\n"));
+
+    const reversed = try runCounted(state.allocator(),
+        \\type Signed = {result: Int, data: Bytes}
+        \\type Unsigned = {result: UInt, data: Bytes}
+        \\let signed: Signed = {result: -1, data: b""}
+        \\let unsigned: Unsigned = {result: 0, data: b""}
+        \\let out = if true { signed } else { unsigned }
+        \\print $out.result
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), reversed.status);
+    try testing.expectEqualStrings("-1\n", reversed.stdout);
+    try testing.expectEqualStrings("", reversed.stderr);
 }
 
 test "inferred addition mixes List and NonEmpty operands" {
