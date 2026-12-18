@@ -14973,8 +14973,8 @@ test "byte comprehensions and list growth do not allocate a list for each elemen
     defer state.deinit();
     const arena = state.allocator();
     for ([_]bool{ false, true }) |growth| {
-        var allocations: [3]u64 = undefined;
-        for ([_]u32{ 64, 512, 4096 }, &allocations) |size, *count| {
+        var previous: ?zxsh.eval.Stats = null;
+        for ([_]u32{ 64, 512, 4096 }) |size| {
             const source = if (growth)
                 try std.fmt.allocPrint(arena, "var chunks: List[Bytes] = []\nfor _ in range({d}) {{ chunks += [b\"a\"] }}\nassert bytes.concat(chunks).len() == {d}\n", .{ size, size })
             else
@@ -14982,11 +14982,29 @@ test "byte comprehensions and list growth do not allocate a list for each elemen
             const ran = try runCounted(arena, source, &.{});
             try testing.expectEqual(@as(u8, 0), ran.status);
             try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
-            count.* = ran.stats.allocations;
+            if (previous) |small| {
+                try testing.expect(ran.stats.allocations < small.allocations + 64);
+                try testing.expect(ran.stats.allocated_bytes < small.allocated_bytes * 12);
+            }
+            previous = ran.stats;
         }
-        try testing.expect(allocations[1] < allocations[0] + 64);
-        try testing.expect(allocations[2] < allocations[1] + 64);
     }
+}
+
+test "the GNU cut boundary fits in a script test deadline" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const outcomes = try runScriptTests(state.allocator(),
+        \\proc repeated(value: Bytes, count: Int) -> Bytes { bytes.concat([value for _ in range(count)]) }
+        \\test boundary {
+        \\  let boundary = within 30s { repeated(b"a", 262143) }?
+        \\  assert boundary.len() == 262143
+        \\  assert boundary.slice(262142, length: 1) == b"a"
+        \\}
+        \\
+    , ".", .zero);
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
 }
 
 test "nested xsht tests defer argument handling to the child tool" {
