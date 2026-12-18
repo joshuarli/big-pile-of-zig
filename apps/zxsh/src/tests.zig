@@ -149,6 +149,23 @@ test "temporary directory host errors carry facets without raw errno" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "a missing map entry supplies its set element type to the fallback" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\var kinds: Map[Str, Set[Str]] = {}
+        \\for kind in ["read", "write", "read"] {
+        \\  kinds = kinds.set("name", (kinds.get("name") ?? set.empty()).add(kind))
+        \\}
+        \\print ((kinds.get("name") ?? set.empty()).len())
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectDiagnostic(arena, "let missing = set.empty()\n", "check.local-inference");
+}
+
 test "inferred list literals widen to Any without weakening declared items" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
