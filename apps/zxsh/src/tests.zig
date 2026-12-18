@@ -5050,6 +5050,46 @@ test "Linux uptime reads the zero-sized procfs file" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "unix kill_process_group validates its target and tolerates a missing group" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\assert unix.kill_process_group(999999, "EXIT") is Ok(_)
+        \\assert unix.kill_process_group(999999, " EXIT ") is Ok(_)
+        \\test.error_kind(unix.kill_process_group(0, "TERM"), "pid-range")?
+        \\test.error_kind(unix.kill_process_group(2147483648, "TERM"), "pid-range")?
+        \\test.error_kind(unix.kill_process_group(999999, "NOT_A_SIGNAL"), "invalid-signal")?
+        \\test.error_kind(unix.kill_process_group(0, ""), "invalid-signal")?
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "unix fake logs the original process group and signal without host pid conversion" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test fake_group { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let log = fp"{dir}/calls"
+        \\  test.unix_fake(ctx, {log: log})
+        \\  test.error_kind(unix.kill_process_group(0, ""), "pid-range")?
+        \\  unix.kill_process_group(2147483648, " TERM ")?
+        \\  let text = log.read_text()?
+        \\  assert "kill_process_group" in text
+        \\  assert "2147483648" in text
+        \\  assert " TERM " in text
+        \\}
+        \\
+    , root, .zero);
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
 test "Linux run validates arguments and puts a quota on the child" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);

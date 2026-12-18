@@ -578,6 +578,7 @@ and 8,192 items) and nothing is live at the end.
   descriptor that was absent at startup and has not been replaced.
 - `unix.signal_setup` installs one capture per process. `unix.take_signals` drains distinct pending names in registration order. Entry-script hooks and capture are mutually exclusive.
 - `unix.spawn_process_group` returns a detached child and an optional notification descriptor. Close it with `unix.notify_close`. The log variants append both output streams to a file or feed a logger in the same group. The caller owns child reaping.
+- `unix.kill_process_group(pid, signal)` succeeds if the group has already exited. On permission denial it retries the individual process. Unlike the pinned XSH, both this call and `process.kill_group` reject nonzero signals to group 1 with `pid-range` because the OS treats a target of −1 as a broadcast. Signal-zero probes remain available.
 - `unix.daemon_start` forwards startup signals to the worker and waits for one byte on `NOTIFY_FD`. It returns null on readiness or the worker status on early exit.
 - Terminals: `unix.tty_attrs(fd)` returns the descriptor's termios flag
   words, speeds, control characters and the `echo`, `raw` and `crnl`

@@ -2386,6 +2386,18 @@ const ParallelWorker = struct {
     }
 };
 
+fn groupSignalTarget(pid: std.posix.pid_t, signal: u8) ?std.posix.pid_t {
+    // kill(-1, sig) broadcasts to every process the caller may signal.
+    if (pid == 1 and signal != 0) return null;
+    return -pid;
+}
+
+test "group targets exclude signal broadcasts but permit probes" {
+    try std.testing.expectEqual(null, groupSignalTarget(1, @intFromEnum(std.posix.SIG.TERM)));
+    try std.testing.expectEqual(@as(?std.posix.pid_t, -1), groupSignalTarget(1, 0));
+    try std.testing.expectEqual(@as(?std.posix.pid_t, -42), groupSignalTarget(42, @intFromEnum(std.posix.SIG.TERM)));
+}
+
 const Machine = struct {
     cwd: []const u8 = ".",
     process_cwd: []const u8 = ".",
@@ -10885,6 +10897,16 @@ const Machine = struct {
                     return try self.failureValue("this unix entry is not covered by the replay and would reach the host", "unix-fake-replay", span);
                 return null;
             },
+            .unix_kill_process_group => {
+                const pid = args.int(0);
+                if (pid <= 0) return try self.failureValue("pid must be a positive process id", "pid-range", span);
+                const signal = args.get(1).?.str.bytes;
+                _ = host_process.parseSignal(std.mem.trim(u8, signal, " \t\r\n")) catch |err| return try self.failureValue(host_process.signalMessage(err), "invalid-signal", span);
+                var number: [24]u8 = undefined;
+                const pid_text = std.fmt.bufPrint(&number, "{d}", .{pid}) catch unreachable;
+                try self.unixFakeLog(fake, "kill_process_group", &.{ .{ .name = "pid", .value = .{ .text = pid_text } }, .{ .name = "signal", .value = .{ .text = signal } } }, span);
+                return try self.successValue(.unit);
+            },
             .unix_tty => {
                 const tty = fake.get("tty") orelse "/dev/tty";
                 try self.unixFakeLog(fake, "tty", &.{.{ .name = "tty", .value = .{ .text = tty } }}, span);
@@ -12181,6 +12203,22 @@ const Machine = struct {
         var action: std.posix.Sigaction = undefined;
         std.posix.sigaction(.CHLD, null, &action);
         return action.handler.handler == std.posix.SIG.IGN;
+    }
+
+    fn killUnixProcessGroup(self: *Machine, args: HostOperands, span: u32) Error!Slot {
+        const kind = "unix-kill-process-group";
+        const pid = args.int(0);
+        const signal_text = args.get(1).?.str.bytes;
+        const signal = host_process.parseSignal(std.mem.trim(u8, signal_text, " \t\r\n")) catch |err| return self.failureValue(host_process.signalMessage(err), "invalid-signal", span);
+        if (pid < 1 or pid > std.math.maxInt(std.posix.pid_t)) return self.failureValue("pid must be a positive process id", "pid-range", span);
+        const pid32: std.posix.pid_t = @intCast(pid);
+        const target = groupSignalTarget(pid32, signal.number) orelse return self.failureValue("cannot broadcast a signal to process group 1", "pid-range", span);
+        const group = std.c.errno(std.c.kill(target, @enumFromInt(signal.number)));
+        if (group == .SUCCESS or group == .SRCH) return self.successValue(.unit);
+        if (group != .PERM) return self.hostFailure(kind, null, group, span);
+        const single = std.c.errno(std.c.kill(pid32, @enumFromInt(signal.number)));
+        if (single == .SUCCESS or single == .SRCH) return self.successValue(.unit);
+        return self.hostFailure(kind, null, single, span);
     }
 
     fn spawnUnixGroup(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
@@ -13759,6 +13797,7 @@ const Machine = struct {
                 return self.successValue(.unit);
             },
             .unix_spawn_process_group, .unix_spawn_process_group_log, .unix_spawn_logged_process_group => return self.spawnUnixGroup(scratch, call, args, result_type, span),
+            .unix_kill_process_group => return self.killUnixProcessGroup(args, span),
             .unix_signal_setup => {
                 const capture = try self.arena.create(SignalCapture);
                 if (try self.installCapture(capture, args.get(0).?, span)) |failure| return failure;
@@ -23433,7 +23472,11 @@ const Machine = struct {
                     return;
                 }
                 const target: std.posix.pid_t = @intCast(pid);
-                const rc = std.c.kill(if (inst.c == @intFromEnum(ir.ProcessCall.kill_group)) -target else target, @enumFromInt(signal));
+                const destination = if (inst.c == @intFromEnum(ir.ProcessCall.kill_group)) groupSignalTarget(target, signal) orelse {
+                    self.store(&s[inst.a], try self.failureValue("cannot broadcast a signal to process group 1", "pid-range", inst.span));
+                    return;
+                } else target;
+                const rc = std.c.kill(destination, @enumFromInt(signal));
                 if (rc != 0) {
                     self.store(&s[inst.a], try self.processFailure(std.c.errno(rc), inst.span));
                     return;

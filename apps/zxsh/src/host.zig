@@ -130,6 +130,7 @@ pub const Call = enum(u32) {
     unix_spawn_process_group,
     unix_spawn_process_group_log,
     unix_spawn_logged_process_group,
+    unix_kill_process_group,
     unix_daemon_start,
     unix_exec_env,
     unix_dup_fd,
@@ -1574,6 +1575,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .unix_spawn_process_group = .{ .owner = .module, .module = "unix", .name = "spawn_process_group", .output = .unix_child, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "notify", .arg = .bool, .optional = true }, .{ .name = "new_session", .arg = .bool, .optional = true }} },
     .unix_spawn_process_group_log = .{ .owner = .module, .module = "unix", .name = "spawn_process_group_log", .output = .unix_child, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "log", .arg = .path }, .{ .name = "notify", .arg = .bool, .optional = true }} },
     .unix_spawn_logged_process_group = .{ .owner = .module, .module = "unix", .name = "spawn_logged_process_group", .output = .unix_logged, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "logger", .arg = .command }} },
+    .unix_kill_process_group = .{ .owner = .module, .module = "unix", .name = "kill_process_group", .output = .unit, .effects = process, .params = &.{.{ .name = "pid", .arg = .int }, .{ .name = "signal", .arg = .str }} },
     .unix_daemon_start = .{ .owner = .module, .module = "unix", .name = "daemon_start", .output = .optional_status, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "signals", .arg = .str_list }} },
     .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
