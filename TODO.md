@@ -151,9 +151,9 @@ Next: 333
 ### BPOZ-319 · P2 · Triage Linux musl paired selection differences at the new XSH pin
 
 - **Area:** zxsh parity
-- **Where:** apps/zxsh/parity/selection.tsv; Linux target receipt 20261214T093948Z-selection-95121
-- **Problem:** Complete exact-pin selection matched 5,244/5,349 with 104 differences and one invalid Darwin-only witness. The original not-prefix and missing widening snippet differences are fixed. Follow-on ownership is BPOZ-316 and 320–328.
-- **Recommendation:** Use the family tickets and the paired receipt to clear the gate without admitting unexercised fixtures.
+- **Where:** apps/zxsh/parity/selection.tsv and the qualifying Linux gate at 110290d5
+- **Problem:** All 5,944 applicable pairs matched at 065c8f98 with zero invalid cases and zero differences. The only unexercised case is local/bpoz300-kernel-calls-unsupported, a Darwin-only script. The aggregate gate still fails on native disagreements.
+- **Recommendation:** Keep the full paired selection in the qualifying run as native discrepancies close. Do not count the Darwin case as a Linux match.
 - **Fix with:** Case-level tickets and a verified paired selection at the pin
 - **Effort:** M
 

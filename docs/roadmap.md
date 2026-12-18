@@ -2,17 +2,21 @@
 
 ## Status
 
-Updated 2026-12-17 after the owner's closure review. No lanes running, one checkout (`main`), nothing scheduled. Resume by reading this block, then [Closure-driven development](#closure-driven-development-2026-12-17) and "Working the campaign".
+Updated 2026-12-18. Resume with [Closure-driven development](#closure-driven-development-2026-12-17) and [Working the campaign](#working-the-campaign).
 
-ZXSH parity continues Z5–Z7 on native Linux x86-64 musl first (owner clarification 2026-12-16); the Zig ownership consumer lane stays paused indefinitely and does not gate ZXSH. The pinned Linux reference at `065c8f98` is requalified with recorded build/toolchain/environment provenance and strict hash verification (see [Linux x86-64 musl requalification](#linux-x86-64-musl-requalification-2026-12-17)).
+ZXSH continues Z5–Z7 on native Linux x86-64 musl first. The Zig ownership consumer lane stays paused. Keep XSH at `065c8f98`. Restore the [qualified Linux release](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-reference-b885384d17d7ab6c83df5121c7bbee2c48da5014d3b567712c93fd42160c2760) with `python3 -I scripts/zxsh-inventory.py --restore-linux-reference` before following the [fixture instructions](commands.md). The owner approved same-pin requalification and retention. The receipt digest selects the release. Independently rebuilt binaries have different hashes. BPOZ-328 tracks the sandbox and profile deadline failures in the retained reference.
 
 **Owner steering (2026-12-17): shift from feature-driven to closure-driven development.** Restore genuine lost native ratchet IDs, eliminate paired selection divergences, resolve the frontier timeouts, and commit a clean refreshed Linux ratchet before another large feature batch. Then work the high-fanout dogfooding gaps (Path join, non-scalar Object schemas, match patterns, buildlib process-group support) to get unchanged `buildlib` running end-to-end and then `repomod`; group remaining unsupported corpus by semantic cause; establish continuous differential qualification; stage material upstream XSH contract changes independently without moving the pin; and fix algorithmic performance blockers while keeping general micro-optimization deferred. The complete priorities and constraints are in [Closure-driven development](#closure-driven-development-2026-12-17).
 
-Latest qualification snapshot (2026-12-17, `dfef3d85`/`651ab80e`): 12,575 matching native outcomes of 17,166 (73.3%, up from 9,727 / 56.7%), with 4,309 unsupported, 233 differing, 46 in rejected files and 3 spurious. Paired selection matches 5,922 of 5,944 (99.63%); 330 of 388 core commands and libraries match reference checks. The latest frontier run measures 1,065 check-clean files and 1,094 gaps with 760 files passing all tests; the committed ratchets remain at 9,727 matching outcomes and 1,618 frontier gaps until closure work clears the lost IDs and two 60s test timeouts. Dogfooding: `buildlib` has 23/29 files check clean (79.3%); `repomod` has 27/149 (18.1%), with Path join and Object schema arguments accounting for 884 of 1,524 diagnostics (58%).
+The 2026-12-18 Linux qualification at `110290d5` recovered every baseline ID. The full native run matched 13,156 of 17,166 outcomes, including 264 recorded skips. The remaining 3,759 unsupported, 200 differing, 48 rejected and three spurious outcomes are separate categories. All 316 controls passed. The standalone frontier with the same ReleaseSafe binary finished all 1,170 files without a timeout or crash, with 1,067 check-clean files, 1,032 gaps and 770 files passing all tests. GNU sort passed 18 tests and GNU cut passed 15. Nested-machine bounds finished with five passes and four unsupported cases.
+
+All 5,944 applicable paired cases matched in the qualifying run. The Darwin-only kernel case needs its own host. The aggregate command stopped at the native gate. Use `./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe` in the configured fixture. If the native gate blocks the frontier, run `sh scripts/zxsh-parity-gate.sh --frontier PATH/TO/zxsht` on the same artifact and verify its SHA-256 against the native receipt. Supplied binaries give exploratory receipts.
+
+Both ratchets stay at the prior baseline. The native writer refuses disagreements even with zero lost IDs. Start with the 24 syslog service differences, 19 full-inference body differences, 17 udevadm differences and 15 formatter layout differences. Rejections cover the bench, inferred-require, opaque-any and compression files. Inspect retry filters, set misuse and signal hook cleanup for spurious passes. Review the 34 files with more gaps before updating the frontier. Run both progress checks and the full paired gate again before advancing.
 
 Parked branches (on origin, unmerged, worktrees removed): `lane/base-decoders` @ `34c9a667` (string base decoding; rebase onto `main` and re-verify before merging), `lane/builtin-registration-metadata` @ `7230eaf1` (worker host-call admission refactor; rebase and re-verify), `lane/zxsh-type-corpus` @ `ac65cbbb` (WIP type-corpus harness; retry only if wanted again), `recovery/devin-925c6b1f-z5core` @ `4832b0da` (recovered timeout-lane fragments; salvage only, never merge wholesale).
 
-Next slices: follow the closure priorities above; do not start another large feature batch until the lost native ratchet IDs, paired selection divergences and frontier timeouts are closed and the refreshed Linux ratchet is committed.
+Keep large feature batches and broad runtime optimization deferred until the Linux ratchets advance.
 
 ## Closure-driven development (2026-12-17)
 
@@ -31,7 +35,7 @@ Immediate priorities, in order:
 
 Preserve the verified-IR architecture, strict provenance, native Linux-first delivery and executable contracts. No broad rewrite, cosmetic refactoring, new compiler backend or unnecessary campaign bureaucracy.
 
-Current progress snapshot (2026-12-17):
+Historical progress snapshot (2026-12-17)
 
 | Measure | Previous | Current |
 | --- | --- | --- |
@@ -1275,6 +1279,12 @@ and remain outside this qualification pass. Both ratchet files remain at
 their previous committed baselines (9,727 matching native outcomes and 1,618
 frontier gaps): the native update was refused with 14 lost IDs and 233
 differences, and the frontier update with the two test timeouts above.
+
+### Fleet compatibility (2026-12-18)
+
+At buildlib `7f256669`, all 32 XSH files checked and 25 native tests passed. For the ReleaseSafe replay, use the unchanged `benchmarks/xsh_check.py` plan returned by `area_plan("all")`. Check its entries with zxsht, run the 12 exact test IDs, check the install entries with the module path set to the XSH directory and run all 11 steps with zxsh via `run_step`. This passed, including concurrent installation and recovery, with 381 Python tests passed and 30 skipped. The outer wrapper requires a shipped Rust runtime identity, so this replay verifies behavior only.
+
+Run `zxsht check ./*.xsh` in `stuff/xsh/repomod` with the repository's `xsht-config.ini` present. At `aeeb8d85`, the original 149 files produced 997 diagnostics, down from 1,524. At `2ab35d38`, 411 files produced 2,157 diagnostics, including 1,234 path joins. Pinned Rust also rejects path division. Stage that change for a future target. Keep working the current target's inference, typed Result fallbacks and method handling separately.
 
 ### Dogfooding baseline (2026-12-17)
 
