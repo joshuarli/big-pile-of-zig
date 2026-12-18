@@ -2580,7 +2580,7 @@ const Machine = struct {
     /// Reuse one released success box for the next result.
     spare_success: ?*ResultSuccess = null,
     legacy_matches: std.StringHashMapUnmanaged(?bool) = .empty,
-    regex_searches: [2]?*RegexSearch = .{ null, null },
+    regex_searches: [4]?*RegexSearch = @splat(null),
     net_runtime: ?*net_transport.Transport = null,
     test_mocks: test_mock.Registry(Slot) = .{},
     net_jobs: NetJobs = .{},
@@ -5334,16 +5334,20 @@ const Machine = struct {
         self.heap.destroy(previous);
     }
 
+    fn promoteRegexSearch(self: *Machine, index: usize, search: *RegexSearch) *RegexSearch {
+        std.mem.copyBackwards(?*RegexSearch, self.regex_searches[1 .. index + 1], self.regex_searches[0..index]);
+        self.regex_searches[0] = search;
+        return search;
+    }
+
     fn cachedRegexSearch(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!*RegexSearch {
         for (self.regex_searches, 0..) |entry, index| {
             const previous = entry orelse continue;
-            if (std.mem.eql(u8, previous.pattern, pattern)) {
-                if (index != 0) std.mem.swap(?*RegexSearch, &self.regex_searches[0], &self.regex_searches[1]);
-                return previous;
-            }
+            if (std.mem.eql(u8, previous.pattern, pattern)) return self.promoteRegexSearch(index, previous);
         }
-        if (self.regex_searches[1]) |old| {
-            self.regex_searches[1] = null;
+        const last = self.regex_searches.len - 1;
+        if (self.regex_searches[last]) |old| {
+            self.regex_searches[last] = null;
             self.freeRegexSearch(old);
         }
         const search = try self.heap.create(RegexSearch);
@@ -5356,9 +5360,7 @@ const Machine = struct {
         };
         errdefer search.compiled.deinit();
         search.cache = try search.compiled.cache(self.heap);
-        self.regex_searches[1] = self.regex_searches[0];
-        self.regex_searches[0] = search;
-        return search;
+        return self.promoteRegexSearch(last, search);
     }
 
     fn regexSearch(self: *Machine, op: enum { matches, captures }, pattern: []const u8, text: []const u8, span: u32) (Error || error{Failed})!Slot {
@@ -5442,18 +5444,12 @@ const Machine = struct {
     }
 
     fn regexFind(self: *Machine, pattern: []const u8, text: []const u8, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
-        var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
-        };
-        defer compiled.deinit();
-        var cache = try compiled.cache(self.heap);
-        defer cache.deinit();
+        const search = try self.cachedRegexSearch(pattern, span);
         const view: ir.types.View = .{ .descs = self.p.types };
         const fields = view.desc(view.desc(result_type).list).record;
         const list = try self.newList(&.{}, 0);
         errdefer self.release(.{ .list = list });
-        var all = compiled.findAll(&cache, text);
+        var all = search.compiled.findAll(&search.cache, text);
         while (all.next() catch return self.propagate("RegexError", "regular expression input is too large", span)) |found| {
             const matched = try self.ownStr(try self.heap.dupe(u8, text[found.start..found.end]));
             defer self.release(matched);

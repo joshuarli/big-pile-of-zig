@@ -3309,6 +3309,30 @@ test "alternating regex captures reuse compiled search storage" {
     try testing.expect(allocated[1] < 2 * allocated[0]);
 }
 
+test "interleaved regex find and captures retain bounded search storage" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var allocated: [2]u64 = undefined;
+    for ([_]usize{ 1, 32 }, &allocated) |count, *bytes| {
+        const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+            \\for _ in range({d}) {{
+            \\  assert rx"^<([0-9]+)>".captures("<13>") == ["<13>", "13"]
+            \\  assert rx"^<([0-9]+)>".find("<13>")[0].end == 4
+            \\  assert rx"^([A-Z][a-z]+) ".captures("flood: hello").is_empty()
+            \\  assert rx"^([a-z]+):".captures("flood: hello")[1] == "flood"
+            \\  assert rx"[\x00-\x1f]".find("a\nb\t").len() == 2
+            \\}}
+            \\assert rx"^([0-9]+)$".find("42")[0].end == 2
+            \\assert rx"^<([0-9]+)>".find("<7>")[0].end == 3
+        , .{count}), &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqual(0, ran.stats.live_bytes);
+        bytes.* = ran.stats.allocated_bytes;
+    }
+    try testing.expect(allocated[1] < 2 * allocated[0]);
+}
+
 test "entry stream captures are refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
