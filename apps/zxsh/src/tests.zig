@@ -10,6 +10,37 @@ const grep = @import("xsht_grep.zig");
 
 const testing = std.testing;
 
+test "archive listing retains ArchiveEntry and matches qualified entry kinds" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure label(kind: archive.EntryKind) -> Str {
+        \\  match kind {
+        \\    archive.EntryKind.Directory => "directory"
+        \\    archive.EntryKind.File => "file"
+        \\    else => "other"
+        \\  }
+        \\}
+        \\proc entries_of(location: Path) -> Result[List[ArchiveEntry], Error] {
+        \\  let entries = archive.list(location, .Tar)? |> collect()
+        \\  Ok(entries)
+        \\}
+        \\tempdir dir {
+        \\  fp"{dir}/item".write("hi")
+        \\  let location = fp"{dir}/items.tar"
+        \\  archive.create(location, dir, [p"item"], .Tar)?
+        \\  for entry in entries_of(location)? {
+        \\    print (label(entry.kind))
+        \\    print (entry.path.display())
+        \\  }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("file\nitem\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "unix descriptor status describes the opened file kind" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -442,6 +473,23 @@ test "list match reachability counts only unguarded length coverage" {
     try testing.expectEqualStrings("check.unreachable-match-arm", diagnostic.code);
     try testing.expectEqual(.warn, diagnostic.severity);
     try testing.expect(std.mem.startsWith(u8, result.rejected.source.slice(diagnostic.span), "else"));
+}
+
+test "a loop accepts grouping around a collect stage but rejects it around sort" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena, "for x in ([2, 1] |> sort |> collect()) { print $x }\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\n2\n", ran.stdout);
+    const source = "for x in ([2, 1] |> sort) { print $x }\n";
+    switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            try testing.expectEqualStrings("check.redundant-parens", result.diagnostics[0].code);
+        },
+    }
 }
 
 test "one grouping pair separates two structured pipelines" {

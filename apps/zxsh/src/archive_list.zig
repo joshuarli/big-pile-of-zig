@@ -1023,7 +1023,7 @@ pub fn compressionType(table: *types.Table, arena: std.mem.Allocator) error{OutO
     return archive_codec.compressionType(table, arena);
 }
 
-fn kindType(table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
+pub fn kindType(table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return table.enumeration(arena, builtin_module, kind_enum, std.meta.fieldNames(Kind), null);
 }
 
