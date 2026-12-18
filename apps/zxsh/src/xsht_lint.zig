@@ -42,6 +42,7 @@ const TypeShapeComparer = struct {
     }
 
     fn equalAt(self: *TypeShapeComparer, arena: std.mem.Allocator, left: Type, left_facts: *const zxsh.check.Facts, right: Type, right_facts: *const zxsh.check.Facts, depth: usize) error{OutOfMemory}!bool {
+        std.debug.assert(depth <= types.max_type_depth);
         if (depth > types.max_type_depth) return false;
         if (left == .poison or right == .poison) return left == right;
         const pair: Pair = .{ .left = left, .right = right };
@@ -826,7 +827,7 @@ pub const Findings = struct {
         }
     }
 
-    fn visit(self: *Findings, value: anytype) error{ OutOfMemory, WriteFailed }!void {
+    fn visit(self: *Findings, value: anytype) error{ OutOfMemory, WriteFailed, VerificationFailed }!void {
         const T = @TypeOf(value);
         const previous_function = self.function;
         const previous_reads = self.locals_read;
@@ -5273,7 +5274,8 @@ pub const Findings = struct {
         if (self.source.files.len == 1) {
             prepared = zxsh.prepareStandaloneAnalyzed(arena, self.source.path, candidate_text, .lint, &candidate) catch |failure| switch (failure) {
                 error.OutOfMemory => return error.OutOfMemory,
-                error.SourceTooLarge, error.VerificationFailed => return null,
+                error.VerificationFailed => return error.VerificationFailed,
+                error.SourceTooLarge => return null,
             };
         } else {
             const rewritten = zxsh.loader.reparseEntry(arena, self.analysis.loaded orelse return null, candidate_text) catch |failure| switch (failure) {
@@ -5282,7 +5284,8 @@ pub const Findings = struct {
             } orelse return null;
             prepared = zxsh.prepareLoadedAnalyzed(arena, rewritten, .lint, &candidate) catch |failure| switch (failure) {
                 error.OutOfMemory => return error.OutOfMemory,
-                error.SourceTooLarge, error.VerificationFailed => return null,
+                error.VerificationFailed => return error.VerificationFailed,
+                error.SourceTooLarge => return null,
             };
         }
         if (prepared != .program) return null;
@@ -6066,7 +6069,7 @@ pub const Findings = struct {
         for (statements) |stmt| try self.comprehensionNested(stmt);
     }
 
-    fn comprehensionNested(self: *Findings, value: anytype) error{ OutOfMemory, WriteFailed }!void {
+    fn comprehensionNested(self: *Findings, value: anytype) error{ OutOfMemory, WriteFailed, VerificationFailed }!void {
         const T = @TypeOf(value);
         if (T == ast.Block and value.comprehension) return;
         if (T == ast.Block) try self.comprehensionSequence(value.stmts);

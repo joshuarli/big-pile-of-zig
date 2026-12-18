@@ -227,6 +227,9 @@ pub fn alone(arena: std.mem.Allocator, path: []const u8, text: []const u8) Error
     return closure.finish(arena, files.items, order);
 }
 
+/// Reparses a closure after replacing only the entry text, returning null when
+/// its use edges change. The result borrows `loaded`'s path, import and
+/// non-entry text storage; that storage and `arena` must outlive the result.
 pub fn reparseEntry(arena: std.mem.Allocator, loaded: Loaded, text: []const u8) Error!?Loaded {
     if (loaded.files.len == 0 or loaded.files.len != loaded.parsed.len) return null;
     const files = try arena.dupe(File, loaded.files);

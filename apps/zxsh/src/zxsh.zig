@@ -149,6 +149,8 @@ test "checking an import closure reuses the AST from import discovery" {
     try testing.expectEqual(loaded.parsed[0].program.?.stmts.ptr, analysis.entry.stmts.ptr);
 }
 
+/// The prepared program and analysis borrow `loaded` and objects allocated in
+/// `arena`; both backing lifetimes must outlive the returned value.
 pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
     const source = loaded.source;
     var diags: diag.List = .{ .arena = arena };
