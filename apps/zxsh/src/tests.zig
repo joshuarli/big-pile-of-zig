@@ -12348,6 +12348,68 @@ test "lint fix converges cascade fixes in one invocation" {
     try testing.expectEqualStrings(fixed, repeated);
 }
 
+test "lint inferred pure return requires a preserved checked contract" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const identity_source = "pure identity(value) -> Int { value }\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "identity.xsh", .data = identity_source });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "annotated.xsh", .data = "pure identity(value: Int) -> Int { value }\nprint ${identity(1)}\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "recursive.xsh", .data = "pure factorial(n: Int) -> Int { if n <= 1 { 1 } else { n * factorial(n - 1) } }\nprint ${factorial(3)}\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "generic.xsh", .data = "pure fallback(value, fallback: Int) -> Int { let copy = value\n fallback }\nprint ${fallback(\"text\", 2)}\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib.xsh", .data = "##! helper library\n## Gives one.\nexport pure one() -> Int { 1 }\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "imported.xsh", .data = "use lib\npure f() -> Int { lib.one() }\nprint ${f()}\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const identity_lint = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", "lint.prefer-inferred-pure-return", "identity.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, identity_lint.term);
+    try testing.expect(std.mem.indexOf(u8, identity_lint.stderr, "lint.prefer-inferred-pure-return") == null);
+    const identity_fix = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-inferred-pure-return", "identity.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (identity_fix.term != .exited or identity_fix.term.exited != 0) std.debug.print("{s}", .{identity_fix.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, identity_fix.term);
+    const identity_fixed = try tmp.dir.readFileAlloc(testing.io, "identity.xsh", arena, .limited(16 * 1024));
+    try testing.expectEqualStrings(identity_source, identity_fixed);
+    const annotated_fix = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-inferred-pure-return", "annotated.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (annotated_fix.term != .exited or annotated_fix.term.exited != 0) std.debug.print("{s}", .{annotated_fix.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, annotated_fix.term);
+    const annotated_fixed = try tmp.dir.readFileAlloc(testing.io, "annotated.xsh", arena, .limited(16 * 1024));
+    try testing.expect(std.mem.indexOf(u8, annotated_fixed, "pure identity(value: Int) { value }") != null);
+    const recursive_fix = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-inferred-pure-return", "recursive.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (recursive_fix.term != .exited or recursive_fix.term.exited != 0) std.debug.print("{s}", .{recursive_fix.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, recursive_fix.term);
+    const recursive_fixed = try tmp.dir.readFileAlloc(testing.io, "recursive.xsh", arena, .limited(16 * 1024));
+    try testing.expect(std.mem.indexOf(u8, recursive_fixed, "pure factorial(n: Int) { if n <= 1") != null);
+    const generic_fix = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-inferred-pure-return", "generic.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (generic_fix.term != .exited or generic_fix.term.exited != 0) std.debug.print("{s}", .{generic_fix.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, generic_fix.term);
+    const generic_fixed = try tmp.dir.readFileAlloc(testing.io, "generic.xsh", arena, .limited(16 * 1024));
+    try testing.expect(std.mem.indexOf(u8, generic_fixed, "pure fallback(value, fallback: Int) { let copy = value") != null);
+    const imported_fix = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-inferred-pure-return", "imported.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (imported_fix.term != .exited or imported_fix.term.exited != 0) std.debug.print("{s}", .{imported_fix.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, imported_fix.term);
+    const imported_fixed = try tmp.dir.readFileAlloc(testing.io, "imported.xsh", arena, .limited(16 * 1024));
+    try testing.expect(std.mem.indexOf(u8, imported_fixed, "pure f() { lib.one() }") != null);
+}
+
 test "lint and fmt keep only required conversion parentheses" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

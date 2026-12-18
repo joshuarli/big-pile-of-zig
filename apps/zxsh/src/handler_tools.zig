@@ -221,14 +221,6 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         var edits: std.ArrayList(diag.SourceEdit) = .empty;
         for (findings) |finding| {
             if (!finding.hasFix()) continue;
-            if (std.mem.eql(u8, finding.code, "lint.prefer-inferred-pure-return")) {
-                const edit = finding.fix_edit orelse continue;
-                var single = [_]diag.SourceEdit{edit};
-                const rewritten = (try applyEdits(arena, candidate, &single)) orelse continue;
-                const proof_analysis = try arena.create(zxsh.Analysis);
-                const proof = try zxsh.prepareScriptAnalyzed(arena, io, env, path, rewritten, .lint, proof_analysis);
-                if (proof != .prepared or proof.prepared != .program or !try preservesTypes(arena, current_analysis, proof_analysis)) continue;
-            }
             _ = try appendFixEdits(arena, &edits, finding, @intCast(candidate.len));
         }
         if (edits.items.len == 0) {
@@ -263,29 +255,6 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     }
     try err.print("xsht: safe fixes for {s} exceeded the convergence limit\n", .{path});
     return .{ .status = .rejected };
-}
-
-fn preservesTypes(arena: std.mem.Allocator, before: *const zxsh.Analysis, after: *const zxsh.Analysis) !bool {
-    const left = before.facts.table.view();
-    const right = after.facts.table.view();
-    var a: std.Io.Writer.Allocating = .init(arena);
-    var b: std.Io.Writer.Allocating = .init(arena);
-    if (before.facts.types.len != after.facts.types.len or before.facts.funcs.len != after.facts.funcs.len) return false;
-    for (before.facts.types, after.facts.types) |old, new| {
-        a.clearRetainingCapacity();
-        b.clearRetainingCapacity();
-        try left.format(&a.writer, old);
-        try right.format(&b.writer, new);
-        if (!std.mem.eql(u8, a.written(), b.written())) return false;
-    }
-    for (before.facts.funcs, after.facts.funcs) |old, new| {
-        a.clearRetainingCapacity();
-        b.clearRetainingCapacity();
-        try left.format(&a.writer, old.ret);
-        try right.format(&b.writer, new.ret);
-        if (!std.mem.eql(u8, a.written(), b.written())) return false;
-    }
-    return true;
 }
 
 fn usesDefaultFormat(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, path: []const u8) error{OutOfMemory}!bool {

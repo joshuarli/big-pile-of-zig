@@ -227,6 +227,26 @@ pub fn alone(arena: std.mem.Allocator, path: []const u8, text: []const u8) Error
     return closure.finish(arena, files.items, order);
 }
 
+pub fn reparseEntry(arena: std.mem.Allocator, loaded: Loaded, text: []const u8) Error!?Loaded {
+    if (loaded.files.len == 0 or loaded.files.len != loaded.parsed.len) return null;
+    const files = try arena.dupe(File, loaded.files);
+    files[0].text = text;
+    var closure: ParseClosure = .{};
+    for (files, loaded.parsed) |*file, before| {
+        file.invalid_utf8_offset = null;
+        const uses = try discoverUses(arena, try closure.parse(arena, file));
+        const original = try discoverUses(arena, before.program);
+        if (uses.len != original.len or uses.len != file.imports.len) return null;
+        for (uses, original) |use, original_use| {
+            if (use.len != original_use.len) return null;
+            for (use, original_use) |segment, original_segment| if (!std.mem.eql(u8, segment, original_segment)) return null;
+        }
+    }
+    const order = try arena.dupe(u32, loaded.order);
+    const reparsed = try closure.finish(arena, files, order);
+    return reparsed;
+}
+
 /// Loads the closure of `entry`. `cwd` makes paths absolute; `module_path`
 /// is `XSH_MODULE_PATH`, or null when unset.
 pub fn load(

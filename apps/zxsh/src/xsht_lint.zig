@@ -1,7 +1,8 @@
 const std = @import("std");
 const ast = @import("ast.zig");
 const host = @import("host.zig");
-const Type = @import("types.zig").Type;
+const types = @import("types.zig");
+const Type = types.Type;
 const zxsh = @import("zxsh.zig");
 const fmt = @import("xsht_format.zig");
 const lexer = @import("lexer.zig");
@@ -20,6 +21,91 @@ fn isEmbeddedCommandLiteral(expr: *const ast.Expr) bool {
         else => false,
     };
 }
+
+const TypeShapeComparer = struct {
+    const Pair = struct { left: Type, right: Type };
+
+    forward: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    reverse: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    seen: std.AutoHashMapUnmanaged(Pair, void) = .empty,
+
+    fn equal(self: *TypeShapeComparer, arena: std.mem.Allocator, left: Type, left_facts: *const zxsh.check.Facts, right: Type, right_facts: *const zxsh.check.Facts) error{OutOfMemory}!bool {
+        return self.equalAt(arena, left, left_facts, right, right_facts, 0);
+    }
+
+    fn variableEqual(self: *TypeShapeComparer, arena: std.mem.Allocator, left: u32, right: u32) error{OutOfMemory}!bool {
+        if (self.forward.get(left)) |existing| return existing == right;
+        if (self.reverse.contains(right)) return false;
+        try self.forward.put(arena, left, right);
+        try self.reverse.put(arena, right, left);
+        return true;
+    }
+
+    fn equalAt(self: *TypeShapeComparer, arena: std.mem.Allocator, left: Type, left_facts: *const zxsh.check.Facts, right: Type, right_facts: *const zxsh.check.Facts, depth: usize) error{OutOfMemory}!bool {
+        if (depth > types.max_type_depth) return false;
+        if (left == .poison or right == .poison) return left == right;
+        const pair: Pair = .{ .left = left, .right = right };
+        if (self.seen.contains(pair)) return true;
+        const left_desc = left_facts.table.desc(left);
+        const right_desc = right_facts.table.desc(right);
+        if (std.meta.activeTag(left_desc) != std.meta.activeTag(right_desc)) return false;
+        const same = switch (left_desc) {
+            .scalar => left == right,
+            .variable => |left_variable| try self.variableEqual(arena, left_variable, right_desc.variable),
+            .module_handle => |left_handle| left_handle == right_desc.module_handle,
+            .loaded_module => true,
+            .module_callable => |left_method| left_method.contract == right_desc.module_callable.contract and left_method.index == right_desc.module_callable.index,
+            .function_ref => |left_function| left_function == right_desc.function_ref,
+            .callable => |left_callable| blk: {
+                const right_callable = right_desc.callable;
+                if (left_callable.pure != right_callable.pure or left_callable.effects != right_callable.effects or left_callable.params.len != right_callable.params.len) break :blk false;
+                if (!try self.equalAt(arena, left_callable.ret, left_facts, right_callable.ret, right_facts, depth + 1)) break :blk false;
+                for (left_callable.params, right_callable.params) |left_param, right_param| {
+                    if (!std.mem.eql(u8, left_param.name, right_param.name)) break :blk false;
+                    if (!try self.equalAt(arena, left_param.ty, left_facts, right_param.ty, right_facts, depth + 1)) break :blk false;
+                }
+                break :blk true;
+            },
+            .list => |left_item| try self.equalAt(arena, left_item, left_facts, right_desc.list, right_facts, depth + 1),
+            .nonempty => |left_item| try self.equalAt(arena, left_item, left_facts, right_desc.nonempty, right_facts, depth + 1),
+            .stream => |left_item| try self.equalAt(arena, left_item, left_facts, right_desc.stream, right_facts, depth + 1),
+            .set => |left_item| try self.equalAt(arena, left_item, left_facts, right_desc.set, right_facts, depth + 1),
+            .result => |left_item| try self.equalAt(arena, left_item, left_facts, right_desc.result, right_facts, depth + 1),
+            .optional => |left_item| try self.equalAt(arena, left_item, left_facts, right_desc.optional, right_facts, depth + 1),
+            .map => |left_map| try self.equalAt(arena, left_map.key, left_facts, right_desc.map.key, right_facts, depth + 1) and try self.equalAt(arena, left_map.value, left_facts, right_desc.map.value, right_facts, depth + 1),
+            .typed_result => |left_result| try self.equalAt(arena, left_result.item, left_facts, right_desc.typed_result.item, right_facts, depth + 1) and try self.equalAt(arena, left_result.failure, left_facts, right_desc.typed_result.failure, right_facts, depth + 1),
+            .error_family => |left_family| blk: {
+                const right_family = right_desc.error_family;
+                if ((left_family.module == null) != (right_family.module == null)) break :blk false;
+                if (left_family.module) |left_module| if (left_module != right_family.module.?) break :blk false;
+                break :blk std.mem.eql(u8, left_family.name, right_family.name);
+            },
+            .enumeration => |left_enum| left_enum.module == right_desc.enumeration.module and std.mem.eql(u8, left_enum.name, right_desc.enumeration.name),
+            .cli_reset_list => |left_list| try self.equalAt(arena, left_list.members[0], left_facts, right_desc.cli_reset_list.members[0], right_facts, depth + 1) and try self.equalAt(arena, left_list.members[1], left_facts, right_desc.cli_reset_list.members[1], right_facts, depth + 1),
+            .nominal_record => |left_record| left_record.module == right_desc.nominal_record.module and std.mem.eql(u8, left_record.name, right_desc.nominal_record.name),
+            .record => |left_fields| blk: {
+                const right_fields = right_desc.record;
+                if (left_fields.len != right_fields.len) break :blk false;
+                for (left_fields, right_fields) |left_field, right_field| {
+                    if (!std.mem.eql(u8, left_field.name, right_field.name)) break :blk false;
+                    if (!try self.equalAt(arena, left_field.ty, left_facts, right_field.ty, right_facts, depth + 1)) break :blk false;
+                }
+                break :blk true;
+            },
+            .@"union" => |left_members| blk: {
+                const right_members = right_desc.@"union";
+                if (left_members.len != right_members.len) break :blk false;
+                for (left_members, right_members) |left_member, right_member| {
+                    if (!try self.equalAt(arena, left_member, left_facts, right_member, right_facts, depth + 1)) break :blk false;
+                }
+                break :blk true;
+            },
+            .failure => true,
+        };
+        if (same) try self.seen.put(arena, pair, {});
+        return same;
+    }
+};
 
 pub const Findings = struct {
     arena: std.mem.Allocator,
@@ -5074,8 +5160,13 @@ pub const Findings = struct {
                             if (std.mem.lastIndexOf(u8, before, "->")) |arrow| {
                                 const start = stmt.span.start + std.mem.trimEnd(u8, before[0..arrow], " \t").len;
                                 const span: Span = .{ .start = @intCast(start), .end = ret.span.end };
-                                if (!fmt.containsComment(self.source.slice(span)))
-                                    try self.add("lint.prefer-inferred-pure-return", "private pure return type can be inferred exactly", "infer the private pure return", ret.span, .{ .span = span, .replacement = "" });
+                                if (!fmt.containsComment(self.source.slice(span))) {
+                                    const edit: Edit = .{ .span = span, .replacement = "" };
+                                    if (try self.probeEditPreserves(edit)) {
+                                        try self.add("lint.prefer-inferred-pure-return", "private pure return type can be inferred exactly", "definition and caller types remain identical without this annotation", ret.span, edit);
+                                        self.diagnostics.items[self.diagnostics.items.len - 1].help = "infer the private pure return";
+                                    }
+                                }
                             }
                         }
                     }
@@ -5121,11 +5212,9 @@ pub const Findings = struct {
     }
 
     fn typeShapeEqual(self: *Findings, left: Type, left_facts: *const zxsh.check.Facts, right: Type, right_facts: *const zxsh.check.Facts) !bool {
-        if (left_facts.table.isOpen(left) or right_facts.table.isOpen(right)) return false;
-        if (left == .poison or right == .poison) return left == right;
-        const left_name = try left_facts.table.name(self.arena, left);
-        const right_name = try right_facts.table.name(self.arena, right);
-        return std.mem.eql(u8, left_name, right_name);
+        if (left_facts == right_facts) return left == right;
+        var shapes: TypeShapeComparer = .{};
+        return shapes.equal(self.arena, left, left_facts, right, right_facts);
     }
 
     fn effectSetsEqual(left: zxsh.check.EffectSet, right: zxsh.check.EffectSet) bool {
@@ -5133,53 +5222,83 @@ pub const Findings = struct {
         return true;
     }
 
+    fn instanceType(facts: *const zxsh.check.Facts, function: usize, id: u32) ?Type {
+        if (function >= facts.function_instances.len) return null;
+        const index = facts.function_instances[function];
+        if (index == std.math.maxInt(u32) or index >= facts.instances.items.len) return null;
+        return facts.instances.items[index].types.get(id);
+    }
+
     fn analysisPreserved(self: *Findings, candidate: *const zxsh.Analysis) !bool {
         const facts = &self.analysis.facts;
         const cfacts = &candidate.facts;
         if (facts.types.len != cfacts.types.len) return false;
-        for (facts.types, cfacts.types) |left, right| if (!try self.typeShapeEqual(left, facts, right, cfacts)) return false;
+        var shapes: TypeShapeComparer = .{};
+        if (facts.top_level_expressions.len != cfacts.top_level_expressions.len) return false;
+        for (facts.top_level_expressions, cfacts.top_level_expressions) |left_id, right_id| {
+            if (!try shapes.equal(self.arena, facts.types[left_id], facts, cfacts.types[right_id], cfacts)) return false;
+        }
         if (facts.funcs.len != cfacts.funcs.len) return false;
-        for (facts.funcs, cfacts.funcs) |left, right| {
-            if (left.params.len != right.params.len or left.locals.items.len != right.locals.items.len) return false;
-            for (left.params, right.params) |left_ty, right_ty| if (!try self.typeShapeEqual(left_ty, facts, right_ty, cfacts)) return false;
-            for (left.locals.items, right.locals.items) |left_ty, right_ty| if (!try self.typeShapeEqual(left_ty, facts, right_ty, cfacts)) return false;
-            if (!try self.typeShapeEqual(left.ret, facts, right.ret, cfacts)) return false;
+        for (facts.funcs, cfacts.funcs, 0..) |left, right, function| {
+            if (left.params.len != right.params.len or left.locals.items.len != right.locals.items.len or left.expressions.items.len != right.expressions.items.len) return false;
+            for (left.expressions.items, right.expressions.items) |left_id, right_id| {
+                const left_ty = instanceType(facts, function, left_id) orelse facts.types[left_id];
+                const right_ty = instanceType(cfacts, function, right_id) orelse cfacts.types[right_id];
+                if (!try shapes.equal(self.arena, left_ty, facts, right_ty, cfacts)) return false;
+            }
+            for (left.params, right.params) |left_ty, right_ty| if (!try shapes.equal(self.arena, left_ty, facts, right_ty, cfacts)) return false;
+            for (left.locals.items, right.locals.items) |left_ty, right_ty| if (!try shapes.equal(self.arena, left_ty, facts, right_ty, cfacts)) return false;
+            if (!try shapes.equal(self.arena, left.ret, facts, right.ret, cfacts)) return false;
             if ((left.stream_item == null) != (right.stream_item == null)) return false;
-            if (left.stream_item) |left_ty| if (!try self.typeShapeEqual(left_ty, facts, right.stream_item.?, cfacts)) return false;
+            if (left.stream_item) |left_ty| if (!try shapes.equal(self.arena, left_ty, facts, right.stream_item.?, cfacts)) return false;
             if (!effectSetsEqual(left.effects, right.effects)) return false;
             if ((left.declared == null) != (right.declared == null)) return false;
             if (left.declared) |left_effects| if (!effectSetsEqual(left_effects, right.declared.?)) return false;
         }
         if (facts.globals.items.len != cfacts.globals.items.len) return false;
-        for (facts.globals.items, cfacts.globals.items) |left, right| if (!try self.typeShapeEqual(left, facts, right, cfacts)) return false;
+        for (facts.globals.items, cfacts.globals.items) |left, right| if (!try shapes.equal(self.arena, left, facts, right, cfacts)) return false;
         return true;
     }
 
-    fn probeCandidateText(self: *Findings, edit: Edit) !?[]const u8 {
-        if (self.source.files.len != 1) return null;
+    fn probeEditAnalysis(self: *Findings, arena: std.mem.Allocator, edit: Edit) !?zxsh.Analysis {
         const file = self.source.files[0];
-        if (edit.span.start > edit.span.end or edit.span.end > file.end) return null;
-        const candidate = try std.mem.concat(self.arena, u8, &.{ self.source.text[0..edit.span.start], edit.replacement, self.source.text[edit.span.end..] });
+        if (edit.span.start < file.start or edit.span.start > edit.span.end or edit.span.end > file.end) return null;
+        const entry = self.source.text[file.start..file.end];
+        const start = edit.span.start - file.start;
+        const end = edit.span.end - file.start;
+        const candidate_text = try std.mem.concat(arena, u8, &.{ entry[0..start], edit.replacement, entry[end..] });
+        var candidate: zxsh.Analysis = undefined;
+        var prepared: zxsh.Prepared = undefined;
+        if (self.source.files.len == 1) {
+            prepared = zxsh.prepareStandaloneAnalyzed(arena, self.source.path, candidate_text, .lint, &candidate) catch |failure| switch (failure) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.SourceTooLarge, error.VerificationFailed => return null,
+            };
+        } else {
+            const rewritten = zxsh.loader.reparseEntry(arena, self.analysis.loaded orelse return null, candidate_text) catch |failure| switch (failure) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.SourceTooLarge => return null,
+            } orelse return null;
+            prepared = zxsh.prepareLoadedAnalyzed(arena, rewritten, .lint, &candidate) catch |failure| switch (failure) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.SourceTooLarge, error.VerificationFailed => return null,
+            };
+        }
+        if (prepared != .program) return null;
         return candidate;
     }
 
     fn probeEditPreserves(self: *Findings, edit: Edit) !bool {
-        const candidate_text = (try self.probeCandidateText(edit)) orelse return false;
         var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
         defer state.deinit();
-        var candidate: zxsh.Analysis = undefined;
-        const prepared = zxsh.prepareStandaloneAnalyzed(state.allocator(), self.source.path, candidate_text, .lint, &candidate) catch return false;
-        if (prepared != .program) return false;
+        const candidate = (try self.probeEditAnalysis(state.allocator(), edit)) orelse return false;
         return self.analysisPreserved(&candidate);
     }
 
     fn probeEditClean(self: *Findings, edit: Edit) !bool {
-        const candidate_text = (try self.probeCandidateText(edit)) orelse return false;
         var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
         defer state.deinit();
-        var candidate: zxsh.Analysis = undefined;
-        const prepared = zxsh.prepareStandaloneAnalyzed(state.allocator(), self.source.path, candidate_text, .lint, &candidate) catch return false;
-        return prepared == .program;
+        return (try self.probeEditAnalysis(state.allocator(), edit)) != null;
     }
 
     fn defaultParameterAnnotations(self: *Findings, f: *const ast.Func) !void {
@@ -5198,12 +5317,9 @@ pub const Findings = struct {
     }
 
     fn probeLocalAnnotationPreserves(self: *Findings, stmt: *const ast.Stmt, deletion: Span) !bool {
-        const candidate_text = (try self.probeCandidateText(.{ .span = deletion, .replacement = "" })) orelse return false;
         var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
         defer state.deinit();
-        var candidate: zxsh.Analysis = undefined;
-        const prepared = zxsh.prepareStandaloneAnalyzed(state.allocator(), self.source.path, candidate_text, .lint, &candidate) catch return false;
-        if (prepared != .program) return false;
+        const candidate = (try self.probeEditAnalysis(state.allocator(), .{ .span = deletion, .replacement = "" })) orelse return false;
         const facts = &self.analysis.facts;
         const cfacts = &candidate.facts;
         const function = self.function orelse return false;

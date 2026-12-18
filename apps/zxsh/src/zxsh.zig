@@ -101,6 +101,7 @@ pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.proce
 pub const Analysis = struct {
     entry: ast.Program,
     facts: check.Facts,
+    loaded: ?loader.Loaded = null,
 };
 
 pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
@@ -148,7 +149,7 @@ test "checking an import closure reuses the AST from import discovery" {
     try testing.expectEqual(loaded.parsed[0].program.?.stmts.ptr, analysis.entry.stmts.ptr);
 }
 
-fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
     const source = loaded.source;
     var diags: diag.List = .{ .arena = arena };
     const modules = try arena.alloc(check.Module, loaded.files.len);
@@ -238,12 +239,12 @@ fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpos
         .run, .tests => .run,
         .check => .check,
     });
-    if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts } } };
+    if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
     if (purpose != .check and purpose != .lint and purpose != .lint_dead_code and facts.reveals.count() != 0) {
         const reveal = facts.reveals.values()[0];
         const message = "`reveal_type` is available only through `xsht check`";
         try diags.add(.{ .code = "check.reveal-type", .message = message, .span = reveal.call_span, .label = message });
-        return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts } } };
+        return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
     }
     if (purpose == .module) {
         for (modules) |module| for (module.program.stmts) |stmt| {
@@ -255,12 +256,12 @@ fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpos
             const bound = facts.bindings.get(stmt) orelse null;
             if (bound == null or bound.? != .callable) try unsupportedInitializer(&diags, stmt.kind.let.value);
         };
-        if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts } } };
+        if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
     }
     if (purpose == .module) facts.main = null;
     const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.Reported => return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts } } },
+        error.Reported => return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } },
     };
     switch (try verify.verify(arena, lowered)) {
         .ok => {},
@@ -284,7 +285,7 @@ fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpos
         .span = span,
         .label = "this statement can never execute",
     };
-    if (analysis) |target| target.* = .{ .entry = modules[0].program, .facts = facts };
+    if (analysis) |target| target.* = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded };
     return .{ .program = .{ .source = source, .ir = lowered, .notes = notes } };
 }
 
