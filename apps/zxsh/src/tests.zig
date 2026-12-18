@@ -7935,6 +7935,50 @@ test "text adapters release allocations on failure" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "deferred failures propagate with linear allocation traffic and a complete call path" {
+    const source =
+        \\error Deep = Bottom(message: Str)
+        \\proc descend(n: Int) -> Result[Unit, Deep] {
+        \\  if n == 0 { return Err(Deep.Bottom(message: "bottom")) }
+        \\  defer { descend(n - 1)? }
+        \\  Ok()
+        \\}
+        \\let depth = env.int("DEPTH", 3)?
+        \\descend(depth)?
+        \\
+    ;
+    var heap: [2]zxsh.eval.Stats = undefined;
+    var arena_bytes: [2]usize = undefined;
+    for ([_]usize{ 128, 1024 }, &heap, &arena_bytes) |depth, *stats, *bytes| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const arena = state.allocator();
+        const size = try std.fmt.allocPrint(arena, "{d}", .{depth});
+        var counted = testing.FailingAllocator.init(arena, .{});
+        const ran = try runCounted(counted.allocator(), source, &.{.{ "DEPTH", size }});
+        stats.* = ran.stats;
+        bytes.* = counted.allocated_bytes;
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expectEqualStrings("", ran.stdout);
+        var expected: std.Io.Writer.Allocating = .init(arena);
+        try expected.writer.writeAll("err: Deep.Bottom: bottom\nexecutable: zxsh\nat t.xsh:4:11-4:26\ncall path:\n  1. proc descend at t.xsh:8:1-8:15\n");
+        for (2..depth + 1) |i| try expected.writer.print("  {d}. proc descend at t.xsh:4:11-4:25\n", .{i});
+        try testing.expectEqualStrings(expected.written(), ran.stderr);
+        try testing.expectEqual(@as(u64, 0), stats.live_bytes);
+        try testing.expectEqual(stats.allocations, stats.frees);
+    }
+    try testing.expect(heap[1].allocations < heap[0].allocations * 12);
+    try testing.expect(heap[1].allocated_bytes < heap[0].allocated_bytes * 12);
+    try testing.expect(heap[1].peak_live_bytes < heap[0].peak_live_bytes * 12);
+    try testing.expect(arena_bytes[1] < arena_bytes[0] * 12);
+
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 3 });
+}
+
 test "suspended stream cleanups restore context labels" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
