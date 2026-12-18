@@ -50,6 +50,10 @@ example: python3 -I scripts/zxsh-inventory.py \\
              --linux-events EVENTS.jsonl --reference-provenance PROVENANCE.json --replay ORACLE.log
 
 Exit status: 0 on success, 1 when XSH output could not be read, 2 for usage.
+
+To provision the Linux oracle without regenerating the inventory, set
+XSH_REPO to the Rust checkout and run on the host before starting the fixture:
+  python3 -I scripts/zxsh-inventory.py --restore-linux-reference
 """
 
 import argparse
@@ -58,12 +62,13 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from zxsh_native import DARWIN, LINUX, NativeScope, host_platform, reference_worktree, sha256
+from zxsh_native import DARWIN, LINUX, LINUX_TRIPLE, NativeScope, host_platform, reference_worktree, sha256, verify_reference
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPAT = ROOT / 'apps' / 'zxsh' / 'compat'
@@ -405,9 +410,51 @@ def worktree_target(worktree: Path) -> str:
     return subprocess.run(['git', '-C', str(worktree), 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
 
 
+def restore_linux_reference(scope: NativeScope, worktree: Path) -> None:
+    scope.require_host()
+    scope.load_inventory()
+    receipt = scope.path('inventory', 'reference.json')
+    tag = scope.reference_tag()
+    if not worktree.exists():
+        worktree.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(['git', '-C', str(XSH_REPO), 'worktree', 'add', '--detach', str(worktree), scope.revision], check=True)
+    if worktree_target(worktree) != scope.revision or not (worktree / '.git').exists():
+        raise ValueError(f'{worktree} is not the pinned XSH checkout')
+    dest = worktree / 'target' / LINUX_TRIPLE / 'verification'
+    if dest.resolve() != dest:
+        raise ValueError(f'refusing linked reference directory {dest}')
+    names = ('xsh', 'xsht', 'xsh-test-helper')
+    if not all((dest / name).is_file() for name in names):
+        dest.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=dest) as temporary:
+            stage = Path(temporary)
+            subprocess.run(['gh', 'release', 'download', tag, '--repo', 'joshuarli/big-pile-of-zig',
+                            '--dir', temporary, *[arg for name in (*names, receipt.name) for arg in ('--pattern', name)]],
+                           check=True)
+            if (stage / receipt.name).read_bytes() != receipt.read_bytes():
+                raise ValueError(f'{tag} does not match {receipt}')
+            verify_reference(scope, stage / 'xsh')
+            for name in names:
+                target = dest / name
+                if target.is_symlink() or (target.exists() and sha256(target) != sha256(stage / name)):
+                    raise ValueError(f'refusing to replace {target}')
+            for name in names:
+                (stage / name).chmod(0o755)
+                if not (dest / name).exists():
+                    os.link(stage / name, dest / name)
+    verify_reference(scope, dest / 'xsh')
+    for name in names:
+        if not os.access(dest / name, os.X_OK):
+            raise ValueError(f'{dest / name} is not executable')
+    reference_worktree(dest / 'xsht', scope)
+    print(f'zxsh-inventory: verified {tag} in {dest}')
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--xsht', type=Path, help='xsht built at the target')
+    parser.add_argument('--restore-linux-reference', action='store_true',
+                        help='restore the exact Linux binaries from GitHub Releases with gh and verify against the local inventory')
     events = parser.add_mutually_exclusive_group()
     events.add_argument('--macos-events', type=Path, help='events of a complete native Darwin run at the target')
     events.add_argument('--linux-events', type=Path, help='events of a complete native Linux musl run at the target')
@@ -422,6 +469,12 @@ def main() -> int:
         parser.error('--linux-events needs --reference-provenance')
     target = json.loads((COMPAT / 'pins.json').read_text(encoding='utf-8'))['target']
     try:
+        if options.restore_linux_reference:
+            if any((options.xsht, options.replay, options.reference_provenance)):
+                parser.error('--restore-linux-reference cannot regenerate inventory')
+            scope = NativeScope(COMPAT, LINUX, target)
+            restore_linux_reference(scope, ROOT / '.work' / 'tmp' / 'xsh-oracle' / scope.reference_tag())
+            return 0
         provenance = None
         if options.reference_provenance is not None:
             provenance = json.loads(options.reference_provenance.read_text(encoding='utf-8'))

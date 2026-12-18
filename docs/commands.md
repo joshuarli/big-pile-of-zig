@@ -307,14 +307,20 @@ was produced, not that the revisions agree. Use the report to choose small
 compatibility batches; do not retarget the qualification pin merely because
 upstream moved.
 
-For Linux x86-64, use the same fixture profile for the build gate and
-standalone runs. Use the image built from the pinned XSH verification
-worktree's `Dockerfile.test` (not the current upstream branch). From the BPOZ
-root, with `XSH_REPO` set to the absolute path of the mounted XSH clone:
+For Linux x86-64, restore the qualified Rust binaries on the executor before
+starting the fixture. Set `XSH_REPO` to the absolute path of the mounted XSH
+clone. The first restore uses GitHub CLI (`gh`) and a detached worktree.
+Subsequent restores verify the local files offline. The release tag includes
+the SHA-256 of the committed receipt, which also authenticates the inventory
+and all three binaries. The restore refuses to replace conflicting files.
+Use the same pinned `Dockerfile.test` for build gates and standalone runs.
 
 ```sh
-pin=$(python3 -I -c 'import json; print(json.load(open("apps/zxsh/compat/pins.json"))["target"])')
-oracle="$PWD/.work/tmp/xsh-oracle/rev-$pin"
+python3 -I scripts/zxsh-inventory.py --restore-linux-reference
+pin=$(jaq -r .target apps/zxsh/compat/pins.json)
+inventory="apps/zxsh/compat/inventory/linux-x86-64-musl/$pin"
+tag="zxsh-reference-$(sha256sum "$inventory/reference.json" | cut -d' ' -f1)"
+oracle="$PWD/.work/tmp/xsh-oracle/$tag"
 image=$(docker build --quiet --platform linux/amd64 -f "$oracle/Dockerfile.test" "$oracle")
 export ZXSH_PARITY_FIXTURE_CONTAINER=bpoz-linux-fixtures
 docker run -d --init --platform linux/amd64 --name "$ZXSH_PARITY_FIXTURE_CONTAINER" \
@@ -323,7 +329,9 @@ docker run -d --init --platform linux/amd64 --name "$ZXSH_PARITY_FIXTURE_CONTAIN
 ./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-milestone=Z5
 ```
 
-Build the pinned Rust reference in the same container:
+Only for an approved requalification, build a fresh Rust reference in a
+separate clean worktree at the pin. Never rebuild over the retained files.
+Set `oracle` to the new worktree before running the build.
 
 ```sh
 docker exec "$ZXSH_PARITY_FIXTURE_CONTAINER" sh -ec \
@@ -338,6 +346,19 @@ then pass the events and a provenance JSON recording the pinned revision, lockfi
 `python3 -I scripts/zxsh-inventory.py --xsht ... --linux-events EVENTS --reference-provenance PROVENANCE.json`.
 Linux native receipts require that provenance and the `xsh-test-helper` hash;
 reference hashes remain strictly checked against the recorded values.
+
+After reviewing the full outcome diff and pushing the receipt, publish the
+exact verified artifacts from that run. Recompute the tag from the new
+receipt. Never replace assets under an existing tag.
+
+```sh
+tag="zxsh-reference-$(sha256sum "$inventory/reference.json" | cut -d' ' -f1)"
+bin="$oracle/target/x86_64-unknown-linux-musl/verification"
+gh release create "$tag" --target "$(git rev-parse HEAD)" --prerelease --latest=false \
+  --title "ZXSH Linux x86-64 musl reference at $pin" --notes "Verification artifacts for XSH $pin" \
+  "$bin/xsh" "$bin/xsht" "$bin/xsh-test-helper" "$inventory/reference.json" "$inventory/tests.tsv"
+python3 -I scripts/zxsh-inventory.py --restore-linux-reference
+```
 
 Use a short checkout path on the workspace filesystem. Keep Docker's
 default confinement. Reuse the running, prepared container; the launcher

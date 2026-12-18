@@ -95,7 +95,7 @@ if sys.version_info < (3, 11):
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from zxsh_native import DARWIN, LINUX, LINUX_TRIPLE, NativeScope, host_platform, reference_worktree, require_musl
+from zxsh_native import DARWIN, LINUX, LINUX_TRIPLE, NativeScope, host_platform, reference_worktree, require_musl, verify_reference
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'apps' / 'zxsh'
@@ -2577,13 +2577,25 @@ def sweep_paths(target: str) -> list[str]:
             and not path.startswith('core/tests/data/')]
 
 
+def reference_provenance(target: str) -> dict:
+    if platform.system() == 'Linux' and platform.machine() == 'x86_64':
+        scope = NativeScope(APP / 'compat', LINUX, target)
+        return json.loads(scope.path('inventory', 'reference.json').read_text(encoding='utf-8'))['provenance']
+    return {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
+
+
 def reference_binary(target: str, *, build_xsht: bool, build_helper: bool = False) -> Path:
     """Rust XSH built in a dedicated worktree at the compatibility target."""
     worktree = ROOT / '.work' / 'tmp' / 'xsh-oracle' / f'rev-{target}'
     if platform.system() == 'Linux' and platform.machine() == 'x86_64':
+        scope = NativeScope(APP / 'compat', LINUX, target)
+        retained = worktree.with_name(scope.reference_tag())
+        if retained.exists():
+            worktree = retained
         xsht = worktree / 'target' / LINUX_TRIPLE / 'verification' / 'xsht'
         try:
-            reference_worktree(xsht, NativeScope(APP / 'compat', LINUX, target))
+            reference_worktree(xsht, scope)
+            verify_reference(scope, xsht)
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             die(f'provide the exact owned musl verification build: {error}')
         return xsht.with_name('xsh')
@@ -3666,17 +3678,7 @@ def native_inputs(scope: NativeScope, reference: Path, tool: Path, update: bool)
     if not scope.historical:
         xsht = reference.with_name('xsht')
         reference_worktree(xsht, scope)
-        record = json.loads(scope.path('inventory', 'reference.json').read_text(encoding='utf-8'))
-        for binary in (reference, xsht):
-            if record.get(f'{binary.name}_sha256') != digest(binary):
-                raise ValueError(f'{binary} does not match the recorded native reference')
-        helper = reference.with_name('xsh-test-helper')
-        helper_digest = record.get('xsh_test_helper_sha256')
-        if scope.platform == LINUX and not isinstance(helper_digest, str):
-            raise ValueError(f'{scope.path("inventory", "reference.json")} lacks xsh_test_helper_sha256')
-        if helper_digest is not None:
-            if not helper.is_file() or helper_digest != digest(helper):
-                raise ValueError(f'{helper} does not match the recorded native reference')
+        verify_reference(scope, reference)
     if scope.platform == LINUX:
         require_musl(tool)
         require_musl(tool.with_name('zxsh'))
@@ -3707,6 +3709,23 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
             ok = False
         print(f'{"ok  " if ok else "FAIL"} control native-scope-{label}')
         failures += not ok
+    binaries = [directory / name for name in ('xsh', 'xsht', 'xsh-test-helper')]
+    for binary in binaries:
+        binary.write_text(binary.name, encoding='utf-8')
+    hashes = {binary.name.replace('-', '_') + '_sha256': digest(binary) for binary in binaries}
+    receipt.write_text(json.dumps({'platform': scope.platform, 'revision': target, **hashes}), encoding='utf-8')
+    verify_reference(scope, binaries[0])
+    for binary in binaries:
+        binary.write_bytes(b'wrong build')
+        try:
+            verify_reference(scope, binaries[1])
+        except ValueError as error:
+            ok = str(error) == f'{binary} does not match the recorded native reference'
+        else:
+            ok = False
+        binary.write_text(binary.name, encoding='utf-8')
+        print(f'{"ok  " if ok else "FAIL"} control native-reference-{binary.name}-drift')
+        failures += not ok
     staging = (
         ('socket-path-too-long', lambda: check_native_socket_path(directory / ('a' * 100)),
          'native staging path cannot fit Unix sockets'),
@@ -3734,7 +3753,7 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
         remove_tree(setgid_parent)
     print(f'{"ok  " if ok else "FAIL"} control native-staging-setgid-parent')
     failures += not ok
-    return len(controls) + len(staging) + 1, failures
+    return len(controls) + len(binaries) + len(staging) + 1, failures
 
 
 def main() -> int:
@@ -3801,7 +3820,7 @@ def main() -> int:
             reference_tool = reference.with_name('xsht')
             provenance = None if options.reference_provenance is None else json.loads(options.reference_provenance.read_text(encoding='utf-8'))
             if options.reference is None:
-                provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
+                provenance = reference_provenance(target)
             tool = options.frontier.resolve()
             tests = native_inputs(scope, reference, tool, options.update_baseline)
             receipt = Receipt('frontier', target, reference, provenance, tool, digest(tests), 'supplied')
@@ -3824,7 +3843,7 @@ def main() -> int:
         build_trace = options.self_test or options.sweep or any(case.mode in TOOL_MODES for case in cases)
         build_helper = native_only or any(case.mode == 'xsh-test-helper' for case in cases)
         reference = reference_binary(target, build_xsht=native_only or build_trace, build_helper=build_helper).resolve()
-        provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
+        provenance = reference_provenance(target)
     else:
         reference = options.reference.resolve()
         provenance = None

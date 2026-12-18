@@ -50,10 +50,30 @@ class NativeScope:
             raise ValueError(f'{tests} does not match its native receipt')
         return tests
 
+    def reference_tag(self) -> str:
+        return 'zxsh-reference-' + sha256(self.path('inventory', 'reference.json'))
+
 
 def sha256(path: Path) -> str:
     with path.open('rb') as file:
         return hashlib.file_digest(file, 'sha256').hexdigest()
+
+
+def verify_reference(scope: NativeScope, reference: Path) -> None:
+    receipt = scope.path('inventory', 'reference.json')
+    record = json.loads(receipt.read_text(encoding='utf-8'))
+    scope.require_record(record)
+    binaries = [reference.with_name('xsh'), reference.with_name('xsht')]
+    if reference not in binaries:
+        raise ValueError(f'expected xsh or xsht, got {reference}')
+    if scope.platform == LINUX or record.get('xsh_test_helper_sha256') is not None:
+        binaries.append(reference.with_name('xsh-test-helper'))
+    for binary in binaries:
+        key = binary.name.replace('-', '_') + '_sha256'
+        if not isinstance(record.get(key), str):
+            raise ValueError(f'{receipt} lacks {key}')
+        if binary.is_symlink() or not binary.is_file() or record[key] != sha256(binary):
+            raise ValueError(f'{binary} does not match the recorded native reference')
 
 
 def host_platform() -> str:
