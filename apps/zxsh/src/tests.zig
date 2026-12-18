@@ -12291,6 +12291,39 @@ test "lint directory covers a cyclic component behind an unreachable member" {
     try testing.expect(std.mem.indexOf(u8, result.stderr, "xsht lint: 3 files") != null);
 }
 
+test "lint only filtering does not fail on an unselected warning" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "warning.xsh", .data = "enum Tok { A, B }\nproc show(t: Tok) {\n  match t {\n    A => print a\n    B => print b\n    A => print again\n  }\n}\nshow(A)\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", "lint.dead-code", "warning.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (result.term != .exited or result.term.exited != 0) std.debug.print("{s}", .{result.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "unreachable-match-arm") == null);
+}
+
+test "unsorted import help keeps the replacement newline" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "imports.xsh", .data = "use json\nuse env\nuse fs\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", "lint.unsorted-imports", "imports.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "help: sort import block -> use env\nuse fs\nuse json\n\n") != null);
+}
+
 test "lint top-level const order and inferred private effects match their mutability boundaries" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

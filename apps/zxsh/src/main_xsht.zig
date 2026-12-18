@@ -1573,7 +1573,6 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                         }
                     }
                     if (!has_error) {
-                        status = @max(status, 1);
                         var lint_diagnostics_list: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
                         for (r.diagnostics) |finding| {
                             if (lintCheckCode(finding.code)) |mapped| {
@@ -1587,6 +1586,14 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                             }
                         }
                         const lint_diagnostics = lint_diagnostics_list.items;
+                        for (lint_diagnostics) |finding| {
+                            if (finding.severity == .note) continue;
+                            if (finding.severity != .err and only.len != 0 and (for (only) |rule| {
+                                if (std.mem.eql(u8, rule, finding.code)) break true;
+                            } else false) == false) continue;
+                            status = @max(status, 1);
+                            break;
+                        }
                         if (r.analysis) |*rejected_analysis| {
                             const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
                             const infer_returns = (discovery.inferPureReturns(path) catch |failure| switch (failure) {

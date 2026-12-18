@@ -367,6 +367,7 @@ pub const Findings = struct {
                 replacement.written()
             else
                 try std.fmt.allocPrint(self.arena, "{s}\n", .{replacement.written()});
+            const displayed = try std.fmt.allocPrint(self.arena, "{s}\n", .{replacement.written()});
             const diagnostic = zxsh.diag.Diagnostic{
                 .severity = .warn,
                 .code = "lint.unsorted-imports",
@@ -375,7 +376,7 @@ pub const Findings = struct {
                 .span = span,
                 .fix_edit = if (fixed) |text| .{ .span = span, .replacement = text } else null,
                 .note = if (commented) "comments in the import block make this a manual fix for now" else null,
-                .help = if (commented) null else try std.fmt.allocPrint(self.arena, "sort import block -> {s}", .{replacement.written()}),
+                .help = if (commented) null else try std.fmt.allocPrint(self.arena, "sort import block -> {s}", .{displayed}),
                 .primary_marker = '-',
             };
             try self.diagnostics.append(self.arena, diagnostic);
