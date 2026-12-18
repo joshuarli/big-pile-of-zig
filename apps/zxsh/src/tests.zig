@@ -9993,6 +9993,21 @@ test "typed Result assertions propagate only into AssertionError" {
     try testing.expectEqualStrings("assertion failed: value > 3\nleft: 1\nright: 3\n", ran.stdout);
 }
 
+test "object literals preserve null in Any fields and reject it in Str fields" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\type Object = Map[Str, Any]
+        \\pure unavailable(name: Str) -> Object { {repository: name, default_branch: null} }
+        \\let object = unavailable("demo")
+        \\assert object["repository"].require(Str)? == "demo"
+        \\assert object["default_branch"] == null
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(arena, "pure bad() -> Map[Str, Str] { {value: null} }\n", "check.type-mismatch");
+}
+
 test "a propagated Err has no success value to discard" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

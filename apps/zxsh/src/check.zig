@@ -25766,7 +25766,7 @@ const Checker = struct {
                     continue;
                 }
                 const actual = try self.checkArgTypeAt(field.value, map.value, .expression, field.span);
-                if (actual == .unit or (actual == .null and !view.isOptional(map.value))) try self.unsupported(field.value.span, "this type");
+                if (actual == .unit) try self.unsupported(field.value.span, "this type");
             }
             self.facts.types[arg.id] = want;
             return want;
