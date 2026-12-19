@@ -18904,6 +18904,40 @@ test "rooted atomic replacement and file sync accept both durability levels" {
     try testing.expect(outcomes[0] == .passed);
 }
 
+test "nominal propagation preserves the inferred result of an explicit success" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const nested =
+        \\proc nested() {
+        \\  let _ = codec.encode("json", {key: 1})?
+        \\  Ok(Ok())
+        \\}
+        \\
+    ;
+    const ran = try runCounted(arena, nested ++
+        \\proc setup() {
+        \\  let _ = codec.encode("json", {key: 1})?
+        \\  Ok()
+        \\}
+        \\proc chosen(text: Str) {
+        \\  let _ = codec.decode("json", text)?
+        \\  Ok(7)
+        \\}
+        \\setup()
+        \\let value: Result[Int, Error] = chosen("1")
+        \\print ${value?}
+        \\print f"{chosen("[") is Err(_)}"
+        \\let inner: Result[Unit, Error] = nested()?
+        \\print f"{inner is Ok(_)}"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("7\ntrue\ntrue\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectFirstCode(arena, nested ++ "nested()\n", "check.ignored-result");
+}
+
 test "an inferred proc with propagated errors returns a unit Result" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
