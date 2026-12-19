@@ -79,8 +79,9 @@ pub const ScriptPreparation = union(enum) {
 };
 
 /// What a prepared program is for. A test file may only declare at its top
-/// level, as XSH's test runner requires.
-pub const Purpose = enum { run, check, lint, lint_dead_code, tests, module };
+/// level, as XSH's test runner requires. A loaded module inherits the
+/// entry's script argument type, even when it declares a procedure named main.
+pub const Purpose = check.Purpose;
 
 /// Parses, checks, lowers and verifies `text` alone: a `use` of anything but
 /// a standard module is unresolved. A verification failure is an internal
@@ -112,8 +113,8 @@ pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const s
     };
 }
 
-pub fn prepareModule(arena: std.mem.Allocator, loaded: loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!eval.ModulePreparation {
-    return switch (try prepareLoaded(arena, loaded, .module)) {
+pub fn prepareModule(arena: std.mem.Allocator, loaded: loader.Loaded, arguments: ir.ScriptArguments) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!eval.ModulePreparation {
+    return switch (try prepareLoaded(arena, loaded, .{ .module = arguments })) {
         .program => |program| .{ .program = .{ .source = program.source, .ir = program.ir } },
         .rejected => |rejected| .{ .rejected = .{ .source = rejected.source, .diagnostics = rejected.diagnostics } },
     };
@@ -241,13 +242,7 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
-    var facts = try check.check(arena, source, modules, loaded.order, loaded.expr_count, &diags, switch (purpose) {
-        .lint_dead_code => .lint_dead_code,
-        .lint => .lint,
-        .module => .module,
-        .run, .tests => .run,
-        .check => .check,
-    });
+    var facts = try check.check(arena, source, modules, loaded.order, loaded.expr_count, &diags, purpose);
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
     if (purpose != .check and purpose != .lint and purpose != .lint_dead_code and facts.reveals.count() != 0) {
         const reveal = facts.reveals.values()[0];

@@ -2197,7 +2197,7 @@ test "verified module exports retain callable signatures" {
         \\
     ;
     const loaded = try zxsh.loader.alone(arena, "module.xsh", text);
-    var program = switch (try zxsh.prepareLoaded(arena, loaded, .module)) {
+    var program = switch (try zxsh.prepareLoaded(arena, loaded, .{ .module = .text })) {
         .program => |p| p.ir,
         .rejected => return error.TestUnexpectedResult,
     };
@@ -2226,7 +2226,7 @@ test "a dynamic module exports a function alias under the alias name" {
         \\
     ;
     const loaded = try zxsh.loader.alone(arena, "module.xsh", text);
-    var program = switch (try zxsh.prepareLoaded(arena, loaded, .module)) {
+    var program = switch (try zxsh.prepareLoaded(arena, loaded, .{ .module = .text })) {
         .program => |p| p.ir,
         .rejected => return error.TestUnexpectedResult,
     };
@@ -2247,7 +2247,7 @@ test "a dynamic module exports a function alias under the alias name" {
         \\export let copy = base
         \\
     );
-    switch (try zxsh.prepareLoaded(arena, copied, .module)) {
+    switch (try zxsh.prepareLoaded(arena, copied, .{ .module = .text })) {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
     }
@@ -2281,7 +2281,7 @@ test "loaded procedures require checked effects and cannot run in a forged pure 
         \\## Returns its path.
         \\export proc write(root: Path) [fs, error] -> Result[Path, Error] { root }
     );
-    var implementation = switch (try zxsh.prepareLoaded(arena, loaded, .module)) {
+    var implementation = switch (try zxsh.prepareLoaded(arena, loaded, .{ .module = .text })) {
         .program => |p| p.ir,
         .rejected => return error.TestUnexpectedResult,
     };
@@ -2381,14 +2381,14 @@ test "dynamic module initializers only admit literal nested loads and checked pr
         \\export let version = module.load(p"inner.xsh")?.require(Inner)?.version
     ;
     const loaded = try zxsh.loader.alone(arena, "outer.xsh", accepted);
-    try testing.expect(try zxsh.prepareLoaded(arena, loaded, .module) == .program);
+    try testing.expect(try zxsh.prepareLoaded(arena, loaded, .{ .module = .text }) == .program);
     for ([_]struct { source: []const u8, code: []const u8 }{
         .{ .source = "on SIGINT [] {\n}\n", .code = "check.signal-hook-module" },
         .{ .source = "let nested = module.load(path_fn())?\n", .code = "zxsh.unsupported" },
         .{ .source = "let nested = module.load(p\"inner.xsh\")?.require(Api)?.run()\n", .code = "zxsh.unsupported" },
     }) |case| {
         const invalid = try zxsh.loader.alone(arena, "outer.xsh", case.source);
-        switch (try zxsh.prepareLoaded(arena, invalid, .module)) {
+        switch (try zxsh.prepareLoaded(arena, invalid, .{ .module = .text })) {
             .program => return error.TestUnexpectedResult,
             .rejected => |rejected| try testing.expectEqualStrings(case.code, rejected.diagnostics[0].code),
         }
@@ -2400,7 +2400,7 @@ test "dynamic module preparation rejects mutable top level" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const loaded = try zxsh.loader.alone(arena, "module.xsh", "var count = 0\n");
-    switch (try zxsh.prepareLoaded(arena, loaded, .module)) {
+    switch (try zxsh.prepareLoaded(arena, loaded, .{ .module = .text })) {
         .program => return error.TestUnexpectedResult,
         .rejected => |rejected| try testing.expectEqualStrings("check.module-top-level", rejected.diagnostics[0].code),
     }
@@ -10611,6 +10611,38 @@ fn runDynamicModuleUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, path
     }, p.program.ir);
     try testing.expectEqual(@as(u8, 0), status);
     try testing.expectEqualStrings(expected, out.written());
+}
+
+test "loaded modules see the entry's arguments and element type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const file = try std.fs.path.join(arena, &.{ path, "reader.xsh" });
+    const reader =
+        \\##! Reader.
+        \\## Reads the first script argument.
+        \\export proc first() -> Str {
+    ;
+    const contract = "type Reader = module { export proc first() -> Str }\n";
+    const text = try zxsh.prepare(arena, "text.xsh", contract ++
+        \\let r = module.load(Path(args[0]))?.require(Reader)?
+        \\print (r.first())
+    , .run);
+    const raw = try zxsh.prepare(arena, "bytes.xsh", contract ++
+        \\proc main(...argv: List[Bytes]) {
+        \\  let r = module.load(Path(argv[0].utf8()?))?.require(Reader)?
+        \\  print (r.first())
+        \\}
+    , .run);
+    try testing.expect(text == .program and raw == .program);
+    const expected = try std.mem.concat(arena, u8, &.{ file, "\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "reader.xsh", .data = reader ++ " args[0] }\n" });
+    try runDynamicModuleUnderAllocator(testing.allocator, text, file, expected);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "reader.xsh", .data = reader ++ " args[0].utf8() ?? \"invalid\" }\n" });
+    try runDynamicModuleUnderAllocator(testing.allocator, raw, file, expected);
 }
 
 test "loaded pure initializers see initialized imports in dependency order" {

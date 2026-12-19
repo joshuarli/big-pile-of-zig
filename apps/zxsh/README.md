@@ -187,7 +187,9 @@ and 8,192 items) and nothing is live at the end.
   An `exact module` contract checks extra callable and value exports and ignores
   exported types. Rebinding an exact contract requires an exact source contract.
   `let api = module.load(path)?.require(Api)?` loads and verifies the file
-  and its imports as a separate program. The load and contract check each
+  and its imports as a separate program. Loaded modules see the entry script's
+  arguments as `List[Str]` or `List[Bytes]`, including across nested loads.
+  The load and contract check each
   return a Result that can be stored and inspected separately. A failed
   contract check reports a schema error; a pattern such as
   `Err(is MismatchedExport)` selects the corresponding failure facet.

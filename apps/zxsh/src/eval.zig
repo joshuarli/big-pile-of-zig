@@ -252,7 +252,7 @@ pub const ModulePreparation = union(enum) {
     program: struct { source: Source, ir: ir.Program },
     rejected: struct { source: Source, diagnostics: []const diag.Diagnostic },
 };
-pub const ModuleCompiler = *const fn (std.mem.Allocator, loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ModulePreparation;
+pub const ModuleCompiler = *const fn (std.mem.Allocator, loader.Loaded, ir.ScriptArguments) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ModulePreparation;
 
 const Environment = struct {
     base: *const std.process.Environ.Map,
@@ -999,7 +999,7 @@ test "contextual module read failures retain path and cause through worker trans
     var output: std.Io.Writer.Allocating = .init(arena);
     const env: std.process.Environ.Map = .init(arena);
     const compiler = struct {
-        fn compile(_: std.mem.Allocator, _: loader.Loaded) error{VerificationFailed}!ModulePreparation {
+        fn compile(_: std.mem.Allocator, _: loader.Loaded, _: ir.ScriptArguments) error{VerificationFailed}!ModulePreparation {
             return error.VerificationFailed;
         }
     }.compile;
@@ -1149,7 +1149,7 @@ test "discarded module failures retain bounded runtime storage" {
     var output: std.Io.Writer.Allocating = .init(arena);
     const env: std.process.Environ.Map = .init(arena);
     const compiler = struct {
-        fn compile(_: std.mem.Allocator, _: loader.Loaded) error{VerificationFailed}!ModulePreparation {
+        fn compile(_: std.mem.Allocator, _: loader.Loaded, _: ir.ScriptArguments) error{VerificationFailed}!ModulePreparation {
             return error.VerificationFailed;
         }
     }.compile;
@@ -6200,16 +6200,20 @@ const Machine = struct {
         for (0..count) |i| target.items.appendAssumeCapacity(share(other.items.items[i]));
     }
 
-    fn scriptArgumentItem(self: *const Machine) ir.Type {
+    fn scriptArguments(self: *const Machine) ir.ScriptArguments {
         const types = ir.types.View{ .descs = self.p.types };
-        return types.item(self.p.global_types[0]);
+        return switch (types.item(self.p.global_types[0])) {
+            .str => .text,
+            .bytes => .bytes,
+            else => unreachable,
+        };
     }
 
     fn argsList(self: *Machine) Error!Slot {
         const l = try self.heap.create(ListObj);
         errdefer self.heap.destroy(l);
         l.* = .{ .refs = 1, .items = try .initCapacity(self.heap, self.host.args.len) };
-        const item = self.scriptArgumentItem();
+        const item = self.scriptArguments();
         for (self.host.args) |arg| {
             const text: Str = .{ .bytes = arg, .obj = null };
             l.items.appendAssumeCapacity(if (item == .bytes) .{ .bytes = text } else .{ .str = text });
@@ -16774,7 +16778,7 @@ const Machine = struct {
         while (active) |node| : (active = node.module_parent) {
             if (node.initializing and std.mem.eql(u8, node.module_image.?.path, absolute)) return moduleCycle();
         }
-        const prepared = compiler(arena, loaded) catch |err| switch (err) {
+        const prepared = compiler(arena, loaded, self.scriptArguments()) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.VerificationFailed => return self.fail(.{ .rendered = "error: dynamically loaded module failed verification\n" }),
             error.SourceTooLarge => return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module source is not supported by zxsh yet", .span = span } }),
@@ -16802,7 +16806,6 @@ const Machine = struct {
         errdefer self.heap.destroy(child.machine);
         var host = self.host;
         host.source = image.program.source;
-        host.args = &.{};
         child.machine.* = .{
             .arena = child.arena_state.allocator(), .heap = self.heap, .host = host, .p = image.program.ir,
             .module_parent = self, .module_image = image, .initializing = snapshot == null,

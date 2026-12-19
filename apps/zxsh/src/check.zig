@@ -1273,16 +1273,18 @@ fn holdsFunction(table: types.Table, ty: Type, kinds: FunctionKinds) bool {
 pub const args_global: u32 = 0;
 const no_call = std.math.maxInt(u32);
 
+pub const Purpose = union(enum) { run, check, lint, lint_dead_code, tests, module: ir.ScriptArguments };
+
 /// Checks the program's modules, visiting them in `order` (imports first,
 /// the entry last). `expr_count` is the size of their shared id space.
-pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: enum { run, check, lint, lint_dead_code, module }) error{ OutOfMemory, VerificationFailed }!Facts {
+pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose) error{ OutOfMemory, VerificationFailed }!Facts {
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
         .arena = arena,
         .source = source,
         .diags = diags,
         .dead_code = if (purpose == .module) null else .empty,
-        .module_load = purpose == .module,
+        .module_arguments = if (purpose == .module) purpose.module else null,
         .check_entry_docs = purpose == .check,
         .warn_unreachable_arms = purpose == .check or purpose == .lint,
         .facts = .{
@@ -1648,7 +1650,7 @@ const OriginChecks = struct {
 const Checker = struct {
     warn_unreachable_arms: bool,
     dead_code: ?std.AutoArrayHashMapUnmanaged(Span, void),
-    module_load: bool = false,
+    module_arguments: ?ir.ScriptArguments = null,
     check_entry_docs: bool = false,
     scope_result_names: std.AutoHashMapUnmanaged(*const ast.Stmt, []const u8) = .empty,
     solver: infer.Solver = undefined,
@@ -1971,7 +1973,7 @@ const Checker = struct {
         }
         if (cycles) return;
 
-        const raw_args = for (self.facts.funcs) |info| {
+        const raw_args = if (self.module_arguments) |arguments| arguments == .bytes else for (self.facts.funcs) |info| {
             if (info.module != 0 or info.decl.cli or info.decl.kind != .proc or !std.mem.eql(u8, info.decl.name, "main") or info.decl.params.len != 1) continue;
             const param = info.decl.params[0];
             if (param.rest and param.ty != null and rawArgumentType(modules, param.ty.?)) break true;
@@ -2481,7 +2483,7 @@ const Checker = struct {
             .type_decl => |decl| if (decl.exported or decl.value.module_contract != null) try self.checkPublicType(decl.value),
             else => {},
         };
-        if (!module.entry or self.module_load or self.check_entry_docs) try self.checkDocs(module);
+        if (!module.entry or self.module_arguments != null or self.check_entry_docs) try self.checkDocs(module);
         if (!module.entry) {
             for (stmts) |stmt| {
                 if (stmt.kind == .func and stmt.kind.func.cli) try self.cliMetadataError(stmt.kind.func, "`cli main` is only permitted in the entry module");
