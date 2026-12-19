@@ -599,7 +599,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             if (method.effects) |effects| if (effects & 0x80 != 0) return at("module contract has unknown effects");
             for (contract.methods[0..i]) |previous| if (std.mem.eql(u8, previous.name, method.name)) return at("duplicate module contract method");
             for (method.params, 0..) |ty, param| {
-                if (table.moduleCallType(ty, .parameter) == null) return at("module contract parameter type is invalid");
+                if (!table.comparableModuleParameter(ty)) return at("module contract parameter type is invalid");
                 if (method.parameter_rest[param]) return at("module contract rest parameters are not supported");
                 for (method.parameter_names[0..param]) |previous| if (std.mem.eql(u8, previous, method.parameter_names[param])) return at("duplicate module contract parameter");
             }
@@ -1485,7 +1485,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const mode = std.enums.fromInt(ir.SchemaCheck, inst.c) orelse return "bad Any requirement";
             if (mode == .lexical) return "bad Any requirement";
             if (mode == .type_pattern and (desc != .result or inst.d != ir.none)) return "bad Any requirement";
-            if (inst.d != ir.none and inst.d != ir.schema_unwrapped) return "bad Any requirement";
+            if (inst.d == ir.schema_call_argument) {
+                if (mode != .require or source != .any or dst == .any or s.table().moduleCallType(dst, .parameter) == null) return "bad Any requirement";
+            } else if (inst.d != ir.none and inst.d != ir.schema_unwrapped) return "bad Any requirement";
             const failure = s.table().desc(source) == .failure or s.table().desc(source) == .error_family;
             if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record) and !failure) or dst == .unit or s.table().isOpaqueReference(dst) or module_references[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";
             break :blk;
@@ -1683,6 +1685,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (pure and method.kind == .proc) return "a pure function calls a module proc";
             if (args[2] != method.params.len or args.len != 3 + method.params.len or method.params.len > 8) return "bad module call arity";
             for (args[3..], method.params, method.parameter_defaults) |arg, want, has_default| {
+                if (s.table().moduleCallType(want, .parameter) == null) return "bad module call parameter";
                 if (arg == ir.none) {
                     if (!has_default) return "missing module call argument";
                 } else if (!s.flows(arg, want)) return "bad module call argument";

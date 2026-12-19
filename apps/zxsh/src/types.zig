@@ -1089,6 +1089,37 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    pub fn moduleParameterFits(self: Self, wanted: Type, child: Self, got: Type) bool {
+        const left = self.moduleCallType(wanted, .parameter);
+        const right = child.moduleCallType(got, .parameter);
+        if (left != null and right != null) return left == right or left == .any or right == .any;
+        // Only compare descriptors whose children are builtins. Other type
+        // indices are local to each module, even when the numbers agree.
+        return self.comparableModuleParameter(wanted) and child.comparableModuleParameter(got) and
+            equalDesc(asDesc(self.rawDesc(wanted)), asDesc(child.rawDesc(got)));
+    }
+
+    fn moduleScalar(t: Type) bool {
+        return t == .int or t == .str or t == .bool or t == .any;
+    }
+
+    // A contract may inspect these signatures without transporting their
+    // values. Calling the method still requires moduleCallType.
+    pub fn comparableModuleParameter(self: Self, t: Type) bool {
+        if (!self.valid(t)) return false;
+        if (self.moduleCallType(t, .parameter) != null) return true;
+        return switch (self.rawDesc(t)) {
+            .list => |element| moduleScalar(element),
+            .record => |members| for (members) |member| {
+                if (!moduleScalar(member.ty)) break false;
+            } else true,
+            .callable => |sig| sig.pure and moduleScalar(sig.ret) and for (sig.params) |argument| {
+                if (!moduleScalar(argument.ty)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
     pub fn supportsModuleValue(self: Self, t: Type) bool {
         return switch (self.present(t)) {
             .int, .str, .bool, .path => true,

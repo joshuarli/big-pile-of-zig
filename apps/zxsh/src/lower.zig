@@ -2377,7 +2377,7 @@ const Lowerer = struct {
         return dst;
     }
 
-    fn materializeCallArguments(self: *Lowerer, given: []const u32, callee: check.Instance, where: u32, plan: ?[]const check.ArgSource) Error![]const u32 {
+    fn materializeCallArguments(self: *Lowerer, given: []const u32, callee: check.Instance, where: u32, plan: ?[]const check.ArgSource) Error![]u32 {
         const args = try self.arena.dupe(u32, given);
         for (args, 0..) |*arg, i| {
             if (arg.* == ir.none) continue;
@@ -2471,6 +2471,20 @@ const Lowerer = struct {
             break :blk try self.mainArguments(info.decl, info.params, source, if (script_args) self.entry_status_span else e.span, !script_args);
         } else try self.argumentsWithMode(positional, named, plan, .{ .call = .{ .callee = callee, .span = try self.span(e.span) } });
         const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span), plan);
+        if (self.facts.contract_calls.get(e.id)) |params| {
+            // Narrow at the call boundary, keeping the target's verified ABI.
+            for (args, callee.params, params) |*arg, ty, declared| {
+                if (arg.* == ir.none or ty == declared or ty == .any or self.slots.items[arg.*] == ty) continue;
+                const input = if (self.slots.items[arg.*] == .any) arg.* else blk: {
+                    const erased = try self.temp(.any);
+                    try self.copyInto(erased, arg.*);
+                    break :blk erased;
+                };
+                const checked = try self.temp(ty);
+                try self.emit(.{ .op = .any_require, .a = checked, .b = input, .c = @intFromEnum(ir.SchemaCheck.require), .d = ir.schema_call_argument, .span = try self.spanPair(e.span, e.span) });
+                arg.* = checked;
+            }
+        }
         const observes_result = self.facts.table.view().observesFailure(call_result) and self.observesResult(e);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
         for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
