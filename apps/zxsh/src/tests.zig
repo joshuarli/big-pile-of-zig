@@ -5533,6 +5533,71 @@ test "map schema aliases validate values and support chained lookups" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "UInt widens to nullable Int without widening nullable or unrelated inputs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\pure widen(n: UInt, unused: Bool) -> Int? { n }
+        \\pure checked(n: UInt) -> Result[UInt, Error] { Ok(n) }
+        \\pure present(reply: Result[UInt, Error]) -> Int? {
+        \\  if let Ok(found) = reply { found } else { null }
+        \\}
+        \\pure use_it(i: Int?) -> Int { i ?? -1 }
+        \\let last: UInt = "9223372036854775807".parse_uint()?
+        \\let assigned: Int? = last
+        \\assert assigned == 9223372036854775807
+        \\assert use_it(last) == 9223372036854775807
+        \\assert widen(0, false) == 0
+        \\assert present(checked(last)) == 9223372036854775807
+        \\assert "9223372036854775808".parse_uint() is Err(_)
+        \\assert "18446744073709551615".parse_uint() is Err(_)
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try expectDiagnostic(arena, "pure bad(n: UInt?) -> Int? { n }\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "pure bad(n: UInt) -> Str? { n }\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "pure bad(n: Bool) -> Int? { n }\n", "check.type-mismatch");
+
+    var mutable = try Mutable.init(arena, try prepared(arena, source));
+    const widen: u32 = for (mutable.functions, 0..) |function, i| {
+        if (std.mem.eql(u8, function.name, "widen")) break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    // Forge a return of the Bool parameter into the same nullable Int.
+    mutable.code[mutable.find(widen, .ret)].a = 1;
+    try expectRejected(arena, mutable.program(), "return value does not match the return type");
+}
+
+test "match on Any checks every record field before binding nested JSON members" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Member = {key: Str, value: Any}
+        \\type Object = {members: List[Member]}
+        \\pure classify(value: Any) -> Str {
+        \\  match value {
+        \\    _ is Null => "null"
+        \\    items is List[Any] => "array"
+        \\    node is Object => [entry.key for entry in node.members].join(",")
+        \\    else => "other"
+        \\  }
+        \\}
+        \\print classify(null)
+        \\print classify(["a"])
+        \\print classify({members: [{key: "a", value: false}]})
+        \\print classify(json.decode("{\"members\":[{\"value\":2,\"key\":\"b\"}],\"extra\":true}")?)
+        \\print classify(json.decode("{\"members\":[{\"value\":1,\"key\":\"ok\"},{\"value\":2,\"key\":false}]}")?)
+        \\print classify(json.decode("{\"members\":[{\"key\":\"missing\"}]}")?)
+        \\print classify(json.decode("{\"members\":{}}")?)
+        \\print classify(json.decode("{\"other\":[]}")?)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("null\narray\na\nb\nother\nother\nother\nother\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "record type patterns on Any check the value's fields" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

@@ -1327,7 +1327,7 @@ fn ViewFor(comptime Descriptor: type) type {
         if (to == .any and self.desc(from) == .loaded_module) return true;
         if (self.isOpaqueReference(from) or self.isOpaqueReference(to)) return false;
         if (self.desc(from) == .module_callable or self.desc(to) == .module_callable) return false;
-        if ((from == .uint and to == .int) or self.fitsValidatedBase(from, to)) return true;
+        if ((from == .uint and self.present(to) == .int) or self.fitsValidatedBase(from, to)) return true;
         if (to == .erased_record and self.isRecord(from)) return true;
         const structural_target = self.isRecord(self.present(to)) and self.nominal(self.present(to)) == null;
         if (structural_records and structural_target and self.isRecord(from) and self.nominal(from) == null and self.desc(self.present(to)) == .record) {
