@@ -6256,6 +6256,10 @@ const Machine = struct {
 
     fn renderFailure(self: *Machine) error{OutOfMemory}![]const u8 {
         if (self.failure_rendered) |rendered| return rendered;
+        if (self.failure.? == .result_failure) {
+            const result = self.failure.?.result_failure;
+            if (result.traced_completion) if (result.rendered_trace) |trace| return trace;
+        }
         var buffer: std.Io.Writer.Allocating = .init(self.arena);
         self.report(&buffer.writer) catch return error.OutOfMemory;
         return buffer.written();
@@ -19195,6 +19199,11 @@ const Machine = struct {
                         self.releaseCapturedPayload(failure);
                         const frame = &self.frames.items[job.owner];
                         const recovery = frame.recovery.?;
+                        if (recovery.preserve_origin and failure.failure == .command) {
+                            result.origin = failure.failure.command.span;
+                            result.traced_completion = true;
+                            result.rendered_trace = failure.rendered;
+                        }
                         self.store(&self.slotsOf(frame.*)[recovery.slot], .{ .result_fail = result });
                         frame.pc = recovery.end;
                     },

@@ -5886,6 +5886,13 @@ const Lowerer = struct {
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const saved_retry = self.immediate_retry;
+                    const saved_completion = self.result_completion;
+                    defer self.result_completion = saved_completion;
+                    if (saved_retry != null and inner.kind == .call and self.facts.table.desc(self.typeOf(inner)) == .result) {
+                        if (self.recovery) |recovery| {
+                            if (recovery.retry and self.facts.table.desc(self.slots.items[recovery.result]) == .result) self.result_completion = inner.id;
+                        }
+                    }
                     self.immediate_retry = if (inner.kind == .retry_delays or inner.kind == .retry_backoff) inner.id else null;
                     defer self.immediate_retry = saved_retry;
                     const value = try self.expr(inner);
