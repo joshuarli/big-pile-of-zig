@@ -6204,32 +6204,40 @@ pub const Findings = struct {
                         }
                     }
                 }
-                if (self.keyed.proc_return and f.kind == .proc and !f.exported) {
-                    if (f.ret) |ret| {
-                        const info = self.analysis.facts.funcs[index];
-                        const ret_desc = self.analysis.facts.table.desc(info.ret);
-                        if (ret.module == null and !ret.optional and ret_desc == .result and f.body.stmts.len != 0) {
-                            const tail = f.body.stmts[f.body.stmts.len - 1];
-                            if (tail.kind == .expr) {
-                                const tail_desc = self.analysis.facts.table.desc(self.analysis.facts.types[unparenLocal(tail.kind.expr).id]);
-                                if (tail_desc == .result and tail_desc.result == ret_desc.result) {
-                                    const before = self.source.text[stmt.span.start..ret.span.start];
-                                    if (std.mem.lastIndexOf(u8, before, "->")) |arrow| {
-                                        const start = stmt.span.start + std.mem.trimEnd(u8, before[0..arrow], " \t").len;
-                                        const span: Span = .{ .start = @intCast(start), .end = ret.span.end };
-                                        if (!fmt.containsComment(self.source.slice(span))) {
-                                            try self.add("lint.prefer-inferred-proc-return", "private proc return type is inferred exactly", "every checked type in this file stays the same without this annotation", ret.span, .{ .span = span, .replacement = "" });
-                                            self.diagnostics.items[self.diagnostics.items.len - 1].help = "infer the private proc return";
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                if (self.keyed.proc_return and !self.check_failed) try self.inferredProcReturn(stmt, f, index);
             },
             else => {},
         }
+    }
+
+    fn inferredProcReturn(self: *Findings, stmt: *const ast.Stmt, f: *const ast.Func, index: u32) !void {
+        if (f.kind != .proc or f.exported or f.cli or std.mem.eql(u8, f.name, "main")) return;
+        const ret = f.ret orelse return;
+        const facts = &self.analysis.facts;
+        const info = facts.funcs[index];
+        if (!info.body_checked or info.unknown_effect_chain.len != 0) return;
+        // Broad Result[Unit] belongs to lint.redundant-result-unit.
+        const desc = facts.table.desc(info.ret);
+        if (desc == .result and desc.result == .unit) return;
+        const before = self.source.text[stmt.span.start..ret.span.start];
+        const arrow = std.mem.lastIndexOf(u8, before, "->") orelse return;
+        const start = stmt.span.start + std.mem.trimEnd(u8, before[0..arrow], " \t").len;
+        const span: Span = .{ .start = @intCast(start), .end = ret.span.end };
+        if (fmt.containsComment(self.source.slice(span))) return;
+        // A matching tail alone cannot prove that recursive calls, contextual
+        // types or caller contracts survive removal of the expected type.
+        const edit: Edit = .{ .span = span, .replacement = "" };
+        var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer state.deinit();
+        const candidate = (try self.probeEditAnalysis(state.allocator(), edit)) orelse return;
+        if (!try self.analysisPreserved(&candidate)) return;
+        const after = &candidate.facts;
+        if (!after.funcs[index].body_checked or after.funcs[index].unknown_effect_chain.len != 0 or
+            after.dead_code.len != facts.dead_code.len or
+            !std.mem.eql(u32, facts.calls, after.calls) or
+            !std.mem.eql(zxsh.check.Builtin, facts.builtins, after.builtins)) return;
+        try self.add("lint.prefer-inferred-proc-return", "private proc return type is inferred exactly", "every checked type in this file stays the same without this annotation", ret.span, edit);
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = "infer the private proc return";
     }
 
     fn typeExprRefsUserType(self: *Findings, ty: *const ast.TypeExpr) bool {

@@ -7280,6 +7280,13 @@ const Checker = struct {
             },
             .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
             .sort_pipeline, .name, .int, .boolean, .null, .record, .wait, .index => true,
+            .field => |field| direct: {
+                if (field.access != .guarded) break :direct false;
+                const target = unparen(field.target);
+                if (target.kind != .call) break :direct false;
+                const callee = self.module_funcs[info.module].get(target.kind.call.callee) orelse break :direct false;
+                break :direct self.facts.funcs[callee].decl.kind == .proc;
+            },
             .binary => |binary| binary.op.isEquality() or binary.op.isOrdering() or
                 (binary.op == .fallback and binary.lhs.kind == .method and std.mem.eql(u8, binary.lhs.kind.method.name, "get")),
             .scalar_match => |match| completion: {
@@ -7298,6 +7305,7 @@ const Checker = struct {
             },
             .call => |call| direct: {
                 if (resultConstructor(tail.kind.expr)) break :direct true;
+                if (self.module_types[info.module].contains(call.callee)) break :direct true;
                 const callee = self.module_funcs[info.module].get(call.callee) orelse break :direct false;
                 const target = self.facts.funcs[callee].decl;
                 if (target.kind == .proc) break :direct true;
@@ -7325,6 +7333,7 @@ const Checker = struct {
                     const callee = self.exportedFunc(binding.ref.module, method.name) orelse break :direct false;
                     const target = self.facts.funcs[callee].decl;
                     const ret = target.ret orelse break :direct false;
+                    if (target.kind == .pure) break :direct true;
                     break :direct target.kind == .proc and ret.module == null and std.mem.eql(u8, ret.name, "Result");
                 }
                 const unit_host_call = if (host.find(.module, module, method.name)) |call| call.signature().fallible and call.signature().output == .unit else false;
