@@ -4969,6 +4969,24 @@ test "maps of NonEmpty values can be read and pushed" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "take accepts UInt limits on lists and streams" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure prefix(items: List[Int], limit: UInt) -> List[Int] {
+        \\  items |> take(limit)
+        \\}
+        \\assert prefix([4, 5, 6], 2) == [4, 5]
+        \\assert prefix([4], 0) == []
+        \\assert prefix([4], 10) == [4]
+        \\stream rows() [] -> Stream[Int] { yield 1; yield 2 }
+        \\let n: UInt = 1
+        \\let head = rows() |> take(n) |> collect()
+        \\assert head == [1]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "inferred addition accepts UInt operands" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

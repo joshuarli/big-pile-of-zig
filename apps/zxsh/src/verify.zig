@@ -1729,7 +1729,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .stream_limit => {
             const cursor_type = s.typeOf(inst.a) orelse return "bad limited stream cursor";
-            if (pure or s.table().desc(cursor_type) != .stream or !s.is(inst.b, .int)) return "bad stream limit";
+            if (pure or s.table().desc(cursor_type) != .stream or !(s.is(inst.b, .int) or s.is(inst.b, .uint))) return "bad stream limit";
         },
         .list_to_queue => {
             const dst = s.typeOf(inst.a) orelse return "bad queue destination";
@@ -2430,7 +2430,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 if (slot != ir.none and !s.is(slot, expected)) return "bad reduce-by option";
             }
         },
-        .list_take => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.is(inst.c, .int)) return "bad list take",
+        .list_take => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !(s.is(inst.c, .int) or s.is(inst.c, .uint))) return "bad list take",
         .pipeline_list => {
             const source = s.typeOf(inst.b) orelse return "bad pipeline list input";
             const item = s.table().sumItem(source) orelse return "bad pipeline list input";
