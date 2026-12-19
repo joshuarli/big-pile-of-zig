@@ -1012,6 +1012,20 @@ const Lowerer = struct {
         try self.block(pipeline.body);
     }
 
+    fn rangeStride(self: *Lowerer, range: check.ForRange, cursor: u32, limit: u32, where: u32) Error!u32 {
+        if (range.start) |start| try self.copyInto(cursor, try self.expr(start));
+        try self.copyInto(limit, try self.expr(range.end));
+        try self.emit(.{ .op = .range_bounds, .b = cursor, .c = limit, .span = where });
+        const stride = try self.constInt(1);
+        const descending = try self.temp(.bool);
+        try self.emit(.{ .op = .lt, .a = descending, .b = limit, .c = cursor });
+        const direction = self.here();
+        try self.emit(.{ .op = .branch, .a = descending, .b = direction + 1 });
+        try self.emit(.{ .op = .neg, .a = stride, .b = stride, .span = where });
+        self.body.items[direction].c = self.here();
+        return stride;
+    }
+
     fn listPipeline(self: *Lowerer, expression: *const ast.Expr, consumer: ?*const ast.Stmt) Error!u32 {
         const pipeline = expression.kind.pipeline;
         var stages: std.ArrayList(*const ast.Expr) = .empty;
@@ -1045,9 +1059,17 @@ const Lowerer = struct {
             self.cleanup_depth -= 1;
         };
         const leading = if (input.kind == .take_stream and !self.facts.bound_stream_collections.contains(input.id)) input.kind.take_stream else null;
-        const source = if (direct) |stream| try self.openStream(stream, where) else if (files) blk: {
-            const cursor = self.facts.table.desc(self.typeOf(input_call)).result;
-            const slot = try self.hostMethod(input_call, host_call.?, cursor);
+        // Range traversal must reach the normal loop checkpoints before a
+        // potentially enormous input is exhausted. A take limit counts items
+        // rather than coordinates, so keep its existing lowering.
+        const range = if (leading == null and pipeline.suffix != .take and input_call.kind == .call) self.facts.range_collections.get(input.id) else null;
+        const bounded = !streaming or pipeline.suffix == .take;
+        const cursor = if (bounded) try self.constInt(0) else ir.none;
+        const limit = if (bounded) try self.temp(.int) else ir.none;
+        const stride = if (range) |bounds| try self.rangeStride(bounds, cursor, limit, where) else ir.none;
+        const source = if (range != null) ir.none else if (direct) |stream| try self.openStream(stream, where) else if (files) blk: {
+            const cursor_type = self.facts.table.desc(self.typeOf(input_call)).result;
+            const slot = try self.hostMethod(input_call, host_call.?, cursor_type);
             try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
             break :blk slot;
         } else if (host_stream) blk: {
@@ -1062,7 +1084,7 @@ const Lowerer = struct {
         const result = if (pipeline.stage == .each or consumer != null) ir.none else try self.temp(result_type);
         const count_suffix = pipeline.suffix == .count;
         const list_result = if (count_suffix) blk: {
-            if (pipeline.stage == .where or pipeline.stage == .tee) break :blk try self.temp(self.slots.items[source]);
+            if (pipeline.stage == .where or pipeline.stage == .tee) break :blk try self.temp(if (range != null) self.typeOf(input) else self.slots.items[source]);
             const item_ty = blk2: {
                 const tail = pipeline.body.stmts[pipeline.body.stmts.len - 1];
                 break :blk2 if (tail.kind == .expr) self.typeOf(tail.kind.expr) else self.slots.items[item];
@@ -1086,10 +1108,7 @@ const Lowerer = struct {
         } else if (list_result != ir.none) {
             try self.emit(.{ .op = .list_new, .a = list_result, .b = try self.list(&.{}) });
         }
-        const bounded = !streaming or pipeline.suffix == .take;
-        const cursor = if (bounded) try self.constInt(0) else ir.none;
-        const limit = if (bounded) try self.temp(.int) else ir.none;
-        if (!streaming) {
+        if (!streaming and range == null) {
             try self.emit(.{ .op = .list_len, .a = limit, .b = source });
             if (leading) |take| try self.capListLength(limit, take.limit);
         }
@@ -1102,7 +1121,7 @@ const Lowerer = struct {
         const top = self.here();
         const bound_branch = if (bounded) blk: {
             const more = try self.temp(.bool);
-            try self.emit(.{ .op = .lt, .a = more, .b = cursor, .c = limit });
+            try self.emit(.{ .op = if (range != null) .ne else .lt, .a = more, .b = cursor, .c = limit });
             const branch = self.here();
             try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
             break :blk branch;
@@ -1112,7 +1131,7 @@ const Lowerer = struct {
             try self.copyInto(item, step.item);
             break :blk step.end_branch;
         } else blk: {
-            try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = cursor, .span = where });
+            if (range != null) try self.copyInto(item, cursor) else try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = cursor, .span = where });
             break :blk ir.none;
         };
         const Skip = struct { branch: u32, depth: usize };
@@ -1197,7 +1216,9 @@ const Lowerer = struct {
         for (skipped.items) |skip| if (skip.depth == 0) {
             self.body.items[skip.branch].c = self.here();
         };
-        if (bounded) try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
+        if (range != null) {
+            try self.emit(.{ .op = .add, .a = cursor, .b = cursor, .c = stride, .span = where });
+        } else if (bounded) try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
         try self.emit(.{ .op = .jump, .a = top });
         if (bounded) self.body.items[bound_branch].c = self.here();
         if (stop_on) |truth| {
@@ -3265,17 +3286,7 @@ const Lowerer = struct {
                 const cursor = try self.constInt(0);
                 const limit = try self.temp(.int);
                 const source: union(enum) { list: u32, bytes: u32, text: u32, range: u32 } = if (self.facts.for_ranges.get(s)) |range| bounds: {
-                    if (range.start) |start| try self.copyInto(cursor, try self.expr(start));
-                    try self.copyInto(limit, try self.expr(range.end));
-                    try self.emit(.{ .op = .range_bounds, .b = cursor, .c = limit, .span = iterable_span });
-                    const stride = try self.constInt(1);
-                    const descending = try self.temp(.bool);
-                    try self.emit(.{ .op = .lt, .a = descending, .b = limit, .c = cursor });
-                    const direction = self.here();
-                    try self.emit(.{ .op = .branch, .a = descending, .b = direction + 1 });
-                    try self.emit(.{ .op = .neg, .a = stride, .b = stride, .span = iterable_span });
-                    self.body.items[direction].c = self.here();
-                    break :bounds .{ .range = stride };
+                    break :bounds .{ .range = try self.rangeStride(range, cursor, limit, iterable_span) };
                 } else iterable: {
                     const source_type = self.typeOf(f.iterable);
                     const source_desc = self.facts.table.desc(source_type);

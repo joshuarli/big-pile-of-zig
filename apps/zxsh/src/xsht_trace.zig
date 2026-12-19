@@ -47,6 +47,18 @@ pub const Trace = struct {
     pub const Environment = struct { name: []const u8, value: []const u8 };
     pub const Payload = union(enum) {
         none,
+        signal: struct {
+            escalation_signal_name: ?[]const u8,
+            escalation_signal_number: ?u8,
+            forwarded: bool,
+            hook_error: ?ErrorDetail = null,
+            matching_hook: bool,
+            phase: []const u8,
+            pre_cancel_ms: u64,
+            signal_name: []const u8,
+            signal_number: u8,
+            type: []const u8 = "signal",
+        },
         core: []const []const u8,
         run_start: struct { target: []const u8, args: []const []const u8, cwd: []const u8, env: []const Environment },
         run_end: struct { pid: ?i32 = null, status: ?Status = null },
@@ -107,7 +119,8 @@ pub const Trace = struct {
         };
         self.count += 1;
         if (self.count <= self.limit and self.raw and self.format != .flamegraph) {
-            try self.event(kind, name, api, try self.location(source, span), parent, @intFromBool(parent != null), start, null, payload);
+            const depth: usize = if (payload == .signal and parent != self.script.id) 2 else @intFromBool(parent != null);
+            try self.event(kind, name, api, try self.location(source, span), parent, depth, start, null, payload);
         }
         return start;
     }
@@ -184,8 +197,10 @@ pub const Trace = struct {
     }
 
     fn jsonPayload(self: *Trace, json: *std.json.Stringify, payload: Payload) Error!void {
+        if (payload == .signal) return json.write(payload.signal);
         try json.beginObject();
         switch (payload) {
+            .signal => unreachable,
             .none => try json.objectField("type"),
             .core => |args| {
                 try json.objectField("argv");
@@ -247,6 +262,7 @@ pub const Trace = struct {
             },
         }
         try json.write(switch (payload) {
+            .signal => unreachable,
             .none => "none",
             .core => "core",
             .run_start => "run.start",
@@ -278,6 +294,18 @@ pub const Trace = struct {
     fn textPayload(out: *std.Io.Writer, payload: Payload) std.Io.Writer.Error!void {
         switch (payload) {
             .none => {},
+            .signal => |signal| {
+                try out.writeAll(" signal=");
+                try textBytes(out, signal.signal_name);
+                try out.print(" number={d} phase=", .{signal.signal_number});
+                try textBytes(out, signal.phase);
+                try out.print(" matching_hook={} forwarded={} pre_cancel_ms={d}", .{ signal.matching_hook, signal.forwarded, signal.pre_cancel_ms });
+                if (signal.escalation_signal_name) |name| {
+                    try out.writeAll(" escalation_signal=");
+                    try textBytes(out, name);
+                    try out.print(" escalation_number={d}", .{signal.escalation_signal_number.?});
+                }
+            },
             .result_propagate => |result| {
                 try out.writeAll(" error_kind=");
                 try std.json.Stringify.value(result.kind, .{}, out);

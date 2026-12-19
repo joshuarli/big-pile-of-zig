@@ -2578,6 +2578,8 @@ const Machine = struct {
     running_hook: ir.HookSignal = .interrupt,
     hook_deadline: ?std.Io.Clock.Timestamp = null,
     hook_escalated: bool = false,
+    hook_trace_parent: ?usize = null,
+    hook_trace_span: u32 = ir.none,
     interrupted_command: ?ProcessHandle = null,
     interrupted_stream: ?u32 = null,
     live_handles: std.DoublyLinkedList = .{},
@@ -19182,6 +19184,7 @@ const Machine = struct {
                             self.releaseCapturedPayload(secondary);
                         }
                         const interrupted = self.hook_frame == self.frames.items.len and self.interrupted_command != null;
+                        if (self.hook_frame == self.frames.items.len) try self.traceHookEnd();
                         if (self.frames.items[job.owner].stream) |stream| stream.finished = true;
                         self.popFrame();
                         if (interrupted and failure.failure != .dynamic_unsupported and failure.failure != .null_unwrapped) {
@@ -19291,6 +19294,7 @@ const Machine = struct {
                         }
                         const stream = if (self.hook_frame == self.frames.items.len) self.interrupted_stream else null;
                         const cleanup_hook = self.hook_in_cleanup and self.hook_frame == self.frames.items.len;
+                        if (self.hook_frame == self.frames.items.len) try self.traceHookEnd();
                         self.popFrame();
                         if (cleanup_hook) {
                             if (self.decidedEntryOutcome()) |outcome| {
@@ -19579,8 +19583,51 @@ const Machine = struct {
         return null;
     }
 
+    const SignalEvent = enum { received, enter, exit, escalate, forward };
+
+    fn traceSignal(self: *Machine, event: SignalEvent, signal: ir.HookSignal, at: u32) Error!void {
+        const trace = self.host.trace orelse return;
+        if (!trace.raw or trace.format == .flamegraph or at == ir.none) return;
+        const hook = self.signal_hooks[@intFromEnum(signal)].?;
+        const name = ir.hookSignalName(signal);
+        const other = if (event == .escalate) ir.hookSignalFromNumber(shutdown.escalation.load(.acquire)) else null;
+        const kind = switch (event) {
+            .received => "signal.received",
+            .enter => "signal.hook.enter",
+            .exit => "signal.hook.exit",
+            .escalate => "signal.escalate",
+            .forward => "signal.forward",
+        };
+        _ = try trace.begin(kind, name, null, self.host.source, self.p.spans[at], self.hook_trace_parent orelse trace.script.id, .{ .signal = .{
+            .signal_name = name,
+            .signal_number = ir.hookSignalNumber(signal),
+            .phase = switch (event) {
+                .received => "pending",
+                .enter, .exit => "hook",
+                .escalate => "escalated",
+                .forward => "forward",
+            },
+            .matching_hook = true,
+            .forwarded = event == .forward,
+            .pre_cancel_ms = hook.pre_cancel_ms,
+            .escalation_signal_name = if (other) |second| ir.hookSignalName(second) else null,
+            .escalation_signal_number = if (other) |second| ir.hookSignalNumber(second) else null,
+        } });
+    }
+
+    fn traceHookEnd(self: *Machine) Error!void {
+        const signal = self.running_hook;
+        try self.traceSignal(.exit, signal, self.signal_hooks[@intFromEnum(signal)].?.span);
+        try self.traceSignal(.forward, signal, self.hook_trace_span);
+    }
+
     fn startHook(self: *Machine, signal: ir.HookSignal) Error!void {
         const hook = self.signal_hooks[@intFromEnum(signal)].?;
+        if (self.host.trace != null) {
+            self.hook_trace_span = self.shutdownSpan();
+            try self.traceSignal(.received, signal, self.hook_trace_span);
+            try self.traceSignal(.enter, signal, hook.span);
+        }
         try self.newFrame(hook.target, ir.none, hook.span);
         self.running_hook = signal;
         self.hook_deadline = timeoutDeadline(self.host.io, hook.pre_cancel_ms);
@@ -19715,6 +19762,7 @@ const Machine = struct {
                 self.forwardOverdueHook();
                 if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) {
                     self.hook_escalated = true;
+                    try self.traceSignal(.escalate, self.running_hook, self.shutdownSpan());
                     return .{ .exit = .{ .status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire)), .span = self.frames.items[self.frames.items.len - 1].call_span } };
                 }
             }
@@ -24888,6 +24936,7 @@ const Machine = struct {
             captured = (if (stdin_bytes) |bytes| child.exchange(self.heap, io, bytes, collect_options) else child.output(self.heap, io, collect_options)) catch |err| {
                 if (err == error.Interrupted) {
                     try self.saveInterruptedCommand(child, launch_clock);
+                    if (started) |start| self.hook_trace_parent = start.id;
                     transferred = true;
                     return;
                 }
@@ -24909,6 +24958,7 @@ const Machine = struct {
             if (child.waitChecking(io, wait_deadline, relay.checkpoint()) catch |err| {
                 if (err == error.Interrupted) {
                     try self.saveInterruptedCommand(child, launch_clock);
+                    if (started) |start| self.hook_trace_parent = start.id;
                     transferred = true;
                     return;
                 }
