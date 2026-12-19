@@ -118,6 +118,7 @@ pub const Findings = struct {
     visited: []bool,
     parent_expr: ?*const ast.Expr = null,
     parent_stmt: ?*const ast.Stmt = null,
+    statement_path: bool = false,
     diagnostics: std.ArrayList(zxsh.diag.Diagnostic) = .empty,
     named_messages: std.ArrayList(struct { family: []const u8, variant: []const u8 }) = .empty,
     function: ?u32 = null,
@@ -834,7 +835,9 @@ pub const Findings = struct {
         const T = @TypeOf(value);
         const previous_expr = self.parent_expr;
         const previous_stmt = self.parent_stmt;
+        const previous_path = self.statement_path;
         defer {
+            self.statement_path = previous_path;
             self.parent_expr = previous_expr;
             self.parent_stmt = previous_stmt;
         }
@@ -859,6 +862,7 @@ pub const Findings = struct {
         if (T == *ast.Expr or T == *const ast.Expr) {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
+            self.statement_path = false;
             if (!self.prefer_conversion and !self.suppress_expression_rules) {
                 if (previous_expr == null or previous_expr.?.kind != .paren) {
                     const core = unparenLocal(value);
@@ -867,6 +871,7 @@ pub const Findings = struct {
                     }
                 }
                 if (value.kind == .index) try self.preferNegativeIndex(value);
+                if (value.kind == .if_expr) try self.conditionPropagation(value.kind.if_expr.cond);
                 try self.redundantPathParse(value);
                 try self.preferListSplicing(value);
                 try self.mapLiteralChain(value);
@@ -1071,7 +1076,14 @@ pub const Findings = struct {
             if (!self.prefer_conversion and value.kind == .expr) try self.markStatementCall(value.kind.expr, value.spelling != .postfix_guard);
             self.parent_stmt = value;
             self.parent_expr = null;
-            try self.statement(value);
+            // A return and a propagation have different destinations inside
+            // a capture or a deferred action. Only descend statement blocks.
+            self.statement_path = switch (value.kind) {
+                .func => |f| f.kind == .proc or f.kind == .pure,
+                .@"if", .@"for", .@"while", .guard, .if_let, .result_match => previous_path,
+                else => false,
+            };
+            try self.statement(value, previous_stmt);
             if (value.kind == .func and !self.prefer_conversion) {
                 self.function = self.analysis.facts.func_index.get(value.kind.func);
                 self.locals_read = if (self.function) |index| try self.readLocals(index) else &.{};
@@ -3771,7 +3783,10 @@ pub const Findings = struct {
     }
 
     fn renderCall(self: *Findings, at: Span, prefix: []const u8, args: []const []const u8, suffix: []const u8) ![]const u8 {
-        const indent = self.lineIndent(at);
+        return self.renderCallIndented(self.lineIndent(at), prefix, args, suffix);
+    }
+
+    fn renderCallIndented(self: *Findings, indent: []const u8, prefix: []const u8, args: []const []const u8, suffix: []const u8) ![]const u8 {
         var one: std.ArrayList(u8) = .empty;
         try one.appendSlice(self.arena, prefix);
         try one.append(self.arena, '(');
@@ -5261,7 +5276,7 @@ pub const Findings = struct {
             ) };
             try self.add("lint.boolean-pattern-test", "boolean match can use a pattern test", "test the selected pattern with `is`", at, edit);
         } else if (binds) {
-            try self.conditional(at, subject, pattern, yes.span, no.span, commented);
+            try self.conditional(at, subject, pattern, yes.span, no.span, commented, true);
         }
     }
 
@@ -5279,11 +5294,30 @@ pub const Findings = struct {
         return std.fmt.allocPrint(self.arena, "{{ {s} }}", .{text});
     }
 
-    fn conditional(self: *Findings, at: Span, subject: *const ast.Expr, pattern: Span, yes: Span, no: Span, commented: bool) !void {
-        const edit: ?Edit = if (commented) null else .{ .span = at, .replacement = try std.fmt.allocPrint(self.arena, "if let {s} = {s} {s} else {s}", .{
-            self.source.slice(pattern), self.source.slice(subject.span), try self.braced(yes), try self.braced(no),
-        }) };
-        try self.add("lint.pattern-conditional", "two-arm match can use a pattern conditional", "bind the selected pattern with `if let`", at, edit);
+    fn conditional(self: *Findings, at: Span, subject: *const ast.Expr, pattern: Span, yes: Span, no: Span, commented: bool, expression: bool) !void {
+        try self.add("lint.pattern-conditional", "two-arm match can use a pattern conditional", "bind the selected pattern with `if let`", at, null);
+        if (commented) return;
+        const a = try self.braced(yes);
+        const b = try self.braced(no);
+        if (a.len < 2 or b.len < 2 or a[a.len - 1] != '}' or b[b.len - 1] != '}') return;
+        var replacement = try std.fmt.allocPrint(self.arena, "if let {s} = {s} {s} else {s}", .{
+            self.source.slice(pattern), self.source.slice(subject.span), a, b,
+        });
+        // xsht formats an expression as the initializer of a synthetic let.
+        const prefix = if (expression) "let __pattern_conditional_value = " else "";
+        if (prefix.len + scalarCount(replacement) > self.line_width and std.mem.indexOfScalar(u8, replacement, '\n') == null) {
+            const indent = lineIndentSpaces(self.source.text, at.start);
+            const padding = try self.arena.alloc(u8, indent);
+            @memset(padding, ' ');
+            replacement = try std.fmt.allocPrint(self.arena, "if let {s} = {s} {{\n{s}  {s}\n{s}}} else {{\n{s}  {s}\n{s}}}", .{
+                self.source.slice(pattern), self.source.slice(subject.span),
+                padding, std.mem.trim(u8, a[1 .. a.len - 1], " \t"), padding,
+                padding, std.mem.trim(u8, b[1 .. b.len - 1], " \t"), padding,
+            });
+        }
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.fix_edit = .{ .span = at, .replacement = replacement };
+        diagnostic.help = try std.fmt.allocPrint(self.arena, "use a pattern conditional -> {s}", .{replacement});
     }
 
     fn preferOptionalPostfix(self: *Findings, expr: *const ast.Expr) !void {
@@ -5590,7 +5624,83 @@ pub const Findings = struct {
         }
     }
 
-    fn statement(self: *Findings, stmt: *const ast.Stmt) !void {
+    fn redundantPropagation(self: *Findings, expr: *const ast.Expr, site: enum { statement, deferred, condition }, grouped: bool) !void {
+        const inner = expr.kind.@"try";
+        if (inner.span.end >= expr.span.end) return;
+        const question: Span = .{ .start = inner.span.end, .end = expr.span.end };
+        const text = self.source.slice(question);
+        if (!std.mem.eql(u8, std.mem.trimStart(u8, text, " \t"), "?")) return;
+        const message = switch (site) {
+            .statement => "`?` on a statement that already propagates its failure",
+            .deferred => "`?` on a deferred action that already fails with its `Result`",
+            .condition => "`?` on a condition that already propagates its failure",
+        };
+        const label = switch (site) {
+            .statement => "a statement-position `Result[Unit]` propagates without `?`",
+            .deferred => "a deferred `Result[Unit]` fails its action without `?`",
+            .condition => "a `Result[Bool]` condition propagates without `?`",
+        };
+        try self.add("lint.redundant-propagation", message, label, question, if (grouped) null else .{ .span = question, .replacement = "" });
+        if (!grouped) self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove `?`";
+    }
+
+    fn conditionPropagation(self: *Findings, condition: *const ast.Expr) error{OutOfMemory}!void {
+        const expr = unparenLocal(condition);
+        switch (expr.kind) {
+            .unary => |unary| if (unary.op == .not) try self.conditionPropagation(unary.operand),
+            .binary => |binary| if (binary.op == .@"and" or binary.op == .@"or") {
+                try self.conditionPropagation(binary.lhs);
+                try self.conditionPropagation(binary.rhs);
+            },
+            .@"try" => |inner| {
+                const facts = &self.analysis.facts;
+                const desc = facts.table.desc(facts.types[inner.id]);
+                if (desc == .result and desc.result == .bool and self.propagates())
+                    try self.redundantPropagation(expr, .condition, condition != expr);
+            },
+            else => {},
+        }
+    }
+
+    fn preferPropagation(self: *Findings, stmt: *const ast.Stmt) !void {
+        if (!self.statement_path or self.check_failed) return;
+        const facts = &self.analysis.facts;
+        const info = &facts.funcs[self.function orelse return];
+        const m = stmt.kind.result_match;
+        const failure = m.error_binding orelse return;
+        if (m.success_pattern_span == null or m.failure.kind != .@"return" or m.failure.spelling != .plain) return;
+        const returned = unparenLocal(m.failure.kind.@"return" orelse return);
+        if (returned.kind != .call) return;
+        const call = returned.kind.call;
+        if (!std.mem.eql(u8, call.callee, "Err") or call.args.len != 1 or call.named.len != 0 or
+            !exprIsDirectName(unparenLocal(call.args[0]), failure.name)) return;
+        const desc = facts.table.desc(facts.types[m.value.id]);
+        if (desc != .result and desc != .typed_result) return;
+        const prefix: []const u8 = switch (m.success.kind) {
+            .assign => |assignment| blk: {
+                if (m.success.spelling != .plain or assignment.op != .set or assignment.target != null or
+                    std.mem.eql(u8, assignment.name, m.success_name) or
+                    !exprIsDirectName(unparenLocal(assignment.value), m.success_name)) return;
+                break :blk try std.fmt.allocPrint(self.arena, "{s} = ", .{assignment.name});
+            },
+            .expr => |expr| blk: {
+                if (!std.mem.eql(u8, m.success_name, "_") or expr.kind != .block or expr.kind.block.stmts.len != 0) return;
+                break :blk if (self.isResultUnitType(facts.types[m.value.id])) "" else "let _ = ";
+            },
+            else => return,
+        };
+        try self.add("lint.prefer-propagation", "this `match` only returns the `Err` it was given",
+            "`?` continues on `Ok` and propagates the same `Err`", m.value.span, null);
+        const effects = info.declared orelse info.effects;
+        if (info.decl.kind != .pure and (!effects.contains(.@"error") or info.unknown_effect_chain.len != 0)) return;
+        if ((m.value.kind != .call and m.value.kind != .method) or fmt.containsComment(self.source.slice(stmt.span))) return;
+        const replacement = try std.fmt.allocPrint(self.arena, "{s}{s}?", .{ prefix, self.expressionText(m.value) });
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.fix_edit = .{ .span = stmt.span, .replacement = replacement };
+        diagnostic.help = try std.fmt.allocPrint(self.arena, "propagate with `?` -> {s}", .{replacement});
+    }
+
+    fn statement(self: *Findings, stmt: *const ast.Stmt, parent: ?*const ast.Stmt) !void {
         switch (stmt.kind) {
             .command => |command| if (!self.prefer_conversion) {
                 try self.splicedVector(command);
@@ -5612,13 +5722,11 @@ pub const Findings = struct {
                     try self.coreAssertStatement(expr);
                 }
                 if (!self.prefer_conversion and expr.kind == .@"try" and self.propagates()) {
-                const inner = expr.kind.@"try";
-                const desc = self.analysis.facts.table.desc(self.analysis.facts.types[inner.id]);
-                if ((desc == .result and desc.result == .unit) or self.analysis.facts.types[inner.id] == .unit) {
-                    const question: Span = .{ .start = expr.span.end - 1, .end = expr.span.end };
-                    try self.add("lint.redundant-propagation", "`?` on a statement that already propagates its failure", "a statement-position `Result[Unit]` propagates without `?`", question, .{ .span = question, .replacement = "" });
-                    self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove `?`";
-                }
+                    const inner = expr.kind.@"try";
+                    const ty = self.analysis.facts.types[inner.id];
+                    const deferred = parent != null and parent.?.kind == .deferred and parent.?.kind.deferred.body.deferred_call == .propagated;
+                    if (self.isResultUnitType(ty) or ty == .unit)
+                        try self.redundantPropagation(expr, if (deferred) .deferred else .statement, false);
                 }
             },
             .@"for" => |loop| if (!self.prefer_conversion) {
@@ -5636,8 +5744,11 @@ pub const Findings = struct {
                     try self.resultRedundantRequire(expr);
                 }
             },
+            .@"while" => |loop| if (!self.prefer_conversion) try self.conditionPropagation(loop.cond),
+            .guard => |guard| if (!self.prefer_conversion) try self.conditionPropagation(guard.cond),
             .@"if" => |branch| {
                 if (!self.prefer_conversion) {
+                    try self.conditionPropagation(branch.cond);
                     try self.preferListPattern(stmt, branch);
                     try self.preferGuard(stmt, branch);
                 }
@@ -5650,10 +5761,11 @@ pub const Findings = struct {
             },
             .type_decl => |decl| if (!self.prefer_conversion) try self.type_decls.append(self.arena, .{ .name = decl.name, .span = stmt.span }),
             .result_match => |m| {
+                if (!self.prefer_conversion) try self.preferPropagation(stmt);
                 if (m.error_binding != null or m.error_pattern != null or std.mem.eql(u8, m.success_name, "_")) return;
                 const pattern = m.success_pattern_span orelse return;
                 if (pattern.start > m.failure_pattern_span.start) return;
-                try self.conditional(stmt.span, m.value, pattern, m.success.span, m.failure.span, fmt.containsComment(self.source.slice(stmt.span)));
+                try self.conditional(stmt.span, m.value, pattern, m.success.span, m.failure.span, fmt.containsComment(self.source.slice(stmt.span)), false);
             },
             .assign => |assignment| {
                 if (!self.prefer_conversion) try self.preferListCompoundAssignment(stmt, assignment);
@@ -6679,7 +6791,77 @@ pub const Findings = struct {
             if (loop.pipeline or loop.comprehension != null) continue;
             try self.lintSuggestListComp(var_stmt, loop_stmt);
             try self.lintSuggestMapComp(var_stmt, loop_stmt);
+            try self.preferCollect(var_stmt, loop_stmt, statements[index + 2 ..]);
         }
+    }
+
+    fn preferCollect(self: *Findings, declaration: *const ast.Stmt, iteration: *const ast.Stmt, rest: []const *const ast.Stmt) !void {
+        if (declaration.kind != .let) return;
+        const binding = declaration.kind.let;
+        const name = binding.name orelse return;
+        if (!binding.mutable or binding.fields != null or binding.value.kind != .list or binding.value.kind.list.len != 0) return;
+        if (binding.ty) |ty| if (!typeExprIsList(ty)) return;
+        const loop = iteration.kind.@"for";
+        if (bindingTargetContainsName(loop.binding, name) or exprReferencesName(loop.iterable, name)) return;
+        // Only move a loop whose sole writes are direct appends. The new
+        // binding is immutable and unavailable within the collect block.
+        var appends: usize = 0;
+        for (loop.body.stmts) |stmt| {
+            const text = self.source.slice(stmt.span);
+            if (std.mem.indexOfScalar(u8, text, '\n') != null) return;
+            if (self.appendedListElement(stmt, name)) |item| {
+                if (exprReferencesName(item, name)) return;
+                appends += 1;
+            } else {
+                switch (stmt.kind) {
+                    .command, .@"continue", .@"break" => {},
+                    else => return,
+                }
+                if (mentionsIdentifier(text, name)) return;
+            }
+        }
+        if (appends == 0) return;
+        var span = declaration.span.join(iteration.span);
+        var trailing: usize = 0;
+        for (rest) |stmt| {
+            const item = self.appendedListElement(stmt, name) orelse break;
+            if (exprReferencesName(item, name) or std.mem.indexOfScalar(u8, self.expressionText(item), '\n') != null) return;
+            span.end = stmt.span.end;
+            trailing += 1;
+        }
+        if (astHasAssign(rest[trailing..], name)) return;
+        const source = self.source.slice(span);
+        if (fmt.containsComment(source) or std.mem.indexOf(u8, source, "\"\"\"") != null or mentionsIdentifier(source, "yield")) return;
+        const indent = self.lineIndent(declaration.span);
+        const inner = try std.fmt.allocPrint(self.arena, "{s}    ", .{indent});
+        const annotation = try self.accumulatorAnnotation(binding.ty);
+        const target = try formatBindingTarget(self.arena, loop.binding);
+        var out: std.Io.Writer.Allocating = .init(self.arena);
+        try out.writer.print("let {s}{s} = collect {{\n{s}  for {s} in {s} {{\n", .{ name, annotation, indent, target, self.expressionText(loop.iterable) });
+        for (loop.body.stmts) |stmt| {
+            try out.writer.writeAll(inner);
+            if (self.appendedListElement(stmt, name)) |item| {
+                if (item.kind == .call and item.kind.call.named.len == 0 and item.kind.call.args.len > 1) {
+                    const call = item.kind.call;
+                    const prefix = try std.fmt.allocPrint(self.arena, "yield {s}", .{call.callee});
+                    const args = try self.arena.alloc([]const u8, call.args.len);
+                    for (call.args, args) |arg, *text| text.* = self.expressionText(arg);
+                    try out.writer.writeAll(try self.renderCallIndented(inner, prefix, args, ""));
+                } else try out.writer.print("yield {s}", .{self.expressionText(item)});
+            } else try out.writer.writeAll(self.source.slice(stmt.span));
+            try out.writer.writeByte('\n');
+        }
+        try out.writer.print("{s}  }}\n", .{indent});
+        for (rest[0..trailing]) |stmt| {
+            const item = self.appendedListElement(stmt, name).?;
+            try out.writer.print("{s}  yield {s}\n", .{ indent, self.expressionText(item) });
+        }
+        try out.writer.print("{s}}}", .{indent});
+        const replacement = try out.toOwnedSlice();
+        try self.add("lint.prefer-collect",
+            try std.fmt.allocPrint(self.arena, "`{s}` is declared empty and then only appended to; build it with `collect {{ ... }}`", .{name}),
+            "each append to this list becomes a `yield`", declaration.span, .{ .span = span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "build the list with `collect` -> {s}", .{replacement});
     }
 
     fn accumulatorQualifiers(self: *Findings, initial: *const ast.Stmt, accumulator: []const u8) !?AccumulatorQualifiers {
