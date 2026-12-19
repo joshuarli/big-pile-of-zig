@@ -949,3 +949,5 @@ unchanged.
 On an Apple Silicon host, asking for `linux/amd64 native` is reclassified as
 emulated and reported unavailable rather than passed. See
 `docs/linux-qualification.md` for the recorded evidence and the workflow shape.
+
+Throwaway proof line.
