@@ -14730,7 +14730,8 @@ const Checker = struct {
                     if (self.ctx.func != null) if (self.guardedCopiedBranch(then, otherwise)) |ty| return ty;
                     if (then == .null) return self.facts.table.optional(self.arena, otherwise);
                     if (otherwise == .null) return self.facts.table.optional(self.arena, then);
-                    try self.unifyTypes(then, otherwise, e.span);
+                    const record_join = self.facts.table.view().isRecord(then) and self.facts.table.view().isRecord(otherwise);
+                    try self.unifyTypes(then, otherwise, if (record_join) i.otherwise.span else e.span);
                     return self.solver.substitute(then, &.{}, &.{});
                 }
                 if (self.facts.table.view().recordUintConvertible(otherwise, then)) return then;
@@ -22854,6 +22855,9 @@ const Checker = struct {
                     want = prior;
                 } else if (tail.kind.expr.kind.record.len == 0) {
                     try self.err("check.schema-field", "missing schema field", tail.span, "missing schema field");
+                    const actual = try self.blockValueAssuming(block, condition_expr, false, position, null);
+                    try self.unifyTypes(prior, actual, tail.span);
+                    return actual;
                 }
             }
         }

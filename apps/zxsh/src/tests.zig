@@ -402,13 +402,21 @@ test "generic record branches keep extra fields through an empty view" {
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("{\"key\":\"a\"}\n{}\n", ran.stdout);
-    try expectDiagnostic(arena,
+    const invalid =
         \\proc probe(options) {
         \\  let overlay = if options.name == "" { {key: options.name} } else { {} }
         \\  let _ = overlay
         \\}
         \\
-    , "check.schema-field");
+    ;
+    const result = try zxsh.prepare(arena, "probe.xsh", invalid, .run);
+    try testing.expect(result == .rejected);
+    const diagnostics = result.rejected.diagnostics;
+    try testing.expectEqual(@as(usize, 3), diagnostics.len);
+    for (diagnostics, [_][]const u8{ "check.schema-field", "check.type-mismatch", "check.type-mismatch" }, [_][]const u8{ "{}", "{}", "{ {} }" }) |d, code, span| {
+        try testing.expectEqualStrings(code, d.code);
+        try testing.expectEqualStrings(span, invalid[d.span.start..d.span.end]);
+    }
 }
 
 test "a generic socket address is checked at its caller" {
