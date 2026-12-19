@@ -7,7 +7,7 @@ Next: 333
 
 - **Area:** Campaign tooling
 - **Where:** zig launcher, build.zig, apps/zxsh/build.zig, scripts/zxsh-parity.py
-- **Problem:** Measured 2026-12-05 on a 10-core Mac with a dozen lanes: a fresh worktree at the commit the integration checkout had built, sharing ZIG_LOCAL_CACHE_DIR, took 147 s for its first zxsh build against 5 s for an in-place rebuild, so identical sources in another worktree miss the Zig cache. Every edit recompiles zxsh as one unit. Load average reached 80 and the full gate took over 25 minutes instead of 14. The owner asks whether `kache` can cache Zig compilation and whether the worktree optimizations of the custom git build apply. The owner unblocked development-loop performance and algorithmic qualification blockers on 2026-12-18; broad runtime optimization remains deferred.
+- **Problem:** Measured 2026-12-05 on a 10-core Mac with a dozen lanes: a fresh worktree at the commit the integration checkout had built, sharing ZIG_LOCAL_CACHE_DIR, took 147 s for its first zxsh build against 5 s for an in-place rebuild, so identical sources in another worktree miss the Zig cache. Every edit recompiles zxsh as one unit. Load average reached 80 and the full gate took over 25 minutes instead of 14. The owner asks whether `kache` can cache Zig compilation and whether the worktree optimizations of the custom git build apply. The owner unblocked development-loop performance and algorithmic qualification blockers on 2026-12-18; broad runtime optimization remains deferred. Linux replay reused all three warmed artifacts in place. Sharing the local cache across identical worktrees reused only xsh-test-helper and rebuilt SQLite and both apps even at the same mount path. The installed kache supports Rust and C/C++.
 - **Recommendation:** Measure the loop (first build, rebuild after one edit, test binary, app tests, paired selection, progress gate), find why a second worktree misses and make it hit, evaluate the self-hosted backend and incremental compilation for the development loop, evaluate kache for Zig, and parallelize or reuse runner work where that is safe. Gates keep building and checking exactly what they do now.
 - **Fix with:** make-it-fast
 - **Effort:** L
@@ -151,9 +151,9 @@ Next: 333
 ### BPOZ-319 · P2 · Triage Linux musl paired selection differences at the new XSH pin
 
 - **Area:** zxsh parity
-- **Where:** apps/zxsh/parity/selection.tsv and the qualifying Linux gate at 110290d5
-- **Problem:** All 5,944 applicable pairs matched at 065c8f98 with zero invalid cases and zero differences. The only unexercised case is local/bpoz300-kernel-calls-unsupported, a Darwin-only script. The aggregate gate still fails on native disagreements.
-- **Recommendation:** Keep the full paired selection in the qualifying run as native discrepancies close. Do not count the Darwin case as a Linux match.
+- **Where:** apps/zxsh/parity/selection.tsv and qualifying Linux gate at 9399c65b
+- **Problem:** The first qualifying run differed on local/bpoz258/par-map-worker-scripts. The retained Rust reference failed results == [true, true, true] while zxsh passed. Three of ten focused replays reproduced this with a different pair of false values each time. The second full run matched all 5,944 applicable cases. local/bpoz300-kernel-calls-unsupported requires Darwin.
+- **Recommendation:** Repeat sh scripts/zxsh-parity-gate.sh --candidate PATH/TO/zxsh --trace-tool PATH/TO/zxsht --case local/bpoz258/par-map-worker-scripts in the Linux fixture. Isolate the failing worker predicate and confirm against upstream tip before reporting. Keep the full paired selection enabled.
 - **Fix with:** Case-level tickets and a verified paired selection at the pin
 - **Effort:** M
 
