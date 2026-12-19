@@ -2078,6 +2078,26 @@ test "a dynamic module exports a function alias under the alias name" {
     }
 }
 
+test "a signature inspected by require cannot transport unsupported arguments" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var program = try prepared(arena,
+        \\type Plugin = module {
+        \\  export pure first(xs: Any) -> Int
+        \\  export pure second(xs: List[Any]) -> Int
+        \\}
+        \\let plugin = module.load(p"plugin.xsh")?.require(Plugin)?
+        \\print plugin.first([1])
+    );
+    const contracts = try arena.dupe(ir.ModuleContract, program.module_contracts);
+    const methods = try arena.dupe(ir.ModuleMethod, contracts[0].methods);
+    methods[0].params = methods[1].params;
+    contracts[0].methods = methods;
+    program.module_contracts = contracts;
+    try expectRejected(arena, program, "bad module call parameter");
+}
+
 test "verified module callable cannot invoke a different method" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -5180,7 +5200,7 @@ test "indexing a module with a runtime key is named as unsupported" {
     }
 }
 
-test "static module bindings preserve visible exports and reject widened argument types" {
+test "static module bindings preserve visible exports and check widened calls" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -5223,14 +5243,6 @@ test "static module bindings preserve visible exports and reject widened argumen
             .message = "type mismatch",
             .note = "missing export `alpha`\nnote: mismatched export `marker`: its kind or signature differs from the contract\nnote: missing export `zulu`\nnote: unexpected export `identity`: the exact contract does not list it",
         },
-        .{
-            .source =
-            \\use implementation
-            \\type Api = module {export pure identity(value: Any) -> Int}
-            \\let api: Api = implementation
-            ,
-            .message = "a module contract with widened parameter types is not supported by zxsh yet",
-        },
     };
     for (cases) |case| {
         switch ((try zxsh.prepareScript(arena, testing.io, &env, path, case.source, .run)).prepared) {
@@ -5242,6 +5254,57 @@ test "static module bindings preserve visible exports and reject widened argumen
                 try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
             },
         }
+    }
+    const widened =
+        \\use implementation
+        \\type Api = module {export pure identity(value: Any) -> Int}
+        \\let api: Api = implementation
+        \\print api.identity("bad")
+    ;
+    var program = switch ((try zxsh.prepareScript(arena, testing.io, &env, path, widened, .run)).prepared) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    const code = try arena.dupe(ir.Inst, program.code);
+    program.code = code;
+    for (code) |*inst| {
+        if (inst.op != .any_require or inst.d != ir.schema_call_argument) continue;
+        inst.b = inst.a;
+        try expectRejected(arena, program, "bad Any requirement");
+        break;
+    } else return error.TestUnexpectedResult;
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const loaded =
+        \\type Api = module {export pure identity(value: Any) -> Int}
+        \\let api = module.load(p"implementation.xsh")?.require(Api)?
+        \\print api.identity("bad")
+    ;
+    for ([_][]const u8{ widened, loaded }) |source| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "main.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+            .environ_map = &env,
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "lowered call expected Int, found Str") != null);
+    }
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "dynamic_return.xsh",
+        .data =
+        \\##! A dynamic return.
+        \\## Returns a dynamic value.
+        \\export pure give() -> Any { "text" }
+        ,
+    });
+    const narrowed =
+        \\use dynamic_return
+        \\type Api = module {export pure give() -> Int}
+        \\let api: Api = dynamic_return
+    ;
+    switch ((try zxsh.prepareScript(arena, testing.io, &env, path, narrowed, .run)).prepared) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| try testing.expectEqualStrings("check.dynamic-boundary", r.diagnostics[0].code),
     }
 }
 

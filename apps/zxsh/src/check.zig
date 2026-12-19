@@ -977,6 +977,8 @@ pub const Facts = struct {
     schema_type_tests: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     tested_error_facets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     tested_failure_facets: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
+    /// Contract parameters when they differ from the static export's signature.
+    contract_calls: std.AutoHashMapUnmanaged(u32, []const Type) = .empty,
     /// How each call with named or defaulted arguments fills its
     /// parameters, by call expression id.
     call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
@@ -2821,7 +2823,7 @@ const Checker = struct {
                 return null;
             }
             for (entry.params, entry.syntax.params) |ty, param| {
-                if (view.moduleCallType(ty, .parameter) == null or param.rest) {
+                if (!view.comparableModuleParameter(ty) or param.rest) {
                     try self.unsupported(span, "this dynamic module signature");
                     return null;
                 }
@@ -2905,6 +2907,7 @@ const Checker = struct {
         }.byName);
         const ContractIssue = struct { name: []const u8, message: []const u8 };
         var issues: std.ArrayList(ContractIssue) = .empty;
+        var unchecked_return = false;
         for (required) |entry| {
             const member = exports.fetchRemove(entry.syntax.name) orelse {
                 try issues.append(self.arena, .{ .name = entry.syntax.name, .message = try self.diags.fmt("missing export `{s}`", .{entry.syntax.name}) });
@@ -2914,9 +2917,14 @@ const Checker = struct {
             if (actual == .inferred) return self.unsupported(stmt.span, "an inferred function in a module contract");
             if (actual == .callable) {
                 const found = actual.callable;
+                if (found.syntax.kind == entry.syntax.kind and found.ret == .any and entry.ret != .any and entry.ret != .poison) unchecked_return = true;
                 var matches = found.syntax.kind == entry.syntax.kind and found.params.len == entry.params.len and self.contractReturnFits(found.ret, entry.ret);
                 if (matches) for (found.params, entry.params, found.syntax.params, entry.syntax.params) |got, want, got_param, want_param| {
-                    if (!self.facts.table.assignable(got, want) or got_param.rest != want_param.rest) matches = false;
+                    const view = self.facts.table.view();
+                    if (got_param.rest != want_param.rest) matches = false;
+                    if (got != want and (containsAny(self.facts.table, got, 0) or containsAny(self.facts.table, want, 0))) {
+                        if (!view.moduleParameterFits(want, view, got)) matches = false;
+                    } else if (!self.facts.table.assignable(got, want)) matches = false;
                 };
                 if (matches and try self.contractParameterMismatch(found.syntax.params, entry.syntax.params) != null) matches = false;
                 if (entry.syntax.effects) |effects| {
@@ -2933,7 +2941,7 @@ const Checker = struct {
                 if (matches) {
                     if (found.ret != entry.ret) return self.unsupported(stmt.span, "a module contract with a widened return type");
                     for (found.params, entry.params) |got, want| {
-                        if (got != want) return self.unsupported(stmt.span, "a module contract with widened parameter types");
+                        if (got != want and got != .any and want != .any) return self.unsupported(stmt.span, "a module contract with widened parameter types");
                     }
                     continue;
                 }
@@ -2981,7 +2989,10 @@ const Checker = struct {
                 for (extras.items) |name| try reasons.append(self.arena, try self.diags.fmt("unexpected export `{s}`: the exact contract does not list it", .{name}));
             }
         }
-        if (reasons.items.len != 0) {
+        if (unchecked_return) {
+            const message = "unchecked Module cannot establish Module; validate with `.require(Type)` or use a checked type pattern";
+            try self.diags.add(.{ .code = "check.dynamic-boundary", .message = message, .span = binding.value.span, .label = message });
+        } else if (reasons.items.len != 0) {
             const note = try std.mem.join(self.arena, "\nnote: ", reasons.items);
             try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = binding.value.span, .label = "expected Module, found Module", .note = note });
         }
@@ -19194,6 +19205,9 @@ const Checker = struct {
         for (args) |argument| {
             if (argument.kind == .spread or argument.kind == .named_spread) return self.unsupportedTypeExpr(argument, "argument spreads to a dynamic module");
         }
+        for (method.params) |ty| {
+            if (self.facts.table.view().moduleCallType(ty, .parameter) == null) return self.unsupportedTypeExpr(e, "calling a dynamic module with a structural parameter");
+        }
         _ = try self.bindNamedArguments(e, method.syntax.params, method.params, .runtime, args, named);
         try self.capture(binding.ref);
         try self.facts.dynamic_calls.put(self.arena, e.id, .{ .contract = contract, .method = index, .receiver = binding.ref });
@@ -26917,6 +26931,7 @@ const Checker = struct {
             return .poison;
         }
         if (contract) |entry| {
+            if (!std.mem.eql(Type, info.params, entry.params)) try self.facts.contract_calls.put(self.arena, e.id, entry.params);
             info.params = entry.params;
             info.ret = entry.ret;
         }

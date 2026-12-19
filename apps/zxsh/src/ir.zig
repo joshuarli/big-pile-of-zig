@@ -631,6 +631,7 @@ pub const SchemaCheck = enum(u32) {
     }
 };
 pub const schema_unwrapped: u32 = 0;
+pub const schema_call_argument: u32 = 1;
 
 pub const list_set_extend: u32 = 0;
 

@@ -1857,7 +1857,7 @@ const Failure = union(enum) {
     nested_refusal: []const u8,
     dynamic_unsupported: struct { message: []const u8, span: u32, report_to_parent: bool = false },
     main_dispatch: struct { span: u32 },
-    call_argument_type: struct { span: u32, found: []const u8, expected: ?ir.Type },
+    call_argument_type: struct { span: u32, found: []const u8, expected: ?ir.Type, expected_name: ?[]const u8 = null },
     call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
@@ -1968,7 +1968,12 @@ const WorkerFault = struct {
             .expectation => |expectation| .{ .expectation = .{ .message = try arena.dupe(u8, expectation.message), .span = expectation.span } },
             .nested_refusal => |stderr| .{ .nested_refusal = try arena.dupe(u8, stderr) },
             .test_stop => |stop| .{ .test_stop = .{ .skip = stop.skip, .message = try arena.dupe(u8, stop.message) } },
-            .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
+            .call_argument_type => |argument| blk: {
+                var kept = argument;
+                if (argument.expected_name) |name| kept.expected_name = try arena.dupe(u8, name);
+                break :blk .{ .call_argument_type = kept };
+            },
+            .exit_status, .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }
@@ -16528,7 +16533,7 @@ const Machine = struct {
                     }
                     const got = program.slot_types[function.slots.start + i];
                     if (got == .uint and wanted == .int) return self.fail(.{ .dynamic_unsupported = .{ .message = "a UInt dynamic module parameter is not supported by zxsh yet", .span = span } });
-                    if (child_types.moduleCallType(got, .parameter) != caller_types.moduleCallType(wanted, .parameter)) {
+                    if (!caller_types.moduleParameterFits(wanted, child_types, got)) {
                         const got_name = try (ir.types.View{ .descs = program.types }).name(arena, got);
                         const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, wanted);
                         difference = try std.fmt.allocPrint(arena, "parameter {d} has type {s}, the contract declares {s}", .{ i + 1, got_name, want_name });
@@ -20133,6 +20138,7 @@ const Machine = struct {
                     var replacement: ?Slot = null;
                     defer if (replacement) |value| self.release(value);
                     if (try self.checkSchema(s[inst.b], schema_type, &path, 0, mode, &replacement)) |failure| {
+                        if (inst.d == ir.schema_call_argument) return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(s[inst.b]), .expected = wanted } });
                         const message = try failure.render(self.arena, view);
                         if (!returns_result) return self.propagateOrdinary(.schema, message, inst.span);
                         self.store(&s[inst.a], try self.failureValue(message, "schema", inst.span));
@@ -21424,6 +21430,15 @@ const Machine = struct {
                                 try self.copyModuleData(s[arg], inst.span, 0)
                             else
                                 share(s[arg]);
+                            const program = child.machine.p;
+                            const actual = program.slot_types[program.functions[target].slots.start + i];
+                            if (method.params[i] == .any and actual != .any) {
+                                var path: SchemaPath = .{};
+                                if (try child.machine.checkSchema(resolved[i], actual, &path, 0, .require, null) != null) {
+                                    const view: ir.types.View = .{ .descs = program.types };
+                                    return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(resolved[i]), .expected = null, .expected_name = try view.name(self.arena, actual) } });
+                                }
+                            }
                             continue;
                         }
                         const thunk = exported.parameter_thunks[i];
@@ -26006,7 +26021,7 @@ const Machine = struct {
             },
             .call_argument_type => |m| {
                 const view: ir.types.View = .{ .descs = self.p.types };
-                const expected = if (m.expected) |ty| try view.name(self.arena, ty) else "List[Str]";
+                const expected = m.expected_name orelse if (m.expected) |ty| try view.name(self.arena, ty) else "List[Str]";
                 const message = try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found {s}", .{ expected, m.found });
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[m.span], .label = "" });
                 try w.print("err: type-error: {s}\n", .{message});
