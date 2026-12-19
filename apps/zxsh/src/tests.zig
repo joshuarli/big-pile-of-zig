@@ -13481,6 +13481,72 @@ test "lint top-level const order and inferred private effects match their mutabi
     try testing.expect(std.mem.indexOf(u8, effects.stderr, "lint.prefer-inferred-private-effects") != null);
 }
 
+test "lint rewrites only direct line reads and provably nonempty writes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const header = "proc save(out: Path, names: List[Str]) [fs, error] {\n";
+    const unchanged =
+        \\  out.write(names.join("\n") + "\n")?
+        \\  print (out.read_text()?.trim().lines().len())
+        \\  for line in out.read_text()?.lines() { print $line }
+        \\}
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = header ++
+        \\  out.write(["header", @names].join("\n") + "\n")?
+        \\  print (out.read_text()?.lines().len())
+        \\
+    ++ unchanged });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-read-lines,lint.prefer-file-lines,lint.prefer-write-lines", "case.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    const fixed = try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(4096));
+    try testing.expectEqualStrings(header ++
+        \\  out.write_lines(["header", @names])?
+        \\  print (out.read_lines()?.len())
+        \\
+    ++ unchanged, fixed);
+    const remaining = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", "lint.prefer-read-lines,lint.prefer-file-lines,lint.prefer-write-lines", "case.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, remaining.term);
+    try testing.expectEqual(1, std.mem.count(u8, remaining.stderr, "warn[lint.prefer-file-lines]"));
+    try testing.expectEqual(0, std.mem.count(u8, remaining.stderr, "warn[lint.prefer-read-lines]"));
+    try testing.expect(std.mem.indexOf(u8, remaining.stderr, "an empty list") != null);
+}
+
+test "removed fs function edits preserve nested operands and escaped paths" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data =
+        \\let log = p"log"
+        \\fs.write("out\tfile", (fs.read_text(log) ?? "") + "x")?
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "check.removed-fs-function", "case.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    const fixed = try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(4096));
+    try testing.expectEqualStrings(
+        \\let log = p"log"
+        \\p"out\tfile".write((log.read_text() ?? "") + "x")?
+        \\
+    , fixed);
+}
+
 test "lint fix converges cascade fixes in one invocation" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
