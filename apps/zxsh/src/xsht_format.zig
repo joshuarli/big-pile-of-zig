@@ -1936,6 +1936,30 @@ test "format preserves a multiline call with positional and named arguments" {
     try std.testing.expectEqualStrings(text, (try format(arena.allocator(), source, 80)).?);
 }
 
+test "format expands a multiline record yielded by a list comprehension" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const text =
+        \\let values = [{
+        \\  name: "demo",
+        \\  version: "1",
+        \\} for item in items]
+        \\
+    ;
+    const expected =
+        \\let values = [
+        \\  {
+        \\    name: "demo",
+        \\    version: "1",
+        \\  }
+        \\  for item in items
+        \\]
+        \\
+    ;
+    const source = try zxsh.Source.init(arena.allocator(), "format.xsh", text);
+    try std.testing.expectEqualStrings(expected, (try format(arena.allocator(), source, 80)).?);
+}
+
 test "format keeps conversion operands and postfix grouping" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
@@ -2163,7 +2187,9 @@ fn writeListComprehension(arena: std.mem.Allocator, out: *std.Io.Writer, source:
     }
     try out.writeAll("[\n");
     try out.splatByteAll(' ', indent + 2);
-    if (!try writeExpr(arena, out, source, item.value, width, indent + 2)) return false;
+    if (item.value.kind == .record and std.mem.indexOfScalar(u8, source.slice(item.value.span), '\n') != null) {
+        if (!try writeRecord(arena, out, source, item.value, item.value.kind.record, width, indent + 2, true)) return false;
+    } else if (!try writeExpr(arena, out, source, item.value, width, indent + 2)) return false;
     if (!try writeComprehensionQualifiers(arena, out, source, block, width, indent + 2, .list, true)) return false;
     try out.writeByte('\n');
     try out.splatByteAll(' ', indent);
