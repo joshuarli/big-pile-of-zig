@@ -1139,9 +1139,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                         deferred_check_errors = false;
                         break;
                     }
-                    const selected = for (only) |rule| {
-                        if (std.mem.eql(u8, rule, diagnostic.code)) break true;
-                    } else false;
+                    const selected = selectsCheckerDiagnostic(only, diagnostic.code);
                     if (selected and (diagnostic.hasFix() or std.mem.eql(u8, diagnostic.code, "check.redundant-parens"))) {
                         deferred_check_errors = false;
                         break;
@@ -1152,11 +1150,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                 deferred_rejected_source = rejected.source;
                 deferred_rejected_diagnostics = rejected.diagnostics;
             } else for (rejected.diagnostics) |diagnostic| {
-                const migration_code: ?[]const u8 = if (std.mem.eql(u8, diagnostic.code, "parse.env-scope-migration")) "lint.env-scope" else null;
-                const selected = for (only) |rule| {
-                    if (std.mem.eql(u8, rule, diagnostic.code)) break true;
-                    if (migration_code) |code| if (std.mem.eql(u8, rule, code)) break true;
-                } else false;
+                const selected = selectsCheckerDiagnostic(only, diagnostic.code);
                 if (!selected and std.mem.startsWith(u8, diagnostic.code, "check.")) continue;
                 if (fix and selected) {
                     const span = diagnostic.span;
@@ -1836,7 +1830,17 @@ fn annotationEdit(arena: std.mem.Allocator, discovery: *Discovery, io: std.Io, e
     return rewritten;
 }
 
+fn selectsCheckerDiagnostic(only: []const []const u8, code: []const u8) bool {
+    const alias = if (std.mem.eql(u8, code, "parse.env-scope-migration")) "lint.env-scope" else lintCheckCode(code);
+    for (only) |rule| {
+        if (std.mem.eql(u8, rule, code)) return true;
+        if (alias) |mapped| if (std.mem.eql(u8, rule, mapped)) return true;
+    }
+    return false;
+}
+
 fn lintCheckCode(code: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, code, "check.positional-error-arguments")) return "lint.positional-error-arguments";
     if (std.mem.eql(u8, code, "check.public-result-error")) return "lint.public-result-error";
     return null;
 }
