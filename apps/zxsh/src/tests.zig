@@ -13707,6 +13707,71 @@ test "lint top-level const order and inferred private effects match their mutabi
     try testing.expect(std.mem.indexOf(u8, effects.stderr, "lint.prefer-inferred-private-effects") != null);
 }
 
+test "path lint edits keep text boundaries and different chmod targets" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const header = "proc install(key: Path, other: Path) [fs, error] {\n";
+    const unchanged =
+        \\  print (key.display().starts_with("lib/")) (key.display() == "a\u{fffd}")
+        \\  key.write("keep")?
+        \\  other.chmod(0o640)?
+        \\  key.remove(missing_ok: false)
+        \\}
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = header ++
+        \\  key.write("secret")?
+        \\  key.chmod(0o600)?
+        \\  print ("file" != key.metadata()?.kind) (key.display() == "key")
+        \\  print (key.display().starts_with("/")) (bytes.from_text(key.display()).len())
+        \\  key.remove(missing_ok: true)
+        \\
+    ++ unchanged });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-write-mode,lint.prefer-path-kind,lint.path-display-equality,lint.path-text-query,lint.path-display-sink,lint.redundant-default", "case.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    const fixed = try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(4096));
+    try testing.expectEqualStrings(header ++
+        \\  key.write("secret", mode: 0o600)?
+        \\  print (! key.is_file()?) (key == "key")
+        \\  print (key.starts_with(p"/")) (key.bytes().len())
+        \\  key.remove()
+        \\
+    ++ unchanged, fixed);
+}
+
+test "search path extension is a manual hint only for the same variable" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const source =
+        \\proc show(root: Path) [env] {
+        \\  let vars = {PATH: f"{root}:/bin:{e"PATH" ?? ""}", OTHER: f"/bin:{e"PATH" ?? ""}"}
+        \\  print $vars.PATH
+        \\}
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = source });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-env-path-list", "case.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqual(1, std.mem.count(u8, result.stderr, "lint.prefer-env-path-list"));
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "[root, p\"/bin\", @env.PathList.PATH ?? []]") != null);
+    const fixed = try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(4096));
+    try testing.expectEqualStrings(source, fixed);
+}
+
 test "lint rewrites only direct line reads and provably nonempty writes" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -253,7 +253,7 @@ pub const Findings = struct {
             try self.importBlocks(analysis.entry.stmts);
             try self.topLevelConstOrder(analysis.entry.stmts);
             if (!self.keyed.imported) try self.preferCallableAliases(analysis.entry.stmts);
-            try self.blockPipelines(analysis.entry.stmts);
+            try self.adjacentStatements(analysis.entry.stmts);
             try self.testExpectRun(analysis.entry.stmts);
         }
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
@@ -904,6 +904,15 @@ pub const Findings = struct {
                 .method => |method| if (!self.prefer_conversion) {
                     if (!self.suppress_expression_rules) {
                         if (method.named.len != 0) try self.namedArgumentSpread(value.id, method.named);
+                        try self.pathSinks(value, method);
+                        if (std.mem.eql(u8, method.name, "starts_with")) try self.pathTextQuery(value, method);
+                        if (std.mem.eql(u8, method.name, "remove") and self.analysis.facts.types[method.receiver.id] == .path and
+                            method.args.len == 0 and method.named.len == 1)
+                        {
+                            const arg = method.named[0];
+                            if (std.mem.eql(u8, arg.name, "missing_ok") and arg.value.kind == .boolean and arg.value.kind.boolean)
+                                try self.redundantPathDefault(value.span, arg, "`missing_ok: true` is redundant", "`remove` accepts a missing path by default");
+                        }
                         try self.nestedPipeline(value);
                         try self.argumentLabel(value);
                         try self.fsRootReceiver(value, method);
@@ -944,10 +953,16 @@ pub const Findings = struct {
                         .path_mkdir => if (method.args.len == 0 and method.named.len == 1) {
                             const arg = method.named[0];
                             if (std.mem.eql(u8, arg.name, "parents") and arg.value.kind == .boolean and arg.value.kind.boolean)
-                                try self.redundantMkdirDefault(value.span, arg);
+                                try self.redundantPathDefault(value.span, arg, "`parents: true` is redundant", "mkdir creates parent directories by default");
                         },
                         else => {},
                     }
+                },
+                .record => |fields| if (!self.prefer_conversion and !self.suppress_expression_rules) {
+                    for (fields) |field| try self.envPathList(field);
+                },
+                .record_spread => |entries| if (!self.prefer_conversion and !self.suppress_expression_rules) {
+                    for (entries) |entry| if (entry == .field) try self.envPathList(entry.field);
                 },
                 .string => |literal| if (!self.prefer_conversion) {
                     try self.stringLiteral(value, literal);
@@ -975,7 +990,10 @@ pub const Findings = struct {
                         regex_saved = self.regex_recovery_context;
                         self.regex_recovery_context = true;
                     }
-                    if (!self.suppress_expression_rules and (binary.op == .eq or binary.op == .ne)) try self.lookupAbsence(value, binary);
+                    if (!self.suppress_expression_rules and (binary.op == .eq or binary.op == .ne)) {
+                        try self.lookupAbsence(value, binary);
+                        try self.pathComparison(value, binary);
+                    }
                     if (binary.op == .add) try self.blockString(value);
                     if (binary.op == .fallback) {
                     try self.redundantFallback(value, binary.lhs, binary.rhs);
@@ -1093,7 +1111,7 @@ pub const Findings = struct {
             if (!self.prefer_conversion) try self.redundantClosesInSequence(value.stmts);
             if (!self.prefer_conversion) try self.scanGuards(value.stmts);
             if (!self.prefer_conversion) try self.booleanGuards(value.stmts);
-            if (!self.prefer_conversion) try self.blockPipelines(value.stmts);
+            if (!self.prefer_conversion) try self.adjacentStatements(value.stmts);
             if (!self.prefer_conversion) try self.testExpectRun(value.stmts);
         } else if (T == ast.Word) {
             if (!self.prefer_conversion) {
@@ -1870,6 +1888,232 @@ pub const Findings = struct {
         return method.receiver;
     }
 
+    fn displayConversion(self: *Findings, display: *const ast.Expr, path: *const ast.Expr) ?Edit {
+        const suffix: Span = .{ .start = path.span.end, .end = display.span.end };
+        if (!std.mem.eql(u8, self.source.slice(suffix), ".display()")) return null;
+        return .{ .span = suffix, .replacement = "" };
+    }
+
+    fn pathComparison(self: *Findings, expr: *const ast.Expr, binary: @FieldType(ast.Expr.Kind, "binary")) !void {
+        const lhs = unparenLocal(binary.lhs);
+        const rhs = unparenLocal(binary.rhs);
+        const subject = if (rhs.kind == .string) lhs else rhs;
+        const literal = if (rhs.kind == .string) rhs else lhs;
+        if (literal.kind != .string) return;
+        const text = literal.kind.string;
+        if (self.pathDisplayBase(subject)) |path| {
+            // Display replaces invalid bytes with U+FFFD. A literal containing it can match different path bytes.
+            if (std.mem.indexOfScalar(u8, text, 0) != null or std.mem.indexOf(u8, text, "\u{fffd}") != null) return;
+            const edit = self.displayConversion(subject, path);
+            try self.add("lint.path-display-equality", "a Path is converted to text to compare it with a string literal", "beside a Path the literal is a Path, so the comparison needs no conversion", expr.span, edit);
+            if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = "compare the Path itself";
+            return;
+        }
+        if (subject.kind != .field or !std.mem.eql(u8, subject.kind.field.name, "kind")) return;
+        if (!std.mem.eql(u8, text, "dir") and !std.mem.eql(u8, text, "file") and !std.mem.eql(u8, text, "symlink")) return;
+        const field = subject.kind.field;
+        const target = unparenLocal(field.target);
+        const lookup = if (target.kind == .@"try") target.kind.@"try" else if (field.access == .guarded) target else return;
+        if (lookup.kind != .method) return;
+        const method = lookup.kind.method;
+        if (!std.mem.eql(u8, method.name, "metadata") or method.args.len != 0 or method.named.len != 0 or self.analysis.facts.types[method.receiver.id] != .path) return;
+        const label = try std.fmt.allocPrint(self.arena, "`is_{s}()` asks the same question with the same lookup", .{text});
+        try self.add("lint.prefer-path-kind", "a path's kind is read from its metadata to test it", label, expr.span, null);
+        if (std.mem.indexOfScalar(u8, self.source.slice(expr.span), '#') != null) return;
+        const prefix = self.source.text[lookup.span.start..method.name_span.start];
+        const replacement = try std.fmt.allocPrint(self.arena, "{s}{s}is_{s}()?", .{ if (binary.op == .ne) "! " else "", prefix, text });
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.fix_edit = .{ .span = expr.span, .replacement = replacement };
+        diagnostic.help = try std.fmt.allocPrint(self.arena, "ask with `is_{s}()` -> {s}", .{ text, replacement });
+    }
+
+    fn pathTextQuery(self: *Findings, expr: *const ast.Expr, method: @FieldType(ast.Expr.Kind, "method")) !void {
+        if (method.args.len != 1 or method.named.len != 0) return;
+        const prefix = unparenLocal(method.args[0]);
+        if (prefix.kind != .string or !std.mem.eql(u8, prefix.kind.string, "/")) return;
+        const display = unparenLocal(method.receiver);
+        const path = self.pathDisplayBase(display) orelse return;
+        try self.add("lint.path-text-query", "absolute-path test goes through the Path's display text", "`starts_with` on the Path compares components and needs no text conversion", expr.span, null);
+        if (expr.span.start != path.span.start or self.displayConversion(display, path) == null or
+            std.mem.indexOfScalar(u8, self.source.text[display.span.end..expr.span.end], '#') != null) return;
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.fix_edit = .{ .span = .{ .start = path.span.end, .end = expr.span.end }, .replacement = ".starts_with(p\"/\")" };
+        diagnostic.help = "ask the Path for its root component -> .starts_with(p\"/\")";
+    }
+
+    fn stablePathOperand(expr: *const ast.Expr) bool {
+        switch (expr.kind) {
+            .name, .string, .path => return true,
+            .field => |field| return field.access == .direct and stablePathOperand(field.target),
+            .fstring, .fpath => |parts| for (parts) |part| {
+                switch (part) {
+                    .text => {},
+                    .expr => |value| if (!stablePathOperand(value)) return false,
+                    else => return false,
+                }
+            } else return true,
+            else => return false,
+        }
+    }
+
+    fn preferWriteMode(self: *Findings, first: *const ast.Stmt, second: *const ast.Stmt) !void {
+        if (first.spelling != .plain or second.spelling != .plain) return;
+        const a = first.kind.expr;
+        const b = second.kind.expr;
+        if ((a.kind == .@"try") != (b.kind == .@"try")) return;
+        const write = if (a.kind == .@"try") a.kind.@"try" else a;
+        const chmod = if (b.kind == .@"try") b.kind.@"try" else b;
+        if (write.kind != .method or chmod.kind != .method) return;
+        const w = write.kind.method;
+        const c = chmod.kind.method;
+        if (!std.mem.eql(u8, w.name, "write") or !std.mem.eql(u8, c.name, "chmod")) return;
+        if (w.args.len != 1 or c.args.len != 1 or w.named.len != 0 or c.named.len != 0 or w.args[0].kind == .spread) return;
+        if (self.analysis.facts.types[w.receiver.id] != .path or self.analysis.facts.types[c.receiver.id] != .path or
+            !stablePathOperand(w.receiver) or !std.mem.eql(u8, self.source.slice(w.receiver.span), self.source.slice(c.receiver.span))) return;
+        const mode = c.args[0];
+        switch (mode.kind) {
+            .int => |bits| if (bits < 0 or bits > 0o7777) return,
+            .name, .field => if (!stablePathOperand(mode)) return,
+            else => return,
+        }
+        const span = first.span.join(second.span);
+        try self.add("lint.prefer-write-mode", "a file is written and then given its mode", "`write(..., mode: M)` sets the mode before any data is in the file", span, null);
+        const end = w.args[0].span.end;
+        if (std.mem.indexOfScalar(u8, self.source.text[end..span.end], '#') != null) return;
+        const replacement = try std.fmt.allocPrint(self.arena, "{s}, mode: {s}{s}", .{ self.source.text[span.start..end], self.source.slice(mode.span), self.source.text[end..first.span.end] });
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.fix_edit = .{ .span = span, .replacement = replacement };
+        diagnostic.help = try std.fmt.allocPrint(self.arena, "write the file with its mode -> {s}", .{replacement});
+    }
+
+    fn pathSinkOperand(self: *Findings, operand: *const ast.Expr, bytes_call: ?Span) !void {
+        const display = unparenLocal(operand);
+        const path = self.pathDisplayBase(display) orelse return;
+        const label = if (bytes_call != null) "`bytes()` gives the Path's native bytes without a text conversion" else "this sink takes the Path itself and passes its native bytes";
+        try self.add("lint.path-display-sink", "a Path is converted to display text on its way to a byte sink", label, bytes_call orelse display.span, null);
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.note = "display text replaces bytes that are not UTF-8, which the sink would otherwise receive unchanged";
+        if (bytes_call) |span| {
+            if (display.span.start != path.span.start or std.mem.indexOfScalar(u8, self.source.slice(span), '#') != null) return;
+            const replacement = try std.fmt.allocPrint(self.arena, "{s}.bytes()", .{self.source.slice(path.span)});
+            diagnostic.fix_edit = .{ .span = span, .replacement = replacement };
+            diagnostic.help = try std.fmt.allocPrint(self.arena, "take the Path's bytes -> {s}", .{replacement});
+        } else {
+            diagnostic.fix_edit = self.displayConversion(display, path) orelse return;
+            diagnostic.help = "pass the Path itself";
+        }
+    }
+
+    fn pathSinks(self: *Findings, expr: *const ast.Expr, method: @FieldType(ast.Expr.Kind, "method")) !void {
+        if (method.receiver.kind != .name) return;
+        const module = method.receiver.kind.name;
+        if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, method.name, "from_text")) {
+            if (method.args.len == 1 and method.named.len == 0) try self.pathSinkOperand(method.args[0], expr.span);
+            return;
+        }
+        const Sink = struct { module: []const u8, name: []const u8, target: bool = false, words: ?usize = null, env: ?usize = null };
+        const sinks = [_]Sink{
+            .{ .module = "process", .name = "command_argv", .target = true, .words = 1, .env = 3 },
+            .{ .module = "process", .name = "which", .target = true },
+            .{ .module = "test", .name = "run_script", .words = 2, .env = 3 },
+            .{ .module = "test", .name = "expect", .words = 5, .env = 6 },
+            .{ .module = "test", .name = "run_xsh", .env = 4 },
+            .{ .module = "test", .name = "run_xsht_trace", .env = 4 },
+        };
+        const sink = for (sinks) |s| {
+            if (std.mem.eql(u8, module, s.module) and std.mem.eql(u8, method.name, s.name)) break s;
+        } else return;
+        if (sink.target and method.args.len > 0) try self.pathSinkOperand(method.args[0], null);
+        if (sink.words) |position| {
+            const label = if (sink.target) "argv" else "args";
+            if (sinkArgument(method, position, label)) |list| {
+                if (list.kind == .list) for (list.kind.list) |item| try self.pathSinkOperand(item, null);
+            }
+        }
+        if (sink.env) |position| {
+            if (sinkArgument(method, position, "env")) |overlay| {
+                if (overlay.kind == .record) for (overlay.kind.record) |field| try self.pathSinkOperand(field.value, null);
+                if (overlay.kind == .record_spread) for (overlay.kind.record_spread) |entry| {
+                    if (entry == .field) try self.pathSinkOperand(entry.field.value, null);
+                };
+            }
+        }
+    }
+
+    fn sinkArgument(method: @FieldType(ast.Expr.Kind, "method"), position: usize, name: []const u8) ?*const ast.Expr {
+        if (position < method.args.len) return unparenLocal(method.args[position]);
+        for (method.named) |arg| if (std.mem.eql(u8, arg.name, name)) return unparenLocal(arg.value);
+        return null;
+    }
+
+    fn envFallback(expr: *const ast.Expr, name: []const u8) bool {
+        if (expr.kind != .binary or expr.kind.binary.op != .fallback) return false;
+        const fallback = expr.kind.binary;
+        if (fallback.rhs.kind != .string or fallback.rhs.kind.string.len != 0) return false;
+        if (fallback.lhs.kind == .env_string) return std.mem.eql(u8, fallback.lhs.kind.env_string, name);
+        if (fallback.lhs.kind != .method) return false;
+        const method = fallback.lhs.kind.method;
+        return method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "env") and
+            std.mem.eql(u8, method.name, "get") and method.args.len == 1 and method.named.len == 0 and
+            method.args[0].kind == .string and std.mem.eql(u8, method.args[0].kind.string, name);
+    }
+
+    fn envPathList(self: *Findings, field: ast.RecordField) !void {
+        const value = field.value;
+        if (value.kind != .fstring or field.path_tail.len != 0) return;
+        const raw = self.source.slice(value.span);
+        if (!std.mem.startsWith(u8, raw, "f\"") or !std.mem.endsWith(u8, raw, "\"")) return;
+        const end = value.span.end - 1;
+        var entry = value.span.start + 2;
+        var cursor = entry;
+        var interpolated: ?*const ast.Expr = null;
+        var renderable = true;
+        var entries: std.ArrayList([]const u8) = .empty;
+        for (value.kind.fstring) |part| {
+            const expr = switch (part) {
+                .text => continue,
+                .expr => |expr| expr,
+                else => return,
+            };
+            const text = self.source.text;
+            if (expr.span.start <= cursor or expr.span.end >= end or text[expr.span.start - 1] != '{' or text[expr.span.end] != '}') return;
+            const literal = text[cursor .. expr.span.start - 1];
+            if (std.mem.indexOfAny(u8, literal, "\\{}\"\n") != null) return;
+            for (literal, cursor..) |ch, offset| {
+                if (ch != ':') continue;
+                if (offset == entry) return;
+                const formatted = text[entry..offset];
+                const item = if (interpolated) |hole| blk: {
+                    if (entry + 1 == hole.span.start and offset == hole.span.end + 1 and self.analysis.facts.types[hole.id] == .path)
+                        break :blk self.source.slice(hole.span);
+                    break :blk try std.fmt.allocPrint(self.arena, "fp\"{s}\"", .{formatted});
+                } else try std.fmt.allocPrint(self.arena, "p\"{s}\"", .{formatted});
+                try entries.append(self.arena, item);
+                entry = @intCast(offset + 1);
+                interpolated = null;
+            }
+            cursor = expr.span.end + 1;
+            if (cursor == end) {
+                if (entry + 1 != expr.span.start or entries.items.len == 0 or !envFallback(expr, field.name)) return;
+                break;
+            }
+            const ty = self.analysis.facts.types[expr.id];
+            if (ty != .path and ty != .str) renderable = false;
+            interpolated = expr;
+        } else return;
+        // An unset variable would lose its trailing empty entry. This is advice only.
+        try self.diagnostics.append(self.arena, .{
+            .severity = .note,
+            .code = "lint.prefer-env-path-list",
+            .span = value.span,
+            .primary_marker = '-',
+            .message = try std.fmt.allocPrint(self.arena, "`{s}` is extended by formatting a `:`-separated string", .{field.name}),
+            .label = "a `List[Path]` environment value joins its entries and keeps their bytes",
+            .note = try std.fmt.allocPrint(self.arena, "as a list this value differs in three cases: when `{s}` is unset there is no trailing empty entry, which a search reads as the current directory; bytes that are not UTF-8, in `{s}` or in an interpolated Path, are kept; and an entry that contains `:` fails instead of becoming two entries", .{ field.name, field.name }),
+            .help = if (renderable) try std.fmt.allocPrint(self.arena, "write the search path as a list (apply manually: see the note for what changes) -> [{s}, @env.PathList.{s} ?? []]", .{ try std.mem.join(self.arena, ", ", entries.items), field.name }) else null,
+        });
+    }
+
     fn pathDisplayFinding(self: *Findings, expr: *const ast.Expr, edit: ?Edit, help_replacement: []const u8) !void {
         try self.diagnostics.append(self.arena, .{
             .severity = .warn,
@@ -2213,7 +2457,7 @@ pub const Findings = struct {
         }
     }
 
-    fn redundantMkdirDefault(self: *Findings, call: Span, arg: ast.NamedArg) !void {
+    fn redundantPathDefault(self: *Findings, call: Span, arg: ast.NamedArg, message: []const u8, label: []const u8) !void {
         const before = std.mem.trimEnd(u8, self.source.text[call.start..arg.span.start], " \r\n\t");
         const trailing = std.mem.trimStart(u8, self.source.text[arg.span.end..call.end], " \r\n\t");
         const after = std.mem.trimStart(u8, if (std.mem.startsWith(u8, trailing, ",")) trailing[1..] else trailing, " \r\n\t");
@@ -2221,7 +2465,7 @@ pub const Findings = struct {
             .span = .{ .start = call.start + @as(u32, @intCast(before.len)), .end = call.end - @as(u32, @intCast(after.len)) },
             .replacement = "",
         } else null;
-        try self.add("lint.redundant-default", "`parents: true` is redundant", "mkdir creates parent directories by default", arg.span, edit);
+        try self.add("lint.redundant-default", message, label, arg.span, edit);
         if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove redundant argument";
     }
 
@@ -3731,12 +3975,13 @@ pub const Findings = struct {
         };
     }
 
-    fn blockPipelines(self: *Findings, stmts: []const *const ast.Stmt) !void {
+    fn adjacentStatements(self: *Findings, stmts: []const *const ast.Stmt) !void {
         var i: usize = 0;
         while (i + 1 < stmts.len) {
             defer i += 1;
             const first = stmts[i];
             const second = stmts[i + 1];
+            if (first.kind == .expr and second.kind == .expr) try self.preferWriteMode(first, second);
             if (first.kind != .let or second.kind != .let) continue;
             const first_binding = first.kind.let;
             const name = first_binding.name orelse continue;
