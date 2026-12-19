@@ -672,7 +672,13 @@ pub const Redirect = struct {
 /// What a value-position run produces.
 pub const RunForm = enum { status, text, bytes, capture_text, capture_bytes };
 
-pub const RunCapture = struct { form: RunForm, command: Command, tail: []const Command = &.{}, captured: bool = false };
+pub const RunCapture = struct {
+    form: RunForm,
+    command: Command,
+    tail: []const Command = &.{},
+    captured: bool = false,
+    redirected_statement: bool = false,
+};
 
 pub const Param = struct {
     name: []const u8,

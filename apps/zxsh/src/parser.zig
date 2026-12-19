@@ -4186,6 +4186,27 @@ const Parser = struct {
             if (at < text_all.len and text_all[at] == '(' and !groupedRunStart(text_all, at)) return self.unsupported(head, "`run` blocks");
         }
         const scanned = try self.scanCommand(kind, head, start, .statement);
+        if (kind == .run and self.tok.tag == .pipe) {
+            const pipe = self.tok.span;
+            const pipeline = try self.parseRunTail(scanned, .pipeline_statement);
+            const last = pipeline.tail.len - 1;
+            if (scanned.command.redirects.len != 0) return self.unsupported(pipe, "redirections before the final pipeline segment");
+            for (pipeline.tail[0..last]) |stage| {
+                if (stage.redirects.len != 0) return self.unsupported(pipe, "redirections before the final pipeline segment");
+            }
+            const redirects = pipeline.tail[last].redirects;
+            if (redirects.len != 1 or redirects[0].stream != .stdout) return self.unsupported(pipe, "a statement pipeline without a single stdout redirection");
+            // With stdout sent to a file, the checked byte capture is empty.
+            // Discard it, preserving failure propagation from all stages.
+            const span = head.join(pipeline.end);
+            const expression = try self.newExpr(span, .{ .run_capture = .{
+                .form = .bytes,
+                .command = scanned.command,
+                .tail = pipeline.tail,
+                .redirected_statement = true,
+            } });
+            return self.newStmt(span, .{ .expr = expression });
+        }
         const command = try self.newStmt(head.join(scanned.end), .{ .command = scanned.command });
         if (self.tok.tag == .question) {
             command.kind.command.try_operand = command.span;
@@ -4239,9 +4260,25 @@ const Parser = struct {
         }
         const mode: CommandScan = if (form.kind == .capture and form.kind.capture != .status) .byte_pipeline else .ordinary;
         const scanned = try self.scanCommand(.run, head, form.end, mode);
+        const pipeline = try self.parseRunTail(scanned, mode);
+        const last = pipeline.end;
+        const end = if (self.bracket_depth > 0 and self.tok.tag == .question and self.tok.span.start == last.end) self.tok.span else last;
+        return self.newExpr(head.join(end), switch (form.kind) {
+            .capture => |capture| .{ .run_capture = .{ .form = capture, .command = scanned.command, .tail = pipeline.tail } },
+            .stream => |stream| blk: {
+                var command = scanned.command;
+                command.stream_bytes = stream == .bytes;
+                break :blk .{ .run_stream = command };
+            },
+        });
+    }
+
+    const RunTail = struct { tail: []const ast.Command, end: Span };
+
+    fn parseRunTail(self: *Parser, scanned: ScannedCommand, mode: CommandScan) Error!RunTail {
         var tail: std.ArrayList(ast.Command) = .empty;
         var last = scanned.end;
-        if (mode == .byte_pipeline) while (self.tok.tag == .pipe) {
+        if (mode == .byte_pipeline or mode == .pipeline_statement) while (self.tok.tag == .pipe) {
             self.advance();
             if (!self.isIdent("run")) {
                 const message = "byte pipeline segments must start with `run`";
@@ -4250,6 +4287,7 @@ const Parser = struct {
             const next = self.tok.span;
             if (try self.parseRunForm(next.end)) |next_form| {
                 if (next_form.end != next.end) {
+                    if (mode == .pipeline_statement) return self.unsupported(next, "a qualified run after a plain pipeline head");
                     const message = "segments after a capturing pipeline head must be plain `run`";
                     return self.fail("check.pipeline-capture", message, next, message);
                 }
@@ -4258,15 +4296,7 @@ const Parser = struct {
             try tail.append(self.arena, segment.command);
             last = segment.end;
         };
-        const end = if (self.bracket_depth > 0 and self.tok.tag == .question and self.tok.span.start == last.end) self.tok.span else last;
-        return self.newExpr(head.join(end), switch (form.kind) {
-            .capture => |capture| .{ .run_capture = .{ .form = capture, .command = scanned.command, .tail = try tail.toOwnedSlice(self.arena) } },
-            .stream => |stream| blk: {
-                var command = scanned.command;
-                command.stream_bytes = stream == .bytes;
-                break :blk .{ .run_stream = command };
-            },
-        });
+        return .{ .tail = try tail.toOwnedSlice(self.arena), .end = last };
     }
 
     fn parseCapturedRun(self: *Parser, keyword: Span, head: Span, form: RunValueForm) Error!*ast.Expr {
@@ -4288,7 +4318,7 @@ const Parser = struct {
     }
 
     const ScannedCommand = struct { command: ast.Command, end: Span };
-    const CommandScan = enum { ordinary, statement, spawn, byte_pipeline };
+    const CommandScan = enum { ordinary, statement, spawn, byte_pipeline, pipeline_statement };
 
     fn scanCommand(self: *Parser, kind: ast.CommandKind, head: Span, start: u32, mode: CommandScan) Error!ScannedCommand {
         const outer_spawn = self.spawn_command;
@@ -4341,7 +4371,10 @@ const Parser = struct {
                 return self.unsupported(pipe.span, "redirections and pipelines");
             }
             if (mode == .spawn and (c == '|' or c == '?')) break;
-            if (mode == .byte_pipeline and !grouped and c == '|') break;
+            if (mode != .ordinary and c == '|') {
+                if (grouped or kind != .run or self.commandTokenAt(pos).tag != .pipe) return self.unsupported(.{ .start = pos, .end = pos + 1 }, "redirections and pipelines");
+                break;
+            }
             if (mode == .statement and !grouped and statementQuestion(text_all, pos)) break;
             if (kind == .run and c == ')' and self.parenthesized_expr_depth > 0) break;
             if (self.run_capture_head != null and !self.run_stream_form and c == '?') break;
@@ -4478,8 +4511,12 @@ const Parser = struct {
                     return self.unsupported(at, "redirections and pipelines");
                 }
                 if (grouped and text_all[pos] == ')') return self.unsupported(at, "redirections and pipelines");
-                const target = try self.parseWord(&pos, grouped, mode);
+                var target = try self.parseWord(&pos, grouped, mode);
                 if (target.splice) return self.unsupported(target.span, "splices");
+                if (mode == .pipeline_statement and target.bare == .ident) {
+                    const name = try self.newExpr(target.span, .{ .name = self.text(target.span) });
+                    target.parts = try self.arena.dupe(ast.WordPart, &.{.{ .value = name }});
+                }
                 end = target.span;
                 try redirects.append(self.arena, .{ .span = at.join(target.span), .stream = operator.stream, .append = operator.append, .target = target });
                 continue;
@@ -8539,7 +8576,7 @@ fn isWordEnd(c: u8) bool {
 }
 
 fn commandWordEnd(c: u8, mode: Parser.CommandScan) bool {
-    return isWordEnd(c) or ((mode == .spawn or mode == .byte_pipeline) and c == '|');
+    return isWordEnd(c) or (mode != .ordinary and c == '|');
 }
 
 fn groupedRunStart(text: []const u8, at: u32) bool {

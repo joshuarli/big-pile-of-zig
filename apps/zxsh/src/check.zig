@@ -946,6 +946,7 @@ pub const Facts = struct {
     generic_constructors: std.AutoHashMapUnmanaged(u32, Builtin) = .empty,
     guarded_displays: std.AutoHashMapUnmanaged(u32, void) = .empty,
     guarded_env_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    literal_redirects: std.AutoHashMapUnmanaged(u32, void) = .empty,
     inferred_methods: std.AutoHashMapUnmanaged(u32, Builtin) = .empty,
     guarded_inferred_methods: std.AutoHashMapUnmanaged(u32, void) = .empty,
     null_guard_tests: std.AutoHashMapUnmanaged(u32, NullGuardTest) = .empty,
@@ -11447,18 +11448,32 @@ const Checker = struct {
         }
     }
 
-    const RunWord = enum { text, env, input, spawn_input, spawn_output };
+    const RunWord = enum { text, env, input, spawn_input, spawn_output, pipeline_output };
 
     fn checkRunWord(self: *Checker, word: ast.Word, kind: RunWord) error{OutOfMemory}!void {
         for (word.parts) |part| switch (part) {
             .text => {},
             .value => |e| {
+                // An unquoted identifier names an in-scope binding, otherwise
+                // it is the literal filename. Explicit $names must resolve.
+                if (kind == .pipeline_output and word.bare == .ident and self.lookup(e.kind.name) == null) {
+                    try self.facts.literal_redirects.put(self.arena, e.id, {});
+                    self.facts.types[e.id] = .str;
+                    continue;
+                }
                 const ty = try self.checkExpr(e);
                 if (self.facts.table.isOpen(ty)) {
                     try self.unsupported(e.span, "display of an inferred type");
                     continue;
                 }
                 if (word.parts.len == 1) switch (kind) {
+                    .pipeline_output => {
+                        if (ty == .str or ty == .path or ty == .rel_path or ty == .poison) continue;
+                        if (word.bare == .ident) {
+                            if (!self.facts.table.view().isArgvItem(ty)) try self.unsupported(word.span, "this pipeline destination");
+                        } else try self.mismatch(word.span, .path, ty);
+                        continue;
+                    },
                     .spawn_input, .spawn_output => {
                         if (ty == .str or (kind == .spawn_input and ty == .bytes)) continue;
                         try self.mismatch(word.span, .path, ty);
@@ -11479,7 +11494,7 @@ const Checker = struct {
         };
     }
 
-    const RunPropagation = enum { statement, status, capture, status_try, capture_try };
+    const RunPropagation = enum { statement, pipeline_statement, status, capture, status_try, capture_try };
 
     fn checkRunFailure(self: *Checker, span: Span, message: []const u8, note: ?[]const u8, needs_result: bool) error{OutOfMemory}!void {
         if (self.ctx.retry_attempt) |attempt| {
@@ -11523,7 +11538,7 @@ const Checker = struct {
                 .span = span,
                 .label = "commands are not allowed in pure functions",
             });
-            if (cmd.kind == .run and propagation == .statement) {
+            if (cmd.kind == .run and (propagation == .statement or propagation == .pipeline_statement)) {
                 const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
                 try self.err("check.try-context", message, span, message);
             }
@@ -11532,7 +11547,7 @@ const Checker = struct {
             if (cmd.try_operand) |operand| try self.checkRunFailure(operand, "`?` requires the `error` effect", null, false);
             try self.requireEffect(.process, span, "`run` requires the `process` effect");
             switch (propagation) {
-                .statement => try self.checkRunFailure(span, "statement failure propagation requires the `error` effect", null, false),
+                .statement, .pipeline_statement => try self.checkRunFailure(span, "statement failure propagation requires the `error` effect", null, false),
                 .status => {},
                 .capture, .status_try, .capture_try => if (self.ctx.kind == .pure)
                     try self.requireResultPropagation(span, "`?` requires the `error` effect", null)
@@ -11562,7 +11577,9 @@ const Checker = struct {
             for (cmd.overlays) |overlay| try self.checkRunWord(overlay.value, .env);
             for (cmd.redirects) |redirect| {
                 if (propagation == .status) try self.checkRunFailure(redirect.span, "a status form's redirection requires the `error` effect", null, false);
-                const kind: RunWord = if (self.command_spawned)
+                const kind: RunWord = if (propagation == .pipeline_statement)
+                    .pipeline_output
+                else if (self.command_spawned)
                     if (redirect.stream == .stdin) .spawn_input else .spawn_output
                 else if (redirect.stream == .stdin)
                     .input
@@ -13943,7 +13960,7 @@ const Checker = struct {
                     return .poison;
                 }
                 const written_try = self.run_try == e.id;
-                const propagation: RunPropagation = switch (run_form.form) {
+                const propagation: RunPropagation = if (run_form.redirected_statement) .pipeline_statement else switch (run_form.form) {
                     .status => if (written_try) .status_try else .status,
                     .text, .bytes, .capture_text, .capture_bytes => if (written_try) .capture_try else .capture,
                 };
@@ -13961,6 +13978,7 @@ const Checker = struct {
                     }
                     try self.checkCommand(e.span, segment, propagation);
                 }
+                if (run_form.redirected_statement) return .unit;
                 if (run_form.captured and run_form.form == .status and !captures_status_failure) {
                     const message = "`try` captures a run form that can fail, and this one yields `Status`";
                     try self.err("check.try-result", message, e.span, message);

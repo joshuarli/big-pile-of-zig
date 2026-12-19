@@ -8934,6 +8934,55 @@ test "the verifier refuses malformed list and environment instructions" {
     }
 }
 
+test "redirected statement pipelines stream bytes, resolve destinations and propagate failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const script =
+        \\let output = p"space name"
+        \\run printf "abc" | run tr a-z A-Z > output
+        \\run printf "def" | run cat >> $output
+        \\assert output.read_bytes()? == b"ABCdef"
+        \\run yes | run head -n 1 | run cat > unbound
+        \\assert p"unbound".read_text()? == "y\n"
+        \\if false { run false | run cat > output }
+        \\assert output.read_bytes()? == b"ABCdef"
+        \\proc write_pipe(path: Path) { run printf "done" | run cat > path }
+        \\write_pipe(output)
+        \\assert output.read_text()? == "done"
+    ;
+    for ([_]struct { source: []const u8, failure: ?[]const u8 }{
+        .{ .source = script, .failure = null },
+        .{ .source = "run false | run cat > result", .failure = "pipeline segment 0" },
+        .{ .source = "run true | run false > result", .failure = "pipeline segment 1" },
+        .{ .source = "run yes | run cat > p\"missing/out\"", .failure = "redirection" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "pipe.xsh", .data = try std.mem.concat(arena, u8, &.{ case.source, "\nprint \"after\"\n" }) });
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "pipe.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        if (case.failure) |message| {
+            try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, result.term);
+            try testing.expect(std.mem.indexOf(u8, result.stderr, message) != null);
+            try testing.expectEqualStrings("", result.stdout);
+        } else {
+            try testing.expectEqualStrings("", result.stderr);
+            try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+            try testing.expectEqualStrings("after\n", result.stdout);
+        }
+    }
+    try expectFirstCode(arena, "run true | run cat\n", "zxsh.unsupported");
+    try expectFirstCode(arena, "run true > first | run cat > last\n", "zxsh.unsupported");
+    try expectFirstCode(arena, "run true | cat > last\n", "parse.pipeline-run");
+    try expectFirstCode(arena, "let n = 3\nrun true | run cat > $n\n", "check.type-mismatch");
+    try expectFirstCode(arena, "let values = [1,2]\nrun true | run cat > values\n", "zxsh.unsupported");
+    try expectFirstCode(arena, "run true | run cat > $missing\n", "check.unresolved-name");
+}
+
 test "captured run pipelines stream bytes and collect all stage stderr" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
