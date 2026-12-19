@@ -93,11 +93,11 @@ Next: 333
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-301 · P2 · The sweep still refuses 1,096 inventory files outside the native tests
+### BPOZ-301 · P2 · Close 191 unsupported Linux sweep files and audit seven unmeasured files
 
 - **Area:** XSH campaign Z5
 - **Where:** scripts/zxsh-parity.py --sweep, apps/zxsh/src
-- **Problem:** The the Z2 sweep receipt (20261205T093623Z-sweep-76181.json) reported 1,096 unsupported files among the examples, snippets, showcases, benches, core commands and libraries, and six unmeasured files. Z5 closes on the whole inventory, so each must match Rust or be listed with the capability that holds it. Linux Z5 audit at 97fb9ed2: the sweep reports 363 unsupported scripts, 157 unsupported core checks, 7 divergences and 6 explicitly unmeasured files (receipt 20261214T190314Z-sweep-1908291.json). At 3a3fd451, fixture receipt 20261214T211929Z-sweep-2518292.json reports 366 unsupported scripts, 157 unsupported core checks and six unmeasured files. The sole divergence was docs/snippets/tour/14-top-cpu.xsh, which samples live /proc PID and CPU-tick state separately for each runtime; the current sweep compares those rows literally.
+- **Problem:** The standalone Linux sweep at 23348299 against 065c8f98 found zero differences or invalid outcomes across 2,074 files. It refused 191 scripts and left seven unmeasured. Of the 388 core commands and libraries checked, 48 were unsupported. A matching native file as a script does not execute its test bodies.
 - **Recommendation:** Rerun the sweep on the current head, rank the refusals by label as the frontier does, and file the labels no other ticket owns. At the gate the sweep reports no unsupported file outside the committed unmeasured list. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -151,9 +151,9 @@ Next: 333
 ### BPOZ-319 · P2 · Triage Linux musl paired selection differences at the new XSH pin
 
 - **Area:** zxsh parity
-- **Where:** apps/zxsh/parity/selection.tsv and qualifying Linux gate at 9399c65b
-- **Problem:** The first qualifying run differed on local/bpoz258/par-map-worker-scripts. The retained Rust reference failed results == [true, true, true] while zxsh passed. Three of ten focused replays reproduced this with a different pair of false values each time. The second full run matched all 5,944 applicable cases. local/bpoz300-kernel-calls-unsupported requires Darwin.
-- **Recommendation:** Repeat sh scripts/zxsh-parity-gate.sh --candidate PATH/TO/zxsh --trace-tool PATH/TO/zxsht --case local/bpoz258/par-map-worker-scripts in the Linux fixture. Isolate the failing worker predicate and confirm against upstream tip before reporting. Keep the full paired selection enabled.
+- **Where:** apps/zxsh/parity/selection.tsv and both Linux qualifying runs at 23348299
+- **Problem:** The pinned Rust runner failed local/bpoz258/par-map-worker-scripts in both runs. The parent and workers reused script.xsh-1 under a shared root. https://github.com/laputa-systems/xsh/issues/828 was fixed by XSH #829 at ca65a078d. The original stress case went from 4 failures per 100 to zero. The retained artifact predates the fix. local/bpoz300-kernel-calls-unsupported requires Darwin.
+- **Recommendation:** Keep the full paired selection intact. On an approved retarget that includes ca65a078d, verify distinct temporary paths and repeat the full selection in the Linux fixture. Keep the Darwin-only case for its own host.
 - **Fix with:** Case-level tickets and a verified paired selection at the pin
 - **Effort:** M
 
@@ -218,15 +218,6 @@ Next: 333
 - **Problem:** The complete Linux selection finds process and TTY differences, host observation and credential differences, symlink errno differences, and worker and native CLI differences.
 - **Recommendation:** Isolate sh and host-dependent cases and compare reference vs candidate at the target before porting.
 - **Fix with:** Paired exact-pin Linux witnesses
-- **Effort:** M
-
-### BPOZ-327 · P2 · Compare remaining target sweep checker differences
-
-- **Area:** zxsh parity
-- **Where:** bench/codemode/contexts/checks, docs/snippets, tests/xsh and core/lib/sort_bulk.xsh
-- **Problem:** Adding the target unix.fd_info kind field fixed all 16 core check divergences rooted in operand_io.xsh. The exploratory follow-up sweep reports 43 remaining divergences, including redundant-parens in sort_bulk.xsh and differences in result typing, module-name shadowing and diagnostics.
-- **Recommendation:** Batch the remaining checker causes without dropping witnesses. Route overlapping module/check work to BPOZ-321.
-- **Fix with:** Zero divergent Linux sweep at the pinned target
 - **Effort:** M
 
 ### BPOZ-328 · P2 · Triage exact-pin Linux native reference failures
