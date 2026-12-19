@@ -14849,6 +14849,32 @@ test "path scope lints preserve result tails and refuse unsafe cleanup and no-cl
     try testing.expectEqualStrings(unchanged, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
 }
 
+test "redundant import aliases keep trailing comments and other bindings" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.createDir(testing.io, "checks", .default_dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "checks/disk.xsh", .data = "##! Test.\n## Threshold.\nexport pure threshold() -> Int { 90 }\n" });
+    const tail = "  # keep\nuse checks.disk as usage\n\nprint ${disk.threshold()} ${usage.threshold()}\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = "use checks.disk \tas\tdisk" ++ tail });
+    const before = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", "lint.redundant-use-alias", "main.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, before.term);
+    try testing.expectEqual(1, std.mem.count(u8, before.stderr, "warn[lint.redundant-use-alias]"));
+    try testing.expect(std.mem.indexOf(u8, before.stderr, "as usage") == null);
+    const fixed = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.redundant-use-alias", "main.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, fixed.term);
+    try testing.expectEqualStrings("use checks.disk" ++ tail, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
+}
+
 test "lint walks shared imports once with their own layout and rule selection" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

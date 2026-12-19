@@ -365,6 +365,25 @@ pub const Findings = struct {
         return std.fmt.allocPrint(self.arena, "use {s}", .{item.path});
     }
 
+    fn redundantUseAlias(self: *Findings, stmt: *const ast.Stmt) !void {
+        const import = stmt.kind.use;
+        if (!import.explicit_alias or !std.mem.eql(u8, import.alias, import.segments[import.segments.len - 1])) return;
+        const message = try std.fmt.allocPrint(self.arena, "`as {s}` repeats the name this `use` already binds", .{import.alias});
+        try self.add("lint.redundant-use-alias", message, "the last path segment is the binding", stmt.span, null);
+        const finding = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        finding.primary_marker = '^';
+        const text = self.source.slice(stmt.span);
+        if (std.mem.indexOfAny(u8, text, "#\r\n") != null) return;
+        var words = std.mem.tokenizeAny(u8, text, " \t");
+        _ = words.next() orelse return;
+        _ = words.next() orelse return;
+        const start = stmt.span.start + @as(u32, @intCast(words.index));
+        if (!std.mem.eql(u8, words.next() orelse return, "as")) return;
+        if (!std.mem.eql(u8, words.next() orelse return, import.alias) or words.next() != null) return;
+        finding.fix_edit = .{ .span = .{ .start = start, .end = stmt.span.end }, .replacement = "" };
+        finding.help = "drop the redundant alias";
+    }
+
     fn importBlocks(self: *Findings, statements: []const *const ast.Stmt) !void {
         var index: usize = 0;
         while (index < statements.len) {
@@ -375,6 +394,7 @@ pub const Findings = struct {
             const start = index;
             while (index < statements.len and statements[index].kind == .use) index += 1;
             const block = statements[start..index];
+            for (block) |stmt| try self.redundantUseAlias(stmt);
             if (block.len < 2) continue;
             const original = try self.arena.alloc(ImportItem, block.len);
             const sorted = try self.arena.alloc(ImportItem, block.len);
