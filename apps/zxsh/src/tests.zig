@@ -15783,6 +15783,70 @@ test "lint fix converges cascade fixes in one invocation" {
     try testing.expectEqualStrings(fixed, repeated);
 }
 
+test "run argv lint preserves nonzero status and leaves other plans intact" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const shell = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const header = "proc launch(argv: List[Str]) [process, error] -> Result[Status, ProcessError] {\n";
+    const tail =
+        \\  Ok(status)
+        \\}
+        \\let status = launch(["sh", "-c", "exit 4"])?
+        \\print f"{status.exited_with(4)}"
+        \\
+    ;
+    const returns = "proc forward(words: List[Str]) [process, error] -> Result[Status, ProcessError] {\n";
+    const source = returns ++ "  return process.run(process.command_argv(words[0], words))?\n}\n" ++ header ++
+        "  var status: Status = process.run(process.command_argv(argv[0], argv))?\n" ++
+        "  status = process.run(process.command_argv(argv[0], argv))?\n" ++ tail;
+    const expected = returns ++ "  return run.status @words ?\n}\n" ++ header ++
+        "  var status: Status = run.status @argv ?\n" ++
+        "  status = run.status @argv ?\n" ++ tail;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "launch.xsh", .data = source });
+    const fix: std.process.RunOptions = .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-run-argv", "launch.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    };
+    for (0..2) |_| {
+        const ran = try std.process.run(arena, testing.io, .{
+            .argv = &.{ shell, "launch.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
+        try testing.expectEqualStrings("true\n", ran.stdout);
+        const fixed = try std.process.run(arena, testing.io, fix);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, fixed.term);
+        try testing.expectEqualStrings(expected, try tmp.dir.readFileAlloc(testing.io, "launch.xsh", arena, .limited(4096)));
+    }
+    const keep = header ++
+        \\  let other = ["true"]
+        \\  let busy = process.run(process.command_argv("busybox", argv))?
+        \\  let alt = process.run(process.command_argv(argv[1], argv))?
+        \\  let cwd = process.run(process.command_argv(argv[0], argv, p"/"))?
+        \\  let named = process.run(process.command_argv(argv[0], argv, cwd: p"/"))?
+        \\  let labelled = process.run(process.command_argv(target: argv[0], argv: argv))?
+        \\  let different = process.run(process.command_argv(other[0], argv))?
+        \\  let value = process.run(process.command_argv(argv[0], argv))
+        \\  let keep = process.run(process.command_argv(argv[0], argv))? # keep
+        \\  let split = process.run(
+        \\    process.command_argv(argv[0], argv))?
+        \\  let items = [process.run(process.command_argv(argv[0], argv))?]
+        \\  Ok(process.run(process.command_argv(argv[0], argv))?)
+        \\}
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "launch.xsh", .data = keep });
+    const warned = try std.process.run(arena, testing.io, fix);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, warned.term);
+    try testing.expectEqual(4, std.mem.count(u8, warned.stderr, "warn[lint.prefer-run-argv]"));
+    try testing.expectEqual(4, std.mem.count(u8, warned.stderr, "bind the status first"));
+    try testing.expectEqualStrings(keep, try tmp.dir.readFileAlloc(testing.io, "launch.xsh", arena, .limited(4096)));
+}
+
 test "value pipelines keep whole calls, input order and propagation" {
     const header =
         \\pure inc(n: Int) -> Int { n + 1 }
