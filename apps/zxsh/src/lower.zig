@@ -2821,8 +2821,10 @@ const Lowerer = struct {
             remaining -= 1;
             const step = &steps.items[remaining];
             if (step.expr.kind == .index) {
-                const selector = try self.expr(step.expr.kind.index.index);
-                step.selector = try self.temp(self.slots.items[selector]);
+                const index = step.expr.kind.index;
+                const parent = self.facts.table.desc(self.typeOf(index.target));
+                const selector = if (parent == .map) try self.checkedMapKey(index.index, parent.map.key) else try self.expr(index.index);
+                step.selector = try self.temp(if (parent == .list) .int else self.slots.items[selector]);
                 try self.emit(.{ .op = .copy, .a = step.selector, .b = selector });
             }
         }
@@ -6404,16 +6406,19 @@ const Lowerer = struct {
         return converted;
     }
 
+    fn checkedMapKey(self: *Lowerer, key_expr: *const ast.Expr, expected: ir.Type) Error!u32 {
+        const key = try self.expr(key_expr);
+        if (expected != .uint or self.slots.items[key] != .int) return key;
+        const converted = try self.temp(.uint);
+        const mode = self.mapValidationMode(0);
+        const validation_span = if (mode != 0) try self.spanPair(key_expr.span, key_expr.span) else try self.span(key_expr.span);
+        try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .c = mode, .span = validation_span });
+        return converted;
+    }
+
     fn mapLookup(self: *Lowerer, op: ir.Op, receiver: u32, key_expr: *const ast.Expr, result_type: ir.Type, failure_spans: u32) Error!u32 {
-        var key = try self.expr(key_expr);
         const map = self.facts.table.desc(self.slots.items[receiver]).map;
-        if (map.key == .uint and self.slots.items[key] == .int) {
-            const converted = try self.temp(.uint);
-            const mode = self.mapValidationMode(0);
-            const validation_span = if (mode != 0) try self.spanPair(key_expr.span, key_expr.span) else try self.span(key_expr.span);
-            try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .c = mode, .span = validation_span });
-            key = converted;
-        }
+        const key = try self.checkedMapKey(key_expr, map.key);
         const result = try self.temp(result_type);
         try self.emit(.{ .op = op, .a = result, .b = receiver, .c = key, .span = failure_spans });
         return result;
