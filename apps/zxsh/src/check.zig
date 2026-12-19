@@ -8614,6 +8614,7 @@ const Checker = struct {
         } else false;
         const context_value = pure_context or context_call or result_context or arithmetic_context or record_literal_context or l.value.kind == .if_expr or l.value.kind == .block or unparen(l.value).kind == .if_let_expr or
             unparen(l.value).kind == .scope or unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or unparen(l.value).kind == .retry_backoff or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
+        const empty_set_call = setConstructor(initializer) == .empty and self.lookup("set") == null and !self.module_types[self.module].contains("set");
         var empty_set = false;
         const collection = switch (unparen(l.value).kind) {
             .collect, .map_collect => true,
@@ -8633,7 +8634,7 @@ const Checker = struct {
                     early = try self.listOf(item);
                 }
             }
-        } else if (l.ty == null and l.name != null and l.mutable and setConstructor(l.value) == .empty and self.lookup("set") == null and !self.module_types[self.module].contains("set")) {
+        } else if (l.ty == null and l.name != null and l.mutable and empty_set_call) {
             if (self.ctx.func) |function| if (!self.ctx.in_default) {
                 const set = try self.facts.table.set(self.arena, try self.solver.fresh(l.value.span));
                 try self.facts.funcs[function].empty_collection_initializers.append(self.arena, .{ .item = set, .span = l.value.span });
@@ -8663,6 +8664,11 @@ const Checker = struct {
             break :blk if (l.fields != null) found else self.facts.types[l.value.id];
         } else value: {
             const expected = if (stream_alias) |source| source.ty else if (constructor or context_value) early else null;
+            if (empty_set_call and expected == .poison) {
+                if (l.ty) |annotation| {
+                    if (annotation.module == null and annotation.args.len == 1 and std.mem.eql(u8, annotation.name, "Set")) break :value .poison;
+                }
+            }
             break :value try self.checkBoundValue(l.value, expected);
         };
         self.aggregate_initializer = aggregate_initializer;
