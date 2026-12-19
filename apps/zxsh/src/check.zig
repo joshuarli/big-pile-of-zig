@@ -22821,14 +22821,12 @@ const Checker = struct {
         const branch = stmt.kind.if_let;
         const subject_diagnostics = self.diags.items.items.len;
         const constructor = branch.pattern == .ok or branch.pattern == .err;
-        const saved_subject = self.ctx.result_match_subject;
-        if (constructor) self.ctx.result_match_subject = unparen(branch.value).id;
-        var subject = try self.checkExpr(branch.value);
-        self.ctx.result_match_subject = saved_subject;
-        if (subject == .unit and constructor) {
-            if (try self.liftImplicitUnitResult(branch.value)) |result| subject = result;
-            if (try self.liftFsUnitResult(branch.value)) |result| subject = result;
-        }
+        var subject = if (constructor)
+            try self.checkResultMatchSubject(branch.value)
+        else if (branch.continuation and branch.pattern == .present)
+            try self.checkBoundValue(branch.value, null)
+        else
+            try self.checkExpr(branch.value);
         if (branch.list_match and branch.otherwise == null and subject == .poison and self.diags.items.items.len == subject_diagnostics) {
             const body = switch (unparen(branch.value).kind) {
                 .block => |block| block,
