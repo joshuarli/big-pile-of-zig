@@ -1935,6 +1935,46 @@ test "main can use a default list but cannot bind one script argument to it" {
     try testing.expect(std.mem.indexOf(u8, supplied.stderr, "runtime.compact-unsupported-main") != null);
 }
 
+test "path display fixes respect argument quoting, text boundaries and explicit padding" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const prefix =
+        \\proc show(marker: Path) {
+        \\  let label = marker.display()
+        \\  let wide = fp"abc/{marker.display():>8}/x"
+        \\  print $label $wide
+        \\  run echo f"abc{marker.display():>5}"
+        \\
+    ;
+    const original = prefix ++
+        \\  let path = fp"a/{marker.display()}/b"
+        \\  run printf "%s" $path "--flag=${marker.display()}" "${marker.display()}" ${marker.display()}
+        \\}
+        \\
+        \\show(p"m")
+        \\
+    ;
+    const fixed = prefix ++
+        \\  let path = fp"a/{marker}/b"
+        \\  run printf "%s" $path "--flag=${marker}"
+    ;
+    for ([_]bool{ true, false }) |only| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "entry.xsh", .data = original });
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = if (only) &.{ tool, "lint", "--only", "lint.redundant-path-display", "--fix", "entry.xsh" } else &.{ tool, "lint", "--fix", "entry.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+        const actual = try tmp.dir.readFileAlloc(testing.io, "entry.xsh", arena, .limited(4096));
+        const suffix = "\n}\n\nshow(p\"m\")\n";
+        try testing.expectEqualStrings(if (only) fixed ++ " \"${marker}\" ${marker}" ++ suffix else fixed ++ " $marker $marker" ++ suffix, actual);
+    }
+}
+
 test "lint selects a keyword field without its needless annotation" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
