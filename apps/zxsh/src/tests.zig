@@ -13392,6 +13392,46 @@ test "result causes and contexts preserve values and evaluation order" {
     for (outcomes) |outcome| try testing.expect(outcome == .passed);
 }
 
+test "deep typed causes release shared tails with linear allocation traffic" {
+    const source =
+        \\error Problem = Failed(message: Str)
+        \\let depth = env.int("DEPTH", 3)?
+        \\var current: Error = Problem.Failed(message: "leaf")
+        \\var saved: Error = current
+        \\for index in range(depth) {
+        \\  let attached = Err(Problem.Failed(message: "translation"), cause: current)
+        \\  current = match attached { Err(failure) => failure; else => current }
+        \\  if index == depth / 2 { saved = current }
+        \\}
+        \\assert saved.message == "translation"
+        \\let outcome: Result[Unit] = Err(current)
+        \\outcome?
+        \\
+    ;
+    var heap: [2]zxsh.eval.Stats = undefined;
+    for ([_][]const u8{ "128", "2048" }, &heap) |depth, *stats| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), source, &.{.{ "DEPTH", depth }});
+        stats.* = ran.stats;
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expectEqualStrings("", ran.stdout);
+        try testing.expectEqual(@as(usize, 32), std.mem.count(u8, ran.stderr, "caused by: Problem.Failed: \"translation\"\n"));
+        try testing.expectEqual(@as(usize, 1), std.mem.count(u8, ran.stderr, "cause chain truncated\n"));
+        try testing.expectEqual(@as(u64, 0), stats.live_bytes);
+        try testing.expectEqual(stats.allocations, stats.frees);
+    }
+    try testing.expect(heap[1].allocations < heap[0].allocations * 24);
+    try testing.expect(heap[1].allocated_bytes < heap[0].allocated_bytes * 24);
+    try testing.expect(heap[1].peak_live_bytes < heap[0].peak_live_bytes * 24);
+
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 3 });
+}
+
 test "contextual failure diagnostics show the cause and context" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

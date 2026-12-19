@@ -1194,7 +1194,13 @@ test "module failure allocation cleans up on error" {
 }
 
 const FailureContext = struct { kind: Str, message: ?Str, span: ?@import("source.zig").Span = null };
-const FailureAnnotations = struct { refs: u32, cause: ?Slot, contexts: []FailureContext };
+const FailureAnnotations = struct {
+    refs: u32,
+    cause: ?Slot,
+    contexts: []FailureContext,
+    /// Only the last owner links an annotation into the allocation-free release list.
+    release_next: ?*FailureAnnotations = null,
+};
 
 const ResultFailure = struct {
     detail: FailureDetail,
@@ -2744,6 +2750,7 @@ const Machine = struct {
     initializing: bool = false,
     delegation: ?Delegation = null,
     release_queue: ?*?*ChildModule = null,
+    releasing_annotations: ?*FailureAnnotations = null,
     parallel_worker: ?*ParallelWorker = null,
     parallel_depth: usize = 0,
     /// Rust XSH runs a par-map with one worker in the caller's evaluator, so
@@ -3277,13 +3284,22 @@ const Machine = struct {
     fn releaseAnnotations(self: *Machine, annotations: *FailureAnnotations) void {
         annotations.refs -= 1;
         if (annotations.refs != 0) return;
-        if (annotations.cause) |cause| self.release(cause);
-        for (annotations.contexts) |context| {
-            self.release(.{ .str = context.kind });
-            if (context.message) |message| self.release(.{ .str = message });
+        if (self.releasing_annotations) |current| {
+            annotations.release_next = current.release_next;
+            current.release_next = annotations;
+            return;
         }
-        self.heap.free(annotations.contexts);
-        self.heap.destroy(annotations);
+        self.releasing_annotations = annotations;
+        while (self.releasing_annotations) |current| {
+            if (current.cause) |cause| self.release(cause);
+            for (current.contexts) |context| {
+                self.release(.{ .str = context.kind });
+                if (context.message) |message| self.release(.{ .str = message });
+            }
+            self.heap.free(current.contexts);
+            self.releasing_annotations = current.release_next;
+            self.heap.destroy(current);
+        }
     }
 
     fn annotateFailure(self: *Machine, prior: *const ResultFailure, cause: ?Slot, kind: ?Str, message: ?Str) Error!*ResultFailure {
