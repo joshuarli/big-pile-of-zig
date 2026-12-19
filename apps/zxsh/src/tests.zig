@@ -16369,6 +16369,49 @@ test "desugar expands sugar forms with comments, fresh hidden names, and stable 
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, formatted.term);
 }
 
+test "an invalid set annotation does not make its empty initializer unannotated" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "sets.xsh",
+        \\let invalid: Set[List[Str]] = set.empty()
+        \\let missing = set.empty()
+        \\let unknown: Unknown = set.empty()
+    , .run);
+    try testing.expect(result == .rejected);
+    const diagnostics = result.rejected.diagnostics;
+    try testing.expectEqual(@as(usize, 4), diagnostics.len);
+    try testing.expectEqualStrings("check.set-element-type", diagnostics[0].code);
+    try testing.expectEqualStrings("check.local-inference", diagnostics[1].code);
+    try testing.expectEqualStrings("check.unknown-type", diagnostics[2].code);
+    try testing.expectEqualStrings("check.local-inference", diagnostics[3].code);
+}
+
+test "a failed signal hook interrupting a command exits through error cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "hook.xsh", .data =
+        \\error HookFailed = failed(message: Str)
+        \\on USR1 [error] {
+        \\  Err(HookFailed.failed(message: "boom"))?
+        \\}
+        \\errdefer { eprint "cleanup" }
+        \\run sh -c r"kill -USR1 $PPID; sleep 2"
+        \\print "continued"
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const ran = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "hook.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expectEqualStrings("cleanup\n", ran.stderr);
+}
+
 test "check accepts platform signal hook names and rejects exported hooks" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

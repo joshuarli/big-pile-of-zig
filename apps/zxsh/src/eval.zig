@@ -19167,8 +19167,14 @@ const Machine = struct {
                             try self.host.err.writeAll(secondary.secondary);
                             self.releaseCapturedPayload(secondary);
                         }
+                        const interrupted = self.hook_frame == self.frames.items.len and self.interrupted_command != null;
                         if (self.frames.items[job.owner].stream) |stream| stream.finished = true;
                         self.popFrame();
+                        if (interrupted and failure.failure != .dynamic_unsupported and failure.failure != .null_unwrapped) {
+                            self.releaseCapturedPayload(failure);
+                            try self.beginUnwind(.{ .exit = 3 }, self.frames.items[self.frames.items.len - 1].cleanup_base);
+                            continue;
+                        }
                         if (self.frames.items.len == 0) {
                             self.releaseCapturedPayload(failure);
                             self.failure = failure.failure;
