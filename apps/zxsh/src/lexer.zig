@@ -287,7 +287,7 @@ pub const Lexer = struct {
                         return .fstring;
                     }
                 }
-                if (b == '\\') {
+                if (b == '\\' and self.pos + 1 < self.limit) {
                     self.pos += 2;
                     continue;
                 }
