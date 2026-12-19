@@ -1053,7 +1053,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     var deferred_rejected_source: ?zxsh.Source = null;
     var deferred_rejected_diagnostics: []const zxsh.diag.Diagnostic = &.{};
-    for (files) |path| {
+    for (try discovery.errorFamilyFiles(env, files, only)) |path| {
         deferred_rejected_source = null;
         deferred_rejected_diagnostics = &.{};
         const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path;
@@ -1509,7 +1509,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     var lint_notes: usize = 0;
     var lint_findings: usize = 0;
     const entry_files = if (tool == .lint)
-        try discovery.lintRoots(env, paths.items, files.items)
+        try discovery.errorFamilyFiles(env, try discovery.lintRoots(env, paths.items, files.items), only)
     else
         files.items;
     stage_nanos.set(.discover, elapsedNanos(io, started));

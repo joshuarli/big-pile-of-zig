@@ -870,6 +870,9 @@ pub const Findings = struct {
                     try self.splicedVector(run.command);
                     for (run.tail) |command| try self.splicedVector(command);
                 },
+                .variant_payload => |payload| if (!self.prefer_conversion and self.analysis.facts.builtins[value.id] == .typed_error) {
+                    try self.implicitMessageCall(value, payload.named);
+                },
                 .spawn => |spawn| if (!self.prefer_conversion and spawn == .run) {
                     for (spawn.run) |segment| try self.splicedVector(segment.command);
                 },
@@ -1806,12 +1809,13 @@ pub const Findings = struct {
             !std.mem.eql(u8, variant.fields[0].name, "message")) return;
         if (family.module == 0) try self.named_messages.append(self.arena, .{ .family = family.name, .variant = variant.name });
         const arg = named[0];
+        const span = arg.value.shorthand_span orelse arg.span;
         const lead = self.source.slice(.{ .start = arg.span.start, .end = arg.value.span.start });
-        const tail = self.source.slice(.{ .start = arg.value.span.end, .end = arg.span.end });
+        const tail = self.source.slice(.{ .start = arg.value.span.end, .end = span.end });
         const rest = std.mem.trim(u8, tail, " \t\r\n");
         const replacement = self.source.slice(arg.value.span);
         const edit: ?Edit = if (std.mem.indexOfScalar(u8, lead, '#') == null and
-            (rest.len == 0 or std.mem.eql(u8, rest, ":"))) .{ .span = arg.span, .replacement = replacement } else null;
+            (rest.len == 0 or std.mem.eql(u8, rest, ":"))) .{ .span = span, .replacement = replacement } else null;
         const message = try std.fmt.allocPrint(self.arena, "`{s}` takes its message positionally", .{variant.name});
         try self.add("lint.prefer-implicit-message", message, "`message` is this variant's only field", arg.span, edit);
         if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "pass the message positionally -> {s}", .{replacement});

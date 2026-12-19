@@ -13727,6 +13727,42 @@ test "directory lint fixes a shared module without applying root-only alias edit
     }
 }
 
+test "error lint separates declarations and shorthand calls across imports" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "helper.xsh", .data =
+        \\##! Error descriptions.
+        \\error Problem = Missing(message: Str)
+        \\## Describe a failure.
+        \\export pure text() -> Str { Problem.Missing("other").message }
+        \\
+    });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data =
+        \\use helper
+        \\error Problem = Missing(message: Str)
+        \\proc reject(message: Str) -> Result[Unit, Problem] {
+        \\  Err(.Missing(message:))
+        \\}
+        \\print helper.text()
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-implicit-message", "main.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    for ([_][]const u8{ "main.xsh", "helper.xsh" }) |path| {
+        const fixed = try tmp.dir.readFileAlloc(testing.io, path, arena, .limited(4096));
+        try testing.expect(std.mem.indexOf(u8, fixed, "error Problem = Missing\n") != null);
+    }
+    const main = try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096));
+    try testing.expect(std.mem.indexOf(u8, main, "Err(.Missing(message))") != null);
+}
+
 test "lint leaves inferred CLI parameter types alone" {
     var state = std.heap.ArenaAllocator.init(testing.allocator);
     defer state.deinit();

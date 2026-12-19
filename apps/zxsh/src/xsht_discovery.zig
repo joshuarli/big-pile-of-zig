@@ -376,6 +376,37 @@ pub const Discovery = struct {
         }
     }
 
+    pub fn errorFamilyFiles(self: *Discovery, env: *const std.process.Environ.Map, roots: []const []const u8, only: []const []const u8) ![]const []const u8 {
+        if (only.len == 0) return roots;
+        for (only) |rule| {
+            if (!std.mem.eql(u8, rule, "lint.prefer-implicit-message") and
+                !std.mem.eql(u8, rule, "lint.positional-error-arguments") and
+                !std.mem.eql(u8, rule, "lint.public-result-error")) return roots;
+        }
+        var files: std.StringArrayHashMapUnmanaged([]const u8) = .empty;
+        for (roots) |path| {
+            const key = try self.canonical(path);
+            if (files.contains(key)) continue;
+            var scratch = std.heap.ArenaAllocator.init(self.arena);
+            defer scratch.deinit();
+            const text = std.Io.Dir.cwd().readFileAlloc(self.io, path, scratch.allocator(), .limited(zxsh.max_source_bytes)) catch |failure| switch (failure) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {
+                    try files.put(self.arena, key, path);
+                    continue;
+                },
+            };
+            const graph = try zxsh.loader.load(scratch.allocator(), self.io, self.cwd, path, text, env.get("XSH_MODULE_PATH"));
+            if (graph == .loaded) for (graph.loaded.order) |id| {
+                const file = graph.loaded.files[id];
+                if (id == 0 or file.embedded_template or files.contains(file.absolute)) continue;
+                try files.put(self.arena, try self.arena.dupe(u8, file.absolute), try self.arena.dupe(u8, file.import_path));
+            };
+            try files.put(self.arena, key, path);
+        }
+        return files.values();
+    }
+
     pub fn lintRoots(self: *Discovery, env: *const std.process.Environ.Map, paths: []const []const u8, candidates: []const []const u8) ![]const []const u8 {
         if (candidates.len < 2) return candidates;
         var explicit: std.StringHashMapUnmanaged(void) = .empty;
