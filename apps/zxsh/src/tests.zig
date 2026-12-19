@@ -14422,8 +14422,41 @@ test "lint fixes scoped interpolation, statement exits and configured stage wrap
         .cwd = .{ .dir = tmp.dir },
     });
     try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, refused.term);
-    try testing.expectEqual(3, std.mem.count(u8, refused.stderr, "err[check.removed-abort]"));
+    try testing.expectEqual(1, std.mem.count(u8, refused.stderr, "err[check.effect-violation]"));
+    try testing.expectEqual(2, std.mem.count(u8, refused.stderr, "err[check.removed-abort]"));
     try testing.expectEqualStrings(unchanged, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
+}
+
+test "selected fixes tolerate existing errors and roll back newly invalid callers" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "selected.xsh", .data = "let value: Int = 1\nprint value\n" });
+    const fixed = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.needless-annotation", "selected.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, fixed.term);
+    try testing.expect(std.mem.indexOf(u8, fixed.stderr, "check.bare-print-ident") == null);
+    try testing.expectEqualStrings("let value = 1\nprint value\n", try tmp.dir.readFileAlloc(testing.io, "selected.xsh", arena, .limited(4096)));
+    for ([_][]const u8{ "check.removed-abort", "check.removed-abort,lint.needless-annotation" }) |rules| {
+        for ([_]struct { source: []const u8, code: []const u8 }{
+            .{ .source = "proc stop() { abort(4) }\nproc call() [] { stop() }\ncall()\n", .code = "check.effect-violation" },
+            .{ .source = "let nested = abort(4)\nabort(2, force: true)\n", .code = "check.removed-abort" },
+        }) |case| {
+            try tmp.dir.writeFile(testing.io, .{ .sub_path = "selected.xsh", .data = case.source });
+            const rejected = try std.process.run(arena, testing.io, .{
+                .argv = &.{ tool, "lint", "--fix", "--only", rules, "selected.xsh" },
+                .cwd = .{ .dir = tmp.dir },
+            });
+            try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, rejected.term);
+            try testing.expect(std.mem.indexOf(u8, rejected.stderr, case.code) != null);
+            try testing.expectEqualStrings(case.source, try tmp.dir.readFileAlloc(testing.io, "selected.xsh", arena, .limited(4096)));
+        }
+    }
 }
 
 test "sort-by rejects conflicting named and positional stage arguments" {
