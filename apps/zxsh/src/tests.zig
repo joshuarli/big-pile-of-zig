@@ -14017,6 +14017,67 @@ test "return inference refuses an unanchored result and named recursion" {
     }
 }
 
+test "recursive proc completions blame the conflicting return without stream provenance" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const bare = "  return when depth == 0\n";
+    const value = "  return Ok(depth) when depth == 3\n";
+    const self = "proc descend(depth: Int) {\n";
+    const recurse = "  descend(depth - 1)\n";
+    const cases = [_]struct { source: []const u8, label: []const u8, where: []const u8, origin: ?[]const u8 }{
+        .{ .source = self ++ bare ++ recurse ++ value ++ "}\n", .label = "expected Unit, found Int", .where = "return Ok(depth)", .origin = self },
+        .{ .source = self ++ "  let rest = descend(depth - 1)\n" ++ value ++ bare ++ "}\n", .label = "incompatible recursive proc completions `Result[Int, Error]` and `Result[Unit, Error]`", .where = "return", .origin = null },
+        .{ .source = "proc left(depth: Int) {\n" ++ bare ++ "  right(depth - 1)\n" ++ value ++ "}\nproc right(depth: Int) {\n  left(depth)\n}\n", .label = "expected Unit, found Int", .where = "return Ok(depth)", .origin = "proc right(depth: Int) {\n" },
+    };
+    for (cases) |case| {
+        const result = try zxsh.prepare(arena, "recursive.xsh", case.source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqual(1, result.rejected.diagnostics.len);
+        const d = result.rejected.diagnostics[0];
+        try testing.expectEqualStrings("check.type-mismatch", d.code);
+        try testing.expectEqualStrings(case.label, d.label);
+        try testing.expectEqualStrings(case.where, case.source[d.span.start..d.span.end]);
+        if (case.origin) |origin| {
+            try testing.expectEqual(1, d.secondary.len);
+            try testing.expectEqual(std.mem.indexOf(u8, case.source, origin).? + origin.len - 2, d.secondary[0].span.start);
+        } else try testing.expectEqual(0, d.secondary.len);
+    }
+}
+
+test "a typed failure cannot complete a recursive proc with a bare return" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectDiagnostic(state.allocator(),
+        \\proc value() -> Result[Unit, Str] { Ok() }
+        \\proc descend(depth: Int) {
+        \\  return when depth == 0
+        \\  descend(depth - 1)
+        \\  return value() when depth == 3
+        \\}
+    , "check.type-mismatch");
+}
+
+test "bare returns agree with direct and mutual recursive Unit calls" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc descend(depth: Int) {
+        \\  return when depth == 0
+        \\  descend(depth - 1)
+        \\}
+        \\proc left(depth: Int) {
+        \\  return when depth == 0
+        \\  right(depth - 1)
+        \\}
+        \\proc right(depth: Int) { left(depth) }
+        \\descend(2)
+        \\left(3)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "a mutually recursive proc checks the effect bound of a peer call" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
