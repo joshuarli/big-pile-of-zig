@@ -17206,12 +17206,17 @@ const Machine = struct {
         return false;
     }
 
+    fn plainFailureBoundary(self: *const Machine, frame: Frame) bool {
+        if (frame.call_span == ir.none) return false;
+        const f = self.p.functions[frame.func];
+        if (self.returnsResult(frame)) return false;
+        return f.kind == .pure or (f.kind == .proc and (f.ret != .unit or f.explicit_plain_return));
+    }
+
     fn resultFailureCallSpan(self: *const Machine) ?u32 {
         var frames = std.mem.reverseIterator(self.frames.items[@min(1, self.frames.items.len)..]);
         while (frames.next()) |frame| {
-            if (frame.call_span == ir.none) continue;
-            const f = self.p.functions[frame.func];
-            if (f.kind == .proc and !self.returnsResult(frame) and (f.ret != .unit or f.explicit_plain_return)) return frame.call_span;
+            if (self.plainFailureBoundary(frame)) return frame.call_span;
         }
         return null;
     }
@@ -17293,6 +17298,10 @@ const Machine = struct {
     }
 
     fn recoverableResultFailure(self: *Machine, failure: *ResultFailure, base: usize) error{OutOfMemory}!RecoverableError {
+        if (failure.typed_string and failure.annotations == null and self.resultFailureCallSpan() != null) return .{
+            .label = "runtime-error",
+            .detail = .fromText(try self.contextMessage(if (failure.typed_null) "stream stage failed with Null" else stream_stage_message, base)),
+        };
         return .{
             .detail = switch (failure.detail) {
                 .text => |source| .fromText(try self.arena.dupe(u8, try self.contextMessage(source.bytes, base))),
@@ -17371,6 +17380,9 @@ const Machine = struct {
         const observer: ?usize = observer: {
             while (candidates.next()) |frame| {
                 if (frame.observes_result) break :observer frame.cleanup_base;
+                // A plain call has no Result for its caller to observe. An explicit
+                // recovery scope can still catch the failure after cleanup.
+                if ((primary == .result_failure or primary == .assertion or primary == .propagated) and self.plainFailureBoundary(frame)) break :observer null;
             }
             break :observer null;
         };

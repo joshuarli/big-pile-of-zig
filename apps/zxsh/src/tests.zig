@@ -17105,6 +17105,34 @@ test "const initializers accept target-typed enum variants" {
     try testing.expectEqualStrings("", err.written());
 }
 
+fn expectPlainFailure(arena: std.mem.Allocator, comptime kind: []const u8) !void {
+    const failed = try runCounted(arena, kind ++
+        \\ parsed(s: Str) -> Int { s.parse_int()? }
+        \\proc wrap() -> Result[Int] { defer { print cleanup }; Ok(parsed("bad")) }
+        \\let caught = try { wrap() }
+        \\assert caught is Err(_)
+        \\print ${wrap() is Err(_)}
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), failed.status);
+    try testing.expectEqualStrings("cleanup\ncleanup\n", failed.stdout);
+    try testing.expect(std.mem.startsWith(u8, failed.stderr, "err[runtime.error]: invalid integer"));
+    const text = try runCounted(arena, kind ++
+        \\ read(value: Result[Int, Str]) -> Int { value? }
+        \\let caught = try { read(Err("private payload")) }
+        \\if let Err(e) = caught { print $e.message }
+        \\print ${read(Err("private payload"))}
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), text.status);
+    try testing.expectEqualStrings("stream stage failed with Str\n", text.stdout);
+    try testing.expect(std.mem.startsWith(u8, text.stderr, "err[runtime.error]: stream stage failed with Str\n"));
+}
+
+test "a plain proc failure crosses Result callers until an explicit try" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectPlainFailure(state.allocator(), "proc");
+}
+
 test "script path failure keeps the host call span across a plain proc return" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
