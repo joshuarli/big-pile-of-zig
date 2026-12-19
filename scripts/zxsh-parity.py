@@ -402,6 +402,7 @@ XSHT_OPTION_VALUES = frozenset({
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir(\.parent\(\))?\}/')
 TEST_BENCH = 'dev/tests/test-bench.xsh'
+TEST_CHECK_INVENTORY = 'formal/tests/scripts/test-check-inventory.xsh'
 TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
 TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
 TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
@@ -582,6 +583,10 @@ class TargetTree:
             for path in ('dev/main.xsh', 'dev/images.lock', 'dev/performance/anchors.json', 'Cargo.toml',
                          'rust-toolchain.toml', 'xsht-config.ini'):
                 staged[path] = self.staged(path)
+        if entry == TEST_CHECK_INVENTORY:
+            staged.update((path, self.staged(path)) for path in self.paths if
+                          path == 'xsh-lean.md' or path.startswith(('formal/', 'dev/verify/aeneas/')) or
+                          (path.startswith(('src/', 'crates/xsh-registry/src/')) and path.endswith('.rs')))
         if entry == TEST_CHECK_WORKFLOWS:
             staged.update((path, self.staged(path)) for path in self.paths if path.startswith('.github/workflows/'))
             for path in ('dev/main.xsh', 'Makefile'):
@@ -3177,6 +3182,12 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         ('tests/xsh/tooling-commands.xsh', 'tests/fixtures/runtime/cli-trace.xsh'),
         (TEST_HOST_TRACE, 'formal/corpus/host/cases/argv/argv-union.xsh'),
         (TEST_HOST_TRACE, 'formal/corpus/host/exit-status.jsonl'),
+        (TEST_CHECK_INVENTORY, 'xsh-lean.md'),
+        (TEST_CHECK_INVENTORY, 'formal/coverage.json'),
+        (TEST_CHECK_INVENTORY, 'formal/tests/scripts/fixtures/arena.rs'),
+        (TEST_CHECK_INVENTORY, 'dev/verify/aeneas/lean/lakefile.toml'),
+        (TEST_CHECK_INVENTORY, 'src/runtime/eval/indexed/full.rs'),
+        (TEST_CHECK_INVENTORY, 'crates/xsh-registry/src/stream_parameters.rs'),
         (TEST_TOOLING_TEST, 'tests/xsh/basic.xsh'),
         (TEST_TOOLING_TEST, 'tests/xsh/stdlib/dns.xsh'),
     ]
