@@ -1259,7 +1259,9 @@ and can supply simulated terminal attributes.
   child's actual exit status when waited on. On macOS, `--cpumax=` validates
   the positive limit. On Linux, it applies a cgroup v2 CPU quota. A plan built
   by `process.command_argv` keeps its working directory, environment and
-  deadline. `wait handle` consumes a live handle and returns its `Status` in
+  deadline. Plan construction checks each environment list entry at runtime.
+  A non-path entry or a path containing `:` fails before the plan can run.
+  `wait handle` consumes a live handle and returns its `Status` in
   a `Result`, including a nonzero exit status. `wait handles` consumes a list
   of handles in order and either returns their statuses or reports the first
   error. Both forms require the `process` effect and are unavailable in pure

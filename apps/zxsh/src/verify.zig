@@ -2118,9 +2118,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 } else {
                     if (desc != .record and env != .erased_record) return "bad process arguments";
                     if (desc == .record) for (desc.record) |field| {
-                        if (field.ty == .str or field.ty == .path or field.ty == .rel_path or field.ty == .int or field.ty == .uint or field.ty == .bool or field.ty == .duration) continue;
-                        const value = s.table().desc(field.ty);
-                        if (value == .list and (value.list == .path or value.list == .rel_path)) continue;
+                        if (s.table().isCommandEnvValue(field.ty)) continue;
                         return "bad process environment value";
                     };
                 }

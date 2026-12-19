@@ -4410,6 +4410,19 @@ test "declared schema slots ground nested and receiver constructors" {
     try testing.expectEqualStrings("7 list\nreturn s receiver\n", ran.stdout);
 }
 
+test "command plans validate environment list entries before the next statement" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let plan = process.command_argv("true", ["true"], env: {NAMES: ["a", "b"]})
+        \\print "built"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "an environment list value must be a List[Path], found an item of type Str") != null);
+}
+
 test "nested phantom aliases share expansions within a bounded arena and preserve distinct arguments" {
     const storage = try testing.allocator.alloc(u8, 16 * 1024 * 1024);
     defer testing.allocator.free(storage);

@@ -1096,6 +1096,13 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    pub fn isCommandEnvValue(self: Self, ty: Type) bool {
+        return switch (ty) {
+            .str, .path, .rel_path, .int, .uint, .bool, .duration => true,
+            else => self.isList(ty),
+        };
+    }
+
     pub fn isArgvWordList(self: Self, t: Type) bool {
         return self.isList(t) and self.isArgvWord(self.item(t));
     }
