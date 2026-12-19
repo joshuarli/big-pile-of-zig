@@ -409,18 +409,7 @@ TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 DEV_FIXTURES = {
-    'dev/tests/test-performance-matrix.xsh': (
-        'core/wc.xsh', 'core/sort.xsh', 'core/awk.xsh', 'core/lib/search.xsh',
-        'core/lib/dhcp_frame.xsh', 'core/lib/text_input.xsh',
-        'bench/consolidation/xsh/directory.xsh', 'bench/consolidation/xsh/json.xsh',
-        'bench/consolidation/run.py', 'bench/consolidation/fixtures.py',
-        *(f'dev/performance/{path}' for path in (
-            'inference_measurement.py', 'inference_workloads.xsh', 'profile_bench.py', 'closure_rows.xsh',
-            'qualified_bench.xsh', 'compression/shootout.xsh', 'core_cases.py', 'workloads.py',
-            'fingerprint.xsh', 'par_map/artifact-hashes.xsh', 'worker_dag.xsh', 'test_matrix.py',
-            'fresh_source.py', 'results.py', 'laputa_plan.xsh', 'oracle_mutants/build_oracle.sh',
-            'oracle_mutants/parallel_assertions.xsh', 'oracle_mutants/service_oracle.py')),
-    ),
+    'dev/tests/test-performance-matrix.xsh': ('dev/performance/oracle_mutants/build_oracle.sh',),
     'dev/tests/test-performance-worker-dag.xsh': (
         'dev/performance/worker_dag/driver.xsh', 'dev/performance/worker_dag/worker.xsh'),
     'dev/tests/test-performance-pinned-launch.xsh': ('dev/performance/pinned_launch/launch.sh',),
