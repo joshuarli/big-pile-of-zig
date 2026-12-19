@@ -14143,6 +14143,111 @@ test "search path extension is a manual hint only for the same variable" {
     try testing.expectEqualStrings(source, fixed);
 }
 
+test "path scope lints preserve result tails and refuse unsafe cleanup and no-clobber publication" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const rules = "lint.prefer-atomically-replace,lint.prefer-tempdir,lint.atomically-never-replaces";
+    const source =
+        \\proc publish(out: Path) [fs, error] {
+        \\  let tmp = fp"{out}.part"
+        \\  tmp.remove()?
+        \\  defer tmp.remove()?
+        \\
+        \\  tmp.write("value")
+        \\  tmp.rename(to: out, overwrite: true)?
+        \\}
+        \\proc sibling(root: Path) [fs, error] {
+        \\  let out = fp"{root}/out"
+        \\  let tmp = fp"{out.parent}/.stage"
+        \\  tmp.remove()
+        \\  defer tmp.remove()
+        \\  tmp.write("value")
+        \\  tmp.rename(to: out, overwrite: true)
+        \\}
+        \\proc stage(root: Path) [fs, error] -> Result[Str] {
+        \\  let dir = fp"{root}/work"
+        \\  dir.remove()?
+        \\  dir.mkdir()?
+        \\  defer dir.remove()?
+        \\  fp"{dir}/value".read_text()?
+        \\}
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = source });
+    const argv: []const []const u8 = &.{ tool, "lint", "--only", rules, "--fix", "main.xsh" };
+    const fixed = try std.process.run(arena, testing.io, .{ .argv = argv, .cwd = .{ .dir = tmp.dir } });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, fixed.term);
+    try testing.expectEqualStrings(
+        \\proc publish(out: Path) [fs, error] {
+        \\  atomically replace out as tmp {
+        \\    tmp.write("value")
+        \\  }
+        \\}
+        \\proc sibling(root: Path) [fs, error] {
+        \\  let out = fp"{root}/out"
+        \\  atomically replace out as tmp {
+        \\    tmp.write("value")
+        \\  }
+        \\}
+        \\proc stage(root: Path) [fs, error] -> Result[Str] {
+        \\  tempdir dir at fp"{root}/work" {
+        \\    fp"{dir}/value".read_text()?
+        \\  }
+        \\}
+        \\
+    , try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
+
+    const unchanged =
+        \\proc guarded(out: Path, ready: Bool) [fs, error] {
+        \\  atomically replace out as tmp {
+        \\    tmp.write("data")
+        \\    return unless ready
+        \\  }
+        \\  atomically replace out as tmp {
+        \\    return
+        \\  }
+        \\}
+        \\proc publish(out: Path) [fs, error] {
+        \\  let tmp = fp"{out}.part"
+        \\  tmp.remove()
+        \\  tmp.write("value")
+        \\  tmp.rename(to: out, overwrite: true)?
+        \\}
+        \\proc exclusive(out: Path) [fs, error] {
+        \\  let tmp = fp"{out}.part"
+        \\  tmp.remove()
+        \\  defer tmp.remove()
+        \\  tmp.write("value")
+        \\  tmp.rename(to: out, overwrite: false)?
+        \\}
+        \\proc different(out: Path) [fs, error] {
+        \\  let tmp = fp"{out}/other/stage"
+        \\  tmp.remove()
+        \\  defer tmp.remove()
+        \\  tmp.write("value")
+        \\  tmp.rename(to: out, overwrite: true)?
+        \\}
+        \\proc stage(dir: Path) [fs, error] {
+        \\  dir.remove()
+        \\  dir.mkdir()
+        \\  defer dir.remove()
+        \\}
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = unchanged });
+    const refused = try std.process.run(arena, testing.io, .{ .argv = argv, .cwd = .{ .dir = tmp.dir } });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, refused.term);
+    try testing.expectEqual(2, std.mem.count(u8, refused.stderr, "warn[lint.prefer-atomically-replace]"));
+    try testing.expectEqual(1, std.mem.count(u8, refused.stderr, "warn[lint.atomically-never-replaces]"));
+    try testing.expectEqual(1, std.mem.count(u8, refused.stderr, "warn[lint.prefer-tempdir]"));
+    try testing.expect(std.mem.indexOf(u8, refused.stderr, "two adjacent statements") != null);
+    try testing.expectEqualStrings(unchanged, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
+}
+
 test "constructor lints preserve typed callbacks, module aliases, field order and ambiguous arguments" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

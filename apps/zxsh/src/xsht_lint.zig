@@ -258,6 +258,7 @@ pub const Findings = struct {
             try self.topLevelConstOrder(analysis.entry.stmts);
             if (!self.keyed.imported) try self.preferCallableAliases(analysis.entry.stmts);
             try self.adjacentStatements(analysis.entry.stmts);
+            if (!check_failed) try self.pathScopes(analysis.entry.stmts, false);
             try self.testExpectRun(analysis.entry.stmts);
         }
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
@@ -1131,6 +1132,34 @@ pub const Findings = struct {
                 }
             }
         } else if (T == ast.Block) {
+            if (value.atomic_replacement) {
+                // Walk only the written destination and body. The parser also
+                // emits a hidden temporary, cleanup and rename at borrowed spans.
+                const body = value.stmts[3].kind.expr.kind.block;
+                if (!self.prefer_conversion and self.blockExits(body)) {
+                    try self.diagnostics.append(self.arena, .{
+                        .severity = .warn,
+                        .code = "lint.atomically-never-replaces",
+                        .primary_marker = '^',
+                        .message = "this `atomically replace` never replaces its destination",
+                        .label = "the body leaves on every path, so the rename after it never runs",
+                        .span = .{ .start = previous_stmt.?.span.start, .end = body.span.start },
+                        .note = "leaving the body early discards the temporary file and publishes nothing; let the body run to its end on the path that should replace the destination",
+                    });
+                }
+                try self.visit(value.stmts[0].kind.let.value);
+                const temporary = value.stmts[1].kind.let.name.?;
+                try self.names.append(self.arena, temporary);
+                defer _ = self.names.pop();
+                try self.name_mutability.append(self.arena, false);
+                defer _ = self.name_mutability.pop();
+                try self.name_materialized.append(self.arena, false);
+                defer _ = self.name_materialized.pop();
+                try self.name_module.append(self.arena, false);
+                defer _ = self.name_module.pop();
+                try self.visit(body);
+                return;
+            }
             if (previous_expr) |parent| switch (parent.kind) {
                 .pipeline, .parallel_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .fold_pipeline, .reduce_by => self.in_item_scope = true,
                 else => {},
@@ -1148,6 +1177,7 @@ pub const Findings = struct {
             if (!self.prefer_conversion) try self.preferRecordDestructuring(value.stmts);
             if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
             if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
+            if (!self.prefer_conversion and !self.check_failed) try self.pathScopes(value.stmts, true);
             if (!self.prefer_conversion) try self.redundantClosesInSequence(value.stmts);
             if (!self.prefer_conversion) try self.scanGuards(value.stmts);
             if (!self.prefer_conversion) try self.booleanGuards(value.stmts);
@@ -1263,6 +1293,206 @@ pub const Findings = struct {
             },
             else => {},
         }
+    }
+
+    const PathMethod = @FieldType(ast.Expr.Kind, "method");
+
+    fn pathMethod(self: *Findings, stmt: *const ast.Stmt, operation: []const u8) ?PathMethod {
+        if (stmt.kind != .expr) return null;
+        const expr = stmt.kind.expr;
+        const core = if (expr.kind == .@"try") expr.kind.@"try" else expr;
+        if (core.kind != .method) return null;
+        const method = core.kind.method;
+        if (method.receiver.kind != .name or self.analysis.facts.types[method.receiver.id] != .path) return null;
+        return if (std.mem.eql(u8, method.name, operation)) method else null;
+    }
+
+    fn trueFlag(arg: ast.NamedArg, name: []const u8) bool {
+        return std.mem.eql(u8, arg.name, name) and arg.value.kind == .boolean and arg.value.kind.boolean;
+    }
+
+    fn removesPath(self: *Findings, stmt: *const ast.Stmt, name: []const u8, deferred: bool) bool {
+        var action = stmt;
+        if (deferred) {
+            if (stmt.kind != .deferred or stmt.kind.deferred.on_error) return false;
+            const body = stmt.kind.deferred.body;
+            if (body.deferred_call == .none) return false;
+            action = body.stmts[0];
+        }
+        const remove = self.pathMethod(action, "remove") orelse return false;
+        return exprIsDirectName(remove.receiver, name) and remove.args.len == 0 and
+            (remove.named.len == 0 or (remove.named.len == 1 and trueFlag(remove.named[0], "missing_ok")));
+    }
+
+    fn pathBinding(stmt: *const ast.Stmt, name: []const u8) ?*const ast.Expr {
+        if (stmt.kind != .let) return null;
+        const binding = stmt.kind.let;
+        if (binding.mutable or binding.constant or !std.mem.eql(u8, binding.name orelse return null, name)) return null;
+        return binding.value;
+    }
+
+    fn pathScopes(self: *Findings, stmts: []const *const ast.Stmt, local: bool) !void {
+        for (stmts, 0..) |stmt, i| {
+            if (self.pathMethod(stmt, "mkdir")) |mkdir| {
+                if (i == 0 or i + 1 >= stmts.len or mkdir.args.len != 0 or mkdir.named.len != 0) continue;
+                const name = mkdir.receiver.kind.name;
+                if (!self.removesPath(stmts[i - 1], name, false) or !self.removesPath(stmts[i + 1], name, true)) continue;
+                const edit = if (local and i >= 2) try self.directoryEdit(stmts, i, name) else null;
+                try self.add("lint.prefer-tempdir", "prefer `tempdir NAME at PATH` for a scratch directory", "these three statements are `tempdir NAME at PATH { ... }` around the rest of the block", stmts[i - 1].span.join(stmts[i + 1].span), edit);
+                if (edit) |fix| self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite as `tempdir ... at ...` -> {s}", .{fix.replacement});
+            }
+            const rename = self.pathMethod(stmt, "rename") orelse continue;
+            if (rename.args.len != 0 or rename.named.len != 2 or !std.mem.eql(u8, rename.named[0].name, "to") or !trueFlag(rename.named[1], "overwrite")) continue;
+            const name = rename.receiver.kind.name;
+            var binding = i;
+            var clear: ?usize = null;
+            while (binding != 0) {
+                binding -= 1;
+                if (self.removesPath(stmts[binding], name, false)) clear = binding;
+                if (stmts[binding].kind != .let or !std.mem.eql(u8, stmts[binding].kind.let.name orelse continue, name)) continue;
+                const path = pathBinding(stmts[binding], name) orelse break;
+                const start = clear orelse break;
+                var reason: []const u8 = "the statements of a file are not moved into a block";
+                const edit = if (local) try self.publicationEdit(stmts, binding, start, i, name, path, rename.named[0].value, &reason) else null;
+                try self.add("lint.prefer-atomically-replace", "prefer `atomically replace DEST as NAME` for a file renamed into place", "these statements produce a file at a temporary path and rename it over its destination", stmts[binding].span.join(stmt.span), edit);
+                if (edit) |fix| self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite as `atomically replace ... as ...` -> {s}", .{fix.replacement});
+                if (edit == null) self.diagnostics.items[self.diagnostics.items.len - 1].note = try std.fmt.allocPrint(self.arena, "no automatic rewrite: {s}; `atomically replace` names a fresh hidden path beside the destination, removes it however the block ends, and renames it with `overwrite: true` after the block", .{reason});
+                break;
+            }
+        }
+    }
+
+    // A new block releases its own resources at an earlier point. Only
+    // move cleanup past statements whose bindings cannot carry handles.
+    fn ownsNothing(self: *Findings, stmt: *const ast.Stmt) bool {
+        const expr = switch (stmt.kind) {
+            .let => |binding| binding.value,
+            .expr => |expr| expr,
+            .@"if", .@"for", .@"while", .assert, .assign, .@"return" => return true,
+            else => return false,
+        };
+        const ty = self.analysis.facts.types[expr.id];
+        return switch (ty) {
+            .unit, .bool, .int, .uint, .str, .path, .bytes => true,
+            else => self.isResultUnitType(ty),
+        };
+    }
+
+    fn directoryEdit(self: *Findings, stmts: []const *const ast.Stmt, mkdir: usize, name: []const u8) !?Edit {
+        const path = pathBinding(stmts[mkdir - 2], name) orelse return null;
+        for (stmts[0 .. mkdir - 2]) |stmt| if (!self.ownsNothing(stmt)) return null;
+        const last = stmts[stmts.len - 1];
+        if (last.kind == .expr) {
+            const ty = self.analysis.facts.types[last.kind.expr.id];
+            if (ty != .unit and !self.isResultUnitType(ty)) {
+                const index = self.function orelse return null;
+                const body = self.analysis.facts.funcs[index].decl.body;
+                if (body.stmts.ptr != stmts.ptr or self.resultReturnOk() != ty) return null;
+            }
+        } else if (last.kind == .@"if" or last.kind == .result_match) return null;
+        const header = try std.fmt.allocPrint(self.arena, "tempdir {s} at {s} {{", .{ name, self.source.slice(path.span) });
+        return self.pathScopeEdit(stmts[mkdir - 2 ..], header, false);
+    }
+
+    fn pathComponent(expr: *const ast.Expr, dest: []const u8, component: []const u8) bool {
+        return switch (expr.kind) {
+            .field => |field| exprIsDirectName(field.target, dest) and std.mem.eql(u8, field.name, component),
+            .method => |method| method.args.len == 0 and method.named.len == 0 and
+                exprIsDirectName(method.receiver, dest) and std.mem.eql(u8, method.name, component),
+            else => false,
+        };
+    }
+
+    fn temporarySibling(parts: []const ast.FPart, dest: []const u8) bool {
+        if (parts.len < 2 or parts[0] != .expr or parts[1] != .text or parts[1].text.len == 0) return false;
+        const suffix = parts[1].text;
+        if (exprIsDirectName(parts[0].expr, dest)) return parts.len == 2 and std.mem.indexOfScalar(u8, suffix, '/') == null;
+        if (!pathComponent(parts[0].expr, dest, "parent") or suffix[0] != '/' or
+            (suffix.len == 1 and parts.len == 2) or std.mem.indexOfScalar(u8, suffix[1..], '/') != null) return false;
+        for (parts[2..]) |part| switch (part) {
+            .expr => |expr| if (!pathComponent(expr, dest, "name")) return false,
+            .text => |text| if (std.mem.indexOfScalar(u8, text, '/') != null) return false,
+            else => return false,
+        };
+        return true;
+    }
+
+    fn publicationEdit(self: *Findings, stmts: []const *const ast.Stmt, binding: usize, clear: usize, rename: usize, name: []const u8, path: *const ast.Expr, dest: *const ast.Expr, reason: *[]const u8) !?Edit {
+        reason.* = "the temporary path is not cleared and then given a deferred removal by two adjacent statements";
+        if (clear + 1 >= rename or !self.removesPath(stmts[clear + 1], name, true)) return null;
+        reason.* = "statements follow the rename in its block";
+        if (rename + 1 != stmts.len) return null;
+        reason.* = "the result of the rename is the value of its block, not a failure that propagates";
+        if (stmts[rename].kind.expr.kind != .@"try") {
+            const index = self.function orelse return null;
+            const func = self.analysis.facts.funcs[index].decl;
+            if (func.kind != .proc or func.body.stmts.ptr != stmts.ptr) return null;
+        }
+        reason.* = "the temporary path is not written `fp\"{DEST}SUFFIX\"` or `fp\"{DEST.parent}/NAME\"` for a destination that is a local name";
+        if (dest.kind != .name or path.kind != .fpath or !temporarySibling(path.kind.fpath, dest.kind.name)) return null;
+        reason.* = "nothing is produced between the removal and the rename";
+        if (clear + 2 == rename) return null;
+        reason.* = "the destination is not an immutable local, or a statement in between rebinds it";
+        var immutable = self.receiverStable(dest.kind.name);
+        for (stmts[0..binding]) |stmt| {
+            if (stmt.kind != .let) continue;
+            if (std.mem.eql(u8, stmt.kind.let.name orelse continue, dest.kind.name)) immutable = !stmt.kind.let.mutable;
+        }
+        if (!immutable) return null;
+        for (stmts[clear + 2 .. rename]) |stmt| {
+            if (stmt.kind == .let and std.mem.eql(u8, stmt.kind.let.name orelse "", dest.kind.name)) return null;
+            if (!self.ownsNothing(stmt)) {
+                reason.* = "a statement in between registers a defer or may own a handle, which a block would release before the rename";
+                return null;
+            }
+        }
+        reason.* = "a statement between the binding and the removal names the temporary path";
+        if (clear != binding + 1) return null;
+        reason.* = "the statements do not each start a line of their own, or a comment sits among them";
+        const header = try std.fmt.allocPrint(self.arena, "atomically replace {s} as {s} {{", .{ dest.kind.name, name });
+        return self.pathScopeEdit(stmts[binding..], header, true);
+    }
+
+    fn pathScopeEdit(self: *Findings, stmts: []const *const ast.Stmt, header: []const u8, publish: bool) !?Edit {
+        const source = self.source.text;
+        const indent = self.lineIndent(stmts[0].span);
+        for (stmts) |stmt| {
+            const start = stmt.span.start;
+            if (start < indent.len or !std.mem.allEqual(u8, source[start - indent.len .. start], ' ')) return null;
+            if (start != indent.len and source[start - indent.len - 1] != '\n') return null;
+        }
+        const head_end = self.statementLabelSpan(stmts[if (publish) 2 else 3].span).end;
+        const tail = self.statementLabelSpan(stmts[stmts.len - 1].span);
+        const span = stmts[0].span.join(tail);
+        if (head_end < span.start or tail.end < head_end) return null;
+        if (tail.end < source.len and source[tail.end] != '\n') return null;
+        if (head_end >= source.len or source[head_end] != '\n' or fmt.containsComment(self.source.slice(span))) return null;
+        const body_end = if (publish) self.statementLabelSpan(stmts[stmts.len - 2].span).end else tail.end;
+        if (body_end < head_end or body_end > tail.end) return null;
+        var scan = lexer.Lexer.init(source, head_end, body_end);
+        while (true) {
+            const token = scan.next();
+            if (token.tag == .eof) break;
+            if (token.tag != .newline and std.mem.indexOfScalar(u8, self.source.slice(token.span), '\n') != null) return null;
+        }
+        var out: std.ArrayList(u8) = .empty;
+        try out.appendSlice(self.arena, header);
+        var lines = std.mem.splitScalar(u8, source[head_end..body_end], '\n');
+        _ = lines.next();
+        var leading = publish;
+        while (lines.next()) |line| {
+            const blank = std.mem.trim(u8, line, " \t\r").len == 0;
+            if (leading and blank) continue;
+            leading = false;
+            try out.append(self.arena, '\n');
+            if (!blank) try out.appendSlice(self.arena, "  ");
+            try out.appendSlice(self.arena, line);
+        }
+        try out.append(self.arena, '\n');
+        try out.appendSlice(self.arena, indent);
+        try out.append(self.arena, '}');
+        const edit: Edit = .{ .span = span, .replacement = out.items };
+        return if (try self.probeEditClean(edit)) edit else null;
     }
 
     fn tempdirScope(self: *Findings, stmts: []const *const ast.Stmt) !void {
