@@ -2324,15 +2324,17 @@ const ParallelStop = struct {
 
     fn claim(self: *ParallelStop, len: usize) ?usize {
         const index = self.next.fetchAdd(1, .monotonic);
-        if (index >= len or self.cutoff.load(.acquire) != running) return null;
+        // fetchAdd reserves this input. A later claim can fail before this
+        // worker resumes, but it cannot revoke an earlier reservation.
+        if (index >= len or index >= self.cutoff.load(.acquire)) return null;
         return index;
     }
 
     // Only independently completed items report. A worker stopped at a
     // checkpoint does not compete, regardless of its input index.
     fn report(self: *ParallelStop, index: usize, reason: Reason) void {
-        if (reason == .failure) self.canceled.store(true, .release);
         _ = self.cutoff.fetchMin(index, .acq_rel);
+        if (reason == .failure) self.canceled.store(true, .release);
     }
 };
 
@@ -2363,6 +2365,83 @@ test "par-map bounds workers and arbitrates independently reported failures by i
     }
 }
 
+test "a claimed worker delayed past another failure stops at the first interruption point" {
+    const testing = std.testing;
+    var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    var output: std.Io.Writer.Allocating = .init(arena);
+    const env: std.process.Environ.Map = .init(arena);
+    const prepared = try @import("zxsh.zig").prepare(arena, "late.xsh",
+        \\let _ = [0, 0] |> par-map(jobs: 2) { |n| 1 / n }
+        \\
+    , .run);
+    try testing.expect(prepared == .program);
+    const program = prepared.program;
+    const inst = for (program.ir.code) |instruction| {
+        if (instruction.op == .par_map) break instruction;
+    } else return error.TestUnexpectedResult;
+    const host: Host = .{
+        .gpa = testing.allocator, .io = testing.io, .out = &output.writer, .err = &output.writer,
+        .env = &env, .args = &.{}, .executable = "zxsh", .source = program.source,
+    };
+    const parent: Machine = .{ .arena = arena, .heap = testing.allocator, .p = program.ir, .host = host };
+    const function = program.ir.functions[inst.d];
+    const captures = function.worker_slots.?;
+    for ([_]usize{ 0, 1 }) |delayed| {
+        var results = [_]Slot{ .none, .none };
+        var stage: ParallelStage = .{
+            .parent = &parent, .slots = &.{}, .input = &.{ .{ .int = 0 }, .{ .int = 0 } },
+            .output = &results, .function = inst.d, .span = inst.span,
+        };
+        // Reserve both items, then dispatch the delayed worker only after its
+        // sibling has reported. This interleaving needs no scheduler timing.
+        try testing.expectEqual(@as(?usize, 0), stage.stop.claim(2));
+        try testing.expectEqual(@as(?usize, 1), stage.stop.claim(2));
+        stage.stop.report(1 - delayed, .failure);
+        var worker: ParallelWorker = .{
+            .stage = &stage, .index = delayed, .arena = .init(testing.allocator),
+            .machine = .{ .arena = arena, .heap = testing.allocator, .p = program.ir, .host = host, .capture_return = true },
+            .environment = .{ .base = &env },
+        };
+        defer worker.arena.deinit();
+        defer worker.environment.deinit();
+        defer worker.machine.deinit();
+        worker.machine.parallel_worker = &worker;
+        try testing.expectError(error.Failed, worker.runItem(program.ir.extra[captures.start..captures.end()]));
+        try testing.expectEqual(delayed == 1, worker.canceled);
+        if (!worker.canceled) {
+            const fault = worker.machine.failure.?.worker_fault;
+            try testing.expectEqual(@as(usize, 0), fault.item);
+            try testing.expectEqual(ArithmeticFailure.division_by_zero, fault.failure.arithmetic.kind);
+            stage.stop.report(delayed, .failure);
+        }
+        try testing.expectEqual(@as(usize, 0), stage.stop.cutoff.load(.acquire));
+    }
+}
+
+test "worker interruption points precede new statements, calls, loops, effects and cleanup" {
+    const testing = std.testing;
+    for ([_]ir.Op{
+        .scope_enter, .scope_leave, .defer_register, .defer_end, .jump, .branch,
+        .call, .proc_call, .pure_call, .host_call, .run, .process_call,
+        .stream_next, .par_map, .path_write, .sqlite_query, .store_global,
+    }) |op| {
+        const code = [_]ir.Inst{
+            .{ .op = .scope_enter },
+            .{ .op = .load_global, .checkpoint = true },
+            .{ .op = .list_index },
+            .{ .op = op },
+        };
+        try testing.expectEqual(@as(u32, 3), ParallelWorker.firstCheckpoint(&code));
+    }
+    try testing.expectEqual(@as(u32, 2), ParallelWorker.firstCheckpoint(&.{
+        .{ .op = .scope_enter },
+        .{ .op = .const_int, .checkpoint = true },
+        .{ .op = .div, .checkpoint = true },
+    }));
+}
+
 const ParallelStage = struct {
     // The parent reserves bounded timestamp storage before launch. A claimed
     // input has exactly one writer and is read only after every worker joins.
@@ -2379,8 +2458,39 @@ const ParallelStage = struct {
 };
 
 const ParallelWorker = struct {
+    // Claiming an input starts its first expression. Stop at every later
+    // statement and before control flow, calls, cleanup or external effects.
+    // Only a straight-line prefix of value operations can finish first.
+    fn firstCheckpoint(code: []const ir.Inst) u32 {
+        for (code, 0..) |inst, pc| {
+            if (pc > 1 and inst.checkpoint) return @intCast(pc);
+            switch (inst.op) {
+                .scope_enter => if (pc != 0 or inst.d != ir.none) return @intCast(pc),
+                .const_int, .const_float, .const_bool, .const_unsigned, .const_str, .const_null,
+                .load_global, .copy, .field_get, .list_new, .list_index, .list_len, .bytes_get,
+                .add, .sub, .mul, .div, .rem, .neg, .not, .require_uint,
+                => {},
+                else => return @intCast(pc),
+            }
+        }
+        return @intCast(code.len);
+    }
+
+    fn completingClaim(self: *ParallelWorker, pc: u32) bool {
+        const cutoff = self.stage.stop.cutoff.load(.acquire);
+        // A parent canceling the entire stage has no competing item.
+        if (cutoff == ParallelStop.running or self.index >= cutoff) return false;
+        if (self.first_checkpoint == null) {
+            const p = self.machine.p;
+            const range = p.functions[self.stage.function].code;
+            self.first_checkpoint = firstCheckpoint(p.code[range.start..range.end()]);
+        }
+        return pc < self.first_checkpoint.?;
+    }
+
     stage: *ParallelStage,
     dropped_jobs: usize = 0,
+    first_checkpoint: ?u32 = null,
     arena: std.heap.ArenaAllocator,
     machine: Machine,
     diagnostics: std.Io.Writer.Allocating = undefined,
@@ -20259,8 +20369,13 @@ const Machine = struct {
     }
 
     fn checkWorkerStop(self: *Machine) error{Failed}!void {
+        return self.checkWorkerStopAt(null);
+    }
+
+    fn checkWorkerStopAt(self: *Machine, pc: ?u32) error{Failed}!void {
         const worker = self.parallel_worker orelse return;
         if (worker.canceled or !worker.stage.stop.canceled.load(.acquire)) return;
+        if (pc) |offset| if (self.frames.items.len == 1 and worker.completingClaim(offset)) return;
         worker.canceled = true;
         const call_span = self.frames.items[self.frames.items.len - 1].call_span;
         return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = if (call_span != ir.none) call_span else worker.stage.span } });
@@ -20491,8 +20606,8 @@ const Machine = struct {
                     return .{ .exit = .{ .status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire)), .span = self.frames.items[self.frames.items.len - 1].call_span } };
                 }
             }
-            try self.checkWorkerStop();
             const frame = &self.frames.items[self.frames.items.len - 1];
+            try self.checkWorkerStopAt(frame.pc);
             const f = self.p.functions[frame.func];
             const inst = self.p.code[f.code.start + frame.pc];
             if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
