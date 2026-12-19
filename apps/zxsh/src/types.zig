@@ -684,7 +684,7 @@ pub const Table = struct {
     }
 };
 
-const ModuleCallType = enum { int, str, bool, int_list, any, text_result };
+const ModuleCallType = enum { int, str, bool, path, int_list, any, text_result, path_result, int_result, unit_result, text_list_result };
 
 /// Type queries over a table's descriptors, which the indexed program
 /// carries. A view borrows the descriptors: results that are slices, such as
@@ -1081,9 +1081,16 @@ fn ViewFor(comptime Descriptor: type) type {
             .str => .str,
             .bool => .bool,
             .any => if (position == .parameter) .any else null,
+            .path => if (position == .parameter) .path else null,
             else => switch (self.rawDesc(t)) {
                 .list => |element| if (element == .int) .int_list else null,
-                .result => |success| if (position == .result and success == .str) .text_result else null,
+                .result => |success| if (position != .result) null else switch (success) {
+                    .str => .text_result,
+                    .path => .path_result,
+                    .int => .int_result,
+                    .unit => .unit_result,
+                    else => if (self.valid(success) and self.rawDesc(success) == .list and self.rawDesc(success).list == .str) .text_list_result else null,
+                },
                 else => null,
             },
         };

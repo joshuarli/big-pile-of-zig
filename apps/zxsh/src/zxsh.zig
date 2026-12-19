@@ -217,6 +217,11 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
     }
     if (purpose == .module) {
         for (modules) |module| for (module.program.stmts) |stmt| {
+            if (stmt.kind == .func and stmt.kind.func.signal != null) {
+                const message = "invalid dynamic module top-level statement";
+                try diags.add(.{ .code = "check.signal-hook-module", .message = message, .span = stmt.span, .label = message });
+                continue;
+            }
             const allowed = switch (stmt.kind) {
                 .let => |binding| !binding.mutable,
                 .func => |function| !function.cli,
@@ -229,7 +234,7 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
         for (modules) |module| for (module.program.stmts) |stmt| {
-            if (stmt.kind != .let or literalInitializer(stmt.kind.let.value) or aliasCandidate(stmt.kind.let.value) or scriptPathInitializer(stmt.kind.let.value) != null) continue;
+            if (stmt.kind != .let or literalInitializer(stmt.kind.let.value) or aliasCandidate(stmt.kind.let.value) or scriptPathInitializer(stmt.kind.let.value) != null or moduleInitializer(stmt.kind.let.value, null)) continue;
             try unsupportedInitializer(&diags, stmt.kind.let.value);
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
@@ -252,6 +257,7 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         for (modules) |module| for (module.program.stmts) |stmt| {
             if (stmt.kind != .let or literalInitializer(stmt.kind.let.value)) continue;
             const value = stmt.kind.let.value;
+            if (moduleInitializer(value, &facts)) continue;
             if (scriptPathInitializer(value)) |operand| {
                 if (facts.builtins[value.id] == .path_display and facts.builtins[operand.id] == .process_script_path) continue;
             }
@@ -317,6 +323,36 @@ fn scriptPathInitializer(value: *const ast.Expr) ?*const ast.Expr {
     const method = operand.kind.method;
     if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "process")) return null;
     return if (std.mem.eql(u8, method.name, "script_path")) operand else null;
+}
+
+// Restrict load initializers to literal paths and checked projections. The
+// syntax pass excludes arbitrary expressions before checking. Resolved
+// builtins then disambiguate the module namespace from same-named values.
+fn moduleInitializer(value: *const ast.Expr, facts: ?*const check.Facts) bool {
+    var call = switch (value.kind) {
+        .@"try" => |operand| operand,
+        .field => |field| if (field.access == .guarded) field.target else return false,
+        else => return false,
+    };
+    if (call.kind != .method) return false;
+    if (std.mem.eql(u8, call.kind.method.name, "require")) {
+        if (facts) |resolved| if (resolved.builtins[call.id] != .module_check) return false;
+        const receiver = call.kind.method.receiver;
+        if (receiver.kind != .@"try") return false;
+        call = receiver.kind.@"try";
+        if (call.kind != .method) return false;
+    } else if (value.kind == .field) return false;
+    const load = call.kind.method;
+    if (load.receiver.kind != .name or !std.mem.eql(u8, load.receiver.kind.name, "module") or
+        !std.mem.eql(u8, load.name, "load") or load.args.len != 1 or load.named.len != 0) return false;
+    if (facts) |resolved| if (resolved.builtins[call.id] != .module_load) return false;
+    return switch (load.args[0].kind) {
+        .path => true,
+        .fpath => |parts| for (parts) |part| {
+            if (part != .text) break false;
+        } else true,
+        else => false,
+    };
 }
 
 fn aliasCandidate(value: *const ast.Expr) bool {

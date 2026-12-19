@@ -593,7 +593,8 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             for (contract.methods) |method| if (std.mem.eql(u8, method.name, value.name)) return at("duplicate module contract export");
         }
         for (contract.methods, 0..) |method, i| {
-            if (method.kind != .pure) return at("module contract method is not supported");
+            if (method.kind != .pure and method.kind != .proc) return at("module contract method is not supported");
+            if (method.kind == .pure and (method.effects orelse 0) != 0) return at("pure module method has effects");
             if (table.moduleCallType(method.ret, .result) == null) return at("module contract return type is invalid");
             if (method.params.len != method.parameter_names.len or method.params.len != method.parameter_defaults.len or method.params.len != method.parameter_rest.len) return at("module contract parameter count mismatch");
             if (method.effects) |effects| if (effects & 0x80 != 0) return at("module contract has unknown effects");
@@ -615,7 +616,11 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             if (function.worker_slots != null or (function.kind != .pure and function.kind != .proc)) return at("module export is not callable");
             if (exported.parameter_names.len != function.params or exported.parameter_defaults.len != function.params or exported.parameter_thunks.len != function.params or exported.parameter_rest.len != function.params) return at("module export parameter count mismatch");
             if (exported.effects) |effects| if (effects & 0x80 != 0) return at("module export has unknown effects");
+            if (function.kind == .proc and exported.effects != function.callable_effects) return at("module export effects do not match function");
+            if (function.kind == .pure and (exported.effects orelse 0) != 0) return at("pure module export has effects");
+            if (function.callable_names.len != function.params) return at("module export function lacks parameter names");
             for (exported.parameter_names, 0..) |name, param| {
+                if (!std.mem.eql(u8, name, function.callable_names[param])) return at("module export parameter name does not match function");
                 if (table.desc(p.slot_types[function.slots.start + param]) == .stream) return at("a stream parameter on a module export");
                 if (name.len == 0) return at("empty module export parameter name");
                 for (exported.parameter_names[0..param]) |previous| if (std.mem.eql(u8, previous, name)) return at("duplicate module export parameter");
@@ -1683,6 +1688,20 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (args[1] >= contract.methods.len) return "bad module call method";
             const method = contract.methods[args[1]];
             if (pure and method.kind == .proc) return "a pure function calls a module proc";
+            if (method.kind == .proc and f.worker_slots != null) return "worker calls a module proc";
+            if (method.kind == .proc) if (f.callable_effects) |allowed| {
+                const required = method.effects orelse return "module proc has unknown effects";
+                const Effect = @import("ast.zig").Effect;
+                for (std.meta.tags(Effect)) |effect| {
+                    const bit = @as(u8, 1) << @intFromEnum(effect);
+                    if (required & bit == 0 or allowed & bit != 0) continue;
+                    switch (effect) {
+                        .fs, .net, .process, .env => if (allowed & (@as(u8, 1) << @intFromEnum(Effect.io)) != 0) continue,
+                        else => {},
+                    }
+                    return "module proc exceeds caller effects";
+                }
+            };
             if (args[2] != method.params.len or args.len != 3 + method.params.len or method.params.len > 8) return "bad module call arity";
             for (args[3..], method.params, method.parameter_defaults) |arg, want, has_default| {
                 if (s.table().moduleCallType(want, .parameter) == null) return "bad module call parameter";
@@ -1907,7 +1926,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .record_keys => {
             const ty = s.typeOf(inst.b) orelse return "bad record_keys";
-            if ((!s.table().isRecord(ty) and ty != .erased_record) or !s.list(inst.a) or s.item(inst.a) != .str) return "bad record_keys";
+            if ((!s.table().isRecord(ty) and ty != .erased_record and s.table().desc(ty) != .module_handle) or !s.list(inst.a) or s.item(inst.a) != .str) return "bad record_keys";
         },
         .map_entries => {
             const descriptor = s.table().desc(s.typeOf(inst.b) orelse return "bad map_entries");
