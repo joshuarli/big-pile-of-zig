@@ -10,6 +10,95 @@ const grep = @import("xsht_grep.zig");
 
 const testing = std.testing;
 
+test "loop head queries distinguish indexed loops from explicit enumeration" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = try zxsh.Source.init(arena, "loops.xsh",
+        \\for row, {name} in range(3) {}
+        \\for {index: row, value: {name}} in range(3) |> enumerate() {}
+        \\for i, word in words {}
+    );
+    for ([_][]const u8{ "for NAME in ITER", "for INDEX, NAME in ITER", "for row, NAME in range(N)", "for row, NAME in words" }, [_]usize{ 1, 2, 1, 0 }) |pattern, count| {
+        try testing.expectEqual(count, (try grep.matches(arena, try grep.parse(arena, pattern), source)).len);
+    }
+}
+
+test "format preserves indexed syntax and the layout of a list argument" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const text =
+        \\let words = set.from(
+        \\  [
+        \\    "x",
+        \\    "y",
+        \\  ],
+        \\)
+        \\
+        \\for i, word in words.to_list() {
+        \\  print $i $word
+        \\}
+        \\
+    ;
+    const source = try zxsh.Source.init(arena, "layout.xsh", text);
+    const formatted = try @import("xsht_format.zig").format(arena, source, 120);
+    try testing.expectEqualStrings(text, formatted orelse return error.TestUnexpectedResult);
+}
+
+test "set errors distinguish shorthand fields and removed module functions" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "let bad = {name, \"b\"}\n", "parse.set-literal");
+    try expectDiagnostic(arena, "let bad = set.add(set.from([1]), 2)\n", "check.removed-set-function");
+    try expectDiagnostic(arena, "const bad: Set[Int] = set.from([\"a\"])\n", "check.type-mismatch");
+}
+
+test "migration fixes preserve indexed reads and decline unsafe rewrites" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const source =
+        \\proc show(words: List[Str]) [io] {
+        \\  var seen: Map[Bool] = {}
+        \\  var flags: Map[Bool] = {}
+        \\  var i = 0
+        \\  while i < words.len() {
+        \\    let word = words[i]
+        \\    seen[word] = true  # store membership
+        \\    flags[word] = false
+        \\    print $i $word
+        \\    i += 1
+        \\  }
+        \\  var j = 0
+        \\  while j < words.len() {
+        \\    let word = words[j]
+        \\    print $word
+        \\    j += 1
+        \\  }
+        \\  print $j (seen.keys().len()) (flags.len())
+        \\}
+        \\show(["a"])
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = source });
+    for ([_][]const u8{ "lint.prefer-for-index", "lint.prefer-set" }) |rule| {
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "lint", "--fix", "--only", rule, "case.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expect(result.term == .exited and result.term.exited <= 1);
+    }
+    const fixed = try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(4096));
+    for ([_][]const u8{ "for i, word in words {", "while j < words.len()", "var seen: Set[Str] = set.empty()", "seen = seen.add(word)  # store membership", "seen.to_list().len()", "var flags: Map[Bool] = {}" }) |part| {
+        try testing.expect(std.mem.indexOf(u8, fixed, part) != null);
+    }
+}
+
 test "open record type patterns bind only a present field of the requested type" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -4178,8 +4267,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "proc choose(value = if true { fail \"failed\" } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "pure f(a: Int) -> Int { a }\nlet values = 1\nprint ${f(...values)}\n",
         "let row: Record? = {a: 1}\nlet fields = row?.keys()\n",
-        "let x = 1\nlet s = {x, 2}\n",
-        "let x = 1\nlet s = {x, true}\n",
         "let xs = [b\"\"\"abc\"\"\"]\n",
         "match 1 {\n}\n",
         "run printf @g\"*.txt\"\n",
@@ -4206,6 +4293,8 @@ test "a set literal is reported with the set.from call that replaces it" {
     const arena = arena_state.allocator();
     const cases = [_]struct { source: []const u8, note: []const u8 }{
         .{ .source = "let s = {1, 2}\n", .note = "write `set.from([1, 2])`" },
+        .{ .source = "let x = 1\nlet s = {x, 2}\n", .note = "write `set.from([x, 2])`" },
+        .{ .source = "let x = 1\nlet s = {x, true}\n", .note = "write `set.from([x, true])`" },
         .{ .source = "let s = {(1 + 2), 3}\n", .note = "write `set.from([(1 + 2), 3])`" },
         .{ .source = "let s = {1 +\n 2, 3}\n", .note = "write `set.from([1 +\n 2, 3])`" },
         .{ .source = "let x = 1\nlet s = {x + 1, 2}\n", .note = "write `set.from([x + 1, 2])`" },

@@ -3640,6 +3640,7 @@ const Parser = struct {
         const body = (try self.parseLoopBody()).body;
         return self.newStmt(start.join(body.span), .{ .@"for" = .{
             .binding = indexed,
+            .indexed = index != null,
             .iterable = iterable,
             .body = body,
         } });
@@ -6619,7 +6620,19 @@ const Parser = struct {
             }
             if (next.tag == .colon) return .record;
             const block_only = first.tag == .ident and eqlAny(self.text(first.span), &.{ "true", "false", "null", "return", "break", "continue" });
-            if (first.tag == .ident and !dotted and !block_only and (next.tag == .comma or next.tag == .rbrace)) return .record;
+            if (first.tag == .ident and !dotted and !block_only and (next.tag == .comma or next.tag == .rbrace)) {
+                while (next.tag == .comma) {
+                    const field = nextBraceToken(&probe);
+                    next = nextBraceToken(&probe);
+                    if (next.tag == .colon) break;
+                    switch (field.tag) {
+                        .string, .string_other, .fstring, .int, .number_other, .invalid_octal, .lparen, .minus, .bang => return .set,
+                        .ident => if (eqlAny(self.text(field.span), &.{ "true", "false", "null" })) return .set,
+                        else => break,
+                    }
+                }
+                return .record;
+            }
         }
         return if (self.braceStartsSet(first)) .set else .block;
     }
