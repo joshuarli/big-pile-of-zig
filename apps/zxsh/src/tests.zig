@@ -17875,6 +17875,71 @@ test "trace runs proc and module calls and keeps script output on stdout" {
     try testing.expect(std.mem.indexOf(u8, result.stderr, "trace summary") != null);
 }
 
+test "trace closes CLI dispatch before propagating help and usage errors" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "entry.xsh",
+        .data =
+        \\proc main(...argv: List[Str]) [error] {
+        \\  let options = cli.parse(argv, {jobs: {kind: "Int", default: 4}})?
+        \\  print $options.jobs
+        \\}
+        ,
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const Event = struct {
+        event_id: usize,
+        parent_event_id: ?usize,
+        depth: usize,
+        kind: []const u8,
+        api_id: ?[]const u8,
+        duration_us: ?u64,
+        payload: struct { error_kind: ?[]const u8 = null },
+    };
+    const Case = struct { arg: []const u8, status: u8, failure: ?[]const u8 };
+    for ([_]Case{
+        .{ .arg = "--jobs=8", .status = 0, .failure = null },
+        .{ .arg = "--help", .status = 0, .failure = "cli-help" },
+        .{ .arg = "--jobs=bad", .status = 2, .failure = "cli-parse" },
+    }) |case| {
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "trace", "--raw", "--trace-format", "jsonl", "entry.xsh", "--", case.arg },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, result.term);
+        if (case.failure == null) try testing.expectEqualStrings("8\n", result.stdout);
+        if (case.status == 2) try testing.expectEqualStrings("", result.stdout);
+        if (case.failure != null and case.status == 0) try testing.expect(std.mem.startsWith(u8, result.stdout, "usage: command "));
+        var events: std.ArrayList(Event) = .empty;
+        var lines = std.mem.tokenizeScalar(u8, result.stderr, '\n');
+        while (lines.next()) |line| {
+            if (line[0] == '{') try events.append(arena, try std.json.parseFromSliceLeaky(Event, arena, line, .{ .ignore_unknown_fields = true }));
+        }
+        const rows = events.items;
+        try testing.expectEqual(@as(usize, if (case.failure == null) 8 else 7), rows.len);
+        try testing.expectEqualStrings("proc.enter", rows[1].kind);
+        try testing.expectEqualStrings("module.call", rows[2].kind);
+        try testing.expectEqualStrings("module.result", rows[3].kind);
+        for (rows[2..4]) |event| {
+            try testing.expectEqualStrings("module.cli.parse", event.api_id.?);
+            try testing.expectEqual(2, event.depth);
+        }
+        try testing.expectEqual(rows[1].event_id, rows[2].parent_event_id.?);
+        try testing.expectEqual(rows[2].event_id, rows[3].parent_event_id.?);
+        try testing.expect(rows[3].duration_us != null);
+        try testing.expectEqual(rows[1].event_id, rows[4].parent_event_id.?);
+        if (case.failure) |kind| {
+            try testing.expectEqualStrings("result.propagate", rows[4].kind);
+            try testing.expectEqualStrings(kind, rows[4].payload.error_kind.?);
+        } else try testing.expectEqualStrings("core.call", rows[4].kind);
+        try testing.expectEqualStrings("proc.exit", rows[rows.len - 2].kind);
+    }
+}
+
 test "trace brackets cache hits, callback returns and failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
