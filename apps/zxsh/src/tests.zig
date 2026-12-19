@@ -9447,6 +9447,124 @@ fn runDynamicModuleUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, path
     try testing.expectEqualStrings(expected, out.written());
 }
 
+test "module identity keeps initialized handles across reentry and reloads changed leaves" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const text = try std.fmt.allocPrint(arena,
+        \\##! A module holding a checked handle.
+        \\type Leaf = module {{ export let version: Int }}
+        \\type Peer = module {{ export pure get() -> Int }}
+        \\let leaf = module.load(p"{s}/leaf.xsh")?.require(Leaf)?
+        \\## Reads the retained version.
+        \\export pure get() -> Int {{ leaf.version }}
+        \\## Loads this program again after initialization.
+        \\export proc again() [fs, error] -> Result[Int, Error] {{
+        \\  let peer = module.load(p"{s}/outer.xsh")?.require(Peer)?
+        \\  peer.get()
+        \\}}
+    , .{ root, root });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "outer.xsh", .data = text });
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Outer = module { export pure get() -> Int, export proc again() [fs, error] -> Result[Int, Error] }
+        \\type Leaf = module { export let version: Int }
+        \\let root = Path(args[0])
+        \\let leaf = fp"{root}/leaf.xsh"
+        \\leaf.write("##! Leaf.\n## Version.\nexport let version = 1\n")?
+        \\let child = module.load(fp"{root}/outer.xsh")?.require(Outer)?
+        \\print child.get()
+        \\leaf.write("##! Leaf.\n## Version.\nexport let version = 2\n")?
+        \\print child.again()?
+        \\print module.load(leaf)?.require(Leaf)?.version
+        \\print child.get()
+    , .run);
+    try testing.expect(p == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, p, root, "1\n1\n2\n1\n");
+}
+
+test "nested module initialization unwinds a cycle and releases a retained chain" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    for (0..32) |i| {
+        const name = try std.fmt.allocPrint(arena, "{d}.xsh", .{i});
+        const data = try std.fmt.allocPrint(arena, "##! Link.\nlet child = module.load(p\"{s}/{d}.xsh\")?\n", .{ root, (i + 1) % 32 });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = name, .data = data });
+    }
+    const test_file = try std.fs.path.join(arena, &.{ root, "0.xsh" });
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\match module.load(Path(args[0])) {
+        \\  Ok(_) => print "ok"
+        \\  Err(failure) => print $failure.message
+        \\}
+    , .run);
+    try testing.expect(p == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, p, test_file, "cyclic module import\n");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "31.xsh", .data = "##! Leaf.\n" });
+    try runDynamicModuleUnderAllocator(testing.allocator, p, test_file, "ok\n");
+}
+
+test "a caller deadline interrupts delegated module execution and resumes the caller" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "sleeper.xsh", .data =
+        \\##! Deadline fixture.
+        \\## Sleeps before returning.
+        \\export proc pause() [time, error] -> Result[Int, Error] { time.sleep(300ms); 1 }
+    });
+    const path = try tmp.dir.realPathFileAlloc(testing.io, "sleeper.xsh", arena);
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Api = module { export proc pause() [time, error] -> Result[Int, Error] }
+        \\let child = module.load(Path(args[0]))?.require(Api)?
+        \\let outcome = within 20ms { child.pause() }
+        \\print (outcome is Err(_))
+        \\print "alive"
+    , .run);
+    try testing.expect(p == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, p, path, "true\nalive\n");
+}
+
+test "delegated module calls own their globals and release nested frames on allocation failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const file = try std.fs.path.join(arena, &.{ path, "nested.xsh" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "nested.xsh", .data =
+        \\##! Recursively loads this program after initialization.
+        \\let prefix = "nested"
+        \\type Api = module { export proc run_it(path: Path, n: Int) [fs, error] -> Result[Int, Error] }
+        \\## Counts calls.
+        \\export proc run_it(path: Path, n: Int) [fs, error] -> Result[Int, Error] {
+        \\  if n == 0 { return Ok(prefix.byte_len()) }
+        \\  let peer = module.load(path)?.require(Api)?
+        \\  peer.run_it(path, n - 1)? + 1
+        \\}
+    });
+    const script =
+        \\type Api = module { export proc run_it(path: Path, n: Int) [fs, error] -> Result[Int, Error] }
+        \\let child = module.load(Path(args[0]))?.require(Api)?
+        \\print child.run_it(Path(args[0]),
+    ;
+    const shallow = try zxsh.prepare(arena, "shallow.xsh", script ++ "1)?\n", .run);
+    try testing.expect(shallow == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runDynamicModuleUnderAllocator, .{ shallow, file, "7\n" });
+    const deep = try zxsh.prepare(arena, "deep.xsh", script ++ "100)?\n", .run);
+    try testing.expect(deep == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, deep, file, "106\n");
+}
+
 test "dynamic child and its returned values survive allocation failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

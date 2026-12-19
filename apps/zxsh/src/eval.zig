@@ -2011,6 +2011,7 @@ const RecoverableError = struct {
 };
 
 const CleanupFailure = struct {
+    module_cycle: bool = false,
     failure: Failure,
     rendered: ?[]const u8,
     secondary: []const u8,
@@ -2204,10 +2205,27 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
     return .passed;
 }
 
-const ChildModule = struct {
+// Only verified code and its owning arena can be shared across loads.
+// Each module instance has an independent Machine and runtime arena.
+const ModuleImage = struct {
     arena_state: std.heap.ArenaAllocator,
     path: []const u8,
     fingerprint: [32]u8,
+    program: @FieldType(ModulePreparation, "program"),
+    refs: usize = 1,
+
+    fn release(self: *ModuleImage, heap: std.mem.Allocator) void {
+        self.refs -= 1;
+        if (self.refs != 0) return;
+        self.arena_state.deinit();
+        heap.destroy(self);
+    }
+};
+
+const ChildModule = struct {
+    arena_state: std.heap.ArenaAllocator,
+    image: *ModuleImage,
+    next_release: ?*ChildModule = null,
     machine: *Machine,
     refs: usize = 1,
 
@@ -2558,8 +2576,14 @@ const Machine = struct {
     /// How many temporary paths the running test has named.
     temp_paths: u32 = 0,
     children: std.ArrayList(*ChildModule) = .empty,
-    module_depth: u8 = 0,
-    initializing: ?*const ModuleInitializer = null,
+    module_parent: ?*Machine = null,
+    module_cycle: bool = false,
+    module_root: ?*Machine = null,
+    module_image: ?*ModuleImage = null,
+    module_depth: usize = 0,
+    initializing: bool = false,
+    delegation: ?Delegation = null,
+    release_queue: ?*?*ChildModule = null,
     parallel_worker: ?*ParallelWorker = null,
     parallel_depth: usize = 0,
     /// Rust XSH runs a par-map with one worker in the caller's evaluator, so
@@ -2612,6 +2636,7 @@ const Machine = struct {
     }
 
     fn deinit(self: *Machine) void {
+        if (self.delegation != null) self.endDelegation();
         if (self.signal_capture) |capture| capture.restore();
         while (self.frames.items.len != 0) self.popFrame();
         for (self.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
@@ -3027,11 +3052,23 @@ const Machine = struct {
             .module_callable => |callable| self.release(.{ .module_handle = callable.child }),
             .module_handle => |child| {
                 child.refs -= 1;
-                if (child.refs == 0) {
-                    child.machine.deinit();
-                    self.heap.destroy(child.machine);
-                    child.arena_state.deinit();
-                    self.heap.destroy(child);
+                if (child.refs != 0) return;
+                // Deinitializing one module may drop the last reference to
+                // another. Drain an intrusive queue, including on OOM.
+                if (self.release_queue) |queue| {
+                    child.next_release = queue.*;
+                    queue.* = child;
+                    return;
+                }
+                var queue: ?*ChildModule = child;
+                while (queue) |current| {
+                    queue = current.next_release;
+                    current.machine.release_queue = &queue;
+                    current.machine.deinit();
+                    self.heap.destroy(current.machine);
+                    current.arena_state.deinit();
+                    current.image.release(self.heap);
+                    self.heap.destroy(current);
                 }
             },
             .result_ok => |result| if (result) |value| {
@@ -16146,7 +16183,7 @@ const Machine = struct {
         return if (is_text) .{ .str = result } else .{ .bytes = result };
     }
 
-    const ModuleLoad = union(enum) { child: *ChildModule, failure: ResultFailure };
+    const ModuleLoad = union(enum) { child: *ChildModule, initialize: *ChildModule, failure: ResultFailure };
 
     fn boxFailure(self: *Machine, failure: ResultFailure) Error!Slot {
         if (failure.refs != 0) {
@@ -16178,31 +16215,20 @@ const Machine = struct {
         return .{ .result_fail = result };
     }
 
-    const ModuleInitializer = struct {
-        path: []const u8,
-        cwd: []const u8,
-        parent: ?*const ModuleInitializer,
-    };
-
     fn moduleCycle() ModuleLoad {
         return .{ .failure = .{ .kind = .module_cycle, .detail = .fromText("cyclic module import") } };
     }
 
     fn loadChild(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!ModuleLoad {
-        // Child execution nests drive() on the host stack. Bound it until
-        // cross-program calls can share one execution loop.
-        if (self.module_depth >= 8) return self.fail(.{ .dynamic_unsupported = .{ .message = "deeply nested dynamic module loads are not supported by zxsh yet", .span = span } });
+        try self.checkTestDeadline();
         const compiler = self.host.compile_module orelse return .{ .failure = .{ .kind = .module_load, .detail = .fromText("module compilation is unavailable") } };
         var temporary: std.heap.ArenaAllocator = .init(self.heap);
         defer temporary.deinit();
         const scratch = temporary.allocator();
         const absolute = try std.fs.path.resolve(scratch, &.{ self.cwd, path });
-        var active = self.initializing;
-        while (active) |node| : (active = node.parent) {
-            if (std.mem.eql(u8, node.path, absolute)) return moduleCycle();
-        }
         const host_path = try self.hostPath(scratch, path);
         const text = std.Io.Dir.cwd().readFileAlloc(self.host.io, host_path, scratch, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
             error.OutOfMemory => return error.OutOfMemory,
             else => {
                 const owned = try self.ownStr(try self.heap.dupe(u8, path));
@@ -16214,18 +16240,13 @@ const Machine = struct {
                 } };
             },
         };
-        const child = try self.heap.create(ChildModule);
-        child.refs = 1;
-        child.arena_state = .init(self.heap);
-        var retained = false;
-        defer if (!retained) {
-            child.arena_state.deinit();
-            self.heap.destroy(child);
-        };
-        const arena = child.arena_state.allocator();
-        child.path = try arena.dupe(u8, absolute);
+        const image = try self.heap.create(ModuleImage);
+        image.* = .{ .arena_state = .init(self.heap), .path = undefined, .fingerprint = undefined, .program = undefined };
+        defer image.release(self.heap);
+        const arena = image.arena_state.allocator();
+        image.path = try arena.dupe(u8, absolute);
         const source_text = try arena.dupe(u8, text);
-        const load_result = loader.load(arena, self.host.io, self.cwd, child.path, source_text, self.activeEnv().get("XSH_MODULE_PATH")) catch |err| switch (err) {
+        const load_result = loader.load(arena, self.host.io, self.cwd, image.path, source_text, self.activeEnv().get("XSH_MODULE_PATH")) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module source is not supported by zxsh yet", .span = span } }),
         };
@@ -16237,17 +16258,24 @@ const Machine = struct {
             },
         };
         const fingerprint = loader.fingerprint(loaded);
-        for (self.children.items) |existing| {
-            if (std.mem.eql(u8, existing.path, absolute) and std.mem.eql(u8, &existing.fingerprint, &fingerprint)) {
+        // A single evaluator owns initialized exports. An unchanged reload
+        // sees the same bindings, including when a proc loads its own file.
+        const root = self.module_root orelse self;
+        for (root.children.items) |existing| {
+            if (std.mem.eql(u8, existing.image.path, absolute) and std.mem.eql(u8, &existing.image.fingerprint, &fingerprint)) {
                 return .{ .child = existing };
             }
+        }
+        var active: ?*Machine = self;
+        while (active) |node| : (active = node.module_parent) {
+            if (node.initializing and std.mem.eql(u8, node.module_image.?.path, absolute)) return moduleCycle();
         }
         const prepared = compiler(arena, loaded) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.VerificationFailed => return self.fail(.{ .rendered = "error: dynamically loaded module failed verification\n" }),
             error.SourceTooLarge => return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module source is not supported by zxsh yet", .span = span } }),
         };
-        const program = switch (prepared) {
+        image.program = switch (prepared) {
             .program => |program| program,
             .rejected => |rejected| {
                 for (rejected.diagnostics) |entry| {
@@ -16255,36 +16283,50 @@ const Machine = struct {
                         return self.fail(.{ .dynamic_unsupported = .{ .message = "a rejected dynamically loaded module is not supported by zxsh yet", .span = span } });
                     }
                 }
-                return .{ .failure = try self.modulePreparationFailure(child.path, rejected.source, rejected.diagnostics) };
+                return .{ .failure = try self.modulePreparationFailure(image.path, rejected.source, rejected.diagnostics) };
             },
         };
-        child.fingerprint = fingerprint;
-        child.machine = try self.heap.create(Machine);
-        defer if (!retained) self.heap.destroy(child.machine);
+        image.fingerprint = fingerprint;
+        return .{ .initialize = try self.instantiateModule(image, null, span) };
+    }
+
+    fn instantiateModule(self: *Machine, image: *ModuleImage, snapshot: ?*const Machine, span: u32) (Error || error{Failed})!*ChildModule {
+        const child = try self.heap.create(ChildModule);
+        errdefer self.heap.destroy(child);
+        child.* = .{ .arena_state = .init(self.heap), .machine = try self.heap.create(Machine), .image = image };
+        errdefer child.arena_state.deinit();
+        errdefer self.heap.destroy(child.machine);
         var host = self.host;
-        host.source = program.source;
+        host.source = image.program.source;
         host.args = &.{};
-        child.machine.* = .{ .arena = arena, .heap = self.heap, .host = host, .p = program.ir, .module_depth = self.module_depth + 1 };
-        defer if (!retained) child.machine.deinit();
-        {
-            const initializer: ModuleInitializer = .{ .path = child.path, .cwd = self.cwd, .parent = self.initializing };
-            child.machine.initializing = &initializer;
-            defer child.machine.initializing = null;
-            _ = child.machine.execute() catch |err| switch (err) {
-                error.Failed => {
-                    if (child.machine.failure) |failure| {
-                        if (failure == .result_failure and failure.result_failure.kind == .module_cycle) return moduleCycle();
-                    }
-                    return self.moduleExecutionFailure(child.machine, span);
-                },
-                else => |other| return other,
-            };
-        }
+        child.machine.* = .{
+            .arena = child.arena_state.allocator(), .heap = self.heap, .host = host, .p = image.program.ir,
+            .module_parent = self, .module_image = image, .initializing = snapshot == null,
+        };
+        errdefer child.machine.deinit();
+        try child.machine.setUp();
+        if (snapshot) |initialized| {
+            // Loaded programs reject mutable top-level bindings. Keep their
+            // module references alive but never execute inside the snapshot.
+            for (initialized.globals[1..], 1..) |value, i| {
+                if (!initialized.initialized[i]) continue;
+                child.machine.globals[i] = switch (value) {
+                    .module_handle => share(value),
+                    else => try self.copyModuleData(value, span, 0),
+                };
+                child.machine.initialized[i] = true;
+            }
+        } else try child.machine.newFrame(0, ir.none, ir.none);
+        image.refs += 1;
+        return child;
+    }
+
+    fn rememberModule(self: *Machine, child: *ChildModule) Error!void {
         try self.children.append(self.heap, child);
-        retained = true;
+        child.refs += 1;
         var i: usize = 0;
         while (i + 1 < self.children.items.len) {
-            if (std.mem.eql(u8, self.children.items[i].path, child.path)) {
+            if (std.mem.eql(u8, self.children.items[i].image.path, child.image.path)) {
                 const stale = self.children.orderedRemove(i);
                 self.release(.{ .module_handle = stale });
             } else i += 1;
@@ -16293,7 +16335,6 @@ const Machine = struct {
             const evicted = self.children.orderedRemove(0);
             self.release(.{ .module_handle = evicted });
         }
-        return .{ .child = child };
     }
 
     fn modulePreparationFailure(self: *Machine, path: []const u8, source: Source, diagnostics: []const diag.Diagnostic) Error!ResultFailure {
@@ -16525,9 +16566,11 @@ const Machine = struct {
         self: *Machine,
         child: *ChildModule,
         name: []const u8,
-        mode: enum { direct, checked_result, erased_result },
-        span: u32,
-    ) (Error || error{Failed})!Slot {
+        mode: ModuleAccess,
+        inst: ir.Inst,
+    ) (Error || error{Failed})!?Slot {
+        const span = inst.span;
+        try self.checkModuleDepth(span);
         const index = child.exportIndex(name) orelse {
             if (mode == .direct) return self.fail(.{ .missing_field = .{ .name = name, .span = span } });
             const failure = try self.arena.create(ResultFailure);
@@ -16537,7 +16580,7 @@ const Machine = struct {
         const exported = child.machine.p.exports[index];
         if (mode == .erased_result) {
             if (exported.kind == .callable) {
-                return self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
+                return try self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
             }
             const ty = exported.value_type orelse .poison;
             const view: ir.types.View = .{ .descs = child.machine.p.types };
@@ -16545,21 +16588,21 @@ const Machine = struct {
                 return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module value type is not supported by zxsh yet", .span = span } });
             }
         }
-        child.machine.capture_return = true;
-        defer child.machine.capture_return = false;
-        try child.machine.newFrame(exported.function.?, ir.none, ir.none);
-        _ = child.machine.drive() catch |err| switch (err) {
-            error.Failed => return self.fail(.{ .rendered = try self.arena.dupe(u8, try child.machine.renderFailure()) }),
-            else => |other| return other,
-        };
-        const value_slot = child.machine.returned orelse return self.fail(.{ .rendered = "err: dynamic module getter returned no value\n" });
-        child.machine.returned = null;
+        const invocation = try self.instantiateModule(child.image, child.machine, span);
+        errdefer self.release(.{ .module_handle = invocation });
+        try invocation.machine.newFrame(exported.function.?, ir.none, ir.none);
+        self.delegate(invocation, inst, .{ .value = mode });
+        return null;
+    }
+
+    fn takeModuleValue(self: *Machine, owner: *Machine, direct: bool) (Error || error{Failed})!Slot {
+        const value_slot = try self.takeChildReturn(owner);
         const detached = switch (value_slot) {
             .str => |str| if (str.obj == null) try self.ownStr(try self.heap.dupe(u8, str.bytes)) else value_slot,
             .path => |path| if (path.obj == null) try self.ownPath(try self.heap.dupe(u8, path.bytes)) else value_slot,
             else => value_slot,
         };
-        return if (mode == .direct) detached else self.successValue(detached);
+        return if (direct) detached else self.successValue(detached);
     }
 
     fn propagatePath(self: *Machine, kind: []const u8, message: []const u8, path: []const u8, span: u32) (Error || error{Failed})!noreturn {
@@ -16604,7 +16647,7 @@ const Machine = struct {
             else => ".",
         };
         self.process_cwd = self.cwd;
-        if (self.initializing) |initializer| self.cwd = try self.arena.dupe(u8, initializer.cwd);
+        if (self.initializing) self.cwd = try self.arena.dupe(u8, self.module_parent.?.cwd);
         self.globals = try self.heap.alloc(Slot, self.p.global_types.len);
         @memset(self.globals, .none);
         self.initialized = try self.heap.alloc(bool, self.p.global_types.len);
@@ -16829,6 +16872,9 @@ const Machine = struct {
         const secondary = self.renderCleanupFailure() catch return error.OutOfMemory;
         const identity = self.failureIdentity() catch return error.OutOfMemory;
         var captured: CleanupFailure = .{
+            // Preserve the cycle across rendering and unwind so a waiting
+            // module.load can return its typed error after cleanup.
+            .module_cycle = primary == .result_failure and primary.result_failure.kind == .module_cycle,
             .failure = if (worker) |active_worker|
                 try self.captureWorkerFault(active_worker, primary, identity)
             else if (primary == .result_failure and primary.result_failure.cli_stop != null and self.handlesCliStop())
@@ -19031,8 +19077,183 @@ const Machine = struct {
         }
     }
 
+    // The waiting machine owns every partially bound call. While it waits
+    // its frame (including the receiver slot) stays live and unchanged.
+    const ModuleAccess = enum { direct, checked_result, erased_result };
+    const Delegation = struct {
+        child: *ChildModule,
+        inst: ir.Inst,
+        previous_cwd: []const u8,
+        state: enum { running, finished, failed, expired } = .running,
+        action: union(enum) {
+            initialize,
+            value: ModuleAccess,
+            call: struct {
+                export_index: u32,
+                resolved: []Slot,
+                next: usize = 0,
+                awaiting: ?usize = null,
+                cache_key: ?[]const u8 = null,
+            },
+        },
+    };
+
+    fn delegate(self: *Machine, child: *ChildModule, inst: ir.Inst, action: @FieldType(Delegation, "action")) void {
+        const owner = child.machine;
+        std.debug.assert(self.delegation == null);
+        self.delegation = .{ .child = child, .inst = inst, .action = action, .previous_cwd = owner.cwd };
+        owner.module_parent = self;
+        owner.module_root = self.module_root orelse self;
+        owner.module_depth = self.module_depth + self.frames.items.len;
+        owner.inherited_deadline = if (self.nearestWithin()) |deadline| deadline.when else null;
+        owner.capture_return = action != .initialize;
+        owner.cwd = self.cwd;
+    }
+
+    fn endDelegation(self: *Machine) void {
+        const task = self.delegation.?;
+        self.delegation = null;
+        const owner = task.child.machine;
+        owner.restoreModuleCwd(task.previous_cwd);
+        owner.module_parent = null;
+        owner.module_root = null;
+        owner.inherited_deadline = null;
+        owner.capture_return = false;
+        owner.initializing = false;
+        if (task.action == .call) {
+            for (task.action.call.resolved) |value| self.release(value);
+            self.heap.free(task.action.call.resolved);
+        }
+        self.release(.{ .module_handle = task.child });
+    }
+
+    fn startModuleCall(self: *Machine, child: *ChildModule, index: u32, inst: ir.Inst, key: ?[]const u8, supplied: []const Slot) (Error || error{Failed})!void {
+        try self.checkModuleDepth(inst.span);
+        const exported = child.machine.p.exports[index];
+        const resolved = try self.heap.alloc(Slot, exported.parameter_names.len);
+        const invocation = self.instantiateModule(child.image, child.machine, inst.span) catch |err| {
+            self.heap.free(resolved);
+            return err;
+        };
+        for (supplied, resolved[0..supplied.len]) |value, *arg| arg.* = share(value);
+        @memset(resolved[supplied.len..], .none);
+        self.delegate(invocation, inst, .{ .call = .{ .export_index = index, .resolved = resolved, .next = supplied.len, .cache_key = key } });
+        errdefer self.endDelegation();
+        try self.advanceModuleCall();
+    }
+
+    // A default is a function in the child's program. It can delegate too,
+    // so retain the argument cursor until that function has returned.
+    fn advanceModuleCall(self: *Machine) (Error || error{Failed})!void {
+        const task = &self.delegation.?;
+        const call = &task.action.call;
+        const owner = task.child.machine;
+        const exported = owner.p.exports[call.export_index];
+        const target = exported.function.?;
+        const inst = task.inst;
+        const slots = self.slotsOf(self.frames.items[self.frames.items.len - 1]);
+        while (call.next < call.resolved.len) {
+            const i = call.next;
+            call.next += 1;
+            if (call.cache_key == null) {
+                const args = self.operands(inst.c);
+                const arg = args[3 + i];
+                if (arg != ir.none) {
+                    const method = self.p.module_contracts[args[0]].methods[args[1]];
+                    const dynamic = method.params[i] == .any;
+                    call.resolved[i] = if (dynamic) try self.copyModuleData(slots[arg], inst.span, 0) else share(slots[arg]);
+                    const actual = owner.p.slot_types[owner.p.functions[target].slots.start + i];
+                    if (dynamic and actual != .any) {
+                        var path: SchemaPath = .{};
+                        if (try owner.checkSchema(call.resolved[i], actual, &path, 0, .require, null) != null) {
+                            const view: ir.types.View = .{ .descs = owner.p.types };
+                            return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(call.resolved[i]), .expected = null, .expected_name = try view.name(self.arena, actual) } });
+                        }
+                    }
+                    continue;
+                }
+            }
+            const thunk = exported.parameter_thunks[i];
+            if (thunk == ir.none) return self.fail(.{ .rendered = "err: dynamic module default is unavailable\n" });
+            try owner.newFrame(thunk, ir.none, ir.none);
+            call.awaiting = i;
+            task.state = .running;
+            return;
+        }
+        try owner.newFrame(target, ir.none, ir.none);
+        owner.frames.items[0].boxes_unit = call.cache_key != null and owner.p.functions[target].ret == .unit;
+        @memcpy(owner.slotsOf(owner.frames.items[0])[0..call.resolved.len], call.resolved);
+        @memset(call.resolved, .none);
+        call.awaiting = null;
+        task.state = .running;
+    }
+
+    fn resumeModule(self: *Machine) (Error || error{Failed, WithinExpired})!Step {
+        const task = &self.delegation.?;
+        const owner = task.child.machine;
+        const inst = task.inst;
+        const dest = &self.slotsOf(self.frames.items[self.frames.items.len - 1])[inst.a];
+        defer if (task.state != .running) self.endDelegation();
+        if (task.state == .expired) return error.WithinExpired;
+        if (task.state == .failed) {
+            if (task.action == .initialize and owner.module_cycle) {
+                self.store(dest, try self.boxFailure(moduleCycle().failure));
+                return .next;
+            }
+            return self.moduleExecutionFailure(owner, inst.span);
+        }
+        switch (task.action) {
+            .initialize => {
+                try (self.module_root orelse self).rememberModule(task.child);
+                self.store(dest, try self.successValue(share(.{ .module_handle = task.child })));
+            },
+            .value => |mode| self.store(dest, try self.takeModuleValue(owner, mode == .direct)),
+            .call => |call| {
+                if (call.awaiting) |index| {
+                    call.resolved[index] = try self.takeChildReturn(owner);
+                    try self.advanceModuleCall();
+                } else if (call.cache_key) |key| {
+                    const value = try self.takeChildReturn(owner);
+                    errdefer self.release(value);
+                    try self.saveCachedCall(key, value, task.child);
+                    self.store(dest, value);
+                } else self.store(dest, try self.takeModuleReturn(owner, inst.span));
+            },
+        }
+        return .next;
+    }
+
+    fn takeChildReturn(self: *Machine, owner: *Machine) error{Failed}!Slot {
+        const value = owner.returned orelse return self.fail(.{ .rendered = "err: dynamic module call returned no value\n" });
+        owner.returned = null;
+        return value;
+    }
+
+    // A child suspends only its own instruction stream. Completion returns
+    // to the ordinary step/failure path of the waiting parent.
     fn drive(self: *Machine) (Error || error{Failed})!u8 {
+        var active = self;
         while (true) {
+            const status = active.driveLocal() catch |err| switch (err) {
+                error.Failed => {
+                    const parent = active.module_parent orelse return error.Failed;
+                    parent.delegation.?.state = .failed;
+                    active = parent;
+                    continue;
+                },
+                else => |other| return other,
+            };
+            if (status) |code| {
+                const parent = active.module_parent orelse return code;
+                if (parent.delegation.?.state == .running) parent.delegation.?.state = .finished;
+                active = parent;
+            } else active = active.delegation.?.child.machine;
+        }
+    }
+
+    fn driveLocal(self: *Machine) (Error || error{Failed})!?u8 {
+        while (true) {
+            if (self.delegation) |task| if (task.state == .running) return null;
             if (self.unwinds.items.len != 0 and !self.unwinds.items[self.unwinds.items.len - 1].active) {
                 const index = self.unwinds.items.len - 1;
                 var job = self.unwinds.items[index];
@@ -19236,6 +19457,7 @@ const Machine = struct {
                         }
                         if (self.frames.items.len == 0) {
                             self.releaseCapturedPayload(failure);
+                            self.module_cycle = failure.module_cycle;
                             self.failure = failure.failure;
                             self.failure_rendered = failure.rendered;
                             self.failure_secondary = failure.secondary;
@@ -19270,7 +19492,9 @@ const Machine = struct {
                         if (scope == null or job.owner != scope.?.owner) {
                             self.popFrame();
                             if (self.frames.items.len == 0) {
-                                self.parallel_worker.?.canceled = true;
+                                if (self.module_parent) |parent| {
+                                    parent.delegation.?.state = .expired;
+                                } else self.parallel_worker.?.canceled = true;
                                 return 0;
                             }
                             try self.unwindWithin(scope);
@@ -19744,6 +19968,7 @@ const Machine = struct {
     }
 
     fn step(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
+        if (self.delegation != null) return self.resumeModule();
         const event = try self.runInstructions();
         if (event != .returned or self.hook_frame != self.frames.items.len) return event;
         const value = event.returned;
@@ -21278,8 +21503,13 @@ const Machine = struct {
                     }
                 },
                 .module_load => {
+                    try self.checkModuleDepth(inst.span);
                     const value = switch (try self.loadChild(s[inst.b].path.bytes, inst.span)) {
                         .child => |child| try self.successValue(share(.{ .module_handle = child })),
+                        .initialize => |child| {
+                            self.delegate(child, inst, .initialize);
+                            return .next;
+                        },
                         .failure => |failure| try self.boxFailure(failure),
                     };
                     self.store(&s[inst.a], value);
@@ -21297,11 +21527,11 @@ const Machine = struct {
                     const slots = self.p.slot_types[function.slots.start..function.slots.end()];
                     const contract = self.p.types[@intFromEnum(slots[inst.b])].module_handle;
                     const value = self.p.module_contracts[contract].values[inst.c];
-                    const result = try self.readModuleValue(s[inst.b].module_handle, value.name, if (slots[inst.a] == value.ty) .direct else .checked_result, inst.span);
+                    const result = try self.readModuleValue(s[inst.b].module_handle, value.name, if (slots[inst.a] == value.ty) .direct else .checked_result, inst) orelse return .next;
                     self.store(&s[inst.a], result);
                 },
                 .module_get => {
-                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], .erased_result, inst.span);
+                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], .erased_result, inst) orelse return .next;
                     self.store(&s[inst.a], result);
                 },
                 .module_callable => {
@@ -21321,53 +21551,8 @@ const Machine = struct {
                         .module_callable => |callable| .{ callable.child, callable.export_index },
                         else => unreachable,
                     };
-                    const exported = child.machine.p.exports[export_index];
-                    const target = exported.function.?;
-                    const prior_cwd = child.machine.cwd;
-                    child.machine.cwd = self.cwd;
-                    defer child.machine.restoreModuleCwd(prior_cwd);
-                    var resolved: [8]Slot = @splat(.none);
-                    defer for (&resolved) |*value| self.release(value.*);
-                    child.machine.capture_return = true;
-                    defer child.machine.capture_return = false;
-                    for (args[3..], 0..) |arg, i| {
-                        if (arg != ir.none) {
-                            resolved[i] = if (method.params[i] == .any)
-                                try self.copyModuleData(s[arg], inst.span, 0)
-                            else
-                                share(s[arg]);
-                            const program = child.machine.p;
-                            const actual = program.slot_types[program.functions[target].slots.start + i];
-                            if (method.params[i] == .any and actual != .any) {
-                                var path: SchemaPath = .{};
-                                if (try child.machine.checkSchema(resolved[i], actual, &path, 0, .require, null) != null) {
-                                    const view: ir.types.View = .{ .descs = program.types };
-                                    return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(resolved[i]), .expected = null, .expected_name = try view.name(self.arena, actual) } });
-                                }
-                            }
-                            continue;
-                        }
-                        const thunk = exported.parameter_thunks[i];
-                        if (thunk == ir.none) return self.fail(.{ .rendered = "err: dynamic module default is unavailable\n" });
-                        try child.machine.newFrame(thunk, ir.none, ir.none);
-                        _ = child.machine.drive() catch |err| switch (err) {
-                            error.Failed => return self.moduleExecutionFailure(child.machine, inst.span),
-                            else => |other| return other,
-                        };
-                        resolved[i] = child.machine.returned orelse return self.fail(.{ .rendered = "err: dynamic module default returned no value\n" });
-                        child.machine.returned = null;
-                    }
-                    try child.machine.newFrame(target, ir.none, ir.none);
-                    const slots = child.machine.slotsOf(child.machine.frames.items[0]);
-                    for (args[3..], 0..) |_, i| {
-                        slots[i] = resolved[i];
-                        resolved[i] = .none;
-                    }
-                    _ = child.machine.drive() catch |err| switch (err) {
-                        error.Failed => return self.moduleExecutionFailure(child.machine, inst.span),
-                        else => |other| return other,
-                    };
-                    self.store(&s[inst.a], try self.takeModuleReturn(child.machine, inst.span));
+                    try self.startModuleCall(child, export_index, inst, null, &.{});
+                    return .next;
                 },
                 .stream_open => {
                     const cursor = try self.heap.create(StreamCursor);
@@ -22433,8 +22618,15 @@ const Machine = struct {
         try self.checkCallTarget(target, span);
     }
 
+    fn checkModuleDepth(self: *Machine, span: u32) error{Failed}!void {
+        try self.checkTestDeadline();
+        if (self.module_depth + self.frames.items.len - 1 >= max_call_depth) {
+            return self.fail(.{ .runtime_error = .{ .kind = "stack-overflow", .message = "too many calls are open", .span = span } });
+        }
+    }
+
     fn checkCallTarget(self: *Machine, target: u32, span: u32) error{Failed}!void {
-        if (self.frames.items.len - 1 >= max_call_depth) {
+        if (self.module_depth + self.frames.items.len - 1 >= max_call_depth) {
             return self.fail(.{ .stack_overflow = .{ .span = span, .callee = target } });
         }
         const callee = self.p.functions[target];
@@ -22529,7 +22721,7 @@ const Machine = struct {
         defer scratch_arena.deinit();
         const scratch = scratch_arena.allocator();
         var key: std.Io.Writer.Allocating = .init(scratch);
-        key.writer.print("{d}:{d}:{d}:", .{ if (foreign) |child| @intFromPtr(child) else 0, target, arguments.len }) catch return error.OutOfMemory;
+        key.writer.print("{d}:{d}:{d}:", .{ if (foreign) |child| @intFromPtr(child.image) else 0, target, arguments.len }) catch return error.OutOfMemory;
         for (arguments) |argument| {
             const bad = cacheKeyValue(.{ .descs = self.p.types }, scratch, &key.writer, argument) catch return error.OutOfMemory;
             if (bad) |name| return self.fail(.{ .runtime_error = .{
@@ -22558,28 +22750,8 @@ const Machine = struct {
             return;
         }
         const owned_key = try self.arena.dupe(u8, key.written());
-        if (exported) |entry| {
-            owner.capture_return = true;
-            defer owner.capture_return = false;
-            const resolved = try self.heap.alloc(Slot, function.params);
-            defer self.heap.free(resolved);
-            for (arguments, resolved[0..arguments.len]) |value, *argument| argument.* = share(value);
-            @memset(resolved[arguments.len..], .none);
-            defer for (resolved) |*value| self.release(value.*);
-            for (resolved[arguments.len..], entry.parameter_thunks[arguments.len..]) |*argument, thunk| {
-                if (thunk == ir.none) return self.fail(.{ .rendered = "err: dynamic module default is unavailable\n" });
-                try owner.newFrame(thunk, ir.none, ir.none);
-                argument.* = try self.runCachedForeign(owner);
-            }
-            try owner.newFrame(target, ir.none, ir.none);
-            owner.frames.items[0].boxes_unit = function.ret == .unit;
-            @memcpy(owner.slotsOf(owner.frames.items[0])[0..resolved.len], resolved);
-            @memset(resolved, .none);
-            const value = try self.runCachedForeign(owner);
-            errdefer self.release(value);
-            try self.saveCachedCall(owned_key, value, foreign);
-            self.store(&slots[inst.a], value);
-            return;
+        if (foreign) |child| {
+            return self.startModuleCall(child, callback.module_callable.export_index, inst, owned_key, arguments);
         }
         const call_target = if (function.call_entrypoints) |entries| self.p.extra[entries.start + arguments.len - required] else target;
         try self.checkCallTarget(call_target, inst.span);
@@ -22592,15 +22764,6 @@ const Machine = struct {
         for (arguments, to[0..arguments.len]) |argument, *slot| slot.* = share(argument);
     }
 
-    fn runCachedForeign(self: *Machine, owner: *Machine) (Error || error{Failed})!Slot {
-        _ = owner.drive() catch |err| switch (err) {
-            error.Failed => return self.fail(.{ .rendered = try self.arena.dupe(u8, try owner.renderFailure()) }),
-            else => |other| return other,
-        };
-        const value = owner.returned orelse return self.fail(.{ .rendered = "err: dynamic module call returned no value\n" });
-        owner.returned = null;
-        return if (value == .str and value.str.obj == null) self.ownStr(try self.heap.dupe(u8, value.str.bytes)) else value;
-    }
 
     // On allocation failure a nested cd may still own the current path.
     // Restore its outermost saved path without bypassing releaseCleanup.
@@ -22623,8 +22786,7 @@ const Machine = struct {
     }
 
     fn takeModuleReturn(self: *Machine, owner: *Machine, span: u32) (Error || error{Failed})!Slot {
-        const value = owner.returned orelse return self.fail(.{ .rendered = "err: dynamic module call returned no value\n" });
-        owner.returned = null;
+        const value = try self.takeChildReturn(owner);
         switch (value) {
             .str => |part| if (part.obj == null) return self.ownStr(try self.heap.dupe(u8, part.bytes)),
             .result_ok => |ok| if (ok) |result| {
