@@ -13341,7 +13341,18 @@ const Machine = struct {
             .test_calls => return self.recordedCalls(if (args.get(1)) |op| op.str.bytes else "", result_type),
             .test_linux_fake, .test_unix_fake => return self.installHostFake(call, args, span),
             .archive_compress, .archive_decompress, .archive_decompress_bytes => return self.archiveCodecCall(call, args, result_type, scratch, span),
-            .path_with_ext => return self.ownPath(try withExtension(self.heap, args.path(0), args.get(1).?.str.bytes)),
+            .path_with_ext => {
+                const ext = args.get(1).?.str.bytes;
+                if (std.mem.indexOfAny(u8, ext, "/\x00") != null)
+                    return self.fail(.{ .runtime_error = .{ .kind = "path-extension", .message = "path extensions cannot contain '/' or NUL", .span = span } });
+                return self.ownPath(try withExtension(self.heap, args.path(0), ext));
+            },
+            .path_ext_or => {
+                const name = pathBasename(args.path(0));
+                const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse 0;
+                if (dot == 0) return share(args.get(1).?);
+                return self.ownStr(try lossyUtf8(self.heap, name[dot + 1 ..]));
+            },
             .path_ext => {
                 const extension = std.fs.path.extension(args.path(0));
                 const text = if (extension.len == 0) "" else try lossyUtf8(scratch, extension[1..]);

@@ -3591,6 +3591,35 @@ test "dirname removes the last component without normalizing dots or path bytes"
     try expectRejected(arena, m.program(), "bad path dirname");
 }
 
+test "path ext_or distinguishes hidden files, missing suffixes and trailing dots" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try zxsh.prepare(arena, "extensions.xsh",
+        \\let fallback = "no" + "ne"
+        \\assert p".profile".ext_or(fallback) == "none"
+        \\assert p"plain".ext_or(fallback: fallback) == "none"
+        \\assert p"file.".ext_or(fallback) == ""
+        \\assert p"dir.ext/.name.tar.gz/".ext_or(fallback) == "gz"
+        \\assert p"file.ext/.".ext_or(fallback) == "none"
+        \\assert p"/".ext_or(fallback) == "none"
+        \\assert (b"file.\xff" as Path).ext_or(fallback) == "�"
+        \\let relative: RelPath = p"a.txt"
+        \\assert relative.ext_or(fallback) == "txt"
+        \\assert p"file.txt".with_ext("") == p"file"
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    try expectFirstCode(arena, "let x = p\"file\".ext_or(3)\n", "check.type-mismatch");
+    try expectFirstCode(arena, "let x = p\"file\".ext_or()\n", "check.arity");
+    for ([_][]const u8{ "/", "a\\0b" }) |bad| {
+        const source = try std.fmt.allocPrint(arena, "let _ = p\"file\".with_ext(\"{s}\")\n", .{bad});
+        const ran = try runCounted(arena, source, &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "err: path-extension: path extensions cannot contain '/' or NUL") != null);
+    }
+}
+
 test "path padding counts display scalars and keeps the native bytes" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -17745,7 +17745,7 @@ const Checker = struct {
             if (try self.byteLengthMigration(m, receiver)) |ret| return ret;
             if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
-            if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+            if (pathHostMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .digest) return self.digestMethod(e, m);
             if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
@@ -17989,7 +17989,7 @@ const Checker = struct {
             return .poison;
         }
         if (receiver == .fs_root) return self.checkRootMethod(e, m);
-        if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        if (pathHostMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .digest) return self.digestMethod(e, m);
         if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
@@ -19852,6 +19852,12 @@ const Checker = struct {
         return self.checkHostCall(e, call.?, m.args, m.named);
     }
 
+    fn pathHostMethod(receiver: Type, name: []const u8) ?host.Call {
+        if (receiver == .path) return host.find(.path_method, "Path", name);
+        if (receiver == .rel_path and std.mem.eql(u8, name, "ext_or")) return .path_ext_or;
+        return null;
+    }
+
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const signature = call.signature();
         const result = try host.resultType(signature, &self.facts.table, self.arena);
@@ -19962,7 +19968,8 @@ const Checker = struct {
             try self.checkJsonValues(e, signature.params, args, named);
             for (self.diags.items.items[before..]) |*diagnostic| {
                 const duplicate = std.mem.startsWith(u8, diagnostic.message, "parameter `");
-                const missing = method and signature.owner != .root_method and std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
+                const missing = method and signature.owner != .root_method and call != .path_ext_or and
+                    std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
                 if (duplicate or missing) diagnostic.code = "check.named-arg";
                 try self.spellHostRequireHelp(diagnostic);
             }
