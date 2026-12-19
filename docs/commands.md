@@ -419,6 +419,25 @@ fixture, inventory, counts and every test verdict. It writes only a strict
 superset of the current Linux `passing.txt` and prints both receipt hashes
 for the commit. It cannot drop IDs, update the frontier or qualify a release.
 
+### Buildlib fleet checks
+
+Use Buildlib `650b363d` or later with its Python test environment active.
+Set `BUILDLIB_REPO` to the absolute checkout path. Run just the fleet
+workload with
+
+```sh
+./zig build zxsh-buildlib -Dtarget=x86_64-linux-musl -Dzxsh-buildlib="$BUILDLIB_REPO"
+```
+
+Pass the same `-Dzxsh-buildlib` option to `zxsh-parity` to include the
+workload on every qualification run. Both steps use the same ReleaseSafe
+artifacts. The Buildlib wrapper runs its unchanged `all` plan with
+`--runtime zxsh`, prints the resolved local paths and SHA-256 digests,
+and fails the build on a workload failure. The default Rust mode still
+requires shipped product provenance.
+
+### Historical Z4 replay
+
 To replay the 14-file Z4 closing set on Linux, use the XSH verification
 build at `2c92eebef38921a7177569b86d12e3c5a4bd7936` and a matching BPOZ build.
 The HTTPS fixtures launch bare `python3.15` for both the server and its

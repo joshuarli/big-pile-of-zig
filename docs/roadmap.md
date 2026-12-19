@@ -1293,7 +1293,7 @@ differences, and the frontier update with the two test timeouts above.
 
 ### Fleet compatibility (2026-12-18)
 
-At buildlib `7f256669`, all 32 XSH files checked and 25 native tests passed. For the ReleaseSafe replay, use the unchanged `benchmarks/xsh_check.py` plan returned by `area_plan("all")`. Check its entries with zxsht, run the 12 exact test IDs, check the install entries with the module path set to the XSH directory and run all 11 steps with zxsh via `run_step`. This passed, including concurrent installation and recovery, with 381 Python tests passed and 30 skipped. The outer wrapper requires a shipped Rust runtime identity, so this replay verifies behavior only.
+At Buildlib `7f256669`, all 32 XSH files checked and 25 native tests passed. Buildlib `650b363d` adds explicit runtime selection to the wrapper and retains the same workload. Include [Buildlib fleet checks](commands.md#buildlib-fleet-checks) in Linux qualification. The full wrapper with zxsh passed the 12 selected native tests and all 11 steps, including concurrent installation and recovery, with 381 Python tests passed and 30 skipped. Production runtime selection remains unchanged.
 
 Run `zxsht check ./*.xsh` in `stuff/xsh/repomod` with the repository's `xsht-config.ini` present. At `aeeb8d85`, the original 149 files produced 997 diagnostics, down from 1,524. At `2ab35d38`, 411 files produced 2,157 diagnostics, including 1,234 path joins. Pinned Rust also rejects path division. Stage that change for a future target. Keep working the current target's inference, typed Result fallbacks and method handling separately.
 
