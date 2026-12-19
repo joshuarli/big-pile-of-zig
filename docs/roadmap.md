@@ -515,6 +515,15 @@ can legitimately gain gaps when a construct that hid later ones becomes
 supported; the update prints each such file, and the commit body lists
 them with the construct that unmasked them. Never edit these files by hand.
 
+Linux also supports [monotonic promotion](commands.md) while disagreements
+remain. Two complete qualifying runs of the same build must agree on every
+verdict. Only matching passes and skips enter the regression baseline.
+Keep the candidate and local receipts until promotion, and record both
+receipt hashes and the tested commit in the promotion commit. The native
+compatibility gate continues to reject differences, rejections, missing or
+extra IDs and spurious passes. The frontier and release gates retain their
+own requirements.
+
 A pass can be spurious: an expected-failure test passes because zxsh emits
 the expected code for the wrong reason. A ratchet id may leave
 `passing.txt` only when the commit shows its pass rested on a diagnostic

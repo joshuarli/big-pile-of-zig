@@ -101,7 +101,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'apps' / 'zxsh'
 PINS = APP / 'compat' / 'pins.json'
 SELECTION = APP / 'parity' / 'selection.tsv'
-# Committed progress baselines, rewritten only by --update-baseline.
+# Committed progress baselines.
 PROGRESS = APP / 'compat' / 'progress'
 FRONTIER = PROGRESS / 'frontier.tsv'
 PASSING = PROGRESS / 'passing.txt'
@@ -2277,6 +2277,104 @@ def read_lines(path: Path) -> list[str]:
     return [line for line in path.read_text(encoding='utf-8').splitlines() if line and not line.startswith('#')]
 
 
+def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str, str]], baseline: set[str]) -> set[str]:
+    previous = None
+    finished = None
+    for run in runs:
+        if any(run[key] != value for key, value in expected.items()):
+            raise ValueError('native qualification provenance mismatch')
+        start = datetime.datetime.strptime(run['run'].split('-')[0], '%Y%m%dT%H%M%SZ').replace(tzinfo=datetime.timezone.utc)
+        end = datetime.datetime.fromisoformat(run['finished'])
+        if end <= start or (finished and start <= finished):
+            raise ValueError('need two distinct completed native runs in chronological order')
+        finished = end
+        verdicts = {}
+        counts = dict.fromkeys(('passed', 'skipped', 'unsupported', 'differ', 'rejected', 'spurious',
+                                'needs_environment', 'upstream_race', 'not_ratcheted', 'missing', 'extra'), 0)
+        files = {f'native/{path}': tests for path, tests in recorded.items()}
+        for case in run['cases']:
+            tests = files.pop(case['id'], None)
+            if tests is None:
+                raise ValueError('duplicate or unknown native file')
+            if tests.keys() != case['tests'].keys():
+                raise ValueError(f'incomplete or extra test IDs in {case["id"]}')
+            bad = False
+            for key, verdict in case['tests'].items():
+                if verdict not in counts or verdict in ('missing', 'extra'):
+                    raise ValueError(f'invalid verdict for {key}')
+                if verdict in ('passed', 'skipped') and verdict != tests[key]:
+                    live = case.get('recorded_failures_in_reference_now', {}).get(key)
+                    if live != verdict or not live_reference_needed(key, tests[key], 'differ', {'outcome': verdict}, LINUX):
+                        raise ValueError(f'unverified live outcome for {key}')
+                counts[verdict] += 1
+                verdicts[key] = verdict
+                bad |= verdict in ('differ', 'rejected', 'spurious')
+            if case['verdict'] != ('differ' if bad else 'match'):
+                raise ValueError(f'inconsistent file verdict for {case["id"]}')
+        counts.update(files=len(recorded), tests=len(verdicts))
+        if files or any(run['counts'][key] != value for key, value in counts.items()):
+            raise ValueError('incomplete native coverage or inconsistent totals')
+        if run['counts']['ratchet'] != 'new' or run['counts']['slow_in_reference']:
+            raise ValueError('need a complete native gain without losses or slow reference cases')
+        if previous is not None and verdicts != previous:
+            raise ValueError('native runs disagree')
+        previous = verdicts
+    if len(runs) != 2 or not previous:
+        raise ValueError('need two complete native receipts')
+    ids = {key for key, verdict in previous.items() if verdict in ('passed', 'skipped')}
+    if not baseline or not baseline < ids:
+        raise ValueError('promotion must strictly extend the committed baseline')
+    return ids
+
+
+def unique_entries(pairs: list[tuple[str, object]]) -> dict:
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError('duplicate JSON key in native receipt')
+    return values
+
+
+def promote_native(target: str, names: list[str]) -> int:
+    scope = NativeScope(APP / 'compat', LINUX, target)
+    execution = os.environ.get('ZXSH_PARITY_EXECUTION', '')
+    if not execution.startswith('linux-x86-64-fixture:') or source_state(ROOT).changes:
+        raise ValueError('promotion requires the Linux fixture and a clean checkout')
+    runs = []
+    for name in names:
+        if not re.fullmatch(r'[0-9]{8}T[0-9]{6}Z-native-[0-9]+', name):
+            raise ValueError('expected a native run ID')
+        path = SCRATCH / 'receipts' / f'{name}.json'
+        raw = path.read_bytes()
+        run = json.loads(raw, object_pairs_hook=unique_entries)
+        if run['run'] != name or path.is_symlink():
+            raise ValueError('receipt name mismatch or symlink')
+        print(f'zxsh-parity: {name} sha256 {hashlib.sha256(raw).hexdigest()}')
+        runs.append(run)
+    revision = runs[0]['bpoz']['revision']
+    if not re.fullmatch('[0-9a-f]{40}', revision):
+        raise ValueError('invalid qualification revision')
+    git(ROOT, 'merge-base', '--is-ancestor', revision, 'HEAD')
+    git(ROOT, 'diff', '--exit-code', '--quiet', revision, 'HEAD', '--', '.', ':!docs', ':!TODO.md', ':!scripts/zxsh-parity.py')
+    reference = reference_binary(target, build_xsht=True, build_helper=True).resolve()
+    tool = Path(runs[0]['candidate']['path'])
+    if tool.name != 'zxsht' or not tool.resolve().is_relative_to(ROOT / '.zig-cache') or tool != tool.resolve():
+        raise ValueError('expected a local zxsht build artifact')
+    tests = native_inputs(scope, reference, tool, True)
+    expected = {
+        'mode': 'native', 'class': 'qualifying', 'target': target, 'native_platform': LINUX,
+        'case_set': digest(tests), 'execution': execution, 'diagnostics': 'structure',
+        'fixture_tools': describe_fixture_tools(fixture_tools()),
+        'host': {'system': platform.system(), 'release': platform.release(), 'machine': platform.machine()},
+        'bpoz': {'revision': revision, 'tree': git(ROOT, 'rev-parse', revision + '^{tree}'), 'dirty': False, 'changes': []},
+        'candidate': {'path': str(tool), 'sha256': digest(tool), 'origin': 'build'},
+        'reference': {'path': str(reference), 'sha256': digest(reference), 'provenance': reference_provenance(target)},
+    }
+    recorded = recorded_outcomes(tests)
+    baseline = scope.path('progress', 'passing.txt')
+    ids = promotion_ids(runs, expected, recorded, set(read_lines(baseline)))
+    return int(passing_ratchet(ids, sorted(recorded), [], True, baseline, platform_name=LINUX) != 'held')
+
+
 def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], update: bool,
                     baseline_path: Path = PASSING, drop: frozenset[str] = frozenset(), platform_name: str = 'macos-arm64') -> str:
     """Fails when a test id that matched its recorded outcome in the
@@ -2291,7 +2389,8 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
             raise
         baseline = set()
         missing_baseline = True
-    in_scope = {case_id for case_id in baseline if case_id.partition('::')[0] in set(paths)}
+    selected = set(paths)
+    in_scope = {case_id for case_id in baseline if case_id.partition('::')[0] in selected} if only else baseline
     lost = sorted(in_scope - as_recorded)
     gained = sorted(as_recorded - baseline)
     for case_id in lost:
@@ -2317,7 +2416,7 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
         die('--update-baseline needs a full native run, without --native-only')
     baseline_path.parent.mkdir(parents=True, exist_ok=True)
     baseline_path.write_text(f'# Native test ids that match their recorded {platform_name} outcome. Written by\n'
-                       f'# `scripts/zxsh-parity.py --native ZXSHT --update-baseline`; never edit by hand.\n'
+                       '# `scripts/zxsh-parity.py` via --update-baseline or --promote-native; never edit by hand.\n'
                        + ''.join(f'{case_id}\n' for case_id in sorted(as_recorded)), encoding='utf-8')
     print(f'zxsh-parity: ratchet: wrote {len(as_recorded)} ids to {baseline_path}')
     return 'held'
@@ -3662,6 +3761,8 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     dropped = passing.read_text(encoding='utf-8').endswith(f'{first}::t1\n') and f'{first}::t2' not in passing.read_text(encoding='utf-8')
     table['passing-drop-written'] = ('dropped' if dropped else 'kept', 'dropped')
     passing.write_text(kept, encoding='utf-8')
+    table['passing-whole-file-lost'] = (quietly(lambda: passing_ratchet(set(), [], [], True, passing)), 'lost')
+    table.update(promotion_controls())
     failures = 0
     for label, (outcome, expected) in table.items():
         ok = outcome == expected
@@ -3671,6 +3772,38 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
         print('FAIL control passing-lost-not-recorded: the baseline was rewritten')
         failures += 1
     return len(table), failures
+
+
+def promotion_controls() -> dict:
+    expected = {'class': 'qualifying', 'candidate': {'origin': 'build', 'sha256': 'a'}, 'case_set': 'b',
+                'target': 'pin', 'bpoz': {'dirty': False}, 'reference': {'sha256': 'c'}, 'execution': 'fixture'}
+    recorded = {'f': {'f::a': 'passed', 'f::b': 'skipped', 'f::c': 'passed', 'f::d': 'passed'}}
+    counts = dict.fromkeys(('unsupported', 'rejected', 'needs_environment', 'upstream_race',
+                            'not_ratcheted', 'missing', 'extra', 'slow_in_reference'), 0)
+    counts.update(files=1, tests=4, passed=1, skipped=1, differ=1, spurious=1, ratchet='new')
+    case = {'id': 'native/f', 'verdict': 'differ', 'tests': dict(recorded['f'], **{'f::c': 'spurious', 'f::d': 'differ'})}
+    first = dict(expected, run='20260101T000000Z-native-1', finished='2026-01-01T00:01:00+00:00', cases=[case], counts=counts)
+    second = dict(first, run='20260101T000200Z-native-2', finished='2026-01-01T00:03:00+00:00')
+
+    def check(other: dict, baseline: str = 'f::a') -> set[str]:
+        try:
+            return promotion_ids([first, other], expected, recorded, {baseline})
+        except ValueError:
+            return set()
+
+    controls = {'promotion-mixed': (check(second), {'f::a', 'f::b'}),
+                'promotion-lost': (check(second, 'old::id'), set())}
+    for label, changes in {
+        'reused': first, 'exploratory': {'class': 'exploratory'}, 'dirty': {'bpoz': {'dirty': True}},
+        'candidate': {'candidate': {'origin': 'supplied'}}, 'pin': {'target': 'other'},
+        'inventory': {'case_set': 'other'}, 'reference': {'reference': {}}, 'fixture': {'execution': 'native'},
+        'partial': {'cases': []}, 'duplicate': {'cases': [case, case]}, 'counts': {'counts': dict(counts, passed=2)},
+        'missing': {'cases': [dict(case, tests={})]}, 'loss': {'counts': dict(counts, ratchet='lost')},
+        'unstable': {'cases': [dict(case, tests={**case['tests'], 'f::c': 'differ', 'f::d': 'spurious'})]},
+        'skip': {'cases': [dict(case, tests={**case['tests'], 'f::a': 'skipped', 'f::b': 'passed'})]},
+    }.items():
+        controls[f'promotion-{label}'] = (check({**second, **changes}), set())
+    return controls
 
 
 def native_inputs(scope: NativeScope, reference: Path, tool: Path, update: bool) -> Path:
@@ -3774,6 +3907,7 @@ def main() -> int:
     parser.add_argument('--sweep', action='store_true')
     parser.add_argument('--native', type=Path, metavar='ZXSHT',
                         help='run native tests, or with --self-test run native preparation controls, with this zxsht')
+    parser.add_argument('--promote-native', nargs=2, metavar='RUN', help='protect repeated Linux matches from two complete qualifying receipts')
     parser.add_argument('--native-only', action='append', default=[], metavar='PREFIX')
     parser.add_argument('--frontier', type=Path, metavar='ZXSHT', help='count what zxsht check refuses per native file')
     parser.add_argument('--update-baseline', action='store_true',
@@ -3794,6 +3928,13 @@ def main() -> int:
     DIAGNOSTICS = options.diagnostics
     pins = load_pins()
     target = pins['target']
+    if options.promote_native:
+        if len(sys.argv) != 4:
+            die('--promote-native takes only two native run IDs')
+        try:
+            return promote_native(target, options.promote_native)
+        except (KeyError, TypeError, AttributeError, OSError, ValueError, subprocess.CalledProcessError) as error:
+            die(f'cannot promote native results: {error}')
     if options.update_baseline and options.native is None and options.frontier is None:
         die('--update-baseline needs --native or --frontier')
     if options.drop and (options.native is None or not options.update_baseline):

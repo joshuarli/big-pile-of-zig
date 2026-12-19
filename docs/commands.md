@@ -403,6 +403,22 @@ The macOS arm64 profile measured about one minute of test execution.
 --update-baseline` and the same with `--frontier`; `docs/roadmap.md`
 "Progress ratchet" has the rules.
 
+To protect new Linux matches while compatibility still fails, run the full
+`./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
+twice in the same clean checkout and fixture. Keep the build cache intact.
+Use the two native run IDs printed by the gate, oldest first, without
+the `.json` extension.
+
+```sh
+sh scripts/zxsh-parity-gate.sh --promote-native "$first" "$second"
+```
+
+Use only trusted local receipts from these builds. They are unsigned. The
+command verifies the retained reference, candidate digest, source revision,
+fixture, inventory, counts and every test verdict. It writes only a strict
+superset of the current Linux `passing.txt` and prints both receipt hashes
+for the commit. It cannot drop IDs, update the frontier or qualify a release.
+
 To replay the 14-file Z4 closing set on Linux, use the XSH verification
 build at `2c92eebef38921a7177569b86d12e3c5a4bd7936` and a matching BPOZ build.
 The HTTPS fixtures launch bare `python3.15` for both the server and its
