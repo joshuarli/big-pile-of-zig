@@ -14363,6 +14363,117 @@ test "lint fix converges cascade fixes in one invocation" {
     try testing.expectEqualStrings(fixed, repeated);
 }
 
+test "value pipelines keep whole calls, input order and propagation" {
+    const header =
+        \\pure inc(n: Int) -> Int { n + 1 }
+        \\pure combine(left: Int, right: Int) -> Int { left + right }
+        \\proc read() -> Result[Int] { 1 }
+        \\proc stage(n: Int) -> Result[Int] { n + 1 }
+        \\
+    ;
+    const source = header ++
+        \\pure make(n: Int) -> Int {
+        \\  let a = inc(n)
+        \\  return combine(n, a)
+        \\}
+        \\let start = 3
+        \\let safe = combine(start, inc(0))
+        \\let other = inc(1)
+        \\let named = combine(2, right: other)
+        \\let temp = inc(1)
+        \\let result = combine(inc(2), temp)
+        \\let direct = stage(read()?)?
+        \\
+    ;
+    const expected = header ++
+        \\pure make(n: Int) -> Int {
+        \\  return inc(n) |> combine(n, _)
+        \\}
+        \\let start = 3
+        \\let safe = inc(0) |> combine(start, _)
+        \\let named = inc(1) |> combine(2, right: _)
+        \\let result = inc(1) |> combine(inc(2), _)
+        \\let direct = read()? |> stage(_)?
+        \\
+    ;
+    try expectPipelineFix(source, expected, 0);
+}
+
+test "value pipelines refuse methods, unstable arguments, imprecise types and retained references" {
+    const source =
+        \\pure inc(n: Int) -> Int { n + 1 }
+        \\pure combine(left: Int, right: Int) -> Int { left + right }
+        \\type Cell = {value: Int}
+        \\pure makeCell() -> Cell { Cell(1) }
+        \\pure readCell(cell: Cell) -> Int { cell.value }
+        \\let record = readCell(makeCell())
+        \\proc stage(root: Path) [fs, error] {
+        \\  fs.symlink(root.parent(), "link")
+        \\}
+        \\var kept: List[Int] = []
+        \\kept = kept.push(combine(1, 2))
+        \\let added = kept.push(combine(2, 3))
+        \\let nested_method = inc("hi".byte_len())
+        \\let method_temp = "hi".byte_len()
+        \\let next_method = inc(method_temp)
+        \\let both = combine(inc(1), inc(2))
+        \\let deep = 1 + combine(1, inc(2))
+        \\var changing = 2
+        \\let unstable = combine(changing, inc(3))
+        \\let temp = inc(1)
+        \\let used = combine(2, temp)
+        \\let hold = {temp}
+        \\let repeat = inc(2)
+        \\let doubled = combine(repeat, repeat)
+        \\let typed: Int = inc(3)
+        \\let explicit = combine(typed, 2)
+        \\let read_again = inc(4)
+        \\let once = combine(1, read_again)
+        \\let twice = f"{read_again}"
+        \\let less = combine("hello".byte_len(), inc(2))
+        \\let later = inc(2)
+        \\let unseen = combine(later, later + 1)
+        \\print $later
+        \\
+    ;
+    try expectPipelineFix(source, source, 0);
+}
+
+test "value pipelines warn without deleting comments" {
+    const source =
+        \\pure inc(n: Int) -> Int { n + 1 }
+        \\pure combine(left: Int, right: Int) -> Int { left + right }
+        \\let carry = inc(1)
+        \\# Keep this.
+        \\let selected = combine(2, carry)
+        \\let noted = combine(
+        \\  3, # retain this
+        \\  inc(3),
+        \\)
+        \\
+    ;
+    try expectPipelineFix(source, source, 2);
+}
+
+fn expectPipelineFix(source: []const u8, expected: []const u8, warnings: usize) !void {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "pipeline.xsh", .data = source });
+    for (0..2) |_| {
+        const fixed = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-value-pipeline", "pipeline.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = @intFromBool(warnings != 0) }, fixed.term);
+        try testing.expectEqual(warnings, std.mem.count(u8, fixed.stderr, "warn[lint.prefer-value-pipeline]"));
+        try testing.expectEqualStrings(expected, try tmp.dir.readFileAlloc(testing.io, "pipeline.xsh", arena, .limited(4096)));
+    }
+}
+
 test "private proc return edits are opt-in and preserve imported records and expected types" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
