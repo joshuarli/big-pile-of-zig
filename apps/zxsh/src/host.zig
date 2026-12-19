@@ -536,6 +536,20 @@ pub const Call = enum(u32) {
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
     }
+
+    pub fn traceApi(call: Call) []const u8 {
+        const ids = comptime blk: {
+            @setEvalBranchQuota(100000);
+            var table: std.EnumArray(Call, []const u8) = undefined;
+            for (std.enums.values(Call)) |tag| {
+                const sig = tag.signature();
+                const prefix = if (sig.owner.receiver() != null) "method." else "module.";
+                table.set(tag, prefix ++ sig.module ++ "." ++ sig.name);
+            }
+            break :blk table;
+        };
+        return ids.get(call);
+    }
 };
 
 pub const Arg = enum {
