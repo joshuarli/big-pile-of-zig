@@ -2003,7 +2003,10 @@ const RecoverableError = struct {
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
 };
 
+const TraceDiagnostic = struct { span: u32, detail: RuntimeTrace.Failure };
+
 const CleanupFailure = struct {
+    diagnostic: ?*const TraceDiagnostic = null,
     failure: Failure,
     rendered: ?[]const u8,
     secondary: []const u8,
@@ -2126,6 +2129,10 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
             }
             try host.out.flush();
             try host.err.writeAll(try m.renderFailure());
+            if (m.diagnostic) |diag_event| {
+                const trace = m.host.trace.?;
+                _ = try trace.child("runtime.error", null, null, m.host.source, m.p.spans[diag_event.span], trace.script, .{ .runtime_error = diag_event.detail });
+            }
             try host.err.flush();
             return if (m.failure.? == .null_unwrapped) 70 else if (m.failure.? == .dynamic_unsupported) 2 else 3;
         },
@@ -2545,6 +2552,7 @@ const Machine = struct {
     outer_recoveries: std.ArrayList(Recovery) = .empty,
     failure: ?Failure = null,
     failure_rendered: ?[]const u8 = null,
+    diagnostic: ?*const TraceDiagnostic = null,
     failure_secondary: ?[]const u8 = null,
     failure_identity: ?[]const u8 = null,
     named_failure_labels: std.AutoHashMapUnmanaged(ErrorVariantIdentity, []const u8) = .empty,
@@ -2578,7 +2586,8 @@ const Machine = struct {
     running_hook: ir.HookSignal = .interrupt,
     hook_deadline: ?std.Io.Clock.Timestamp = null,
     hook_escalated: bool = false,
-    hook_trace_parent: ?usize = null,
+    interrupted_trace: ?struct { start: RuntimeTrace.Start, target: []const u8, span: u32 } = null,
+    trace_calls: std.ArrayList(TraceCall) = .empty,
     hook_trace_span: u32 = ir.none,
     interrupted_command: ?ProcessHandle = null,
     interrupted_stream: ?u32 = null,
@@ -2604,6 +2613,7 @@ const Machine = struct {
 
     fn deinit(self: *Machine) void {
         if (self.signal_capture) |capture| capture.restore();
+        self.trace_calls.deinit(self.heap);
         while (self.frames.items.len != 0) self.popFrame();
         for (self.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
         if (self.interrupted_command) |*command| self.stopHandle(command, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
@@ -5982,7 +5992,62 @@ const Machine = struct {
 
     // Frames ------------------------------------------------------------
 
+    const TraceCall = struct {
+        start: RuntimeTrace.Start,
+        owner_depth: usize,
+        result_kind: []const u8,
+        name: []const u8,
+        api: ?[]const u8,
+        span: u32,
+    };
+
+    fn traceParent(self: *Machine) RuntimeTrace.Start {
+        if (self.interrupted_trace) |pending| if (self.hook_frame == self.frames.items.len) return pending.start;
+        return if (self.trace_calls.getLastOrNull()) |call| call.start else self.host.trace.?.script;
+    }
+
+    fn traceEnter(self: *Machine, kind: []const u8, result_kind: []const u8, name: []const u8, api: ?[]const u8, span: u32) Error!void {
+        try self.trace_calls.append(self.heap, .{
+            .start = try self.host.trace.?.child(kind, name, api, self.host.source, self.p.spans[span], self.traceParent(), .none),
+            .owner_depth = self.frames.items.len,
+            .result_kind = result_kind,
+            .name = name,
+            .api = api,
+            .span = span,
+        });
+    }
+
+    fn traceApi(self: *Machine, api: []const u8, span: u32) Error!void {
+        const method = std.mem.startsWith(u8, api, "method.");
+        try self.traceEnter(if (method) "method.call" else "module.call", if (method) "method.result" else "module.result", api[7..], api, span);
+    }
+
+    // A cache miss runs its callback on the VM stack. Close both scopes
+    // once control returns to the caller, including during failure unwind.
+    fn traceReturned(self: *Machine) Error!void {
+        while (self.trace_calls.getLastOrNull()) |call| {
+            if (call.owner_depth < self.frames.items.len) break;
+            _ = self.trace_calls.pop();
+            try self.host.trace.?.finish(call.result_kind, call.name, call.api, self.host.source, self.p.spans[call.span], call.start, .none, call.name);
+        }
+    }
+
+    fn popTracedFrame(self: *Machine) Error!void {
+        self.popFrame();
+        try self.traceReturned();
+    }
+
     fn newFrame(self: *Machine, func: u32, ret_slot: u32, call_span: u32) Error!void {
+        const f = self.p.functions[func];
+        if (self.host.trace != null and call_span != ir.none) switch (f.kind) {
+            .pure => try self.traceEnter("pure.enter", "pure.exit", f.name, null, call_span),
+            .proc => try self.traceEnter("proc.enter", "proc.exit", f.name, null, call_span),
+            else => {},
+        };
+        try self.pushFrame(func, ret_slot, call_span);
+    }
+
+    fn pushFrame(self: *Machine, func: u32, ret_slot: u32, call_span: u32) Error!void {
         const f = self.p.functions[func];
         const base: u32 = @intCast(self.stack.items.len);
         try self.frames.ensureUnusedCapacity(self.heap, 1);
@@ -16833,9 +16898,11 @@ const Machine = struct {
             else if (recovery == observer) recoverable else try self.recoverableResultFailure(failure, base),
             else => null,
         } else null;
+        const diagnostic = self.diagnostic;
         const secondary = self.renderCleanupFailure() catch return error.OutOfMemory;
         const identity = self.failureIdentity() catch return error.OutOfMemory;
         var captured: CleanupFailure = .{
+            .diagnostic = diagnostic,
             .failure = if (worker) |active_worker|
                 try self.captureWorkerFault(active_worker, primary, identity)
             else if (primary == .result_failure and primary.result_failure.cli_stop != null and self.handlesCliStop())
@@ -16865,6 +16932,7 @@ const Machine = struct {
         if (self.failure.? == .result_failure) self.release(.{ .result_fail = self.failure.?.result_failure });
         self.failure = null;
         self.failure_rendered = null;
+        self.diagnostic = null;
         self.failure_secondary = null;
         self.failure_identity = null;
         return captured;
@@ -17154,11 +17222,11 @@ const Machine = struct {
             stream.finished = true;
             self.release(result);
             if (frame.stream_close_action) |action| {
-                self.popFrame();
+                try self.popTracedFrame();
                 self.unwinds.items[action].active = false;
                 return;
             }
-            self.popFrame();
+            try self.popTracedFrame();
             const caller = self.frames.items[self.frames.items.len - 1];
             self.store(&self.slotsOf(caller)[frame.ret_slot], .none);
             return;
@@ -17167,7 +17235,7 @@ const Machine = struct {
             errdefer self.release(result);
             try self.saveCachedCall(key, result, null);
         }
-        self.popFrame();
+        try self.popTracedFrame();
         if (self.frames.items.len != 0 and frame.ret_slot != ir.none) {
             const caller = self.frames.items[self.frames.items.len - 1];
             const completed: Slot = if ((frame.completes_as_result or frame.wraps_proc_result) and (result == .none or result == .unit)) .{ .result_ok = null } else if (frame.wraps_proc_result and result != .result_ok and result != .result_fail) blk: {
@@ -19235,7 +19303,7 @@ const Machine = struct {
                         const interrupted = self.hook_frame == self.frames.items.len and self.interrupted_command != null;
                         if (self.hook_frame == self.frames.items.len) try self.traceHookEnd();
                         if (self.frames.items[job.owner].stream) |stream| stream.finished = true;
-                        self.popFrame();
+                        try self.popTracedFrame();
                         if (interrupted and failure.failure != .dynamic_unsupported and failure.failure != .null_unwrapped) {
                             self.releaseCapturedPayload(failure);
                             try self.beginUnwind(.{ .exit = 3 }, self.frames.items[self.frames.items.len - 1].cleanup_base);
@@ -19245,6 +19313,7 @@ const Machine = struct {
                             self.releaseCapturedPayload(failure);
                             self.failure = failure.failure;
                             self.failure_rendered = failure.rendered;
+                            self.diagnostic = failure.diagnostic;
                             self.failure_secondary = failure.secondary;
                             self.failure_identity = failure.identity;
                             return error.Failed;
@@ -19275,7 +19344,7 @@ const Machine = struct {
                             self.releaseCapturedPayload(secondary);
                         }
                         if (scope == null or job.owner != scope.?.owner) {
-                            self.popFrame();
+                            try self.popTracedFrame();
                             if (self.frames.items.len == 0) {
                                 self.parallel_worker.?.canceled = true;
                                 return 0;
@@ -19310,7 +19379,7 @@ const Machine = struct {
                         }
                         const action = self.unwinds.items[context.target];
                         if (job.owner > action.owner) {
-                            self.popFrame();
+                            try self.popTracedFrame();
                             const owner = self.frames.items.len - 1;
                             const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
                             try self.beginUnwind(.{ .action_failure = context }, base);
@@ -19322,7 +19391,7 @@ const Machine = struct {
                     .interrupt_action => |target| {
                         const action = self.unwinds.items[target];
                         if (job.owner > action.owner) {
-                            self.popFrame();
+                            try self.popTracedFrame();
                             const owner = self.frames.items.len - 1;
                             const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
                             try self.beginUnwind(.{ .interrupt_action = target }, base);
@@ -19344,7 +19413,7 @@ const Machine = struct {
                         const stream = if (self.hook_frame == self.frames.items.len) self.interrupted_stream else null;
                         const cleanup_hook = self.hook_in_cleanup and self.hook_frame == self.frames.items.len;
                         if (self.hook_frame == self.frames.items.len) try self.traceHookEnd();
-                        self.popFrame();
+                        try self.popTracedFrame();
                         if (cleanup_hook) {
                             if (self.decidedEntryOutcome()) |outcome| {
                                 if (!job.hook_return and status != 0) {
@@ -19647,7 +19716,7 @@ const Machine = struct {
             .escalate => "signal.escalate",
             .forward => "signal.forward",
         };
-        _ = try trace.begin(kind, name, null, self.host.source, self.p.spans[at], self.hook_trace_parent orelse trace.script.id, .{ .signal = .{
+        _ = try trace.child(kind, name, null, self.host.source, self.p.spans[at], if (self.interrupted_trace) |pending| pending.start else self.traceParent(), .{ .signal = .{
             .signal_name = name,
             .signal_number = ir.hookSignalNumber(signal),
             .phase = switch (event) {
@@ -19668,6 +19737,10 @@ const Machine = struct {
         const signal = self.running_hook;
         try self.traceSignal(.exit, signal, self.signal_hooks[@intFromEnum(signal)].?.span);
         try self.traceSignal(.forward, signal, self.hook_trace_span);
+        if (self.interrupted_trace) |pending| {
+            self.interrupted_trace = null;
+            try self.traceCancellation(pending.start, pending.target, pending.span, ir.hookSignalNumber(signal));
+        }
     }
 
     fn startHook(self: *Machine, signal: ir.HookSignal) Error!void {
@@ -19677,7 +19750,8 @@ const Machine = struct {
             try self.traceSignal(.received, signal, self.hook_trace_span);
             try self.traceSignal(.enter, signal, hook.span);
         }
-        try self.newFrame(hook.target, ir.none, hook.span);
+        // Hook scopes already have signal.hook events, not proc calls.
+        try self.pushFrame(hook.target, ir.none, hook.span);
         self.running_hook = signal;
         self.hook_deadline = timeoutDeadline(self.host.io, hook.pre_cancel_ms);
         self.swapHookCaptures(signal);
@@ -20859,13 +20933,22 @@ const Machine = struct {
                 },
                 .host_call => {
                     const call: host_api.Call = @enumFromInt(inst.c);
+                    if (self.host.trace != null and inst.span != ir.none) try self.traceApi(call.traceApi(), inst.span);
                     if (call == .utils_cache) {
                         try self.checkTestDeadline();
-                        try self.cachedCall(frame.*, inst);
+                        self.cachedCall(frame.*, inst) catch |err| {
+                            try self.traceReturned();
+                            return err;
+                        };
+                        try self.traceReturned();
                         return .next;
                     }
                     const result_type = self.p.slot_types[f.slots.start + inst.a];
-                    const result = try self.hostCall(call, .{ .slots = s, .indexes = self.operands(inst.b) }, result_type, inst.d, inst.span);
+                    const result = self.hostCall(call, .{ .slots = s, .indexes = self.operands(inst.b) }, result_type, inst.d, inst.span) catch |err| {
+                        try self.traceReturned();
+                        return err;
+                    };
+                    try self.traceReturned();
                     self.store(&s[inst.a], result);
                 },
                 .fs_root_metadata, .fs_root_readlink => {
@@ -21176,6 +21259,7 @@ const Machine = struct {
                     }
                 },
                 .test_eq, .test_ne => {
+                    if (self.host.trace != null and inst.span != ir.none) try self.traceApi(if (inst.op == .test_eq) "module.test.eq" else "module.test.ne", inst.span);
                     if (self.equal(frame.*, inst.b, inst.c) == (inst.op == .test_eq)) {
                         self.store(&s[inst.a], .{ .result_ok = null });
                     } else {
@@ -21189,6 +21273,7 @@ const Machine = struct {
                         const family = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])].typed_result.failure;
                         self.store(&s[inst.a], try self.comparisonFailure(family, message));
                     }
+                    try self.traceReturned();
                 },
                 .test_ok => {
                     if (s[inst.b].boolean) {
@@ -21528,7 +21613,7 @@ const Machine = struct {
                         const words = try self.heap.alloc([]const u8, args.len);
                         defer self.heap.free(words);
                         for (words, args) |*word, arg| word.* = s[arg].str.bytes;
-                        break :start try trace.begin("core.call", name, api, self.host.source, at, trace.script.id, .{ .core = words });
+                        break :start try trace.child("core.call", name, api, self.host.source, at, self.traceParent(), .{ .core = words });
                     } else null else null;
                     for (args, 0..) |arg, i| {
                         if (i != 0) try w.writeByte(' ');
@@ -22021,7 +22106,14 @@ const Machine = struct {
                     for (args) |operand| plan.items.appendAssumeCapacity(if (operand == ir.none) @as(Slot, .none) else share(s[operand]));
                     self.store(&s[inst.a], .{ .command = plan });
                 },
-                .process_run => try self.commandPlan(s, inst, inst.b, null),
+                .process_run => {
+                    if (self.host.trace != null and inst.span != ir.none) try self.traceApi("module.process.run", inst.span);
+                    self.commandPlan(s, inst, inst.b, null) catch |err| {
+                        try self.traceReturned();
+                        return err;
+                    };
+                    if (self.interrupted_trace == null) try self.traceReturned();
+                },
                 .spawn_operand_check => try self.checkSpawnOperand(s[inst.a], @enumFromInt(inst.b), inst.span),
                 .spawn_env_list => {
                     var joined: std.ArrayList(u8) = .empty;
@@ -23999,6 +24091,8 @@ const Machine = struct {
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(self.heap);
         for (words) |word| try argv.append(self.heap, commandWordBytes(word));
+        var trace_env: std.ArrayList(RuntimeTrace.Environment) = .empty;
+        defer trace_env.deinit(self.heap);
         var environment = try self.activeEnv().clone(self.heap);
         defer environment.deinit();
         if (values[3] == .record) for (values[3].record.names, values[3].record.values) |field, value| {
@@ -24029,6 +24123,7 @@ const Machine = struct {
                 return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values cannot contain NUL", .span = inst.span } });
             }
             try environment.put(field.name, text);
+            if (self.host.trace != null) try trace_env.append(self.heap, .{ .name = field.name, .value = environment.get(field.name).? });
         };
         if (values[3] == .map) {
             const entries = values[3].map.items.items;
@@ -24045,6 +24140,7 @@ const Machine = struct {
                     return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values cannot contain NUL", .span = inst.span } });
                 }
                 try environment.put(name, bytes);
+                if (self.host.trace != null) try trace_env.append(self.heap, .{ .name = name, .value = bytes });
             }
         }
         var scratch = std.heap.ArenaAllocator.init(self.heap);
@@ -24163,6 +24259,12 @@ const Machine = struct {
         const clock = if (self.host.scripts) |host| host.clock else null;
         const inherited = options.process_group == .inherited;
         const shared_launch = inherited or self.parallel_worker != null;
+        const started = if (self.host.trace) |trace|
+            try trace.child("run.start", target, "run", self.host.source, self.p.spans[inst.span], self.traceParent(), .{
+                .run_start = .{ .target = target, .args = argv.items[1..], .cwd = cwd orelse self.cwd, .env = trace_env.items },
+            })
+        else
+            null;
         if (clock) |active| if (!(if (shared_launch) active.beginWorkerLaunch() else active.beginChildLaunch())) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         const launched = process.Child.spawn(self.host.gpa, self.host.io, options);
         var child = launched catch |err| {
@@ -24202,6 +24304,7 @@ const Machine = struct {
             if (err == error.Interrupted) {
                 try self.saveInterruptedCommand(child, clock);
                 transferred = true;
+                if (started) |start| self.interrupted_trace = .{ .start = start, .target = try self.arena.dupe(u8, target), .span = inst.span };
                 return;
             }
             if (err == error.OutOfMemory) return error.OutOfMemory;
@@ -24245,6 +24348,7 @@ const Machine = struct {
             return;
         }
         if (relay.signal != 0) {
+            if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
             const message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{relay.signal});
             const canceled = try self.failureValue(message, "canceled", inst.span);
             canceled.result_fail.origin = null;
@@ -24253,6 +24357,7 @@ const Machine = struct {
             return;
         }
         const status: ProcessStatus = switch (result.term) { .exited => |code| .{ .exited = code }, .signal, .stopped => |signal| .{ .signal = signal } };
+        if (started) |start| try self.traceRunEnd(start, target, inst.span, child.status.pid, status, null);
         if (observation) |file| try self.notePreparationRefusal(file, argv.items, inst.span);
         if (try self.rejectedExitStatus(accept, status, inst.span)) |failure| {
             self.store(&s[inst.a], failure);
@@ -24839,6 +24944,22 @@ const Machine = struct {
         return self.storeRunCapture(&s[inst.a], kind, result_type, status, &captured, inst.span);
     }
 
+    fn traceCancellation(self: *Machine, start: RuntimeTrace.Start, target: []const u8, span: u32, signal: u8) Error!void {
+        const message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{signal});
+        try self.traceRunEnd(start, target, span, null, .{ .signal = signal }, .{ .kind = "canceled", .message = message });
+    }
+
+    fn traceRunEnd(self: *Machine, start: RuntimeTrace.Start, target: []const u8, span: u32, pid: ?i32, status: ProcessStatus, failure: ?RuntimeTrace.Failure) Error!void {
+        const observed: RuntimeTrace.Status = switch (status) {
+            .exited => |code| .{ .kind = "exit", .code = code, .success = code == 0 },
+            .signal => |signal| .{ .kind = "signal", .code = @intCast(signal), .success = false },
+            .exec => .{ .kind = "exec", .code = null, .success = false },
+        };
+        try self.host.trace.?.finish("run.end", null, "run", self.host.source, self.p.spans[span], start, .{
+            .run_end = .{ .pid = pid, .status = observed, .failure = failure },
+        }, target);
+    }
+
     fn runProcess(self: *Machine, s: []Slot, inst: ir.Inst, form: ?ir.RunForm, result_type: ir.Type) (Error || error{Failed, WithinExpired})!void {
         const io = self.host.io;
         const flags: ir.RunFlags = @bitCast(if (form == null) inst.b else inst.c);
@@ -24887,7 +25008,7 @@ const Machine = struct {
         defer scratch.deinit();
         const target = argv[0];
         const started = if (self.host.trace) |trace|
-            try trace.begin("run.start", target, "run", self.host.source, self.p.spans[inst.span], trace.script.id, .{
+            try trace.child("run.start", target, "run", self.host.source, self.p.spans[inst.span], self.traceParent(), .{
                 .run_start = .{ .target = target, .args = argv[1..], .cwd = self.cwd, .env = trace_env.items },
             })
         else
@@ -24985,14 +25106,17 @@ const Machine = struct {
             captured = (if (stdin_bytes) |bytes| child.exchange(self.heap, io, bytes, collect_options) else child.output(self.heap, io, collect_options)) catch |err| {
                 if (err == error.Interrupted) {
                     try self.saveInterruptedCommand(child, launch_clock);
-                    if (started) |start| self.hook_trace_parent = start.id;
                     transferred = true;
+                    if (started) |start| self.interrupted_trace = .{ .start = start, .target = try self.arena.dupe(u8, target), .span = inst.span };
                     return;
                 }
                 return self.commandFailed(.{ .spawn = err }, argv, inst.span);
             };
             const output = captured.?;
-            if (relay.signal != 0 and !(scope_first and output.timed_out)) return self.commandCanceled(relay.signal, inst.span);
+            if (relay.signal != 0 and !(scope_first and output.timed_out)) {
+                if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
+                return self.commandCanceled(relay.signal, inst.span);
+            }
             if (output.stdout_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured stdout exceeded the capture limit", .span = inst.span } });
             if (output.stderr_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured stderr exceeded the capture limit", .span = inst.span } });
             if (output.timed_out) {
@@ -25007,8 +25131,8 @@ const Machine = struct {
             if (child.waitChecking(io, wait_deadline, relay.checkpoint()) catch |err| {
                 if (err == error.Interrupted) {
                     try self.saveInterruptedCommand(child, launch_clock);
-                    if (started) |start| self.hook_trace_parent = start.id;
                     transferred = true;
+                    if (started) |start| self.interrupted_trace = .{ .start = start, .target = try self.arena.dupe(u8, target), .span = inst.span };
                     return;
                 }
                 return self.commandFailed(.{ .spawn = err }, argv, inst.span);
@@ -25022,6 +25146,7 @@ const Machine = struct {
                 const signal = shutdown.primary.load(.acquire);
                 if (signal != 0) {
                     _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+                    if (started) |start| try self.traceCancellation(start, target, inst.span, signal);
                     if (unchecked_status) return;
                     return self.commandCanceled(signal, inst.span);
                 }
@@ -25030,6 +25155,7 @@ const Machine = struct {
             if (scope_first) return self.expireRun(&child, &relay, argv, inst.span);
             if (relay.signal != 0) {
                 _ = child.killGroup(io) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+                if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
                 if (unchecked_status) return;
                 return self.commandCanceled(relay.signal, inst.span);
             }
@@ -25046,6 +25172,7 @@ const Machine = struct {
             return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
         };
         if (relay.signal != 0) {
+            if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
             if (unchecked_status) return;
             return self.commandCanceled(relay.signal, inst.span);
         }
@@ -25053,21 +25180,23 @@ const Machine = struct {
             .exited => |code| .{ .exited = code },
             .signal, .stopped => |signal| .{ .signal = signal },
         };
-        if (started) |start| {
-            const observed_status: RuntimeTrace.Status = switch (term) {
-                .exited => |code| .{ .kind = "exit", .code = code, .success = code == 0 },
-                .signal, .stopped => .{ .kind = "signal", .code = null, .success = false },
-            };
-            try self.host.trace.?.finish("run.end", null, "run", self.host.source, self.p.spans[inst.span], start, .{
-                .run_end = .{ .pid = child.status.pid, .status = observed_status },
-            }, target);
-        }
-        if (observation) |file| try self.notePreparationRefusal(file, argv, inst.span);
         const accepted = switch (status) {
             .exited => |code| if (accept) |codes| code < 256 and codes.isSet(code) else code == 0,
             .signal, .exec => false,
         };
         const status_data = accept == null and (form == .status or form == .capture_text or form == .capture_bytes);
+        if (started) |start| {
+            const failure: ?RuntimeTrace.Failure = if (!accepted and !status_data) failed: {
+                const summary = try self.commandSummary(argv, switch (status) {
+                    .exited => |code| .{ .exited = code },
+                    .signal => |signal| .{ .signal = @intCast(signal) },
+                    .exec => unreachable,
+                });
+                break :failed .{ .kind = summary.label.?, .message = summary.detail.text.bytes };
+            } else null;
+            try self.traceRunEnd(start, target, inst.span, child.status.pid, status, failure);
+        }
+        if (observation) |file| try self.notePreparationRefusal(file, argv, inst.span);
         if (!accepted and !status_data) {
             if (accept != null) return switch (status) {
                 .exited => |code| self.rejectedExit(argv[0], code, inst.span),
@@ -25726,8 +25855,16 @@ const Machine = struct {
         return self.fail(.{ .command = .{ .kind = kind, .argv = kept, .span = span } });
     }
 
+    fn traceDiagnostic(self: *Machine, span: u32, kind: []const u8, message: []const u8) error{OutOfMemory}!?*const TraceDiagnostic {
+        if (self.host.trace == null or span == ir.none) return null;
+        const event = try self.arena.create(TraceDiagnostic);
+        event.* = .{ .span = span, .detail = .{ .kind = try self.arena.dupe(u8, kind), .message = try self.arena.dupe(u8, message) } };
+        return event;
+    }
+
     fn reportRuntimeError(self: *Machine, w: *std.Io.Writer, worker: ?*const WorkerFault, kind: []const u8, message: []const u8, at: u32) Error!void {
         const detail = try self.workerMessage(worker, try self.contextMessage(message, 0));
+        if (worker == null) self.diagnostic = try self.traceDiagnostic(at, kind, detail);
         const source = if (worker) |fault| fault.source else self.host.source;
         try diag.render(w, source, .{ .code = "runtime.error", .message = detail, .span = self.p.spans[at], .label = "" });
         try w.print("err: {s}: {s}\n", .{ kind, detail });
@@ -26013,17 +26150,16 @@ const Machine = struct {
                 try details.writer.writeByte('\n');
                 const in_producer = self.frames.items[self.frames.items.len - 1].stream != null;
                 const needs_excerpt = if (in_producer) self.streamFailureNeedsExcerpt() else crossed;
-                if (needs_excerpt or self.entryDeferSpan() != null) {
-                    switch (c.kind) {
-                        .exited => |code| try w.print("err[runtime.error]: `{s}` exited with status {d}\n", .{ name, code }),
-                        .signal => |signal| try w.print("err[runtime.error]: `{s}` was terminated by signal {d}\n", .{ name, signal }),
-                        .not_found => try w.print("err[runtime.error]: `{s}` failed to execute: {s}\n", .{ name, try executableNotFound(self.arena, name) }),
-                        .exec_format => try w.print("err[runtime.error]: `{s}` failed to execute: executable format error\n", .{name}),
-                        .not_executable => |reason| try w.print("err[runtime.error]: `{s}` failed to execute: {s}\n", .{ name, reason.message() }),
-                        .spawn => |err| try w.print("err[runtime.error]: `{s}` failed to execute: {s}\n", .{ name, @errorName(err) }),
-                    }
-                    try w.writeAll(details.written());
-                    try diag.excerpt(w, source, self.p.spans[c.span], "");
+                const exiting_proc = if (self.activeAction()) |index| blk: {
+                    const job = self.unwinds.items[index];
+                    break :blk job.owner != 0 and job.mode == .exit;
+                } else false;
+                if (needs_excerpt or exiting_proc or self.entryDeferSpan() != null) {
+                    const summary = try self.commandSummary(c.argv, c.kind);
+                    // Entry defers report their own diagnostic during cleanup.
+                    // Only a propagated failure reaches the script boundary.
+                    if (worker == null and self.entryDeferSpan() == null) self.diagnostic = try self.traceDiagnostic(c.span, summary.label.?, summary.detail.text.bytes);
+                    try diag.render(w, source, .{ .code = "runtime.error", .message = summary.detail.text.bytes, .span = self.p.spans[c.span], .label = "" });
                 }
                 switch (c.kind) {
                     .exited => |code| try w.print("err: `{s}` exited {d}\n", .{ name, code }),

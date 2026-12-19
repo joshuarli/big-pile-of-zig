@@ -21,6 +21,7 @@ pub const Trace = struct {
 
     pub const Start = struct {
         id: usize,
+        depth: usize,
         timestamp: std.Io.Timestamp,
         time_us: i96,
     };
@@ -45,6 +46,7 @@ pub const Trace = struct {
         message: []const u8,
     };
     pub const Environment = struct { name: []const u8, value: []const u8 };
+    pub const Failure = struct { kind: []const u8, message: []const u8 };
     pub const Payload = union(enum) {
         none,
         signal: struct {
@@ -61,7 +63,8 @@ pub const Trace = struct {
         },
         core: []const []const u8,
         run_start: struct { target: []const u8, args: []const []const u8, cwd: []const u8, env: []const Environment },
-        run_end: struct { pid: ?i32 = null, status: ?Status = null },
+        run_end: struct { pid: ?i32 = null, status: ?Status = null, failure: ?Failure = null },
+        runtime_error: Failure,
         result_propagate: struct { kind: []const u8, chain: ?ErrorChain },
         retry_attempt: struct { attempt: u64, max_attempts: u64, next_delay_ms: ?u64, @"error": ?ErrorDetail, selected: ?bool, stop_reason: ?[]const u8 },
     };
@@ -110,16 +113,24 @@ pub const Trace = struct {
     }
 
     pub fn begin(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, parent: ?usize, payload: Payload) Error!Start {
+        return self.beginAt(kind, name, api, source, span, parent, @intFromBool(parent != null), payload);
+    }
+
+    pub fn child(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, parent: Start, payload: Payload) Error!Start {
+        return self.beginAt(kind, name, api, source, span, parent.id, parent.depth + 1, payload);
+    }
+
+    fn beginAt(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, parent: ?usize, depth: usize, payload: Payload) Error!Start {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
         const start: Start = .{
             .id = self.count + 1,
+            .depth = depth,
             .timestamp = .now(self.io, .awake),
             .time_us = @divTrunc(std.Io.Timestamp.now(self.io, .real).nanoseconds, std.time.ns_per_us),
         };
         self.count += 1;
         if (self.count <= self.limit and self.raw and self.format != .flamegraph) {
-            const depth: usize = if (payload == .signal and parent != self.script.id) 2 else @intFromBool(parent != null);
             try self.event(kind, name, api, try self.location(source, span), parent, depth, start, null, payload);
         }
         return start;
@@ -134,18 +145,18 @@ pub const Trace = struct {
         if (self.count > self.limit) return;
         self.timed += 1;
         const at = try self.location(source, span);
-        const script = api == null;
+        const script = start.depth == 0;
         if (script) self.script_us = duration;
         if (command) |target| {
             try self.samples.append(self.output.allocator, .{
                 .name = try self.output.allocator.dupe(u8, target),
-                .kind = api.?[0 .. std.mem.indexOfScalar(u8, api.?, '.') orelse api.?.len],
+                .kind = kind[0 .. std.mem.indexOfScalar(u8, kind, '.') orelse kind.len],
                 .us = duration,
                 .location = at,
             });
         }
         if (self.raw and self.format != .flamegraph) {
-            try self.event(kind, name, api, at, start.id, @intFromBool(!script), start, duration, payload);
+            try self.event(kind, name, api, at, start.id, start.depth, start, duration, payload);
         }
     }
 
@@ -227,9 +238,14 @@ pub const Trace = struct {
                 try self.jsonBytes(json, run.target);
                 try json.objectField("type");
             },
+            .runtime_error => |failure| {
+                try json.objectField("error");
+                try json.write(failure);
+                try json.objectField("type");
+            },
             .run_end => |run| {
                 try json.objectField("error");
-                try json.write(null);
+                try json.write(run.failure);
                 try json.objectField("pid");
                 try json.write(run.pid);
                 try json.objectField("status");
@@ -267,6 +283,7 @@ pub const Trace = struct {
             .core => "core",
             .run_start => "run.start",
             .run_end => "run.end",
+            .runtime_error => "runtime.error",
             .result_propagate => "result.propagate",
             .retry_attempt => "retry.attempt",
         });
@@ -334,6 +351,7 @@ pub const Trace = struct {
                     try out.writeByte('}');
                 }
             },
+            .runtime_error => |failure| try textFailure(out, failure),
             .run_end => |run| {
                 if (run.pid) |pid| try out.print(" pid={d}", .{pid});
                 if (run.status) |status| {
@@ -341,8 +359,17 @@ pub const Trace = struct {
                     if (status.code) |code| try out.print("{d}", .{code}) else try out.writeAll("null");
                     try out.writeByte('}');
                 }
+                if (run.failure) |failure| try textFailure(out, failure);
             },
         }
+    }
+
+    fn textFailure(out: *std.Io.Writer, failure: Failure) std.Io.Writer.Error!void {
+        try out.writeAll(" error={kind:");
+        try textBytes(out, failure.kind);
+        try out.writeAll(" message:");
+        try textBytes(out, failure.message);
+        try out.writeByte('}');
     }
 
     fn textArgs(out: *std.Io.Writer, args: []const []const u8) std.Io.Writer.Error!void {

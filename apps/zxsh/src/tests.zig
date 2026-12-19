@@ -17649,6 +17649,87 @@ test "trace runs proc and module calls and keeps script output on stdout" {
     try testing.expect(std.mem.indexOf(u8, result.stderr, "trace summary") != null);
 }
 
+test "trace brackets cache hits, callback returns and failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    for ([_][]const u8{
+        \\pure identity(value: Str) -> Str { value }
+        \\let a = utils.cache(identity, ["same"]).require(Str)?
+        \\let b = utils.cache(identity, ["same"]).require(Str)?
+        \\assert a == b
+        ,
+        \\proc failing(value: Int) -> Int { 1 / (value - value) }
+        \\let _ = utils.cache(failing, [1])
+        ,
+    }, 0..) |source, i| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "cache.xsh", .data = source });
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "trace", "--raw", "--trace-format", "jsonl", "cache.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(i == 0, result.term == .exited and result.term.exited == 0);
+        try testing.expectEqual(@as(usize, if (i == 0) 4 else 2), std.mem.count(u8, result.stderr, "\"api_id\":\"module.utils.cache\""));
+        const enter = if (i == 0) "\"kind\":\"pure.enter\"" else "\"kind\":\"proc.enter\"";
+        const leave = if (i == 0) "\"kind\":\"pure.exit\"" else "\"kind\":\"proc.exit\"";
+        try testing.expectEqual(1, std.mem.count(u8, result.stderr, enter));
+        try testing.expectEqual(i, std.mem.count(u8, result.stderr, "\"kind\":\"runtime.error\""));
+        var offset: usize = 0;
+        for ([_][]const u8{ "\"kind\":\"module.call\"", enter, leave, "\"kind\":\"module.result\"" }) |kind| {
+            offset = std.mem.indexOfPos(u8, result.stderr, offset, kind) orelse return error.MissingTraceEvent;
+        }
+    }
+}
+
+test "trace pairs planned and checked runs and reports deferred command failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "commands.xsh",
+        .data =
+        \\let plan = process.command_argv("true", ["true", "two words"])
+        \\let status = process.run(plan)?
+        \\assert status.success
+        \\proc finish() {
+        \\  defer {
+        \\    run false
+        \\  }
+        \\  exit 5
+        \\}
+        \\finish()
+        ,
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "trace", "--raw", "--trace-format", "jsonl", "commands.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, result.term);
+    try testing.expectEqual(2, std.mem.count(u8, result.stderr, "\"api_id\":\"module.process.run\""));
+    try testing.expectEqual(2, std.mem.count(u8, result.stderr, "\"kind\":\"run.start\""));
+    try testing.expectEqual(2, std.mem.count(u8, result.stderr, "\"kind\":\"run.end\""));
+    try testing.expectEqual(2, std.mem.count(u8, result.stderr, "\"error\":{\"kind\":\"nonzero-exit\""));
+    try testing.expectEqual(1, std.mem.count(u8, result.stderr, "\"kind\":\"runtime.error\""));
+
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "commands.xsh",
+        .data = "defer {\n  run false\n}\nexit 0\n",
+    });
+    const entry = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "trace", "--raw", "--trace-format", "jsonl", "commands.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, entry.term);
+    try testing.expectEqual(1, std.mem.count(u8, entry.stderr, "\"error\":{\"kind\":\"nonzero-exit\""));
+    try testing.expectEqual(0, std.mem.count(u8, entry.stderr, "\"kind\":\"runtime.error\""));
+}
+
 test "wait until polls, honors pacing timeout and propagates from a try block" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
