@@ -16543,6 +16543,49 @@ test "check accepts platform signal hook names and rejects exported hooks" {
     try testing.expect(std.mem.indexOf(u8, rejected.stderr, "check.signal-hook") != null);
 }
 
+test "immediate retry propagation reports the failing command and procedure call" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const fetch =
+        \\proc fetch() [process, error] -> Result[Str] {
+        \\  run.text /bin/sh -c "exit 22"
+        \\}
+        \\
+    ;
+    for ([_][]const u8{ "[0ms]", "[1s] on (is Timeout)", "backoff 100ms..5s within 30s on (is Timeout)" }) |schedule| {
+        const text = try std.mem.concat(arena, u8, &.{ fetch, "let value = retry ", schedule, " {\n  fetch()?\n}?\n" });
+        const ran = try runCounted(arena, text, &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, "err: `/bin/sh` exited 22\ncwd: "));
+        try testing.expect(std.mem.endsWith(u8, ran.stderr, "\nargv: /bin/sh -c 'exit 22'\nexecutable: zxsh\nat t.xsh:2:3-2:32\ncall path:\n  1. proc fetch at t.xsh:5:3-5:10\n"));
+    }
+}
+
+test "nested retries retain the command trace through error cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc fetch() [process, error] -> Result[Str] {
+        \\  errdefer { print "cleanup" }
+        \\  run.text /bin/sh -c "exit 22"
+        \\}
+        \\proc outer() -> Result[Str] {
+        \\  retry [] { fetch()? }?
+        \\}
+        \\let result = retry [] { outer()? }?
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("cleanup\n", ran.stdout);
+    try testing.expect(std.mem.endsWith(u8, ran.stderr,
+        "at t.xsh:3:3-3:32\ncall path:\n  1. proc outer at t.xsh:8:25-8:32\n  2. proc fetch at t.xsh:6:14-6:21\n"));
+    const program = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 3 });
+}
+
 test "retry backoff doubles delays, stops at its limit and selects by facet" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
