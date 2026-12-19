@@ -608,6 +608,23 @@ pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;
 
+/// Failure destination for require_uint_schema. Propagating checks
+/// carry both origin and propagation spans.
+pub const MapKeyCheck = enum(u32) {
+    fatal,
+    result,
+    recovery,
+    fatal_call,
+    proc_error,
+
+    pub fn propagates(mode: MapKeyCheck) bool {
+        return switch (mode) {
+            .fatal, .fatal_call => false,
+            .result, .recovery, .proc_error => true,
+        };
+    }
+};
+
 pub const SchemaCheck = enum(u32) {
     require = 0,
     type_pattern = 1,

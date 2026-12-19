@@ -703,7 +703,7 @@ const StoreRequirement = struct {
     literal: u32 = 0,
 };
 
-const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, grouped_block_tail, inferred_record_store, returned_record };
+const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, grouped_block_tail, inferred_record_store, returned_record, map_row };
 
 const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
 const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest, subject_on_left: bool };
@@ -1006,6 +1006,7 @@ pub const Facts = struct {
     uint_list_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     nonempty_list_proofs: std.AutoHashMapUnmanaged(u32, usize) = .empty,
     uint_record_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
+    uint_comprehension_keys: std.AutoHashMapUnmanaged(u32, void) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_calls: std.AutoHashMapUnmanaged(u32, CliCall) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -1524,6 +1525,7 @@ const Narrowing = struct {
 const CollectScope = struct {
     expected: ?Type,
     kind: enum { stream, collect },
+    map_rows: bool = false,
     empty_splices: std.ArrayList(*const ast.Expr) = .empty,
     item: ?Type = null,
 };
@@ -16615,6 +16617,7 @@ const Checker = struct {
         const expected_list = self.facts.table.view().present(self.list_expected orelse .poison);
         self.list_expected = null;
         var scope: CollectScope = .{ .expected = if (self.isList(expected_list)) self.itemOf(expected_list) else null, .kind = .collect };
+        scope.map_rows = body.comprehension and body.stmts.len == 1 and body.stmts[0].kind == .@"for" and body.stmts[0].kind.@"for".comprehension == .map;
         const outer = self.ctx.collect;
         self.ctx.collect = &scope;
         defer self.ctx.collect = outer;
@@ -16684,6 +16687,10 @@ const Checker = struct {
             }
             if (scope.expected) |want| {
                 if (scope.kind == .stream and want == .uint) return self.checkUintArgAs(value, want);
+                if (scope.map_rows) {
+                    _ = try self.checkArgType(value, want, .map_row);
+                    return;
+                }
                 return self.checkArgAs(value, want);
             }
         }
@@ -26566,6 +26573,14 @@ const Checker = struct {
                     const deferred_optional = self.facts.table.desc(actual) == .variable and self.facts.table.view().isOptional(field_type);
                     const accepted = self.facts.table.assignable(actual, field_type) or converted or record_conversion or deferred_optional;
                     try actual_fields.append(self.arena, .{ .name = field.name, .ty = if (accepted) field_type else actual });
+                    // Map rows are synthetic records. Check the key before
+                    // evaluating the value, not when converting the whole row.
+                    if (site == .map_row and converted and field_type == .uint and std.mem.eql(u8, field.name, "key")) {
+                        try self.noteUintKeyValidation(field.value.span);
+                        try self.facts.uint_comprehension_keys.put(self.arena, field.value.id, {});
+                        try input_fields.append(self.arena, .{ .name = field.name, .ty = field_type });
+                        continue;
+                    }
                     const input = if (converted or (record_conversion and actual != field_type)) actual else self.facts.uint_record_inputs.get(field.value.id) orelse if (accepted) field_type else actual;
                     try input_fields.append(self.arena, .{ .name = field.name, .ty = input });
                 }

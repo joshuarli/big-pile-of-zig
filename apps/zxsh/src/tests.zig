@@ -2665,6 +2665,57 @@ test "a mismatched needle against a known container names the argument that supp
     try expectRefusedSource(state.allocator(), "pure known(record, names: List[Str]) { record.k in names }\nlet v = known({k: 1}, [\"a\"])\n");
 }
 
+test "unsigned map keys validate before values and respect procedure completion" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc built(key: Int) {
+        \\  let values: Map[UInt, Int] = {item: 1 / (item + 1) for item in [key]}
+        \\  values.values()[0]
+        \\}
+        \\proc literal(key: Int) {
+        \\  let values: Map[UInt, Int] = {[key]: 3}
+        \\  values.values()[0]
+        \\}
+        \\proc lookup(values: Map[UInt, Str], key: Int) [error] -> Str { values[key] }
+        \\proc main() [io, error] {
+        \\  let values: Map[UInt, Str] = {[0]: "zero"}
+        \\  print (try { lookup(values, -1) } ?? "caught")
+        \\  print (try { lookup(values, 0) } ?? "missing")
+        \\  print built(0)?
+        \\  print literal(0)?
+        \\  test.error_kind(built(-1), "schema")?
+        \\  test.error_kind(literal(-1), "schema")?
+        \\}
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("caught\nzero\n1\n3\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+
+    var forged = try Mutable.init(arena, try prepared(arena, source));
+    for (forged.functions) |*function| {
+        if (std.mem.eql(u8, function.name, "lookup")) function.callable_effects = 0;
+    }
+    try expectRejected(arena, forged.program(), "bad require_uint_schema");
+}
+
+test "unsigned map comprehensions cannot escape a plain proc through caller try" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc built(key: Int) [io] -> Str {
+        \\  let values: Map[UInt, Str] = {item: "built" for item in [key]}
+        \\  values.values()[0]
+        \\}
+        \\proc main() [io, error] { print (try { built(-1) } ?? "caught") }
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "schema check failed: expected UInt, found Int") != null);
+}
+
 test "the verifier requires a lexical recovery for a recoverable unsigned key" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
