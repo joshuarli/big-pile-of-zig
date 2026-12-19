@@ -11106,6 +11106,83 @@ test "native test deadline kills and reaps a command process group" {
     return error.TestChildDidNotExit;
 }
 
+test "copy_file preserves refused procfs offload and reads through EOF" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    std.Io.Dir.cwd().access(testing.io, "/proc/version", .{}) catch return error.SkipZigTest;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy.xsh", .data =
+        \\let proc_root = fs.open_root(p"/proc")?
+        \\let expected = proc_root.read_bytes(p"version")?
+        \\for sparse in ["auto", "never", "always"] {
+        \\  let dest = Path(sparse)
+        \\  let report = fs.copy_file(p"/proc/version", dest, sparse:, reflink: "auto")?
+        \\  if sparse == "always" { assert report.offload_error == null } else { assert report.offload_error?.errno == 18 }
+        \\  assert report.method == "read_write"
+        \\  assert report.bytes == expected.len()
+        \\  assert dest.read_bytes()? == expected
+        \\}
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const ran = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "copy.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
+}
+
+test "copy_file cancels stalled input and removes only newly created outputs" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for ([_]std.posix.SIG{ .TERM, .INT }) |signal| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+        const fifo = try std.fs.path.joinZ(arena, &.{ root, "input" });
+        const existed = signal == .INT;
+        if (existed) try tmp.dir.writeFile(testing.io, .{ .sub_path = "out", .data = "original" });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy.xsh", .data =
+            \\fs.mkfifo(p"input", 0o600)
+            \\let _ = fs.copy_file(p"input", p"out")?
+            \\
+        });
+        var child = try process.Child.spawn(testing.allocator, testing.io, .{
+            .argv = &.{ tool, "copy.xsh" }, .cwd = root,
+            .stdin = .ignore, .stdout = .ignore, .stderr = .ignore,
+        });
+        defer child.deinit(testing.io);
+        // Keep the FIFO open so only cancellation can wake the second read.
+        const writer = for (0..500) |_| {
+            const fd = std.c.open(fifo, .{ .ACCMODE = .RDWR, .CLOEXEC = true });
+            if (fd >= 0) break fd;
+            if (std.posix.errno(fd) != .NOENT or child.tryWait() != null) return error.TestUnexpectedResult;
+            try testing.io.sleep(.fromMilliseconds(10), .awake);
+        } else return error.TestUnexpectedResult;
+        defer _ = std.c.close(writer);
+        try testing.expectEqual(@as(isize, 3), std.c.write(writer, "abc", 3));
+        for (0..500) |_| {
+            if (tmp.dir.statFile(testing.io, "out", .{})) |stat| {
+                if (stat.size == 3) break;
+            } else |err| if (err != error.FileNotFound) return err;
+            try testing.io.sleep(.fromMilliseconds(10), .awake);
+        } else return error.TestUnexpectedResult;
+        try testing.expect(child.signal(@intCast(@intFromEnum(signal))));
+        const term = try child.wait(testing.io, .{ .duration = .{ .raw = .fromSeconds(3), .clock = .awake } });
+        try testing.expectEqual(process.Term{ .exited = 3 }, term orelse return error.TestUnexpectedResult);
+        if (existed) {
+            try testing.expectEqualStrings("abc", try tmp.dir.readFileAlloc(testing.io, "out", arena, .limited(32)));
+        } else try testing.expectError(error.FileNotFound, tmp.dir.statFile(testing.io, "out", .{}));
+    }
+}
+
 test "native signal waits for child publication and claims the whole group" {
     var clock = zxsh.eval.TestClock.init(testing.io, null);
     try testing.expect(clock.beginChildLaunch());
