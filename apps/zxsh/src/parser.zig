@@ -4196,8 +4196,6 @@ const Parser = struct {
             }
             const redirects = pipeline.tail[last].redirects;
             if (redirects.len != 1 or redirects[0].stream != .stdout) return self.unsupported(pipe, "a statement pipeline without a single stdout redirection");
-            // With stdout sent to a file, the checked byte capture is empty.
-            // Discard it, preserving failure propagation from all stages.
             const span = head.join(pipeline.end);
             const expression = try self.newExpr(span, .{ .run_capture = .{
                 .form = .bytes,
@@ -8276,8 +8274,6 @@ const Parser = struct {
         return .{ .body = .{ .start = start, .end = @max(start, end) }, .margin = body[lines.len..] };
     }
 
-    /// Check only literal line starts. The formatted-string parser skips
-    /// interpolation source, including any nested multiline literals.
     fn skipBlockMargin(self: *Parser, at: u32, layout: BlockLayout) Error!u32 {
         if (at != layout.body.start and self.source.text[at - 1] != '\r' and self.source.text[at - 1] != '\n') return at;
         const rest = self.source.text[at..layout.body.end];

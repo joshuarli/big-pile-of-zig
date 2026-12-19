@@ -325,9 +325,6 @@ fn scriptPathInitializer(value: *const ast.Expr) ?*const ast.Expr {
     return if (std.mem.eql(u8, method.name, "script_path")) operand else null;
 }
 
-// Restrict load initializers to literal paths and checked projections. The
-// syntax pass excludes arbitrary expressions before checking. Resolved
-// builtins then disambiguate the module namespace from same-named values.
 fn moduleInitializer(value: *const ast.Expr, facts: ?*const check.Facts) bool {
     var call = switch (value.kind) {
         .@"try" => |operand| operand,

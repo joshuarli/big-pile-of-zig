@@ -18336,7 +18336,6 @@ test "pipeline reduction postfix, conditional fold and eager list drop retain it
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("1\n5\ntwo\n", ran.stdout);
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
-    // Materializing a lazy map here would visit a third item after first succeeded.
     try expectFirstCode(state.allocator(),
         \\var visits = 0
         \\let result = [1, 2, 3] |> map { |i| visits += 1; i } |> drop(1) |> first()?

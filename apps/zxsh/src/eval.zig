@@ -19339,8 +19339,6 @@ const Machine = struct {
         try self.advanceModuleCall();
     }
 
-    // A default is a function in the child's program. It can delegate too,
-    // so retain the argument cursor until that function has returned.
     fn advanceModuleCall(self: *Machine) (Error || error{Failed})!void {
         const task = &self.delegation.?;
         const call = &task.action.call;
@@ -19426,8 +19424,6 @@ const Machine = struct {
         return value;
     }
 
-    // A child suspends only its own instruction stream. Completion returns
-    // to the ordinary step/failure path of the waiting parent.
     fn drive(self: *Machine) (Error || error{Failed})!u8 {
         var active = self;
         while (true) {

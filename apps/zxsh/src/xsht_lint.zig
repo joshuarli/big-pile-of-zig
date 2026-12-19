@@ -1339,8 +1339,6 @@ pub const Findings = struct {
                 .one => try self.visit(value.*),
                 .slice => if (pointer.child != u8) {
                     for (value, 0..) |child, i| {
-                        // Visit the pair first so a linear pipeline takes
-                        // precedence over a nested call in the same statement.
                         if (pointer.child == *ast.Stmt and i != 0 and !self.prefer_conversion and !self.suppress_expression_rules and !self.check_failed)
                             try self.linearPipeline(value[i - 1], child);
                         try self.visit(child);
@@ -4640,8 +4638,6 @@ pub const Findings = struct {
         }
     }
 
-    // Count resolved reads once, including references in other functions.
-    // A same-spelled binding in another scope has its own slot.
     fn onlyPipelineRead(self: *Findings, first: *const ast.Stmt, hole: *const ast.Expr) !bool {
         const facts = &self.analysis.facts;
         const binding = facts.bindings.get(first) orelse return false;
@@ -4691,8 +4687,6 @@ pub const Findings = struct {
             input = arg;
         }
         const inner = input orelse return;
-        // Only nested calls move the input ahead of earlier arguments.
-        // Compare source offsets because positional and named args are stored separately.
         for (0..call.args.len + call.named.len) |index| {
             const arg = pipelineArgument(call, index);
             if (arg.span.start >= inner.span.start) continue;
@@ -4705,8 +4699,6 @@ pub const Findings = struct {
         try self.valuePipeline(null, value, inner, inner);
     }
 
-    // A value pipeline is parsed as a block binding a synthetic input
-    // followed by the call. Check the actual reparsed node at the edit site.
     fn pipelineInput(value: *const ast.Expr) ?*const ast.Expr {
         if (value.kind != .block) return null;
         const stmts = value.kind.block.stmts;
@@ -6337,7 +6329,6 @@ pub const Findings = struct {
         const facts = &self.analysis.facts;
         const info = facts.funcs[index];
         if (!info.body_checked or info.unknown_effect_chain.len != 0) return;
-        // Broad Result[Unit] belongs to lint.redundant-result-unit.
         const desc = facts.table.desc(info.ret);
         if (desc == .result and desc.result == .unit) return;
         const before = self.source.text[stmt.span.start..ret.span.start];
@@ -6345,8 +6336,6 @@ pub const Findings = struct {
         const start = stmt.span.start + std.mem.trimEnd(u8, before[0..arrow], " \t").len;
         const span: Span = .{ .start = @intCast(start), .end = ret.span.end };
         if (fmt.containsComment(self.source.slice(span))) return;
-        // A matching tail alone cannot prove that recursive calls, contextual
-        // types or caller contracts survive removal of the expected type.
         const edit: Edit = .{ .span = span, .replacement = "" };
         var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
         defer state.deinit();

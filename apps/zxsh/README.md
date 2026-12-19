@@ -737,6 +737,11 @@ and 8,192 items) and nothing is live at the end.
   when commands are the sole source of failure. A command failure inside
   `within` continues through the enclosing Result boundary.
   An unchecked `run.status` reports a nonzero child exit as `Status`.
+  `process.run(plan)` returns `Result[Status, ProcessError]`. A rejected
+  exit or signal keeps the child's status in the error. The original
+  failure kind survives recovery, including when multiple kinds map to
+  the same variant. The verifier checks variant names, facets, field
+  types and field order before execution.
 - Effect clauses on `proc`, with inference over the call graph: `run`
   needs `process` and `error`, `?` needs `error`, `env.int` needs `env`,
   `io` implies the host effects, and a clause bounds the body and its

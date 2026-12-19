@@ -1143,8 +1143,6 @@ const Lowerer = struct {
             try self.emit(.{ .op = .list_len, .a = limit, .b = source });
             if (leading) |take| try self.capListLength(limit, take.limit);
         }
-        // Options run once before the first pull. A filtered item costs no
-        // output, while one input can exhaust the limit inside a flat-map.
         const drop = if (shaped != null and shaped.?.operator == .drop) blk: {
             const amount = try self.temp(.int);
             try self.copyInto(amount, try self.expr(shaped.?.operator.drop));
@@ -1191,7 +1189,6 @@ const Lowerer = struct {
                 try self.map_bodies.append(self.arena, node.kind.pipeline.body.span);
             const body = node.kind.pipeline.body;
             const mapped = mapped: {
-                // Drain each checked path stream before the next outer item.
                 if (node.kind.pipeline.stage == .flat_map and body.stmts.len == 1 and body.stmts[0].kind == .expr) {
                     const source_expr = body.stmts[0].kind.expr;
                     const nested_type = self.facts.table.desc(self.typeOf(source_expr));

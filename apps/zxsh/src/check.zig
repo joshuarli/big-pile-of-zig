@@ -9223,8 +9223,6 @@ const Checker = struct {
             if (a.op == .set and try self.checkCopiedStore(stmt, binding, value_ty)) return;
             const list_append = a.op == .add and binding.ref == .local and self.isList(value_ty) and
                 (self.facts.table.desc(binding.ty) == .variable or self.isList(binding.ty));
-            // A generic local keeps its initializer's type. The operand may have
-            // a different type (Duration *= Int), so check the result per call.
             if (a.op != .set and a.op != .rem and binding.ref == .local and
                 self.facts.table.desc(self.solver.resolve(binding.ty)) == .variable and
                 self.facts.table.desc(self.solver.resolve(value_ty)) == .variable and
@@ -28797,8 +28795,6 @@ const Checker = struct {
             return true;
         }
         if (requirement.selection == .indexed_storage) {
-            // The selected storage type comes from the receiver, independently
-            // of the value being stored. Check the write against it afterwards.
             const key = try self.solver.substitute(requirement.selection.indexed_storage, &.{}, &.{});
             if (key == .poison) return true;
             const key_type: Type, const item: Type = switch (self.facts.table.desc(receiver)) {
