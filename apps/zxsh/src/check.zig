@@ -11395,23 +11395,31 @@ const Checker = struct {
         const typed_text = descriptor == .typed_result and descriptor.typed_result.item == .bool and descriptor.typed_result.failure == .str;
         if (!(descriptor == .result and descriptor.result == .bool) and !typed_family and !typed_text) return false;
         const target = self.facts.table.desc(self.ctx.ret);
-        if (self.ctx.kind == .pure and target != .result and target != .typed_result) {
+        const infer_return = self.ctx.inferred_pure and !self.ctx.in_default;
+        if (self.ctx.kind == .pure and !infer_return and target != .result and target != .typed_result) {
             const shown = if (descriptor == .result) "Result[Bool]" else try self.typeName(ty);
             const message = try self.diags.fmt("a `{s}` condition propagates its failure, which requires a Result-returning context", .{shown});
             try self.err("check.try-context", message, cond.span, message);
             return true;
         }
-        if (self.ctx.kind == .pure or self.ctx.retry_attempt != null or self.ctx.parallel_worker or self.ctx.in_defer) {
+        if ((self.ctx.kind == .pure and (self.ctx.in_default or self.ctx.in_recovery)) or self.ctx.retry_attempt != null or self.ctx.parallel_worker or self.ctx.in_defer) {
             try self.unsupported(cond.span, "a `Result` condition");
             return true;
         }
-        if (typed_text and target != .typed_result and self.ctx.kind != .entry and !self.ctx.in_test) {
+        if (!infer_return and typed_text and target != .typed_result and self.ctx.kind != .entry and !self.ctx.in_test) {
             try self.unsupported(cond.span, "a `Result` condition");
             return true;
         }
         if (target == .typed_result and (descriptor != .typed_result or target.typed_result.failure != descriptor.typed_result.failure)) {
             try self.unsupported(cond.span, "a `Result` condition");
             return true;
+        }
+        if (infer_return) {
+            const failure = if (descriptor == .result) try self.facts.table.errorValue(self.arena) else descriptor.typed_result.failure;
+            try self.ctx.inferred_pure_propagations.append(self.arena, .{ .failure = failure, .span = cond.span });
+        }
+        if (self.ctx.kind == .pure and typed_family and (infer_return or target == .result)) {
+            self.facts.outward_error = try self.facts.table.errorValue(self.arena);
         }
         try self.facts.result_conditions.put(self.arena, cond.id, {});
         try self.requireEffect(.@"error", cond.span, "condition failure propagation requires the `error` effect");

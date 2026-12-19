@@ -856,17 +856,80 @@ test "try catches subject propagation while if let handles a plain Err" {
     try expectFirstCode(state.allocator(), "let done: Result[Unit] = try { if let Ok(_) = true { assert false }; assert true }\n", "check.pattern-type");
 }
 
-test "negated Result conditions are named as unsupported" {
+test "pure Result conditions short circuit and propagate failures through the declared or inferred return" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const source = "pure ready() -> Result[Bool] { Ok(true) }\npure check() -> Result[Unit] {\n  if ! ready() { return Ok() }\n  Ok()\n}\n";
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |r| {
-            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-        },
-    }
+    const ran = try runCounted(arena_state.allocator(),
+        \\error Stop = Bad(message: Str)
+        \\pure ready(x: Int) -> Result[Bool] {
+        \\  return Err(Stop.Bad(message: "bad")) when x == 2
+        \\  Ok(x == 1)
+        \\}
+        \\pure choose(x: Int) {
+        \\  if ready(x) or ready(2) { return Ok(3) }
+        \\  Ok(4)
+        \\}
+        \\pure check(x: Int) -> Result[Unit] {
+        \\  if ! ready(x) and ready(2) { return Ok() }
+        \\  Ok()
+        \\}
+        \\pure typed() -> Result[Bool, Stop] { Err(Stop.Bad(message: "typed")) }
+        \\pure same() -> Result[Int, Stop] {
+        \\  return Ok(1) unless typed()
+        \\  Ok(0)
+        \\}
+        \\pure broad() -> Result[Int] {
+        \\  if true and typed() { return Ok(1) }
+        \\  Ok(0)
+        \\}
+        \\pure text() -> Result[Bool, Str] { Err("text") }
+        \\pure explicit() -> Result[Int, Str] {
+        \\  if ! text()? { return Ok(1) }
+        \\  Ok(0)
+        \\}
+        \\pure implicit() -> Result[Int, Str] {
+        \\  if false or text() { return Ok(1) }
+        \\  Ok(0)
+        \\}
+        \\pure process_ready() -> Result[Bool, ProcessError] { Err(ProcessError.NotFound(message: "missing", status: null)) }
+        \\pure process_check() -> Result[Int] {
+        \\  if process_ready() { return Ok(1) }
+        \\  Ok(0)
+        \\}
+        \\print (choose(1)?)
+        \\if let Err(e) = choose(0) { print $e.message }
+        \\check(1)?
+        \\if let Err(e) = check(0) { print $e.message }
+        \\if let Err(Stop.Bad {message}) = same() { print $message }
+        \\if let Err(e) = broad() { print $e.message }
+        \\if let Err(e) = explicit() { print $e }
+        \\if let Err(e) = implicit() { print $e }
+        \\if let Err(e) = process_check() { print $e.message }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("3\nbad\nbad\ntyped\ntyped\ntext\ntext\nmissing\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "pure Result conditions require compatible return contexts" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const prelude = "pure ready() -> Result[Bool] { Ok(true) }\n";
+    try expectFirstCode(arena, prelude ++ "pure check() -> Bool { if true and ready() { return true }\n false }\n", "check.try-context");
+    try expectFirstCode(arena, prelude ++ "pure check() { if ready() { return true }\n false }\n", "check.try-context");
+    try expectFirstCode(arena, prelude ++ "pure check() -> Result[Int, Str] { if ready() { return Ok(1) }\n Ok(0) }\n", "zxsh.unsupported");
+    try expectFirstCode(arena,
+        \\error Stop = Bad(message: Str)
+        \\error Other = Bad(message: Str)
+        \\pure ready() -> Result[Bool, Stop] { Err(Stop.Bad(message: "bad")) }
+        \\pure check() -> Result[Int, Other] {
+        \\  if ! ready() { return Ok(1) }
+        \\  Ok(0)
+        \\}
+        \\
+    , "zxsh.unsupported");
 }
 
 test "record lists refine differing empty fields" {
