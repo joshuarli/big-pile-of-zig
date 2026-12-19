@@ -16905,6 +16905,31 @@ test "an invalid set annotation does not make its empty initializer unannotated"
     try testing.expectEqualStrings("check.local-inference", diagnostics[3].code);
 }
 
+test "live children omit entries that vanish before their metadata lookup" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(testing.io, "entries", .default_dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "entries/item", .data = "" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "children.xsh", .data =
+        \\let children = fs.children(p"entries", ordered: false)?
+        \\p"entries".rename(to: p"gone")
+        \\for entry in children { print $entry.name }
+        \\assert fs.children(p"entries") is Err(_)
+        \\for entry in fs.children(p"gone")? { print $entry.name }
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "children.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings("item\n", result.stdout);
+}
+
 test "hook registration after signal capture reports the hook declaration" {
     var state = std.heap.ArenaAllocator.init(testing.allocator);
     defer state.deinit();

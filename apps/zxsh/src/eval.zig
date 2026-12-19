@@ -18287,7 +18287,7 @@ const Machine = struct {
             defer scratch.free(path);
             const stat = if (entries.stat or entry.type == std.c.DT.UNKNOWN) switch (hostStat(-1, path, false)) {
                 .stat => |info| info,
-                .errno => |code| return self.hostFailure("fs-ls", null, code, cursor.origin),
+                .errno => |code| if (code == .NOENT) continue else return self.hostFailure("fs-ls", try lossyUtf8(scratch, path), code, cursor.origin),
             } else null;
             const kind = if (stat) |info| hostKind(info.mode, false) else switch (entry.type) {
                 std.c.DT.DIR => "dir",
