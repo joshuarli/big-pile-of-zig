@@ -8057,6 +8057,67 @@ fn runCountedWithHeap(arena: std.mem.Allocator, text: []const u8, env: []const [
     return .{ .status = status, .stdout = out.written(), .stderr = err.written(), .stats = stats };
 }
 
+test "context escape checks precede local list writes and preserve deferred reads" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const prefix =
+        \\stream rows() [] -> Stream[Int] { yield 1 }
+        \\proc local() [env, error, io] {
+        \\  var items: List[List[Any]] = [[]]
+        \\  defer { print ${items[0].len()} }
+        \\  let ignored = env ({XSH_TEST: "inner"}) {
+        \\    let live: Any = rows()
+        \\    var inside: List[Any] = []
+        \\    if true { inside += [live] }
+        \\    items[0] +=
+    ;
+    const suffix =
+        \\
+        \\    7
+        \\  }
+        \\}
+        \\local()
+        \\
+    ;
+    const escaped = try runCounted(state.allocator(), prefix ++ " [live]" ++ suffix, &.{});
+    try testing.expectEqual(@as(u8, 3), escaped.status);
+    try testing.expect(std.mem.indexOf(u8, escaped.stderr, "context-scope-escape") != null);
+    try testing.expect(std.mem.indexOf(u8, escaped.stderr, "t.xsh:9:5-10:1") != null);
+    try testing.expectEqualStrings("0\n", escaped.stdout);
+    try testing.expectEqual(@as(u64, 0), escaped.stats.live_bytes);
+    const safe = try runCounted(state.allocator(), prefix ++ " [inside.len()]" ++ suffix, &.{});
+    try testing.expectEqual(@as(u8, 0), safe.status);
+    try testing.expectEqualStrings("1\n", safe.stdout);
+    try testing.expectEqual(@as(u64, 0), safe.stats.live_bytes);
+}
+
+test "unavailable entry metadata is neither an optional null nor an extra field" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.txt", .data = "" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", state.allocator());
+    const ran = try runCounted(state.allocator(),
+        \\type Maybe = {size: Int?}
+        \\type EntryName = {name: Str}
+        \\let root = env.get("INPUT")? as Path
+        \\let entry = fs.children(root, stat: false, ordered: true)? |> first()?
+        \\print ${entry.require_stripped(EntryName)?.name}
+        \\match entry.require(Maybe) { Ok(_) => print bad; Err(e) => print $e.message }
+        \\match entry.require_exact(EntryName) { Ok(_) => print bad; Err(e) => print $e.message }
+        \\
+    , &.{.{ "INPUT", root }});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings(
+        \\a.txt
+        \\filesystem entry field `size` requires stat=true; this entry was created with stat=false
+        \\schema check failed at ext: unexpected field ext
+        \\
+    , ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 /// tests/fixtures/runtime/list-append-scaling.xsh at the compatibility target.
 const list_append_scaling =
     \\# The harness varies the size to guard repeated list compound-assignment accumulation traffic.

@@ -713,6 +713,14 @@ const RecordObj = struct {
     without_metadata: bool = false,
     lowered_stats: bool = false,
     values: []Slot,
+
+    fn unavailable(self: *const RecordObj, index: usize) bool {
+        return self.without_metadata and self.values[index] == .none;
+    }
+
+    fn metadataMessage(arena: std.mem.Allocator, key: []const u8) error{OutOfMemory}![]const u8 {
+        return std.fmt.allocPrint(arena, "filesystem entry field `{s}` requires stat=true; this entry was created with stat=false", .{key});
+    }
 };
 
 const RecordNames = struct {
@@ -2820,8 +2828,10 @@ const Machine = struct {
         }
     }
 
-    fn transferOutward(self: *Machine, value: Slot, levels: u32) Error!void {
-        if (self.owned_hosts == 0 or levels == 0) return;
+    fn transferOutward(self: *Machine, value: Slot, levels: u32, span: u32) (Error || error{Failed})!void {
+        if (levels == 0) return;
+        try self.checkOuterAssignment(value, levels, span);
+        if (self.owned_hosts == 0) return;
         var scope = self.scopeBefore(self.cleanups.items.len).?;
         for (0..levels) |_| scope = self.scopeBefore(scope).?;
         try self.transferHosts(value, scope);
@@ -18919,16 +18929,23 @@ const Machine = struct {
         }
     }
 
-    /// The innermost context scope (`env`, `cd`, ...) of the running frame,
-    /// which every global it assigns outlives.
-    fn contextScopeSpan(self: *const Machine) ?u32 {
+    /// Check only the scopes the assignment crosses. Globals outlive the
+    /// whole frame, while a local may itself belong to the active context.
+    fn checkOuterAssignment(self: *Machine, value: Slot, levels: u32, span: u32) error{Failed}!void {
         const frame = self.frames.items[self.frames.items.len - 1];
         var index = self.cleanups.items.len;
-        while (index > frame.cleanup_base) {
+        var remaining = levels;
+        while (index > frame.cleanup_base and remaining != 0) {
             index -= 1;
-            if (self.cleanups.items[index] == .context) return self.cleanups.items[index].context;
+            switch (self.cleanups.items[index]) {
+                .scope => remaining -= 1,
+                .context => |scope| {
+                    if (carriesResource(value)) return self.propagate("context-scope-escape", "a live producer or host handle cannot escape through an outer assignment", if (span != ir.none) span else scope);
+                    return;
+                },
+                else => {},
+            }
         }
-        return null;
     }
 
     fn checkContextExit(self: *Machine, index: usize, span: u32) Error!void {
@@ -20013,6 +20030,11 @@ const Machine = struct {
                     defer if (replacement) |value| self.release(value);
                     if (try self.checkSchema(s[inst.b], schema_type, &path, 0, mode, &replacement)) |failure| {
                         const message = try failure.render(self.arena, view);
+                        if (failure.unavailable_field != null) {
+                            if (!returns_result) return self.propagate("metadata-unavailable", message, inst.span);
+                            self.store(&s[inst.a], try self.failureValue(message, "metadata-unavailable", inst.span));
+                            continue;
+                        }
                         if (!returns_result) return self.propagateOrdinary(.schema, message, inst.span);
                         self.store(&s[inst.a], try self.failureValue(message, "schema", inst.span));
                     } else {
@@ -20601,7 +20623,7 @@ const Machine = struct {
                 },
                 .const_bool => s[inst.a] = .{ .boolean = inst.b == 1 },
                 .copy, .stream_copy, .record_view => {
-                    if (inst.op != .record_view) try self.transferOutward(s[inst.b], inst.c);
+                    if (inst.op != .record_view) try self.transferOutward(s[inst.b], inst.c, inst.span);
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .load_global => {
@@ -20614,9 +20636,7 @@ const Machine = struct {
                 },
                 .store_global => {
                     if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.a, worker.stage.span);
-                    if (self.contextScopeSpan()) |scope| if (carriesResource(s[inst.b])) {
-                        return self.propagate("context-scope-escape", "a live producer or host handle cannot escape through an outer assignment", if (inst.span != ir.none) inst.span else scope);
-                    };
+                    try self.checkOuterAssignment(s[inst.b], ir.none, inst.span);
                     try self.transferToGlobal(s[inst.b]);
                     self.store(&self.globals[inst.a], share(s[inst.b]));
                     self.initialized[inst.a] = true;
@@ -21916,10 +21936,10 @@ const Machine = struct {
                         },
                     };
                     const checked = inst.op == .record_get or inst.op == .field_get_result;
-                    const value: Slot = for (record.names, record.values) |field, item| {
+                    const value: Slot = for (record.names, record.values, 0..) |field, item, index| {
                         if (!std.mem.eql(u8, field.name, key)) continue;
-                        if (record.without_metadata and item == .none) {
-                            const message = try std.fmt.allocPrint(self.arena, "filesystem entry field `{s}` requires stat=true; this entry was created with stat=false", .{key});
+                        if (record.unavailable(index)) {
+                            const message = try RecordObj.metadataMessage(self.arena, key);
                             return self.fail(.{ .runtime_error = .{ .kind = "metadata-unavailable", .message = message, .span = inst.span } });
                         }
                         break if (checked) try self.successValue(share(item)) else share(item);
@@ -22193,7 +22213,7 @@ const Machine = struct {
                 },
                 .list_extend => {
                     const other = s[inst.b].list;
-                    try self.transferOutward(s[inst.b], inst.c);
+                    try self.transferOutward(s[inst.b], inst.c, inst.span);
                     try self.extend(&s[inst.a], other, other.items.items.len);
                 },
                 .table_print => try self.printTable(s[inst.a].list, if (inst.b == ir.none) null else s[inst.b].list),
@@ -22280,9 +22300,7 @@ const Machine = struct {
                 .list_extend_global => {
                     if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.a, worker.stage.span);
                     if (!self.initialized[inst.a]) return self.fail(.{ .uninitialized = .{ .global = inst.a, .span = frame.call_span } });
-                    if (self.contextScopeSpan()) |scope| if (carriesResource(s[inst.b])) {
-                        return self.propagate("context-scope-escape", "a live producer or host handle cannot escape through an outer assignment", if (inst.span != ir.none) inst.span else scope);
-                    };
+                    try self.checkOuterAssignment(s[inst.b], ir.none, inst.span);
                     const other = s[inst.b].list;
                     try self.transferToGlobal(s[inst.b]);
                     try self.extend(&self.globals[inst.a], other, other.items.items.len);
@@ -22822,11 +22840,13 @@ const Machine = struct {
         ty: ir.Type,
         value: Slot = .unit,
         missing_field: ?[]const u8 = null,
+        unavailable_field: ?[]const u8 = null,
         map_key_path: ?[]const u8 = null,
         bad_wire: ?[]const u8 = null,
         detail: ?[]const u8 = null,
 
         fn render(self: SchemaFailure, arena: std.mem.Allocator, view: ir.types.View) Error![]const u8 {
+            if (self.unavailable_field) |field| return RecordObj.metadataMessage(arena, field);
             if (self.detail) |detail| return std.fmt.allocPrint(arena, "schema check failed at {s}: {s}", .{ self.path, detail });
             if (self.bad_wire) |input| {
                 var message: std.Io.Writer.Allocating = .init(arena);
@@ -22928,6 +22948,7 @@ const Machine = struct {
                     const index = for (value.record.names, 0..) |actual, i| {
                         if (std.mem.eql(u8, field.name, actual.name)) break i;
                     } else return .{ .path = try path.format(self.arena), .ty = wanted, .missing_field = field.name };
+                    if (value.record.unavailable(index)) return .{ .path = try path.format(self.arena), .ty = wanted, .unavailable_field = field.name };
                     const previous_len = path.len;
                     path.push(.{ .field = field.name });
                     defer path.len = previous_len;
@@ -22948,7 +22969,8 @@ const Machine = struct {
                 }
                 if (value.record.names.len > fields.len) switch (path.policy) {
                     .preserve => {},
-                    .exact => for (value.record.names) |actual| {
+                    .exact => for (value.record.names, 0..) |actual, index| {
+                        if (value.record.unavailable(index)) continue;
                         if (view.field(wanted, actual.name) != null) continue;
                         path.push(.{ .field = actual.name });
                         defer path.len -= 1;
