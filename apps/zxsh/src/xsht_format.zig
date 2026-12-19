@@ -287,9 +287,11 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         .@"for" => |iteration| {
             if (iteration.pipeline or iteration.comprehension != null) return false;
             try out.writeAll("for ");
-            if (!try writeForBinding(out, iteration.binding)) return false;
+            const head = iteration.head(desugar_expansion);
+            if (head.index) |index| try out.print("{s}, ", .{index});
+            if (!try writeForBinding(out, head.item)) return false;
             try out.writeAll(" in ");
-            if (!try writeExpr(arena, out, source, iteration.iterable, width, indent)) return false;
+            if (!try writeExpr(arena, out, source, head.source, width, indent)) return false;
             try out.writeByte(' ');
             if (!try writeBranch(arena, out, source, iteration.body, width, indent)) return false;
         },
@@ -2447,7 +2449,9 @@ fn writeArguments(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
         }
         if (record and (!fits or std.mem.indexOfScalar(u8, source.slice(arg.span), '\n') != null)) {
             if (!try writeRecord(arena, out, source, arg, arg.kind.record, width, arg_indent, true)) return false;
-        } else if (arg.kind == .list and (multiline or arg_indent + text.len > width)) {
+        } else if (arg.kind == .list and (multiline or arg_indent + text.len > width or
+            (separate and std.mem.indexOfScalar(u8, source.slice(arg.span), '\n') != null)))
+        {
             if (!try writeExpandedList(arena, out, source, arg.kind.list, width, arg_indent)) return false;
         } else try out.writeAll(text);
         if (broken) {

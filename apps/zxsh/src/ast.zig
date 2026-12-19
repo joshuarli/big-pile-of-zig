@@ -552,6 +552,30 @@ pub const ForBinding = union(enum) {
     record: []const BindingField,
 };
 
+pub const ForLoop = struct {
+    binding: ForBinding,
+    iterable: *Expr,
+    body: *Block,
+    pipeline: bool = false,
+    comprehension: ?Comprehension = null,
+    indexed: bool = false,
+
+    pub const Head = struct { index: ?[]const u8 = null, item: ForBinding, source: *Expr };
+
+    pub fn head(self: ForLoop, expand: bool) Head {
+        if (!self.indexed or expand) return .{ .item = self.binding, .source = self.iterable };
+        const fields = self.binding.record;
+        return .{
+            .index = fields[0].target.name orelse "_",
+            .item = switch (fields[1].target) {
+                .name => |name| .{ .name = name orelse "_" },
+                .record => |nested| .{ .record = nested },
+            },
+            .source = self.iterable.kind.shape_pipeline.source,
+        };
+    }
+};
+
 pub const ErrorFieldLiteral = struct {
     name: []const u8,
     span: Span,
@@ -777,7 +801,7 @@ pub const Stmt = struct {
             ty: ?*TypeExpr = null,
         },
         @"while": While,
-        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: ?Comprehension = null },
+        @"for": ForLoop,
         @"with": struct { bindings: []const ResourceBinding, body: *Block },
         env_scope: struct { overlay: ?*Expr, body: *Block, propagated: bool, kind: ContextScope = .env, name: []const u8 = "" },
         @"return": ?*Expr,

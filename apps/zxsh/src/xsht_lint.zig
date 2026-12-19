@@ -125,6 +125,7 @@ pub const Findings = struct {
     keyed: KeyedRules = .{},
     used_type_names: std.StringHashMapUnmanaged(void) = .empty,
     set_annotations: std.ArrayList(struct { span: Span, element: []const u8 }) = .empty,
+    set_fixes: std.AutoHashMapUnmanaged(u32, void) = .empty,
     type_decls: std.ArrayList(struct { name: []const u8, span: Span }) = .empty,
     names: std.ArrayList([]const u8) = .empty,
     name_mutability: std.ArrayList(bool) = .empty,
@@ -1067,10 +1068,8 @@ pub const Findings = struct {
         } else if (T == *ast.TypeExpr or T == *const ast.TypeExpr) {
             if (!self.prefer_conversion and value.module == null and value.name.len != 0) {
                 try self.used_type_names.put(self.arena, value.name, {});
-                if (self.keyed.set_ and std.mem.eql(u8, value.name, "Map") and value.args.len == 2 and
-                    value.args[1].module == null and value.args[1].args.len == 0 and std.mem.eql(u8, value.args[1].name, "Bool"))
-                {
-                    try self.set_annotations.append(self.arena, .{ .span = value.span, .element = self.source.slice(value.args[0].span) });
+                if (self.keyed.set_ and !self.set_fixes.contains(value.span.start)) {
+                    if (self.boolMapElement(value)) |element| try self.set_annotations.append(self.arena, .{ .span = value.span, .element = element });
                 }
             }
         } else if (T == ast.Block) {
@@ -1082,6 +1081,8 @@ pub const Findings = struct {
             if (!self.prefer_conversion) try self.lintContextScopeScaffolds(value.stmts);
             if (!self.prefer_conversion) try self.freshMapInitializations(value.stmts);
             if (!self.prefer_conversion) try self.preferListElementAssignment(value.stmts);
+            if (!self.prefer_conversion and !self.check_failed) try self.counterLoops(value.stmts);
+            if (!self.prefer_conversion and !self.check_failed) try self.mapSets(value.stmts);
             if (!self.prefer_conversion) try self.preferRecordDestructuring(value.stmts);
             if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
             if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
@@ -6331,6 +6332,194 @@ pub const Findings = struct {
         if (std.mem.indexOfScalar(u8, self.source.text[combined.start..combined.end], '#') != null) return;
         try self.add("lint.prefer-map-comp", try std.fmt.allocPrint(self.arena, "use a map comprehension instead of building `{s}` with a for loop", .{var_name}), "this for loop only builds a map", for_stmt.span, .{ .span = combined, .replacement = replacement });
         self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "convert to map comprehension -> {s}", .{replacement});
+    }
+
+    fn boolMapElement(self: *Findings, ty: *const ast.TypeExpr) ?[]const u8 {
+        if (ty.optional or ty.module != null or !std.mem.eql(u8, ty.name, "Map") or (ty.args.len != 1 and ty.args.len != 2)) return null;
+        const value = ty.args[ty.args.len - 1];
+        if (value.optional or value.module != null or value.args.len != 0 or !std.mem.eql(u8, value.name, "Bool")) return null;
+        return if (ty.args.len == 1) "Str" else self.source.slice(ty.args[0].span);
+    }
+
+    fn mapSets(self: *Findings, stmts: []const *const ast.Stmt) !void {
+        for (stmts, 0..) |stmt, pos| {
+            if (stmt.kind != .let or !stmt.kind.let.mutable) continue;
+            const binding = stmt.kind.let;
+            const ty = binding.ty orelse continue;
+            const element = self.boolMapElement(ty) orelse continue;
+            const name = binding.name orelse continue;
+            const ref = self.analysis.facts.bindings.get(stmt) orelse continue;
+            if (ref != .local or self.nameInScope(name) or !self.isEmptyMapLiteralSource(binding.value) or fmt.containsComment(self.source.slice(stmt.span))) continue;
+            var plan: SetRewrite = .{ .lint = self, .name = name, .ref = ref };
+            if (!try plan.scan(stmts[pos + 1 ..]) or !plan.stored) continue;
+            var replacement: std.ArrayList(u8) = .empty;
+            try replacement.appendSlice(self.arena, try std.fmt.allocPrint(self.arena, "var {s}: Set[{s}] = set.empty()", .{ name, element }));
+            var end = stmt.span.end;
+            for (plan.edits.items) |edit| {
+                if (edit.span.start < end) break;
+                try replacement.appendSlice(self.arena, self.source.text[end..edit.span.start]);
+                try replacement.appendSlice(self.arena, edit.replacement);
+                end = edit.span.end;
+            } else {
+                const message = try std.fmt.allocPrint(self.arena, "`{s}` is a map used as a set; its values are only ever `true`", .{name});
+                const label = try std.fmt.allocPrint(self.arena, "this is a `Set[{s}]`", .{element});
+                try self.add("lint.prefer-set", message, label, ty.span, .{
+                    .span = .{ .start = stmt.span.start, .end = end },
+                    .replacement = replacement.items,
+                });
+                try self.set_fixes.put(self.arena, ty.span.start, {});
+            }
+        }
+    }
+
+    const SetRewrite = struct {
+        lint: *Findings,
+        name: []const u8,
+        ref: zxsh.check.Ref,
+        edits: std.ArrayList(Edit) = .empty,
+        stored: bool = false,
+
+        fn assignment(self: *SetRewrite, stmt: *const ast.Stmt) !bool {
+            const lint = self.lint;
+            const assign = stmt.kind.assign;
+            const target_ref = lint.analysis.facts.bindings.get(stmt) orelse return false;
+            if (!std.meta.eql(self.ref, target_ref) or assign.op != .set or fmt.containsComment(lint.source.slice(stmt.span))) return false;
+            if (assign.target == null and assign.value.kind == .method) {
+                const method = assign.value.kind.method;
+                if (std.mem.eql(u8, method.name, "remove") and exprIsDirectName(method.receiver, self.name) and method.args.len == 1 and method.named.len == 0)
+                    return self.scan(method.args[0]);
+            }
+            const parts: MapSetParts = if (assign.target) |target| blk: {
+                if (target.kind != .index) return false;
+                break :blk .{ .base = target.kind.index.target, .key = target.kind.index.index, .value = assign.value };
+            } else lint.mapSetParts(assign.value) orelse return false;
+            if (!exprIsDirectName(parts.base, self.name) or parts.value.kind != .boolean or !parts.value.kind.boolean or
+                exprReferencesName(parts.key, self.name) or astHasAssign(parts.key, self.name)) return false;
+            const text = try std.fmt.allocPrint(lint.arena, "{s} = {s}.add({s})", .{ self.name, self.name, lint.source.slice(parts.key.span) });
+            try self.edits.append(lint.arena, .{ .span = stmt.span, .replacement = text });
+            self.stored = true;
+            return true;
+        }
+
+        fn scan(self: *SetRewrite, value: anytype) error{OutOfMemory}!bool {
+            const T = @TypeOf(value);
+            if (T == *ast.Stmt or T == *const ast.Stmt) {
+                if (value.kind == .assign and std.mem.eql(u8, value.kind.assign.name, self.name)) return self.assignment(value);
+                if (value.kind == .let and std.mem.eql(u8, value.kind.let.name orelse "", self.name)) return false;
+            } else if (T == ast.FPart) {
+                if (value == .text and wordCount(value.text, self.name) != 0) return false;
+            } else if (T == *ast.Expr or T == *const ast.Expr) {
+                if (exprIsDirectName(value, self.name)) return false;
+                if (value.kind == .binary) {
+                    const binary = value.kind.binary;
+                    if (binary.op.isMembership() and exprIsDirectName(binary.rhs, self.name)) return self.scan(binary.lhs);
+                }
+                if (value.kind == .method) {
+                    const method = value.kind.method;
+                    if (exprIsDirectName(method.receiver, self.name)) {
+                        if (method.named.len != 0 or method.args.len != 0 or !std.meta.eql(self.ref, self.lint.analysis.facts.refs[method.receiver.id])) return false;
+                        if (std.mem.eql(u8, method.name, "keys")) {
+                            try self.edits.append(self.lint.arena, .{ .span = method.name_span, .replacement = "to_list" });
+                            return true;
+                        }
+                        return std.mem.eql(u8, method.name, "len") or std.mem.eql(u8, method.name, "is_empty");
+                    }
+                }
+            }
+            switch (@typeInfo(T)) {
+                .pointer => |pointer| switch (pointer.size) {
+                    .one => return self.scan(value.*),
+                    .slice => if (pointer.child != u8) {
+                        for (value) |child| if (!try self.scan(child)) return false;
+                    },
+                    else => {},
+                },
+                .optional => if (value) |child| return self.scan(child),
+                .@"struct" => |structure| inline for (structure.field_names) |field| {
+                    if (!try self.scan(@field(value, field))) return false;
+                },
+                .@"union" => |info| if (info.tag_type != null) switch (value) {
+                    inline else => |child| return self.scan(child),
+                },
+                else => {},
+            }
+            return true;
+        }
+    };
+
+    fn counterLoops(self: *Findings, stmts: []const *const ast.Stmt) !void {
+        for (stmts, 0..) |stmt, pos| {
+            if (stmt.kind != .@"while") continue;
+            const loop = stmt.kind.@"while";
+            if (loop.cond.kind != .binary) continue;
+            const test_op = loop.cond.kind.binary;
+            if (test_op.op != .lt or test_op.lhs.kind != .name or test_op.rhs.kind != .method) continue;
+            const counter = test_op.lhs.kind.name;
+            const len = test_op.rhs.kind.method;
+            if (!std.mem.eql(u8, len.name, "len") or len.args.len != 0 or len.named.len != 0 or len.receiver.kind != .name) continue;
+            const list = len.receiver.kind.name;
+            const facts = &self.analysis.facts;
+            if (facts.table.desc(facts.types[len.receiver.id]) != .list or !self.receiverStable(list)) continue;
+            const body = loop.body.stmts;
+            if (body.len < 3 or body[0].kind != .let or body[body.len - 1].kind != .assign) continue;
+            const first = body[0].kind.let;
+            const item = first.name orelse continue;
+            if (first.mutable or first.ty != null or first.value.kind != .index or std.mem.eql(u8, item, counter)) continue;
+            const access = first.value.kind.index;
+            if (access.access != .direct or !exprIsDirectName(access.target, list) or !exprIsDirectName(access.index, counter)) continue;
+            const increment = body[body.len - 1].kind.assign;
+            if (increment.target != null or increment.op != .add or !std.mem.eql(u8, increment.name, counter) or
+                increment.value.kind != .int or increment.value.kind.int != 1) continue;
+            const middle = body[1 .. body.len - 1];
+            if (astHasAssign(middle, counter) or wordCount(self.source.slice(loop.body.span), "continue") != 0) continue;
+            const after = stmts[pos + 1 ..];
+            if (exprReferencesName(after, counter) or astHasAssign(after, counter)) continue;
+            var i = pos;
+            while (i > 0) {
+                i -= 1;
+                const candidate = stmts[i];
+                if (candidate.kind != .let or !std.mem.eql(u8, candidate.kind.let.name orelse "", counter)) {
+                    if (exprReferencesName(candidate, counter) or astHasAssign(candidate, counter)) break;
+                    continue;
+                }
+                const decl = candidate.kind.let;
+                if (!decl.mutable or decl.value.kind != .int or decl.value.kind.int < 0 or facts.types[decl.value.id] != .int) break;
+                const reads = exprReferencesName(middle, counter);
+                if (reads and decl.value.kind.int != 0) break;
+                const head = if (reads)
+                    try std.fmt.allocPrint(self.arena, "for {s}, {s} in {s} {{", .{ counter, item, list })
+                else if (decl.value.kind.int == 0)
+                    try std.fmt.allocPrint(self.arena, "for {s} in {s} {{", .{ item, list })
+                else
+                    try std.fmt.allocPrint(self.arena, "for {s} in {s}[{s}..] {{", .{ item, list, self.source.slice(decl.value.span) });
+                const edit = try self.counterEdit(stmts[i..pos], stmt, middle, head);
+                const label = try std.fmt.allocPrint(self.arena, "this loop walks the list by index; write `{s} ... }}`", .{head});
+                try self.add("lint.prefer-for-index", "prefer a `for` loop over a counter that only walks a list", label, .{ .start = stmt.span.start, .end = loop.cond.span.end }, edit);
+                break;
+            }
+        }
+    }
+
+    fn counterEdit(self: *Findings, before: []const *const ast.Stmt, stmt: *const ast.Stmt, middle: []const *const ast.Stmt, head: []const u8) !?Edit {
+        const text = self.source.text;
+        const decl = before[0].span;
+        const indent = self.lineIndent(stmt.span);
+        const first = middle[0].span;
+        const last = middle[middle.len - 1].span;
+        if (!std.mem.eql(u8, indent, self.lineIndent(decl))) return null;
+        const kept = if (before.len > 1) before[1].span.start else stmt.span.start;
+        const gap = text[decl.end..kept];
+        if (std.mem.trim(u8, gap, " \t\r\n").len != 0 or std.mem.indexOfScalar(u8, gap, '\n') == null) return null;
+        const prefix = text[stmt.span.start..first.start];
+        const suffix = text[last.end..stmt.span.end];
+        if (fmt.containsComment(prefix) or fmt.containsComment(suffix) or fmt.containsComment(self.source.slice(decl))) return null;
+        const first_line = std.mem.lastIndexOfScalar(u8, prefix, '\n') orelse return null;
+        const last_line = std.mem.indexOfScalar(u8, suffix, '\n') orelse return null;
+        if (std.mem.trim(u8, prefix[first_line..], " \t\r\n").len != 0 or std.mem.trim(u8, suffix[0..last_line], " \t\r").len != 0) return null;
+        const replacement = try std.fmt.allocPrint(self.arena, "{s}{s}\n{s}{s}\n{s}}}", .{
+            text[kept..stmt.span.start], head, self.lineIndent(first), text[first.start..last.end], indent,
+        });
+        return .{ .span = decl.join(stmt.span), .replacement = replacement };
     }
 
     fn receiverStable(self: *const Findings, name: []const u8) bool {

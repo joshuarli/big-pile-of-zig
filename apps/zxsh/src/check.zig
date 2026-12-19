@@ -11875,7 +11875,7 @@ const Checker = struct {
                     .{ .path = constant.value.str }
                 else
                     constant.value;
-                if (out.typeOf() != item) return .{ .failed = .{ .span = value.span, .message = "constant value does not match its expected type" } };
+                if (out.typeOf() != item) return .{ .failed = .{ .span = e.span, .message = "constant value does not match its expected type", .typecheck_reports = true } };
             }
             break :input ConstValue{ .list = .{ .ty = expected_list.?, .values = values } };
         } else input: {
@@ -20506,6 +20506,33 @@ const Checker = struct {
             try self.requireEffect(.fs, e.span, "`fs.cwd` requires the `fs` effect");
             self.facts.builtins[e.id] = .fs_cwd;
             return self.facts.table.result(self.arena, .path);
+        }
+        if (std.mem.eql(u8, module, "set") and (std.mem.eql(u8, m.name, "add") or std.mem.eql(u8, m.name, "remove"))) {
+            var receiver_type: Type = .poison;
+            for (m.args, 0..) |arg, i| {
+                const ty = try self.checkExpr(arg);
+                if (i == 0 and self.facts.table.desc(ty) == .set) receiver_type = ty;
+            }
+            for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            const direct = m.args.len != 0 and switch (m.args[0].kind) {
+                .name, .field, .method, .call => true,
+                else => false,
+            };
+            const replacement = if (receiver_type != .poison and direct and m.args.len == 2 and m.named.len == 0 and
+                std.mem.indexOfScalar(u8, self.source.slice(e.span), '#') == null)
+                try self.diags.fmt("{s}.{s}({s})", .{ self.source.slice(m.args[0].span), m.name, self.source.slice(m.args[1].span) })
+            else
+                null;
+            try self.diags.add(.{
+                .code = "check.removed-set-function",
+                .message = try self.diags.fmt("`set.{s}` was removed", .{m.name}),
+                .span = e.span,
+                .label = try self.diags.fmt("`set.{s}` is no longer a function", .{m.name}),
+                .note = try self.diags.fmt("a `Set[T]` has the method `.{s}(item)`, which returns the new set", .{m.name}),
+                .help = if (replacement) |text| try self.diags.fmt("call the `.{s}` method -> {s}", .{ m.name, text }) else null,
+                .fix_edit = if (replacement) |text| .{ .span = e.span, .replacement = text } else null,
+            });
+            return receiver_type;
         }
         if (!propagated) if (setConstructor(e)) |constructor| {
             const expected = self.setContext(result_expected orelse self.list_expected);

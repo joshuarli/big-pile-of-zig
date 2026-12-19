@@ -2,7 +2,7 @@ const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const ast = zxsh.ast;
 
-const LoopHead = struct { name: []const u8, iterable: *const ast.Expr };
+const LoopHead = struct { index: ?[]const u8, name: []const u8, iterable: *const ast.Expr };
 
 pub const Pattern = union(enum) { expression: *const ast.Expr, loop: LoopHead, invalid: []const u8, unsupported };
 
@@ -21,10 +21,11 @@ pub fn parse(arena: std.mem.Allocator, text: []const u8) !Pattern {
     const first = program.stmts[0];
     if (loop) {
         if (program.stmts.len != 1 or first.kind != .@"for") return .{ .invalid = "expected one `for` loop head" };
-        const head = first.kind.@"for";
-        if (head.binding != .name) return .{ .invalid = "a `for` pattern binds names or metavariables" };
-        if (!supported(head.iterable) or head.pipeline or head.body.stmts.len != 0) return .unsupported;
-        return .{ .loop = .{ .name = head.binding.name, .iterable = head.iterable } };
+        const iteration = first.kind.@"for";
+        const head = iteration.head(false);
+        if (head.item != .name) return .{ .invalid = "a `for` pattern binds names or metavariables" };
+        if (!supported(head.source) or iteration.pipeline or iteration.body.stmts.len != 0) return .unsupported;
+        return .{ .loop = .{ .index = head.index, .name = head.item.name, .iterable = head.source } };
     }
     if (program.stmts.len != 1 or first.kind != .let) return .{ .invalid = "unexpected form" };
     if (!supported(first.kind.let.value)) return .unsupported;
@@ -118,10 +119,12 @@ fn find(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]Matc
             if (try matchNode(arena, &bindings, query, expr)) try found.append(arena, .{ .span = expr.span, .bindings = try bindings.clone(arena) });
         },
         .loop => |query| for (loops.items) |statement| {
-            const loop = statement.kind.@"for";
-            if (!metaName(query.name) and (loop.binding != .name or !std.mem.eql(u8, query.name, loop.binding.name))) continue;
+            const head = statement.kind.@"for".head(false);
+            if ((head.index == null) != (query.index == null)) continue;
+            if (query.index) |name| if (!metaName(name) and !std.mem.eql(u8, name, head.index.?)) continue;
+            if (!metaName(query.name) and (head.item != .name or !std.mem.eql(u8, query.name, head.item.name))) continue;
             bindings.clearRetainingCapacity();
-            if (try matchNode(arena, &bindings, query.iterable, loop.iterable)) try found.append(arena, .{ .span = statement.span, .bindings = .empty });
+            if (try matchNode(arena, &bindings, query.iterable, head.source)) try found.append(arena, .{ .span = statement.span, .bindings = .empty });
         },
         else => unreachable,
     }
