@@ -348,31 +348,32 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeBranch(arena, out, source, branch.otherwise.?, width, indent)) return false;
         },
         .func => |function| {
-            if (function.cli or function.signal != null) return false;
             if (containsComment(source.text[function.span.start..function.body.span.start])) return false;
+            if (function.signal != null) {
+                try out.print("on {s}", .{source.slice(function.name_span)});
+                if (function.pre_cancel_ms) |duration| try out.print(" --pre-cancel={d}ms", .{duration});
+                try writeEffects(out, function.effects orelse return false);
+                try out.writeByte(' ');
+                return writeBlock(arena, out, source, function.body, width, indent, null);
+            }
             if (function.kind == .@"test") {
                 try out.writeAll("test ");
                 try out.writeAll(function.name);
-                if (function.effects) |effects| {
-                    try out.writeAll(" [");
-                    for (effects, 0..) |effect, index| {
-                        if (index != 0) try out.writeAll(", ");
-                        try out.writeAll(@tagName(effect));
-                    }
-                    try out.writeByte(']');
-                }
+                if (function.effects) |effects| try writeEffects(out, effects);
                 try out.writeByte(' ');
                 return writeBlock(arena, out, source, function.body, width, indent, function.params);
             }
             if (function.exported) try out.writeAll("export ");
-            const kind = @tagName(function.kind);
-            try out.print("{s} {s}(", .{ kind, function.name });
+            const kind = if (function.cli) "cli" else @tagName(function.kind);
+            try out.print("{s} {s}", .{ kind, function.name });
+            for (function.cli_path) |part| try out.print(" {s}", .{part});
+            try out.writeByte('(');
             var parameters: std.Io.Writer.Allocating = .init(arena);
             for (function.params, 0..) |param, index| {
                 if (index != 0) try parameters.writer.writeAll(", ");
                 if (!try writeParameter(arena, &parameters.writer, source, param, width, indent)) return false;
             }
-            const prefix_len = indent + (if (function.exported) @as(usize, 7) else 0) + kind.len + 1 + function.name.len + 1;
+            const prefix_len = outputColumn(out, indent);
             if (function.params.len > 1 and prefix_len + parameters.written().len + 1 > width) {
                 try out.writeByte('\n');
                 for (function.params) |param| {
@@ -383,15 +384,12 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
                 try out.splatByteAll(' ', indent);
             } else try out.writeAll(parameters.written());
             try out.writeByte(')');
-            if (function.effects) |effects| {
-                try out.writeAll(" [");
-                for (effects, 0..) |effect, index| {
-                    if (index != 0) try out.writeAll(", ");
-                    try out.writeAll(@tagName(effect));
-                }
-                try out.writeByte(']');
-            }
+            if (function.effects) |effects| try writeEffects(out, effects);
             if (function.ret) |ret| try out.print(" -> {s}", .{source.slice(ret.span)});
+            if (function.cli_metadata) |metadata| {
+                try out.writeAll(" with ");
+                if (!try writeExpr(arena, out, source, metadata, width, indent)) return false;
+            }
             try out.writeByte(' ');
             return writeBlock(arena, out, source, function.body, width, indent, null);
         },
@@ -627,10 +625,26 @@ fn followsLineContinuation(before: []const u8) bool {
     return end > 0 and before[end - 1] == '\\';
 }
 
+fn writeEffects(out: *std.Io.Writer, effects: []const ast.Effect) std.Io.Writer.Error!void {
+    try out.writeAll(" [");
+    var first = true;
+    for ([_]ast.Effect{ .fs, .net, .process, .env, .time, .@"error", .io }) |kind| {
+        for (effects) |effect| {
+            if (effect != kind) continue;
+            if (!first) try out.writeAll(", ");
+            try out.writeAll(@tagName(effect));
+            first = false;
+        }
+    }
+    try out.writeByte(']');
+}
+
 fn writeParameter(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, param: ast.Param, width: usize, indent: usize) std.Io.Writer.Error!bool {
     if (param.rest) try out.writeAll("...");
     try out.writeAll(param.name);
-    if (param.ty) |ty| try out.print(": {s}", .{source.slice(ty.span)});
+    if (param.ty) |ty| {
+        if (ty.span.start != param.span.start) try out.print(": {s}", .{source.slice(ty.span)});
+    }
     if (param.default) |value| {
         try out.writeAll(" = ");
         return writeExpr(arena, out, source, value, width, indent);
@@ -1355,14 +1369,46 @@ fn writeExprMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
             try out.writeAll(" |> ");
             try out.writeAll(@tagName(pipeline.operator));
         },
+        .value_loop => |body| {
+            try out.writeAll("loop ");
+            return writeBlock(arena, out, source, body, width, indent, null);
+        },
+        .parallel_pipeline => |pipeline| {
+            if (!try writeExpr(arena, out, source, pipeline.source, width, indent)) return false;
+            const callback = pipeline.callback;
+            const body = callback.body;
+            if (body.span.start < pipeline.stage.start or body.span.end > pipeline.stage.end) return false;
+            const gap = source.text[pipeline.source.span.end..pipeline.stage.start];
+            const broken = std.mem.indexOfScalar(u8, gap, '\n') != null and std.mem.indexOfScalar(u8, source.slice(body.span), '\n') != null;
+            const stage_indent = if (broken) indent + 2 else indent;
+            if (broken) {
+                try out.writeByte('\n');
+                try out.splatByteAll(' ', stage_indent);
+            } else try out.writeByte(' ');
+            try out.writeAll("|> ");
+            try out.writeAll(std.mem.trimEnd(u8, source.text[pipeline.stage.start..body.span.start], " \t\r\n"));
+            try out.writeByte(' ');
+            if (callback.binding_span.start >= body.span.start and callback.binding_span.end <= body.span.end) {
+                const params = [_]ast.Param{.{ .name = callback.binding, .span = callback.binding_span, .ty = null }};
+                return writeBlock(arena, out, source, body, width, stage_indent, &params);
+            }
+            if (source.text[body.span.start] == '{') return writeBlock(arena, out, source, body, width, stage_indent, null);
+            if (body.stmts.len != 1 or body.stmts[0].kind != .expr) return false;
+            return writeExpr(arena, out, source, body.stmts[0].kind.expr, width, stage_indent);
+        },
+        .sort_pipeline => |pipeline| {
+            if (!try writeExpr(arena, out, source, pipeline.source, width, indent)) return false;
+            try out.print(" |> {s}", .{source.slice(pipeline.stage)});
+        },
         .shape_pipeline => |pipeline| {
             const grouped = pipeline.source.kind == .pipeline or pipeline.source.kind == .shape_pipeline;
             if (grouped) try out.writeByte('(');
             if (!try writeExpr(arena, out, source, pipeline.source, width, indent)) return false;
             if (grouped) try out.writeByte(')');
             try out.writeAll(" |> ");
-            try out.writeAll(@tagName(pipeline.operator));
-            try out.writeAll("()");
+            if (pipeline.operator == .enumerate) {
+                try out.writeAll("enumerate()");
+            } else try out.writeAll(source.slice(pipeline.stage));
         },
         .map => |entries| if (!try writeMapLiteral(arena, out, source, expr, entries, width, indent)) return false,
         .map_collect => |rows| if (!try writeMapComprehension(arena, out, source, expr, rows, width, indent)) return false,
@@ -1525,10 +1571,31 @@ fn writeExprMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
             if (std.mem.indexOfScalar(u8, text, '\n') != null and std.mem.indexOf(u8, text, "\"\"\"") == null) return false;
             try out.writeAll(text);
         },
+        .spawn => |spawn| {
+            try out.writeAll("spawn ");
+            switch (spawn) {
+                .plan => |plan| {
+                    const target = if (plan.kind == .paren and plan.kind.paren.kind == .name and
+                        !std.mem.eql(u8, plan.kind.paren.kind.name, "run")) plan.kind.paren else plan;
+                    return writeExpr(arena, out, source, target, width, indent);
+                },
+                .run => |segments| {
+                    for (segments, 0..) |segment, i| {
+                        if (segment.kind != .plain_or_status) return false;
+                        if (i != 0) try out.writeAll(" | ");
+                        const status = std.mem.startsWith(u8, source.slice(segment.span), "run.status");
+                        try out.writeAll(if (status) "run.status" else "run");
+                        if (!try writeRunArguments(arena, out, source, segment.command, width, indent)) return false;
+                    }
+                },
+            }
+        },
+        .wait => |target| {
+            try out.writeAll("wait ");
+            return writeExpr(arena, out, source, target, width, indent);
+        },
         .run_capture => |run| {
             if (run.tail.len != 0 or run.captured or containsComment(source.slice(expr.span))) return false;
-            const command = run.command;
-            if (command.flush or command.grouped or command.try_operand != null or command.redirects.len != 0) return false;
             const head = switch (run.form) {
                 .status => "run.status",
                 .text => "run.text",
@@ -1537,11 +1604,7 @@ fn writeExprMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
                 .capture_bytes => "run.capture --bytes",
             };
             try out.writeAll(head);
-            _ = (try writeCommandPrefix(arena, out, source, command, width, indent)) orelse return false;
-            for (command.words) |word| {
-                try out.writeByte(' ');
-                if (!try writeCommandWord(arena, out, source, word, width, indent)) return false;
-            }
+            return writeRunArguments(arena, out, source, run.command, width, indent);
         },
         .variant_payload => |payload| {
             if (containsComment(source.slice(expr.span))) return false;
@@ -1665,6 +1728,11 @@ fn writeExprMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
         },
         .method => |call| {
             if (containsComment(source.slice(expr.span))) return false;
+            if (call.pipeline_count and !desugar_expansion) {
+                if (!try writeExpr(arena, out, source, call.receiver, width, indent)) return false;
+                try out.writeAll(" |> count()");
+                return true;
+            }
             var flat: std.Io.Writer.Allocating = .init(arena);
             if (!isImplicitItem(source, call.receiver)) {
                 if (!try writeExpr(arena, &flat.writer, source, call.receiver, width, indent)) return false;
@@ -1721,6 +1789,10 @@ fn writeExprMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
             }
             if (!try writeExpr(arena, out, source, inner, width, indent)) return false;
             if (inner.kind == .run_capture) try out.writeByte(' ');
+            if (inner.kind == .spawn and inner.kind.spawn == .run) {
+                const tail = std.mem.trimStart(u8, source.text[expr.span.end..], " \t\r");
+                if (tail.len == 0 or std.mem.indexOfScalar(u8, "\n;#}", tail[0]) != null) try out.writeByte(' ');
+            }
             try out.writeByte('?');
         },
         .scope => |scope| {
@@ -2057,6 +2129,42 @@ test "format keeps pipeline stages, branches and command words stable" {
     defer arena.deinit();
     const cases = [_]struct { input: []const u8, expected: []const u8 }{
         .{
+            .input = "let ys=[\n# sélection\nx+1\nfor x in [1]\n# filtre\nif x>0\n]\n",
+            .expected = "let ys = [\n  # sélection\n  x + 1\n  for x in [1]\n  # filtre\n  if x > 0\n]\n",
+        },
+        .{
+            .input = "let n = tempdir dir { fs.files(dir)? |> count() }?\nlet m = values.len()\n",
+            .expected = "let n = tempdir dir { fs.files(dir)? |> count() }?\nlet m = values.len()\n",
+        },
+        .{
+            .input = "let doubled = [1, 2]\n|> par-map { |x|\nx*2\n}\n",
+            .expected = "let doubled = [1, 2]\n  |> par-map { |x|\n    x * 2\n  }\n",
+        },
+        .{
+            .input = "let batches = values |> batch(count: 2, max_argv: false)\nlet sorted = values |> sort(...{desc: true})\n",
+            .expected = "let batches = values |> batch(count: 2, max_argv: false)\nlet sorted = values |> sort(...{desc: true})\n",
+        },
+        .{
+            .input = "on TERM --pre-cancel=50ms [error, fs] {\n# hook\nprint \"stop\"\n}\nlet on=1\n",
+            .expected = "on TERM --pre-cancel=50ms [fs, error] {\n  # hook\n  print \"stop\"\n}\n\nlet on = 1\n",
+        },
+        .{
+            .input = "cli main(jobs: Int=4) [error, fs] { print $jobs }\n",
+            .expected = "cli main(jobs: Int = 4) [fs, error] { print $jobs }\n",
+        },
+        .{
+            .input = "let child=spawn run --cpumax=80 true ?\nlet code=wait child?\nlet jobs=[spawn run true ?,spawn run false ?]\nlet handle=spawn (plan)?\n",
+            .expected = "let child = spawn run --cpumax=80 true ?\nlet code = wait child?\nlet jobs = [spawn run true?, spawn run false?]\nlet handle = spawn plan?\n",
+        },
+        .{
+            .input = "let copied=run.bytes cat < b\"a\\0\\xff\" ?\n",
+            .expected = "let copied = run.bytes cat < b\"a\\0\\xff\" ?\n",
+        },
+        .{
+            .input = "let value = loop {\nbreak 4 when false\nbreak 5\n}\n",
+            .expected = "let value = loop {\n  break 4 when false\n  break 5\n}\n",
+        },
+        .{
             .input = "let values = [\n1,\n2,\n]\n",
             .expected = "let values = [\n  1,\n  2,\n]\n",
         },
@@ -2283,6 +2391,22 @@ const RunOptionPart = struct {
     value: *const ast.Expr,
 };
 
+fn writeRunArguments(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, command: ast.Command, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    if (command.flush or command.grouped or command.try_operand != null) return false;
+    _ = (try writeCommandPrefix(arena, out, source, command, width, indent)) orelse return false;
+    for (command.words) |word| {
+        try out.writeByte(' ');
+        if (!try writeCommandWord(arena, out, source, word, width, indent)) return false;
+    }
+    for (command.redirects) |redirect| {
+        if (redirect.stream != .stdin or redirect.append or command.words.len == 0 or
+            redirect.span.start < command.words[command.words.len - 1].span.end) return false;
+        try out.writeAll(" < ");
+        if (!try writeCommandWord(arena, out, source, redirect.target, width, indent)) return false;
+    }
+    return true;
+}
+
 fn writeCommandPrefix(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, command: ast.Command, width: usize, indent: usize) std.Io.Writer.Error!?usize {
     var options: [3]RunOptionPart = undefined;
     var count: usize = 0;
@@ -2367,39 +2491,49 @@ fn comprehensionQualifierCounts(block: *const ast.Block, comprehension: ast.Comp
     }
 }
 
-fn writeComprehensionQualifiers(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, block: *const ast.Block, width: usize, indent: usize, comprehension: ast.Comprehension, multiline: bool) std.Io.Writer.Error!bool {
+fn writeComprehensionQualifiers(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, block: *const ast.Block, width: usize, indent: usize, comprehension: ast.Comprehension, previous: ?*u32) std.Io.Writer.Error!bool {
     if (block.stmts.len != 1) return false;
     const statement = block.stmts[0];
-    switch (statement.kind) {
+    const operand = switch (statement.kind) {
         .yield => return true,
+        .@"for" => |loop| loop.iterable,
+        .@"if" => |branch| branch.cond,
+        else => return false,
+    };
+    if (previous) |cursor| {
+        if (cursor.* > operand.span.start) return false;
+        try out.writeByte('\n');
+        const gap = source.text[cursor.*..operand.span.start];
+        if (containsComment(gap)) {
+            var lex = lexer.Lexer.init(gap, 0, @intCast(gap.len));
+            var token = lex.next();
+            while (token.tag == .newline) token = lex.next();
+            if (token.tag != .ident or containsComment(gap[token.span.start..])) return false;
+            if (!try writeArmComments(out, gap[0..token.span.start], indent)) return false;
+        }
+        try out.splatByteAll(' ', indent);
+        cursor.* = operand.span.end;
+    } else try out.writeByte(' ');
+    switch (statement.kind) {
         .@"for" => |loop| {
             if (loop.comprehension != comprehension) return false;
-            if (multiline) {
-                try out.writeByte('\n');
-                try out.splatByteAll(' ', indent);
-            } else try out.writeByte(' ');
             try out.writeAll("for ");
             if (!try writeForBinding(out, loop.binding)) return false;
             try out.writeAll(" in ");
             if (!try writeExpr(arena, out, source, loop.iterable, width, indent)) return false;
-            return writeComprehensionQualifiers(arena, out, source, loop.body, width, indent, comprehension, multiline);
+            return writeComprehensionQualifiers(arena, out, source, loop.body, width, indent, comprehension, previous);
         },
         .@"if" => |branch| {
             if (branch.comprehension_filter != comprehension or branch.otherwise != null) return false;
-            if (multiline) {
-                try out.writeByte('\n');
-                try out.splatByteAll(' ', indent);
-            } else try out.writeByte(' ');
             try out.writeAll("if ");
             if (!try writeExpr(arena, out, source, branch.cond, width, indent)) return false;
-            return writeComprehensionQualifiers(arena, out, source, branch.then, width, indent, comprehension, multiline);
+            return writeComprehensionQualifiers(arena, out, source, branch.then, width, indent, comprehension, previous);
         },
         else => return false,
     }
 }
 
 fn writeListComprehension(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, block: *const ast.Block, width: usize, indent: usize) std.Io.Writer.Error!bool {
-    if (containsComment(source.slice(expr.span))) return false;
     const statement = comprehensionYield(block) orelse return false;
     const item = statement.kind.yield;
     if (item.splice or statement == block.stmts[0]) return false;
@@ -2407,7 +2541,7 @@ fn writeListComprehension(arena: std.mem.Allocator, out: *std.Io.Writer, source:
     var flat: std.Io.Writer.Allocating = .init(arena);
     try flat.writer.writeByte('[');
     if (!try writeExpr(arena, &flat.writer, source, item.value, width, indent)) return false;
-    if (!try writeComprehensionQualifiers(arena, &flat.writer, source, block, width, indent, .list, false)) return false;
+    if (!try writeComprehensionQualifiers(arena, &flat.writer, source, block, width, indent, .list, null)) return false;
     try flat.writer.writeByte(']');
     const multiline = std.mem.indexOfScalar(u8, source.slice(expr.span), '\n') != null or
         counts.fors != 1 or counts.total > 2 or indent + flat.written().len > width;
@@ -2416,12 +2550,17 @@ fn writeListComprehension(arena: std.mem.Allocator, out: *std.Io.Writer, source:
         return true;
     }
     try out.writeAll("[\n");
+    if (expr.span.start >= item.value.span.start) return false;
+    if (!try writeArmComments(out, source.text[expr.span.start + 1 .. item.value.span.start], indent + 2)) return false;
     try out.splatByteAll(' ', indent + 2);
     if (item.value.kind == .record and std.mem.indexOfScalar(u8, source.slice(item.value.span), '\n') != null) {
         if (!try writeRecord(arena, out, source, item.value, item.value.kind.record, width, indent + 2, .expanded)) return false;
     } else if (!try writeExpr(arena, out, source, item.value, width, indent + 2)) return false;
-    if (!try writeComprehensionQualifiers(arena, out, source, block, width, indent + 2, .list, true)) return false;
+    var previous = item.value.span.end;
+    if (!try writeComprehensionQualifiers(arena, out, source, block, width, indent + 2, .list, &previous)) return false;
     try out.writeByte('\n');
+    if (previous >= expr.span.end) return false;
+    if (!try writeArmComments(out, source.text[previous .. expr.span.end - 1], indent + 2)) return false;
     try out.splatByteAll(' ', indent);
     try out.writeByte(']');
     return true;
@@ -2536,7 +2675,7 @@ fn writeMapComprehension(arena: std.mem.Allocator, out: *std.Io.Writer, source: 
     if (!try writeMapCompKey(arena, &flat.writer, source, key, width, indent)) return false;
     try flat.writer.writeAll(": ");
     if (!try writeExpr(arena, &flat.writer, source, value, width, indent)) return false;
-    if (!try writeComprehensionQualifiers(arena, &flat.writer, source, rows, width, indent, .map, false)) return false;
+    if (!try writeComprehensionQualifiers(arena, &flat.writer, source, rows, width, indent, .map, null)) return false;
     try flat.writer.writeByte('}');
     const multiline = std.mem.indexOfScalar(u8, source.slice(expr.span), '\n') != null or
         counts.fors != 1 or counts.total > 2 or indent + flat.written().len > width;
@@ -2549,7 +2688,8 @@ fn writeMapComprehension(arena: std.mem.Allocator, out: *std.Io.Writer, source: 
     if (!try writeMapCompKey(arena, out, source, key, width, indent + 2)) return false;
     try out.writeAll(": ");
     if (!try writeAssignedValue(arena, out, source, value, width, indent + 2)) return false;
-    if (!try writeComprehensionQualifiers(arena, out, source, rows, width, indent + 2, .map, true)) return false;
+    var previous = value.span.end;
+    if (!try writeComprehensionQualifiers(arena, out, source, rows, width, indent + 2, .map, &previous)) return false;
     try out.writeByte('\n');
     try out.splatByteAll(' ', indent);
     try out.writeByte('}');
@@ -2726,6 +2866,11 @@ fn writeCallChain(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
 }
 
 fn writeChainSegment(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, call: anytype, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    if (call.pipeline_count and !desugar_expansion) {
+        if (call.receiver.kind != .method) try out.writeByte(' ');
+        try out.writeAll("|> count()");
+        return true;
+    }
     var rendered: std.Io.Writer.Allocating = .init(arena);
     try rendered.writer.writeByte('(');
     if (!try writeInlineArgs(arena, &rendered.writer, source, call.args, call.named, width, indent)) return false;
