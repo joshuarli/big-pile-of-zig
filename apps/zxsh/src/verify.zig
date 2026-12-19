@@ -418,7 +418,7 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
             if (boundary == null or inst.a != boundary.?.a) return @intCast(i);
             if (inst.d != (if (boundary.?.c == ir.retry_recovery) ir.retry_propagation else ir.none)) return @intCast(i);
         },
-        .require_uint_schema => if (inst.c == 2 and boundary == null) return @intCast(i),
+        .require_uint_schema => if (inst.c == @intFromEnum(ir.MapKeyCheck.recovery) and boundary == null) return @intCast(i),
         .path_convert, .text_convert => {
             if (boundary != null and boundary.?.c == ir.retry_recovery) return @intCast(i);
             if (inst.d == ir.fatal_propagation) {
@@ -1321,7 +1321,18 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or (inst.c == ir.none and (f.ret != .uint or f.kind == .entry or f.kind == .@"test")) or (inst.c != ir.none and inst.c >= 2 and inst.c - 2 >= p.strings.len)) return "bad require_uint";
             if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !(pure or f.kind == .stream) or inst.c == ir.none or inst.c < 2)) return "bad unsigned argument span";
         },
-        .require_uint_schema => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or inst.c > 3 or (inst.c == 1 and s.table().desc(f.ret) != .result) or ((inst.c == 1 or inst.c == 2) and (p.spans.len < 2 or inst.span > p.spans.len - 2))) return "bad require_uint_schema",
+        .require_uint_schema => {
+            const mode = std.enums.fromInt(ir.MapKeyCheck, inst.c) orelse return "bad require_uint_schema";
+            if (!s.is(inst.a, .uint) or !s.is(inst.b, .int)) return "bad require_uint_schema";
+            if (mode.propagates() and (p.spans.len < 2 or inst.span > p.spans.len - 2)) return "bad require_uint_schema";
+            if (mode == .result and s.table().desc(f.ret) != .result) return "bad require_uint_schema";
+            if (mode == .proc_error) {
+                const error_bit = @as(u8, 1) << @intFromEnum(@import("ast.zig").Effect.@"error");
+                const ret = s.table().desc(f.ret);
+                if (f.kind != .proc or !f.explicit_plain_return or f.worker_slots != null or ret == .result or ret == .typed_result or
+                    (f.callable_effects orelse 0) & error_bit == 0) return "bad require_uint_schema";
+            }
+        },
         .require_uint_list => {
             if (!s.list(inst.a) or !s.list(inst.b) or inst.c > 1) return "bad require_uint_list";
             const want = s.item(inst.a);

@@ -4206,12 +4206,7 @@ const Lowerer = struct {
         const map = self.facts.table.desc(ty).map;
         for (entries) |entry| switch (entry) {
             .pair => |pair| {
-                var key = try self.expr(pair.key);
-                if (map.key == .uint and self.slots.items[key] == .int) {
-                    const converted = try self.temp(.uint);
-                    try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .span = try self.span(pair.key.span) });
-                    key = converted;
-                }
+                const key = try self.checkedMapKey(pair.key, map.key);
                 const saved = try self.temp(self.slots.items[key]);
                 try self.copyInto(saved, key);
                 var value = try self.expr(pair.value);
@@ -4871,7 +4866,10 @@ const Lowerer = struct {
                     return self.mapLiteral(entries, ty);
                 }
                 const values = try self.arena.alloc(u32, fields.len);
-                for (fields, values) |f, *v| v.* = try self.expr(f.value);
+                for (fields, values) |f, *v| v.* = if (self.facts.uint_comprehension_keys.contains(f.value.id))
+                    try self.checkedMapKey(f.value, .uint)
+                else
+                    try self.expr(f.value);
                 const t = self.facts.uint_record_inputs.get(e.id) orelse ty;
                 const view = self.facts.table.view();
                 var operands: std.ArrayList(u32) = .empty;
@@ -5767,7 +5765,12 @@ const Lowerer = struct {
                     const dst = try self.temp(self.typeOf(e));
                     if (bitset) {
                         const operation = std.meta.stringToEnum(ir.IntBitset, m.name).?;
-                        try self.emit(.{ .op = .int_bitset, .a = dst, .b = input, .c = args[0], .d = @intFromEnum(operation), .span = try self.spanPair(e.span, e.span) });
+                        const mask = if (self.slots.items[args[0]] == .uint) blk: {
+                            const widened = try self.temp(.int);
+                            try self.copyInto(widened, args[0]);
+                            break :blk widened;
+                        } else args[0];
+                        try self.emit(.{ .op = .int_bitset, .a = dst, .b = input, .c = mask, .d = @intFromEnum(operation), .span = try self.spanPair(e.span, e.span) });
                     } else try self.emit(.{ .op = if (self.facts.builtins[e.id] == .float_pow) .float_pow else .float_atan2, .a = dst, .b = input, .c = args[0] });
                     return dst;
                 }
@@ -6680,18 +6683,20 @@ const Lowerer = struct {
     fn mapSetKey(self: *Lowerer, expression: *const ast.Expr, expected: ir.Type) Error!u32 {
         const input = try self.lowerGivenArgument(expression, .snapshot);
         if (self.facts.table.view().present(expected) != .uint or self.slots.items[input] != .int) return input;
-        const converted = try self.temp(.uint);
-        try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = input, .span = try self.span(expression.span) });
-        return converted;
+        return self.validateMapKey(input, expression.span);
     }
 
     fn checkedMapKey(self: *Lowerer, key_expr: *const ast.Expr, expected: ir.Type) Error!u32 {
         const key = try self.expr(key_expr);
         if (expected != .uint or self.slots.items[key] != .int) return key;
+        return self.validateMapKey(key, key_expr.span);
+    }
+
+    fn validateMapKey(self: *Lowerer, key: u32, at: Span) Error!u32 {
         const converted = try self.temp(.uint);
-        const mode = self.mapValidationMode(0);
-        const validation_span = if (mode != 0) try self.spanPair(key_expr.span, key_expr.span) else try self.span(key_expr.span);
-        try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .c = mode, .span = validation_span });
+        const mode = self.mapValidationMode();
+        const where = if (mode.propagates()) try self.spanPair(at, at) else try self.span(at);
+        try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .c = @intFromEnum(mode), .span = where });
         return converted;
     }
 
@@ -8415,20 +8420,23 @@ const Lowerer = struct {
         try self.copyInto(dst, try self.guardUint(source, dest_type, at));
     }
 
-    fn mapValidationMode(self: *Lowerer, fatal: u32) u32 {
-        if (self.recovery != null) return 2;
-        if (self.active_default_return == null and self.facts.table.desc(self.current_return) == .result) return 1;
-        return fatal;
+    fn mapValidationMode(self: *Lowerer) ir.MapKeyCheck {
+        if (self.recovery != null) return .recovery;
+        if (self.active_default_return != null) return .fatal;
+        const ret = self.facts.table.desc(self.current_return);
+        if (ret == .result) return .result;
+        const instance = self.instance orelse return .fatal;
+        const owner = self.facts.funcs[instance.func];
+        if (owner.decl.kind == .proc and owner.decl.ret != null and ret != .typed_result and self.parallel_captures == null) {
+            if (owner.declared) |effects| if (effects.contains(.@"error")) return .proc_error;
+        }
+        return .fatal_call;
     }
     fn membershipNeedle(self: *Lowerer, needle: u32, container: *const ast.Expr, at: Span) Error!u32 {
         if (self.slots.items[needle] != .int) return needle;
         const desc = self.facts.table.desc(self.typeOf(container));
         if (desc != .map or desc.map.key != .uint) return needle;
-        const converted = try self.temp(.uint);
-        const mode = self.mapValidationMode(3);
-        const where = if (mode == 3) try self.span(at) else try self.spanPair(at, at);
-        try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = needle, .c = mode, .span = where });
-        return converted;
+        return self.validateMapKey(needle, at);
     }
 
     fn emptyMembership(self: *Lowerer, op: ast.BinaryOp) Error!u32 {

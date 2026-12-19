@@ -703,7 +703,7 @@ const StoreRequirement = struct {
     literal: u32 = 0,
 };
 
-const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, grouped_block_tail, inferred_record_store, returned_record };
+const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, grouped_block_tail, inferred_record_store, returned_record, map_row };
 
 const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
 const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest, subject_on_left: bool };
@@ -1006,6 +1006,7 @@ pub const Facts = struct {
     uint_list_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     nonempty_list_proofs: std.AutoHashMapUnmanaged(u32, usize) = .empty,
     uint_record_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
+    uint_comprehension_keys: std.AutoHashMapUnmanaged(u32, void) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_calls: std.AutoHashMapUnmanaged(u32, CliCall) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -1524,6 +1525,7 @@ const Narrowing = struct {
 const CollectScope = struct {
     expected: ?Type,
     kind: enum { stream, collect },
+    map_rows: bool = false,
     empty_splices: std.ArrayList(*const ast.Expr) = .empty,
     item: ?Type = null,
 };
@@ -4452,7 +4454,17 @@ const Checker = struct {
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
             .pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.iterable) or
                 stage.named_callback != null or self.recoveryCallbackCallsProc(stage.body),
-            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .run_stream, .spawn, .wait => true,
+            .shape_pipeline => |stage| !self.ctx.in_recovery or self.namedStreamProducer(stage.source) != null or self.callsProc(stage.source) or switch (stage.operator) {
+                .repeat => |count| self.callsProc(count),
+                .range => |range| switch (range) {
+                    .bounds => |bounds| for (bounds) |bound| {
+                        if (self.callsProc(bound.value)) break true;
+                    } else false,
+                    .spread => |spread| self.callsProc(spread),
+                },
+                else => true,
+            },
+            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .run_stream, .spawn, .wait => true,
             .parallel_pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.source) or
                 (if (stage.jobs) |jobs| self.callsProc(jobs) else false) or stage.callback.named != null or
                 self.recoveryCallbackCallsProc(stage.callback.body),
@@ -10085,7 +10097,7 @@ const Checker = struct {
                 } else {
                     const view = self.facts.table.view();
                     const desc = view.desc(ty);
-                    const schema = ty == .erased_record or ty == .rel_path or desc == .list or desc == .map or desc == .set or desc == .enumeration or desc == .@"union" or desc == .nonempty;
+                    const schema = ty == .erased_record or ty == .rel_path or desc == .record or desc == .list or desc == .map or desc == .set or desc == .enumeration or desc == .@"union" or desc == .nonempty;
                     const validated = desc == .nonempty or ty == .rel_path;
                     const source_ok = subject == .any or (validated and (view.desc(subject) == .list or view.desc(subject) == .nonempty or subject == .path or subject == .rel_path));
                     if (constructed != null or !source_ok or (!ty.isScalar() and ty != .null and !schema)) {
@@ -15452,6 +15464,10 @@ const Checker = struct {
 
     fn shapePipelineType(self: *Checker, expression: *const ast.Expr, stage: anytype) error{OutOfMemory}!Type {
         const source = unparen(stage.source);
+        if (self.ctx.in_recovery and (stage.operator == .range or stage.operator == .repeat)) {
+            if (self.ctx.recovery_expected_failure != null) return self.unsupportedTypeExpr(expression, "a capacity failure in a typed try block");
+            self.ctx.recovery_broad = true;
+        }
         if (stage.operator == .range and source.kind == .list and source.kind.list.len == 0) {
             self.list_expected = try self.facts.table.list(self.arena, .any);
         }
@@ -16546,6 +16562,7 @@ const Checker = struct {
         const expected_list = self.facts.table.view().present(self.list_expected orelse .poison);
         self.list_expected = null;
         var scope: CollectScope = .{ .expected = if (self.isList(expected_list)) self.itemOf(expected_list) else null, .kind = .collect };
+        scope.map_rows = body.comprehension and body.stmts.len == 1 and body.stmts[0].kind == .@"for" and body.stmts[0].kind.@"for".comprehension == .map;
         const outer = self.ctx.collect;
         self.ctx.collect = &scope;
         defer self.ctx.collect = outer;
@@ -16615,6 +16632,10 @@ const Checker = struct {
             }
             if (scope.expected) |want| {
                 if (scope.kind == .stream and want == .uint) return self.checkUintArgAs(value, want);
+                if (scope.map_rows) {
+                    _ = try self.checkArgType(value, want, .map_row);
+                    return;
+                }
                 return self.checkArgAs(value, want);
             }
         }
@@ -17864,9 +17885,9 @@ const Checker = struct {
             }
         }
         if (std.meta.stringToEnum(ir.IntBitset, m.name) != null) bitset: {
-            const receiver = try self.checkOperand(m.receiver);
-            if (receiver != .int) {
-                if (self.facts.table.desc(self.solver.resolve(receiver)) != .variable) break :bitset;
+            const receiver = self.solver.resolve(try self.checkOperand(m.receiver));
+            if (receiver != .int and receiver != .uint) {
+                if (self.facts.table.desc(receiver) != .variable) break :bitset;
                 try self.unifyTypes(receiver, .int, m.receiver.span);
             }
             try self.redundantParens(m.receiver, .postfix);
@@ -22758,14 +22779,12 @@ const Checker = struct {
         const branch = stmt.kind.if_let;
         const subject_diagnostics = self.diags.items.items.len;
         const constructor = branch.pattern == .ok or branch.pattern == .err;
-        const saved_subject = self.ctx.result_match_subject;
-        if (constructor) self.ctx.result_match_subject = unparen(branch.value).id;
-        var subject = try self.checkExpr(branch.value);
-        self.ctx.result_match_subject = saved_subject;
-        if (subject == .unit and constructor) {
-            if (try self.liftImplicitUnitResult(branch.value)) |result| subject = result;
-            if (try self.liftFsUnitResult(branch.value)) |result| subject = result;
-        }
+        var subject = if (constructor)
+            try self.checkResultMatchSubject(branch.value)
+        else if (branch.continuation and branch.pattern == .present)
+            try self.checkBoundValue(branch.value, null)
+        else
+            try self.checkExpr(branch.value);
         if (branch.list_match and branch.otherwise == null and subject == .poison and self.diags.items.items.len == subject_diagnostics) {
             const body = switch (unparen(branch.value).kind) {
                 .block => |block| block,
@@ -26517,6 +26536,14 @@ const Checker = struct {
                     const deferred_optional = self.facts.table.desc(actual) == .variable and self.facts.table.view().isOptional(field_type);
                     const accepted = self.facts.table.assignable(actual, field_type) or converted or record_conversion or deferred_optional;
                     try actual_fields.append(self.arena, .{ .name = field.name, .ty = if (accepted) field_type else actual });
+                    // Map rows are synthetic records. Check the key before
+                    // evaluating the value, not when converting the whole row.
+                    if (site == .map_row and converted and field_type == .uint and std.mem.eql(u8, field.name, "key")) {
+                        try self.noteUintKeyValidation(field.value.span);
+                        try self.facts.uint_comprehension_keys.put(self.arena, field.value.id, {});
+                        try input_fields.append(self.arena, .{ .name = field.name, .ty = field_type });
+                        continue;
+                    }
                     const input = if (converted or (record_conversion and actual != field_type)) actual else self.facts.uint_record_inputs.get(field.value.id) orelse if (accepted) field_type else actual;
                     try input_fields.append(self.arena, .{ .name = field.name, .ty = input });
                 }

@@ -403,18 +403,30 @@ and 8,192 items) and nothing is live at the end.
   is rejected.
   A list loop can bind record fields with `for {name, size: bytes} in entries`.
   Nested patterns and discards use the same syntax as record bindings.
-  Assignment targets may be record fields and list indexes rooted in a
-  `var`, including nested paths. Assignment indexes must be nonnegative and
-  in range. Map element assignment is not supported.
-- Expressions: `Int`, `Bool`, `Str` and `b"..."` `Bytes` literals with the
-  standard escapes, `\xHH` and `\u{...}`; `in` and `not in` on strings,
-  lists and maps;
-  `f"..."` display strings; names; calls; `if` expressions; prefix `!` and
-  `-`; `+ - * / %` with checked overflow and truncating division; ordering
-  and equality; short-circuit `and`/`or`. An `if` statement whose branches
+  Assignment targets may be record fields, list indexes and map keys
+  rooted in a `var`, including nested paths. List indexes must be nonnegative
+  and in range. A map assignment inserts or replaces the value at the key
+  while existing snapshots retain the earlier value.
+  A literal or comprehension building a map with `UInt` keys checks a
+  signed key before evaluating the value. A negative key fails the schema
+  check. A procedure with inferred Result completion or a declared
+  `error` effect can propagate that failure. A caller's `try` cannot
+  recover it through a plain procedure that lacks the effect.
+- Expressions include `Int`, `Bool`, `Str` and `Bytes` literals.
+  `b"..."` and `b"""..."""` accept byte escapes including `\xHH`.
+  Triple quotes preserve line breaks and indentation. Unicode escapes
+  `\u{...}` require a text literal. Use `in` and `not in` on strings, lists
+  and maps. Other expressions include `f"..."` display strings, names,
+  calls and `if` expressions. Operators include prefix `!` and `-`, arithmetic
+  `+ - * / %` with checked overflow and truncating division, ordering,
+  equality and short-circuit `and`/`or`. An `if` statement whose branches
   all end in a value is a value at the tail of a body. A callable with a
   declared Result return can end in an `if` whose branches supply either
   the success value or a Result of the declared type.
+  A `UInt` can fill an `Int?` position directly. `bit_and`, `bit_or` and
+  `clear_bits` accept `Int` and `UInt` operands. Negative operands normally
+  fail with `integer-bitset`. The pinned scalar path for pure integer
+  functions accepts signed operands for `bit_and` and `bit_or`.
   `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
   empty pattern inserts the replacement at Unicode scalar boundaries.
   `Str.percent_decode(plus_as_space: true)` converts plus signs to spaces
@@ -670,7 +682,9 @@ and 8,192 items) and nothing is live at the end.
   loop after running its cleanup. The captured error keeps the error family
   its failures share and is `Error` when they differ. A called procedure
   runs its deferred cleanup before an enclosing `try` captures its
-  propagated error. Fatal runtime errors still escape the block. A typed
+  propagated error. A plain procedure has no Result for an outer caller
+  to observe. Its propagated failure reaches the nearest explicit `try`
+  or escapes the call chain. Fatal runtime errors still escape the block. A typed
   failure cannot yet join a called procedure whose implicit error is
   inferred later in the file.
   A single-expression `try { proc_call(args)? }` also handles a
@@ -745,6 +759,9 @@ and 8,192 items) and nothing is live at the end.
   `guard let name = value else { ... }` binds an Optional or Result
   payload for the rest of the block. A Result guard can bind the error
   with `else { |failure| ... }`. The failure branch must exit the block.
+  For example, `guard let _ = file.write_atomic(text) else { return }`
+  discards the successful Unit value and returns on failure. The procedure
+  still needs the `fs` effect.
   A single-hole text pattern such as `if let f"{part}" as whole = value`
   binds both names to the matched string, including an empty string. An
   `Any` subject takes the else branch when it holds a different type.
@@ -1093,6 +1110,8 @@ platform's argv budget. It checks limits before pulling a live source.
 side runs out. `repeat(count)` repeats the input in order. A nonpositive
 count leaves a live producer unstarted. `range(start, end)` yields
 integers toward the exclusive end without pulling the source.
+An untyped `try` can catch a capacity failure while materializing a list
+with `range` or `repeat`. The error retains its `HostIo` facet and errno.
 `shuffle(seed: Int)` returns a deterministic permutation.
 The `text.lines()` and `bytes.lines()` methods split Str and Bytes values
 into lines without their line endings. `bytes.concat(chunks)` joins a list of byte strings in order.
@@ -1206,8 +1225,9 @@ through a literal spread `...{init: value}`. A leading `take` on a live
 producer collects the permitted items before initialization. On a direct
 producer, callback failure runs cleanup before another pull.
 `sort` accepts Int, Str, Bool, Path and records with sortable fields.
-`sort-by` accepts a field, block or named callback as its key and
-preserves the input order of equal keys. On a live input, `sort` drains
+`sort-by` accepts a field, block or named callback as its key, including
+an imported callback such as `sort-by(casefold.fold)`. Equal keys retain
+their input order. On a live input, `sort` drains
 the source before evaluating `desc:`. `sort-by` evaluates `desc:` before
 the first pull and obtains one key per item.
 `sort-by { {name: .name} }` projects an item field from an implicit key
@@ -1334,6 +1354,10 @@ and can supply simulated terminal attributes.
   locks remain held through those actions. Assigning a resource to an outer
   binding or returning it transfers ownership to the receiving scope.
   A handle carried by an error or its cause stays live for the caller.
+  The diagnostic for a process failure in a cause chain preserves the
+  original command location and exit status. It names the error variant,
+  such as `ProcessError.NonzeroExit`, while `.kind` retains the process
+  category, such as `nonzero-exit`.
   A restored context rejects such a transfer, and discarding a secondary
   cleanup failure releases the child it owned.
 - As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded
