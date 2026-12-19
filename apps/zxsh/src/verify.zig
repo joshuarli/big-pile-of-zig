@@ -379,7 +379,7 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
             if (retry) {
                 if (inst.d != ir.retry_propagation or boundary.?.a != inst.c) return @intCast(i);
             } else if (inst.d == ir.fatal_propagation) {
-                if (boundary != null or inst.op != .result_unwrap or f.kind != .pure) return @intCast(i);
+                if (boundary != null or f.kind != .pure) return @intCast(i);
             } else if (inst.d != ir.none and (inst.d != 1 or boundary == null)) return @intCast(i);
         },
         .assert_capture => {
@@ -389,7 +389,9 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
         .require_uint_schema => if (inst.c == 2 and boundary == null) return @intCast(i),
         .path_convert, .text_convert => {
             if (boundary != null and boundary.?.c == ir.retry_recovery) return @intCast(i);
-            if (inst.d != (if (boundary == null) ir.none else 1)) return @intCast(i);
+            if (inst.d == ir.fatal_propagation) {
+                if (boundary != null or f.kind != .pure) return @intCast(i);
+            } else if (inst.d != (if (boundary == null) ir.none else 1)) return @intCast(i);
         },
         .par_map => {
             if (inst.d >= p.functions.len) return @intCast(i);
@@ -769,6 +771,13 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
     const inst = p.code[f.code.start + offset];
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
+    if (inst.d == ir.fatal_propagation) switch (inst.op) {
+        .result_propagate, .result_unwrap, .path_convert, .text_convert => {
+            const returned = s.table().desc(f.ret);
+            if (!pure or returned == .result or returned == .typed_result) return "fatal propagation requires a plain pure return";
+        },
+        else => {},
+    };
     if (f.worker_slots != null and ir.escapesWorker(inst)) return "a worker propagates control out of its callback";
     if (writes(inst)) |destination| {
         if (s.typeOf(destination)) |ty| if (s.table().desc(ty) == .nonempty) switch (inst.op) {
@@ -1146,7 +1155,6 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 }
                 return null;
             }
-            if (inst.op == .result_unwrap and inst.d == ir.fatal_propagation) return if (pure) null else "fatal propagation outside a pure function";
             if (inst.op == .result_unwrap and s.table().desc(t) == .typed_result) {
                 const ret = s.table().desc(enclosing_return);
                 const failure = s.table().desc(t).typed_result.failure;
@@ -1160,7 +1168,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 } else false;
                 const worker_failure = f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and outward_failure and (enclosing_return == .unit or ret == .result);
                 const process_to_error = f.kind == .proc and f.worker_slots == null and inst.d == ir.none and ret == .result and s.table().isProcessResult(t);
-                if (!entry_failure and !plain_proc_failure and !recovered_failure and !worker_recovery and !worker_failure and !process_to_error and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
+                const pure_failure = inst.d == ir.fatal_propagation and outward_failure;
+                if (!entry_failure and !plain_proc_failure and !pure_failure and !recovered_failure and !worker_recovery and !worker_failure and !process_to_error and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
             }
             if (inst.op == .result_unwrap and inst.d == ir.none and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
             if (inst.op == .result_unwrap and f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result and s.table().desc(enclosing_return) != .typed_result) return "worker propagation requires an enclosing Result or entry";
@@ -1226,7 +1235,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     break :blk if (recovery_desc == .result) s.table().desc(source.typed_result.failure) == .error_family else recovery_desc.typed_result.failure == source.typed_result.failure;
                 } else false;
                 const broad_return = target == .result and (s.table().desc(source.typed_result.failure) == .error_family or source.typed_result.failure == .str);
-                if ((inst.d != ir.none and !recovered_failure) or (source.typed_result.item != .unit and !(f.kind == .entry and enclosing_return == .unit)) or (!broad_return and !outward_failure and !recovered_failure and !worker_recovery and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
+                const pure_failure = inst.d == ir.fatal_propagation and (nominal or text);
+                if ((inst.d != ir.none and !recovered_failure and !pure_failure) or (source.typed_result.item != .unit and !(f.kind == .entry and enclosing_return == .unit)) or (!broad_return and !outward_failure and !pure_failure and !recovered_failure and !worker_recovery and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
                 return null;
             }
             if (source != .result or (source.result != .unit and f.kind != .entry)) return "bad result propagation";
@@ -1880,7 +1890,6 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .assert, .assert_capture => {
             if (inst.op == .assert and s.table().desc(f.ret) == .typed_result and !s.table().observesAssertionFailure(f.ret)) return "an assertion cannot propagate into a typed return";
-            if (inst.op == .assert and pure and !s.table().observesAssertionFailure(f.ret)) return "a pure function asserts without a Result";
             if (inst.op == .assert_capture) {
                 const result = s.typeOf(inst.a) orelse return "bad assertion result";
                 const result_desc = s.table().desc(result);

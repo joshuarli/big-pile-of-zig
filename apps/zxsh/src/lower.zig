@@ -329,7 +329,6 @@ const Lowerer = struct {
 
     instance: ?*const check.Instance = null,
     current_return: ir.Type = .unit,
-    fatal_propagation: bool = false,
     statement_span: ?Span = null,
     entry_statement_span: ?Span = null,
     body: std.ArrayList(ir.Inst) = .empty,
@@ -398,6 +397,17 @@ const Lowerer = struct {
     }
 
     fn finish(self: *Lowerer, name: []const u8, kind: ir.FuncKind, params: u32, ret: ir.Type) Error!void {
+        // Defaults and workers can have different return types from the enclosing
+        // declaration. Mark outward propagation only once the actual body is known.
+        const result = self.facts.table.desc(ret);
+        if (kind == .pure and result != .result and result != .typed_result) {
+            for (self.body.items) |*inst| switch (inst.op) {
+                .result_unwrap, .result_propagate, .text_convert, .path_convert => {
+                    if (inst.d == ir.none) inst.d = ir.fatal_propagation;
+                },
+                else => {},
+            };
+        }
         const slot_start: u32 = @intCast(self.slot_types.items.len);
         const code_start: u32 = @intCast(self.code.items.len);
         try self.slot_types.appendSlice(self.arena, self.slots.items);
@@ -6700,7 +6710,7 @@ const Lowerer = struct {
         } else if (item == .unit) {
             try self.emit(.{ .op = .result_propagate, .a = value, .c = if (boundary == ir.retry_propagation) self.recovery.?.result else ir.none, .d = boundary, .span = origin });
         } else {
-            try self.emit(.{ .op = .result_unwrap, .a = dest, .b = value, .c = if (boundary == ir.retry_propagation) self.recovery.?.result else ir.none, .d = if (self.fatal_propagation) ir.fatal_propagation else boundary, .span = origin });
+            try self.emit(.{ .op = .result_unwrap, .a = dest, .b = value, .c = if (boundary == ir.retry_propagation) self.recovery.?.result else ir.none, .d = boundary, .span = origin });
         }
         return dest;
     }
@@ -6791,15 +6801,6 @@ const Lowerer = struct {
             else => {},
         }
         if (payload != source_type) {
-            const saved = self.fatal_propagation;
-            defer self.fatal_propagation = saved;
-            self.fatal_propagation = if (self.instance) |instance| blk: {
-                const returns_result = switch (self.facts.table.desc(self.current_return)) {
-                    .result, .typed_result => true,
-                    else => false,
-                };
-                break :blk self.facts.funcs[instance.func].decl.kind == .pure and !returns_result;
-            } else false;
             value = try self.propagateResult(value, payload, try self.spanPair(iterable.span, e.span), iterable.span);
         }
         const result_type = self.typeOf(e);

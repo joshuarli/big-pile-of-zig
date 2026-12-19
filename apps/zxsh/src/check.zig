@@ -2002,7 +2002,6 @@ const Checker = struct {
             try self.err("check.local-inference", message, info.decl.body.span, message);
         }
         try self.checkEffects();
-        try self.addCalledPurePropagationHelp();
         try self.validateEmptyCallArguments();
         for (self.entry_empty_fold_seeds.items) |seed| {
             var remaining: std.ArrayList(Type) = .empty;
@@ -3542,40 +3541,9 @@ const Checker = struct {
         if (self.ctx.retry_attempt != null) return self.unsupported(span, "implicit errors in a retry attempt");
         if (self.ctx.parallel_worker and self.ctx.kind == .proc and self.ctx.ret != .unit and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) != .result) return self.unsupported(span, "Result propagation from a worker without a Result-returning enclosing function");
         try self.noteInferredFailure(.ordinary, span);
-        const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
-        const needs_result = self.facts.table.desc(self.ctx.ret) != .result and !inferred_proc_result;
-        if (self.ctx.kind == .pure and needs_result) {
-            if (self.ctx.inferred_pure and !self.ctx.in_default) {
-                try self.ctx.inferred_pure_propagations.append(self.arena, .{ .failure = try self.facts.table.errorValue(self.arena), .span = span });
-            } else {
-                const message_text = "`?` requires a Result-returning context";
-                const function = self.ctx.func orelse return self.err("check.try-context", message_text, span, message_text);
-                const name = self.facts.funcs[function].decl.name;
-                const help = try self.diags.fmt("or declare `proc {s}(...)`: a proc's failures propagate to its caller", .{name});
-                try self.diags.add(.{ .code = "check.try-context", .message = message_text, .span = span, .label = message_text, .note = note, .help = help });
-            }
-        }
-        try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
-    }
-
-    fn addCalledPurePropagationHelp(self: *Checker) error{OutOfMemory}!void {
-        const diagnostics = self.diags.items.items;
-        for (diagnostics) |*finding| {
-            if (!std.mem.eql(u8, finding.code, "check.try-context") or finding.help == null) continue;
-            for (self.facts.funcs, 0..) |info, index| {
-                const declaration = info.decl;
-                if (declaration.kind != .pure or finding.span.start < declaration.body.span.start or finding.span.end > declaration.body.span.end) continue;
-                const returned = declaration.ret orelse break;
-                if (std.mem.indexOfScalar(u32, self.facts.calls, @intCast(index)) == null) break;
-                const written = self.source.slice(returned.span);
-                if (std.mem.indexOfScalar(u8, written, '\n') != null) break;
-                finding.additional_help = try self.arena.dupe([]const u8, &.{try self.diags.fmt(
-                    "declare the return `Result[{s}]` so the failure reaches the caller; each call then holds a Result to unwrap with `?` or `??`",
-                    .{written},
-                )});
-                break;
-            }
-        }
+        if (self.ctx.inferred_pure and !self.ctx.in_default)
+            try self.notePurePropagation(try self.facts.table.errorValue(self.arena), span);
+        try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .note = note });
     }
 
     fn requireAssertionEffect(self: *Checker, span: Span) error{OutOfMemory}!void {
@@ -6257,11 +6225,8 @@ const Checker = struct {
                 const expected = switch (self.facts.table.desc(inferred)) {
                     .result => try self.facts.table.errorValue(self.arena),
                     .typed_result => |result| self.solver.resolve(result.failure),
-                    else => {
-                        const message = "propagation requires a Result return determined by the body; declare a return annotation";
-                        try self.err("check.try-context", message, propagation.span, message);
-                        continue;
-                    },
+                    // A plain return leaves the failure to the caller without wrapping success.
+                    else => continue,
                 };
                 if (!self.facts.table.assignable(self.solver.resolve(propagation.failure), expected)) {
                     const message = "propagated error does not match the inferred Result; declare its return type";
@@ -7930,7 +7895,7 @@ const Checker = struct {
                 return;
             }
             if (self.ctx.kind == .pure and target != .result and target != .typed_result) {
-                if (!try self.inferPureStatementPropagation(descriptor.typed_result.failure, e.span)) return;
+                try self.notePurePropagation(descriptor.typed_result.failure, e.span);
             }
             try self.facts.eager_result_uses.put(self.arena, unparen(e).id, {});
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
@@ -7946,7 +7911,7 @@ const Checker = struct {
             if (!self.ctx.in_defer and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
             if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
                 const failure = if (descriptor == .result) try self.facts.table.errorValue(self.arena) else descriptor.typed_result.failure;
-                _ = try self.inferPureStatementPropagation(failure, e.span);
+                try self.notePurePropagation(failure, e.span);
             }
             try self.facts.eager_result_uses.put(self.arena, unparen(e).id, {});
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
@@ -7995,22 +7960,9 @@ const Checker = struct {
         return true;
     }
 
-    fn inferPureStatementPropagation(self: *Checker, failure: Type, expression_span: Span) error{OutOfMemory}!bool {
-        var span = expression_span;
-        const rest = self.source.text[span.end..];
-        const delimiter = std.mem.trimStart(u8, rest, " \t\r");
-        if (delimiter.len != 0) switch (delimiter[0]) {
-            ';', '\n', ',' => span.end += @intCast(rest.len - delimiter.len + 1),
-            '#' => span.end += @intCast(rest.len - delimiter.len),
-            else => {},
-        };
-        if (self.ctx.inferred_pure and !self.ctx.in_default) {
+    fn notePurePropagation(self: *Checker, failure: Type, span: Span) error{OutOfMemory}!void {
+        if (self.ctx.inferred_pure and !self.ctx.in_default)
             try self.ctx.inferred_pure_propagations.append(self.arena, .{ .failure = failure, .span = span });
-            return true;
-        }
-        const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
-        try self.err("check.try-context", message, span, message);
-        return false;
     }
 
     fn checkListedStmt(self: *Checker, stmt: *const ast.Stmt, position: enum { command, tail, unit_tail, statement_tail }) error{OutOfMemory}!void {
@@ -8564,8 +8516,7 @@ const Checker = struct {
                 }
                 self.producer_contracts_required = true;
                 if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result and self.facts.table.desc(self.ctx.ret) != .typed_result) {
-                    if (!self.ctx.inferred_pure or self.ctx.in_default) return self.err("check.try-context", "`assert` requires a Result-returning context", stmt.span, "`assert` requires a Result-returning context");
-                    try self.ctx.inferred_pure_propagations.append(self.arena, .{ .failure = assertion_family, .span = stmt.span });
+                    try self.notePurePropagation(assertion_family, stmt.span);
                 }
                 if (self.ctx.retry_attempt) |attempt| {
                     try self.joinRetryFailure(attempt, assertion_family, stmt.span);
@@ -11363,13 +11314,7 @@ const Checker = struct {
         const typed_text = descriptor == .typed_result and descriptor.typed_result.item == .bool and descriptor.typed_result.failure == .str;
         if (!(descriptor == .result and descriptor.result == .bool) and !typed_family and !typed_text) return false;
         const target = self.facts.table.desc(self.ctx.ret);
-        if (self.ctx.kind == .pure and target != .result and target != .typed_result) {
-            const shown = if (descriptor == .result) "Result[Bool]" else try self.typeName(ty);
-            const message = try self.diags.fmt("a `{s}` condition propagates its failure, which requires a Result-returning context", .{shown});
-            try self.err("check.try-context", message, cond.span, message);
-            return true;
-        }
-        if (self.ctx.kind == .pure or self.ctx.retry_attempt != null or self.ctx.parallel_worker or self.ctx.in_defer) {
+        if ((self.ctx.kind == .pure and self.isResultType(self.ctx.ret)) or self.ctx.retry_attempt != null or self.ctx.parallel_worker or self.ctx.in_defer) {
             try self.unsupported(cond.span, "a `Result` condition");
             return true;
         }
@@ -11380,6 +11325,10 @@ const Checker = struct {
         if (target == .typed_result and (descriptor != .typed_result or target.typed_result.failure != descriptor.typed_result.failure)) {
             try self.unsupported(cond.span, "a `Result` condition");
             return true;
+        }
+        if (self.ctx.inferred_pure) {
+            const failure = if (descriptor == .result) try self.facts.table.errorValue(self.arena) else descriptor.typed_result.failure;
+            try self.notePurePropagation(failure, cond.span);
         }
         try self.facts.result_conditions.put(self.arena, cond.id, {});
         try self.requireEffect(.@"error", cond.span, "condition failure propagation requires the `error` effect");
@@ -21963,8 +21912,8 @@ const Checker = struct {
                     if (self.ctx.inferred_nominal_failure) |prior| {
                         if (prior != result.failure) try self.unsupported(at, "inferred mixed Result failure types");
                     } else self.ctx.inferred_nominal_failure = result.failure;
-                } else if (plain_text and self.ctx.kind == .pure and context != .result and context != .typed_result and !self.ctx.inferred_pure) {
-                    try self.requirePropagation(at);
+                } else if ((plain_text or outward_failure) and self.ctx.kind == .pure and context != .result and context != .typed_result) {
+                    try self.notePurePropagation(result.failure, at);
                     return result.item;
                 } else if (!(self.ctx.inferred_proc and !self.ctx.in_default and self.facts.table.desc(result.failure) == .variable and self.ctx.callback_failure == result.failure) and
                     !stream_failure and !entry_failure and !untyped_failure and !plain_proc_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
@@ -22284,6 +22233,12 @@ const Checker = struct {
         }
         if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
             const method = inner.kind.method;
+            if (method.conversion or std.mem.eql(u8, method.name, "parse_int")) {
+                const ty = try self.methodType(inner, method, true, expected);
+                self.facts.types[inner.id] = ty;
+                if (ty == .poison) return .poison;
+                if ((method.conversion or self.facts.builtins[inner.id] == .str_parse_int) and try self.rejectErrorPropagation(e.span)) return .poison;
+            }
             if (method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "process") and self.lookup("process") == null and
                 std.mem.eql(u8, method.name, "run"))
             {

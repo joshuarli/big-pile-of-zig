@@ -8112,12 +8112,66 @@ test "inferred pure Result bodies propagate failures after local bindings" {
     try testing.expectEqualStrings("4\n", ran.stdout);
 }
 
-test "inferred pure non-Result bodies reject propagation" {
+test "plain pure functions propagate failed casts without changing their result type" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
-    const result = try zxsh.prepare(state.allocator(), "t.xsh", "pure parsed(value: Str) { value.parse_int()? }\n", .run);
-    try testing.expect(result == .rejected);
-    try testing.expectEqualStrings("check.try-context", result.rejected.diagnostics[0].code);
+    const arena = state.allocator();
+    const result = try zxsh.prepare(arena, "plain.xsh",
+        \\pure parsed(value: Str) { value.parse_int()? }
+        \\pure next(value: Str) -> Int { value as Int + 1 }
+        \\pure decode(value: Bytes) -> Str { value as Str }
+        \\pure path_of(value: Str) -> Path { value as Path }
+        \\pure first(xs: List[Result[Int]]) -> Int { xs[0]? }
+        \\let xs: List[Result[Int]] = [Ok(1)]
+        \\assert first(xs) + next("4") + parsed("2") == 8
+        \\assert decode(b"abc") == "abc"
+        \\assert path_of("abc") == p"abc"
+        \\let bad = try { parsed("bad") }
+        \\let invalid = try { decode(b"\xff") }
+        \\let nul = try { path_of("a\0b") }
+        \\assert bad is Err(_)
+        \\assert invalid is Err(_)
+        \\assert nul is Err(_)
+    , .run);
+    try testing.expect(result == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ result, 0 });
+    const failed = try runCounted(arena,
+        \\pure parsed(value: Str) -> Int { value as Int }
+        \\proc call(value: Str) -> Int { defer { print cleanup }; parsed(value) }
+        \\let caught = try { call("invalid") }
+        \\assert caught is Err(_)
+        \\print (call("bad"))
+        \\print unreachable
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), failed.status);
+    try testing.expectEqualStrings("cleanup\ncleanup\n", failed.stdout);
+    try testing.expect(std.mem.indexOf(u8, failed.stderr, "invalid integer `bad`") != null);
+    try expectFirstCode(arena, "proc f(s: Str) [process] -> Int { s as Int }\n", "check.effect-violation");
+    try expectFirstCode(arena, "pure f(s: Str) -> Int { print hi; s as Int }\n", "check.pure-command");
+    try expectFirstCode(arena, "pure f(s: Str) -> Result[Int, Str] { Ok(s as Int) }\n", "check.try-error");
+    try expectFirstCode(arena, "pure f(r: Result[Int, Str]) -> Result[Int] { Ok(r?) }\n", "check.try-error");
+}
+
+test "a plain pure failure crosses Result callers until an explicit try" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectPlainFailure(state.allocator(), "pure");
+}
+
+test "pure statement and condition failures leave plain return types intact" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure action(ok: Bool) -> Result[Unit] { if !ok { return Err(error.failure("bad")) } }
+        \\pure invoke(ok: Bool) -> Int { action(ok); 1 }
+        \\pure choose(ok: Result[Bool]) -> Int { if ok { return 2 }; 0 }
+        \\assert invoke(true) + choose(Ok(true)) == 3
+        \\let failed = try { invoke(false) }
+        \\let invalid = try { choose(Err(error.failure("no"))) }
+        \\assert failed is Err(_)
+        \\assert invalid is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
 test "incompatible inferred Result failure domains do not offer plain-match repairs" {
@@ -10643,7 +10697,6 @@ test "result tail completion keeps ordinary branch and empty body limits" {
         .{ .source = "proc f() [error] -> Result[Int] { 1 }\nlet x = if true { f() } else { 0 }\n", .code = "check.type-mismatch" },
         .{ .source = "proc path() {\n}\n", .code = "check.standard-module-shadow" },
         .{ .source = "proc f() -> Int { let xs = [1]; xs[0]? }\n", .code = "zxsh.unsupported" },
-        .{ .source = "pure f(xs: List[Result[Int]]) -> Int { xs[0]? }\n", .code = "check.try-context" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
@@ -11417,6 +11470,12 @@ test "the verifier confines Path conversion failures to their error domain" {
     }
     {
         var m = try Mutable.init(arena, p);
+        m.functions[2].kind = .pure;
+        m.code[m.find(2, .path_convert)].d = ir.fatal_propagation;
+        try expectRejected(arena, m.program(), "fatal propagation requires a plain pure return");
+    }
+    {
+        var m = try Mutable.init(arena, p);
         m.code[m.find(2, .path_convert)].d = 1;
         try expectRejected(arena, m.program(), "bad recovery control flow");
     }
@@ -11778,7 +11837,14 @@ test "pure assertions check the inferred result after the body" {
         \\assert keep("rejected", false) is Err(_)
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
-    try expectFirstCode(state.allocator(), "pure keep(x) { assert true; x }\n", "check.try-context");
+    const plain = try runCounted(state.allocator(),
+        \\pure keep(x) { assert true; x }
+        \\pure checked(value: Int, allow: Bool) -> Int { assert allow; value }
+        \\assert keep(1) == 1
+        \\let bad = try { checked(1, false) }
+        \\assert bad is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), plain.status);
 }
 
 test "typed Result assertions propagate only into AssertionError" {
