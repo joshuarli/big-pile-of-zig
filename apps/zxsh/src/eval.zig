@@ -20770,9 +20770,11 @@ const Machine = struct {
                 },
                 .require_uint_schema => {
                     if (s[inst.b].int < 0) {
-                        if (inst.c == 3) return self.fail(.{ .membership_key = inst.span });
-                        if (inst.c != 0) return self.propagateOrdinary(.schema, "schema check failed: expected UInt, found Int", inst.span);
-                        return self.fail(.{ .uint_schema = inst.span });
+                        return switch (@as(ir.MapKeyCheck, @enumFromInt(inst.c))) {
+                            .fatal => self.fail(.{ .uint_schema = inst.span }),
+                            .fatal_call => self.fail(.{ .membership_key = inst.span }),
+                            .recovery, .result, .proc_error => self.propagateOrdinary(.schema, "schema check failed: expected UInt, found Int", inst.span),
+                        };
                     }
                     s[inst.a] = s[inst.b];
                 },
