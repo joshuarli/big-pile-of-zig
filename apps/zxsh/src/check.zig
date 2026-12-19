@@ -1016,6 +1016,7 @@ pub const Facts = struct {
     test_assertion_args: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
     membership_migrations: std.AutoHashMapUnmanaged(u32, MembershipMigration) = .empty,
     for_map_entries: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
+    first_item_returns: std.AutoHashMapUnmanaged(*const ast.Stmt, void) = .empty,
     env_map_entries: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     range_collections: std.AutoHashMapUnmanaged(u32, ForRange) = .empty,
@@ -1586,6 +1587,7 @@ const Context = struct {
     recovery_invalid_failure: bool = false,
     return_reachable: bool = true,
     loops: u32 = 0,
+    uninterrupted_for_depth: ?u32 = null,
     collect: ?*CollectScope = null,
 };
 
@@ -7728,8 +7730,18 @@ const Checker = struct {
                 continue;
             }
             const declared_unit = ret == .unit and self.facts.funcs[self.ctx.func.?].decl.ret != null;
+            const iteration = if (stmt.kind == .@"for" and !stmt.kind.@"for".pipeline) stmt.kind.@"for" else null;
+            const previous_depth = self.ctx.uninterrupted_for_depth;
+            self.ctx.uninterrupted_for_depth = if (iteration != null) self.ctx.loops + 1 else null;
+            defer self.ctx.uninterrupted_for_depth = previous_depth;
             try self.checkListedStmt(stmt, if (!last) .command else if (declared_unit) .unit_tail else .tail);
-            if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
+            const returns_on_first_item = if (iteration) |loop|
+                self.ctx.uninterrupted_for_depth != null and self.nonemptyIteration(loop.iterable) and
+                    divergesWithTargets(loop.body, .{ .loop = false })
+            else
+                false;
+            if (returns_on_first_item) try self.facts.first_item_returns.put(self.arena, stmt, {});
+            if (alwaysReturns(stmt) or returns_on_first_item) self.ctx.return_reachable = false;
             const command_unit = stmt.kind == .command and (ret == .any or
                 (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .any));
             if (last and ret != .unit and ret != .poison and self.ctx.return_reachable and !command_unit and return_item != .unit) {
@@ -7743,7 +7755,7 @@ const Checker = struct {
         }
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and body.stmts.len != 0) {
             const tail = body.stmts[body.stmts.len - 1];
-            if (tail.kind != .expr and !self.facts.result_env_scopes.contains(tail) and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and self.ctx.inferred_type != null) {
+            if (tail.kind != .expr and !self.facts.result_env_scopes.contains(tail) and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and !self.facts.first_item_returns.contains(tail) and self.ctx.inferred_type != null) {
                 self.ctx.inferred_type = try self.joinCompletions(self.ctx.inferred_type.?, .unit, body.span);
             }
         }
@@ -8562,10 +8574,11 @@ const Checker = struct {
                 const ty = if (contextual) try self.checkExprExpected(value, loop.ty.?) else try self.checkValueExpression(value, .expression);
                 if (loop.ty) |expected| try self.unifyTypes(expected, ty, value.span) else loop.ty = ty;
             },
-            .@"break", .@"continue" => if (self.ctx.loops == 0) {
+            .@"break", .@"continue" => {
                 try self.checkLoopControl(stmt.span, if (stmt.kind == .@"break") .@"break" else .@"continue");
-            } else if (stmt.kind == .@"break") if (self.ctx.value_loop) |loop| {
-                if (loop.ty) |expected| try self.unifyTypes(expected, .unit, stmt.span) else loop.ty = .unit;
+                if (self.ctx.loops != 0 and stmt.kind == .@"break") if (self.ctx.value_loop) |loop| {
+                    if (loop.ty) |expected| try self.unifyTypes(expected, .unit, stmt.span) else loop.ty = .unit;
+                };
             },
             .use, .type_decl => try self.err(
                 "check.nested-declaration",
@@ -9213,6 +9226,7 @@ const Checker = struct {
     /// Reports a `break` or `continue` that has no enclosing loop to target
     /// from where it stands.
     fn checkLoopControl(self: *Checker, span: Span, kind: enum { @"break", @"continue" }) error{OutOfMemory}!void {
+        if (self.ctx.uninterrupted_for_depth == self.ctx.loops) self.ctx.uninterrupted_for_depth = null;
         if (self.ctx.loops != 0) return;
         if (self.ctx.func) |index| if (self.facts.funcs[index].decl.signal != null) {
             const message = switch (kind) {
@@ -15918,6 +15932,21 @@ const Checker = struct {
         const message = "callable generalization failed: Build(RecoveryType)";
         try self.err("check.local-inference", message, .{ .start = start, .end = start + 1 }, message);
         return .poison;
+    }
+
+    fn nonemptyIteration(self: *const Checker, expression: *const ast.Expr) bool {
+        const input = unparen(expression);
+        return switch (input.kind) {
+            .list => |items| for (items) |item| {
+                if (item.kind != .spread or self.nonemptyIteration(item.kind.spread)) break true;
+            } else false,
+            .method => |method| switch (self.facts.builtins[input.id]) {
+                .set_from => self.nonemptyIteration(if (method.args.len == 0) method.receiver else method.args[0]),
+                .set_to_list => self.nonemptyIteration(method.receiver),
+                else => false,
+            },
+            else => false,
+        };
     }
 
     fn knownNonemptyList(self: *Checker, expression: *const ast.Expr) bool {
