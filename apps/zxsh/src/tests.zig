@@ -2464,10 +2464,10 @@ test "a child process sees the scoped PATH" {
         \\    assert process.run(plan)?.exit_code()? == 0
         \\  }?
         \\  assert out.read_text()? == "/scoped:/bin"
-        \\  assert env.get("PATH")? != "/scoped:/bin"
+        \\  assert env.get("PATH") is Err(_)
         \\}
         \\
-    , root, .zero);
+    , root, .fromSeconds(5));
     try testing.expectEqual(@as(usize, 1), outcomes.len);
     try testing.expect(outcomes[0] == .passed);
 }
@@ -10706,6 +10706,44 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
     try testing.expectEqualStrings("not here", outcomes.items[2].skipped);
     try testing.expect(outcomes.items[3] == .passed);
     try testing.expect(outcomes.items[4] == .failed);
+}
+
+test "scoped tests report propagated skips and failures while preserving caught errors" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", state.allocator());
+    const outcomes = try runScriptTests(state.allocator(),
+        \\proc require_feature() -> Result[Str, Error] {
+        \\  test.skip("feature unavailable")
+        \\  Ok("unexpected")
+        \\}
+        \\proc broken() -> Result[Str, Error] { error.fail("broken")?; Ok("unexpected") }
+        \\test before_tempdir { |ctx|
+        \\  let _ = require_feature()?
+        \\  tempdir root at fp"{ctx.temp_root}/test" { assert false }?
+        \\}
+        \\test inside_env {
+        \\  env ({X: "x"}) { let _ = require_feature()? }?
+        \\}
+        \\test before_env {
+        \\  let _ = broken()?
+        \\  env ({X: "x"}) { assert false }?
+        \\}
+        \\test caught {
+        \\  env ({X: "x"}) {
+        \\    assert broken() is Err(_)
+        \\    assert require_feature() is Err(_)
+        \\  }?
+        \\}
+        \\
+    , root, .fromSeconds(5));
+    try testing.expectEqual(@as(usize, 4), outcomes.len);
+    try testing.expectEqualStrings("feature unavailable", outcomes[0].skipped);
+    try testing.expectEqualStrings("feature unavailable", outcomes[1].skipped);
+    try testing.expect(outcomes[2] == .failed);
+    try testing.expect(outcomes[3] == .passed);
 }
 
 /// Runs each test of `text` with `/bin/sh` standing in for zxsh, in a fresh

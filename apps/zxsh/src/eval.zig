@@ -17072,7 +17072,9 @@ const Machine = struct {
     }
 
     fn returnsResult(self: *const Machine, frame: Frame) bool {
-        const ret = self.p.types[@intFromEnum(self.p.functions[frame.func].ret)];
+        const function = self.p.functions[frame.func];
+        if (function.kind == .@"test") return false;
+        const ret = self.p.types[@intFromEnum(function.ret)];
         return ret == .result or ret == .typed_result or frame.completes_as_result;
     }
 
