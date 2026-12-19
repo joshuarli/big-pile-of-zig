@@ -407,6 +407,11 @@ and 8,192 items) and nothing is live at the end.
   rooted in a `var`, including nested paths. List indexes must be nonnegative
   and in range. A map assignment inserts or replaces the value at the key
   while existing snapshots retain the earlier value.
+  A literal or comprehension building a map with `UInt` keys checks a
+  signed key before evaluating the value. A negative key fails the schema
+  check. A procedure with inferred Result completion or a declared
+  `error` effect can propagate that failure. A caller's `try` cannot
+  recover it through a plain procedure that lacks the effect.
 - Expressions include `Int`, `Bool`, `Str` and `Bytes` literals.
   `b"..."` and `b"""..."""` accept byte escapes including `\xHH`.
   Triple quotes preserve line breaks and indentation. Unicode escapes
@@ -754,6 +759,9 @@ and 8,192 items) and nothing is live at the end.
   `guard let name = value else { ... }` binds an Optional or Result
   payload for the rest of the block. A Result guard can bind the error
   with `else { |failure| ... }`. The failure branch must exit the block.
+  For example, `guard let _ = file.write_atomic(text) else { return }`
+  discards the successful Unit value and returns on failure. The procedure
+  still needs the `fs` effect.
   A single-hole text pattern such as `if let f"{part}" as whole = value`
   binds both names to the matched string, including an empty string. An
   `Any` subject takes the else branch when it holds a different type.
@@ -1346,6 +1354,10 @@ and can supply simulated terminal attributes.
   locks remain held through those actions. Assigning a resource to an outer
   binding or returning it transfers ownership to the receiving scope.
   A handle carried by an error or its cause stays live for the caller.
+  The diagnostic for a process failure in a cause chain preserves the
+  original command location and exit status. It names the error variant,
+  such as `ProcessError.NonzeroExit`, while `.kind` retains the process
+  category, such as `nonzero-exit`.
   A restored context rejects such a transfer, and discarding a secondary
   cleanup failure releases the child it owned.
 - As in XSH (SPEC 12.1), `SIGINT` and `SIGTERM` sent to zxsh are recorded
