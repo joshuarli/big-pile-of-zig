@@ -391,7 +391,7 @@ pub const ScriptHost = struct {
     xsh_bin: []const u8,
     /// Directory for generated scripts and the test's temporary files.
     temp_root: []const u8,
-    /// XSH_MODULE_PATH for each nested script, before the test's own overrides.
+    /// XSH_MODULE_PATH for the test and nested scripts, before their own overrides.
     module_path: ?[]const u8 = null,
     /// When the running test's time limit ends. A script still running then
     /// is killed with its process group and the test fails.
@@ -2177,6 +2177,11 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
     var counting: Counting = .{ .child = host.gpa };
     var environment: Environment = .{ .base = host.env };
     defer environment.deinit();
+    // Ordinary commands inherit the test's environment too. Install the
+    // combined roots on its private copy, leaving the worker unchanged.
+    if (host.scripts) |scripts| if (scripts.module_path) |path| {
+        try (try environment.mutable(counting.allocator())).put("XSH_MODULE_PATH", path);
+    };
     var execution_host = host;
     execution_host.environment = &environment;
     var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = execution_host, .p = p };

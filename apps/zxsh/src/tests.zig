@@ -5293,8 +5293,56 @@ test "test children search the inherited module path, then the test file's proje
     const entry = try std.fs.path.join(arena, &.{ root, "project/tests/t.xsh" });
     const expected = try std.fmt.allocPrint(arena, "/inherited:{s}/project/lib:{s}/project", .{ root, root });
     try testing.expectEqualStrings(expected, (try zxsh.loader.childModulePath(arena, testing.io, root, entry, "/inherited")).?);
+    try testing.expectEqualStrings(expected, (try zxsh.loader.childModulePath(arena, testing.io, root, entry, expected)).?);
+    const with_empty = try std.fmt.allocPrint(arena, ":/inherited::{s}/project/lib:{s}/project", .{ root, root });
+    try testing.expectEqualStrings(with_empty, (try zxsh.loader.childModulePath(arena, testing.io, root, entry, ":/inherited:")).?);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "project/xsht-config.ini", .data = "module_path = lib:shadow\n" });
+    try testing.expectEqual(@as(?[]const u8, null), try zxsh.loader.childModulePath(arena, testing.io, root, entry, "/inherited"));
     const alone = try std.fs.path.join(arena, &.{ root, "t.xsh" });
     try testing.expectEqual(@as(?[]const u8, null), try zxsh.loader.childModulePath(arena, testing.io, root, alone, null));
+}
+
+test "native tests share module roots with spawned scripts without changing the worker" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("CHILD", tool);
+    try env.put("XSH_MODULE_PATH", "/inherited");
+    const text =
+        \\test child { |ctx|
+        \\  let source = "let roots = env.get(\"XSH_MODULE_PATH\")?\nprint $roots\n"
+        \\  let exe = env.get("CHILD")?
+        \\  let script = test.temp_file(ctx, name: "child.xsh", contents: bytes.from_text(source))?
+        \\  let explicit = run.capture --text $exe $script
+        \\  assert explicit.stdout == "/inherited:/configured\n", explicit.stderr
+        \\  let replaced = test.run_script(ctx, source, env: {XSH_MODULE_PATH: "/override"})?
+        \\  assert replaced.stdout == "/override\n", replaced.stderr
+        \\  let normal = test.run_script(ctx, source)?
+        \\  assert normal.stdout == explicit.stdout, normal.stderr
+        \\  assert env.get("XSH_MODULE_PATH")? == "/inherited:/configured"
+        \\}
+        \\
+    ;
+    const p = try prepared(arena, text);
+    const index = for (p.functions, 0..) |function, i| {
+        if (function.kind == .@"test") break i;
+    } else return error.TestUnexpectedResult;
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const outcome = try zxsh.eval.runTest(arena, .{
+        .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
+        .executable = "zxsht", .args = &.{}, .env = &env,
+        .source = try zxsh.Source.init(arena, "t.xsh", text),
+        .scripts = .{ .xsh_bin = tool, .temp_root = root, .module_path = "/inherited:/configured", .deadline = .none },
+    }, p, @intCast(index), "child");
+    try testing.expectEqualStrings("", err.written());
+    try testing.expect(outcome == .passed);
+    try testing.expectEqualStrings("/inherited", env.get("XSH_MODULE_PATH").?);
 }
 
 test "indexing a module with a runtime key is named as unsupported" {
