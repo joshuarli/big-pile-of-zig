@@ -13772,6 +13772,106 @@ test "search path extension is a manual hint only for the same variable" {
     try testing.expectEqualStrings(source, fixed);
 }
 
+test "lint fixes scoped interpolation, statement exits and configured stage wrappers" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const literals =
+        \\let inert = r"{person.name}"
+        \\let missing = "{person.name} {unbound}"
+        \\let call = "{person.name.len()}"
+        \\let escaped = "{{person.name}}"
+        \\print $title $joined $inert $missing $call $escaped
+        \\
+    ;
+    const inputs = [_]struct { rules: []const u8, before: []const u8, after: []const u8 }{
+        .{
+            .rules = "lint.missing-f-prefix,lint.prefer-const",
+            .before =
+            \\let person = {name: "n"}
+            \\let dir = p"/tmp"
+            \\let title = "{person.name}"
+            \\let joined = p"{dir}/part"
+            \\
+            ++ literals,
+            .after =
+            \\const person = {name: "n"}
+            \\const dir = p"/tmp"
+            \\let title = f"{person.name}"
+            \\let joined = fp"{dir}/part"
+            \\const inert = r"{person.name}"
+            \\let missing = "{person.name} {unbound}"
+            \\const call = "{person.name.len()}"
+            \\const escaped = "{{person.name}}"
+            \\print $title $joined $inert $missing $call $escaped
+            \\
+            ,
+        },
+        .{
+            .rules = "check.removed-abort",
+            .before = "proc stop(code: Int) {\n  abort(code + 1)\n}\nstop(4)\n",
+            .after = "proc stop(code: Int) {\n  exit code + 1\n}\nstop(4)\n",
+        },
+        .{
+            .rules = "lint.stage-callable",
+            .before =
+            \\pure inc(x: Int) -> Int { x + 1 }
+            \\let sorted = [2, 1] |> sort-by(desc: true) { |n| inc(n) }
+            \\let other = [2, 1] |> sort-by(desc: true) { |n| inc(n + 1) }
+            \\print sorted[0] other[0]
+            \\
+            ,
+            .after =
+            \\pure inc(x: Int) -> Int { x + 1 }
+            \\let sorted = [2, 1] |> sort-by(desc: true, block: inc)
+            \\let other = [2, 1] |> sort-by(desc: true) { |n| inc(n + 1) }
+            \\print sorted[0] other[0]
+            \\
+            ,
+        },
+    };
+    for (inputs) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = case.before });
+        for (0..2) |_| {
+            const fixed = try std.process.run(arena, testing.io, .{
+                .argv = &.{ tool, "lint", "--fix", "--only", case.rules, "main.xsh" },
+                .cwd = .{ .dir = tmp.dir },
+            });
+            try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, fixed.term);
+            try testing.expectEqualStrings(case.after, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
+        }
+    }
+
+    const unchanged = "proc stop() [] { abort(1) }\nlet nested = abort(4)\nabort(2, force: true)\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = unchanged });
+    const refused = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "check.removed-abort", "main.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, refused.term);
+    try testing.expectEqual(3, std.mem.count(u8, refused.stderr, "err[check.removed-abort]"));
+    try testing.expectEqualStrings(unchanged, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
+}
+
+test "sort-by rejects conflicting named and positional stage arguments" {
+    const prefix = "pure inc(x: Int) -> Int { x + 1 }\nlet sorted = [2, 1] |> sort-by";
+    inline for (.{
+        "(inc, block: inc)",
+        "(block: inc, block: inc)",
+        "(desc: true, desc: false, block: inc)",
+        "(block: inc) { |n| inc(n) }",
+    }) |arguments| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const checked = try zxsh.prepare(state.allocator(), "t.xsh", prefix ++ arguments ++ "\n", .check);
+        try testing.expect(checked == .rejected);
+        try testing.expectEqualStrings("check.stream-callable", checked.rejected.diagnostics[0].code);
+    }
+}
+
 test "path scope lints preserve result tails and refuse unsafe cleanup and no-clobber publication" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
