@@ -18,8 +18,38 @@ defaults:
     shell: bash -euo pipefail {0}
 
 jobs:
+  # Maps the paths this change touches to job groups (scripts/ci/changed-paths.txt is the one table),
+  # so a change to prose and tickets alone skips the shards. A pull request is diffed against the base
+  # it merges into. A push to a branch is diffed against the tip it replaced only when that tip is its
+  # first parent and this workflow's push run on it succeeded, so a filtered push cannot turn a red
+  # main green; anything else, a tag push included, and any path the table does not name runs
+  # everything.
+  changes:
+    name: changes
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      code: ${{ steps.paths.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: scripts/ci
+      - name: Map the changed paths to job groups
+        id: paths
+        env:
+          CHANGES_BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/changes.sh ci scripts/ci/changed-paths.txt >>"$GITHUB_OUTPUT"
+
   linux:
     name: linux-${{ matrix.arch }}-${{ matrix.shard }}
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -169,9 +199,12 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The one result of the workflow: it always runs, passes when the shards passed or the filter
+  # skipped them, and fails on a failed or cancelled shard or a failed filter. Its evidence steps
+  # run only when the shards did.
   linux-evidence:
-    needs: linux
-    if: always()
+    needs: [changes, linux]
+    if: ${{ always() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -181,12 +214,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Require successful shards
+      - name: Report the jobs' results
         env:
-          LINUX_RESULT: ${{ needs.linux.result }}
-        run: test "$LINUX_RESULT" = success
+          SKIPPED_OK: ${{ needs.changes.outputs.code == 'false' }}
+          CHANGES: ${{ needs.changes.result }}
+          LINUX: ${{ needs.linux.result }}
+        run: scripts/ci/aggregate.sh changes="$CHANGES" linux="$LINUX"
 
       - name: Download amd64 shard evidence
+        if: ${{ needs.changes.outputs.code == 'true' }}
         uses: actions/download-artifact@v8.0.2
         with:
           pattern: qualification-linux-amd64-*-${{ github.sha }}
@@ -194,6 +230,7 @@ jobs:
           merge-multiple: false
 
       - name: Download arm64 shard evidence
+        if: ${{ needs.changes.outputs.code == 'true' }}
         uses: actions/download-artifact@v8.0.2
         with:
           pattern: qualification-linux-arm64-*-${{ github.sha }}
@@ -201,24 +238,29 @@ jobs:
           merge-multiple: false
 
       - name: Check image cache helper
+        if: ${{ needs.changes.outputs.code == 'true' }}
         run: python3 tests/gates/linux/test_qualification_image.py
 
       - name: Check evidence validator
+        if: ${{ needs.changes.outputs.code == 'true' }}
         run: python3 tests/gates/linux/test_check_sharded_record.py
 
       - name: Validate amd64 sharded coverage
+        if: ${{ needs.changes.outputs.code == 'true' }}
         env:
           EXPECTED_REVISION: ${{ github.sha }}
           QUALIFICATION_ARCH: amd64
         run: python3 tests/gates/linux/check_sharded_record.py qualification-shards-amd64
 
       - name: Validate arm64 sharded coverage
+        if: ${{ needs.changes.outputs.code == 'true' }}
         env:
           EXPECTED_REVISION: ${{ github.sha }}
           QUALIFICATION_ARCH: arm64
         run: python3 tests/gates/linux/check_sharded_record.py qualification-shards-arm64
 
       - name: Upload combined evidence
+        if: ${{ needs.changes.outputs.code == 'true' }}
         uses: actions/upload-artifact@v7.0.2
         with:
           name: qualification-linux-${{ github.sha }}
