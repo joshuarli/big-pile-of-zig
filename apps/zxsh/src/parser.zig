@@ -4692,7 +4692,7 @@ const Parser = struct {
                 },
                 '@' => {
                     if (pos.* != start) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "splices");
-                    return self.parseSplice(pos, mode);
+                    return self.parseSplice(pos, mode, grouped);
                 },
                 '?' => {
                     if (mode == .statement and !grouped and pos.* != start and statementQuestion(t, pos.*)) break;
@@ -4763,16 +4763,17 @@ const Parser = struct {
         };
     }
 
-    fn parseSplice(self: *Parser, pos: *u32, mode: CommandScan) Error!ast.Word {
+    fn parseSplice(self: *Parser, pos: *u32, mode: CommandScan, grouped: bool) Error!ast.Word {
         const t = self.source.text[0..self.lex.limit];
         const start = pos.*;
         const after = start + 1;
         const value = if (after < t.len and t[after] == '(') blk: {
-            const grouped = try self.parseEmbedded(after, @intCast(t.len), .prefix);
-            pos.* = grouped.span.end;
-            break :blk switch (grouped.kind) {
+            // The closing parenthesis ends the splice. A following '?' belongs to the command.
+            const group = try self.parseEmbedded(after, @intCast(t.len), .splice_group);
+            pos.* = group.span.end;
+            break :blk switch (group.kind) {
                 .paren => |inner| inner,
-                else => grouped,
+                else => group,
             };
         } else blk: {
             var end = after;
@@ -4781,7 +4782,11 @@ const Parser = struct {
             pos.* = end;
             break :blk try self.newExpr(.{ .start = start, .end = end }, .{ .name = t[after..end] });
         };
-        if (pos.* < t.len and !commandWordEnd(t[pos.*], mode) and !(self.parenthesized_expr_depth > 0 and t[pos.*] == ')') and !(self.run_capture_head != null and t[pos.*] == '?')) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a splice");
+        if (pos.* < t.len and !commandWordEnd(t[pos.*], mode) and !(self.parenthesized_expr_depth > 0 and t[pos.*] == ')')) {
+            const command_try = t[pos.*] == '?' and (mode == .spawn or self.run_capture_head != null or
+                (mode == .statement and !grouped and statementQuestion(t, pos.*)));
+            if (!command_try) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a splice");
+        }
         const parts = try self.arena.alloc(ast.WordPart, 1);
         parts[0] = .{ .value = value };
         return .{ .span = .{ .start = start, .end = pos.* }, .parts = parts, .bare = .other, .splice = true };
@@ -4847,7 +4852,7 @@ const Parser = struct {
     /// Parses one expression from `start`, stopping at `limit`. With
     /// `.prefix`, the expression is a typed command argument and ends
     /// at the first space outside brackets.
-    fn parseEmbedded(self: *Parser, start: u32, limit: u32, mode: enum { prefix, prefix_before_try, command_argument, unary_prefix, full, format }) Error!*ast.Expr {
+    fn parseEmbedded(self: *Parser, start: u32, limit: u32, mode: enum { prefix, prefix_before_try, command_argument, splice_group, unary_prefix, full, format }) Error!*ast.Expr {
         const saved_lex = self.lex;
         const saved_tok = self.tok;
         const saved_depth = self.bracket_depth;
@@ -4863,6 +4868,7 @@ const Parser = struct {
             .prefix => try self.parsePostfix(),
             .prefix_before_try => try self.parsePostfixOn(try self.parsePrimary(), .before_try),
             .command_argument => try self.parsePostfixOn(try self.parsePrimary(), .command_argument),
+            .splice_group => try self.parsePrimary(),
             .unary_prefix => try self.parseUnary(.all),
             .full, .format => try self.parseExpr(),
         };
