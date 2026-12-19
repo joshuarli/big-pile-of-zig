@@ -19436,6 +19436,67 @@ test "an inferred proc with propagated errors returns a unit Result" {
     try testing.expectEqualStrings("boom\n", ran.stdout);
 }
 
+test "guard let observes path failures with the same errno as explicit matches" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc make(directory: Path) [fs] -> Int {
+        \\  guard let _ = directory.mkdir() else { |problem| return problem.errno ?? -1 }
+        \\  0
+        \\}
+        \\proc put(file: Path) [fs] -> Int {
+        \\  guard let _ = file.write_atomic("safe") else { |problem| return problem.errno ?? -1 }
+        \\  0
+        \\}
+        \\proc plain(file: Path) [fs] -> Int {
+        \\  guard let _ = file.write("value") else { |problem| return problem.errno ?? -1 }
+        \\  0
+        \\}
+        \\proc explicit(file: Path) [fs] -> Int {
+        \\  if let Err(problem) = file.write_atomic("ok") { return problem.errno ?? -1 }
+        \\  0
+        \\}
+        \\tempdir dir {
+        \\  let folder = fp"{dir}/sub"
+        \\  let file = fp"{dir}/sub/file"
+        \\  print (put(file)) (plain(file)) (explicit(file))
+        \\  print (make(folder)) (make(folder))
+        \\  print (put(file))
+        \\  assert file.read_text()? == "safe"
+        \\  print (plain(file))
+        \\  assert file.read_text()? == "value"
+        \\  print (explicit(file))
+        \\  assert file.read_text()? == "ok"
+        \\  print (make(file))
+        \\}?
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("-1 2 -1\n0 0\n0\n0\n0\n17\ndone\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "guard let observes only checked filesystem results and still requires fs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const cases = [_]struct { source: []const u8, code: []const u8 }{
+        .{ .source = "proc make(dir: Path) [] -> Bool {\n  guard let _ = dir.mkdir() else { return false }\n  true\n}\n", .code = "check.effect-violation" },
+        .{ .source = "proc make(dir: Path) [fs] -> Bool {\n  dir.mkdir()\n  true\n}\n", .code = "check.effect-violation" },
+        .{ .source = "proc make(dir: Path) [fs] -> Bool {\n  guard let _ = (dir.mkdir()) else { return false }\n  true\n}\n", .code = "check.redundant-parens" },
+        .{ .source = "proc noop() [] -> Unit { return }\nproc nope() [] -> Bool {\n  guard let _ = noop() else { return false }\n  true\n}\n", .code = "check.guard-binding" },
+    };
+    for (cases) |case| switch (try zxsh.prepare(arena, "guard.xsh", case.source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings(case.code, r.diagnostics[0].code);
+        },
+    };
+}
+
 test "a Path write result survives an if-expression branch tail" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
