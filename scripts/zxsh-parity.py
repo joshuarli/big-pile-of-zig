@@ -404,6 +404,7 @@ CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir(\.parent\(\))?\}/')
 TEST_BENCH = 'dev/tests/test-bench.xsh'
 TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
 TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
+TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 DEV_FIXTURES = {
@@ -589,6 +590,8 @@ class TargetTree:
             script = 'dev/performance/core-cases.xsh'
             staged.update(self.closure(script))
             staged[script] = self.staged(script)
+        if entry == TEST_HOST_TRACE:
+            staged.update((path, self.staged(path)) for path in self.paths if path.startswith('formal/corpus/host/'))
         if entry == TEST_LIFECYCLE:
             staged['Dockerfile.test'] = self.staged('Dockerfile.test')
             staged['.work/tmp'] = Directory()
@@ -3172,6 +3175,8 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         ('tests/xsh/tooling-fmt.xsh', 'tests/fixtures/runtime/cli-args.xsh'),
         ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/run-trace-argv.xsh'),
         ('tests/xsh/tooling-commands.xsh', 'tests/fixtures/runtime/cli-trace.xsh'),
+        (TEST_HOST_TRACE, 'formal/corpus/host/cases/argv/argv-union.xsh'),
+        (TEST_HOST_TRACE, 'formal/corpus/host/exit-status.jsonl'),
         (TEST_TOOLING_TEST, 'tests/xsh/basic.xsh'),
         (TEST_TOOLING_TEST, 'tests/xsh/stdlib/dns.xsh'),
     ]
