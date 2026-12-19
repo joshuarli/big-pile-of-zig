@@ -928,6 +928,51 @@ pub const Findings = struct {
         });
     }
 
+    fn wholeRunValue(self: *Findings, value: *const ast.Expr) bool {
+        const stmt = self.parent_stmt orelse return false;
+        const span = value.span;
+        const line = self.source.lineIndex(span.start);
+        const text = self.source.lineText(line);
+        const start = self.source.line_starts[line];
+        if (span.end - start > text.len or std.mem.indexOfScalar(u8, self.source.slice(span), '#') != null) return false;
+        if (std.mem.trim(u8, text[span.end - start ..], " \t").len != 0) return false;
+        const prefix = std.mem.trim(u8, text[0 .. span.start - start], " \t");
+        return switch (stmt.kind) {
+            .let => |binding| binding.value == value and std.mem.endsWith(u8, prefix, "="),
+            .assign => |assignment| assignment.op == .set and assignment.value == value and std.mem.endsWith(u8, prefix, "="),
+            .@"return" => |returned| returned == value and std.mem.eql(u8, prefix, "return"),
+            else => false,
+        };
+    }
+
+    fn preferRunArgv(self: *Findings, value: *const ast.Expr, run: *const ast.Expr) !void {
+        const builtins = self.analysis.facts.builtins;
+        if (self.check_failed or run.kind != .method or builtins[run.id] != .process_run) return;
+        const call = run.kind.method;
+        if (call.args.len != 1 or call.named.len != 0) return;
+        const command = call.args[0];
+        if (command.kind != .method or builtins[command.id] != .process_command) return;
+        const plan = command.kind.method;
+        if (plan.args.len != 2 or plan.named.len != 0 or plan.args[1].kind != .name) return;
+        const vector = plan.args[1].kind.name;
+        if (listPatternIndex(plan.args[0], vector) != 0) return;
+
+        const replacement = try std.fmt.allocPrint(self.arena, "run.status @{s} ?", .{vector});
+        const edit: Edit = .{ .span = value.span, .replacement = replacement };
+        const fix = self.wholeRunValue(value) and try self.probeEditClean(edit);
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = "lint.prefer-run-argv",
+            .message = try std.fmt.allocPrint(self.arena, "a command vector is rebuilt to be run; `{s}` runs it", .{replacement}),
+            .span = value.span,
+            .primary_marker = '^',
+            .label = "the first element is already the program and `argv[0]`",
+            .fix_edit = if (fix) edit else null,
+            .help = if (fix) try std.fmt.allocPrint(self.arena, "run the vector -> {s}", .{replacement}) else null,
+            .note = if (fix) null else "a run form is written as the whole value of a binding, assignment, or `return`; bind the status first",
+        });
+    }
+
     fn splicedVector(self: *Findings, command: ast.Command) !void {
         if (command.kind != .run) return;
         for (command.words) |word| {
@@ -1022,6 +1067,7 @@ pub const Findings = struct {
                     if (!self.prefer_conversion) {
                         if (!self.suppress_expression_rules) {
                             try self.redundantRequireTry(value, inner);
+                            try self.preferRunArgv(value, inner);
                             try self.scalarDisplayParse(value, inner);
                             try self.jsonEncodeDecodeRoundtrip(inner);
                         }
@@ -1111,8 +1157,10 @@ pub const Findings = struct {
                     if (!self.check_failed) try self.missingFPrefix(value);
                 },
                 .path => if (!self.prefer_conversion and !self.check_failed) try self.missingFPrefix(value),
-                .fstring => |parts| if (!self.prefer_conversion and !self.suppress_expression_rules) try self.redundantSingleInterpolation(value, parts, false),
-                .fpath => |parts| if (!self.prefer_conversion and !self.suppress_expression_rules) try self.redundantSingleInterpolation(value, parts, true),
+                .fstring, .fpath => |parts| if (!self.prefer_conversion) {
+                    if (!self.suppress_expression_rules) try self.redundantSingleInterpolation(value, parts, value.kind == .fpath);
+                    try self.interpolatedPathDisplays(parts);
+                },
                 .field => |field| if (!self.prefer_conversion and self.keyed.env_string) {
                     const target = unparenLocal(field.target);
                     if (target.kind == .field and std.mem.eql(u8, target.kind.field.name, "Str")) {
@@ -1310,9 +1358,9 @@ pub const Findings = struct {
         } else if (T == ast.Word) {
             if (!self.prefer_conversion) {
                 try self.commandValue(value);
-                try self.commandPathDisplay(value);
                 try self.commandFmt(value);
                 try self.commandInterpolation(value);
+                try self.commandPathDisplay(value);
             }
             for (value.parts) |part| switch (part) {
                 .text => {},
@@ -2526,32 +2574,27 @@ pub const Findings = struct {
         self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "interpolate the Path directly -> {s}", .{help_replacement});
     }
 
+    fn interpolatedPathDisplays(self: *Findings, parts: []const ast.FPart) !void {
+        for (parts, 0..) |part, index| {
+            if (part != .expr or (index + 1 < parts.len and parts[index + 1] == .pad)) continue;
+            const inner = part.expr;
+            const base = self.pathDisplayBase(inner) orelse continue;
+            const base_text = self.source.slice(base.span);
+            const edit: ?Edit = if (std.mem.indexOfScalar(u8, self.source.slice(inner.span), '#') != null) null else .{ .span = inner.span, .replacement = base_text };
+            try self.pathDisplayFinding(inner, edit, base_text);
+        }
+    }
+
     fn commandPathDisplay(self: *Findings, word: ast.Word) !void {
         const raw = self.source.slice(word.span);
         for (word.parts) |part| {
             if (part != .value) continue;
             const expr = part.value;
-            if (expr.kind == .fstring or expr.kind == .fpath) {
-                const fparts: []const ast.FPart = switch (expr.kind) {
-                    .fstring => |parts| parts,
-                    .fpath => |parts| parts,
-                    else => unreachable,
-                };
-                for (fparts) |fpart| {
-                    if (fpart != .expr) continue;
-                    const inner = fpart.expr;
-                    const base = self.pathDisplayBase(inner) orelse continue;
-                    const base_text = self.source.slice(base.span);
-                    const edit: ?Edit = if (std.mem.indexOfScalar(u8, self.source.slice(inner.span), '#') != null) null else .{ .span = inner.span, .replacement = base_text };
-                    try self.pathDisplayFinding(inner, edit, base_text);
-                }
-                continue;
-            }
             const base = self.pathDisplayBase(expr) orelse continue;
             const base_text = self.source.slice(base.span);
             if (word.splice) {
                 try self.pathDisplayFinding(expr, null, base_text);
-            } else if (word.parts.len == 1 and !std.mem.startsWith(u8, raw, "${")) {
+            } else if (word.parts.len == 1 and !std.mem.startsWith(u8, raw, "${") and !std.mem.startsWith(u8, raw, "\"")) {
                 var replacement_out: std.Io.Writer.Allocating = .init(self.arena);
                 var replacement: []const u8 = undefined;
                 if (isCommandValue(base)) {
@@ -2600,8 +2643,12 @@ pub const Findings = struct {
 
     fn commandInterpolation(self: *Findings, word: ast.Word) !void {
         const raw = self.source.slice(word.span);
-        if (raw.len == 0 or raw[0] != '$' or word.splice or word.parts.len != 1 or word.parts[0] != .value) return;
+        if (raw.len == 0 or word.splice or word.parts.len != 1 or word.parts[0] != .value) return;
         const expr = word.parts[0].value;
+        if (self.pathDisplayBase(expr) != null) {
+            const quoted = std.mem.startsWith(u8, raw, "\"${") and std.mem.endsWith(u8, raw, "}\"");
+            if ((!quoted and raw[0] != '$') or std.mem.indexOfScalar(u8, raw, '#') != null) return;
+        } else if (raw[0] != '$') return;
         if (!bareCommandChain(expr) or !chainHasCallOrIndex(expr)) return;
         const replacement = self.source.text[@max(word.span.start + 1, expr.span.start)..expr.span.end];
         try self.add("lint.redundant-command-interpolation", "command args can use expression syntax directly", "this interpolation is unnecessary", word.span, .{ .span = word.span, .replacement = replacement });

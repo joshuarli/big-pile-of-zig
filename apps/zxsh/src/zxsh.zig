@@ -79,8 +79,9 @@ pub const ScriptPreparation = union(enum) {
 };
 
 /// What a prepared program is for. A test file may only declare at its top
-/// level, as XSH's test runner requires.
-pub const Purpose = enum { run, check, lint, lint_dead_code, tests, module };
+/// level, as XSH's test runner requires. A loaded module inherits the
+/// entry's script argument type, even when it declares a procedure named main.
+pub const Purpose = check.Purpose;
 
 /// Parses, checks, lowers and verifies `text` alone: a `use` of anything but
 /// a standard module is unresolved. A verification failure is an internal
@@ -112,8 +113,8 @@ pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const s
     };
 }
 
-pub fn prepareModule(arena: std.mem.Allocator, loaded: loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!eval.ModulePreparation {
-    return switch (try prepareLoaded(arena, loaded, .module)) {
+pub fn prepareModule(arena: std.mem.Allocator, loaded: loader.Loaded, arguments: ir.ScriptArguments) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!eval.ModulePreparation {
+    return switch (try prepareLoaded(arena, loaded, .{ .module = arguments })) {
         .program => |program| .{ .program = .{ .source = program.source, .ir = program.ir } },
         .rejected => |rejected| .{ .rejected = .{ .source = rejected.source, .diagnostics = rejected.diagnostics } },
     };
@@ -234,18 +235,14 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
         for (modules) |module| for (module.program.stmts) |stmt| {
-            if (stmt.kind != .let or literalInitializer(stmt.kind.let.value) or aliasCandidate(stmt.kind.let.value) or scriptPathInitializer(stmt.kind.let.value) != null or moduleInitializer(stmt.kind.let.value, null)) continue;
-            try unsupportedInitializer(&diags, stmt.kind.let.value);
+            if (stmt.kind != .let) continue;
+            const value = stmt.kind.let.value;
+            if (literalInitializer(value) or aliasCandidate(value) or scriptPathInitializer(value) != null or moduleInitializer(value, null) or importedInitializer(module, value, null)) continue;
+            try unsupportedInitializer(&diags, value);
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
-    var facts = try check.check(arena, source, modules, loaded.order, loaded.expr_count, &diags, switch (purpose) {
-        .lint_dead_code => .lint_dead_code,
-        .lint => .lint,
-        .module => .module,
-        .run, .tests => .run,
-        .check => .check,
-    });
+    var facts = try check.check(arena, source, modules, loaded.order, loaded.expr_count, &diags, purpose);
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
     if (purpose != .check and purpose != .lint and purpose != .lint_dead_code and facts.reveals.count() != 0) {
         const reveal = facts.reveals.values()[0];
@@ -257,7 +254,7 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         for (modules) |module| for (module.program.stmts) |stmt| {
             if (stmt.kind != .let or literalInitializer(stmt.kind.let.value)) continue;
             const value = stmt.kind.let.value;
-            if (moduleInitializer(value, &facts)) continue;
+            if (moduleInitializer(value, &facts) or importedInitializer(module, value, &facts)) continue;
             if (scriptPathInitializer(value)) |operand| {
                 if (facts.builtins[value.id] == .path_display and facts.builtins[operand.id] == .process_script_path) continue;
             }
@@ -350,6 +347,27 @@ fn moduleInitializer(value: *const ast.Expr, facts: ?*const check.Facts) bool {
         } else true,
         else => false,
     };
+}
+
+fn importedInitializer(module: check.Module, value: *const ast.Expr, facts: ?*const check.Facts) bool {
+    if (value.kind != .method) return false;
+    const method = value.kind.method;
+    if (method.receiver.kind != .name or method.args.len != 0 or method.named.len != 0) return false;
+    var next: usize = 0;
+    for (module.program.stmts) |stmt| {
+        if (stmt.kind != .use) continue;
+        if (next == module.file.imports.len) return false;
+        const target = module.file.imports[next];
+        next += 1;
+        if (target != .module or !std.mem.eql(u8, stmt.kind.use.alias, method.receiver.kind.name)) continue;
+        const resolved = facts orelse return true;
+        const index = resolved.calls[value.id];
+        if (resolved.builtins[value.id] != .module_call or index >= resolved.funcs.len) return false;
+        const function = resolved.funcs[index];
+        return function.module == target.module and function.decl.exported and function.decl.kind == .pure and
+            function.decl.params.len == 0 and std.mem.eql(u8, function.decl.name, method.name);
+    }
+    return false;
 }
 
 fn aliasCandidate(value: *const ast.Expr) bool {

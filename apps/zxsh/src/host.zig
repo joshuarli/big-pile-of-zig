@@ -532,6 +532,9 @@ pub const Call = enum(u32) {
     codec_formats,
     bytes_split,
     time_format_ms,
+    process_parent_pid,
+    path_ext_or,
+    str_percent_decode,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -1810,6 +1813,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .tui_cell_left_pad = .{ .owner = .module, .module = "tui", .name = "cell_left_pad", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
     .tui_cell_right_pad = .{ .owner = .module, .module = "tui", .name = "cell_right_pad", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
     .process_signals = .{ .owner = .module, .module = "process", .name = "signals", .output = .signals, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .process_parent_pid = .{ .owner = .module, .module = "process", .name = "parent_pid", .output = .int, .effects = process, .params = &.{} },
     .process_group_id = .{ .owner = .module, .module = "process", .name = "group_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_session_id = .{ .owner = .module, .module = "process", .name = "session_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_new_session = .{ .owner = .module, .module = "process", .name = "new_session", .output = .int, .effects = process, .params = &.{} },
@@ -1869,6 +1873,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .process_argv_words = .{ .owner = .module, .module = "process", .name = "argv_words", .output = .str_list, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .path_ext = .{ .owner = .path_method, .module = "Path", .name = "ext", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .path_ext_or = .{ .owner = .path_method, .module = "Path", .name = "ext_or", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "fallback", .arg = .str }} },
     .path_with_ext = .{ .owner = .path_method, .module = "Path", .name = "with_ext", .output = .path, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "ext", .arg = .str }} },
     .fs_files = .{ .owner = .module, .module = "fs", .name = "files", .output = .directory_entries, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -2073,6 +2078,9 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .str_base64_decode = .{ .owner = .str_method, .module = "Str", .name = "base64_decode", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .str_base32_decode = .{ .owner = .str_method, .module = "Str", .name = "base32_decode", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .str_percent_decode = .{ .owner = .str_method, .module = "Str", .name = "percent_decode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "plus_as_space", .arg = .bool, .optional = true },
+    } },
     .bytes_pack_le = .{ .owner = .module, .module = "bytes", .name = "pack_le", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "value", .arg = .int },
         .{ .name = "width", .arg = .int },

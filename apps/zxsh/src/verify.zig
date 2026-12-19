@@ -73,6 +73,7 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     for (p.functions, 0..) |f, i| {
         if (verifyCallEntrypoints(p, type_view, f, @intCast(i))) |reason| return fail(@intCast(i), ir.none, reason);
     }
+    if (try invalidTraceStage(gpa, p, type_view)) |pc| return fail(ir.none, pc, "invalid trace stage metadata");
     const active = try gpa.alloc(bool, p.functions.len);
     defer gpa.free(active);
     @memset(active, false);
@@ -83,6 +84,37 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
         if (streamHeight(p, @intCast(i), active, heights, 0) == null) return fail(@intCast(i), ir.none, "recursive or deep stream delegation");
     };
     return .ok;
+}
+
+fn invalidTraceStage(gpa: std.mem.Allocator, p: ir.Program, view: ir.types.View) error{OutOfMemory}!?u32 {
+    var ends: std.ArrayList(u32) = .empty;
+    defer ends.deinit(gpa);
+    var previous: u32 = 0;
+    var function: usize = 0;
+    for (p.trace_stages) |stage| {
+        if (stage.start < previous or stage.start >= stage.end or stage.end > p.code.len or stage.span >= p.spans.len) return stage.start;
+        previous = stage.start;
+        while (ends.getLastOrNull()) |end| {
+            if (stage.start < end) break;
+            _ = ends.pop();
+        }
+        if (ends.getLastOrNull()) |end| if (stage.end > end) return stage.start;
+        try ends.append(gpa, stage.end);
+        while (stage.start >= p.functions[function].code.end()) function += 1;
+        const owner = p.functions[function];
+        if (stage.end > owner.code.end()) return stage.start;
+        if (stage.list != ir.none and (stage.list >= owner.slots.len or !view.isList(p.slot_types[owner.slots.start + stage.list]))) return stage.start;
+        if ((stage.item == ir.none) != (stage.item_end == ir.none)) return stage.start;
+        if (stage.item != ir.none and (stage.item < stage.start or stage.item >= stage.item_end or stage.item_end > stage.end)) return stage.start;
+        if (stage.producer != ir.none) {
+            if (stage.producer < owner.code.start or stage.producer >= stage.start or p.code[stage.producer].op != .stream_open) return stage.start;
+            const slot = p.code[stage.producer].a;
+            for (p.code[stage.start..stage.end]) |inst| {
+                if (inst.op == .stream_next and inst.b == slot) break;
+            } else return stage.start;
+        }
+    }
+    return null;
 }
 
 fn descriptorContainsModuleReference(descriptor: ir.types.Desc, earlier: []const bool) bool {
@@ -1360,7 +1392,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .bytes_chunks => if (!s.list(inst.a) or s.item(inst.a) != .bytes or !s.is(inst.b, .bytes) or !s.is(inst.c, .int) or inst.span == ir.none)
             return "bad bytes chunks",
         .str_trim => if (s.typeOf(inst.a) != s.typeOf(inst.b) or !(s.is(inst.b, .str) or s.is(inst.b, .bytes))) return "bad string trim",
-        .str_pad => if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or inst.c >= p.ints.len or p.ints[inst.c] <= 0 or inst.d > 2) return "bad string padding",
+        .str_pad => {
+            const text = s.is(inst.a, .str) and s.is(inst.b, .str);
+            const path = s.is(inst.a, .path) and (s.is(inst.b, .path) or s.is(inst.b, .rel_path));
+            if ((!text and !path) or inst.c >= p.ints.len or p.ints[inst.c] <= 0 or p.ints[inst.c] > std.math.maxInt(u30) or inst.d > 2)
+                return "bad string padding";
+        },
         .str_upper => if (!s.is(inst.a, .str) or !s.is(inst.b, .str)) return "bad string uppercase",
         .str_lower => if (!s.is(inst.a, .str) or !s.is(inst.b, .str)) return "bad string lowercase",
         .str_starts_with, .str_ends_with => if (!s.is(inst.a, .bool) or s.typeOf(inst.b) != s.typeOf(inst.c) or !(s.is(inst.b, .str) or s.is(inst.b, .bytes))) return if (inst.op == .str_starts_with) "bad string prefix" else "bad string suffix",

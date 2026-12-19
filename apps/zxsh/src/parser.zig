@@ -8388,11 +8388,9 @@ const Parser = struct {
                 };
                 const expression_end = spec_colon orelse close;
                 const pad: ?ast.Pad = if (spec_colon) |colon| pad: {
-                    if (path) return self.unsupported(.{ .start = i, .end = close + 1 }, "interpolation width specs");
                     const spec = std.mem.trimEnd(u8, t[colon + 1 .. close], " \t\r\n");
-                    const parsed = formatSpec(spec) catch return self.unsupported(.{ .start = colon, .end = close }, "this interpolation width");
-                    break :pad parsed orelse {
-                        try self.diags.add(.{ .code = "parse.fmt-spec", .message = "invalid f-string format spec", .span = .{ .start = colon, .end = colon + 1 + @as(u32, @intCast(spec.len)) }, .label = "expected `:>N`, `:<N`, or `:0N` with a width of at least 1" });
+                    break :pad formatSpec(spec) orelse {
+                        try self.diags.add(.{ .code = "parse.fmt-spec", .message = "invalid f-string format spec", .span = .{ .start = colon, .end = colon + 1 + @as(u32, @intCast(spec.len)) }, .label = "expected `:>N`, `:<N`, or `:0N` with a width from 1 to 1073741823" });
                         return error.Reported;
                     };
                 } else null;
@@ -8444,7 +8442,7 @@ const Parser = struct {
     }
 };
 
-fn formatSpec(text: []const u8) error{Overflow}!?ast.Pad {
+fn formatSpec(text: []const u8) ?ast.Pad {
     const kind: @FieldType(ast.Pad, "kind"), const digits = if (std.mem.startsWith(u8, text, ">"))
         .{ .right, text[1..] }
     else if (std.mem.startsWith(u8, text, "<"))
@@ -8455,10 +8453,8 @@ fn formatSpec(text: []const u8) error{Overflow}!?ast.Pad {
         return null;
     if (digits.len == 0) return null;
     for (digits) |digit| if (!std.ascii.isDigit(digit)) return null;
-    const width = std.fmt.parseInt(u32, digits, 10) catch |err| switch (err) {
-        error.Overflow => return error.Overflow,
-        error.InvalidCharacter => unreachable,
-    };
+    // XSH reserves the low two bits of a 32-bit spec for the alignment.
+    const width = std.fmt.parseInt(u30, digits, 10) catch return null;
     if (width == 0) return null;
     return .{ .kind = kind, .width = width };
 }

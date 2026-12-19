@@ -113,6 +113,12 @@ source. `zxsht ast` reports parse errors. The Rust arena dump remains unsupporte
 with exit 2. In the default text format a checker error includes the empty
 trace summary. Raw text and JSONL traces record signal receipt, hook entry
 and exit, escalation and forwarding for registered hooks.
+For a fused pipeline, the compiler records each stage's instruction range,
+callback boundaries and producer in `ir.Program.trace_stages`. The verifier
+checks those ranges against their containing function, slot types and
+stream operations. Traces show the individual stages even when they share
+a loop. A short-circuiting consumer closes the active producer. A failing
+callback reports its input index and a producer error retains its detail.
 
 `Regex.captures` returns the full match followed by its capture groups, with
 empty strings for unmatched groups and an empty list for no match. Captures
@@ -181,7 +187,9 @@ and 8,192 items) and nothing is live at the end.
   An `exact module` contract checks extra callable and value exports and ignores
   exported types. Rebinding an exact contract requires an exact source contract.
   `let api = module.load(path)?.require(Api)?` loads and verifies the file
-  and its imports as a separate program. The load and contract check each
+  and its imports as a separate program. Loaded modules see the entry script's
+  arguments as `List[Str]` or `List[Bytes]`, including across nested loads.
+  The load and contract check each
   return a Result that can be stored and inspected separately. A failed
   contract check reports a schema error; a pattern such as
   `Err(is MismatchedExport)` selects the corresponding failure facet.
@@ -252,6 +260,12 @@ and 8,192 items) and nothing is live at the end.
   `while` propagates a filesystem failure. A statement `match` can handle
   `.read_text()` directly. File errors include the path and available
   `errno`. Invalid UTF-8 reports the byte offset.
+  `.dirname()` removes the last component without normalizing earlier
+  components. `.ext_or(fallback)` on a Path or RelPath returns the extension
+  or the fallback string. An extension passed to `.with_ext()` cannot
+  contain a slash or NUL. Width formatting in an interpolated path counts
+  display characters and keeps the original path bytes. Command arguments
+  also preserve those bytes.
   `.strip_prefix(base)` returns a `Result[RelPath]` and preserves the suffix's
   lexical components. A suffix that climbs above the prefix yields an error.
   A print operand can call a method using `$name.method(...)`.
@@ -403,6 +417,10 @@ and 8,192 items) and nothing is live at the end.
   the success value or a Result of the declared type.
   `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
   empty pattern inserts the replacement at Unicode scalar boundaries.
+  `Str.percent_decode(plus_as_space: true)` converts plus signs to spaces
+  before decoding percent escapes. The default preserves plus signs.
+  Malformed escapes stay literal. Invalid decoded UTF-8 produces a failure
+  with a byte offset in the decoded data.
   `Str.count_chars()` counts Unicode scalar values. `Str.upper()` applies
   full Unicode uppercase mappings, including expansions.
   `Str.split(separator, maxsplit)` accepts one or two positional arguments;
@@ -530,7 +548,12 @@ and 8,192 items) and nothing is live at the end.
   A field default must work for every specialization. For example,
   `List[T] = []` qualifies and `List[T] = [1]` fails at the declaration.
   A constructor can infer type arguments from its supplied fields or a
-  declared destination type. Unanchored parameters require an explicit
+  declared destination type, including an annotated parameter default.
+  A constant constructor can use other constants and their fields.
+  At the pin, a forward reference inside a constructor to another
+  inferred generic constructor can fail with a request for an empty
+  container annotation. Declare the referenced constant first or give
+  it a concrete type. Unanchored parameters require an explicit
   specialization. Nested template applications are limited to 64 levels.
   A `T?` field whose type argument is optional stays nested: `Box[Int?]`
   has an `Int??` field, as in XSH.
@@ -742,6 +765,8 @@ and 8,192 items) and nothing is live at the end.
   failure kind survives recovery, including when multiple kinds map to
   the same variant. The verifier checks variant names, facets, field
   types and field order before execution.
+  `process.parent_pid()` requires the `process` effect and returns
+  `Result[Int, Error]` with the host's parent process ID.
 - Effect clauses on `proc`, with inference over the call graph: `run`
   needs `process` and `error`, `?` needs `error`, `env.int` needs `env`,
   `io` implies the host effects, and a clause bounds the body and its
@@ -1216,6 +1241,10 @@ preserves the value and forwards buffered diagnostics. An explicit callback
 a failed Result propagates that error to the enclosing function. Workers can
 run commands and write files during deferred cleanup. A failed item stops
 sibling commands and waits for their cleanup before the stage returns.
+When several items fail independently, the earliest input index wins.
+An earlier reserved item can finish a straight-line arithmetic or indexing
+expression. Cancellation still takes effect before a new statement, a
+call, a loop or a host operation.
 A callback that returns its input directly accepts any positive worker count.
 The stage buffers its source before calling the callback, and later stages
 process its completed output. A callback cannot assign directly to a captured

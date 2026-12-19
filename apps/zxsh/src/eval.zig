@@ -252,7 +252,7 @@ pub const ModulePreparation = union(enum) {
     program: struct { source: Source, ir: ir.Program },
     rejected: struct { source: Source, diagnostics: []const diag.Diagnostic },
 };
-pub const ModuleCompiler = *const fn (std.mem.Allocator, loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ModulePreparation;
+pub const ModuleCompiler = *const fn (std.mem.Allocator, loader.Loaded, ir.ScriptArguments) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ModulePreparation;
 
 const Environment = struct {
     base: *const std.process.Environ.Map,
@@ -999,7 +999,7 @@ test "contextual module read failures retain path and cause through worker trans
     var output: std.Io.Writer.Allocating = .init(arena);
     const env: std.process.Environ.Map = .init(arena);
     const compiler = struct {
-        fn compile(_: std.mem.Allocator, _: loader.Loaded) error{VerificationFailed}!ModulePreparation {
+        fn compile(_: std.mem.Allocator, _: loader.Loaded, _: ir.ScriptArguments) error{VerificationFailed}!ModulePreparation {
             return error.VerificationFailed;
         }
     }.compile;
@@ -1149,7 +1149,7 @@ test "discarded module failures retain bounded runtime storage" {
     var output: std.Io.Writer.Allocating = .init(arena);
     const env: std.process.Environ.Map = .init(arena);
     const compiler = struct {
-        fn compile(_: std.mem.Allocator, _: loader.Loaded) error{VerificationFailed}!ModulePreparation {
+        fn compile(_: std.mem.Allocator, _: loader.Loaded, _: ir.ScriptArguments) error{VerificationFailed}!ModulePreparation {
             return error.VerificationFailed;
         }
     }.compile;
@@ -2324,15 +2324,17 @@ const ParallelStop = struct {
 
     fn claim(self: *ParallelStop, len: usize) ?usize {
         const index = self.next.fetchAdd(1, .monotonic);
-        if (index >= len or self.cutoff.load(.acquire) != running) return null;
+        // fetchAdd reserves this input. A later claim can fail before this
+        // worker resumes, but it cannot revoke an earlier reservation.
+        if (index >= len or index >= self.cutoff.load(.acquire)) return null;
         return index;
     }
 
     // Only independently completed items report. A worker stopped at a
     // checkpoint does not compete, regardless of its input index.
     fn report(self: *ParallelStop, index: usize, reason: Reason) void {
-        if (reason == .failure) self.canceled.store(true, .release);
         _ = self.cutoff.fetchMin(index, .acq_rel);
+        if (reason == .failure) self.canceled.store(true, .release);
     }
 };
 
@@ -2363,7 +2365,86 @@ test "par-map bounds workers and arbitrates independently reported failures by i
     }
 }
 
+test "a claimed worker delayed past another failure stops at the first interruption point" {
+    const testing = std.testing;
+    var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    var output: std.Io.Writer.Allocating = .init(arena);
+    const env: std.process.Environ.Map = .init(arena);
+    const prepared = try @import("zxsh.zig").prepare(arena, "late.xsh",
+        \\let _ = [0, 0] |> par-map(jobs: 2) { |n| 1 / n }
+        \\
+    , .run);
+    try testing.expect(prepared == .program);
+    const program = prepared.program;
+    const inst = for (program.ir.code) |instruction| {
+        if (instruction.op == .par_map) break instruction;
+    } else return error.TestUnexpectedResult;
+    const host: Host = .{
+        .gpa = testing.allocator, .io = testing.io, .out = &output.writer, .err = &output.writer,
+        .env = &env, .args = &.{}, .executable = "zxsh", .source = program.source,
+    };
+    const parent: Machine = .{ .arena = arena, .heap = testing.allocator, .p = program.ir, .host = host };
+    const function = program.ir.functions[inst.d];
+    const captures = function.worker_slots.?;
+    for ([_]usize{ 0, 1 }) |delayed| {
+        var results = [_]Slot{ .none, .none };
+        var stage: ParallelStage = .{
+            .parent = &parent, .slots = &.{}, .input = &.{ .{ .int = 0 }, .{ .int = 0 } },
+            .output = &results, .function = inst.d, .span = inst.span,
+        };
+        try testing.expectEqual(@as(?usize, 0), stage.stop.claim(2));
+        try testing.expectEqual(@as(?usize, 1), stage.stop.claim(2));
+        stage.stop.report(1 - delayed, .failure);
+        var worker: ParallelWorker = .{
+            .stage = &stage, .index = delayed, .arena = .init(testing.allocator),
+            .machine = .{ .arena = arena, .heap = testing.allocator, .p = program.ir, .host = host, .capture_return = true },
+            .environment = .{ .base = &env },
+        };
+        defer worker.arena.deinit();
+        defer worker.environment.deinit();
+        defer worker.machine.deinit();
+        worker.machine.parallel_worker = &worker;
+        try testing.expectError(error.Failed, worker.runItem(program.ir.extra[captures.start..captures.end()]));
+        try testing.expectEqual(delayed == 1, worker.canceled);
+        if (!worker.canceled) {
+            const fault = worker.machine.failure.?.worker_fault;
+            try testing.expectEqual(@as(usize, 0), fault.item);
+            try testing.expectEqual(ArithmeticFailure.division_by_zero, fault.failure.arithmetic.kind);
+            stage.stop.report(delayed, .failure);
+        }
+        try testing.expectEqual(@as(usize, 0), stage.stop.cutoff.load(.acquire));
+    }
+}
+
+test "worker interruption points precede new statements, calls, loops, effects and cleanup" {
+    const testing = std.testing;
+    for ([_]ir.Op{
+        .scope_enter, .scope_leave, .defer_register, .defer_end, .jump, .branch,
+        .call, .proc_call, .pure_call, .host_call, .run, .process_call,
+        .stream_next, .par_map, .path_write, .sqlite_query, .store_global,
+    }) |op| {
+        const code = [_]ir.Inst{
+            .{ .op = .scope_enter },
+            .{ .op = .load_global, .checkpoint = true },
+            .{ .op = .list_index },
+            .{ .op = op },
+        };
+        try testing.expectEqual(@as(u32, 3), ParallelWorker.firstCheckpoint(&code));
+    }
+    try testing.expectEqual(@as(u32, 2), ParallelWorker.firstCheckpoint(&.{
+        .{ .op = .scope_enter },
+        .{ .op = .const_int, .checkpoint = true },
+        .{ .op = .div, .checkpoint = true },
+    }));
+}
+
 const ParallelStage = struct {
+    // The parent reserves bounded timestamp storage before launch. A claimed
+    // input has exactly one writer and is read only after every worker joins.
+    const Job = struct { start: i96, end: i96 };
+    trace_jobs: ?[]?Job = null,
     first_index: usize = 0,
     parent: *const Machine,
     slots: []const Slot,
@@ -2375,7 +2456,39 @@ const ParallelStage = struct {
 };
 
 const ParallelWorker = struct {
+    // Claiming an input starts its first expression. Stop at every later
+    // statement and before control flow, calls, cleanup or external effects.
+    // Only a straight-line prefix of value operations can finish first.
+    fn firstCheckpoint(code: []const ir.Inst) u32 {
+        for (code, 0..) |inst, pc| {
+            if (pc > 1 and inst.checkpoint) return @intCast(pc);
+            switch (inst.op) {
+                .scope_enter => if (pc != 0 or inst.d != ir.none) return @intCast(pc),
+                .const_int, .const_float, .const_bool, .const_unsigned, .const_str, .const_null,
+                .load_global, .copy, .field_get, .list_new, .list_index, .list_len, .bytes_get,
+                .add, .sub, .mul, .div, .rem, .neg, .not, .require_uint,
+                => {},
+                else => return @intCast(pc),
+            }
+        }
+        return @intCast(code.len);
+    }
+
+    fn completingClaim(self: *ParallelWorker, pc: u32) bool {
+        const cutoff = self.stage.stop.cutoff.load(.acquire);
+        // A parent canceling the entire stage has no competing item.
+        if (cutoff == ParallelStop.running or self.index >= cutoff) return false;
+        if (self.first_checkpoint == null) {
+            const p = self.machine.p;
+            const range = p.functions[self.stage.function].code;
+            self.first_checkpoint = firstCheckpoint(p.code[range.start..range.end()]);
+        }
+        return pc < self.first_checkpoint.?;
+    }
+
     stage: *ParallelStage,
+    dropped_jobs: usize = 0,
+    first_checkpoint: ?u32 = null,
     arena: std.heap.ArenaAllocator,
     machine: Machine,
     diagnostics: std.Io.Writer.Allocating = undefined,
@@ -2409,7 +2522,7 @@ const ParallelWorker = struct {
         const slots = machine.p.extra[captures.start..captures.end()];
         while (true) {
             worker.index = stage.stop.claim(stage.input.len) orelse return;
-            worker.runItem(slots) catch |err| {
+            worker.runTracedItem(slots) catch |err| {
                 if (worker.canceled) return;
                 worker.failure = err;
                 stage.stop.report(worker.index, .failure);
@@ -2421,6 +2534,21 @@ const ParallelWorker = struct {
                 return;
             }
         }
+    }
+
+    fn runTracedItem(worker: *ParallelWorker, slots: []const u32) (Error || error{Failed})!void {
+        const timestamps = worker.stage.trace_jobs orelse return worker.runItem(slots);
+        if (worker.index >= timestamps.len) {
+            worker.dropped_jobs += 1;
+            return worker.runItem(slots);
+        }
+        const io = worker.machine.host.io;
+        const start = std.Io.Timestamp.now(io, .real).nanoseconds;
+        defer timestamps[worker.index] = .{
+            .start = @divTrunc(start, std.time.ns_per_us),
+            .end = @divTrunc(std.Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_us),
+        };
+        return worker.runItem(slots);
     }
 
     fn runItem(worker: *ParallelWorker, slots: []const u32) (Error || error{Failed})!void {
@@ -2643,6 +2771,8 @@ const Machine = struct {
     hook_escalated: bool = false,
     interrupted_trace: ?struct { start: RuntimeTrace.Start, target: []const u8, span: u32 } = null,
     trace_calls: std.ArrayList(TraceCall) = .empty,
+
+    trace_item_message: ?[]const u8 = null,
     hook_trace_span: u32 = ir.none,
     interrupted_command: ?ProcessHandle = null,
     interrupted_stream: ?u32 = null,
@@ -3922,6 +4052,16 @@ const Machine = struct {
         return if ((maximum and ordering == .gt) or (!maximum and ordering == .lt)) item else previous;
     }
 
+    fn adoptWorkerTrace(self: *Machine, stage: *const ParallelStage, workers: []const ParallelWorker) Error!void {
+        const trace = self.host.trace orelse return;
+        const parent = self.traceParent();
+        for (stage.trace_jobs.?, 0..) |job, index| {
+            const times = job orelse continue;
+            try trace.workerJob(self.host.source, self.p.spans[stage.span], parent, index, times.start, times.end);
+        }
+        for (workers) |worker| trace.count += 2 * worker.dropped_jobs;
+    }
+
     fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired, ShutdownPending})!ParallelOutcome {
         // XSH runs par-map with one worker when the host cannot report its CPU count.
         const jobs: i64 = if (inst.c == ir.none) @intCast(@min(@max(std.Thread.getCpuCount() catch 1, 1), 6)) else slots[inst.c].int;
@@ -3939,6 +4079,12 @@ const Machine = struct {
         defer self.heap.free(output);
         @memset(output, .none);
         var stage: ParallelStage = .{ .parent = self, .slots = slots, .input = input, .output = output, .function = inst.d, .span = inst.span };
+        if (self.host.trace) |trace| {
+            const buffer = try self.heap.alloc(?ParallelStage.Job, @min(input.len, trace.limit));
+            @memset(buffer, null);
+            stage.trace_jobs = buffer;
+        }
+        defer if (stage.trace_jobs) |buffer| self.heap.free(buffer);
         const workers = try self.heap.alloc(ParallelWorker, count);
         defer self.heap.free(workers);
         for (workers) |*worker| worker.* = .{
@@ -3956,6 +4102,7 @@ const Machine = struct {
                 worker.arena.deinit();
             }
         }
+        for (workers) |*worker| worker.machine.host.trace = null;
         const threads = try self.heap.alloc(std.Thread, count - 1);
         defer self.heap.free(threads);
         var started: usize = 0;
@@ -3982,6 +4129,14 @@ const Machine = struct {
         self.exporting = true;
         defer self.exporting = false;
         const cutoff = stage.stop.cutoff.load(.acquire);
+        if (self.host.trace != null) {
+            for (workers) |*worker| {
+                if (worker.index != cutoff or (worker.failure orelse continue) != error.Failed) continue;
+                const fault = worker.machine.failure.?;
+                if (fault == .worker_fault) _ = try self.traceItemFailure(fault);
+            }
+            try self.adoptWorkerTrace(&stage, workers);
+        }
         for (workers) |*worker| {
             if (worker.index != cutoff) continue;
             if (worker.control) |value| {
@@ -6045,16 +6200,20 @@ const Machine = struct {
         for (0..count) |i| target.items.appendAssumeCapacity(share(other.items.items[i]));
     }
 
-    fn scriptArgumentItem(self: *const Machine) ir.Type {
+    fn scriptArguments(self: *const Machine) ir.ScriptArguments {
         const types = ir.types.View{ .descs = self.p.types };
-        return types.item(self.p.global_types[0]);
+        return switch (types.item(self.p.global_types[0])) {
+            .str => .text,
+            .bytes => .bytes,
+            else => unreachable,
+        };
     }
 
     fn argsList(self: *Machine) Error!Slot {
         const l = try self.heap.create(ListObj);
         errdefer self.heap.destroy(l);
         l.* = .{ .refs = 1, .items = try .initCapacity(self.heap, self.host.args.len) };
-        const item = self.scriptArgumentItem();
+        const item = self.scriptArguments();
         for (self.host.args) |arg| {
             const text: Str = .{ .bytes = arg, .obj = null };
             l.items.appendAssumeCapacity(if (item == .bytes) .{ .bytes = text } else .{ .str = text });
@@ -6065,6 +6224,7 @@ const Machine = struct {
     // Frames ------------------------------------------------------------
 
     const TraceCall = struct {
+        stage: ?ActiveStage = null,
         start: RuntimeTrace.Start,
         owner_depth: usize,
         result_kind: []const u8,
@@ -6073,9 +6233,161 @@ const Machine = struct {
         span: u32,
     };
 
+    const ActiveStage = struct {
+        region: *const ir.TraceStage,
+        count: ?usize,
+        items: usize = 0,
+        in_item: bool = false,
+        producer: ?RuntimeTrace.Start = null,
+        failure: ?RuntimeTrace.Failure = null,
+    };
+
+    fn finishStage(self: *Machine, call: TraceCall, complete: bool) Error!void {
+        const trace = self.host.trace.?;
+        const stage = call.stage.?;
+        if (stage.producer) |start| {
+            const open = self.p.code[stage.region.producer];
+            const name = self.p.functions[open.b].name;
+            try trace.finish("stream.exit", name, null, self.host.source, self.p.spans[open.span], start, .none, name);
+        }
+        if (stage.in_item and stage.region.kind == .par_map)
+            try self.traceJob(false, stage.items - 1, call.span, call.start);
+        try trace.finish("stream.stage.exit", call.name, call.api, self.host.source, self.p.spans[call.span], call.start,
+            .{ .stage = .{ .name = call.name, .count = stage.count, .failure = stage.failure } }, null);
+        // A bounded producer materializes the list before collect receives it.
+        if (complete and stage.region.collect_after and stage.failure == null) {
+            const at = self.p.spans[call.span];
+            const payload: RuntimeTrace.Payload = .{ .stage = .{ .name = "collect", .count = null } };
+            const start = try trace.child("stream.stage.enter", "collect", "stream.collect", self.host.source, at, self.traceParent(), payload);
+            try trace.finish("stream.stage.exit", "collect", "stream.collect", self.host.source, at, start, payload, null);
+        }
+    }
+
+    fn traceJob(self: *Machine, start: bool, index: usize, span: u32, parent: RuntimeTrace.Start) Error!void {
+        _ = try self.host.trace.?.child(if (start) "parallel.job.start" else "parallel.job.end", "par-map", null,
+            self.host.source, self.p.spans[span], parent, .{ .item = .{ .name = "par-map", .index = index, .job = true } });
+    }
+
+    fn traceStageStep(self: *Machine, pc: u32, slots: []const Slot) Error!void {
+        const trace = self.host.trace.?;
+        const depth = self.frames.items.len;
+        while (self.trace_calls.getLastOrNull()) |call| {
+            const stage = call.stage orelse break;
+            if (call.owner_depth != depth or (pc >= stage.region.start and pc < stage.region.end)) break;
+            _ = self.trace_calls.pop();
+            try self.finishStage(call, pc == stage.region.end);
+        }
+        const regions = self.p.trace_stages;
+        var lo: usize = 0;
+        var hi = regions.len;
+        while (lo < hi) {
+            const mid = lo + (hi - lo) / 2;
+            if (regions[mid].start < pc) lo = mid + 1 else hi = mid;
+        }
+        for (regions[lo..]) |*region| {
+            if (region.start != pc) break;
+            if (self.trace_calls.getLastOrNull()) |last| {
+                if (region == &regions[lo] and last.owner_depth == depth and last.stage != null and last.stage.?.region.start == pc) break;
+            }
+            const name = region.kind.name();
+            const api = try std.fmt.allocPrint(self.arena, "stream.{s}", .{name});
+            const count = if (region.list != ir.none and slots[region.list] == .list) slots[region.list].list.items.items.len else null;
+            const start = try trace.child("stream.stage.enter", name, api, self.host.source, self.p.spans[region.span], self.traceParent(),
+                .{ .stage = .{ .name = name, .count = count } });
+            try self.trace_calls.append(self.heap, .{ .start = start, .owner_depth = depth, .result_kind = "stream.stage.exit",
+                .name = name, .api = api, .span = region.span, .stage = .{ .region = region, .count = count } });
+        }
+        var i = self.trace_calls.items.len;
+        while (i > 0) {
+            i -= 1;
+            const call = &self.trace_calls.items[i];
+            if (call.owner_depth != depth) break;
+            const stage = if (call.stage) |*s| s else break;
+            const region = stage.region;
+            if (stage.in_item and (pc < region.item or pc >= region.item_end)) {
+                stage.in_item = false;
+                if (region.kind == .par_map) try self.traceJob(false, stage.items - 1, call.span, call.start);
+            }
+            if (pc == region.item and !stage.in_item) {
+                if (region.kind == .par_map) try self.traceJob(true, stage.items, call.span, call.start);
+                stage.items += 1;
+                stage.in_item = true;
+            }
+            if (region.producer != ir.none and stage.producer == null and self.p.code[pc].op == .stream_next) {
+                const open = self.p.code[region.producer];
+                if (self.p.code[pc].b == open.a)
+                    stage.producer = try trace.child("stream.enter", self.p.functions[open.b].name, null, self.host.source, self.p.spans[open.span], call.start, .none);
+            }
+        }
+    }
+
+    // Capture the failing callback before unwinding destroys its frame. A
+    // worker reports its own item, while the owner closes the shared stage.
+    fn traceItemFailure(self: *Machine, primary: Failure) Error!?[]const u8 {
+        const trace = self.host.trace orelse return null;
+        // A producer failure belongs to the pull, not to a completed callback
+        // item. Preserve its detail while the producer frame still owns it.
+        if (self.frames.items.len != 0 and self.frames.items[self.frames.items.len - 1].stream != null) {
+            const producer: RuntimeTrace.Failure = switch (primary) {
+                .stream_producer => |f| .{ .kind = f.kind, .message = f.message orelse f.kind },
+                .result_failure => |f| .{ .kind = f.kindName(), .message = (try f.detail.display(self.arena)).bytes },
+                .propagated => |f| .{ .kind = f.kindName(), .message = f.message },
+                else => return null,
+            };
+            const saved: RuntimeTrace.Failure = .{
+                .kind = try self.arena.dupe(u8, producer.kind),
+                .message = try self.arena.dupe(u8, producer.message),
+            };
+            for (self.trace_calls.items) |*call| {
+                if (call.stage) |*active| active.failure = saved;
+            }
+            return null;
+        }
+        const fault = if (primary == .worker_fault) primary.worker_fault.failure else primary;
+        const detail: TraceDiagnostic = switch (fault) {
+            .list_index => |x| .{ .span = x.span, .detail = .{ .kind = "index-out-of-range", .message = "list index" } },
+            .map_index => |x| .{ .span = x.span, .detail = .{ .kind = "map-missing", .message = x.message } },
+            .arithmetic => |x| blk: {
+                const message, const kind = arithmeticDescription(x.kind);
+                break :blk .{ .span = x.span, .detail = .{ .kind = kind, .message = message } };
+            },
+            .runtime_error => |x| .{ .span = x.span, .detail = .{ .kind = x.kind, .message = x.message } },
+            else => return null,
+        };
+        if (detail.span >= self.p.spans.len) return null;
+        var name: []const u8 = "par-map";
+        const index = if (primary == .worker_fault)
+            primary.worker_fault.item
+        else if (self.parallel_worker) |worker|
+            worker.stage.first_index + worker.index
+        else blk: {
+            var calls = std.mem.reverseIterator(self.trace_calls.items);
+            while (calls.next()) |call| {
+                const active = call.stage orelse continue;
+                if (!active.in_item) continue;
+                name = if (active.region.kind == .flat_map) "map" else call.name;
+                break :blk active.items - 1;
+            }
+            return null;
+        };
+        _ = try trace.child("stream.item.error", name, null, self.host.source, self.p.spans[detail.span], self.traceParent(),
+            .{ .item = .{ .name = name, .index = index, .failure = detail.detail } });
+        const message = try std.fmt.allocPrint(self.arena, "stream stage `{s}` item {d} failed: {s}", .{ name, index, detail.detail.message });
+        const kind = try self.arena.dupe(u8, detail.detail.kind);
+        for (self.trace_calls.items) |*call| {
+            if (call.stage) |*active| active.failure = .{ .kind = kind, .message = message };
+        }
+        if (primary == .worker_fault) self.diagnostic = try self.traceDiagnostic(detail.span, kind, message);
+        return message;
+    }
+
     fn traceParent(self: *Machine) RuntimeTrace.Start {
         if (self.interrupted_trace) |pending| if (self.hook_frame == self.frames.items.len) return pending.start;
-        return if (self.trace_calls.getLastOrNull()) |call| call.start else self.host.trace.?.script;
+        if (self.trace_calls.getLastOrNull()) |call| {
+            if (call.stage) |stage| if (stage.producer) |start| return start;
+            return call.start;
+        }
+        return self.host.trace.?.script;
     }
 
     fn traceEnter(self: *Machine, kind: []const u8, result_kind: []const u8, name: []const u8, api: ?[]const u8, span: u32) Error!void {
@@ -6099,6 +6411,12 @@ const Machine = struct {
     fn traceReturned(self: *Machine) Error!void {
         while (self.trace_calls.getLastOrNull()) |call| {
             if (call.owner_depth < self.frames.items.len) break;
+            if (call.stage != null) {
+                if (call.owner_depth == self.frames.items.len) break;
+                _ = self.trace_calls.pop();
+                try self.finishStage(call, false);
+                continue;
+            }
             _ = self.trace_calls.pop();
             try self.host.trace.?.finish(call.result_kind, call.name, call.api, self.host.source, self.p.spans[call.span], call.start, .none, call.name);
         }
@@ -9698,6 +10016,41 @@ const Machine = struct {
             }
         }
         return .{ .list = list };
+    }
+
+    fn strPercentDecode(self: *Machine, text: Slot, plus_as_space: bool, span: u32) Error!Slot {
+        const input = text.str.bytes;
+        const first = std.mem.indexOfAny(u8, input, if (plus_as_space) "%+" else "%") orelse
+            return self.successValue(share(text));
+        const output = try self.heap.alloc(u8, input.len);
+        @memcpy(output[0..first], input[0..first]);
+        var written = first;
+        var rest = input[first..];
+        while (rest.len != 0) : (written += 1) {
+            // Uri.percentDecodeInPlace also accepts signed numbers such as
+            // %+A. XSH requires two hex digits and preserves malformed escapes.
+            if (rest[0] == '%' and rest.len >= 3) {
+                if (std.fmt.hexToBytes(output[written..][0..1], rest[1..3])) |_| {
+                    rest = rest[3..];
+                    continue;
+                } else |err| switch (err) {
+                    error.InvalidCharacter => {},
+                    error.InvalidLength, error.NoSpaceLeft => unreachable,
+                }
+            }
+            output[written] = if (plus_as_space and rest[0] == '+') ' ' else rest[0];
+            rest = rest[1..];
+        }
+        const decoded = output[0..written];
+        if (!std.unicode.utf8ValidateSlice(decoded)) {
+            defer self.heap.free(output);
+            var buffer: [96]u8 = undefined;
+            const message = std.fmt.bufPrint(&buffer, "percent-decoded data is not valid UTF-8 at byte {d}", .{invalidUtf8Offset(decoded)}) catch unreachable;
+            return self.failureValue(message, "invalid-utf8", span);
+        }
+        var value = try self.ownStr(output);
+        value.str.bytes = decoded;
+        return self.successValue(value);
     }
 
     fn strBaseDecode(self: *Machine, input: []const u8, encoding: base_encoding.Encoding, span: u32) Error!Slot {
@@ -13529,7 +13882,18 @@ const Machine = struct {
             .test_calls => return self.recordedCalls(if (args.get(1)) |op| op.str.bytes else "", result_type),
             .test_linux_fake, .test_unix_fake => return self.installHostFake(call, args, span),
             .archive_compress, .archive_decompress, .archive_decompress_bytes => return self.archiveCodecCall(call, args, result_type, scratch, span),
-            .path_with_ext => return self.ownPath(try withExtension(self.heap, args.path(0), args.get(1).?.str.bytes)),
+            .path_with_ext => {
+                const ext = args.get(1).?.str.bytes;
+                if (std.mem.indexOfAny(u8, ext, "/\x00") != null)
+                    return self.fail(.{ .runtime_error = .{ .kind = "path-extension", .message = "path extensions cannot contain '/' or NUL", .span = span } });
+                return self.ownPath(try withExtension(self.heap, args.path(0), ext));
+            },
+            .path_ext_or => {
+                const name = pathBasename(args.path(0));
+                const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse 0;
+                if (dot == 0) return share(args.get(1).?);
+                return self.ownStr(try lossyUtf8(self.heap, name[dot + 1 ..]));
+            },
             .path_ext => {
                 const extension = std.fs.path.extension(args.path(0));
                 const text = if (extension.len == 0) "" else try lossyUtf8(scratch, extension[1..]);
@@ -14546,6 +14910,7 @@ const Machine = struct {
             },
             .str_base64_decode => return self.strBaseDecode(args.get(0).?.str.bytes, .base64, span),
             .str_base32_decode => return self.strBaseDecode(args.get(0).?.str.bytes, .base32, span),
+            .str_percent_decode => return self.strPercentDecode(args.get(0).?, args.flag(1, false), span),
             .time_from_calendar => {
                 const ns = datetime.time.fromCalendar(args.int(0), args.int(1), args.int(2), args.optionalInt(3) orelse 0, args.optionalInt(4) orelse 0, args.optionalInt(5) orelse 0, args.flag(6, false), args.flag(7, false)) catch |err| return self.failureValue(switch (err) {
                     error.InvalidCalendarDate => "invalid calendar date",
@@ -14705,6 +15070,7 @@ const Machine = struct {
             .system_hostname, .system_memory, .system_os_release, .system_execution_units, .cpu_count, .time_boottime, .time_clock_resolution, .time_duration_compact => return self.systemCall(scratch, call, args, result_type, span),
             .tui_reset, .tui_bold, .tui_dim, .tui_red, .tui_green, .tui_yellow, .tui_blue, .tui_magenta, .tui_cyan, .tui_white, .tui_gray, .tui_clear, .tui_home, .tui_erase_line, .tui_hide_cursor, .tui_show_cursor => return staticText(host_tui.escape(call.signature().name)),
             .system_locale_numeric_info, .system_locale_time_info, .system_parse_long_double, .system_format_long_double => return self.localeNumericCall(scratch, call, args, result_type, span),
+            .process_parent_pid => return self.successValue(.{ .int = std.c.getppid() }),
             .process_signals, .process_group_id, .process_session_id, .process_new_session, .process_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
             .process_spawn => {
                 var local = [_]Slot{ .none, args.get(0).? };
@@ -16412,7 +16778,7 @@ const Machine = struct {
         while (active) |node| : (active = node.module_parent) {
             if (node.initializing and std.mem.eql(u8, node.module_image.?.path, absolute)) return moduleCycle();
         }
-        const prepared = compiler(arena, loaded) catch |err| switch (err) {
+        const prepared = compiler(arena, loaded, self.scriptArguments()) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.VerificationFailed => return self.fail(.{ .rendered = "error: dynamically loaded module failed verification\n" }),
             error.SourceTooLarge => return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module source is not supported by zxsh yet", .span = span } }),
@@ -16440,7 +16806,6 @@ const Machine = struct {
         errdefer self.heap.destroy(child.machine);
         var host = self.host;
         host.source = image.program.source;
-        host.args = &.{};
         child.machine.* = .{
             .arena = child.arena_state.allocator(), .heap = self.heap, .host = host, .p = image.program.ir,
             .module_parent = self, .module_image = image, .initializing = snapshot == null,
@@ -19807,6 +20172,8 @@ const Machine = struct {
                         try self.unwindWithin(scope.scope);
                         continue;
                     };
+                    if (self.failure.? != .worker_fault) self.trace_item_message = try self.traceItemFailure(self.failure.?);
+                    defer self.trace_item_message = null;
                     const captured = try self.captureFailure();
                     errdefer self.releaseCapturedPayload(captured);
                     try self.beginFailure(captured);
@@ -20014,8 +20381,13 @@ const Machine = struct {
     }
 
     fn checkWorkerStop(self: *Machine) error{Failed}!void {
+        return self.checkWorkerStopAt(null);
+    }
+
+    fn checkWorkerStopAt(self: *Machine, pc: ?u32) error{Failed}!void {
         const worker = self.parallel_worker orelse return;
         if (worker.canceled or !worker.stage.stop.canceled.load(.acquire)) return;
+        if (pc) |offset| if (self.frames.items.len == 1 and worker.completingClaim(offset)) return;
         worker.canceled = true;
         const call_span = self.frames.items[self.frames.items.len - 1].call_span;
         return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = if (call_span != ir.none) call_span else worker.stage.span } });
@@ -20246,10 +20618,11 @@ const Machine = struct {
                     return .{ .exit = .{ .status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire)), .span = self.frames.items[self.frames.items.len - 1].call_span } };
                 }
             }
-            try self.checkWorkerStop();
             const frame = &self.frames.items[self.frames.items.len - 1];
+            try self.checkWorkerStopAt(frame.pc);
             const f = self.p.functions[frame.func];
             const inst = self.p.code[f.code.start + frame.pc];
+            if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
             if (inst.checkpoint or inst.op == .scope_enter or inst.op == .stream_next or (inst.op == .jump and inst.a <= frame.pc)) try self.checkWithin();
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
@@ -20786,9 +21159,17 @@ const Machine = struct {
                     self.store(&s[inst.a], if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
                 },
                 .str_pad => {
-                    const shown = s[inst.b].str.bytes;
+                    const native = s[inst.b] == .path;
+                    const shown = commandWordBytes(s[inst.b]);
                     const width: usize = @intCast(self.p.ints[inst.c]);
-                    const length = std.unicode.utf8CountCodepoints(shown) catch shown.len;
+                    // A path's display determines the width, but padding must
+                    // surround the original bytes, including malformed UTF-8.
+                    const length = std.unicode.utf8CountCodepoints(shown) catch count: {
+                        if (!native) break :count shown.len;
+                        const display = try lossyUtf8(self.heap, shown);
+                        defer self.heap.free(display);
+                        break :count std.unicode.utf8CountCodepoints(display) catch unreachable;
+                    };
                     if (length >= width) {
                         self.store(&s[inst.a], share(s[inst.b]));
                         continue;
@@ -20812,7 +21193,7 @@ const Machine = struct {
                             @memcpy(padded[sign + fill ..], shown[sign..]);
                         },
                     }
-                    self.store(&s[inst.a], try self.ownStr(padded));
+                    self.store(&s[inst.a], if (native) try self.ownPath(padded) else try self.ownStr(padded));
                 },
                 .str_upper => {
                     const bytes = unicode_text.xsh.upper(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {
@@ -26226,7 +26607,7 @@ const Machine = struct {
     }
 
     fn reportRuntimeError(self: *Machine, w: *std.Io.Writer, worker: ?*const WorkerFault, kind: []const u8, message: []const u8, at: u32) Error!void {
-        const detail = try self.workerMessage(worker, try self.contextMessage(message, 0));
+        const detail = try self.workerMessage(worker, try self.contextMessage(self.trace_item_message orelse message, 0));
         if (worker == null) self.diagnostic = try self.traceDiagnostic(at, kind, detail);
         const source = if (worker) |fault| fault.source else self.host.source;
         try diag.render(w, source, .{ .code = "runtime.error", .message = detail, .span = self.p.spans[at], .label = "" });
