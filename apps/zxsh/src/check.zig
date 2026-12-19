@@ -7316,7 +7316,7 @@ const Checker = struct {
             .method => |method| direct: {
                 if (method.receiver.kind != .name) break :direct false;
                 const module = method.receiver.kind.name;
-                for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct handleMethodReturnsResult(param, method.name);
+                for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct canInferParameterMethod(param, method.name);
                 for (stmts[0 .. stmts.len - 1]) |stmt| {
                     if (stmt.kind != .let) continue;
                     const binding = stmt.kind.let;
@@ -7391,9 +7391,10 @@ const Checker = struct {
         };
     }
 
-    fn handleMethodReturnsResult(param: ast.Param, name: []const u8) bool {
+    fn canInferParameterMethod(param: ast.Param, name: []const u8) bool {
         const annotation = param.ty orelse return false;
         if (annotation.module != null or annotation.optional) return false;
+        if (std.mem.eql(u8, annotation.name, "Str")) return true;
         const owner: host.Owner = if (std.mem.eql(u8, annotation.name, "FsRoot")) .root_method else if (std.mem.eql(u8, annotation.name, "Path")) .path_method else if (std.mem.eql(u8, annotation.name, "NetJob")) .net_job_method else return false;
         const call = host.find(owner, annotation.name, name) orelse return false;
         return call.signature().fallible;

@@ -15440,6 +15440,28 @@ test "private proc return edits are opt-in and preserve imported records and exp
     }
 }
 
+test "proc return lint verifies checked string methods with scalar and Result tails" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const calls = "let number = parsed(\"1\")?\nlet label = cleaned(\" x \")?\nassert number == 1\nassert label == \"x\"\n";
+    const source = "proc parsed(text: Str) -> Result[Int] { text.parse_int() }\nproc cleaned(text: Str) -> Result[Str] { text.trim() }\n" ++ calls;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "methods.xsh", .data = source });
+    const fixed = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-inferred-proc-return", "methods.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, fixed.term);
+    const rewritten = try tmp.dir.readFileAlloc(testing.io, "methods.xsh", arena, .limited(4096));
+    try testing.expectEqualStrings("proc parsed(text: Str) { text.parse_int() }\nproc cleaned(text: Str) { text.trim() }\n" ++ calls, rewritten);
+    const status, const stderr = try execute(arena, try prepared(arena, rewritten));
+    try testing.expectEqual(0, status);
+    try testing.expectEqualStrings("", stderr);
+}
+
 test "lint inferred pure return requires a preserved checked contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
