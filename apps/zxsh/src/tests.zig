@@ -8368,6 +8368,28 @@ test "captured run pipelines accept NonEmpty argv splices" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "command propagation after a splice belongs to the enclosing command" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try zxsh.prepare(arena, "spawn.xsh",
+        \\proc words() -> Result[List[Str]] { Ok(["/bin/true"]) }
+        \\let first = spawn run @(["/bin/sh", "-c",
+        \\  "exit 0"]) ?
+        \\assert (wait first?).exited_with(0)
+        \\let second = spawn run @(words()?)?
+        \\assert (wait second?).exited_with(0)
+        \\let text = run.text @(["/bin/echo", "two words"]) ?
+        \\assert text.trim() == "two words"
+        \\run @(["/bin/true"])?
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 0);
+    try expectFirstCode(arena, "let child = spawn run @([\"/bin/true\"])\nlet status = wait child?\n", "check.wait-target");
+    try expectFirstCode(arena, "let child = spawn run @(\"abc\") ?\n", "check.splice-target");
+    try expectFirstCode(arena, "let child = spawn run @(([\"/bin/true\"])) ?\n", "check.redundant-parens");
+}
+
 test "try runs proc calls and spawn argv splices before exit" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
