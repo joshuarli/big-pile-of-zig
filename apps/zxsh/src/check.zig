@@ -4484,7 +4484,17 @@ const Checker = struct {
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
             .pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.iterable) or
                 stage.named_callback != null or self.recoveryCallbackCallsProc(stage.body),
-            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .run_stream, .spawn, .wait => true,
+            .shape_pipeline => |stage| !self.ctx.in_recovery or self.namedStreamProducer(stage.source) != null or self.callsProc(stage.source) or switch (stage.operator) {
+                .repeat => |count| self.callsProc(count),
+                .range => |range| switch (range) {
+                    .bounds => |bounds| for (bounds) |bound| {
+                        if (self.callsProc(bound.value)) break true;
+                    } else false,
+                    .spread => |spread| self.callsProc(spread),
+                },
+                else => true,
+            },
+            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .run_capture, .run_stream, .spawn, .wait => true,
             .parallel_pipeline => |stage| !self.ctx.in_recovery or self.callsProc(stage.source) or
                 (if (stage.jobs) |jobs| self.callsProc(jobs) else false) or stage.callback.named != null or
                 self.recoveryCallbackCallsProc(stage.callback.body),
@@ -15507,6 +15517,10 @@ const Checker = struct {
 
     fn shapePipelineType(self: *Checker, expression: *const ast.Expr, stage: anytype) error{OutOfMemory}!Type {
         const source = unparen(stage.source);
+        if (self.ctx.in_recovery and (stage.operator == .range or stage.operator == .repeat)) {
+            if (self.ctx.recovery_expected_failure != null) return self.unsupportedTypeExpr(expression, "a capacity failure in a typed try block");
+            self.ctx.recovery_broad = true;
+        }
         if (stage.operator == .range and source.kind == .list and source.kind.list.len == 0) {
             self.list_expected = try self.facts.table.list(self.arena, .any);
         }
