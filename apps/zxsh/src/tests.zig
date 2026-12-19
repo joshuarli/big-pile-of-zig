@@ -2007,6 +2007,78 @@ test "guard failure parameters expose Result errors only in the failure branch" 
     }
 }
 
+test "keyword type names and invalid fallback headers have distinct diagnostics" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectFirstCode(arena, "type match = {value: Int}\n", "parse.expected-ident");
+    try expectFirstCode(arena, "let mixed = {null: 1, true}\n", "parse.set-literal");
+    try expectFirstCode(arena, "let value = Ok(1) ?? { |a, b| 2 }\n", "check.fallback-block-params");
+    switch (try zxsh.prepare(arena, "ordinary.xsh", "let value = { |failure| 2 }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 2), r.diagnostics.len);
+            try testing.expectEqualStrings("check.fallback-block-context", r.diagnostics[0].code);
+            try testing.expectEqualStrings("check.block-params", r.diagnostics[1].code);
+        },
+    }
+    switch (try zxsh.prepare(arena, "fallback.xsh", "let value = Ok(1) ?? { || 2 }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 2), r.diagnostics.len);
+            try testing.expectEqualStrings("parse.block-params", r.diagnostics[0].code);
+            try testing.expectEqualStrings("parse.fallback-block-params", r.diagnostics[1].code);
+        },
+    }
+}
+
+test "main can use a default list but cannot bind one script argument to it" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const required = "proc main(argv: List[Str]) { print argv.len() }\n";
+    const defaulted = "proc main(argv: List[Str] = [\"default\"]) { print argv.len() }\n";
+    try expectFirstCode(arena, required, "compact.main-missing-spread");
+    try expectFirstCode(arena, required ++ "main(@args)\n", "compact.main-missing-spread");
+    for ([_][]const u8{ defaulted, defaulted ++ "main(@args)\n" }) |source| {
+        const ran = try runCounted(arena, source, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings("1\n", ran.stdout);
+    }
+    const explicit = try runCounted(arena, required ++ "main(args)\n", &.{});
+    try testing.expectEqualStrings("0\n", explicit.stdout);
+    try expectFirstCode(arena, "proc main(x: List[Str] = [], y: Str) { print x.len() }\n", "check.default-param");
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "entry.xsh", .data = defaulted });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const supplied = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "entry.xsh", "--", "arg" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, supplied.term);
+    try testing.expect(std.mem.indexOf(u8, supplied.stderr, "runtime.compact-unsupported-main") != null);
+}
+
+test "lint selects a keyword field without its needless annotation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const row = "let row = {type: \"file\", in: 2} # keep\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "row.xsh", .data = row ++ "let label: Str = row.get(\"type\")?\nprint $label\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", "lint.needless-annotation,lint.prefer-known-field-access", "--fix", "row.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    const fixed = try tmp.dir.readFileAlloc(testing.io, "row.xsh", arena, .limited(4096));
+    try testing.expectEqualStrings(row ++ "let label = row.type\nprint $label\n", fixed);
+}
+
 test "verified module exports retain callable signatures" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

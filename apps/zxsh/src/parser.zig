@@ -1907,6 +1907,7 @@ const Parser = struct {
     fn parseTypeDecl(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
+        if (self.tok.tag == .ident and isKeyword(self.text(self.tok.span))) return self.reservedName("expected type name");
         const name_span = self.tok.span;
         self.advance();
         var parameters: std.ArrayList([]const u8) = .empty;
@@ -2904,11 +2905,12 @@ const Parser = struct {
     fn parseTransferFallback(self: *Parser) Error!?*ast.Expr {
         if (self.tok.tag != .lbrace) return null;
         var probe = self.lex;
-        const explicit = probe.next().tag == .pipe;
+        const first = probe.next();
+        const explicit = first.tag == .pipe;
         if (!explicit and self.braceForm() != .block) return null;
         const binder = if (explicit) probe.next() else null;
-        var parameter: ?Span = null;
-        self.block_param = &parameter;
+        // Let the value-block parser report both diagnostics for an empty header.
+        if (first.tag == .pipe_pipe or (explicit and binder.?.tag == .pipe)) return null;
         const saved_item = self.key_item;
         const saved_explicit = self.explicit_item;
         const saved_used = self.item_used;
@@ -2919,13 +2921,15 @@ const Parser = struct {
         self.item_used = &used;
         self.fold_item = false;
         defer {
-            self.block_param = null;
             self.key_item = saved_item;
             self.explicit_item = saved_explicit;
             self.item_used = saved_used;
             self.fold_item = saved_fold;
         }
         const block = try self.parseBlock();
+        const parameter = if (block.parameters.len != 0) block.parameters[0] else null;
+        if (block.parameters.len > 1) block.excess_parameter = block.parameters[1];
+        block.parameters = &.{};
         if (block.stmts.len != 0 and parameter != null and std.mem.eql(u8, self.text(parameter.?), "_")) switch (block.stmts[block.stmts.len - 1].kind) {
             .@"break", .@"continue" => block.fallback_handler = true,
             else => {},
@@ -6781,6 +6785,10 @@ const Parser = struct {
         self.bracket_depth += 1;
         self.skipNewlines();
         const first = try self.parseExpr();
+        return self.rejectSetLiteral(open, first.span);
+    }
+
+    fn rejectSetLiteral(self: *Parser, open: Span, entry: Span) Error {
         var depth: usize = 0;
         while (self.tok.tag != .eof) : (self.advance()) {
             switch (self.tok.tag) {
@@ -6796,7 +6804,7 @@ const Parser = struct {
         const braces = open.join(self.tok.span);
         const written = self.text(braces);
         const inner = std.mem.trim(u8, written[1 .. written.len - @intFromBool(self.tok.tag == .rbrace)], " \t\r\n");
-        const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = first.span, .label = "this entry is a value, not a field" }});
+        const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = entry, .label = "this entry is a value, not a field" }});
         try self.diags.add(.{
             .code = "parse.set-literal",
             .message = "a set is built with `set.from` over a list",
@@ -6861,7 +6869,7 @@ const Parser = struct {
                     try spread_entries.?.append(self.arena, .{ .spread = .{ .value = value, .span = start.join(value.span) } });
                 }
             } else {
-                const field = try self.parseRecordField();
+                const field = try self.parseRecordField(open);
                 dotted = dotted or field.path_tail.len != 0;
                 if (map_entries) |*entries| {
                     if (field.path_tail.len != 0) return self.unsupported(field.span, "a dotted map key");
@@ -6910,7 +6918,7 @@ const Parser = struct {
         return token.tag == .string or (token.tag == .string_other and std.mem.startsWith(u8, self.source.slice(token.span), "r\""));
     }
 
-    fn parseRecordField(self: *Parser) Error!ast.RecordField {
+    fn parseRecordField(self: *Parser, open: Span) Error!ast.RecordField {
         const quoted = self.quotedRecordField(self.tok);
         if (!quoted and self.tok.tag != .ident) return self.unsupported(self.tok.span, "this record or map literal");
         const name_span = self.tok.span;
@@ -6935,7 +6943,7 @@ const Parser = struct {
             self.skipNewlines();
             break :blk try self.parseExpr();
         } else if (!quoted and path_tail.items.len == 0 and (self.tok.tag == .comma or self.tok.tag == .rbrace)) blk: {
-            if (eqlAny(self.text(name_span), &.{ "true", "false", "null" })) return self.unsupported(name_span, "set literals");
+            if (eqlAny(name, &.{ "true", "false", "null" })) return self.rejectSetLiteral(open, name_span);
             if (isKeyword(name)) try self.keywordLabelBinding(name_span);
             const shorthand = try self.newExpr(name_span, .{ .name = self.text(name_span) });
             shorthand.shorthand_span = name_span;

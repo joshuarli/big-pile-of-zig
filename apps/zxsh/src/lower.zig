@@ -613,12 +613,27 @@ const Lowerer = struct {
         for (decl.params[0..fixed]) |param| if (param.default == null) {
             required += 1;
         };
-        const mode: u32 = if (direct_call) ir.main_call_arity | (if (has_rest) ir.main_rest_arity else @as(u32, 0)) | @as(u32, @intCast(fixed)) else if (has_rest) 1 else if (required != fixed) @intCast(fixed + 2) else 0;
+        // Dispatch stops at a fixed list. Passing a script argument there fails
+        // the arity check before any defaults run or a string-to-list cast is emitted.
+        const bindable = for (decl.params[0..fixed], 0..) |param, i| {
+            if (!direct_call and check.defaultMainList(param, params[i], self.facts.table.view())) break i;
+        } else fixed;
+        const mode: u32 = if (direct_call)
+            ir.main_call_arity | (if (has_rest) ir.main_rest_arity else @as(u32, 0)) | @as(u32, @intCast(fixed))
+        else if (bindable < fixed)
+            @intCast(bindable + 2)
+        else if (has_rest) 1 else if (required != fixed) @intCast(fixed + 2) else 0;
         try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(required), .c = mode, .span = try self.span(status_span) });
         const source_item = self.facts.table.item(self.slots.items[args]);
         const incompatible = source_item != .str and !(has_rest and fixed == 0 and source_item == self.facts.table.item(params[fixed]));
         var operands: std.ArrayList(u32) = .empty;
         for (0..fixed) |i| {
+            if (i >= bindable) {
+                const item = try self.temp(irType(params[i]));
+                try self.copyInto(item, try self.expr(decl.params[i].default.?));
+                try operands.append(self.arena, item);
+                continue;
+            }
             const index = try self.temp(.int);
             try self.ints.append(self.arena, @intCast(i));
             try self.emit(.{ .op = .const_int, .a = index, .b = @intCast(self.ints.items.len - 1) });

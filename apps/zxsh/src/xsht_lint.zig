@@ -6601,6 +6601,19 @@ pub const Findings = struct {
 
     fn annotationMatchesInitializer(self: *Findings, ty: *const ast.TypeExpr, value: *const ast.Expr) bool {
         if (ty.module != null or ty.optional or self.typeExprRefsUserType(ty)) return false;
+        const facts = &self.analysis.facts;
+        const receiver = switch (value.kind) {
+            .field => |field| if (field.access == .direct) field.target else null,
+            .@"try" => |inner| blk: {
+                const lookup = facts.record_gets.get(inner.id) orelse break :blk null;
+                if (lookup.access != .field or inner.kind != .method) break :blk null;
+                break :blk inner.kind.method.receiver;
+            },
+            else => null,
+        };
+        if (receiver) |base| {
+            return self.provenMaterializedRecord(base) and typeExprMatches(facts, ty, facts.types[value.id]);
+        }
         if (ty.args.len == 0) {
             const name = literalType(value) orelse switch (self.analysis.facts.builtins[value.id]) {
                 .list_len, .str_byte_len => "Int",
