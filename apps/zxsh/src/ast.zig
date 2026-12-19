@@ -507,6 +507,7 @@ pub const ResultValueArm = struct {
 pub const ResultConstructor = struct { side: enum { ok, err }, span: Span };
 
 pub const ScalarMatchArm = struct {
+    open_field: ?Span = null,
     arm_span: ?Span = null,
     constructor: ?ResultConstructor = null,
     pattern: ?*Expr,

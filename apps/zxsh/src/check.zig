@@ -1086,6 +1086,7 @@ pub const Facts = struct {
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_dynamic_enums: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
     scalar_type_patterns: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
+    open_field_result: ?Type = null,
     scalar_type_schema_tests: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
     module_keys: std.AutoHashMapUnmanaged(u32, []const []const u8) = .empty,
     constructor_arms: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ConstructorPayload) = .empty,
@@ -9907,7 +9908,7 @@ const Checker = struct {
             defer self.popScope();
             if (arm_index > 0 and arm.wildcard and arm.pattern == null and arm.structural_pattern == null and arm.facet == null and arm.constructor == null) {
                 const previous = &match.arms[arm_index - 1];
-                if (previous.guard == null) if (self.facts.scalar_type_patterns.get(previous)) |tested| {
+                if (previous.guard == null and previous.open_field == null) if (self.facts.scalar_type_patterns.get(previous)) |tested| {
                     if (try self.projection(match.subject)) |place| if (try self.narrowedTypeTest(subject, tested, false)) |narrowed_to| {
                         var facts: std.ArrayList(Narrowing) = .empty;
                         try self.addNarrowing(&facts, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
@@ -9918,6 +9919,10 @@ const Checker = struct {
             if (arm.type_pattern) |pattern| {
                 const ty = try self.resolveType(pattern);
                 if (ty == .poison) return .poison;
+                if (arm.open_field != null) {
+                    if (subject != .any or !ty.isScalar()) return self.unsupportedTypeExpr(expression, "this open record type pattern");
+                    self.facts.open_field_result = try self.facts.table.result(self.arena, .any);
+                }
                 if (try self.rejectNominalPattern(subject, ty, pattern.span)) return .poison;
                 if (enum_desc == .@"union") {
                     const index = std.mem.indexOfScalar(Type, enum_desc.@"union", ty) orelse return self.unsupportedTypeExpr(expression, "this match type pattern");
@@ -9933,7 +9938,7 @@ const Checker = struct {
                     }
                     if (schema) try self.facts.scalar_type_schema_tests.put(self.arena, arm, try self.facts.table.result(self.arena, ty));
                 }
-                if (try self.projection(match.subject)) |place| if (try self.narrowedTypeTest(subject, ty, true)) |narrowed_to| {
+                if (arm.open_field == null) if (try self.projection(match.subject)) |place| if (try self.narrowedTypeTest(subject, ty, true)) |narrowed_to| {
                     var facts: std.ArrayList(Narrowing) = .empty;
                     try self.addNarrowing(&facts, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
                     try self.narrowings.appendSlice(self.arena, facts.items);

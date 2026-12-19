@@ -10,6 +10,38 @@ const grep = @import("xsht_grep.zig");
 
 const testing = std.testing;
 
+test "open record type patterns bind only a present field of the requested type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure version_of(doc: Any) -> Int {
+        \\  if let {version: v is Int, ..} = doc { v + 1 } else { -1 }
+        \\}
+        \\for text in ["{}", "{\"version\":3,\"other\":1}", "{\"version\":\"3\"}", "{\"version\":null}", "[]", "null", "true", "42"] {
+        \\  print (version_of(json.decode(text)?))
+        \\}
+        \\let map_value: Map[Str, Int] = {version: 7}
+        \\print (version_of(map_value))
+        \\print (version_of({version: 8}))
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("-1\n4\n-1\n-1\n-1\n-1\n-1\n-1\n-1\n9\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectFirstCode(arena,
+        \\let doc = json.decode("""{"version":3}""")?
+        \\let version = if let {version: v is Int, ..} = doc { doc + 1 } else { 0 }
+        \\
+    , "check.dynamic-boundary");
+    for ([_][]const u8{ "{version: v is Int}", "{version: v is Int, other, ..}" }) |pattern| {
+        const source = try std.mem.concat(arena, u8, &.{
+            "let doc = json.decode(\"{}\")?\nlet x = if let ", pattern, " = doc { v } else { 0 }\n",
+        });
+        try expectFirstCode(arena, source, "zxsh.unsupported");
+    }
+}
+
 test "error constructors reject overlapping positional payloads and arguments after names" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

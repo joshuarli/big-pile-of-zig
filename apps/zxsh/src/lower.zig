@@ -7653,7 +7653,27 @@ const Lowerer = struct {
                 } else matched;
                 break :blk try self.constructorArm(arm, source, erased_result != null or dst == ir.none or index + 1 < match.arms.len);
             } else null;
-            const subject = if (constructed) |value| value.subject else matched;
+            var record_branch: ?u32 = null;
+            var field_branch: ?u32 = null;
+            const subject = if (arm.open_field) |field| blk: {
+                const where = try self.spanPair(field, match.subject.span);
+                const is_record = try self.temp(.bool);
+                try self.emit(.{ .op = .is_type, .a = is_record, .b = matched, .c = @intFromEnum(ir.Type.erased_record) });
+                record_branch = self.here();
+                try self.emit(.{ .op = .branch, .a = is_record, .b = self.here() + 1 });
+                const record = try self.temp(.erased_record);
+                try self.emit(.{ .op = .any_require, .a = record, .b = matched, .span = where });
+                const lookup = try self.temp(self.facts.open_field_result.?);
+                const name = try self.constStr(self.source.slice(field));
+                try self.emit(.{ .op = .record_get, .a = lookup, .b = record, .c = name, .span = where });
+                const missing = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_fail, .a = missing, .b = lookup });
+                field_branch = self.here();
+                try self.emit(.{ .op = .branch, .a = missing, .c = self.here() + 1 });
+                const item = try self.temp(.any);
+                try self.emit(.{ .op = .result_value, .a = item, .b = lookup, .span = where });
+                break :blk item;
+            } else if (constructed) |value| value.subject else matched;
             const subject_type = self.slots.items[subject];
             const narrowed_subject = if (dynamic_enum) |ty| try self.temp(ty) else subject;
             const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null or failure_facet) and (arm.constructor != null or dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
@@ -7935,6 +7955,8 @@ const Lowerer = struct {
             }
             if (branch) |at| self.patchTarget(at, self.here());
             if (erased_skip) |at| self.patchTarget(at, self.here());
+            if (record_branch) |at| self.body.items[at].c = self.here();
+            if (field_branch) |at| self.body.items[at].b = self.here();
             if (guard_branch) |at| self.body.items[at].c = self.here();
             if (constructed) |value| {
                 if (value.side_branch) |at| {

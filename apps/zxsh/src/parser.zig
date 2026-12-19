@@ -3236,7 +3236,7 @@ const Parser = struct {
             var probe = self.lex;
             const variant = probe.next();
             break :blk variant.tag == .ident and std.ascii.isUpper(self.text(variant.span)[0]);
-        }) or self.tok.tag == .int or self.tok.tag == .number_other or self.tok.tag == .string)) return self.parseScalarPatternBranch(start, kind);
+        }) or self.tok.tag == .int or self.tok.tag == .number_other or self.tok.tag == .string)) return self.parseScalarPatternBranch(start, kind, null);
         var name_span: Span = undefined;
         var binding_fields: ?[]const ast.BindingField = null;
         var annotation: ?*ast.TypeExpr = null;
@@ -3328,6 +3328,22 @@ const Parser = struct {
             break :blk .{ .text = .{ .span = span, .alias = alias } };
         } else if (self.tok.tag == .lbrace) blk: {
             name_span = self.tok.span;
+            const saved = self.snapshot();
+            self.advance();
+            if (self.tok.tag == .ident) {
+                const field = self.tok.span;
+                self.advance();
+                if (self.tok.tag == .colon) {
+                    self.advance();
+                    var probe = self.lex;
+                    const after = probe.next();
+                    if (self.tok.tag == .ident and after.tag == .ident and std.mem.eql(u8, self.text(after.span), "is")) {
+                        if (kind == .guard or kind == .loop or isKeyword(self.text(self.tok.span))) return self.unsupported(field, "this record type pattern");
+                        return self.parseScalarPatternBranch(start, kind, field);
+                    }
+                }
+            }
+            self.restore(saved);
             binding_fields = (try self.parseBindingFields(null)).fields;
             break :blk .{ .present = let_span };
         } else if (self.tok.tag == .ident and !isKeyword(self.text(self.tok.span))) blk: {
@@ -3385,7 +3401,7 @@ const Parser = struct {
         return self.singleStatementBlock(try self.newStmt(nested.span, .{ .expr = nested }));
     }
 
-    fn parseScalarPatternBranch(self: *Parser, start: Span, kind: PatternBranch) Error!*ast.Stmt {
+    fn parseScalarPatternBranch(self: *Parser, start: Span, kind: PatternBranch, open_field: ?Span) Error!*ast.Stmt {
         var patterns: std.ArrayList(*ast.Expr) = .empty;
         var field_patterns: std.ArrayList(?[]const ast.BindingField) = .empty;
         var facet: ?Span = null;
@@ -3436,6 +3452,16 @@ const Parser = struct {
             if (grouped) _ = try self.expect(.rparen, "`)`");
         }
         var alias: ?ast.ErrorBinding = null;
+        if (open_field) |field| {
+            if (self.tok.tag != .comma) return self.unsupported(field, "this closed record type pattern");
+            self.advance();
+            if (self.tok.tag != .dotdot) return self.unsupported(field, "this multi-field record type pattern");
+            self.advance();
+            if (self.tok.tag == .comma) self.advance();
+            if (self.tok.tag != .rbrace) return self.unsupported(field, "this record type pattern");
+            self.advance();
+            if (self.isIdent("as")) return self.unsupported(field, "an alias on a record type pattern");
+        }
         if (self.isIdent("as")) {
             self.advance();
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this pattern alias");
@@ -3473,6 +3499,7 @@ const Parser = struct {
         };
         const arms = try self.arena.alloc(ast.ScalarMatchArm, 2);
         arms[0] = .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .error_fields = if (values.len == 0) null else field_patterns.items[0], .facet = facet, .alias = alias, .type_pattern = type_pattern, .binding = type_binding, .value = try self.newExpr(matched.span, .{ .block = matched }) };
+        arms[0].open_field = open_field;
         arms[1] = .{ .pattern = null, .wildcard = true, .value = try self.newExpr(fallback.span, .{ .block = fallback }) };
         const expression = try self.newExpr(start.join(fallback.span), .{ .scalar_match = .{ .subject = subject, .arms = arms, .pattern_condition = true } });
         return self.newStmt(expression.span, .{ .expr = expression });
