@@ -9957,6 +9957,26 @@ test "immutable stream aliases share cursor ownership under allocation failure" 
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "par-map reports the earliest independently failing list index" {
+    var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    for ([_][]const u8{
+        "let indices = [1, 2, 3]\n",
+        "let indices = [3, 2, 1]\n",
+    }) |prefix| {
+        const source = try std.mem.concat(arena, u8, &.{ prefix,
+            \\let values = ["only"]
+            \\let _ = indices |> par-map(jobs: 8) { |i| values[i] }
+            \\
+        });
+        const ran = try runCounted(arena, source, &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "stream stage `par-map` item 0 failed: list index") != null);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+}
+
 test "par-map joins workers and frees transferred results" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
