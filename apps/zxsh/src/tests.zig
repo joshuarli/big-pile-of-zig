@@ -730,6 +730,55 @@ test "try captures Unit results as statement propagation" {
     try expectFirstCode(state.allocator(), "let tail: Result[Unit] = try { false }\n", "check.bool-statement");
 }
 
+test "map membership constrains an indexed list before its first assignment" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const prefix =
+        \\pure has(table: Map[Int]) -> Bool {
+        \\  var aliases = []
+        \\  var found = false
+        \\  for i in [0, 1] {
+        \\    if i == 1 { found = aliases[0] in table }
+        \\    aliases =
+    ;
+    const suffix =
+        \\
+        \\  }
+        \\  found
+        \\}
+        \\print ${has({a: 1})}
+        \\
+    ;
+    const ran = try runCounted(state.allocator(), prefix ++ " [\"a\"]" ++ suffix, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("true\n", ran.stdout);
+    try expectFirstCode(state.allocator(), prefix ++ " [3]" ++ suffix, "check.type-mismatch");
+}
+
+test "try catches subject propagation while if let handles a plain Err" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error LocalError = Failed(message: Str)
+        \\pure number(ok: Bool) -> Result[Int] {
+        \\  if ok { return Ok(7) }
+        \\  Err(LocalError.Failed(message: "failed"))
+        \\}
+        \\var n = 0
+        \\let done: Result[Unit] = try {
+        \\  if let Ok(value) = number(true) { n = value }
+        \\  if let Ok(value) = number(false) { n = value } else { n += 1 }
+        \\  if let Ok(value) = number(number(false)? == 7) { n = value } else { n = 9 }
+        \\  n += 10
+        \\}
+        \\print $n ${done is Err(_)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("8 true\n", ran.stdout);
+    try expectFirstCode(state.allocator(), "let done: Result[Unit] = try { if let Ok(_) = true { assert false }; assert true }\n", "check.pattern-type");
+}
+
 test "negated Result conditions are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

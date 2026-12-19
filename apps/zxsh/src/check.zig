@@ -8102,7 +8102,7 @@ const Checker = struct {
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
             .let, .assign, .env_assign, .assert, .expr, .env_scope, .command => {},
-            .@"if", .@"while", .result_match, .@"break", .break_value, .@"continue", .exit => {},
+            .@"if", .if_let, .@"while", .result_match, .@"break", .break_value, .@"continue", .exit => {},
             .deferred => {},
             .@"for" => {},
             .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
@@ -23147,9 +23147,9 @@ const Checker = struct {
         return result;
     }
 
-    fn constrainOrderedListIndex(self: *Checker, operand: *const ast.Expr, inferred: Type, other: Type) error{OutOfMemory}!Type {
+    fn constrainListIndex(self: *Checker, operand: *const ast.Expr, inferred: Type, other: Type) error{OutOfMemory}!Type {
         const value = unparen(operand);
-        if (value.kind != .index or self.facts.table.desc(inferred) != .variable or !orderingOperand(other)) return inferred;
+        if (value.kind != .index or self.facts.table.desc(inferred) != .variable) return inferred;
         const collection = self.facts.types[value.kind.index.target.id];
         if (!self.isList(collection)) return inferred;
         try self.unifyTypes(other, inferred, operand.span);
@@ -23385,7 +23385,15 @@ const Checker = struct {
         }
         lhs = try self.solver.substitute(lhs, &.{}, &.{});
         rhs = try self.solver.substitute(rhs, &.{}, &.{});
-        if (b.op.isMembership()) rhs = try self.solveMembershipElement(b.lhs, lhs, rhs);
+        if (b.op.isMembership()) {
+            rhs = try self.solveMembershipElement(b.lhs, lhs, rhs);
+            // A string key fixes an indexed list element even if the first write
+            // is later in a loop. Numeric keys can also admit conversions.
+            const container = self.facts.table.desc(rhs);
+            if (container == .map and container.map.key == .str and self.declaredSignature()) {
+                lhs = try self.constrainListIndex(b.lhs, lhs, .str);
+            }
+        }
         if (b.op.isSetSymbol() or (b.op == .sub and self.facts.table.desc(lhs) == .set)) {
             if ((self.facts.table.desc(lhs) == .set and self.facts.table.isOpen(lhs)) or (self.facts.table.desc(rhs) == .set and self.facts.table.isOpen(rhs))) {
                 return self.unsupportedTypeExpr(e, try self.diags.fmt("`{s}` on an inferred type", .{b.op.text()}));
@@ -23430,8 +23438,8 @@ const Checker = struct {
             }
         }
         if (b.op.isOrdering()) {
-            lhs = try self.constrainOrderedListIndex(b.lhs, lhs, rhs);
-            rhs = try self.constrainOrderedListIndex(b.rhs, rhs, lhs);
+            if (orderingOperand(rhs)) lhs = try self.constrainListIndex(b.lhs, lhs, rhs);
+            if (orderingOperand(lhs)) rhs = try self.constrainListIndex(b.rhs, rhs, lhs);
         }
         if (b.op == .fallback and try self.solveNullableFallback(b.lhs, rhs, b.rhs.span)) lhs = try self.solver.substitute(lhs, &.{}, &.{});
         if (b.op == .fallback) {
