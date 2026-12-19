@@ -1864,33 +1864,20 @@ fn editHandlerHeaders(arena: std.mem.Allocator, io: std.Io, env: *const std.proc
     };
 }
 
-const empty_trace_summary =
-    \\trace summary
-    \\┌─────────────────┬─────────┐
-    \\│ metric          │   value │
-    \\├─────────────────┼─────────┤
-    \\│ events          │       0 │
-    \\├─────────────────┼─────────┤
-    \\│ timed events    │       0 │
-    \\├─────────────────┼─────────┤
-    \\│ script duration │       - │
-    \\└─────────────────┴─────────┘
-    \\
-    \\function calls (duration µs)
-    \\┌────────┐
-    \\│ status │
-    \\├────────┤
-    \\│ none   │
-    \\└────────┘
-    \\
-    \\hot commands (top 10 by total µs)
-    \\┌────────┐
-    \\│ status │
-    \\├────────┤
-    \\│ none   │
-    \\└────────┘
-    \\
-;
+fn writeTraceFile(io: std.Io, err: *std.Io.Writer, file: []const u8, rendered: []const u8) !bool {
+    std.Io.Dir.cwd().writeFile(io, .{ .sub_path = file, .data = rendered }) catch |failure| {
+        const message = switch (failure) {
+            error.FileNotFound => "No such file or directory (os error 2)",
+            error.AccessDenied => "Permission denied (os error 13)",
+            error.IsDir => "Is a directory (os error 21)",
+            error.NotDir => "Not a directory (os error 20)",
+            else => @errorName(failure),
+        };
+        try err.print("xsht trace: failed to write trace file '{s}': {s}\n", .{ file, message });
+        return false;
+    };
+    return true;
+}
 
 fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, executable: []const u8, args: []const [:0]const u8) !u8 {
     const tracing = @import("xsht_trace.zig");
@@ -1969,6 +1956,14 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
         },
         .prepared => |prepared| prepared,
     };
+    var events: tracing.Trace = .{
+        .io = io,
+        .cwd = try std.process.currentPathAlloc(io, arena),
+        .output = .init(arena),
+        .limit = limit,
+        .format = format,
+        .raw = raw,
+    };
     switch (prepared) {
         .program => |program| {
             for (program.ir.code) |instruction| switch (instruction.op) {
@@ -1979,7 +1974,6 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
                 .context_register => return refuse(io, env, err, "trace events for resource contexts are not supported by zxsh yet"),
                 else => {},
             };
-            const cwd = try std.process.currentPathAlloc(io, arena);
             const entry = program.source.files[0];
             var span: @import("source.zig").Span = .{ .start = entry.start, .end = entry.start };
             if (analysis.entry.stmts.len != 0) {
@@ -1990,14 +1984,6 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
                     else => {},
                 }
             }
-            var events: tracing.Trace = .{
-                .io = io,
-                .cwd = cwd,
-                .output = .init(arena),
-                .limit = limit,
-                .format = format,
-                .raw = raw,
-            };
             events.script = try events.begin("script.enter", "script", null, program.source, span, null, .none);
             var script_args = args[arg_index + 1 ..];
             if (script_args.len != 0 and std.mem.eql(u8, script_args[0], "--")) script_args = script_args[1..];
@@ -2025,33 +2011,26 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
                 try err.print("xsht trace: trace incomplete: kept the first {d} events and dropped {d}; raise --trace-limit\n", .{ limit, events.count - limit });
             }
             if (trace_file) |file| {
-                std.Io.Dir.cwd().writeFile(io, .{ .sub_path = file, .data = rendered }) catch |failure| {
-                    const message = switch (failure) {
-                        error.FileNotFound => "No such file or directory (os error 2)",
-                        error.AccessDenied => "Permission denied (os error 13)",
-                        error.IsDir => "Is a directory (os error 21)",
-                        error.NotDir => "Not a directory (os error 20)",
-                        else => @errorName(failure),
-                    };
-                    try err.print("xsht trace: failed to write trace file '{s}': {s}\n", .{ file, message });
-                    return 4;
-                };
+                if (!try writeTraceFile(io, err, file, rendered)) return 4;
             } else try err.writeAll(rendered);
             return status;
         },
         .rejected => |rejected| {
-            try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
             if (rejected.hasUnsupported()) {
+                try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
                 notePreparationRefusal(io, env, "child xsht trace preparation is not supported by zxsh yet");
                 return 2;
             }
-            for (rejected.diagnostics) |diagnostic| {
-                if (std.mem.startsWith(u8, diagnostic.code, "source.") or std.mem.startsWith(u8, diagnostic.code, "parse.")) return 2;
+            // Parse failures precede tracing. A checked rejection has an
+            // empty trace, with file errors taking precedence over diagnostics.
+            const checked = for (rejected.diagnostics) |diagnostic| {
+                if (std.mem.startsWith(u8, diagnostic.code, "source.") or std.mem.startsWith(u8, diagnostic.code, "parse.")) break false;
+            } else true;
+            if (checked and trace_file != null) {
+                if (!try writeTraceFile(io, err, trace_file.?, try events.render())) return 4;
             }
-            if (trace_file != null or (!raw and format == .jsonl)) {
-                return refuse(io, env, err, "trace output files or JSONL summaries are not supported by zxsh yet");
-            }
-            if (!raw and format == .text) try err.writeAll(empty_trace_summary);
+            try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
+            if (checked and trace_file == null) try err.writeAll(try events.render());
             return 2;
         },
     }

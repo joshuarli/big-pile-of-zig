@@ -17440,6 +17440,39 @@ test "trace runs proc and module calls and keeps script output on stdout" {
     try testing.expect(std.mem.indexOf(u8, result.stderr, "trace summary") != null);
 }
 
+test "trace writes empty checked traces but leaves parse errors and refusals unstaged" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "check.xsh", .data = "let n: Int = \"no\"\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "parse.xsh", .data = "let x = (\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "stream.xsh", .data = "stream rows() [] -> Stream[Int] { yield 1 }\nlet source = rows()\n" });
+    const summary =
+        \\{"event_count":0,"function_calls":[],"hot_commands":[],"script_duration_us":null,"timed_event_count":0,"type":"trace.summary"}
+        \\
+    ;
+    const Case = struct { args: []const []const u8, contents: []const u8, diagnostic: []const u8, status: u8 = 2 };
+    for ([_]Case{
+        .{ .args = &.{ "--trace-file", "events", "check.xsh" }, .contents = summary, .diagnostic = "err[check.type-mismatch]" },
+        .{ .args = &.{ "--raw", "--trace-file", "events", "check.xsh" }, .contents = "", .diagnostic = "err[check.type-mismatch]" },
+        .{ .args = &.{"check.xsh"}, .contents = "saved", .diagnostic = summary },
+        .{ .args = &.{ "--trace-file", "events", "parse.xsh" }, .contents = "saved", .diagnostic = "err[parse." },
+        .{ .args = &.{ "--trace-file", "events", "stream.xsh" }, .contents = "saved", .diagnostic = "err[zxsh.unsupported]" },
+        .{ .args = &.{ "--trace-file", "missing/trace", "check.xsh" }, .contents = "saved", .diagnostic = "xsht trace: failed to write trace file", .status = 4 },
+    }) |case| {
+        const args = try std.mem.concat(arena, []const u8, &.{ &.{ tool, "trace", "--trace-format", "jsonl" }, case.args });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "events", .data = "saved" });
+        const result = try std.process.run(arena, testing.io, .{ .argv = args, .cwd = .{ .dir = tmp.dir } });
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, result.term);
+        try testing.expectEqualStrings("", result.stdout);
+        try testing.expect(std.mem.indexOf(u8, result.stderr, case.diagnostic) != null);
+        try testing.expectEqualStrings(case.contents, try tmp.dir.readFileAlloc(testing.io, "events", arena, .limited(1024)));
+    }
+}
+
 test "trace closes CLI dispatch before propagating help and usage errors" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
