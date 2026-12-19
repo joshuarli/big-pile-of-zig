@@ -55,15 +55,13 @@ fn selected(only: []const []const u8, rule: []const u8) bool {
 }
 
 fn membershipEdits(arena: std.mem.Allocator, graph: zxsh.loader.Loaded, rejected: @FieldType(zxsh.Prepared, "rejected"), edits: *std.ArrayList(diag.SourceEdit)) !void {
-    var analysis = rejected.analysis orelse return;
-    for (graph.parsed, graph.source.files, 0..) |parsed, range, i| {
+    const analysis = rejected.analysis orelse return;
+    const bundle = try xsht_lint.Findings.Bundle.init(arena, graph.source, &analysis);
+    for (graph.source.files, 0..) |range, i| {
         for (rejected.diagnostics) |finding| {
             if (finding.span.start >= range.start and finding.span.start < range.end) break;
         } else continue;
-        analysis.entry = parsed.program orelse return;
-        var source = graph.source;
-        source.files = source.files[i..][0..1];
-        const findings = try xsht_lint.Findings.collectGatedState(arena, source, &analysis, false, .{ .imported = i != 0 }, true);
+        const findings = try bundle.collectFile(i, false, .{ .imported = i != 0 }, true);
         for (findings) |finding| {
             if (!std.mem.eql(u8, finding.code, "lint.prefer-in")) continue;
             _ = try appendFixEdits(arena, edits, finding, range.end);

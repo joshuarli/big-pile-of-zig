@@ -112,6 +112,7 @@ pub const Findings = struct {
     arena: std.mem.Allocator,
     source: zxsh.Source,
     analysis: *const zxsh.Analysis,
+    file_index: u32 = 0,
     infer_returns: bool,
     prefer_conversion: bool = false,
     check_failed: bool = false,
@@ -157,16 +158,51 @@ pub const Findings = struct {
 
     const StreamFix = struct { span: Span, replacement: []const u8 };
 
-    pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
-        return collectWithOptions(arena, source, analysis, infer_returns, false, .{});
-    }
+    pub const Bundle = struct {
+        arena: std.mem.Allocator,
+        source: zxsh.Source,
+        analysis: *const zxsh.Analysis,
+        visited: []bool,
+        reads: std.AutoHashMapUnmanaged(u32, void) = .empty,
+
+        pub fn init(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) !Bundle {
+            const visited = try arena.alloc(bool, analysis.facts.types.len);
+            @memset(visited, false);
+            var bundle: Bundle = .{ .arena = arena, .source = source, .analysis = analysis, .visited = visited };
+            for (analysis.facts.refs) |ref| if (ref == .constant) try bundle.reads.put(arena, ref.constant, {});
+            return bundle;
+        }
+
+        pub fn collectFile(bundle: *const Bundle, index: usize, infer_returns: bool, keyed: KeyedRules, check_failed: bool) ![]zxsh.diag.Diagnostic {
+            return bundle.collectWithOptions(index, infer_returns, false, keyed, check_failed);
+        }
+
+        fn collectWithOptions(bundle: *const Bundle, index: usize, infer_returns: bool, prefer_conversion: bool, keyed: KeyedRules, check_failed: bool) ![]zxsh.diag.Diagnostic {
+            var analysis = bundle.analysis.*;
+            if (index != 0) analysis.entry = analysis.loaded.?.parsed[index].program orelse return &.{};
+            var findings: Findings = .{
+                .arena = bundle.arena,
+                .source = bundle.source,
+                .analysis = &analysis,
+                .file_index = @intCast(index),
+                .infer_returns = infer_returns,
+                .prefer_conversion = prefer_conversion,
+                .check_failed = check_failed,
+                .keyed = keyed,
+                .visited = bundle.visited,
+                .line_width = keyed.line_width,
+            };
+            return findings.collectStatements(&bundle.reads);
+        }
+    };
 
     pub fn collectGated(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, keyed: KeyedRules) ![]zxsh.diag.Diagnostic {
-        return collectWithOptions(arena, source, analysis, infer_returns, false, keyed, false);
+        return collectGatedState(arena, source, analysis, infer_returns, keyed, false);
     }
 
     pub fn collectGatedState(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, keyed: KeyedRules, check_failed: bool) ![]zxsh.diag.Diagnostic {
-        return collectWithOptions(arena, source, analysis, infer_returns, false, keyed, check_failed);
+        const bundle = try Bundle.init(arena, source, analysis);
+        return bundle.collectFile(0, infer_returns, keyed, check_failed);
     }
 
     pub fn collectReachability(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
@@ -229,13 +265,14 @@ pub const Findings = struct {
     }
 
     pub fn collectConversions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
-        return collectWithOptions(arena, source, analysis, false, true, .{}, false);
+        const bundle = try Bundle.init(arena, source, analysis);
+        return bundle.collectWithOptions(0, false, true, .{}, false);
     }
 
-    fn collectWithOptions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, prefer_conversion: bool, keyed: KeyedRules, check_failed: bool) ![]zxsh.diag.Diagnostic {
-        const visited = try arena.alloc(bool, analysis.facts.types.len);
-        @memset(visited, false);
-        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .check_failed = check_failed, .keyed = keyed, .visited = visited, .line_width = keyed.line_width };
+    fn collectStatements(self: *Findings, reads: *const std.AutoHashMapUnmanaged(u32, void)) ![]zxsh.diag.Diagnostic {
+        const analysis = self.analysis;
+        const arena = self.arena;
+        const prefer_conversion = self.prefer_conversion;
         if (!prefer_conversion) try self.collectRecordTypeNames(analysis.entry.stmts);
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| if (stmt.kind == .func and stmt.kind.func.signal != null) {
             self.has_signal_hook = true;
@@ -258,15 +295,13 @@ pub const Findings = struct {
             try self.topLevelConstOrder(analysis.entry.stmts);
             if (!self.keyed.imported) try self.preferCallableAliases(analysis.entry.stmts);
             try self.adjacentStatements(analysis.entry.stmts);
-            if (!check_failed) try self.pathScopes(analysis.entry.stmts, false);
+            if (!self.check_failed) try self.pathScopes(analysis.entry.stmts, false);
             try self.testExpectRun(analysis.entry.stmts);
         }
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
         if (!prefer_conversion) try self.preferFail();
         if (!prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(analysis.entry.stmts);
         if (!prefer_conversion) {
-            var reads: std.AutoHashMapUnmanaged(u32, void) = .empty;
-            for (analysis.facts.refs) |ref| if (ref == .constant) try reads.put(arena, ref.constant, {});
             for (analysis.entry.stmts) |stmt| {
                 if (stmt.kind != .let) continue;
                 const binding = stmt.kind.let;
@@ -2053,7 +2088,7 @@ pub const Findings = struct {
     const FailConstructor = struct { family: usize, call: Span };
 
     fn preferFail(self: *Findings) !void {
-        const file_text = self.source.slice(.{ .start = self.source.files[0].start, .end = self.source.files[0].end });
+        const file_text = self.source.slice(.{ .start = self.source.files[self.file_index].start, .end = self.source.files[self.file_index].end });
         if (std.mem.indexOf(u8, file_text, "error ") == null) return;
         var families: std.ArrayList(FailFamily) = .empty;
         for (self.analysis.entry.stmts) |stmt| {
@@ -2163,7 +2198,7 @@ pub const Findings = struct {
         const variant = family.variants[index];
         if (variant.implicit_message or variant.fields.len != 1 or variant.fields[0].ty != .str or
             !std.mem.eql(u8, variant.fields[0].name, "message")) return;
-        if (family.module == 0) try self.named_messages.append(self.arena, .{ .family = family.name, .variant = variant.name });
+        if (family.module == self.file_index) try self.named_messages.append(self.arena, .{ .family = family.name, .variant = variant.name });
         const arg = named[0];
         const span = arg.value.shorthand_span orelse arg.span;
         const lead = self.source.slice(.{ .start = arg.span.start, .end = arg.value.span.start });
@@ -5118,7 +5153,7 @@ pub const Findings = struct {
     fn preferSignatureCli(self: *Findings, statements: []const *const ast.Stmt) !void {
         if (self.check_failed or statements.len == 0) return;
         const first = statements[0];
-        const leading = std.mem.trimStart(u8, self.source.text[self.source.files[0].start..first.span.start], " \t\r\n");
+        const leading = std.mem.trimStart(u8, self.source.text[self.source.files[self.file_index].start..first.span.start], " \t\r\n");
         if (std.mem.startsWith(u8, leading, "##!")) return;
         for (statements) |stmt| {
             switch (stmt.kind) {
@@ -5261,7 +5296,7 @@ pub const Findings = struct {
             const close = std.mem.indexOfScalarPos(u8, header, open + 1, ')') orelse continue;
             const suffix = std.mem.trimEnd(u8, header[close + 1 ..], " \t\r\n");
             const replacement = try std.fmt.allocPrint(self.arena, "cli main({s}){s}{s}", .{ joined.items, suffix, tail });
-            const commented = fmt.containsComment(self.source.slice(stmt.span)) or hasAttachedDoc(self.source.text, self.source.files[0].start, stmt.span.start);
+            const commented = fmt.containsComment(self.source.slice(stmt.span)) or hasAttachedDoc(self.source.text, self.source.files[self.file_index].start, stmt.span.start);
             try self.diagnostics.append(self.arena, .{
                 .severity = .warn,
                 .code = "lint.prefer-signature-cli",
@@ -6259,7 +6294,7 @@ pub const Findings = struct {
     }
 
     fn probeEditAnalysis(self: *Findings, arena: std.mem.Allocator, edit: Edit) !?zxsh.Analysis {
-        const file = self.source.files[0];
+        const file = self.source.files[self.file_index];
         if (edit.span.start < file.start or edit.span.start > edit.span.end or edit.span.end > file.end) return null;
         const entry = self.source.text[file.start..file.end];
         const start = edit.span.start - file.start;
@@ -6274,7 +6309,10 @@ pub const Findings = struct {
                 error.SourceTooLarge => return null,
             };
         } else {
-            const rewritten = zxsh.loader.reparse(arena, self.analysis.loaded orelse return null, &.{candidate_text}) catch |failure| switch (failure) {
+            const loaded = self.analysis.loaded orelse return null;
+            const texts = try arena.alloc([]const u8, self.file_index + 1);
+            for (texts, 0..) |*text, i| text.* = if (i == self.file_index) candidate_text else loaded.files[i].text;
+            const rewritten = zxsh.loader.reparse(arena, loaded, texts) catch |failure| switch (failure) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.SourceTooLarge => return null,
             } orelse return null;
@@ -6285,6 +6323,7 @@ pub const Findings = struct {
             };
         }
         if (prepared != .program) return null;
+        if (self.file_index != 0) candidate.entry = candidate.loaded.?.parsed[self.file_index].program orelse return null;
         return candidate;
     }
 
@@ -6578,7 +6617,7 @@ pub const Findings = struct {
             const value_ty = facts.types[assignment.value.id];
             if (initial_ty == .poison or value_ty == .poison or facts.table.isOpen(initial_ty) or initial_ty != value_ty) continue;
             var scope_end = scope_stmt.span.end;
-            if (scope_end < self.source.files[0].end and self.source.text[scope_end] == '\n') scope_end += 1;
+            if (scope_end < self.source.files[self.file_index].end and self.source.text[scope_end] == '\n') scope_end += 1;
             const edit_span: Span = .{ .start = declaration.span.start, .end = scope_end };
             if (edit_span.start >= edit_span.end) continue;
             const original = self.source.slice(edit_span);
@@ -8197,7 +8236,7 @@ pub const Findings = struct {
         var index: usize = 0;
         for (self.analysis.entry.stmts) |stmt| {
             if (stmt.kind != .use) continue;
-            const target = loaded.files[0].imports[index];
+            const target = loaded.files[self.file_index].imports[index];
             index += 1;
             if (!std.mem.eql(u8, stmt.kind.use.alias, receiver.kind.name) or target != .module) continue;
             const module = loaded.parsed[target.module].program orelse return null;

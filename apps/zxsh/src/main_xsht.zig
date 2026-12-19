@@ -1330,6 +1330,25 @@ const CheckStage = enum { discover, load, check, lower, lint };
 
 const SummaryEntry = struct { count: usize, first: []const u8 };
 
+fn lintBundle(arena: std.mem.Allocator, discovery: *Discovery, source: zxsh.Source, analysis: *const zxsh.Analysis, notes: []const zxsh.diag.Diagnostic, only: []const []const u8, linted: *std.StringHashMapUnmanaged(void)) ![]zxsh.diag.Diagnostic {
+    const bundle = try xsht_lint.Findings.Bundle.init(arena, source, analysis);
+    const explicit_pure = for (only) |rule| {
+        if (std.mem.eql(u8, rule, "lint.prefer-inferred-pure-return")) break true;
+    } else false;
+    var collected: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
+    for (analysis.loaded.?.files, 0..) |file, index| {
+        if (file.embedded_template or (try linted.getOrPut(arena, file.absolute)).found_existing) continue;
+        const path = file.import_path;
+        const infer_returns = (try discovery.inferPureReturns(path)) or (explicit_pure and !try discovery.annotateIncludesReturns(path));
+        var keyed = try discovery.keyedRules(path, only);
+        keyed.imported = index != 0;
+        try collected.appendSlice(arena, try bundle.collectFile(index, infer_returns, keyed, false));
+    }
+    try collected.appendSlice(arena, try xsht_lint.Findings.collectReachability(arena, source, analysis));
+    for (notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try collected.append(arena, note);
+    return discovery.filterLintFindings(source, collected.items);
+}
+
 fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const []const u8, tool: CheckTool, only: []const []const u8, deny_notes: bool, paths_preset: bool) !u8 {
     const started = std.Io.Clock.Timestamp.now(io, .awake);
     const command = if (tool == .check) "check" else "lint";
@@ -1456,6 +1475,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     var refused = false;
     var annotation_edits: std.ArrayList(FormatEdit) = .empty;
     var printed: std.StringHashMapUnmanaged(void) = .empty;
+    var linted: std.StringHashMapUnmanaged(void) = .empty;
     var summaries: std.StringArrayHashMapUnmanaged(SummaryEntry) = .empty;
     const purpose: zxsh.Purpose = switch (tool) {
         .lint_dead_code => .lint_dead_code,
@@ -1603,30 +1623,13 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 }
                 if (tool == .lint) {
                     const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
-                    const infer_returns = (discovery.inferPureReturns(path) catch |failure| switch (failure) {
-                        error.DiscoveryFailed => {
-                            status = 2;
-                            break :blk .{ .lint, p.source, &.{} };
-                        },
-                        else => return failure,
-                    }) or ((for (only) |rule| {
-                        if (std.mem.eql(u8, rule, "lint.prefer-inferred-pure-return")) break true;
-                    } else false) and !(discovery.annotateIncludesReturns(path) catch false));
-                    const keyed = discovery.keyedRules(path, only) catch |failure| switch (failure) {
+                    const findings = lintBundle(arena, &discovery, p.source, &analysis, p.notes, only, &linted) catch |failure| switch (failure) {
                         error.DiscoveryFailed => {
                             status = 2;
                             break :blk .{ .lint, p.source, &.{} };
                         },
                         else => return failure,
                     };
-                    var dead_code: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
-                    for (p.notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try dead_code.append(arena, note);
-                    const collected = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-                        try xsht_lint.Findings.collectGated(arena, p.source, &analysis, infer_returns, keyed),
-                        try xsht_lint.Findings.collectReachability(arena, p.source, &analysis),
-                        dead_code.items,
-                    });
-                    const findings = try discovery.filterLintFindings(p.source, collected);
                     stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
                     for (findings) |finding| {
                         if (!xsht_lint.blocksLint(finding)) continue;

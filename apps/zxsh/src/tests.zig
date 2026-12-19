@@ -14547,6 +14547,42 @@ test "path scope lints preserve result tails and refuse unsafe cleanup and no-cl
     try testing.expectEqualStrings(unchanged, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
 }
 
+test "lint walks shared imports once with their own layout and rule selection" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.createDir(testing.io, "sub", .default_dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "xsht-config.ini", .data = "module_path = .\n[format]\nline-width = 120\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "sub/xsht-config.ini", .data = "[format]\nline-width = 40\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "sub/data.xsh", .data = "const spare = 7\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "sub/helper.xsh", .data =
+        \\proc stage(root: Path) [fs, error] {
+        \\  fs.symlink(root.parent(), "link-name")
+        \\}
+        \\
+    });
+    for ([_][]const u8{ "a.xsh", "b.xsh" }) |path| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = path, .data = "use sub.helper\nuse sub.data\nprint 1\n" });
+    }
+    const all = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "a.xsh", "b.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, all.term);
+    try testing.expectEqual(1, std.mem.count(u8, all.stderr, ".symlink(\n    to: root.parent(),\n  )"));
+    const selected = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", "lint.unused-const", "a.xsh", "b.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, selected.term);
+    try testing.expectEqual(1, std.mem.count(u8, selected.stderr, "warn[lint.unused-const]"));
+    try testing.expect(std.mem.indexOf(u8, selected.stderr, "sub/data.xsh:1:") != null);
+    try testing.expect(std.mem.indexOf(u8, selected.stderr, "symlink") == null);
+}
+
 test "lint fixes a dependency without counting new suggestions in the unchanged importer" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
