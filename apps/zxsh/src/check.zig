@@ -1489,6 +1489,11 @@ const ConstResult = union(enum) {
     failed: ConstFailure,
 };
 
+const ConstConstructors = struct {
+    expressions: std.ArrayList(u32) = .empty,
+    mismatch: ?Span = null,
+};
+
 /// XSH's bound on constant preparation: nesting depth and total steps.
 const max_const_depth = 128;
 const max_const_steps = 100_000;
@@ -1654,6 +1659,7 @@ const Checker = struct {
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     const_default_module: ?u32 = null,
+    in_const_constructor: bool = false,
     unknown_expressions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     source: Source,
     diags: *diag.List,
@@ -1707,7 +1713,7 @@ const Checker = struct {
     pending_constructors: std.ArrayList(PendingConstructor) = .empty,
     constant_constructors: std.AutoHashMapUnmanaged(u32, void) = .empty,
     rejected_constants: std.AutoHashMapUnmanaged(u32, void) = .empty,
-    preparing_constructors: ?*std.ArrayList(u32) = null,
+    preparing_constructors: ?*ConstConstructors = null,
     /// Expressions where naming a function produces a value that keeps its
     /// declaration: a completion of an inferred body, an argument to an
     /// inferred parameter, and a record literal field.
@@ -6228,6 +6234,7 @@ const Checker = struct {
                     try self.unsupported(default.span, "a Path-keyed map label in a default");
                     continue;
                 }
+                if (param.ty) |annotation| try self.provideSchemaContext(default, try self.annotationContext(annotation, self.module));
                 const locals_before = info.locals.items.len;
                 try self.checkUintArgAs(default, ty);
                 if (!func.cli) try self.prepareUnsignedDefault(default, ty);
@@ -11864,6 +11871,15 @@ const Checker = struct {
                 result = .{ .failed = .{ .span = expr.span, .message = "constant data exceeds the preparation limit", .size_limit_exceeded = true } };
             }
         }
+        if (result == .value and self.in_const_constructor and c.declared == null) {
+            // XSH settles a constructor group's type variables only after
+            // its outermost call. A forward declaration needs its type now.
+            var root = unparen(expr);
+            while (root.kind == .field) root = unparen(root.kind.field.target);
+            if (self.genericSchemaCall(root)) {
+                result = .{ .failed = .{ .span = c.stmt.span, .message = "const empty containers require a concrete type annotation" } };
+            }
+        }
         const done = &self.constants.items[index];
         switch (result) {
             .value => |v| {
@@ -12369,6 +12385,9 @@ const Checker = struct {
     }
 
     fn constRecordConstructor(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg, depth: u32) error{OutOfMemory}!ConstResult {
+        const outer = self.in_const_constructor;
+        self.in_const_constructor = true;
+        defer self.in_const_constructor = outer;
         const unsupported_form: ConstResult = .{ .failed = .{ .span = e.span, .code = "zxsh.unsupported", .message = "this constant form is not supported by zxsh yet" } };
         const outside: ConstResult = .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } };
         if (self.type_decls.items[index].stmt.kind.type_decl.parameters.len != 0) return self.constGenericConstructor(e, args, named, depth);
@@ -12486,47 +12505,49 @@ const Checker = struct {
         return self.type_decls.items[declaration].stmt.kind.type_decl.parameters.len != 0;
     }
 
-    /// Why a constant cannot be typed before its statement is checked. Names
-    /// are resolved differently there, so only literal data may feed a
-    /// generic constructor.
-    fn constantConstructorRefusal(self: *Checker, expression: *const ast.Expr, inside: bool, found: *bool, depth: u32) ?ConstResult {
-        const refusal: ConstResult = .{ .failed = .{ .span = expression.span, .code = "zxsh.unsupported", .message = "a constant reference in a generic record constructor" } };
+    fn constantConstructorRefusal(self: *Checker, expression: *const ast.Expr, inside: bool, found: *bool, depth: u32) error{OutOfMemory}!?ConstResult {
         const runtime: ConstResult = .{ .failed = .{ .span = expression.span, .message = "const cannot reference a runtime binding" } };
         if (depth > max_const_depth) return null;
+        if (inside and (expression.kind == .name or (expression.kind == .field and expression.kind.field.target.kind == .name))) {
+            const outer = self.in_const_constructor;
+            self.in_const_constructor = true;
+            defer self.in_const_constructor = outer;
+            const prepared = try self.constExpr(expression, depth);
+            return if (prepared == .failed) prepared else null;
+        }
         switch (expression.kind) {
             .name => |name| {
                 const binding = self.lookup(name) orelse return if (self.declaredEarlier(name, expression.span.start)) runtime else null;
                 if (binding.ref == .local or binding.ref == .global) return runtime;
-                return if (inside) refusal else null;
             },
-            .field => |field| return if (inside) refusal else self.constantConstructorRefusal(field.target, inside, found, depth + 1),
+            .field => |field| return self.constantConstructorRefusal(field.target, inside, found, depth + 1),
             .paren => |inner| return self.constantConstructorRefusal(inner, inside, found, depth + 1),
             .list => |items| for (items) |item| {
-                if (self.constantConstructorRefusal(item, inside, found, depth + 1)) |refused| return refused;
+                if (try self.constantConstructorRefusal(item, inside, found, depth + 1)) |refused| return refused;
             },
             .record => |fields| for (fields) |field| {
-                if (self.constantConstructorRefusal(field.value, inside, found, depth + 1)) |refused| return refused;
+                if (try self.constantConstructorRefusal(field.value, inside, found, depth + 1)) |refused| return refused;
             },
-            .binary => |binary| return self.constantConstructorRefusal(binary.lhs, inside, found, depth + 1) orelse self.constantConstructorRefusal(binary.rhs, inside, found, depth + 1),
+            .binary => |binary| return try self.constantConstructorRefusal(binary.lhs, inside, found, depth + 1) orelse try self.constantConstructorRefusal(binary.rhs, inside, found, depth + 1),
             .unary => |unary| return self.constantConstructorRefusal(unary.operand, inside, found, depth + 1),
             .named_spread => |operand| return self.constantConstructorRefusal(operand, inside, found, depth + 1),
             .call => |call| {
                 const generic = self.genericSchemaCall(expression);
                 if (generic) found.* = true;
-                for (call.args) |item| if (self.constantConstructorRefusal(item, inside or generic, found, depth + 1)) |refused| return refused;
-                for (call.named) |item| if (self.constantConstructorRefusal(item.value, inside or generic, found, depth + 1)) |refused| return refused;
+                for (call.args) |item| if (try self.constantConstructorRefusal(item, inside or generic, found, depth + 1)) |refused| return refused;
+                for (call.named) |item| if (try self.constantConstructorRefusal(item.value, inside or generic, found, depth + 1)) |refused| return refused;
             },
             .method => |method| {
                 const generic = self.genericSchemaCall(expression);
                 if (generic) found.* = true;
-                for (method.args) |item| if (self.constantConstructorRefusal(item, inside or generic, found, depth + 1)) |refused| return refused;
-                for (method.named) |item| if (self.constantConstructorRefusal(item.value, inside or generic, found, depth + 1)) |refused| return refused;
+                for (method.args) |item| if (try self.constantConstructorRefusal(item, inside or generic, found, depth + 1)) |refused| return refused;
+                for (method.named) |item| if (try self.constantConstructorRefusal(item.value, inside or generic, found, depth + 1)) |refused| return refused;
             },
             .map => |entries| for (entries) |entry| {
                 const refused = switch (entry) {
-                    .pair => |pair| self.constantConstructorRefusal(pair.key, inside, found, depth + 1) orelse self.constantConstructorRefusal(pair.value, inside, found, depth + 1),
-                    .field => |field| self.constantConstructorRefusal(field.value, inside, found, depth + 1),
-                    .spread => |spread| self.constantConstructorRefusal(spread.value, inside, found, depth + 1),
+                    .pair => |pair| try self.constantConstructorRefusal(pair.key, inside, found, depth + 1) orelse try self.constantConstructorRefusal(pair.value, inside, found, depth + 1),
+                    .field => |field| try self.constantConstructorRefusal(field.value, inside, found, depth + 1),
+                    .spread => |spread| try self.constantConstructorRefusal(spread.value, inside, found, depth + 1),
                 };
                 if (refused) |result| return result;
             },
@@ -12542,17 +12563,17 @@ const Checker = struct {
         const constant = self.constants.items[index];
         const value = constant.stmt.kind.let.value;
         var found = false;
-        const refused = self.constantConstructorRefusal(value, false, &found, 0);
+        const refused = try self.constantConstructorRefusal(value, false, &found, 0);
         if (!found) return null;
         if (refused) |result| return result;
         const before = self.diags.items.items.len;
-        var prepared: std.ArrayList(u32) = .empty;
+        var prepared: ConstConstructors = .{};
         const saved = self.preparing_constructors;
         self.preparing_constructors = &prepared;
         defer self.preparing_constructors = saved;
         const ty = try self.constantValueType(constant.stmt.kind.let, constant.declared);
         const rejected = ty == .poison or self.diags.items.items.len != before;
-        for (prepared.items) |constructor| {
+        for (prepared.expressions.items) |constructor| {
             if (!rejected) {
                 try self.constant_constructors.put(self.arena, constructor, {});
             } else {
@@ -12564,6 +12585,7 @@ const Checker = struct {
         if (!rejected) return null;
         self.diags.items.shrinkRetainingCapacity(before);
         try self.rejected_constants.put(self.arena, index, {});
+        if (prepared.mismatch) |span| return .{ .failed = .{ .span = span, .message = "constant reference does not match its expected type" } };
         return .{ .failed = .{ .span = value.span, .message = "constant value does not match its expected type", .typecheck_reports = true } };
     }
 
@@ -25860,7 +25882,7 @@ const Checker = struct {
     fn constructorType(self: *Checker, e: *const ast.Expr, index: u32, call_args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         if (self.constant_constructors.contains(e.id)) return self.facts.types[e.id];
         const args = leadingPositionals(call_args, named);
-        if (self.preparing_constructors) |prepared| try prepared.append(self.arena, e.id);
+        if (self.preparing_constructors) |prepared| try prepared.expressions.append(self.arena, e.id);
         const declaration = self.type_decls.items[index].stmt.kind.type_decl;
         const diagnostic_start = self.diags.items.items.len;
         const variables = try self.arena.alloc(Type, declaration.parameters.len);
@@ -26117,7 +26139,22 @@ const Checker = struct {
 
     fn checkInferredConstructorArg(self: *Checker, arg: *const ast.Expr, want: Type, span: Span, shared_nullable: bool) error{OutOfMemory}!void {
         const resolved_want = try self.solver.substitute(want, &.{}, &.{});
-        if (!self.facts.table.isOpen(resolved_want)) return self.checkUintArgAs(arg, resolved_want);
+        if (!self.facts.table.isOpen(resolved_want)) {
+            const before = self.diags.items.items.len;
+            try self.checkUintArgAs(arg, resolved_want);
+            if (self.diags.items.items.len != before + 1 or self.facts.table.desc(want) != .variable) return;
+            const diagnostic = self.diags.items.items[before];
+            if (!std.mem.eql(u8, diagnostic.code, "check.type-mismatch") or !std.meta.eql(diagnostic.span, arg.span)) return;
+            const actual = self.facts.types[arg.id];
+            if (self.facts.table.isOpen(actual)) return;
+            const result = try self.solver.unify(want, actual, span);
+            if (result != .conflict) return;
+            if (self.preparing_constructors) |prepared| {
+                if (prepared.mismatch == null and (arg.kind == .name or arg.kind == .field)) prepared.mismatch = arg.span;
+            }
+            self.diags.items.shrinkRetainingCapacity(before);
+            return self.reportInferenceConflict(result.conflict, span);
+        }
         const optional = self.facts.table.view().isOptional(want);
         const target = if (optional and arg.kind != .null) self.facts.table.view().present(want) else want;
         if (self.facts.table.desc(target) == .map and arg.kind == .record) {

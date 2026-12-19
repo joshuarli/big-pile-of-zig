@@ -4925,13 +4925,71 @@ test "generic constructor constants and named spreads prepare concrete records" 
     try testing.expectEqualStrings("1 text two 5\n", ran.stdout);
 }
 
-test "generic constructor constants and spreads refuse unresolved inputs" {
+test "annotated parameter defaults ground phantom constructor parameters" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const ran = try runCounted(arena,
+        \\type Tag[T] = {label: Str}
+        \\pure label(value: Tag[Int] = Tag(label: "default")) -> Str { value.label }
+        \\proc show(tags: List[Tag[Str]] = [Tag(label: "list")]) { print ${tags[0].label} }
+        \\proc maybe(tag: Tag[Int]? = Tag(label: "optional")) { print ${tag?.label ?? "none"} }
+        \\print (label())
+        \\print (label(Tag(label: "explicit")))
+        \\show()
+        \\maybe()
+        \\
+    , &.{});
+    try testing.expectEqualStrings("default\nexplicit\nlist\noptional\n", ran.stdout);
+    try expectDiagnostic(arena, "type Box[T] = {value: T}\npure read(m: Box[Int] = Box(value: \"bad\")) -> Int { m.value }\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "type Tag[T] = {label: Str}\npure read(m = Tag(label: \"bare\")) -> Str { m.label }\n", "check.constructor-inference");
+}
+
+test "generic constructor constants resolve dependencies before binding field types" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const schema = "type Box[T] = {value: T}\n";
+    const ran = try runCounted(arena, schema ++
+        \\const boxed = Box(value: one)
+        \\const one = 1
+        \\const nested = Box(value: boxed)
+        \\const copied = Box(value: nested.value.value)
+        \\const words: List[Str] = ["a", "b"]
+        \\const items = Box(value: words)
+        \\print ${copied.value} ${items.value[1]}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("1 b\n", ran.stdout);
+    try expectFirstCode(arena, schema ++ "let n = 4\nconst b = Box(value: n)\n", "check.const");
+    try expectFirstCode(arena, schema ++ "const n = b.value\nconst b = Box(value: n)\n", "check.const");
+    const mismatch = schema ++ "const n = 1\nconst b: Box[Str] = Box(value: n)\n";
+    try expectFirstCode(arena, mismatch, "check.const");
+    try expectDiagnostic(arena, mismatch, "check.type-mismatch");
+    try expectRefusedSource(arena, schema ++ "pure make(x) { Box(...{value: x}) }\nlet _ = make(1)\n");
+}
+
+test "a forward constant must finish its own constructor inference before another constructor can use it" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const schema = "type Box[T] = {value: T}\n";
     for ([_][]const u8{
-        "type Box[T] = {value: T}\nconst one = 1\nconst boxed = Box(value: one)\n",
-        "type Box[T] = {value: T}\npure make(x) { Box(...{value: x}) }\nlet _ = make(1)\n",
-    }) |source| try expectRefusedSource(arena_state.allocator(), source);
+        "const outer = Box(value: inner)\nconst inner = Box(value: 1)\n",
+        "const outer = Box(value: inner.value)\nconst inner = Box(value: 1)\n",
+        "const outer = Box(value: alias)\nconst alias = inner\nconst inner = Box(value: 1)\n",
+        "type Plain = {value: Int}\nconst outer = Plain(value: inner.value)\nconst inner = Box(value: 1)\n",
+    }) |source| try expectFirstCode(arena, try std.mem.concat(arena, u8, &.{ schema, source }), "check.const");
+    const ran = try runCounted(arena, schema ++
+        \\const first = Box(value: later.value)
+        \\const later: Box[Int] = Box(value: 4)
+        \\const value = ready.value
+        \\const copy = Box(value: ready)
+        \\const ready = Box(value: 7)
+        \\print ${first.value} $value ${copy.value.value}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("4 7 7\n", ran.stdout);
 }
 
 test "generic constructors refuse unsupported contextual relationships" {
