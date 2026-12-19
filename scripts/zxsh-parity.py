@@ -552,7 +552,8 @@ class TargetTree:
                                                       path.startswith(('core/tests/', 'tests/xsh/')))))
         if entry == TEST_BENCH:
             staged.update(self.closure('dev/main.xsh'))
-            for path in ('dev/main.xsh', 'dev/images.lock', 'Cargo.toml', 'rust-toolchain.toml', 'xsht-config.ini'):
+            for path in ('dev/main.xsh', 'dev/images.lock', 'dev/performance/anchors.json', 'Cargo.toml',
+                         'rust-toolchain.toml', 'xsht-config.ini'):
                 staged[path] = self.staged(path)
         if entry == TEST_CHECK_WORKFLOWS:
             staged.update((path, self.staged(path)) for path in self.paths if path.startswith('.github/workflows/'))
@@ -3180,6 +3181,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         print(result.stderr.decode('utf-8', 'replace'))
     failures += not ok
     dev_fixtures = (
+        (TEST_BENCH, 'test_anchors_round_trip_byte_for_byte'),
         (TEST_CHECK_WORKFLOWS, 'test_the_repository_workflows_are_valid'),
         (TEST_CORE_CASES, 'test_the_command_line_prepares_one_case_and_refuses_bad_arguments'),
         ('dev/tests/test-cargo-steps.xsh', 'test_build_steps_run_cargo_under_the_preload_and_test_runs_do_not'),
