@@ -373,18 +373,19 @@ fn identity(arena: std.mem.Allocator, io: std.Io, path: []const u8) error{OutOfM
 
 /// XSH_MODULE_PATH for the xsh children of the tests in `entry_path`: the
 /// inherited `module_path` entries, then that file's project module roots
-/// as absolute paths, without repeats; null when there are none. A project
-/// config the file cannot use contributes no roots.
+/// as absolute paths, without adding repeats. No overlay is installed
+/// when there are no entries or a configured path cannot be encoded.
 pub fn childModulePath(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, entry_path: []const u8, module_path: ?[]const u8) error{OutOfMemory}!?[]const u8 {
     var entries: std.ArrayList([]const u8) = .empty;
     if (module_path) |list| {
-        var dirs = std.mem.tokenizeScalar(u8, list, ':');
+        var dirs = std.mem.splitScalar(u8, list, ':');
         while (dirs.next()) |dir| try entries.append(arena, dir);
     }
     var roots: std.ArrayList([]const u8) = .empty;
     if (try projectRoots(arena, io, cwd, entry_path, try absolute(arena, cwd, entry_path), &roots) == null) {
         for (roots.items) |root| {
             const full = try absolute(arena, cwd, root);
+            if (std.mem.indexOfScalar(u8, full, ':') != null) return null;
             for (entries.items) |entry| {
                 if (std.mem.eql(u8, entry, full)) break;
             } else try entries.append(arena, full);
