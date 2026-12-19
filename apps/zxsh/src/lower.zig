@@ -8209,6 +8209,11 @@ const Lowerer = struct {
         const rhs = try self.dataExpr(b.rhs);
         if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) return self.compare(b.op, lhs, rhs);
         const slot = try self.temp(t);
+        if (b.op == .div and t == .path) {
+            const parts = try self.list(&.{ lhs, try self.constStr("/"), rhs });
+            try self.emit(.{ .op = .path_interpolate, .a = slot, .b = parts, .span = try self.span(e.span) });
+            return slot;
+        }
         if (set_result) {
             const op: ir.Op = switch (b.op) {
                 .set_union => .set_union,

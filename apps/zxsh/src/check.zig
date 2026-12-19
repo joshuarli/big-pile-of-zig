@@ -18726,7 +18726,7 @@ const Checker = struct {
             .message = try self.diags.fmt("`{s}` is not defined for {s}", .{ operator, try self.typeName(ty) }),
             .span = if (path) self.terminatedStatementSpan(span) else span,
             .label = "compound assignment requires Int or Float operands",
-            .note = if (path) path_operator_note else null,
+            .note = if (path) "compound assignment never joins paths; write `target = target / name`" else null,
         });
     }
 
@@ -23351,6 +23351,20 @@ const Checker = struct {
         const lhs_span = unparen(b.lhs).span;
         const rhs_span = unparen(b.rhs).span;
         const arithmetic = isArithmeticOperator(b.op);
+        if (b.op == .div and (lhs == .path or lhs == .rel_path)) {
+            switch (rhs) {
+                .str, .path, .rel_path, .poison => {},
+                .any => {
+                    const message = "unchecked Any used as a path join operand must be validated as Str; validate with `.require(Str)` or use a checked type pattern";
+                    try self.err("check.dynamic-boundary", message, rhs_span, message);
+                },
+                else => {
+                    const message = try self.diags.fmt("`/` joins a Path with a Str or Path, found {s}", .{try self.typeName(rhs)});
+                    try self.err("check.operator-type", message, rhs_span, message);
+                },
+            }
+            return .path;
+        }
         if (arithmetic and (lhs == .poison or rhs == .poison) and self.diags.has()) return .poison;
         if (arithmetic) {
             if (lhs == .any or rhs == .any) {
@@ -30535,7 +30549,7 @@ fn divergesWithTargets(block: *const ast.Block, targets: ControlTargets) bool {
 /// Names XSH's registry defines at the compatibility target, one per line.
 /// A call to one is unsupported rather than unresolved.
 const xsh_names = @embedFile("xsh_names.txt");
-const path_operator_note = "operators never join paths; build the path with an `fp\"...\"` literal";
+const path_operator_note = "only `/` joins paths, as in `root / name`; or build the path with an `fp\"...\"` literal";
 
 fn resemblesEnvironmentName(name: []const u8) bool {
     if (name.len < 2) return false;

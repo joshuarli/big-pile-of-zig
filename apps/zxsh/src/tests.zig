@@ -3052,6 +3052,38 @@ test "CRLF end positions exclude the carriage return" {
     try testing.expectEqual(@as(u32, 2), position.column);
 }
 
+test "slash joins Path with Str or Path using literal interpolation semantics" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let root = p"/opt"
+        \\let name = "bin"
+        \\let sub = p"tools"
+        \\let a = root / name
+        \\let b = root / sub / "x"
+        \\pure under(dir: Path, leaf: Str) -> Path { dir / leaf }
+        \\let c = under(root, "share")
+        \\let same = fp"{root}/{name}" == root / name
+        \\print $a $b $c $same
+        \\let raw = p"a/" / p"/b" / ""
+        \\print $raw
+        \\assert 12 / 3 == 4
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("/opt/bin /opt/tools/x /opt/share true\na///b/\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    for ([_][]const u8{
+        "let a = \"x\" / \"y\"\n",
+        "let a = p\"/opt\" / 3\n",
+        "let a = p\"/opt\" + \"bin\"\n",
+        "var a = p\"/opt\"\na /= \"bin\"\n",
+        "var a = p\"/opt\"\na += \"bin\"\n",
+    }) |source| try expectDiagnostic(arena, source, "check.operator-type");
+    try expectDiagnostic(arena, "let name: Any = \"bin\"\nlet a = p\"/opt\" / name\n", "check.dynamic-boundary");
+}
+
 test "the verifier rejects a path interpolation with a non-string operand" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
