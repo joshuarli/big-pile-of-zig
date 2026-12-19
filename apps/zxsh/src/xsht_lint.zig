@@ -124,7 +124,8 @@ pub const Findings = struct {
     diagnostics: std.ArrayList(zxsh.diag.Diagnostic) = .empty,
     named_messages: std.ArrayList(struct { family: []const u8, variant: []const u8 }) = .empty,
     function: ?u32 = null,
-    locals_read: []const bool = &.{},
+    locals_read: []const u2 = &.{},
+    pipeline_global_reads: ?[]const u2 = null,
     pending_locals: std.ArrayList(*const ast.Stmt) = .empty,
     sentinels: std.ArrayList(struct { name: []const u8, span: Span, lhs: []const u8, function: ?u32 }) = .empty,
     keyed: KeyedRules = .{},
@@ -1006,7 +1007,6 @@ pub const Findings = struct {
                 .call => |call| {
                     if (!self.prefer_conversion and !self.suppress_expression_rules and call.named.len != 0) try self.namedArgumentSpread(value.id, call.named);
                     if (!self.prefer_conversion and !self.suppress_expression_rules and self.analysis.facts.builtins[value.id] == .path_construct) try self.pathConstructor(value.span, call.args[0]);
-                    if (!self.prefer_conversion and !self.suppress_expression_rules) try self.nestedPipeline(value);
                 },
                 .run_capture => |run| if (!self.prefer_conversion) {
                     try self.splicedVector(run.command);
@@ -1056,7 +1056,6 @@ pub const Findings = struct {
                             if (std.mem.eql(u8, arg.name, "missing_ok") and arg.value.kind == .boolean and arg.value.kind.boolean)
                                 try self.redundantPathDefault(value.span, arg, "`missing_ok: true` is redundant", "`remove` accepts a missing path by default");
                         }
-                        try self.nestedPipeline(value);
                         try self.argumentLabel(value);
                         try self.fsRootReceiver(value, method);
                         try self.preferSlice(value);
@@ -1213,6 +1212,9 @@ pub const Findings = struct {
                 else => false,
             };
             try self.statement(value, previous_stmt);
+            if (!self.prefer_conversion and !self.suppress_expression_rules and !self.check_failed) {
+                if (pipelineStatementValue(value)) |whole| try self.nestedPipeline(whole);
+            }
             if (value.kind == .func and !self.prefer_conversion) {
                 self.function = self.analysis.facts.func_index.get(value.kind.func);
                 self.locals_read = if (self.function) |index| try self.readLocals(index) else &.{};
@@ -1336,7 +1338,13 @@ pub const Findings = struct {
             .pointer => |pointer| switch (pointer.size) {
                 .one => try self.visit(value.*),
                 .slice => if (pointer.child != u8) {
-                    for (value) |child| try self.visit(child);
+                    for (value, 0..) |child, i| {
+                        // Visit the pair first so a linear pipeline takes
+                        // precedence over a nested call in the same statement.
+                        if (pointer.child == *ast.Stmt and i != 0 and !self.prefer_conversion and !self.suppress_expression_rules and !self.check_failed)
+                            try self.linearPipeline(value[i - 1], child);
+                        try self.visit(child);
+                    }
                 },
                 else => {},
             },
@@ -2863,14 +2871,14 @@ pub const Findings = struct {
         if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove redundant argument";
     }
 
-    fn readLocals(self: *Findings, index: u32) ![]const bool {
+    fn readLocals(self: *Findings, index: u32) ![]const u2 {
         const facts = &self.analysis.facts;
         const info = facts.funcs[index];
-        const read = try self.arena.alloc(bool, info.locals.items.len);
-        @memset(read, false);
+        const read = try self.arena.alloc(u2, info.locals.items.len);
+        @memset(read, 0);
         for (info.expressions.items) |id| {
             const ref = facts.refs[id];
-            if (ref == .local and ref.local < read.len) read[ref.local] = true;
+            if (ref == .local and ref.local < read.len) read[ref.local] +|= 1;
         }
         return read;
     }
@@ -4592,95 +4600,188 @@ pub const Findings = struct {
         }
     }
 
-    fn callArgValues(expr: *const ast.Expr) []const *const ast.Expr {
-        return switch (expr.kind) {
-            .call => expr.kind.call.args,
-            .method => expr.kind.method.args,
-            else => &.{},
+    const PipelineCall = @FieldType(ast.Expr.Kind, "call");
+
+    fn pipelineArgument(call: PipelineCall, index: usize) *const ast.Expr {
+        return if (index < call.args.len) call.args[index] else call.named[index - call.args.len].value;
+    }
+
+    fn ordinaryPipelineCall(value: *const ast.Expr) ?PipelineCall {
+        const core = if (value.kind == .@"try") value.kind.@"try" else value;
+        if (core.kind != .call) return null;
+        const call = core.kind.call;
+        for (0..call.args.len + call.named.len) |index| {
+            const arg = pipelineArgument(call, index);
+            switch (arg.kind) {
+                .spread, .named_spread => return null,
+                .name => |name| if (name.len == 0 or name[0] == 0) return null,
+                else => {},
+            }
+        }
+        return call;
+    }
+
+    fn pipelineStatementValue(stmt: *const ast.Stmt) ?*const ast.Expr {
+        if (stmt.spelling != .plain) return null;
+        return switch (stmt.kind) {
+            .let => |binding| if (binding.constant or binding.pipeline_input) null else binding.value,
+            .@"return" => |value| value,
+            .expr => |value| value,
+            else => null,
         };
     }
 
     fn adjacentStatements(self: *Findings, stmts: []const *const ast.Stmt) !void {
         var i: usize = 0;
-        while (i + 1 < stmts.len) {
-            defer i += 1;
+        while (i + 1 < stmts.len) : (i += 1) {
             const first = stmts[i];
             const second = stmts[i + 1];
             if (first.kind == .expr and second.kind == .expr) try self.preferWriteMode(first, second);
-            if (first.kind != .let or second.kind != .let) continue;
-            const first_binding = first.kind.let;
-            if (first_binding.mutable or first_binding.constant or first_binding.ty != null or first_binding.pipeline_input) continue;
-            const name = first_binding.name orelse continue;
-            if (std.mem.eql(u8, name, "_")) continue;
-            const inner = unparenLocal(first_binding.value);
-            if (inner.kind != .call and !inner.isValueCallPipeline()) continue;
-            const outer = unparenLocal(second.kind.let.value);
-            if (outer.kind != .call) continue;
-            var hole: ?*const ast.Expr = null;
-            var hole_count: usize = 0;
-            for (outer.kind.call.args) |arg| {
-                const core = unparenLocal(arg);
-                if (core.kind == .name and std.mem.eql(u8, core.kind.name, name)) {
-                    hole = core;
-                    hole_count += 1;
-                }
-            }
-            for (outer.kind.call.named) |arg| {
-                const core = unparenLocal(arg.value);
-                if (core.kind == .name and std.mem.eql(u8, core.kind.name, name)) {
-                    hole = core;
-                    hole_count += 1;
-                }
-            }
-            if (hole_count != 1) continue;
-            const hole_expr = hole.?;
-            var uses: std.ArrayList(*const ast.Expr) = .empty;
-            var receivers: std.ArrayList(*const ast.Expr) = .empty;
-            var nested: std.ArrayList(Span) = .empty;
-            try self.scanUses(second, name, &uses, &receivers, &nested);
-            if (uses.items.len != 1) continue;
-            uses.clearRetainingCapacity();
-            for (stmts[i + 2 ..]) |rest| try self.scanUses(rest, name, &uses, &receivers, &nested);
-            if (uses.items.len != 0) continue;
-            var replacement: std.ArrayList(u8) = .empty;
-            try replacement.appendSlice(self.arena, self.source.text[second.span.start..outer.span.start]);
-            try replacement.appendSlice(self.arena, self.source.slice(inner.span));
-            try replacement.appendSlice(self.arena, " |> ");
-            try replacement.appendSlice(self.arena, self.source.text[outer.span.start..hole_expr.span.start]);
-            try replacement.append(self.arena, '_');
-            try replacement.appendSlice(self.arena, self.source.text[hole_expr.span.end..second.span.end]);
-            const edit_span: Span = .{ .start = first.span.start, .end = second.span.end };
-            const edit: ?Edit = if (fmt.containsComment(self.source.slice(edit_span))) null else .{ .span = edit_span, .replacement = replacement.items };
-            try self.add("lint.prefer-value-pipeline", "single-use temporary forms a value pipeline", "retain the input directly in the following ordinary call", first.span, edit);
-            if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "collapse the single-use temporary -> {s}", .{replacement.items});
         }
     }
 
-    fn nestedPipeline(self: *Findings, value: *const ast.Expr) !void {
-        var found: ?*const ast.Expr = null;
-        const named_values: []const ast.NamedArg = switch (value.kind) {
-            .call => value.kind.call.named,
-            .method => value.kind.method.named,
-            else => return,
-        };
-        for (callArgValues(value)) |arg| {
-            const core = unparenLocal(arg);
-            if ((core.kind == .call or core.kind == .method) and found == null) found = core;
+    // Count resolved reads once, including references in other functions.
+    // A same-spelled binding in another scope has its own slot.
+    fn onlyPipelineRead(self: *Findings, first: *const ast.Stmt, hole: *const ast.Expr) !bool {
+        const facts = &self.analysis.facts;
+        const binding = facts.bindings.get(first) orelse return false;
+        if (!std.meta.eql(binding, facts.refs[hole.id])) return false;
+        switch (binding) {
+            .local => |slot| return slot < self.locals_read.len and self.locals_read[slot] == 1,
+            .global => |slot| {
+                if (self.pipeline_global_reads == null) {
+                    const counts = try self.arena.alloc(u2, facts.globals.items.len);
+                    @memset(counts, 0);
+                    for (facts.refs) |ref| {
+                        if (ref == .global) counts[ref.global] +|= 1;
+                    }
+                    self.pipeline_global_reads = counts;
+                }
+                return self.pipeline_global_reads.?[slot] == 1;
+            },
+            else => return false,
         }
-        if (found == null) for (named_values) |arg| {
-            const core = unparenLocal(arg.value);
-            if ((core.kind == .call or core.kind == .method) and found == null) found = core;
-        };
-        const inner = found orelse return;
-        var replacement: std.ArrayList(u8) = .empty;
-        try replacement.appendSlice(self.arena, self.source.slice(inner.span));
-        try replacement.appendSlice(self.arena, " |> ");
-        try replacement.appendSlice(self.arena, self.source.text[value.span.start..inner.span.start]);
-        try replacement.append(self.arena, '_');
-        try replacement.appendSlice(self.arena, self.source.text[inner.span.end..value.span.end]);
-        const edit: ?Edit = if (fmt.containsComment(self.source.slice(value.span))) null else .{ .span = value.span, .replacement = replacement.items };
-        try self.add("lint.prefer-value-pipeline", "nested calls form a value pipeline", "place the retained input at an explicit argument hole", value.span, edit);
-        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use an explicit value pipeline -> {s}", .{replacement.items});
+    }
+
+    fn linearPipeline(self: *Findings, first: *const ast.Stmt, second: *const ast.Stmt) !void {
+        if (first.kind != .let) return;
+        const binding = first.kind.let;
+        if (binding.mutable or binding.exported or binding.ty != null or binding.fields != null) return;
+        const name = binding.name orelse return;
+        const input = pipelineStatementValue(first) orelse return;
+        if (ordinaryPipelineCall(input) == null and pipelineInput(input) == null) return;
+        if (second.kind == .let and second.kind.let.mutable) return;
+        const value = pipelineStatementValue(second) orelse return;
+        const call = ordinaryPipelineCall(value) orelse return;
+        const hole = for (0..call.args.len + call.named.len) |index| {
+            const arg = pipelineArgument(call, index);
+            if (exprIsDirectName(arg, name)) break arg;
+        } else return;
+        if (hole.shorthand_span != null or !try self.onlyPipelineRead(first, hole)) return;
+        try self.valuePipeline(.{ .first = first, .second = second }, value, input, hole);
+    }
+
+    fn nestedPipeline(self: *Findings, value: *const ast.Expr) !void {
+        const call = ordinaryPipelineCall(value) orelse return;
+        var input: ?*const ast.Expr = null;
+        for (0..call.args.len + call.named.len) |index| {
+            const arg = pipelineArgument(call, index);
+            if (ordinaryPipelineCall(arg) == null) continue;
+            if (input != null) return;
+            input = arg;
+        }
+        const inner = input orelse return;
+        // Only nested calls move the input ahead of earlier arguments.
+        // Compare source offsets because positional and named args are stored separately.
+        for (0..call.args.len + call.named.len) |index| {
+            const arg = pipelineArgument(call, index);
+            if (arg.span.start >= inner.span.start) continue;
+            switch (arg.kind) {
+                .name => |name| if (!self.immutableName(name)) return,
+                .null, .boolean, .int, .float, .duration, .string, .path, .bytes, .regex => {},
+                else => return,
+            }
+        }
+        try self.valuePipeline(null, value, inner, inner);
+    }
+
+    // A value pipeline is parsed as a block binding a synthetic input
+    // followed by the call. Check the actual reparsed node at the edit site.
+    fn pipelineInput(value: *const ast.Expr) ?*const ast.Expr {
+        if (value.kind != .block) return null;
+        const stmts = value.kind.block.stmts;
+        if (stmts.len != 2 or stmts[0].kind != .let or !stmts[0].kind.let.pipeline_input or stmts[1].kind != .expr) return null;
+        return stmts[0].kind.let.value;
+    }
+
+    fn pipelineAt(value: anytype, span: Span) ?*const ast.Expr {
+        const T = @TypeOf(value);
+        if (T == *ast.Stmt or T == *const ast.Stmt or T == *ast.Expr or T == *const ast.Expr) {
+            if (value.span.start > span.start or value.span.end < span.end) return null;
+        }
+        if (T == *ast.Expr or T == *const ast.Expr) {
+            if (value.span.start == span.start and value.span.end == span.end and pipelineInput(value) != null) return value;
+        }
+        switch (@typeInfo(T)) {
+            .pointer => |p| switch (p.size) {
+                .one => return pipelineAt(value.*, span),
+                .slice => if (p.child != u8) {
+                    for (value) |child| if (pipelineAt(child, span)) |found| return found;
+                },
+                else => {},
+            },
+            .optional => if (value) |child| return pipelineAt(child, span),
+            .@"struct" => |s| inline for (s.field_names) |field| {
+                if (pipelineAt(@field(value, field), span)) |found| return found;
+            },
+            .@"union" => |u| if (u.tag_type != null) switch (value) {
+                inline else => |child| return pipelineAt(child, span),
+            },
+            else => {},
+        }
+        return null;
+    }
+
+    const PipelinePair = struct { first: *const ast.Stmt, second: *const ast.Stmt };
+
+    fn valuePipeline(self: *Findings, pair: ?PipelinePair, value: *const ast.Expr, input: *const ast.Expr, hole: *const ast.Expr) !void {
+        const facts = &self.analysis.facts;
+        const value_type = facts.types[value.id];
+        const input_type = facts.types[input.id];
+        if (!preciseElementType(facts.table, value_type) or !preciseElementType(facts.table, input_type)) return;
+        const span = if (pair) |p| p.first.span.join(p.second.span) else value.span;
+        const retained = if (pair) |p| p.second.span else value.span;
+        if (retained.start > value.span.start or value.span.end > retained.end or
+            hole.span.start < value.span.start or hole.span.end > value.span.end) return;
+        const text = self.source.text;
+        const prefix = text[retained.start..value.span.start];
+        const suffix = text[value.span.end..retained.end];
+        const replacement = try std.mem.concat(self.arena, u8, &.{
+            prefix, self.source.slice(input.span), " |> ",
+            text[value.span.start..hole.span.start], "_", text[hole.span.end..value.span.end], suffix,
+        });
+        const edit: Edit = .{ .span = span, .replacement = replacement };
+        var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer state.deinit();
+        const candidate = (try self.probeEditAnalysis(state.allocator(), edit)) orelse return;
+        const pipeline = pipelineAt(candidate.entry.stmts, .{
+            .start = span.start + @as(u32, @intCast(prefix.len)),
+            .end = span.start + @as(u32, @intCast(replacement.len - suffix.len)),
+        }) orelse return;
+        const new_input = pipelineInput(pipeline).?;
+        if (new_input.span.start != pipeline.span.start or new_input.span.end - new_input.span.start != input.span.end - input.span.start) return;
+        const after = &candidate.facts;
+        if (!try self.typeShapeEqual(value_type, facts, after.types[pipeline.id], after) or
+            !try self.typeShapeEqual(input_type, facts, after.types[new_input.id], after)) return;
+        const linear = pair != null;
+        const commented = std.mem.indexOfScalar(u8, self.source.slice(span), '#') != null;
+        try self.add("lint.prefer-value-pipeline",
+            if (linear) "single-use temporary forms a value pipeline" else "nested calls form a value pipeline",
+            if (linear) "retain the input directly in the following ordinary call" else "place the retained input at an explicit argument hole",
+            span, if (commented) null else edit);
+        if (!commented) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "{s} -> {s}", .{
+            if (linear) "collapse the single-use temporary" else "use an explicit value pipeline", replacement,
+        });
     }
 
     fn redundantDiscard(self: *Findings, stmt: *const ast.Stmt, b: anytype) !void {
@@ -5512,7 +5613,7 @@ pub const Findings = struct {
         if (std.mem.eql(u8, name, "_")) return;
         const facts = &self.analysis.facts;
         const ref = facts.bindings.get(stmt) orelse return;
-        if (ref != .local or ref.local >= self.locals_read.len or self.locals_read[ref.local]) return;
+        if (ref != .local or ref.local >= self.locals_read.len or self.locals_read[ref.local] != 0) return;
         const ty = facts.funcs[function].locals.items[ref.local];
         if (!ty.isScalar() and ty != .null and ty != .unit) return;
         try self.add("lint.unused-local", try std.fmt.allocPrint(self.arena, "unused local variable `{s}`", .{name}), "binding is never read", stmt.span, null);
@@ -7669,6 +7770,10 @@ pub const Findings = struct {
 
     fn receiverStable(self: *const Findings, name: []const u8) bool {
         if (astHasAssign(self.analysis.entry.stmts, name)) return false;
+        return self.immutableName(name);
+    }
+
+    fn immutableName(self: *const Findings, name: []const u8) bool {
         var index = self.names.items.len;
         while (index > 0) {
             index -= 1;
