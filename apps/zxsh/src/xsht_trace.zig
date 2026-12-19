@@ -49,6 +49,8 @@ pub const Trace = struct {
     pub const Failure = struct { kind: []const u8, message: []const u8 };
     pub const Payload = union(enum) {
         none,
+        stage: struct { name: []const u8, count: ?usize, failure: ?Failure = null },
+        item: struct { name: []const u8, index: usize, failure: ?Failure = null, job: bool = false },
         signal: struct {
             escalation_signal_name: ?[]const u8,
             escalation_signal_number: ?u8,
@@ -110,6 +112,21 @@ pub const Trace = struct {
             .start_line = from.line,
             .start_offset = span.start - file.start,
         };
+    }
+
+    /// Replay only jobs actually claimed by a joined worker, retaining both
+    /// timestamps and assigning event IDs in the owner's trace.
+    pub fn workerJob(self: *Trace, source: source_mod.Source, span: source_mod.Span, parent: Start, index: usize, from: i96, to: i96) Error!void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        for ([_]i96{ from, to }, 0..) |time, i| {
+            self.count += 1;
+            if (self.count > self.limit or !self.raw or self.format == .flamegraph) continue;
+            const start: Start = .{ .id = self.count, .depth = parent.depth + 1, .timestamp = .now(self.io, .awake), .time_us = time };
+            try self.event(if (i == 0) "parallel.job.start" else "parallel.job.end", "par-map", null,
+                try self.location(source, span), parent.id, start.depth, start, null,
+                .{ .item = .{ .name = "par-map", .index = index, .job = true } });
+        }
     }
 
     pub fn begin(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, parent: ?usize, payload: Payload) Error!Start {
@@ -213,6 +230,24 @@ pub const Trace = struct {
         switch (payload) {
             .signal => unreachable,
             .none => try json.objectField("type"),
+            .stage => |stage| {
+                try json.objectField("error");
+                try json.write(stage.failure);
+                try json.objectField("item_count");
+                try json.write(stage.count);
+                try json.objectField("stage");
+                try json.write(stage.name);
+                try json.objectField("type");
+            },
+            .item => |item| {
+                try json.objectField("error");
+                try json.write(item.failure);
+                try json.objectField("item_index");
+                try json.write(item.index);
+                try json.objectField("stage");
+                try json.write(item.name);
+                try json.objectField("type");
+            },
             .core => |args| {
                 try json.objectField("argv");
                 try self.jsonArgs(json, args);
@@ -280,6 +315,8 @@ pub const Trace = struct {
         try json.write(switch (payload) {
             .signal => unreachable,
             .none => "none",
+            .stage => "stream.stage",
+            .item => |item| if (item.job) "parallel.job" else "stream.item",
             .core => "core",
             .run_start => "run.start",
             .run_end => "run.end",
@@ -311,6 +348,18 @@ pub const Trace = struct {
     fn textPayload(out: *std.Io.Writer, payload: Payload) std.Io.Writer.Error!void {
         switch (payload) {
             .none => {},
+            .stage => |stage| {
+                try out.writeAll(" stage=");
+                try textBytes(out, stage.name);
+                if (stage.count) |count| try out.print(" item_count={d}", .{count});
+                if (stage.failure) |failure| try textFailure(out, failure);
+            },
+            .item => |item| {
+                try out.writeAll(" stage=");
+                try textBytes(out, item.name);
+                try out.print(" item_index={d}", .{item.index});
+                if (item.failure) |failure| try textFailure(out, failure);
+            },
             .signal => |signal| {
                 try out.writeAll(" signal=");
                 try textBytes(out, signal.signal_name);

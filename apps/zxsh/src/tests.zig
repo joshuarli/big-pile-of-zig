@@ -19858,6 +19858,129 @@ test "trace closes CLI dispatch before propagating help and usage errors" {
     }
 }
 
+test "verifier rejects trace stages with invalid boundaries, slots or producer" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var p = try entryProgram(arena, &.{.int}, &.{ .{ .op = .const_int, .a = 0, .b = 0 }, .{ .op = .halt, .a = ir.none } }, &.{1});
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, p));
+    for ([_]ir.TraceStage{
+        .{ .kind = .map, .start = 0, .end = 3, .span = 0 },
+        .{ .kind = .map, .start = 0, .end = 1, .span = 1 },
+        .{ .kind = .map, .start = 0, .end = 1, .span = 0, .list = 0 },
+        .{ .kind = .map, .start = 0, .end = 1, .span = 0, .item = 1, .item_end = 2 },
+        .{ .kind = .map, .start = 1, .end = 2, .span = 0, .producer = 0 },
+    }) |stage| {
+        p.trace_stages = @as(*const [1]ir.TraceStage, @ptrCast(&stage));
+        try expectRejected(arena, p, "invalid trace stage metadata");
+    }
+}
+
+test "serial stream tracing nests each calls and reports the failing map item" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "stage.xsh", .data =
+        \\[1, 2] |> each { |n| print $n }
+        \\let xs = ["ok"]
+        \\let _ = [0, 1] |> map { |i| xs[i] }
+        \\
+    });
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "trace", "--raw", "stage.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, result.term);
+    try testing.expectEqualStrings("1\n2\n", result.stdout);
+    try testing.expectEqual(2, std.mem.count(u8, result.stderr, "kind=stream.stage.enter"));
+    try testing.expectEqual(2, std.mem.count(u8, result.stderr, "kind=stream.stage.exit"));
+    try testing.expectEqual(2, std.mem.count(u8, result.stderr, "parent=2 depth=2 kind=core.call"));
+    try testing.expectEqual(0, std.mem.count(u8, result.stderr, "kind=parallel."));
+    try testing.expectEqual(1, std.mem.count(u8, result.stderr, "kind=stream.item.error"));
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "item_index=1 error={kind:b\"index-out-of-range\"") != null);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "stream stage `map` item 1 failed: list index") != null);
+}
+
+test "trace closes bounded producers once and pairs parallel jobs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "bounded.xsh", .data =
+        \\proc close() [io] { print "closed" }
+        \\stream numbers() [io, error] -> Stream[Int] {
+        \\  defer close()
+        \\  yield 1
+        \\  yield 2
+        \\}
+        \\proc main() [io, error] {
+        \\  let xs = numbers() |> tee { |n| print $n } |> where . > 0 |> take(1) |> collect()
+        \\  assert xs == [1]
+        \\}
+        \\
+    });
+    const bounded = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "trace", "--raw", "--trace-format", "jsonl", "bounded.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, bounded.term);
+    try testing.expectEqualStrings("1\nclosed\n", bounded.stdout);
+    try testing.expectEqual(4, std.mem.count(u8, bounded.stderr, "\"kind\":\"stream.stage.enter\""));
+    try testing.expectEqual(4, std.mem.count(u8, bounded.stderr, "\"kind\":\"stream.stage.exit\""));
+    try testing.expectEqual(1, std.mem.count(u8, bounded.stderr, "\"kind\":\"stream.exit\""));
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "jobs.xsh", .data =
+        \\let values = [1, 2, 3] |> par-map(jobs: 3) { |index| index + 1 }
+        \\assert values == [2, 3, 4]
+        \\
+    });
+    const jobs = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "trace", "--raw", "jobs.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, jobs.term);
+    try testing.expectEqual(3, std.mem.count(u8, jobs.stderr, "kind=parallel.job.start"));
+    try testing.expectEqual(3, std.mem.count(u8, jobs.stderr, "kind=parallel.job.end"));
+    try testing.expectEqual(2, std.mem.count(u8, jobs.stderr, "item_count=3"));
+}
+
+test "producer failure reaches every active stage after cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "count.xsh", .data =
+        \\proc close() [io] { print "closed" }
+        \\stream numbers() [io, error] -> Stream[Int] {
+        \\  defer close()
+        \\  yield 1
+        \\  yield "bad".parse_int()?
+        \\}
+        \\proc main() [io, error] {
+        \\  let total = numbers() |> map { |n| n + 1 } |> where . > 0 |> count()
+        \\  print $total
+        \\}
+        \\
+    });
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "trace", "--raw", "count.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, result.term);
+    try testing.expectEqualStrings("closed\n", result.stdout);
+    try testing.expectEqual(0, std.mem.count(u8, result.stderr, "kind=stream.item.error"));
+    for ([_][]const u8{ "count", "where", "map" }) |name| {
+        const event = try std.fmt.allocPrint(arena, "stage=b\"{s}\" error={{kind:b\"parse-int\"", .{name});
+        try testing.expectEqual(1, std.mem.count(u8, result.stderr, event));
+    }
+}
+
 test "trace brackets cache hits, callback returns and failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

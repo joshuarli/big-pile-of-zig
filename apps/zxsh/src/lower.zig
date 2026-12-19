@@ -167,6 +167,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .captures = captures.items,
         .spans = l.spans.items,
         .map_bodies = l.map_bodies.items,
+        .trace_stages = l.trace_stages.items,
         .assertions = l.assertions.items,
         .cli = l.cli_params,
         .cli_entries = l.cli_entries.items,
@@ -321,6 +322,8 @@ const Lowerer = struct {
     extra: std.ArrayList(u32) = .empty,
     spans: std.ArrayList(Span) = .empty,
     map_bodies: std.ArrayList(Span) = .empty,
+    trace_stages: std.ArrayList(ir.TraceStage) = .empty,
+    trace_terminal: ?struct { input: *const ast.Expr, span: Span, kind: enum { collect, count } } = null,
     assertions: std.ArrayList(ir.Assertion) = .empty,
     cli_params: ?[]const ir.CliParam = null,
     cli_entries: std.ArrayList(ir.CliEntry) = .empty,
@@ -1054,6 +1057,16 @@ const Lowerer = struct {
         return branch;
     }
 
+    fn absolutePc(self: *Lowerer) u32 {
+        return @intCast(self.code.items.len + self.body.items.len);
+    }
+
+    fn beginStage(self: *Lowerer, kind: ir.TraceStage.Kind, at: u32, list_slot: u32) Error!usize {
+        const index = self.trace_stages.items.len;
+        try self.trace_stages.append(self.arena, .{ .kind = kind, .span = at, .list = list_slot, .start = self.absolutePc(), .end = ir.none });
+        return index;
+    }
+
     fn listPipeline(self: *Lowerer, expression: *const ast.Expr, consumer: ?*const ast.Stmt) Error!u32 {
         const shaped = if (expression.kind == .take_stream) expression.kind.take_stream.source.kind.shape_pipeline else null;
         const last = if (shaped) |shape| shape.source else expression;
@@ -1095,6 +1108,7 @@ const Lowerer = struct {
         const cursor = if (bounded) try self.constInt(0) else ir.none;
         const limit = if (bounded) try self.temp(.int) else ir.none;
         const stride = if (range) |bounds| try self.rangeStride(bounds, cursor, limit, where) else ir.none;
+        const source_pc = self.here();
         const source = if (range != null) ir.none else if (direct) |stream| try self.openStream(stream, where) else if (files) blk: {
             const cursor_type = self.facts.table.desc(self.typeOf(input_call)).result;
             const slot = try self.hostMethod(input_call, host_call.?, cursor_type);
@@ -1155,6 +1169,30 @@ const Lowerer = struct {
             try self.copyInto(amount, try self.expr(count));
             break :blk amount;
         } else ir.none;
+        const terminal = if (self.trace_terminal) |outer| if (outer.input == expression) outer else null else null;
+        const collect = terminal != null and terminal.?.kind == .collect;
+        const each = consumer != null and consumer.?.kind.@"for".pipeline;
+        const trace_span = try self.span(if (terminal) |outer| outer.span else if (each) consumer.?.span else expression.span);
+        const trace_base = self.trace_stages.items.len;
+        var reverse = std.mem.reverseIterator(stages.items);
+        while (reverse.next()) |node| {
+            _ = try self.beginStage(switch (node.kind.pipeline.stage) {
+                .map => .map, .flat_map => .flat_map, .where => .where, .each => .each,
+                .tee => .tee, .any => .any, .all => .all,
+            }, trace_span, ir.none);
+        }
+        if (take_count != null) _ = try self.beginStage(.take, trace_span, ir.none);
+        if (count_suffix or (terminal != null and terminal.?.kind == .count)) _ = try self.beginStage(.count, trace_span, ir.none);
+        if (each) _ = try self.beginStage(.each, trace_span, ir.none);
+        if (collect and take_count == null) _ = try self.beginStage(.collect, trace_span, ir.none);
+        if (collect and take_count != null) self.trace_stages.items[trace_base].collect_after = true;
+        const trace_end = self.trace_stages.items.len;
+        if (direct != null and shaped == null) {
+            for (self.body.items[source_pc..], source_pc..) |inst, pc| {
+                if (inst.op == .stream_open and inst.a == source)
+                    self.trace_stages.items[trace_end - 1].producer = @intCast(self.code.items.len + pc);
+            }
+        }
         const empty = if (take_count != null) try self.pipelineLimit(produced, maximum) else ir.none;
         const next = if (direct) |stream| try self.temp(stream.next) else if (files or host_stream) try self.temp(self.facts.aggregate_stream_next.get(self.slots.items[source]).?) else ir.none;
         const top = self.here();
@@ -1183,6 +1221,8 @@ const Lowerer = struct {
         while (index != 0) {
             index -= 1;
             const node = stages.items[index];
+            const trace_index = trace_base + stages.items.len - 1 - index;
+            const item_pc = self.absolutePc();
             const binding = self.facts.map_pipelines.get(node.id).?.item;
             if (binding != value) try self.copyInto(binding, value);
             if (node.kind.pipeline.stage == .map or node.kind.pipeline.stage == .flat_map)
@@ -1198,6 +1238,10 @@ const Lowerer = struct {
                 }
                 break :mapped try self.blockValue(body);
             };
+            if (self.absolutePc() != item_pc) {
+                self.trace_stages.items[trace_index].item = item_pc;
+                self.trace_stages.items[trace_index].item_end = self.absolutePc();
+            }
             switch (node.kind.pipeline.stage) {
                 .map => value = mapped,
                 .flat_map => {
@@ -1255,7 +1299,12 @@ const Lowerer = struct {
                 .record => |fields| try self.bindRecord(fields, value),
             }
             try self.loops.append(self.arena, .{ .continue_target = ir.none, .cleanup_depth = self.cleanup_depth, .recovery = self.recovery });
+            const body_start = self.absolutePc();
             try self.block(loop.body);
+            if (each and self.absolutePc() != body_start) {
+                self.trace_stages.items[trace_end - 1].item = body_start;
+                self.trace_stages.items[trace_end - 1].item_end = self.absolutePc();
+            }
             consumer_loop = self.loops.pop();
             for (consumer_loop.?.continues.items) |at| self.patchTarget(at, self.here());
         }
@@ -1299,6 +1348,7 @@ const Lowerer = struct {
             self.body.items[stream_end].b = self.here();
             try self.leaveWithValue(result, where);
         }
+        for (self.trace_stages.items[trace_base..trace_end]) |*stage| stage.end = self.absolutePc();
         if (pipeline.suffix == .sort) {
             const sort = pipeline.suffix.sort;
             try self.sortList(result, sort.descending, try self.span(sort.span));
@@ -1376,6 +1426,7 @@ const Lowerer = struct {
             break :blk try self.listSource(sort.source, where);
         };
         const descending = try self.sortDirection(sort.descending);
+        const trace_index = try self.beginStage(.sort_by, try self.span(expression.span), if (live) ir.none else source);
         const rows = if (live) try self.temp(self.typeOf(expression)) else source;
         if (live) try self.emit(.{ .op = .list_new, .a = rows, .b = try self.list(&.{}) });
         const keys = try self.temp(layout.keys.?);
@@ -1387,6 +1438,7 @@ const Lowerer = struct {
         try self.endKeyIteration(iteration);
         if (live) try self.leaveWithValue(rows, where);
         try self.emit(.{ .op = .list_sort_by, .a = rows, .b = keys, .c = descending, .span = try self.span(sort.stage) });
+        self.trace_stages.items[trace_index].end = self.absolutePc();
         return rows;
     }
 
@@ -1585,16 +1637,20 @@ const Lowerer = struct {
             break :blk rows;
         };
         if (layout == .workers) {
+            const trace_index = try self.beginStage(.par_map, stage_span, input);
             const result_type = self.typeOf(expression);
             const result = try self.temp(result_type);
             try self.registerParallelCallback(expression, self.facts.table.desc(result_type).list);
             try self.emit(.{ .op = .par_map, .a = result, .b = input, .c = jobs, .span = stage_span });
+            self.trace_stages.items[trace_index].end = self.absolutePc();
             return result;
         }
         if (layout == .identity) return input;
+        const trace_index = try self.beginStage(.par_map, stage_span, input);
         const result = try self.temp(self.typeOf(expression));
         try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
         const iteration = try self.beginKeyIteration(input, null, layout.single_worker, where);
+        self.trace_stages.items[trace_index].item = self.absolutePc();
         {
             try self.emit(.{ .op = .scope_enter, .a = iteration.index.?, .b = 1, .span = stage_span });
             self.cleanup_depth += 1;
@@ -1602,7 +1658,9 @@ const Lowerer = struct {
             try self.appendPipelineItem(result, try self.blockValue(stage.callback.body));
             try self.emit(.{ .op = .scope_leave, .span = stage_span });
         }
+        self.trace_stages.items[trace_index].item_end = self.absolutePc();
         try self.endKeyIteration(iteration);
+        self.trace_stages.items[trace_index].end = self.absolutePc();
         return result;
     }
 
@@ -1754,7 +1812,11 @@ const Lowerer = struct {
         const ty = self.typeOf(expression);
         const output = try self.temp(ty);
         switch (stage.operator) {
-            .batch => |batch| try self.batchShape(input, batch, output, source_span, if (batch == .spread) try self.span(expression.span) else where),
+            .batch => |batch| {
+                const stage_index = try self.beginStage(.batch, where, if (input.next == null and self.facts.table.isList(self.slots.items[input.slot])) input.slot else ir.none);
+                try self.batchShape(input, batch, output, source_span, if (batch == .spread) try self.span(expression.span) else where);
+                self.trace_stages.items[stage_index].end = self.absolutePc();
+            },
             .drop => |count| {
                 const amount = try self.expr(count);
                 if (input.next) |next| {
@@ -3347,6 +3409,7 @@ const Lowerer = struct {
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
                     const work = expression_stream != null and pipeline.kind == .parallel_pipeline;
+                    const source_pc = self.here();
                     const cursor = if (direct_stream) |stream| blk: {
                         break :blk try self.openStream(stream, iterable_span);
                     } else blk: {
@@ -3362,6 +3425,16 @@ const Lowerer = struct {
                     };
                     const next = try self.temp(if (direct_stream) |stream| stream.next else if (bound_stream) |stream| stream.next else expression_stream.?);
                     const jobs = if (work and pipeline.kind.parallel_pipeline.jobs != null) try self.expr(pipeline.kind.parallel_pipeline.jobs.?) else ir.none;
+                    const each = if (f.pipeline) try self.beginStage(.each, try self.span(s.span), ir.none) else null;
+                    if (each) |index| {
+                        for (self.body.items[source_pc..], source_pc..) |inst, pc| {
+                            if (inst.op == .stream_open and inst.a == cursor)
+                                self.trace_stages.items[index].producer = @intCast(self.code.items.len + pc);
+                        }
+                    }
+                    defer if (each) |index| {
+                        self.trace_stages.items[index].end = self.absolutePc();
+                    };
                     const top = self.here();
                     if (work) {
                         try self.registerParallelCallback(pipeline, self.facts.table.view().present(self.slots.items[next]));
@@ -3379,7 +3452,12 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .unwrap, .a = item, .b = next, .span = iterable_span });
                     if (f.binding == .record) try self.bindRecord(f.binding.record, item);
                     try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth, .recovery = self.recovery });
+                    const body_start = self.absolutePc();
                     try self.block(f.body);
+                    if (each) |index| {
+                        self.trace_stages.items[index].item = body_start;
+                        self.trace_stages.items[index].item_end = self.absolutePc();
+                    }
                     try self.emit(.{ .op = .jump, .a = top });
                     const exit = self.here();
                     self.body.items[branch].b = exit;
@@ -3431,6 +3509,10 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .list_len, .a = limit, .b = list_slot });
                     break :iterable .{ .list = list_slot };
                 };
+                const each = if (f.pipeline) try self.beginStage(.each, try self.span(s.span), ir.none) else null;
+                defer if (each) |index| {
+                    self.trace_stages.items[index].end = self.absolutePc();
+                };
                 const top = self.here();
                 const branch = if (self.facts.first_item_returns.contains(s)) null else test_more: {
                     const more = try self.temp(.bool);
@@ -3458,7 +3540,12 @@ const Lowerer = struct {
                     break :width result;
                 } else ir.none;
                 try self.loops.append(self.arena, .{ .continue_target = ir.none, .cleanup_depth = self.cleanup_depth, .recovery = self.recovery });
+                const body_start = self.absolutePc();
                 try self.block(f.body);
+                if (each) |index| {
+                    self.trace_stages.items[index].item = body_start;
+                    self.trace_stages.items[index].item_end = self.absolutePc();
+                }
                 const step = self.here();
                 switch (source) {
                     .list, .bytes => try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = iterable_span }),
@@ -5134,6 +5221,9 @@ const Lowerer = struct {
                 return self.readStageOption(record, field, view.desc(record_type).record[field].ty, self.typeOf(e), try self.span(e.span));
             },
             .method => |m| {
+                const previous_terminal = self.trace_terminal;
+                defer self.trace_terminal = previous_terminal;
+                if (m.pipeline_count) self.trace_terminal = .{ .input = m.receiver, .span = e.span, .kind = .count };
                 if (m.pipeline_count and self.countsStream(self.typeOf(m.receiver))) return self.countStreamValue(m.receiver);
                 if (self.facts.value_collections.contains(e.id) and std.mem.eql(u8, m.name, "collect")) return self.collectValue(e, m.receiver);
                 if (self.facts.method_collections.contains(e.id)) {
@@ -6271,7 +6361,11 @@ const Lowerer = struct {
                 const input = try self.expr(adapter.source);
                 const result = try self.temp(self.typeOf(e));
                 switch (adapter.kind) {
-                    .text_lines => try self.emit(.{ .op = .text_lines, .a = result, .b = input }),
+                    .text_lines => {
+                        const stage_index = try self.beginStage(.text_lines, try self.span(e.span), ir.none);
+                        try self.emit(.{ .op = .text_lines, .a = result, .b = input });
+                        self.trace_stages.items[stage_index].end = self.absolutePc();
+                    },
                     .json_lines => try self.emit(.{ .op = .json_lines, .a = result, .b = input, .span = try self.span(e.span) }),
                     .bytes_chunks => |amount| {
                         const snapshot = try self.temp(.bytes);
@@ -6342,8 +6436,15 @@ const Lowerer = struct {
                 }
                 const rows = try self.temp(source_type);
                 try self.copyInto(rows, try self.expr(table.source));
+                const table_span = try self.span(e.span);
+                if (table.source.kind == .sort_pipeline and self.trace_stages.items.len != 0) {
+                    const last = &self.trace_stages.items[self.trace_stages.items.len - 1];
+                    if (last.kind == .sort_by) last.span = table_span;
+                }
+                const stage_index = try self.beginStage(.table_print, table_span, rows);
                 const columns = if (table.columns) |option| try self.expr(option) else ir.none;
                 try self.emit(.{ .op = .table_print, .a = rows, .b = columns });
+                self.trace_stages.items[stage_index].end = self.absolutePc();
                 return ir.none;
             },
             .take_stream => |take| {
@@ -7795,6 +7896,9 @@ const Lowerer = struct {
     }
 
     fn collectStreamValue(self: *Lowerer, e: *const ast.Expr, iterable: *const ast.Expr) Error!u32 {
+        const saved = self.trace_terminal;
+        self.trace_terminal = .{ .input = iterable, .span = e.span, .kind = .collect };
+        defer self.trace_terminal = saved;
         if (self.facts.value_collections.contains(e.id)) return self.collectValue(e, iterable);
         if (!self.facts.collected_streams.contains(e.id) and !self.facts.bound_stream_collections.contains(e.id)) return self.expr(iterable);
         const where = try self.span(if (iterable.kind == .take_stream) iterable.kind.take_stream.source.span else iterable.span);

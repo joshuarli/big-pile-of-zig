@@ -73,6 +73,7 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     for (p.functions, 0..) |f, i| {
         if (verifyCallEntrypoints(p, type_view, f, @intCast(i))) |reason| return fail(@intCast(i), ir.none, reason);
     }
+    if (try invalidTraceStage(gpa, p, type_view)) |pc| return fail(ir.none, pc, "invalid trace stage metadata");
     const active = try gpa.alloc(bool, p.functions.len);
     defer gpa.free(active);
     @memset(active, false);
@@ -83,6 +84,36 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
         if (streamHeight(p, @intCast(i), active, heights, 0) == null) return fail(@intCast(i), ir.none, "recursive or deep stream delegation");
     };
     return .ok;
+}
+
+fn invalidTraceStage(gpa: std.mem.Allocator, p: ir.Program, view: ir.types.View) error{OutOfMemory}!?u32 {
+    var ends: std.ArrayList(u32) = .empty;
+    defer ends.deinit(gpa);
+    var previous: u32 = 0;
+    for (p.trace_stages) |stage| {
+        if (stage.start < previous or stage.start >= stage.end or stage.end > p.code.len or stage.span >= p.spans.len) return stage.start;
+        previous = stage.start;
+        while (ends.getLastOrNull()) |end| {
+            if (stage.start < end) break;
+            _ = ends.pop();
+        }
+        if (ends.getLastOrNull()) |end| if (stage.end > end) return stage.start;
+        try ends.append(gpa, stage.end);
+        const owner = for (p.functions) |f| {
+            if (stage.start >= f.code.start and stage.end <= f.code.end()) break f;
+        } else return stage.start;
+        if (stage.list != ir.none and (stage.list >= owner.slots.len or !view.isList(p.slot_types[owner.slots.start + stage.list]))) return stage.start;
+        if ((stage.item == ir.none) != (stage.item_end == ir.none)) return stage.start;
+        if (stage.item != ir.none and (stage.item < stage.start or stage.item >= stage.item_end or stage.item_end > stage.end)) return stage.start;
+        if (stage.producer != ir.none) {
+            if (stage.producer < owner.code.start or stage.producer >= stage.start or p.code[stage.producer].op != .stream_open) return stage.start;
+            const slot = p.code[stage.producer].a;
+            for (p.code[stage.start..stage.end]) |inst| {
+                if (inst.op == .stream_next and inst.b == slot) break;
+            } else return stage.start;
+        }
+    }
+    return null;
 }
 
 fn descriptorContainsModuleReference(descriptor: ir.types.Desc, earlier: []const bool) bool {

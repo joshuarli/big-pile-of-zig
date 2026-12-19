@@ -2364,6 +2364,10 @@ test "par-map bounds workers and arbitrates independently reported failures by i
 }
 
 const ParallelStage = struct {
+    // The parent reserves bounded timestamp storage before launch. A claimed
+    // input has exactly one writer and is read only after every worker joins.
+    const Job = struct { start: i96, end: i96 };
+    trace_jobs: ?[]?Job = null,
     first_index: usize = 0,
     parent: *const Machine,
     slots: []const Slot,
@@ -2376,6 +2380,7 @@ const ParallelStage = struct {
 
 const ParallelWorker = struct {
     stage: *ParallelStage,
+    dropped_jobs: usize = 0,
     arena: std.heap.ArenaAllocator,
     machine: Machine,
     diagnostics: std.Io.Writer.Allocating = undefined,
@@ -2409,7 +2414,7 @@ const ParallelWorker = struct {
         const slots = machine.p.extra[captures.start..captures.end()];
         while (true) {
             worker.index = stage.stop.claim(stage.input.len) orelse return;
-            worker.runItem(slots) catch |err| {
+            worker.runTracedItem(slots) catch |err| {
                 if (worker.canceled) return;
                 worker.failure = err;
                 stage.stop.report(worker.index, .failure);
@@ -2421,6 +2426,21 @@ const ParallelWorker = struct {
                 return;
             }
         }
+    }
+
+    fn runTracedItem(worker: *ParallelWorker, slots: []const u32) (Error || error{Failed})!void {
+        const timestamps = worker.stage.trace_jobs orelse return worker.runItem(slots);
+        if (worker.index >= timestamps.len) {
+            worker.dropped_jobs += 1;
+            return worker.runItem(slots);
+        }
+        const io = worker.machine.host.io;
+        const start = std.Io.Timestamp.now(io, .real).nanoseconds;
+        defer timestamps[worker.index] = .{
+            .start = @divTrunc(start, std.time.ns_per_us),
+            .end = @divTrunc(std.Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_us),
+        };
+        return worker.runItem(slots);
     }
 
     fn runItem(worker: *ParallelWorker, slots: []const u32) (Error || error{Failed})!void {
@@ -2643,6 +2663,8 @@ const Machine = struct {
     hook_escalated: bool = false,
     interrupted_trace: ?struct { start: RuntimeTrace.Start, target: []const u8, span: u32 } = null,
     trace_calls: std.ArrayList(TraceCall) = .empty,
+
+    trace_item_message: ?[]const u8 = null,
     hook_trace_span: u32 = ir.none,
     interrupted_command: ?ProcessHandle = null,
     interrupted_stream: ?u32 = null,
@@ -3922,6 +3944,16 @@ const Machine = struct {
         return if ((maximum and ordering == .gt) or (!maximum and ordering == .lt)) item else previous;
     }
 
+    fn adoptWorkerTrace(self: *Machine, stage: *const ParallelStage, workers: []const ParallelWorker) Error!void {
+        const trace = self.host.trace orelse return;
+        const parent = self.traceParent();
+        for (stage.trace_jobs.?, 0..) |job, index| {
+            const times = job orelse continue;
+            try trace.workerJob(self.host.source, self.p.spans[stage.span], parent, index, times.start, times.end);
+        }
+        for (workers) |worker| trace.count += 2 * worker.dropped_jobs;
+    }
+
     fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired, ShutdownPending})!ParallelOutcome {
         // XSH runs par-map with one worker when the host cannot report its CPU count.
         const jobs: i64 = if (inst.c == ir.none) @intCast(@min(@max(std.Thread.getCpuCount() catch 1, 1), 6)) else slots[inst.c].int;
@@ -3939,6 +3971,12 @@ const Machine = struct {
         defer self.heap.free(output);
         @memset(output, .none);
         var stage: ParallelStage = .{ .parent = self, .slots = slots, .input = input, .output = output, .function = inst.d, .span = inst.span };
+        if (self.host.trace) |trace| {
+            const buffer = try self.heap.alloc(?ParallelStage.Job, @min(input.len, trace.limit));
+            @memset(buffer, null);
+            stage.trace_jobs = buffer;
+        }
+        defer if (stage.trace_jobs) |buffer| self.heap.free(buffer);
         const workers = try self.heap.alloc(ParallelWorker, count);
         defer self.heap.free(workers);
         for (workers) |*worker| worker.* = .{
@@ -3956,6 +3994,7 @@ const Machine = struct {
                 worker.arena.deinit();
             }
         }
+        for (workers) |*worker| worker.machine.host.trace = null;
         const threads = try self.heap.alloc(std.Thread, count - 1);
         defer self.heap.free(threads);
         var started: usize = 0;
@@ -3982,6 +4021,14 @@ const Machine = struct {
         self.exporting = true;
         defer self.exporting = false;
         const cutoff = stage.stop.cutoff.load(.acquire);
+        if (self.host.trace != null) {
+            for (workers) |*worker| {
+                if (worker.index != cutoff or (worker.failure orelse continue) != error.Failed) continue;
+                const fault = worker.machine.failure.?;
+                if (fault == .worker_fault) _ = try self.traceItemFailure(fault);
+            }
+            try self.adoptWorkerTrace(&stage, workers);
+        }
         for (workers) |*worker| {
             if (worker.index != cutoff) continue;
             if (worker.control) |value| {
@@ -6065,6 +6112,7 @@ const Machine = struct {
     // Frames ------------------------------------------------------------
 
     const TraceCall = struct {
+        stage: ?ActiveStage = null,
         start: RuntimeTrace.Start,
         owner_depth: usize,
         result_kind: []const u8,
@@ -6073,9 +6121,162 @@ const Machine = struct {
         span: u32,
     };
 
+    const ActiveStage = struct {
+        region: *const ir.TraceStage,
+        count: ?usize,
+        items: usize = 0,
+        in_item: bool = false,
+        producer: ?RuntimeTrace.Start = null,
+        failure: ?RuntimeTrace.Failure = null,
+    };
+
+    fn finishStage(self: *Machine, call: TraceCall, complete: bool) Error!void {
+        const trace = self.host.trace.?;
+        const stage = call.stage.?;
+        if (stage.producer) |start| {
+            const open = self.p.code[stage.region.producer];
+            const name = self.p.functions[open.b].name;
+            try trace.finish("stream.exit", name, null, self.host.source, self.p.spans[open.span], start, .none, name);
+        }
+        if (stage.in_item and stage.region.kind == .par_map)
+            try self.traceJob(false, stage.items - 1, call.span, call.start);
+        try trace.finish("stream.stage.exit", call.name, call.api, self.host.source, self.p.spans[call.span], call.start,
+            .{ .stage = .{ .name = call.name, .count = stage.count, .failure = stage.failure } }, null);
+        // A bounded producer materializes the list before collect receives it.
+        if (complete and stage.region.collect_after and stage.failure == null) {
+            const at = self.p.spans[call.span];
+            const payload: RuntimeTrace.Payload = .{ .stage = .{ .name = "collect", .count = null } };
+            const start = try trace.child("stream.stage.enter", "collect", "stream.collect", self.host.source, at, self.traceParent(), payload);
+            try trace.finish("stream.stage.exit", "collect", "stream.collect", self.host.source, at, start, payload, null);
+        }
+    }
+
+    fn traceJob(self: *Machine, start: bool, index: usize, span: u32, parent: RuntimeTrace.Start) Error!void {
+        _ = try self.host.trace.?.child(if (start) "parallel.job.start" else "parallel.job.end", "par-map", null,
+            self.host.source, self.p.spans[span], parent, .{ .item = .{ .name = "par-map", .index = index, .job = true } });
+    }
+
+    fn traceStageStep(self: *Machine, pc: u32, slots: []const Slot) Error!void {
+        const trace = self.host.trace.?;
+        const depth = self.frames.items.len;
+        while (self.trace_calls.getLastOrNull()) |call| {
+            const stage = call.stage orelse break;
+            if (call.owner_depth != depth or (pc >= stage.region.start and pc < stage.region.end)) break;
+            _ = self.trace_calls.pop();
+            try self.finishStage(call, pc == stage.region.end);
+        }
+        const regions = self.p.trace_stages;
+        var lo: usize = 0;
+        var hi = regions.len;
+        while (lo < hi) {
+            const mid = lo + (hi - lo) / 2;
+            if (regions[mid].start < pc) lo = mid + 1 else hi = mid;
+        }
+        for (regions[lo..]) |*region| {
+            if (region.start != pc) break;
+            // A backward jump to the loop header continues the existing stage.
+            if (self.trace_calls.getLastOrNull()) |last| {
+                if (region == &regions[lo] and last.owner_depth == depth and last.stage != null and last.stage.?.region.start == pc) break;
+            }
+            const name = region.kind.name();
+            const api = try std.fmt.allocPrint(self.arena, "stream.{s}", .{name});
+            const count = if (region.list != ir.none and slots[region.list] == .list) slots[region.list].list.items.items.len else null;
+            const start = try trace.child("stream.stage.enter", name, api, self.host.source, self.p.spans[region.span], self.traceParent(),
+                .{ .stage = .{ .name = name, .count = count } });
+            try self.trace_calls.append(self.heap, .{ .start = start, .owner_depth = depth, .result_kind = "stream.stage.exit",
+                .name = name, .api = api, .span = region.span, .stage = .{ .region = region, .count = count } });
+        }
+        var i = self.trace_calls.items.len;
+        while (i > 0) {
+            i -= 1;
+            const call = &self.trace_calls.items[i];
+            if (call.owner_depth != depth) break;
+            const stage = if (call.stage) |*s| s else break;
+            const region = stage.region;
+            if (stage.in_item and (pc < region.item or pc >= region.item_end)) {
+                stage.in_item = false;
+                if (region.kind == .par_map) try self.traceJob(false, stage.items - 1, call.span, call.start);
+            }
+            if (pc == region.item and !stage.in_item) {
+                if (region.kind == .par_map) try self.traceJob(true, stage.items, call.span, call.start);
+                stage.items += 1;
+                stage.in_item = true;
+            }
+            if (region.producer != ir.none and stage.producer == null and self.p.code[pc].op == .stream_next) {
+                const open = self.p.code[region.producer];
+                if (self.p.code[pc].b == open.a)
+                    stage.producer = try trace.child("stream.enter", self.p.functions[open.b].name, null, self.host.source, self.p.spans[open.span], call.start, .none);
+            }
+        }
+    }
+
+    // Capture the failing callback before unwinding destroys its frame. A
+    // worker reports its own item, while the owner closes the shared stage.
+    fn traceItemFailure(self: *Machine, primary: Failure) Error!?[]const u8 {
+        const trace = self.host.trace orelse return null;
+        // A producer failure belongs to the pull, not to a completed callback
+        // item. Preserve its detail while the producer frame still owns it.
+        if (self.frames.items.len != 0 and self.frames.items[self.frames.items.len - 1].stream != null) {
+            const producer: RuntimeTrace.Failure = switch (primary) {
+                .stream_producer => |f| .{ .kind = f.kind, .message = f.message orelse f.kind },
+                .result_failure => |f| .{ .kind = f.kindName(), .message = (try f.detail.display(self.arena)).bytes },
+                .propagated => |f| .{ .kind = f.kindName(), .message = f.message },
+                else => return null,
+            };
+            const saved: RuntimeTrace.Failure = .{
+                .kind = try self.arena.dupe(u8, producer.kind),
+                .message = try self.arena.dupe(u8, producer.message),
+            };
+            for (self.trace_calls.items) |*call| {
+                if (call.stage) |*active| active.failure = saved;
+            }
+            return null;
+        }
+        const fault = if (primary == .worker_fault) primary.worker_fault.failure else primary;
+        const detail: TraceDiagnostic = switch (fault) {
+            .list_index => |x| .{ .span = x.span, .detail = .{ .kind = "index-out-of-range", .message = "list index" } },
+            .map_index => |x| .{ .span = x.span, .detail = .{ .kind = "map-missing", .message = x.message } },
+            .arithmetic => |x| blk: {
+                const message, const kind = arithmeticDescription(x.kind);
+                break :blk .{ .span = x.span, .detail = .{ .kind = kind, .message = message } };
+            },
+            .runtime_error => |x| .{ .span = x.span, .detail = .{ .kind = x.kind, .message = x.message } },
+            else => return null,
+        };
+        if (detail.span >= self.p.spans.len) return null;
+        var name: []const u8 = "par-map";
+        const index = if (primary == .worker_fault)
+            primary.worker_fault.item
+        else if (self.parallel_worker) |worker|
+            worker.stage.first_index + worker.index
+        else blk: {
+            var calls = std.mem.reverseIterator(self.trace_calls.items);
+            while (calls.next()) |call| {
+                const active = call.stage orelse continue;
+                if (!active.in_item) continue;
+                name = if (active.region.kind == .flat_map) "map" else call.name;
+                break :blk active.items - 1;
+            }
+            return null;
+        };
+        _ = try trace.child("stream.item.error", name, null, self.host.source, self.p.spans[detail.span], self.traceParent(),
+            .{ .item = .{ .name = name, .index = index, .failure = detail.detail } });
+        const message = try std.fmt.allocPrint(self.arena, "stream stage `{s}` item {d} failed: {s}", .{ name, index, detail.detail.message });
+        const kind = try self.arena.dupe(u8, detail.detail.kind);
+        for (self.trace_calls.items) |*call| {
+            if (call.stage) |*active| active.failure = .{ .kind = kind, .message = message };
+        }
+        if (primary == .worker_fault) self.diagnostic = try self.traceDiagnostic(detail.span, kind, message);
+        return message;
+    }
+
     fn traceParent(self: *Machine) RuntimeTrace.Start {
         if (self.interrupted_trace) |pending| if (self.hook_frame == self.frames.items.len) return pending.start;
-        return if (self.trace_calls.getLastOrNull()) |call| call.start else self.host.trace.?.script;
+        if (self.trace_calls.getLastOrNull()) |call| {
+            if (call.stage) |stage| if (stage.producer) |start| return start;
+            return call.start;
+        }
+        return self.host.trace.?.script;
     }
 
     fn traceEnter(self: *Machine, kind: []const u8, result_kind: []const u8, name: []const u8, api: ?[]const u8, span: u32) Error!void {
@@ -6099,6 +6300,12 @@ const Machine = struct {
     fn traceReturned(self: *Machine) Error!void {
         while (self.trace_calls.getLastOrNull()) |call| {
             if (call.owner_depth < self.frames.items.len) break;
+            if (call.stage != null) {
+                if (call.owner_depth == self.frames.items.len) break;
+                _ = self.trace_calls.pop();
+                try self.finishStage(call, false);
+                continue;
+            }
             _ = self.trace_calls.pop();
             try self.host.trace.?.finish(call.result_kind, call.name, call.api, self.host.source, self.p.spans[call.span], call.start, .none, call.name);
         }
@@ -19843,6 +20050,8 @@ const Machine = struct {
                         try self.unwindWithin(scope.scope);
                         continue;
                     };
+                    if (self.failure.? != .worker_fault) self.trace_item_message = try self.traceItemFailure(self.failure.?);
+                    defer self.trace_item_message = null;
                     const captured = try self.captureFailure();
                     errdefer self.releaseCapturedPayload(captured);
                     try self.beginFailure(captured);
@@ -20286,6 +20495,7 @@ const Machine = struct {
             const frame = &self.frames.items[self.frames.items.len - 1];
             const f = self.p.functions[frame.func];
             const inst = self.p.code[f.code.start + frame.pc];
+            if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
             if (inst.checkpoint or inst.op == .scope_enter or inst.op == .stream_next or (inst.op == .jump and inst.a <= frame.pc)) try self.checkWithin();
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
@@ -26270,7 +26480,7 @@ const Machine = struct {
     }
 
     fn reportRuntimeError(self: *Machine, w: *std.Io.Writer, worker: ?*const WorkerFault, kind: []const u8, message: []const u8, at: u32) Error!void {
-        const detail = try self.workerMessage(worker, try self.contextMessage(message, 0));
+        const detail = try self.workerMessage(worker, try self.contextMessage(self.trace_item_message orelse message, 0));
         if (worker == null) self.diagnostic = try self.traceDiagnostic(at, kind, detail);
         const source = if (worker) |fault| fault.source else self.host.source;
         try diag.render(w, source, .{ .code = "runtime.error", .message = detail, .span = self.p.spans[at], .label = "" });

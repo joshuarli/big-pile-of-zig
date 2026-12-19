@@ -772,7 +772,36 @@ pub const CliEntry = struct {
     help: ?[]const u8,
 };
 
+/// Absolute instruction ranges for the loops and operations implementing a
+/// pipeline. Fused stages share a range but have distinct callback boundaries.
+pub const TraceStage = struct {
+    pub const Kind = enum {
+        each, tee, map, where, flat_map, any, all, take, count, collect, sort_by, table_print, text_lines, batch, par_map,
+
+        pub fn name(kind: Kind) []const u8 {
+            return switch (kind) {
+                .flat_map => "flat-map",
+                .sort_by => "sort-by",
+                .table_print => "table.print",
+                .text_lines => "text.lines",
+                .par_map => "par-map",
+                else => @tagName(kind),
+            };
+        }
+    };
+    kind: Kind,
+    start: u32,
+    end: u32,
+    span: u32,
+    list: u32 = none,
+    item: u32 = none,
+    item_end: u32 = none,
+    producer: u32 = none,
+    collect_after: bool = false,
+};
+
 pub const Program = struct {
+    trace_stages: []const TraceStage = &.{},
     exports: []const ModuleExport = &.{},
     module_contracts: []const ModuleContract = &.{},
     cli: ?[]const CliParam = null,
