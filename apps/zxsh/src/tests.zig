@@ -16905,6 +16905,24 @@ test "an invalid set annotation does not make its empty initializer unannotated"
     try testing.expectEqualStrings("check.local-inference", diagnostics[3].code);
 }
 
+test "hook registration after signal capture reports the hook declaration" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "hook.xsh", .data = "unix.signal_setup([\"HUP\"])?\non SIGHUP [] {}\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "hook.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, result.term);
+    try testing.expectEqualStrings("", result.stdout);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "err: signal-hook: entry-script signal hooks conflict with signal capture") != null);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "hook.xsh:2:1-2:16") != null);
+}
+
 test "a failed signal hook interrupting a command exits through error cleanup" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

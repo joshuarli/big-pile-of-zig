@@ -19717,12 +19717,16 @@ const Machine = struct {
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
                 .register_hook => {
-                    if (self.signal_capture != null) return self.propagate("unix-signal", "entry-script signal hooks conflict with signal capture", inst.span);
+                    if (self.signal_capture != null) return self.fail(.{ .runtime_error = .{
+                        .kind = "signal-hook",
+                        .message = "entry-script signal hooks conflict with signal capture",
+                        .span = inst.span,
+                    } });
                     const captures = self.p.functions[inst.b].captures;
                     const saved = try self.arena.alloc(Slot, captures.len);
+                    self.pauseSignalHookArming() catch |err| return self.fail(.{ .runtime_error = .{ .kind = "signal-hook", .message = @errorName(err), .span = inst.span } });
                     for (self.p.captures[captures.start..captures.end()], saved) |index, *slot| slot.* = share(self.globals[index]);
                     if (self.signal_hooks[inst.a]) |previous| for (previous.captures) |value| self.release(value);
-                    self.pauseSignalHookArming() catch |err| return self.propagate("signal-hook", @errorName(err), inst.span);
                     const hook_signal: ir.HookSignal = @enumFromInt(inst.a);
                     const number: u32 = ir.hookSignalNumber(hook_signal);
                     installHookSignalHandler(hook_signal);
