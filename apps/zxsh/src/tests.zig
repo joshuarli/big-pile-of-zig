@@ -19296,6 +19296,60 @@ test "qualified sort key callbacks keep ties stable and propagate invalid schema
     try testing.expectEqual(@as(u64, 0), failed.stats.live_bytes);
 }
 
+test "first stops a list filter at its first match and retains empty results" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let rows = [{class: "other", n: 0}, {class: "input", n: 1}, {class: "input", n: 2}]
+        \\let selected = rows |> where .class == "input" |> first()?
+        \\print $selected.n
+        \\let none = rows |> where .class == "missing" |> first()
+        \\print f"{none is Err(_)}"
+        \\var visits = 0
+        \\let found = [1, 2, 0] |> where { |n| visits += 1; 6 / n == 3 } |> first()?
+        \\let empty: List[Int] = []
+        \\let absent = empty |> where { |n| visits += 1; 6 / n == 3 } |> first()
+        \\match absent {
+        \\  Ok(n) => print $n
+        \\  Err(problem) => print $problem.message
+        \\}
+        \\print $found $visits
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\ntrue\nstream was empty\n2 2\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "first respects list filter limits and failures during selection" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const limited = try runCounted(arena,
+        \\var visits = 0
+        \\let before = [1, 2, 0] |> take(1) |> where { |n| visits += 1; 6 / n == 3 } |> first()
+        \\let zero = [0] |> where { |n| visits += 1; 6 / n == 3 } |> take(0) |> first()
+        \\let one = [1, 2, 0] |> where { |n| visits += 1; 6 / n == 3 } |> take(1) |> first()?
+        \\print f"{before is Err(_)} {zero is Err(_)} {one} {visits}"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), limited.status);
+    try testing.expectEqualStrings("true true 2 3\n", limited.stdout);
+    try testing.expectEqual(@as(u64, 0), limited.stats.live_bytes);
+    for ([_][]const u8{
+        "let selected = [1, 0, 2] |> where { |n| 6 / n == 3 } |> first()?\n",
+        "let selected = [1, 2, 0] |> where { |n| 6 / n == 3 } |> take(2) |> first()?\n",
+    }) |source| {
+        const failed = try runCounted(arena, source, &.{});
+        try testing.expectEqual(@as(u8, 3), failed.status);
+        try testing.expect(std.mem.indexOf(u8, failed.stderr, "division by zero") != null);
+        try testing.expectEqual(@as(u64, 0), failed.stats.live_bytes);
+    }
+    try expectFirstCode(arena, "let item = [1, 2] |> map { |n| n + 1 } |> first()?\n", "zxsh.unsupported");
+    try expectFirstCode(arena, "let item = set.from([1]) |> where { |n| n > 0 } |> first()?\n", "zxsh.unsupported");
+    try expectFirstCode(arena, "let item = [1, 2] |> where { |n| n } |> first()?\n", "check.type-mismatch");
+}
+
 test "pipeline reduction postfix, conditional fold and eager list drop retain item types" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
