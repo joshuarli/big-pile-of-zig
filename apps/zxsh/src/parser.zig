@@ -5328,10 +5328,10 @@ const Parser = struct {
             try self.parseReduceOptions(args, pipe);
         var end = stage;
         const callback = try self.parseKeyCallback(null, stage, pipe, &end);
-        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
-        return self.newExpr(source.span.join(end), .{ .reduce_by = .{
+        const reduced = try self.newExpr(source.span.join(end), .{ .reduce_by = .{
             .source = source, .stage = stage.join(end), .options = options, .binding = callback.binding, .binding_span = callback.binding_span, .body = callback.body,
         } });
+        return if (self.memberFollows()) self.parsePostfixOn(reduced, .all) else reduced;
     }
 
     fn parseReduceOptions(self: *Parser, args: Args, pipe: Span) Error!ast.ReduceOptions {
@@ -5687,7 +5687,12 @@ const Parser = struct {
         }
         const call_key = self.tok.tag == .ident and blk: {
             var probe = self.lex;
-            break :blk probe.next().tag == .lparen;
+            var next = probe.next();
+            while (next.tag == .dot) {
+                if (probe.next().tag != .ident) break :blk false;
+                next = probe.next();
+            }
+            break :blk next.tag == .lparen;
         };
         const operand_key = switch (self.tok.tag) {
             .dot, .bang, .string, .fstring, .int => true,
