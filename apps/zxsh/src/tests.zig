@@ -16163,6 +16163,93 @@ test "lint migrates membership and assertion helpers into formatted checked sour
     try testing.expect(std.mem.indexOf(u8, migrated, "(.) not in mapping") != null);
 }
 
+test "list lookup preserves opaque items until a record guard validates them" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Named = {name: Str}
+        \\let raw: Any = {extra: 4, name: "demo"}
+        \\let items = [raw]
+        \\let first = items.get(0)?
+        \\if first is Named { print $first.name }
+        \\let absent = items.get(1)
+        \\assert absent is Err(_)
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("demo\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "opaque Any cannot be used as a concrete collection or receiver" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{
+        "let items: List[Any] = [1]\nlet field = items.get(0)?.name\n",
+        "let raw: Any? = [1]\nlet n = raw?.len()\n",
+        "let raw: Any = [1]\nlet n = raw[0]\n",
+        "let raw: Any = [1]\nlet n = [v for v in raw]\n",
+        "let raw: Any = [1]\nlet n = [1] |> zip(raw)\n",
+        "let raw: Any = [1]\nlet n = retry [1ms] { raw? }\n",
+        "pure keep(v: Any) -> Any { v }\nlet raw: Any = [1]\nlet n = keep(@raw)\n",
+        "let raw: Any = \"echo\"\nlet n = process.command_argv(raw, [\"echo\"])\n",
+    }) |source| try expectDiagnostic(state.allocator(), source, "check.dynamic-boundary");
+}
+
+test "inferred require uses declared return and argument boundaries" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Named = {name: Str}
+        \\type Wrapper = {item: Named}
+        \\proc select(raw: Any, flag: Bool) [error] -> Result[Named] {
+        \\  return raw.require()? when flag
+        \\  if flag { raw.require()? } else { raw.require()? }
+        \\}
+        \\pure label(item: Named) -> Str { item.name }
+        \\let raw: Any = {name: "demo"}
+        \\let block: Named = { raw.require()? }
+        \\let many: List[Named] = [raw.require_exact()?]
+        \\assert many[0].name == block.name
+        \\let wrapped = Wrapper(...{item: raw.require()?})
+        \\assert wrapped.item.name == block.name
+        \\assert label(...{item: raw.require()?}) == "demo"
+        \\assert select(raw, true)?.name == select(raw, false)?.name
+        \\assert select(1, false) is Err(_)
+        \\let mode: Any = 0o755
+        \\assert fs.executable(mode.require()?)
+        \\print $block.name
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("demo\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectDiagnostic(state.allocator(),
+        \\error Narrow = Bad(message: Str)
+        \\type Row = {name: Str}
+        \\proc validate(raw: Any) [error] -> Result[Row, Narrow] { raw.require()? }
+        \\
+    , "check.try-error");
+}
+
+test "map context reaches conditional branches and indexed writes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\var all: Map[Map[Int]] = {}
+        \\for key in ["a", "b"] {
+        \\  let empty: Map[Int] = if key == "a" { {} } else { {field: 2} }
+        \\  all[key] = {count: empty.len()}
+        \\}
+        \\print all["a"]["count"]
+        \\print all["b"]["count"]
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("0\n1\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "check accepts inferred require results, nested empty splices, and retry assertions" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
