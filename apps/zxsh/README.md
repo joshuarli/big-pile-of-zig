@@ -182,8 +182,15 @@ and 8,192 items) and nothing is live at the end.
   `Err(is MismatchedExport)` selects the corresponding failure facet.
   A handle keeps that version alive.
   Reloading after an imported file changes picks up the new version.
-  The contract can declare pure functions with up to eight
-  `Str`, `Int`, `Bool` or `List[Int]` parameters and a result of one of those types.
+  Loaded pure functions accept up to eight `Str`, `Int`, `Bool`, `List[Int]`
+  or `Any` parameters and can return `Str`, `Int`, `Bool`, `List[Int]` or
+  `Result[Str]`. A top-level `Any` parameter on either side can match a
+  concrete parameter. The caller checks widened arguments against the
+  implementation before dispatch. An invalid argument fails the call
+  without entering the export. Return types and nested parameter types
+  still have to match. Inspecting a contract with a record or callable
+  parameter does not enable passing those values across a loaded module
+  boundary.
   Calls accept positional or named arguments and evaluate them in source
   order. Parameter names and default presence must match the contract. An
   omitted argument uses the export's default in the loaded module's scope.
