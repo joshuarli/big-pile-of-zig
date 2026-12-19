@@ -513,6 +513,7 @@ pub const FuncInfo = struct {
     /// to be initialized when the function is called, whether or not the
     /// read runs.
     captures: std.ArrayList(u32) = .empty,
+    invalid_record_capture: ?struct { span: Span, mutable: bool } = null,
 
     fn callProjections(info: *const FuncInfo) []const ProjectionRequirement {
         return if (info.component_requirements) |component| component.projections else info.projection_requirements.items;
@@ -741,7 +742,7 @@ const PipelineRequirementSite = union(enum) {
 const CollectYield = enum { item, delegation };
 
 const ConversionRequirement = struct {
-    kind: enum { command_word, command_input, path_operand, write_data, write_atomic_data, map_key },
+    kind: enum { command_word, command_input, path_operand, write_data, write_atomic_data, map_key, socket_address, optional_socket_address, process_which },
     value: Type,
     span: Span,
 };
@@ -1355,6 +1356,7 @@ const Binding = struct {
     generic_origin: ?GenericOrigin = null,
     failed_constructor_default: bool = false,
     inferred_method_result: bool = false,
+    computed_record: bool = false,
     entry_stream: bool = false,
     queue: bool = false,
     stream_may_fail: bool = false,
@@ -6694,7 +6696,14 @@ const Checker = struct {
         if (info.decl.kind == .stream) {
             if (info.stream_item != null) info.stream_item = scheme.result;
         } else info.ret = scheme.result;
-        if (scheme.variables.len != 0) info.scheme = scheme;
+        if (scheme.variables.len != 0) {
+            info.scheme = scheme;
+            if (info.invalid_record_capture) |use| {
+                const prefix = "indexed IR could not encode `full_ir_verification`: ";
+                const message = if (use.mutable) prefix ++ "generic body captures resource state" else prefix ++ "generic record capture has a nonliteral payload";
+                try self.err("compact.indexed-build", message, use.span, message);
+            }
+        }
     }
 
     fn checkUndeterminedRecordOverrides(self: *Checker, info: *FuncInfo) error{OutOfMemory}!bool {
@@ -7581,6 +7590,21 @@ const Checker = struct {
                 const actual = try self.pathLiteralAs(stmt.kind.expr, ty, candidate);
                 const expected = if (candidate != ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate) and !self.facts.table.view().recordUintConvertible(actual, candidate)) ret else candidate;
                 if (self.facts.table.isOpen(actual)) {
+                    if (tail_expr.kind == .record_spread and self.facts.table.view().isRecord(expected) and self.facts.table.desc(actual) == .variable) {
+                        // The source may be wider than the declared return. Constrain
+                        // each override independently before checking the source.
+                        for (tail_expr.kind.record_spread) |entry| {
+                            if (entry != .field) continue;
+                            const view = self.facts.table.view();
+                            const index = view.field(expected, entry.field.name) orelse continue;
+                            const value = self.facts.types[entry.field.value.id];
+                            if (self.facts.table.isOpen(value)) try self.unifyTypes(view.desc(expected).record[index].ty, value, entry.field.span);
+                        }
+                        try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .store = .{
+                            .destination = expected, .value = actual, .span = stmt.span, .kind = .record_argument,
+                        } });
+                        continue;
+                    }
                     if (self.facts.table.view().isOptional(expected) and !self.facts.table.view().isOptional(actual)) {
                         try self.unsupported(stmt.kind.expr.span, "an inferred value in nullable storage");
                     } else try self.unifyTypes(expected, actual, stmt.kind.expr.span);
@@ -7622,7 +7646,7 @@ const Checker = struct {
                 const contextual = contextual_completion or unit_tail.constructs_result or return_item == .unit or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
                     (desc == .result and view.isOptional(desc.result)) or
                     (stmt.kind == .@"if" and desc == .enumeration) or
-                    (stmt.kind == .@"if" and view.isOptional(ret)) or
+                    ((stmt.kind == .@"if" or stmt.kind == .if_let) and view.isOptional(ret)) or
                     (view.isRecord(ret) and (stmt.kind == .if_let or recordConditionalMatches(stmt, view, ret)));
                 const ty = try self.ifValueExpected(stmt, position, if (contextual) ret else null);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
@@ -8851,6 +8875,7 @@ const Checker = struct {
             binding.exported = l.exported;
             binding.generic_origin = if (l.ty) |annotation| try self.genericOrigin(annotation) else try self.expressionOrigin(l.value);
             binding.inferred_method_result = self.inferredMethodResult(l.value);
+            binding.computed_record = ref == .global and initializer.kind == .call and self.facts.table.view().isRecord(ty);
             if (!l.mutable and ty == .bool) {
                 binding.proofs = try proofs.toOwnedSlice(self.arena);
                 binding.false_proofs = try false_proofs.toOwnedSlice(self.arena);
@@ -13422,6 +13447,13 @@ const Checker = struct {
                 self.facts.refs[e.id] = binding.ref;
                 if (binding.unknown) try self.unknown_expressions.put(self.arena, e.id, {});
                 try self.capture(binding.ref);
+                if (binding.ref == .global and (binding.mutable or binding.computed_record) and self.facts.table.view().isRecord(binding.ty)) {
+                    if (self.ctx.func) |function| {
+                        const info = &self.facts.funcs[function];
+                        if (info.signature == .active and info.invalid_record_capture == null)
+                            info.invalid_record_capture = .{ .span = e.span, .mutable = binding.mutable };
+                    }
+                }
                 if (binding.missing_collection_contract) try self.missing_collection_contracts.put(self.arena, e.id, {});
                 switch (binding.ref) {
                     .constant => |index| {
@@ -19642,7 +19674,7 @@ const Checker = struct {
                 .path_list => try self.facts.table.list(self.arena, .path),
                 .record => .erased_record,
                 .ssh_error => try host_ssh.family(&self.facts.table, self.arena),
-                .socket_address, .optional_socket_address => .any,
+                .socket_address, .optional_socket_address => .poison,
                 .user_record, .group_record => blk: {
                     const shape = if (param.arg == .user_record) &self.facts.user_record else &self.facts.group_record;
                     if (shape.* == null) shape.* = try param.arg.wanted(&self.facts.table, self.arena);
@@ -19695,7 +19727,7 @@ const Checker = struct {
         const mock_result = self.mock_result;
         self.mock_result = call == .test_mock;
         defer self.mock_result = mock_result;
-        if (call == .unix_exec_env) {
+        if (call == .unix_exec_env or (call == .process_which and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].signature == .active)) {
             try self.checkHostOverload(e, signature.params, params, wanted, args, named);
         } else {
             _ = try self.bindNamedArguments(e, params, wanted, if (call == .json_write_lines) .runtime_json_lines else .runtime, args, named);
@@ -19832,11 +19864,22 @@ const Checker = struct {
                 else => continue,
             };
             const found = self.facts.types[arg.id];
-            if (found == .poison or found == .any or self.facts.table.isOpen(found) or param.arg.matches(self.facts.table.view(), found)) continue;
-            const wanted = if (param.arg == .socket_address) "Union[Record, Bytes]" else "Union[Record, Bytes]?";
-            const label = try self.diags.fmt("expected {s}, found {s}", .{ wanted, try self.typeName(found) });
-            try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = arg.span, .label = label });
+            if (self.facts.table.isOpen(found)) {
+                if (self.ctx.func) |function| try self.facts.funcs[function].operator_requirements.append(self.arena, .{ .conversion = .{
+                    .kind = if (param.arg == .socket_address) .socket_address else .optional_socket_address,
+                    .value = found,
+                    .span = arg.span,
+                } });
+            } else _ = try self.checkSocketAddress(param.arg, found, arg.span);
         }
+    }
+
+    fn checkSocketAddress(self: *Checker, kind: host.Arg, found: Type, at: Span) error{OutOfMemory}!bool {
+        if (found == .poison or kind.matches(self.facts.table.view(), found)) return true;
+        const wanted = if (kind == .socket_address) "Union[Record, Bytes]" else "Union[Record, Bytes]?";
+        const label = try self.diags.fmt("expected {s}, found {s}", .{ wanted, try self.typeName(found) });
+        try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = at, .label = label });
+        return false;
     }
 
     /// Rust infers no `.require()` target for a host argument of a generic
@@ -19920,6 +19963,10 @@ const Checker = struct {
             if (actual == .poison) continue;
             if (actual == .any and want != .poison) {
                 try self.mismatch(if (source == .named) named[source.named].span else arg.span, want, actual);
+            } else if (param.arg == .process_word and self.facts.table.isOpen(actual)) {
+                try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .conversion = .{
+                    .kind = .process_which, .value = actual, .span = arg.span,
+                } });
             } else if (param.arg == .exec_environment and self.facts.table.isOpen(actual)) {
                 const resolved = try self.solver.substitute(actual, &.{}, &.{});
                 if (self.facts.table.isOpen(resolved)) {
@@ -22405,7 +22452,7 @@ const Checker = struct {
             (view.isRecord(ty) and (recordBlockMatches(branch.then, view, ty) or
                 (if (branch.otherwise) |other| recordBlockMatches(other, view, ty) else false) or (if (branch.otherwise) |other| spreadBlockTail(branch.then) and spreadBlockTail(other) else false))) or
             (view.isOptional(ty) and self.isList(view.present(ty))) or
-            (branch.pattern == .present and view.isOptional(ty) and view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
+            ((branch.pattern == .present or branch.pattern == .ok) and view.isOptional(ty) and view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
         const matched = blk: {
             try self.pushScope();
             defer self.popScope();
@@ -22595,7 +22642,7 @@ const Checker = struct {
                 self.facts.funcs[function].guard_evidence_complete = false;
             };
             const view = self.facts.table.view();
-            const expected = if (contextual) |ty| if (ty.isScalar() or view.isRecord(ty) or view.desc(ty) == .result or view.desc(ty) == .typed_result) ty else null else null;
+            const expected = if (contextual) |ty| if (ty.isScalar() or view.isOptional(ty) or view.isRecord(ty) or view.desc(ty) == .result or view.desc(ty) == .typed_result) ty else null else null;
             return self.checkIfLet(stmt, if (position == .proc_completion) .proc_completion else .value, expected);
         }
         const i = stmt.kind.@"if";
@@ -22691,9 +22738,15 @@ const Checker = struct {
             const tail = block.stmts[block.stmts.len - 1];
             if (tail.kind == .expr and tail.kind.expr.kind == .list and tail.kind.expr.kind.list.len == 0) want = prior;
         }
-        if (want == null and block.stmts.len != 0 and !self.facts.table.isOpen(prior) and self.facts.table.view().isRecord(prior)) {
+        if (want == null and block.stmts.len != 0 and self.facts.table.view().isRecord(prior)) {
             const tail = block.stmts[block.stmts.len - 1];
-            if (tail.kind == .expr and tail.kind.expr.kind == .record) want = prior;
+            if (tail.kind == .expr and tail.kind.expr.kind == .record) {
+                if (!self.facts.table.isOpen(prior)) {
+                    want = prior;
+                } else if (tail.kind.expr.kind.record.len == 0) {
+                    try self.err("check.schema-field", "missing schema field", tail.span, "missing schema field");
+                }
+            }
         }
         if (want == null and position != .proc_completion and self.facts.table.desc(prior) == .result) {
             if (resultTail(block, "Err")) |failure| {
@@ -25901,6 +25954,7 @@ const Checker = struct {
             }
         }
         if (try self.deferRecordArgument(want, actual, arg.span)) return actual;
+        if (site == .branch_value and self.facts.table.view().recordWidthFits(actual, want)) return actual;
         if (site == .parameter and self.facts.table.isOpen(want)) {
             const current = self.facts.table.view();
             if (current.isOptional(want)) {
@@ -28811,6 +28865,14 @@ const Checker = struct {
                 return false;
             },
             .map_key => if (mapKeyType(value)) return true else "a Map key",
+            .socket_address => return self.checkSocketAddress(.socket_address, value, at),
+            .optional_socket_address => return self.checkSocketAddress(.optional_socket_address, value, at),
+            .process_which => {
+                if (host.Arg.process_word.matches(self.facts.table.view(), value)) return true;
+                const message = try self.diags.fmt("callable application requirement failed: process.which has no unique overload for ({s}); candidates: which(name: Str), which(name: Path)", .{try self.typeName(value)});
+                try self.err("check.callable-mismatch", message, at, message);
+                return false;
+            },
         };
         const message = switch (site) {
             .argument => try self.diags.fmt("{s} cannot be used here: the generic parameter it is bound to is used as {s}", .{ try self.typeName(value), requirement }),
@@ -28902,7 +28964,19 @@ const Checker = struct {
         const view = self.facts.table.view();
         if (view.assignable(store.value, store.destination)) return true;
         switch (store.kind) {
-            .record_argument => try self.mismatch(at, store.destination, store.value),
+            .record_argument => {
+                if (view.isRecord(store.destination) and view.isRecord(store.value)) {
+                    for (view.desc(store.destination).record) |field| {
+                        const index = view.field(store.value, field.name) orelse break;
+                        const found = view.desc(store.value).record[index].ty;
+                        if (view.assignable(found, field.ty)) continue;
+                        const message = try self.diags.fmt("callable application requirement failed: operation requires {s}, found {s}", .{ try self.typeName(field.ty), try self.typeName(found) });
+                        try self.err("check.operator-type", message, at, message);
+                        return false;
+                    }
+                }
+                try self.mismatch(at, store.destination, store.value);
+            },
             .unsigned_local => {
                 if (store.value == .int) return true;
                 const message = try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(store.value)});
