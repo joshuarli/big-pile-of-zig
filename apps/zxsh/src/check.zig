@@ -23098,6 +23098,10 @@ const Checker = struct {
         defer self.ctx.result_branch = saved;
         var want = expected;
         const present = self.facts.table.view().present(prior);
+        if (want == null and self.facts.table.desc(present) == .set and block.stmts.len != 0) {
+            const tail = block.stmts[block.stmts.len - 1];
+            if (tail.kind == .expr and (setFromEmptyList(tail.kind.expr) or setConstructor(tail.kind.expr) == .empty)) want = present;
+        }
         if (want == null and block.stmts.len != 0 and (self.isList(present) or self.facts.table.desc(present) == .enumeration)) {
             const tail = block.stmts[block.stmts.len - 1];
             if (isValueIf(tail) or (tail.kind == .expr and switch (tail.kind.expr.kind) {
@@ -23486,7 +23490,7 @@ const Checker = struct {
             const nested_result: ?Type = if (b.op != .fallback or !resultConstructor(b.rhs)) null else if (self.facts.table.view().fallbackPayload(lhs)) |payload|
                 (if (self.facts.table.desc(payload) == .result or self.facts.table.desc(payload) == .typed_result) payload else null)
             else null;
-            const right_expected = if (b.op == .fallback and (b.rhs.kind == .variant or b.rhs.kind == .variant_payload or setConstructor(b.rhs) == .empty))
+            const right_expected = if (b.op == .fallback and (b.rhs.kind == .variant or b.rhs.kind == .variant_payload or setConstructor(b.rhs) == .empty or setFromEmptyList(b.rhs)))
                 self.facts.table.view().fallbackPayload(lhs) orelse lhs
             else if (equality and b.rhs.kind == .variant)
                 lhs
@@ -25319,6 +25323,7 @@ const Checker = struct {
                 const argument_expr = unparen(call.args[0]);
                 const branch = if (self.ctx.result_branch) |site| if (site.expression == e.id) site.span else null else null;
                 if (branch != null or argument_expr.kind == .method or argument_expr.kind == .call or argument_expr.kind == .field or
+                    argument_expr.kind == .if_expr or argument_expr.kind == .if_let_expr or
                     argument_expr.kind == .binary or argument_expr.kind == .string or argument_expr.kind == .int or argument_expr.kind == .name)
                 {
                     const failure = try self.checkExpr(call.args[0]);
