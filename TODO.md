@@ -283,12 +283,3 @@ Next: 334
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### BPOZ-333 · P3 · The rootfs symlink swap race test fails when the race never lets an open through
-
-- **Area:** Tests · rootfs
-- **Where:** libs/rootfs/tests/root_test.zig:153 (`a symlink swap race cannot escape the root`, line 198 `observed_inside > 0`); linux-arm64-tests-system shard, run 50480188252 attempt 1 (joshuarli/big-pile-of-zig#68)
-- **Problem:** The test opens `gate/target` 800 times while a thread swaps `gate` with a symlink to an outside directory, then requires at least one successful inside open, at least one refusal and at least one swap. Which outcomes occur depends on scheduling. On 2026-12-19 an arm64 runner refused all 800 opens, so `observed_inside > 0` failed. A rerun passed, and so did main's run of the same tree. No escape was observed: the content check never saw SECRET. The failure is the test's own coverage assertion, so it fails required CI at random without finding a defect.
-- **Recommendation:** Make both outcomes deterministic instead of hoping 800 iterations hit them: have the swapper hold each state until the opener has tried it (a handshake through an atomic or a pipe), or keep iterating until both outcomes have been seen, bounded by a time limit that fails with a clear message. Keep the SECRET content check unchanged.
-- **Fix with:** none
-- **Effort:** S
-
