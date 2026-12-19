@@ -90,6 +90,7 @@ fn invalidTraceStage(gpa: std.mem.Allocator, p: ir.Program, view: ir.types.View)
     var ends: std.ArrayList(u32) = .empty;
     defer ends.deinit(gpa);
     var previous: u32 = 0;
+    var function: usize = 0;
     for (p.trace_stages) |stage| {
         if (stage.start < previous or stage.start >= stage.end or stage.end > p.code.len or stage.span >= p.spans.len) return stage.start;
         previous = stage.start;
@@ -99,9 +100,9 @@ fn invalidTraceStage(gpa: std.mem.Allocator, p: ir.Program, view: ir.types.View)
         }
         if (ends.getLastOrNull()) |end| if (stage.end > end) return stage.start;
         try ends.append(gpa, stage.end);
-        const owner = for (p.functions) |f| {
-            if (stage.start >= f.code.start and stage.end <= f.code.end()) break f;
-        } else return stage.start;
+        while (stage.start >= p.functions[function].code.end()) function += 1;
+        const owner = p.functions[function];
+        if (stage.end > owner.code.end()) return stage.start;
         if (stage.list != ir.none and (stage.list >= owner.slots.len or !view.isList(p.slot_types[owner.slots.start + stage.list]))) return stage.start;
         if ((stage.item == ir.none) != (stage.item_end == ir.none)) return stage.start;
         if (stage.item != ir.none and (stage.item < stage.start or stage.item >= stage.item_end or stage.item_end > stage.end)) return stage.start;

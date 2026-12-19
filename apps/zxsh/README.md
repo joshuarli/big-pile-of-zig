@@ -1239,6 +1239,10 @@ preserves the value and forwards buffered diagnostics. An explicit callback
 a failed Result propagates that error to the enclosing function. Workers can
 run commands and write files during deferred cleanup. A failed item stops
 sibling commands and waits for their cleanup before the stage returns.
+When several items fail independently, the earliest input index wins.
+An earlier reserved item can finish a straight-line arithmetic or indexing
+expression. Cancellation still takes effect before a new statement, a
+call, a loop or a host operation.
 A callback that returns its input directly accepts any positive worker count.
 The stage buffers its source before calling the callback, and later stages
 process its completed output. A callback cannot assign directly to a captured

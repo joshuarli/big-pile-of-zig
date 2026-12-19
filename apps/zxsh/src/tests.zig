@@ -20051,6 +20051,25 @@ test "verifier rejects trace stages with invalid boundaries, slots or producer" 
     }
 }
 
+test "trace stage ranges follow the verified function partition" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var p = try prepared(arena, "pure inc(n: Int) -> Int { n + 1 }\nprint (inc(1))\n");
+    const boundary = p.functions[1].code.start;
+    var stages = [_]ir.TraceStage{
+        .{ .kind = .map, .start = 0, .end = boundary, .span = 0 },
+        .{ .kind = .where, .start = boundary, .end = p.functions[1].code.end(), .span = 0 },
+    };
+    p.trace_stages = &stages;
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, p));
+    stages[0].end = stages[1].end;
+    try expectRejected(arena, p, "invalid trace stage metadata");
+    stages[0].end = boundary;
+    std.mem.swap(ir.TraceStage, &stages[0], &stages[1]);
+    try expectRejected(arena, p, "invalid trace stage metadata");
+}
+
 test "serial stream tracing nests each calls and reports the failing map item" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

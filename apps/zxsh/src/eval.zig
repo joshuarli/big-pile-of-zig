@@ -2394,8 +2394,6 @@ test "a claimed worker delayed past another failure stops at the first interrupt
             .parent = &parent, .slots = &.{}, .input = &.{ .{ .int = 0 }, .{ .int = 0 } },
             .output = &results, .function = inst.d, .span = inst.span,
         };
-        // Reserve both items, then dispatch the delayed worker only after its
-        // sibling has reported. This interleaving needs no scheduler timing.
         try testing.expectEqual(@as(?usize, 0), stage.stop.claim(2));
         try testing.expectEqual(@as(?usize, 1), stage.stop.claim(2));
         stage.stop.report(1 - delayed, .failure);
@@ -6284,7 +6282,6 @@ const Machine = struct {
         }
         for (regions[lo..]) |*region| {
             if (region.start != pc) break;
-            // A backward jump to the loop header continues the existing stage.
             if (self.trace_calls.getLastOrNull()) |last| {
                 if (region == &regions[lo] and last.owner_depth == depth and last.stage != null and last.stage.?.region.start == pc) break;
             }
