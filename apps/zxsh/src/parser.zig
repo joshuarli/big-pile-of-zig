@@ -7607,6 +7607,13 @@ const Parser = struct {
                 try self.enter(t.span);
                 defer self.leave();
                 self.advance();
+                if (self.tok.tag == .rparen and std.mem.indexOfScalar(u8, self.source.text[t.span.end..self.tok.span.start], '\n') == null) {
+                    const span = t.span.join(self.tok.span);
+                    self.advance();
+                    const block = try self.arena.create(ast.Block);
+                    block.* = .{ .span = span, .stmts = &.{} };
+                    return self.newExpr(span, .{ .block = block });
+                }
                 self.bracket_depth += 1;
                 self.skipNewlines();
                 const inner = expr: {

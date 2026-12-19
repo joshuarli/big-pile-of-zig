@@ -3052,6 +3052,35 @@ test "CRLF end positions exclude the carriage return" {
     try testing.expectEqual(@as(u32, 2), position.column);
 }
 
+test "empty parentheses are Unit in expressions, result payloads and match arms" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\proc finish() -> Result[Unit, Error] { Ok(()) }
+        \\let completed: Unit = finish()?
+        \\let done: Unit = ()
+        \\assert completed == done
+        \\proc nothing() -> Unit { () }
+        \\nothing()
+        \\let results: List[Result[Int, Error]] = [Ok(1), Err(error.failure("x"))]
+        \\for item in results {
+        \\  match item {
+        \\    Ok(v) => print $v
+        \\    Err(_) => ()
+        \\  }
+        \\}
+        \\print ${done == ()}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\ntrue\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectDiagnostic(arena, "let x: Unit = (())\n", "check.redundant-parens");
+    try expectDiagnostic(arena, "let x: Int = ()\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "let x: Unit = (\n)\n", "parse.expected-expression");
+}
+
 test "slash joins Path with Str or Path using literal interpolation semantics" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
