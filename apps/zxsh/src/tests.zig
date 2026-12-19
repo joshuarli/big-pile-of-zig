@@ -1222,6 +1222,53 @@ test "a method call on a parenthesized command argument is rejected like XSH" {
     try testing.expectEqualStrings("a-b\n", inside.stdout);
 }
 
+test "postfix if guards control operands while bare return and break consume if values" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\proc sign(n: Int) -> Int {
+        \\  return -1 if n < 0
+        \\  return if n > 10 { 2 } else { 1 } if n > 0
+        \\  0
+        \\}
+        \\print ${sign(-4)} ${sign(3)} ${sign(30)} ${sign(0)}
+        \\for i in [1, 2, 3, 4, 5] {
+        \\  continue if i == 2
+        \\  break when i == 4
+        \\  print $i
+        \\}
+        \\let found = loop {
+        \\  break 0 if false
+        \\  break if true { 7 } else { 9 } if true
+        \\  break 8
+        \\}
+        \\print $found
+        \\proc half(n: Int) -> Result[Int] {
+        \\  fail "odd" if n % 2 == 1
+        \\  Ok(n / 2)
+        \\}
+        \\print ${half(8)?} ${half(3) ?? -1}
+        \\print hi if false
+        \\exit 3 if sign(5) == 1
+        \\print unreachable
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("-1 1 2 0\n1\n3\n7\n4 -1\nhi if false\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+    try expectFirstCode(arena, "proc f() { return if true }\n", "parse.expected-token");
+    try expectFirstCode(arena, "let x = loop { break if true }\n", "parse.expected-token");
+    try expectFirstCode(arena, "exit 1 if 42\n", "check.if-condition");
+    for ([_][]const u8{
+        "stream foo() -> Stream[Int] { yield 7 if true }\n",
+        "var x = 2\nx = 3 if false\n",
+        "let x = 1 if false\n",
+        "assert true if false\n",
+        "proc action() { print action }\naction() if false\n",
+        "exit 3 if false if true\n",
+    }) |invalid| try expectFirstCode(arena, invalid, "parse.expected-terminator");
+}
+
 test "a postfix question does not hide a proc command diagnostic" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

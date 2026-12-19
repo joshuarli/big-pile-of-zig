@@ -3560,15 +3560,8 @@ const Parser = struct {
         const value = if (kind == .@"break" and !self.isIdent("when") and !self.isIdent("unless") and follows) try self.parseExpr() else null;
         const transfer = try self.newStmt(if (value) |v| start.join(v.span) else start, if (value) |v| .{ .break_value = v } else if (kind == .@"break") .@"break" else .@"continue");
         const inverted = self.isIdent("unless");
-        if (!self.isIdent("when") and !inverted) {
-            if (kind == .@"break") if (self.loop_break) |flag| {
-                flag.* = true;
-            };
-            return transfer;
-        }
         const guarded = try self.parseStatementModifier(transfer);
-        const cond = guarded.kind.@"if".cond;
-        if (kind == .@"break" and ast.literalBool(cond) != inverted) if (self.loop_break) |flag| {
+        if (kind == .@"break" and (guarded == transfer or ast.literalBool(guarded.kind.@"if".cond) != inverted)) if (self.loop_break) |flag| {
             flag.* = true;
         };
         return guarded;
@@ -4012,7 +4005,13 @@ const Parser = struct {
 
     fn parseStatementModifier(self: *Parser, statement: *ast.Stmt) Error!*ast.Stmt {
         const inverted = self.isIdent("unless");
-        if (!self.isIdent("when") and !inverted) return statement;
+        // Bare return and break read a leading if as their value expression.
+        const if_guard = self.isIdent("if") and switch (statement.kind) {
+            .@"return" => |value| value != null,
+            .break_value, .@"continue", .exit, .@"fail" => true,
+            else => false,
+        };
+        if (!self.isIdent("when") and !inverted and !if_guard) return statement;
         self.advance();
         const cond = try self.parseCondition();
         switch (self.tok.tag) {

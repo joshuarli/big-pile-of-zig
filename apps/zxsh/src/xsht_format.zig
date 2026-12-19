@@ -104,7 +104,8 @@ pub fn format(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]c
 
 fn isTopLevelSection(statement: *const ast.Stmt) bool {
     return switch (statement.kind) {
-        .@"if", .@"while", .@"for" => true,
+        .@"if" => |branch| desugar_expansion or postfixGuard(branch) == null,
+        .@"while", .@"for" => true,
         .expr => |expr| expr.kind == .scalar_match,
         else => false,
     };
@@ -2170,6 +2171,10 @@ test "format keeps pipeline stages, branches and command words stable" {
         .{
             .input = "let value = loop {\nbreak 4 when false\nbreak 5\n}\n",
             .expected = "let value = loop {\n  break 4 when false\n  break 5\n}\n",
+        },
+        .{
+            .input = "print a\nexit 3 if true\nprint b\nprint c unless true\nprint d\n",
+            .expected = "print a\nexit 3 when true\nprint b\nprint c unless true\nprint d\n",
         },
         .{
             .input = "let values = [\n1,\n2,\n]\n",
