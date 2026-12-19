@@ -86,7 +86,12 @@ after checking that its contents still match the input. A write failure
 can leave earlier files updated. Run the command again after migrations
 to apply ordinary lint fixes to the checked source. Scoped
 `--only check.bool-statement,check.ignored-result --fix` applies the selected
-checker edits to the named files. When `--only` selects exclusively from
+checker edits to the named files. A selected fix can leave unrelated
+diagnostics in place. The edited script is checked again before writing.
+A new checker error rejects the edit, including a new effect requirement
+in a caller. Removing redundant parentheses can expose another pair.
+Lint checks shared imports once using each module's own settings.
+When `--only` selects exclusively from
 `lint.prefer-implicit-message`, `lint.positional-error-arguments` and
 `lint.public-result-error`, lint follows imports and `--fix` can edit
 the imported files. `zxsht lint FILE...` and
@@ -182,9 +187,12 @@ and 8,192 items) and nothing is live at the end.
   `Err(is MismatchedExport)` selects the corresponding failure facet.
   A handle keeps that version alive.
   Reloading after an imported file changes picks up the new version.
-  Loaded pure functions accept up to eight `Str`, `Int`, `Bool`, `List[Int]`
-  or `Any` parameters and can return `Str`, `Int`, `Bool`, `List[Int]` or
-  `Result[Str]`. A top-level `Any` parameter on either side can match a
+  Loaded functions and procedures accept up to eight `Str`, `Int`, `Bool`,
+  `Path`, `List[Int]` or `Any` parameters. Supported returns include `Str`,
+  `Int`, `Bool`, `List[Int]` and a `Result` containing `Str`, `Path`, `Int`,
+  `Unit` or `List[Str]`. A procedure's declared effects must match any
+  explicit contract and the caller must allow them.
+  A top-level `Any` parameter on either side can match a
   concrete parameter. The caller checks widened arguments against the
   implementation before dispatch. An invalid argument fails the call
   without entering the export. Return types and nested parameter types
@@ -1270,7 +1278,9 @@ and can supply simulated terminal attributes.
   consumer stops early, fails, or is dropped unfinished has that group killed
   with `SIGKILL` and the child reaped. A stream can be grouped in parentheses,
   consumed in a `for` loop, or passed into a stage with `|>`. Byte pipelines
-  reject `run.stream`.
+  reject `run.stream`. A plain `run` pipeline can redirect the final
+  command's stdout to a file. The statement produces `Unit` and propagates
+  a failed stage.
 - `spawn run`, `spawn run.status`, and `spawn plan` return `Result[ProcessHandle]`.
   A spawned run accepts one command segment with inline environment overlays
   and file redirections. A single `Bytes` value can supply stdin. An explicit
