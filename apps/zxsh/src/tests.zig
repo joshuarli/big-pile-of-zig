@@ -388,6 +388,99 @@ test "inferred tempdir results preserve generic fields after cleanup" {
     try expectDiagnostic(arena, source ++ "let _ = save({data: 5, tag: 1})\n", "check.callable-mismatch");
 }
 
+test "generic record branches keep extra fields through an empty view" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure overlay(options) {
+        \\  if options.name == "" { {} } else { {key: options.name} }
+        \\}
+        \\print (json.encode(overlay({name: "a"}))?)
+        \\print (json.encode(overlay({name: ""}))?)
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("{\"key\":\"a\"}\n{}\n", ran.stdout);
+    try expectDiagnostic(arena,
+        \\proc probe(options) {
+        \\  let overlay = if options.name == "" { {key: options.name} } else { {} }
+        \\  let _ = overlay
+        \\}
+        \\
+    , "check.schema-field");
+}
+
+test "a generic socket address is checked at its caller" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "proc send(fd: Int, target) [net, process, error] { linux.connect(fd, target) }\n";
+    _ = try prepared(arena, source ++ "let _ = send(-1, {family: \"unix\", address: \"/tmp/x\"})\nlet _ = send(-1, b\"raw\")\n");
+    try expectDiagnostic(arena, source ++ "let _ = send(-1, 5)\n", "check.type-mismatch");
+}
+
+test "a declared record result checks the width of each generic update" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const update =
+        \\type Row = {done: Bool, n: Int}
+        \\pure mark(row) -> Row { {...row, done: true} }
+        \\
+    ;
+    const ran = try runCounted(arena, update ++ "print (json.encode(mark({done: false, n: 3, extra: 5}))?)\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("{\"done\":true,\"extra\":5,\"n\":3}\n", ran.stdout);
+    try expectDiagnostic(arena, update ++ "let _ = mark({done: false, n: \"bad\"})\n", "check.operator-type");
+}
+
+test "generic record captures reject mutable and computed globals at the read" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const read = "pure read(row) -> Int { let ignored = row.anchor; marker.value.bit_or(0) }\nprint $read({anchor: 1})\n";
+    const ran = try runCounted(arena, "let marker = {value: 1}\n" ++ read, &.{});
+    try testing.expectEqualStrings("1\n", ran.stdout);
+    for ([_][]const u8{
+        "var marker = {value: 1}\n" ++ read,
+        "type Marker = {value: Int}\npure make() -> Marker { {value: 1} }\nlet marker = make()\n" ++ read,
+    }) |source| {
+        const result = try zxsh.prepare(arena, "capture.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        const diagnostic = result.rejected.diagnostics[0];
+        try testing.expectEqualStrings("compact.indexed-build", diagnostic.code);
+        try testing.expectEqualStrings("marker", source[diagnostic.span.start..diagnostic.span.end]);
+    }
+}
+
+test "generic process.which selects an overload at each application" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "proc locate(name) [process] { process.which(name) }\n";
+    const result = try zxsh.prepare(arena, "which.xsh", source ++ "let a = locate(\"sh\")\nlet b = locate(p\"sh\")\n", .run);
+    try testing.expect(result == .program);
+    try expectDiagnostic(arena, source ++ "let a = locate(7)\n", "check.callable-mismatch");
+    try expectDiagnostic(arena, source ++ "let input: Any = \"sh\"\nlet a = locate(input)\n", "check.callable-mismatch");
+}
+
+test "generic Ok branches preserve nullable map values" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "pure lookup(row) -> Str? { if let Ok(text) = row.values.get(\"name\") { text } else { null } }\n";
+    const ran = try runCounted(arena, source ++
+        \\let text: Map[Str] = {name: "present"}
+        \\let nullable: Map[Str?] = {name: null}
+        \\assert lookup({values: text}) == "present"
+        \\assert lookup({values: nullable}) == null
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectDiagnostic(arena, source ++ "let numbers: Map[Int] = {name: 1}\nlet _ = lookup({values: numbers})\n", "check.callable-mismatch");
+}
+
 test "inferred list spread mismatch uses the whole spread span" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
