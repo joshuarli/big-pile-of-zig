@@ -9,6 +9,7 @@ const config_name = "xsht-config.ini";
 
 pub const KeyedRules = struct {
     imported: bool = false,
+    collect_without_comprehensions: bool = false,
     item_shorthand: bool = false,
     proc_return: bool = false,
     set_: bool = false,
@@ -290,6 +291,8 @@ pub const Discovery = struct {
             }
         }.has;
         var rules: KeyedRules = .{
+            .collect_without_comprehensions = selected(only, "lint.prefer-collect") and
+                !selected(only, "lint.prefer-list-comp") and !selected(only, "lint.prefer-map-comp"),
             .item_shorthand = selected(only, "lint.prefer-item-shorthand") or try self.lintKeyEnabled(path, "prefer-item-shorthand", true),
             .set_ = selected(only, "lint.prefer-set") or try self.lintKeyEnabled(path, "prefer-set", false),
             .text_pattern = selected(only, "lint.prefer-text-pattern") or try self.lintKeyEnabled(path, "prefer-text-pattern", false),
