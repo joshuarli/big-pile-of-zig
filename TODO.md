@@ -93,11 +93,11 @@ Next: 333
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-301 · P2 · Close 191 unsupported Linux sweep files and audit seven unmeasured files
+### BPOZ-301 · P2 · Close 190 unsupported Linux sweep files and audit seven unmeasured files
 
 - **Area:** XSH campaign Z5
 - **Where:** scripts/zxsh-parity.py --sweep, apps/zxsh/src
-- **Problem:** The standalone Linux sweep at 23348299 against 065c8f98 found zero differences or invalid outcomes across 2,074 files. It refused 191 scripts and left seven unmeasured. Of the 388 core commands and libraries checked, 48 were unsupported. A matching native file as a script does not execute its test bodies.
+- **Problem:** The standalone Linux sweep at b8fc5f7b against 065c8f98 found zero differences or invalid outcomes across 2,074 files. The 190 refusals span bench/codemode (77), tests/xsh (55), docs/snippets (29), core/tests (16) and tests/fixtures (13). Seven unmeasured inputs require a shared process snapshot or module fixtures supplied by Rust tests. Of 388 core commands and libraries, 48 were unsupported. A matching native file as a script does not execute its test bodies.
 - **Recommendation:** Rerun the sweep on the current head, rank the refusals by label as the frontier does, and file the labels no other ticket owns. At the gate the sweep reports no unsupported file outside the committed unmeasured list. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -151,8 +151,8 @@ Next: 333
 ### BPOZ-319 · P2 · Triage Linux musl paired selection differences at the new XSH pin
 
 - **Area:** zxsh parity
-- **Where:** apps/zxsh/parity/selection.tsv and both Linux qualifying runs at 23348299
-- **Problem:** The pinned Rust runner failed local/bpoz258/par-map-worker-scripts in both runs. The parent and workers reused script.xsh-1 under a shared root. https://github.com/laputa-systems/xsh/issues/828 was fixed by XSH #829 at ca65a078d. The original stress case went from 4 failures per 100 to zero. The retained artifact predates the fix. local/bpoz300-kernel-calls-unsupported requires Darwin.
+- **Where:** apps/zxsh/parity/selection.tsv and qualifying runs at 23348299 and b8fc5f7b
+- **Problem:** Both b8fc5f7b runs matched all 5,944 runnable paired cases. At 23348299 both runs exposed the pinned Rust failure in local/bpoz258/par-map-worker-scripts. The parent and workers reused script.xsh-1 under a shared root. https://github.com/laputa-systems/xsh/issues/828 was fixed by XSH #829 at ca65a078d. The original stress case went from 4 failures per 100 to zero. The retained artifact predates the fix. local/bpoz300-kernel-calls-unsupported requires Darwin.
 - **Recommendation:** Keep the full paired selection intact. On an approved retarget that includes ca65a078d, verify distinct temporary paths and repeat the full selection in the Linux fixture. Keep the Darwin-only case for its own host.
 - **Fix with:** Case-level tickets and a verified paired selection at the pin
 - **Effort:** M

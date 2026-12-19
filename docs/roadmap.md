@@ -8,15 +8,15 @@ ZXSH continues Z5–Z7 on native Linux x86-64 musl first. The Zig ownership cons
 
 **Owner steering (2026-12-19).** Protect reproducible native gains independently of compatibility and release qualification. Prioritize spurious passes, then work remaining disagreements by semantic family. Run the [Buildlib workload](commands.md#buildlib-fleet-checks) during Linux qualification. Compare Repomod on fixed inputs. Stage new upstream behavior separately until an explicit retarget. Keep runtime optimization focused on algorithmic blockers and improve the development loop.
 
-Two qualifying Linux runs at `23348299` agreed on all 17,166 native verdicts. The regression baseline protects 13,301 matches (13,037 passes and 264 matching skips). The first promotion added 3,497 IDs and the second added 77. Neither lost any IDs. Compatibility remains red with 132 differences and 3,733 unsupported cases. No files were rejected and no spurious passes remained. All 336 controls passed on both runs.
+Two qualifying Linux runs at `b8fc5f7b` agreed on all 17,166 native verdicts. The regression baseline protects 13,384 matches (13,117 passes and 267 matching skips). The latest promotion added 83 IDs with zero losses. All 344 controls passed twice. Compatibility remains red with 60 differences and 3,722 unsupported cases. No files were rejected and there were no missing, extra or spurious passes.
 
-Both runs matched 5,943 of 5,945 paired cases. The Rust reference failed the parallel worker script assertion both times (BPOZ-319). [XSH #829](https://github.com/laputa-systems/xsh/pull/829) fixed temporary path collisions upstream at `ca65a078d`. Keep this case enabled at the frozen pin. The Darwin kernel case needs its own host.
+Both runs matched 5,944 of 5,945 paired cases. The Darwin kernel case needs its own host. The pinned Rust worker race (BPOZ-319) did not recur in these two runs. [XSH #829](https://github.com/laputa-systems/xsh/pull/829) fixed temporary path collisions upstream at `ca65a078d`. Keep this case enabled at the frozen pin.
 
-The standalone sweep on the same binaries had zero differences and zero invalid results across 2,074 files. It matched 561 executions, 312 rejections and 1,003 test files run as scripts. It refused 191 files and left seven unmeasured (BPOZ-301).
+The standalone sweep on the same binaries had zero differences and zero invalid results across 2,074 files. It matched 561 executions, 313 rejections and 1,003 test files run as scripts. It refused 190 files and left seven unmeasured (BPOZ-301).
 
 Use `./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-buildlib="$BUILDLIB_REPO"` in the configured fixture with the [Buildlib environment](commands.md#buildlib-fleet-checks) active. When the native gate blocks the frontier or sweep, run `sh scripts/zxsh-parity-gate.sh --frontier PATH/TO/zxsht` and `sh scripts/zxsh-parity-gate.sh --sweep --candidate PATH/TO/zxsh --trace-tool PATH/TO/zxsht`. Verify both SHA-256 hashes against the qualifying receipts. Supplied binaries give exploratory receipts.
 
-At `545e6e75` the frontier strips inherited setgid from its private staging directory. All 337 controls passed. The same ReleaseSafe runner finished all 1,170 files without a timeout, crash or check regression. It found 1,071 check-clean files, 1,008 gaps and 782 files passing all tests. Review the 30 files with more gaps before updating the frontier. Start with lint rewrites in previously gap-free `as-conversion.xsh` and `named-arguments.xsh`. UInt mutation and formatter layout each have eight native differences. Run both progress checks and the full paired gate again before advancing.
+Two standalone frontier runs on the qualifying binaries agreed on 979 gaps, 1,071 check-clean files and 802 files passing all tests across 1,170 files. No check-clean file regressed. The generated baseline records the newly visible gaps in 25 files. Prioritize mixed migrations in `tooling-lint-migrations.xsh`, return analysis in `checker-control-flow.xsh` and nested module checks in `block-parameters.xsh`.
 
 Parked branches (on origin, unmerged, worktrees removed): `lane/base-decoders` @ `34c9a667` (string base decoding; rebase onto `main` and re-verify before merging), `lane/builtin-registration-metadata` @ `7230eaf1` (worker host-call admission refactor; rebase and re-verify), `lane/zxsh-type-corpus` @ `ac65cbbb` (WIP type-corpus harness; retry only if wanted again), `recovery/devin-925c6b1f-z5core` @ `4832b0da` (recovered timeout-lane fragments; salvage only, never merge wholesale).
 
@@ -1299,7 +1299,7 @@ At Buildlib `7f256669`, all 32 XSH files checked and 25 native tests passed. Bui
 
 For each Repomod snapshot export `xsh` and `xsht-config.ini` together with `git archive` from `laputa-systems/stuff`. In the exported `xsh/repomod` directory, run `export LC_ALL=C` before `zxsht check ./*.xsh` to fix the shell glob order. Count diagnostics beginning with `err[`. Both snapshots still fail checking.
 
-| Stuff revision | Files | Frozen `9399c65b` | Frozen `23348299` | Path joins `3ad7537d` | Path joins and Unit `afba2457` |
+| Stuff revision | Files | Frozen `9399c65b` | Frozen `23348299` and `b8fc5f7b` | Path joins `3ad7537d` | Path joins and Unit `afba2457` |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `aeeb8d85` | 149 | 997 | 990 | 149 | 147 |
 | `3bc0b34c` | 411 | 2,157 | 2,146 | 592 | 565 |
