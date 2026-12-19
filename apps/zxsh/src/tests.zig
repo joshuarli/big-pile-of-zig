@@ -16422,6 +16422,24 @@ test "Path read_prefix returns at most count bytes and rejects a negative count"
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "integer pipelines visit ranges without materializing the source" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\let n = range(4000000000) |> map { |i| i * 2 + 1 } |> where { |v| v % 3 != 0 } |> reduce(0) { |t, v| t + v }
+        \\print $n
+        \\
+    );
+    for (p.code) |inst| try testing.expect(inst.op != .list_range);
+    const ran = try runCounted(arena,
+        \\let n = range(5, 1) |> map { |i| i * 2 } |> where { |v| v != 6 } |> reduce(0) { |t, v| t + v }
+        \\print $n
+        \\
+    , &.{});
+    try testing.expectEqualStrings("22\n", ran.stdout);
+}
+
 test "a count suffix ends map and where pipelines over lists and ranges" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -17308,6 +17326,35 @@ test "live children omit entries that vanish before their metadata lookup" {
     });
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     try testing.expectEqualStrings("item\n", result.stdout);
+}
+
+test "raw trace follows the signal hook through shutdown and escalation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    for ([_]bool{ false, true }) |repeat| {
+        const send = "process.kill(process.current_pid()?, signal: \"USR1\")?\n";
+        const source = try std.mem.concat(arena, u8, &.{ "on USR1 [process, error] {\n", if (repeat) send else "", "exit 0\n}\n", send });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "hook.xsh", .data = source });
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "trace", "--raw", "hook.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = if (repeat) 128 + @intFromEnum(std.posix.SIG.USR1) else 0 }, result.term);
+        var events = std.mem.tokenizeScalar(u8, result.stderr, '\n');
+        for ([_][]const u8{ "signal.received", "signal.hook.enter", "signal.escalate", "signal.hook.exit", "signal.forward" }) |kind| {
+            if (!repeat and std.mem.eql(u8, kind, "signal.escalate")) continue;
+            while (events.next()) |line| {
+                if (std.mem.indexOf(u8, line, "kind=signal.") == null) continue;
+                try testing.expect(std.mem.indexOf(u8, line, kind) != null);
+                try testing.expect(std.mem.indexOf(u8, line, "signal=b\"USR1\"") != null);
+                break;
+            } else return error.TestUnexpectedResult;
+        }
+    }
 }
 
 test "hook registration after signal capture reports the hook declaration" {
