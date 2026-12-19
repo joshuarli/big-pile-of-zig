@@ -5249,6 +5249,21 @@ const Parser = struct {
         } });
     }
 
+    fn namedStageCall(self: *Parser, callback: *ast.Expr, binding: []const u8, pipe: Span) Error!*ast.Expr {
+        const item = try self.newExpr(callback.span, .{ .name = binding });
+        const args = try self.arena.dupe(*ast.Expr, &.{item});
+        switch (callback.kind) {
+            .name => |name| return self.newExpr(callback.span, .{ .call = .{
+                .callee = name, .callee_span = callback.span, .args = args,
+            } }),
+            .field => |field| if (field.access == .direct) return self.newExpr(callback.span, .{ .method = .{
+                .receiver = field.target, .name = field.name, .name_span = field.name_span, .args = args,
+            } }),
+            else => {},
+        }
+        return self.unsupported(pipe, "the `|>` operator");
+    }
+
     fn parseCallbackShorthand(self: *Parser, source: *ast.Expr, operator: Span) Error!?*ast.Expr {
         var probe = self.lex;
         const selected = if (self.isIdent("each") and probe.next().tag == .lparen)
@@ -5273,26 +5288,10 @@ const Parser = struct {
                 args.named[0].value
             else
                 return self.unsupported(operator, "the `|>` operator");
-            if ((chosen.kind != .name and chosen.kind != .field) or self.tok.tag == .lbrace) return self.unsupported(operator, "the `|>` operator");
+            if (self.tok.tag == .lbrace) return self.unsupported(operator, "the `|>` operator");
             named_callback = chosen;
             end = args.close;
-            const item = try self.newExpr(chosen.span, .{ .name = binding });
-            const positional = try self.arena.dupe(*ast.Expr, &.{item});
-            if (chosen.kind == .field) {
-                const field = chosen.kind.field;
-                if (field.access != .direct) return self.unsupported(operator, "the `|>` operator");
-                break :blk try self.newExpr(chosen.span, .{ .method = .{
-                    .receiver = field.target,
-                    .name = field.name,
-                    .name_span = field.name_span,
-                    .args = positional,
-                } });
-            }
-            break :blk try self.newExpr(chosen.span, .{ .call = .{
-                .callee = chosen.kind.name,
-                .callee_span = chosen.span,
-                .args = positional,
-            } });
+            break :blk try self.namedStageCall(chosen, binding, operator);
         } else blk: {
             self.advance();
             if (self.tok.tag != .ident) return self.unsupported(operator, "the `|>` operator");
@@ -5742,7 +5741,6 @@ const Parser = struct {
                         return self.fail("check.stream-callable", message, arg.span, message);
                     }
                 }
-                if (named_key) |key| if (key.kind != .name) return self.unsupported(pipe, "the `|>` operator");
             }
             end = args.close;
         }
@@ -5758,11 +5756,7 @@ const Parser = struct {
         const binding = "\x00key-item";
         if (named) |callback| {
             if (self.tok.tag == .lbrace) return self.unsupported(pipe, "the `|>` operator");
-            const item = try self.newExpr(callback.span, .{ .name = binding });
-            const call = try self.newExpr(callback.span, .{ .call = .{
-                .callee = callback.kind.name, .callee_span = callback.span,
-                .args = try self.arena.dupe(*ast.Expr, &.{item}),
-            } });
+            const call = try self.namedStageCall(callback, binding, pipe);
             return .{
                 .binding = binding, .binding_span = stage, .named = callback,
                 .body = try self.singleStatementBlock(try self.newStmt(call.span, .{ .expr = call })),

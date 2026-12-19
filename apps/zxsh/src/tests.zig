@@ -15636,6 +15636,61 @@ test "selected fixes tolerate existing errors and roll back newly invalid caller
     }
 }
 
+test "imported sort keys preserve stable ordering and checked call failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const keys =
+        \\##! Sort keys.
+        \\## Fold case.
+        \\export pure fold(value: Str) -> Str { value.lower() }
+        \\## Join two words.
+        \\export pure two(value: Str, other: Str) -> Str { value + other }
+        \\## Numeric identity.
+        \\export pure number(value: Int) -> Int { value }
+        \\## Print the word.
+        \\export proc loud(value: Str) [io] -> Str { print $value; value }
+        \\## Fail on an empty word.
+        \\export pure ratio(value: Str) -> Int { 1 / value.byte_len() }
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "keys.xsh", .data = keys });
+    const success =
+        \\pure ordered(known: List[Str]) -> List[Str] {
+        \\  known |> sort-by(words.fold) |> collect()
+        \\}
+        \\let known = ["b", "a", "A", "C"]
+        \\print (ordered(known).join(","))
+        \\let reverse = known |> sort-by(block: words.fold, desc: true) |> collect()
+        \\print (reverse.join(","))
+        \\
+    ;
+    for ([_]struct { source: []const u8, status: u8, reason: []const u8 }{
+        .{ .source = success, .status = 0, .reason = "" },
+        .{ .source = "let sorted = [\"b\"] |> sort-by(words.two)", .status = 2, .reason = "check.arity" },
+        .{ .source = "let sorted = [\"b\"] |> sort-by(words.number)", .status = 2, .reason = "check.type-mismatch" },
+        .{ .source = "pure ordered(xs: List[Str]) -> List[Str] { xs |> sort-by(words.loud) |> collect() }", .status = 2, .reason = "check.pure-effect" },
+        .{ .source = "let sorted = [\"b\", \"\"] |> sort-by(words.ratio) |> collect()", .status = 3, .reason = "division by zero" },
+    }) |case| {
+        const text = try std.mem.concat(arena, u8, &.{ "use keys as words\n", case.source, "\n" });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = text });
+        const ran = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "main.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+        if (case.status == 0) {
+            try testing.expectEqualStrings("a,A,b,C\nC,b,a,A\n", ran.stdout);
+        } else {
+            try testing.expectEqualStrings("", ran.stdout);
+            try testing.expect(std.mem.indexOf(u8, ran.stderr, case.reason) != null);
+        }
+    }
+}
+
 test "sort-by rejects conflicting named and positional stage arguments" {
     const prefix = "pure inc(x: Int) -> Int { x + 1 }\nlet sorted = [2, 1] |> sort-by";
     inline for (.{
