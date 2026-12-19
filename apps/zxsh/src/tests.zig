@@ -5558,6 +5558,69 @@ test "inferred multiplication and remainder accept numeric operand pairs" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "conditional Err payloads preserve the selected family and message" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try zxsh.prepare(arena, "conditional-error.xsh",
+        \\error Read = Missing | Invalid
+        \\pure missing() -> Read { .Missing("missing") }
+        \\pure invalid(message: Str) -> Read { .Invalid(message) }
+        \\pure read(absent: Bool) -> Result[Int] {
+        \\  Err(if absent { missing() } else { invalid("invalid") })
+        \\}
+        \\pure parse(input: Str?) -> Result[Int] {
+        \\  Err(if let text = input { Read.Invalid(text) } else { missing() })
+        \\}
+        \\let saved = read(true)
+        \\assert read(false) is Err(Read.Invalid)
+        \\assert saved is Err(Read.Missing)
+        \\if let Err(failure) = saved { assert failure.message == "missing" } else { assert false }
+        \\assert parse(null) is Err(Read.Missing)
+        \\assert parse("invalid") is Err(Read.Invalid)
+        \\
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    try expectDiagnostic(arena,
+        \\error Read = Missing
+        \\pure bad(b: Bool) -> Result[Int] {
+        \\  Err(if b { Read.Missing("missing") } else { 2 })
+        \\}
+        \\
+    , "check.type-mismatch");
+    try expectDiagnostic(arena,
+        \\error Left = Oops
+        \\error Right = Oops
+        \\pure bad(b: Bool) -> Result[Int, Left] {
+        \\  Err(if b { Left.Oops("a") } else { Right.Oops("b") })
+        \\}
+        \\
+    , "check.type-mismatch");
+}
+
+test "empty sets use the fallback payload or the other branch's set type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure choose(take: Bool, labels: Set[Str]?) -> Set[Str] {
+        \\  let items = labels ?? set.from([])
+        \\  let picked = if take { items } else { set.from([]) }
+        \\  picked
+        \\}
+        \\assert choose(false, set.from(["a"])).is_empty()
+        \\assert choose(true, null).is_empty()
+        \\assert "a" in choose(true, set.from(["a"]))
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectDiagnostic(arena,
+        \\pure bad(labels: Set[Str]?) -> Set[Str] { labels ?? set.from([2]) }
+        \\
+    , "check.type-mismatch");
+}
+
 test "inferred returns join nominal error families to Error" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
