@@ -13529,7 +13529,18 @@ const Machine = struct {
             .test_calls => return self.recordedCalls(if (args.get(1)) |op| op.str.bytes else "", result_type),
             .test_linux_fake, .test_unix_fake => return self.installHostFake(call, args, span),
             .archive_compress, .archive_decompress, .archive_decompress_bytes => return self.archiveCodecCall(call, args, result_type, scratch, span),
-            .path_with_ext => return self.ownPath(try withExtension(self.heap, args.path(0), args.get(1).?.str.bytes)),
+            .path_with_ext => {
+                const ext = args.get(1).?.str.bytes;
+                if (std.mem.indexOfAny(u8, ext, "/\x00") != null)
+                    return self.fail(.{ .runtime_error = .{ .kind = "path-extension", .message = "path extensions cannot contain '/' or NUL", .span = span } });
+                return self.ownPath(try withExtension(self.heap, args.path(0), ext));
+            },
+            .path_ext_or => {
+                const name = pathBasename(args.path(0));
+                const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse 0;
+                if (dot == 0) return share(args.get(1).?);
+                return self.ownStr(try lossyUtf8(self.heap, name[dot + 1 ..]));
+            },
             .path_ext => {
                 const extension = std.fs.path.extension(args.path(0));
                 const text = if (extension.len == 0) "" else try lossyUtf8(scratch, extension[1..]);
@@ -20775,9 +20786,17 @@ const Machine = struct {
                     self.store(&s[inst.a], if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
                 },
                 .str_pad => {
-                    const shown = s[inst.b].str.bytes;
+                    const native = s[inst.b] == .path;
+                    const shown = commandWordBytes(s[inst.b]);
                     const width: usize = @intCast(self.p.ints[inst.c]);
-                    const length = std.unicode.utf8CountCodepoints(shown) catch shown.len;
+                    // A path's display determines the width, but padding must
+                    // surround the original bytes, including malformed UTF-8.
+                    const length = std.unicode.utf8CountCodepoints(shown) catch count: {
+                        if (!native) break :count shown.len;
+                        const display = try lossyUtf8(self.heap, shown);
+                        defer self.heap.free(display);
+                        break :count std.unicode.utf8CountCodepoints(display) catch unreachable;
+                    };
                     if (length >= width) {
                         self.store(&s[inst.a], share(s[inst.b]));
                         continue;
@@ -20801,7 +20820,7 @@ const Machine = struct {
                             @memcpy(padded[sign + fill ..], shown[sign..]);
                         },
                     }
-                    self.store(&s[inst.a], try self.ownStr(padded));
+                    self.store(&s[inst.a], if (native) try self.ownPath(padded) else try self.ownStr(padded));
                 },
                 .str_upper => {
                     const bytes = unicode_text.xsh.upper(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {

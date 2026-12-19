@@ -2061,6 +2061,46 @@ test "main can use a default list but cannot bind one script argument to it" {
     try testing.expect(std.mem.indexOf(u8, supplied.stderr, "runtime.compact-unsupported-main") != null);
 }
 
+test "path display fixes respect argument quoting, text boundaries and explicit padding" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const prefix =
+        \\proc show(marker: Path) {
+        \\  let label = marker.display()
+        \\  let wide = fp"abc/{marker.display():>8}/x"
+        \\  print $label $wide
+        \\  run echo f"abc{marker.display():>5}"
+        \\
+    ;
+    const original = prefix ++
+        \\  let path = fp"a/{marker.display()}/b"
+        \\  run printf "%s" $path "--flag=${marker.display()}" "${marker.display()}" ${marker.display()}
+        \\}
+        \\
+        \\show(p"m")
+        \\
+    ;
+    const fixed = prefix ++
+        \\  let path = fp"a/{marker}/b"
+        \\  run printf "%s" $path "--flag=${marker}"
+    ;
+    for ([_]bool{ true, false }) |only| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "entry.xsh", .data = original });
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = if (only) &.{ tool, "lint", "--only", "lint.redundant-path-display", "--fix", "entry.xsh" } else &.{ tool, "lint", "--fix", "entry.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+        const actual = try tmp.dir.readFileAlloc(testing.io, "entry.xsh", arena, .limited(4096));
+        const suffix = "\n}\n\nshow(p\"m\")\n";
+        try testing.expectEqualStrings(if (only) fixed ++ " \"${marker}\" ${marker}" ++ suffix else fixed ++ " $marker $marker" ++ suffix, actual);
+    }
+}
+
 test "lint selects a keyword field without its needless annotation" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -3800,6 +3840,106 @@ test "dirname removes the last component without normalizing dots or path bytes"
     try expectRejected(arena, m.program(), "bad path dirname");
 }
 
+test "path ext_or distinguishes hidden files, missing suffixes and trailing dots" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try zxsh.prepare(arena, "extensions.xsh",
+        \\let fallback = "no" + "ne"
+        \\assert p".profile".ext_or(fallback) == "none"
+        \\assert p"plain".ext_or(fallback: fallback) == "none"
+        \\assert p"file.".ext_or(fallback) == ""
+        \\assert p"dir.ext/.name.tar.gz/".ext_or(fallback) == "gz"
+        \\assert p"file.ext/.".ext_or(fallback) == "none"
+        \\assert p"/".ext_or(fallback) == "none"
+        \\assert (b"file.\xff" as Path).ext_or(fallback) == "�"
+        \\let relative: RelPath = p"a.txt"
+        \\assert relative.ext_or(fallback) == "txt"
+        \\assert p"file.txt".with_ext("") == p"file"
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    try expectFirstCode(arena, "let x = p\"file\".ext_or(3)\n", "check.type-mismatch");
+    try expectFirstCode(arena, "let x = p\"file\".ext_or()\n", "check.arity");
+    for ([_][]const u8{ "/", "a\\0b" }) |bad| {
+        const source = try std.fmt.allocPrint(arena, "let _ = p\"file\".with_ext(\"{s}\")\n", .{bad});
+        const ran = try runCounted(arena, source, &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "err: path-extension: path extensions cannot contain '/' or NUL") != null);
+    }
+}
+
+test "path padding counts display scalars and keeps the native bytes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try zxsh.prepare(arena, "path-pad.xsh",
+        \\let raw = b"-\xc3\xa9\xe2\x82" as Path
+        \\assert fp"{raw:>5}" == b"  -\xc3\xa9\xe2\x82" as Path
+        \\assert fp"{raw:<5}" == b"-\xc3\xa9\xe2\x82  " as Path
+        \\assert fp"""{raw:05}""" == b"-00\xc3\xa9\xe2\x82" as Path
+        \\assert fp"{raw:>3}" == raw
+        \\assert fp"{raw:<1}" == raw
+        \\assert fp"x/{raw:<4}/{-7:04}" == b"x/-\xc3\xa9\xe2\x82 /-007" as Path
+        \\assert f"{raw:>5}" == "  -é�"
+        \\let relative: RelPath = p"a"
+        \\assert fp"{relative:>3}" == p"  a"
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    try expectFirstCode(arena, "let raw: RelPath = p\"a\"\nlet x: RelPath = fp\"{raw:>2}\"\n", "check.validated-literal");
+    try expectFirstCode(arena, "let x = fp\"{1:<0}\"\n", "parse.fmt-spec");
+    try expectFirstCode(arena, "let x = fp\"{1:>x}\"\n", "parse.fmt-spec");
+    _ = try prepared(arena, "let x = fp\"{1:>1073741823}\"\n");
+    try expectFirstCode(arena, "let x = fp\"{1:>1073741824}\"\n", "parse.fmt-spec");
+    try expectFirstCode(arena, "let x = fp\"\"\"{2:>4294967296}\"\"\"\n", "parse.fmt-spec");
+}
+
+test "argv words retain native path fragments until explicitly displayed" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let raw = b"raw\xff" as Path
+        \\let padded = fp"{raw:>6}"
+        \\let native = run.bytes printf "%s" "--path=$padded"
+        \\let shown = run.bytes printf "%s" "--path=${padded.display()}"
+        \\assert native == b"--path=  raw\xff"
+        \\assert shown == b"--path=  raw\xef\xbf\xbd"
+    , &.{.{ "PATH", "/usr/bin:/bin" }});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "padding verifier checks the operand pair, width and alignment" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena, "let i = 1\nlet x = fp\"{p\"a\":>3}\"\n");
+    var m = try Mutable.init(arena, p);
+    const index = m.find(0, .str_pad);
+    const pad = m.code[index];
+    for ([_]ir.Type{ .str, .int, .rel_path }) |bad| {
+        m.slot_types[m.functions[0].slots.start + pad.a] = bad;
+        try expectRejected(arena, m.program(), "bad string padding");
+    }
+    m.slot_types[m.functions[0].slots.start + pad.a] = .path;
+    m.slot_types[m.functions[0].slots.start + pad.b] = .str;
+    try expectRejected(arena, m.program(), "bad string padding");
+    m.slot_types[m.functions[0].slots.start + pad.b] = .path;
+    m.code[index].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad string padding");
+    m.code[index] = pad;
+    m.code[index].d = 3;
+    try expectRejected(arena, m.program(), "bad string padding");
+    m.code[index] = pad;
+    const widths = try arena.dupe(i64, p.ints);
+    m.base.ints = widths;
+    for ([_]i64{ -1, 0, 1073741824, std.math.maxInt(i64) }) |bad| {
+        widths[pad.c] = bad;
+        try expectRejected(arena, m.program(), "bad string padding");
+    }
+}
+
 test "the verifier rejects a path interpolation with a non-string operand" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -4591,7 +4731,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let args = [\"printf\", \"ready\"]\nlet rows = run.stream @args\n",
         "type Plugin = module {\n  proc run()\n}\n",
         "let rows = run.stream @[\"ls\"]\n",
-        "let x = fp\"\"\"{2:03}\"\"\"\n",
         "let v = Err(1)\n",
     };
     for (cases) |text| {

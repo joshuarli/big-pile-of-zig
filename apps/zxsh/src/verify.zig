@@ -1350,7 +1350,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .bytes_chunks => if (!s.list(inst.a) or s.item(inst.a) != .bytes or !s.is(inst.b, .bytes) or !s.is(inst.c, .int) or inst.span == ir.none)
             return "bad bytes chunks",
         .str_trim => if (s.typeOf(inst.a) != s.typeOf(inst.b) or !(s.is(inst.b, .str) or s.is(inst.b, .bytes))) return "bad string trim",
-        .str_pad => if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or inst.c >= p.ints.len or p.ints[inst.c] <= 0 or inst.d > 2) return "bad string padding",
+        .str_pad => {
+            const text = s.is(inst.a, .str) and s.is(inst.b, .str);
+            const path = s.is(inst.a, .path) and (s.is(inst.b, .path) or s.is(inst.b, .rel_path));
+            if ((!text and !path) or inst.c >= p.ints.len or p.ints[inst.c] <= 0 or p.ints[inst.c] > std.math.maxInt(u30) or inst.d > 2)
+                return "bad string padding";
+        },
         .str_upper => if (!s.is(inst.a, .str) or !s.is(inst.b, .str)) return "bad string uppercase",
         .str_lower => if (!s.is(inst.a, .str) or !s.is(inst.b, .str)) return "bad string lowercase",
         .str_starts_with, .str_ends_with => if (!s.is(inst.a, .bool) or s.typeOf(inst.b) != s.typeOf(inst.c) or !(s.is(inst.b, .str) or s.is(inst.b, .bytes))) return if (inst.op == .str_starts_with) "bad string prefix" else "bad string suffix",

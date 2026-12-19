@@ -533,6 +533,7 @@ pub const Call = enum(u32) {
     bytes_split,
     time_format_ms,
     process_parent_pid,
+    path_ext_or,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -1871,6 +1872,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .process_argv_words = .{ .owner = .module, .module = "process", .name = "argv_words", .output = .str_list, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .path_ext = .{ .owner = .path_method, .module = "Path", .name = "ext", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .path_ext_or = .{ .owner = .path_method, .module = "Path", .name = "ext_or", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "fallback", .arg = .str }} },
     .path_with_ext = .{ .owner = .path_method, .module = "Path", .name = "with_ext", .output = .path, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "ext", .arg = .str }} },
     .fs_files = .{ .owner = .module, .module = "fs", .name = "files", .output = .directory_entries, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
