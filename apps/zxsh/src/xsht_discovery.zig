@@ -298,7 +298,7 @@ pub const Discovery = struct {
             .tempdir_scope = selected(only, "lint.prefer-tempdir-scope") or try self.lintKeyEnabled(path, "prefer-tempdir-scope", true),
         };
         rules.proc_return = !try self.annotateIncludesReturns(path) and
-            (selected(only, "lint.prefer-inferred-proc-return") or try self.lintKeyEnabled(path, "prefer-inferred-proc-return", false));
+            (selected(only, "lint.prefer-inferred-proc-return") or try self.lintKeyEnabled(path, "prefer-inferred-proc-returns", false));
         rules.line_width = try self.lineWidth(path);
         rules.test_roots = try self.testRoots(path);
         return rules;

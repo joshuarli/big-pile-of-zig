@@ -14363,6 +14363,72 @@ test "lint fix converges cascade fixes in one invocation" {
     try testing.expectEqualStrings(fixed, repeated);
 }
 
+test "private proc return edits are opt-in and preserve imported records and expected types" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib.xsh", .data =
+        \\##! Records.
+        \\## Value.
+        \\export type Entry = {value: Int}
+        \\## Build a record.
+        \\export pure make() -> Entry { Entry(value: 8080) }
+        \\
+    });
+    const header =
+        \\##! Controls.
+        \\use lib
+        \\## Public API.
+        \\export proc keep() -> Result[Int, Error] { 1 }
+        \\
+        \\
+    ;
+    const tail =
+        \\
+        \\proc names() -> Result[List[Str]] { [] }
+        \\
+        \\proc main() -> Result[Unit] {
+        \\  print ${port()?} ${names()?.len()}
+        \\}
+        \\
+    ;
+    const source = header ++
+        \\proc one() -> Result[lib.Entry] { lib.make() }
+        \\
+        \\proc port() [error] -> Result[Int] { one()?.value }
+        \\
+    ++ tail;
+    const expected = header ++
+        \\proc one() { lib.make() }
+        \\
+        \\proc port() [error] { one()?.value }
+        \\
+    ++ tail;
+    const enable = "[lint]\nprefer-inferred-proc-returns = true\n";
+    const annotate = enable ++ "[check]\nannotate = returns\n";
+    const rule = "lint.prefer-inferred-proc-return";
+    for ([_][]const u8{ "", enable, annotate }, [_]usize{ 0, 2, 0 }) |config, count| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "xsht-config.ini", .data = config });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "control.xsh", .data = source });
+        const reported = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "lint", "control.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, reported.term);
+        try testing.expectEqual(count, std.mem.count(u8, reported.stderr, "warn[" ++ rule ++ "]"));
+        const fixed = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "lint", "--fix", "--only", rule, "control.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, fixed.term);
+        const text = try tmp.dir.readFileAlloc(testing.io, "control.xsh", arena, .limited(4096));
+        try testing.expectEqualStrings(if (std.mem.eql(u8, config, annotate)) source else expected, text);
+    }
+}
+
 test "lint inferred pure return requires a preserved checked contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
