@@ -4591,7 +4591,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let args = [\"printf\", \"ready\"]\nlet rows = run.stream @args\n",
         "type Plugin = module {\n  proc run()\n}\n",
         "let rows = run.stream @[\"ls\"]\n",
-        "let x = fp\"\"\"abc\"\"\"\n",
+        "let x = fp\"\"\"{2:03}\"\"\"\n",
         "let v = Err(1)\n",
     };
     for (cases) |text| {
@@ -6239,6 +6239,65 @@ test "later requirements fix the type of an unresolved local" {
     }) |source| try expectRefusedSource(arena, source);
 }
 
+test "block margins skip nested interpolation source and preserve Unicode blank lines" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let nested = f"""
+        \\  {if true {
+        \\    r"""first
+        \\second"""
+        \\} else { "other" }}
+        \\  last
+        \\  """
+        \\assert nested == "first\nsecond\nlast"
+    ++ "\nlet blank = \"\"\"\r\n  top\r\n\u{a0}\r\n  end\r\n  \"\"\"\n" ++
+        \\assert blank == "top\r\n\u{a0}\r\nend"
+        \\let name = "demo"
+        \\print """
+        \\  hello $name
+        \\  {literal}
+        \\  """
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("hello demo\n{literal}\n", ran.stdout);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(arena, "let x = f\"\"\"\n  {1}\n bad\n  \"\"\"\n", "parse.block-string-margin");
+}
+
+test "triple quoted paths keep exact layout and interpolate in command words" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let root = p"top"
+        \\let name: Path = fp"""{root}/line
+        \\name"""
+        \\assert name == "top/line\nname"
+        \\let kept = fp"""
+        \\  {"abc"}
+        \\ x
+        \\  """
+        \\assert kept == "\n  abc\n x\n  "
+        \\assert p"""line
+        \\name""" == "line\nname"
+        \\let text = run.text printf "%s" fp"""{
+        \\  root
+        \\}/{{x}}\n{2}"""
+        \\assert text == "top/{x}\n2"
+        \\assert fp"""abc""" == "abc"
+    , &.{.{ "PATH", "/usr/bin:/bin" }});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(arena, "let x = fp\"\"\"abc\"\"", "lex.unterminated-path-fmt-string");
+    try expectFirstCode(arena, "run printf fp\"\"\"abc\\", "lex.unterminated-path-fmt-string");
+    try expectFirstCode(arena, "let x = fp\"\"\"line\n{}\"\"\"", "parse.fmt-empty-interpolation");
+    try expectFirstCode(arena, "let x = fp\"\"\"{name\"\"\"", "parse.unterminated-interpolation");
+    try expectFirstCode(arena, "let x = fp\"\"\"\\xFF\"\"\"", "lex.invalid-string");
+    try expectFirstCode(arena, "let x = p\"\"\"${name}\"\"\"", "parse.path-string-interpolation");
+}
+
 test "a rejected literal, sigil or operator is named by its form" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -6251,7 +6310,6 @@ test "a rejected literal, sigil or operator is named by its form" {
         .{ .source = "cli main(delay: List[Duration] = [1s]) {}\n", .message = "this cli parameter type is not supported by zxsh yet" },
         .{ .source = "let equal = rx\"a\" == rx\"b\"\n", .message = "regex equality is not supported by zxsh yet" },
         .{ .source = "let d = b\"\"\"abc\"\"\"\n", .message = "this `b\"\"\"` string literal is not supported by zxsh yet" },
-        .{ .source = "let x = fp\"\"\"abc\"\"\"\n", .message = "this `fp\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a as Int\n", .code = "check.conversion", .message = "no conversion from Int to Int" },
         .{ .source = "let a = 1\nlet b = a |> f\n", .message = "the `|>` operator is not supported by zxsh yet" },

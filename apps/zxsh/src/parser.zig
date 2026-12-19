@@ -4688,18 +4688,23 @@ const Parser = struct {
                     only_bare = false;
                     const literal = self.commandTokenAt(pos.*);
                     if (literal.tag == .invalid) return self.unterminatedLiteral(literal.span);
-                    const close = literal.span.end;
-                    const quote_len: u32 = if (literal.tag == .string_other) 3 else 1;
+                    const content = self.quotedBody(literal.span, 0);
+                    const layout = self.blockLayout(literal.span, content);
+                    const body = if (layout) |block| block.body else content;
                     // A quoted part interpolates `$name` and `${expr}` like
                     // the rest of the word; `\$` is a literal dollar.
-                    var at = pos.* + quote_len;
-                    const end = close - quote_len;
+                    var at = body.start;
+                    const end = body.end;
                     while (at < end) {
+                        if (layout) |block| {
+                            at = try self.skipBlockMargin(at, block);
+                            if (at == end) break;
+                        }
                         if (t[at] == '\\') {
                             const stop = escapeEnd(t, at, end);
                             try self.decodeString(&buffer, .{ .start = at, .end = stop });
                             at = stop;
-                        } else if (t[at] == '$' and at + 1 < end and (t[at + 1] == '{' or std.ascii.isAlphabetic(t[at + 1]) or t[at + 1] == '_')) {
+                        } else if (startsDollarInterpolation(t[at..end])) {
                             if (buffer.items.len != 0) try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });
                             var cursor = at;
                             const e = try self.parseDollar(&cursor, true);
@@ -4711,7 +4716,7 @@ const Parser = struct {
                             at += 1;
                         }
                     }
-                    pos.* = close;
+                    pos.* = literal.span.end;
                 },
                 '$' => {
                     const next = if (pos.* + 1 < t.len) t[pos.* + 1] else 0;
@@ -4920,6 +4925,7 @@ const Parser = struct {
         self.lex = .init(self.source.text, start, limit);
         self.bracket_depth = 0;
         self.advance();
+        if (mode == .format) self.skipNewlines();
         const e = switch (mode) {
             .prefix => try self.parsePostfix(),
             .prefix_before_try => try self.parsePostfixOn(try self.parsePrimary(), .before_try),
@@ -4944,12 +4950,13 @@ const Parser = struct {
     }
 
     fn unterminatedLiteral(self: *Parser, span: Span) Error {
+        const path_fmt = std.mem.startsWith(u8, self.text(span), "fp\"");
         try self.diags.add(.{
             .phase = 0,
-            .code = "lex.unterminated-string",
-            .message = "unterminated string literal",
+            .code = if (path_fmt) "lex.unterminated-path-fmt-string" else "lex.unterminated-string",
+            .message = if (path_fmt) "unterminated path fmt string literal" else "unterminated string literal",
             .span = span,
-            .label = "string literal starts here",
+            .label = if (path_fmt) "path fmt string literal starts here" else "string literal starts here",
         });
         return error.Reported;
     }
@@ -7642,26 +7649,34 @@ const Parser = struct {
                     self.advance();
                     return self.newExpr(t.span, .{ .regex = pattern });
                 }
-                if (std.mem.startsWith(u8, literal, "fp\"") and !std.mem.startsWith(u8, literal, "fp\"\"\"")) {
+                if (std.mem.startsWith(u8, literal, "fp\"")) {
                     self.advance();
                     return self.parseFString(t.span, true);
                 }
-                if (std.mem.startsWith(u8, literal, "p\"") and !std.mem.startsWith(u8, literal, "p\"\"\"")) {
+                if (std.mem.startsWith(u8, literal, "p\"")) {
                     self.advance();
-                    var i = t.span.start + 2;
-                    while (i < t.span.end - 1) {
+                    const body = self.quotedBody(t.span, 1);
+                    var i = body.start;
+                    while (i < body.end) {
                         if (self.source.text[i] == '\\') {
-                            i = escapeEnd(self.source.text, i, t.span.end - 1);
-                        } else if (self.source.text[i] == '$' and i + 1 < t.span.end - 1 and self.source.text[i + 1] == '{') {
-                            return self.fail("parse.path-string-interpolation", "p-strings do not interpolate", t.span, "use `fp\"...\"` for an interpolated path");
+                            i = escapeEnd(self.source.text, i, body.end);
+                        } else if (startsDollarInterpolation(self.source.text[i..body.end])) {
+                            try self.diags.add(.{
+                                .code = "parse.path-string-interpolation",
+                                .message = "p-strings do not interpolate",
+                                .span = t.span,
+                                .label = "use `fp\"...\"` for an interpolated path",
+                                .note = "`fp\"...{expr}...\"` interpolates; write `\\${` for a literal `${` in a p-string",
+                            });
+                            return error.Reported;
                         } else {
                             i += 1;
                         }
                     }
                     var buffer: std.ArrayList(u8) = .empty;
-                    try self.decodeString(&buffer, .{ .start = t.span.start + 2, .end = t.span.end - 1 });
-                    if (!std.unicode.utf8ValidateSlice(buffer.items) or
-                        (!self.parsing_cli_default and std.mem.indexOfScalar(u8, buffer.items, 0) != null))
+                    try self.decodeString(&buffer, body);
+                    if (!std.unicode.utf8ValidateSlice(buffer.items)) return self.fail("lex.invalid-string", "string literal is not valid UTF-8", t.span, "invalid string literal");
+                    if (!self.parsing_cli_default and std.mem.indexOfScalar(u8, buffer.items, 0) != null)
                         return self.unsupported(t.span, "this path literal");
                     return self.newExpr(t.span, .{ .path = try buffer.toOwnedSlice(self.arena) });
                 }
@@ -7683,6 +7698,7 @@ const Parser = struct {
                 if (first == '\'') return self.singleQuoted(t.span.start);
                 if (std.mem.startsWith(u8, self.text(t.span), "rx\"")) return self.unterminatedLiteral(t.span);
                 if (std.mem.startsWith(u8, self.text(t.span), "g\"")) return self.unterminatedLiteral(t.span);
+                if (std.mem.startsWith(u8, self.text(t.span), "fp\"") or std.mem.startsWith(u8, self.text(t.span), "p\"")) return self.unterminatedLiteral(t.span);
                 return self.expectedExpression();
             },
             .slash => return self.barePath(t.span.start),
@@ -8220,9 +8236,7 @@ const Parser = struct {
     }
 
     fn parseGlobLiteral(self: *Parser, span: Span) Error!*ast.Expr {
-        const triple = std.mem.startsWith(u8, self.text(span), "g\"\"\"");
-        const quotes: u32 = if (triple) 3 else 1;
-        const body: Span = .{ .start = span.start + 1 + quotes, .end = span.end - quotes };
+        const body = self.quotedBody(span, 1);
         var pattern: std.ArrayList(u8) = .empty;
         try self.decodeEscapes(&pattern, self.source.text[0..body.end], body.start, .glob);
         if (!std.unicode.utf8ValidateSlice(pattern.items))
@@ -8231,53 +8245,53 @@ const Parser = struct {
     }
 
     fn stringLiteralContent(self: *Parser, span: Span, raw: bool) Error![]const u8 {
-        const open = span.start + @intFromBool(raw);
-        const source = self.source.text;
-        const triple = std.mem.startsWith(u8, source[open..span.end], "\"\"\"");
-        const quote_len: u32 = if (triple) 3 else 1;
-        const body = source[open + quote_len .. span.end - quote_len];
-        if (triple and self.blockDelimiterIsAlone(span.end)) {
-            if (try self.blockLayout(body)) |laid_out| return laid_out;
-        }
-        return body;
-    }
-
-    /// Block layout, or null when the literal does not have block shape and
-    /// keeps its text exactly.
-    fn blockLayout(self: *Parser, body: []const u8) Error!?[]const u8 {
-        if (body.len == 0 or body[0] != '\n') return null;
-        const last_break = std.mem.lastIndexOfScalar(u8, body, '\n').?;
-        const closing = body[last_break + 1 ..];
-        for (closing) |c| if (c != ' ' and c != '\t') return null;
-        if (last_break == 0) return "";
-        const margin = closing;
+        const content = self.quotedBody(span, @intFromBool(raw));
+        const layout = self.blockLayout(span, content) orelse return self.text(content);
         var out: std.ArrayList(u8) = .empty;
-        var lines = std.mem.splitScalar(u8, body[1..last_break], '\n');
-        var first = true;
-        while (lines.next()) |line| {
-            if (!first) try out.append(self.arena, '\n');
-            first = false;
-            const blank = for (line) |c| {
-                if (c != ' ' and c != '\t' and c != '\r') break false;
-            } else true;
-            if (blank) {
-                var cut: usize = 0;
-                while (cut < line.len and cut < margin.len and line[cut] == margin[cut]) cut += 1;
-                try out.appendSlice(self.arena, line[cut..]);
-                continue;
+        var at = layout.body.start;
+        while (at < layout.body.end) {
+            const start = try self.skipBlockMargin(at, layout);
+            at = start;
+            while (at < layout.body.end) {
+                const c = self.source.text[at];
+                at += 1;
+                if (c == '\n' or c == '\r') break;
             }
-            if (!std.mem.startsWith(u8, line, margin)) {
-                const at: u32 = @intCast(@intFromPtr(line.ptr) - @intFromPtr(self.source.text.ptr));
-                return self.fail(
-                    "parse.block-string-margin",
-                    "block string line does not start with the closing delimiter's exact indentation",
-                    .{ .start = at, .end = at + @as(u32, @intCast(margin.len)) },
-                    "required space/tab prefix is missing",
-                );
-            }
-            try out.appendSlice(self.arena, line[margin.len..]);
+            try out.appendSlice(self.arena, self.source.text[start..at]);
         }
         return out.items;
+    }
+
+    const BlockLayout = struct { body: Span, margin: []const u8 };
+
+    fn blockLayout(self: *Parser, span: Span, content: Span) ?BlockLayout {
+        if (span.end - content.end != 3 or !self.blockDelimiterIsAlone(span.end)) return null;
+        const body = self.text(content);
+        if (body.len == 0 or (body[0] != '\n' and body[0] != '\r')) return null;
+        const lines = std.mem.trimEnd(u8, body, " \t");
+        const last = lines[lines.len - 1];
+        if (last != '\n' and last != '\r') return null;
+        const start = content.start + @as(u32, if (std.mem.startsWith(u8, lines, "\r\n")) 2 else 1);
+        const end = content.start + @as(u32, @intCast(lines.len)) - @as(u32, if (std.mem.endsWith(u8, lines, "\r\n")) 2 else 1);
+        return .{ .body = .{ .start = start, .end = @max(start, end) }, .margin = body[lines.len..] };
+    }
+
+    /// Check only literal line starts. The formatted-string parser skips
+    /// interpolation source, including any nested multiline literals.
+    fn skipBlockMargin(self: *Parser, at: u32, layout: BlockLayout) Error!u32 {
+        if (at != layout.body.start and self.source.text[at - 1] != '\r' and self.source.text[at - 1] != '\n') return at;
+        const rest = self.source.text[at..layout.body.end];
+        const matched = std.mem.findDiff(u8, rest, layout.margin) orelse layout.margin.len;
+        if (matched < layout.margin.len) {
+            const end = std.mem.indexOfAny(u8, rest, "\r\n") orelse rest.len;
+            if (@import("text").xsh.trim(rest[0..end], .{}).len != 0) return self.fail(
+                "parse.block-string-margin",
+                "block string line does not start with the closing delimiter's exact indentation",
+                .{ .start = at, .end = at + @as(u32, @intCast(@min(end, layout.margin.len))) },
+                "required space/tab prefix is missing",
+            );
+        }
+        return at + @as(u32, @intCast(matched));
     }
 
     /// A block string's closing delimiter must be followed only by horizontal
@@ -8291,35 +8305,30 @@ const Parser = struct {
         return true;
     }
 
+    fn quotedBody(self: *Parser, span: Span, prefix_len: u32) Span {
+        const open = span.start + prefix_len;
+        const quotes: u32 = if (std.mem.startsWith(u8, self.source.text[open..span.end], "\"\"\"")) 3 else 1;
+        return .{ .start = open + quotes, .end = span.end - quotes };
+    }
+
     fn parseFString(self: *Parser, span: Span, path: bool) Error!*ast.Expr {
         const t = self.source.text;
         var parts: std.ArrayList(ast.FPart) = .empty;
         var buffer: std.ArrayList(u8) = .empty;
-        var i = span.start + if (path) @as(u32, 3) else @as(u32, 2);
-        const triple = !path and std.mem.startsWith(u8, t[span.start..span.end], "f\"\"\"");
-        if (triple) i += 2;
-        var end = span.end - if (triple) @as(u32, 3) else @as(u32, 1);
-        var margin: ?[]const u8 = null;
-        if (triple and end > i and t[i] == '\n') {
-            const body = t[i..end];
-            if (try self.blockLayout(body) != null) {
-                const last_break: u32 = @intCast(std.mem.lastIndexOfScalar(u8, body, '\n').?);
-                margin = body[last_break + 1 ..];
-                end = i + last_break;
-                i += 1;
-            }
-        }
+        const content = self.quotedBody(span, if (path) 2 else 1);
+        const triple = span.end - content.end == 3;
+        // Paths preserve leading and trailing breaks and every byte of indentation.
+        const layout = if (path) null else self.blockLayout(span, content);
+        const body = if (layout) |block| block.body else content;
+        var i = body.start;
+        const end = body.end;
         const content_start = i;
         const first_brace_escape = std.mem.indexOf(u8, t[content_start..end], "{{");
         var has_lone_brace = false;
-        var line_start = margin != null;
         while (i < end) {
-            if (line_start) {
-                const prefix = margin.?;
-                var cut: usize = 0;
-                while (cut < prefix.len and i < end and t[i] == prefix[cut]) : (cut += 1) i += 1;
+            if (layout) |block| {
+                i = try self.skipBlockMargin(i, block);
                 if (i >= end) break;
-                line_start = false;
             }
             const c = t[i];
             if (c == '{' and i + 1 < end and t[i + 1] == '{') {
@@ -8419,12 +8428,15 @@ const Parser = struct {
             } else {
                 try buffer.append(self.arena, c);
                 i += 1;
-                if (c == '\n' and margin != null) line_start = true;
             }
         }
         if (has_lone_brace) return error.Reported;
         if (buffer.items.len != 0) try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });
         const result = try parts.toOwnedSlice(self.arena);
+        if (path) for (result) |part| {
+            if (part == .text and !std.unicode.utf8ValidateSlice(part.text))
+                return self.fail("lex.invalid-string", "string literal is not valid UTF-8", span, "invalid string literal");
+        };
         return self.newExpr(span, if (path) .{ .fpath = result } else .{ .fstring = result });
     }
 };
@@ -8592,6 +8604,10 @@ fn groupedRunStart(text: []const u8, at: u32) bool {
 
 /// A command argument that is an expression: a display string, a
 /// parenthesized expression, or a call written without a space before `(`.
+fn startsDollarInterpolation(text: []const u8) bool {
+    return text.len >= 2 and text[0] == '$' and (text[1] == '{' or std.ascii.isAlphabetic(text[1]) or text[1] == '_');
+}
+
 fn startsTypedArgument(t: []const u8, at: u32) bool {
     if (t[at] == '(') return true;
     if (at + 1 < t.len and t[at + 1] == '"') switch (t[at]) {
