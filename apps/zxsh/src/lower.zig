@@ -878,6 +878,10 @@ const Lowerer = struct {
                 continue;
             };
             if (last and self.current_return != .unit and s.kind == .expr) {
+                if (check.withExpressionDiverges(s.kind.expr)) {
+                    _ = try self.expr(s.kind.expr);
+                    break;
+                }
                 var slot, const completion_span = try self.functionTailExpression(s.kind.expr);
                 slot = try self.returnedSuccess(slot, ret, s.kind.expr.span);
                 if (return_item != null and !self.canReturnAs(slot, ret)) {
@@ -3970,8 +3974,14 @@ const Lowerer = struct {
         try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index, .span = try self.span(at) });
         if (field_type != wanted) {
             const narrowed = try self.temp(wanted);
-            if (self.facts.table.view().assignable(field_type, wanted)) {
+            const view = self.facts.table.view();
+            const present = view.present(field_type);
+            if (view.assignable(field_type, wanted)) {
                 try self.copyInto(narrowed, dst);
+            } else if (view.isOptional(field_type) and present != wanted and view.assignable(present, wanted)) {
+                const payload = try self.temp(present);
+                try self.emit(.{ .op = .unwrap, .a = payload, .b = dst, .span = try self.span(at) });
+                try self.copyInto(narrowed, payload);
             } else if (field_type == .any) {
                 try self.emit(.{ .op = .any_require, .a = narrowed, .b = dst, .span = try self.spanPair(at, at) });
             } else try self.emit(.{ .op = .unwrap, .a = narrowed, .b = dst, .span = try self.span(at) });
@@ -5814,6 +5824,7 @@ const Lowerer = struct {
             },
             .@"try" => |inner| {
                 const propagation_span = e.propagation_span orelse e.span;
+                if (inner.kind == .scope and check.withExpressionDiverges(inner)) return self.expr(inner);
                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
                 if (runCaptureOperand(inner)) return self.expr(inner);
                 if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);

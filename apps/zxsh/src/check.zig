@@ -740,6 +740,12 @@ const PipelineRequirementSite = union(enum) {
 
 const CollectYield = enum { item, delegation };
 
+const ConversionRequirement = struct {
+    kind: enum { command_word, command_input, path_operand, map_key },
+    value: Type,
+    span: Span,
+};
+
 const OperatorRequirement = union(enum) {
     binary: BinaryRequirement,
     negation: struct {
@@ -751,7 +757,7 @@ const OperatorRequirement = union(enum) {
     store: StoreRequirement,
     guarded_field: struct { field_type: Type, declared: Type, span: Span },
     fallback: FallbackRequirement,
-    path_operand: struct { value: Type, span: Span },
+    conversion: ConversionRequirement,
     exec_environment: struct { value: Type, span: Span },
     env_value: struct { value: Type, span: Span, guarded: bool },
     receiver_method: struct { receiver: Type, method: ReceiverMethod, span: Span, guarded: bool = false },
@@ -809,7 +815,7 @@ const OperatorRequirement = union(enum) {
                 .poisoned
             else
                 .concrete,
-            .path_operand => |value| if (table.isOpen(value.value)) .open else if (value.value == .poison) .poisoned else .concrete,
+            .conversion => |value| if (table.isOpen(value.value)) .open else if (value.value == .poison) .poisoned else .concrete,
             .exec_environment => |value| if (table.isOpen(value.value)) .open else if (value.value == .poison) .poisoned else .concrete,
             .env_value => |value| if (table.isOpen(value.value)) .open else if (value.value == .poison) .poisoned else .concrete,
             .receiver_method => |method| if (table.isOpen(method.receiver))
@@ -6513,8 +6519,8 @@ const Checker = struct {
 
     fn constrainIndexedPathIterations(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
         for (info.callOperators()) |operator| {
-            if (operator != .path_operand) continue;
-            const operand = self.solver.resolve(operator.path_operand.value);
+            if (operator != .conversion or operator.conversion.kind != .path_operand) continue;
+            const operand = self.solver.resolve(operator.conversion.value);
             if (self.facts.table.desc(operand) != .variable) continue;
             for (info.callProjections()) |iteration| {
                 if (iteration.selection != .loop_item or self.solver.resolve(iteration.types.field_type) != operand) continue;
@@ -6670,7 +6676,7 @@ const Checker = struct {
                 .store => |store| try self.checkStoreRequirement(store, store.span),
                 .guarded_field => |field| try self.checkGuardedFieldRequirement(field.field_type, field.declared, field.span),
                 .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .declaration = fallback.span }),
-                .path_operand => |value| try self.checkPathOperand(value.value, value.span),
+                .conversion => |value| try self.checkConversionRequirement(value, .{ .argument = value.span }),
                 .exec_environment => |value| try self.checkExecEnvironment(value.value, value.span),
                 .env_value => |value| try self.checkEnvValue(value.value, value.guarded, .{ .declaration = value.span }),
                 .receiver_method => |method| try self.checkReceiverMethod(method.receiver, method.method, method.span, method.guarded),
@@ -6863,6 +6869,7 @@ const Checker = struct {
     }
 
     fn unifyTypes(self: *Checker, expected: Type, found: Type, span: Span) error{OutOfMemory}!void {
+        if (expected == .erased_record and self.facts.table.view().isRecord(found)) return self.mismatch(span, expected, found);
         const result = try self.solver.unify(expected, found, span);
         if (result == .conflict) try self.reportInferenceConflict(result.conflict, span);
     }
@@ -7497,7 +7504,7 @@ const Checker = struct {
                     continue;
                 }
                 if (self.ctx.inferred_pure or self.ctx.inferred_proc) {
-                    try self.joinReturn(ty, stmt.span, false);
+                    if (!alwaysReturns(stmt)) try self.joinReturn(ty, stmt.span, false);
                 } else if (ty != .unit and ty != .poison) try self.unsupported(stmt.span, "an inferred return type");
                 continue;
             }
@@ -13478,7 +13485,9 @@ const Checker = struct {
                 const fields = resolved_view.desc(item).record;
                 const key = fields[resolved_view.field(item, "key").?].ty;
                 const value = fields[resolved_view.field(item, "value").?].ty;
-                if (!mapKeyType(key)) {
+                if (self.facts.table.isOpen(key) and self.ctx.func != null) {
+                    try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .conversion = .{ .kind = .map_key, .value = key, .span = e.span } });
+                } else if (!mapKeyType(key)) {
                     const message = "Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration";
                     try self.err("check.map-key-type", message, e.span, message);
                     return .poison;
@@ -13880,7 +13889,7 @@ const Checker = struct {
                 }
                 if (self.facts.table.isOpen(source)) {
                     if (self.ctx.func) |function| {
-                        try self.facts.funcs[function].operator_requirements.append(self.arena, .{ .path_operand = .{ .value = source, .span = e.span } });
+                        try self.facts.funcs[function].operator_requirements.append(self.arena, .{ .conversion = .{ .kind = .path_operand, .value = source, .span = e.span } });
                     } else try self.unsupported(e.span, "an inferred Path conversion operand");
                 } else if (source != .poison and source != .str and source != .bytes) {
                     try self.rejectConversion(source, .path, e.span);
@@ -16433,7 +16442,9 @@ const Checker = struct {
             for (items) |item| {
                 const actual = try self.listItemType(item, null, null);
                 const span = if (item.kind == .spread) item.kind.spread.span else item.span;
-                if (actual == .any) {
+                if (self.facts.table.isOpen(actual) and self.ctx.func != null) {
+                    try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .conversion = .{ .kind = .command_word, .value = actual, .span = span } });
+                } else if (actual == .any) {
                     try self.dynamicArgv(span, "word");
                 } else if (actual != .poison and !self.facts.table.view().within(actual, word)) {
                     const message = "process.command_argv argv items must be Str or Path";
@@ -16619,8 +16630,13 @@ const Checker = struct {
         if (operand.kind == .list) {
             if (expected) |ty| self.list_expected = try self.listOf(ty);
         }
-        const actual = try self.checkLiteralPart(operand, context);
+        var actual = try self.checkLiteralPart(operand, context);
         if (actual == .poison) return .poison;
+        if (self.facts.table.desc(self.solver.resolve(actual)) == .variable) {
+            const list = try self.facts.table.list(self.arena, try self.solver.fresh(item.span));
+            try self.unifyTypes(list, actual, item.span);
+            actual = list;
+        }
         if (!self.isList(actual)) {
             const message = "list literal splice requires List; handle Results explicitly and collect Streams explicitly";
             try self.err("check.list-splice-type", message, item.span, message);
@@ -19985,7 +20001,9 @@ const Checker = struct {
         }
         if (slots[4]) |input| {
             const ty = try self.checkExpr(input.value);
-            if (ty != .bytes and ty != .path and ty != .poison) try self.err("check.type-mismatch", "expected Bytes or Path", input.span, "expected Bytes or Path");
+            if (self.facts.table.isOpen(ty) and self.ctx.func != null) {
+                try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .conversion = .{ .kind = .command_input, .value = ty, .span = input.span } });
+            } else if (ty != .bytes and ty != .path and ty != .poison) try self.err("check.type-mismatch", "expected Bytes or Path", input.span, "expected Bytes or Path");
         }
         const expected = [_]struct { usize, Type }{ .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool } };
         for (expected) |entry| if (slots[entry[0]]) |slot| try self.checkArgAsAt(slot.value, entry[1], slot.span);
@@ -25900,6 +25918,10 @@ const Checker = struct {
                 return actual;
             }
             if (site == .parameter) {
+                if (want == .erased_record and self.facts.table.view().isRecord(actual)) {
+                    try self.mismatch(diagnostic_span, want, actual);
+                    return actual;
+                }
                 const result = try self.solver.unifyParameter(want, actual, arg.span);
                 if (result == .conflict) try self.reportInferenceConflict(result.conflict, arg.span);
             } else try self.unifyTypes(want, actual, arg.span);
@@ -26671,6 +26693,8 @@ const Checker = struct {
                             if (signature[fixed].ty == null and self.facts.table.isOpen(self.itemOf(rest_ty)) and item != .poison and !self.facts.table.isOpen(item)) {
                                 const message = "splice item type does not match rest parameter";
                                 try self.err("check.type-mismatch", message, args[pi].span, message);
+                            } else if (self.facts.table.isOpen(item) and signature[fixed].ty != null) {
+                                try self.unifyTypes(self.itemOf(rest_ty), item, args[pi].span);
                             } else try self.mismatch(args[pi].span, self.itemOf(rest_ty), item);
                         } else try self.checkArgAs(args[pi], self.itemOf(rest_ty));
                     }
@@ -27284,7 +27308,7 @@ const Checker = struct {
         for (info.callProjections()) |iteration| {
             if (iteration.selection != .loop_item or self.solver.resolve(iteration.types.receiver) != self.solver.resolve(slice_result)) continue;
             for (info.callOperators()) |operator| {
-                if (operator == .path_operand and self.solver.resolve(operator.path_operand.value) == self.solver.resolve(iteration.types.field_type)) return true;
+                if (operator == .conversion and operator.conversion.kind == .path_operand and self.solver.resolve(operator.conversion.value) == self.solver.resolve(iteration.types.field_type)) return true;
             }
         }
         return false;
@@ -28491,6 +28515,12 @@ const Checker = struct {
         if (requirement.selection == .loop_item or requirement.selection == .extrema_source) {
             const descriptor = self.facts.table.desc(receiver);
             if (descriptor == .list) {
+                if (requirement.selection == .loop_item and site == .application) {
+                    const outcome = try self.solver.unify(expected, descriptor.list, at);
+                    if (outcome != .conflict) return true;
+                    try self.callbackTypeMismatch(at, try self.typeName(outcome.conflict.expected), outcome.conflict.found);
+                    return false;
+                }
                 try self.unifyTypes(expected, descriptor.list, at);
                 return true;
             }
@@ -28666,9 +28696,10 @@ const Checker = struct {
                 .declared_result = fallback.declared_result,
                 .unsigned_return = fallback.unsigned_return,
             } },
-            .path_operand => |value| .{ .path_operand = .{
-                .value = try self.solver.substitute(value.value, variables, replacements),
-                .span = value.span,
+            .conversion => |operand| .{ .conversion = .{
+                .kind = operand.kind,
+                .value = try self.solver.substitute(operand.value, variables, replacements),
+                .span = operand.span,
             } },
             .exec_environment => |value| .{ .exec_environment = .{
                 .value = try self.solver.substitute(value.value, variables, replacements),
@@ -28732,7 +28763,7 @@ const Checker = struct {
             .store => |store| self.checkStoreRequirement(store, at),
             .guarded_field => |field| self.checkGuardedFieldRequirement(field.field_type, field.declared, at),
             .fallback => |fallback| self.checkFallbackRequirement(fallback, .{ .application = at }),
-            .path_operand => |value| self.checkPathOperand(value.value, at),
+            .conversion => |operand| self.checkConversionRequirement(operand, .{ .application = at }),
             .exec_environment => |value| self.checkExecEnvironment(value.value, at),
             .env_value => |value| self.checkEnvValue(value.value, value.guarded, .{ .application = at }),
             .receiver_method => |method| self.checkReceiverMethod(method.receiver, method.method, at, method.guarded),
@@ -28746,9 +28777,20 @@ const Checker = struct {
         };
     }
 
-    fn checkPathOperand(self: *Checker, value: Type, at: Span) error{OutOfMemory}!bool {
-        if (value == .str or value == .bytes or value == .poison) return true;
-        const message = try self.diags.fmt("{s} cannot be used here: the generic parameter it is bound to is used as a Path operand, which must be Str or Bytes", .{try self.typeName(value)});
+    fn checkConversionRequirement(self: *Checker, operand: ConversionRequirement, site: ConversionSite) error{OutOfMemory}!bool {
+        const value = operand.value;
+        if (value == .poison) return true;
+        const requirement: []const u8 = switch (operand.kind) {
+            .command_word => if (self.facts.table.view().isArgvWord(value)) return true else "a command word, which must be Str or Path",
+            .command_input => if (value == .bytes or value == .path) return true else "command input, which must be Bytes or Path",
+            .path_operand => if (value == .str or value == .bytes) return true else "a Path operand, which must be Str or Bytes",
+            .map_key => if (mapKeyType(value)) return true else "a Map key",
+        };
+        const message = switch (site) {
+            .argument => try self.diags.fmt("{s} cannot be used here: the generic parameter it is bound to is used as {s}", .{ try self.typeName(value), requirement }),
+            .application => try self.diags.fmt("callable application requirement failed: field projection requires <type needs an annotation>, found {s}", .{try self.typeName(value)}),
+        };
+        const at = switch (site) { .argument, .application => |span| span };
         try self.err("check.type-mismatch", message, at, message);
         return false;
     }
@@ -28991,7 +29033,7 @@ const Checker = struct {
         return false;
     }
 
-    const DisplaySite = union(enum) { argument: Span, application: Span };
+    const ConversionSite = union(enum) { argument: Span, application: Span };
 
     fn recordDisplayRequirement(self: *Checker, expression: *const ast.Expr, value: Type, form: @FieldType(DisplayRequirement, "form")) error{OutOfMemory}!void {
         const info = &self.facts.funcs[self.ctx.func.?];
@@ -29029,7 +29071,7 @@ const Checker = struct {
         return value == .null or view.isDisplayable(view.present(value));
     }
 
-    fn checkDisplayRequirement(self: *Checker, display: DisplayRequirement, site: DisplaySite) error{OutOfMemory}!bool {
+    fn checkDisplayRequirement(self: *Checker, display: DisplayRequirement, site: ConversionSite) error{OutOfMemory}!bool {
         if (display.value == .poison or self.displayFits(display.value, display.guarded)) return true;
         if (display.value == .any and site == .argument) {
             try self.dynamicDisplayBoundary(site.argument, "a generic function argument");
@@ -29272,8 +29314,8 @@ const Checker = struct {
                 },
                 .poisoned => continue,
                 .concrete => {
-                    if (requirement == .path_operand and self.pathOperandFromSlice(info, template.path_operand.value)) {
-                        const value = requirement.path_operand.value;
+                    if (requirement == .conversion and requirement.conversion.kind == .path_operand and self.pathOperandFromSlice(info, template.conversion.value)) {
+                        const value = requirement.conversion.value;
                         if (value != .str and value != .bytes and value != .poison) {
                             try self.rejectSlicePathOperand(value, call.span);
                             return false;
@@ -29287,7 +29329,7 @@ const Checker = struct {
                             }
                             break :projected null;
                         },
-                        .path_operand => |value| self.loopItemArgumentSpan(&info, value.value, scheme.params, expression, args, named),
+                        .conversion => |value| self.loopItemArgumentSpan(&info, value.value, scheme.params, expression, args, named),
                         .env_value => |value| self.requirementArgumentSpan(value.value, scheme.params, expression, args, named),
                         .binary => |binary| if (binary.kind == .grounded_membership) self.loopItemArgumentSpan(&info, binary.left, scheme.params, expression, args, named) else null,
                         .fallback => |fallback| self.requirementArgumentSpan(fallback.value, scheme.params, expression, args, named),
@@ -29297,7 +29339,7 @@ const Checker = struct {
                     };
                     const accepted = if (argument) |at| switch (requirement) {
                         .display => |display| try self.checkDisplayRequirement(display, .{ .argument = at }),
-                        .path_operand => |value| try self.checkPathOperand(value.value, at),
+                        .conversion => |value| try self.checkConversionRequirement(value, .{ .argument = at }),
                         .env_value => |value| try self.checkEnvValue(value.value, value.guarded, .{ .argument = at }),
                         .binary => |binary| try self.checkGroundedMembershipArgument(binary.left, binary.right, .{
                             .call = call.span,
