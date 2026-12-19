@@ -5216,6 +5216,69 @@ test "typed direct stream collection reports only its producer contract" {
     }
 }
 
+test "UInt conversions preserve the first inferred domain and guard published values" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "let good: UInt = 1\nlet x = if false { good } else { -1 }\n",
+        "let good: UInt = 1\nlet x = match false { true => good, false => -1 }\n",
+        "let good: UInt = 1\nfor x in [good, -1] { print $x }\n",
+        "let base: Map[Str, UInt] = {a: 1}\nlet x = base.set(\"b\", -1)\n",
+        "let base: Map[Str, List[UInt]] = {a: [1]}\nlet x = base.push(\"a\", -1)\n",
+        "error Failure = Bad(counts: List[UInt])\nlet x = Failure.Bad(counts: [-1])\n",
+    }) |source| {
+        const ran = try runCounted(arena, source, &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expectEqualStrings("", ran.stdout);
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, "err[runtime.error]: value violates UInt constraint"));
+    }
+    const valid = try runCounted(arena,
+        \\let good: UInt = 1
+        \\let signed = if true { -1 } else { good }
+        \\assert signed == -1
+        \\assert [good, 2][1] == 2
+        \\assert [-1, good][0] == -1
+        \\let any: Any = "a"
+        \\let mixed = [good, -1, any]
+        \\assert mixed.len() == 3
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), valid.status);
+}
+
+test "enum UInt validation follows evaluation of all operands" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\enum Count { Counted(UInt, Int), Empty }
+        \\defer { print "cleanup" }
+        \\let x = Counted({ print "first"; -1 }, { print "second"; 2 })
+        \\print "published"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("first\nsecond\ncleanup\n", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "UInt") != null);
+}
+
+test "delegated UInt checks run only on pulled items and unwind both streams" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\stream raw() [io] -> Stream[Int] { defer { print "child" }; yield 1; yield -1 }
+        \\stream checked() [io] -> Stream[UInt] { defer { print "parent" }; yield @raw() }
+        \\
+    ;
+    const stopped = try runCounted(state.allocator(), source ++ "for x in checked() { print $x; break }\n", &.{});
+    try testing.expectEqual(@as(u8, 0), stopped.status);
+    try testing.expectEqualStrings("1\nchild\nparent\n", stopped.stdout);
+    const drained = try runCounted(state.allocator(), source ++ "for x in checked() { print $x }\n", &.{});
+    try testing.expectEqual(@as(u8, 3), drained.status);
+    try testing.expectEqualStrings("1\nchild\nparent\n", drained.stdout);
+    try testing.expect(std.mem.indexOf(u8, drained.stderr, "UInt") != null);
+}
+
 test "record UInt constraints survive value joins" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -724,9 +724,11 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
-    pub fn isOptionalErrorField(self: Self, ty: Type) bool {
+    pub fn isErrorField(self: Self, ty: Type) bool {
+        if (ty.isScalar() or ty.isOwnedHandle()) return true;
         return switch (self.desc(ty)) {
             .optional => |inner| inner.isScalar() or inner == .process_status or self.desc(inner) == .enumeration,
+            .list => |element| element == .uint,
             else => false,
         };
     }
@@ -816,9 +818,9 @@ fn ViewFor(comptime Descriptor: type) type {
                         if (variant.name.len == 0) return "an unnamed error variant";
                         for (family.variants[0..vi]) |previous| if (std.mem.eql(u8, previous.name, variant.name)) return "a repeated error variant";
                         for (variant.fields, 0..) |entry, fi| {
-                            const optional_scalar = self.isOptionalErrorField(entry.ty);
+                            if (!earlier(entry.ty, i)) return "an error field of an invalid type";
                             const builtin_enum = family.module == null and self.descs[@intFromEnum(entry.ty)] == .enumeration;
-                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty.isOwnedHandle() or optional_scalar or builtin_enum)) return "an error field of an invalid type";
+                            if (!self.isErrorField(entry.ty) and !builtin_enum) return "an error field of an invalid type";
                             for (variant.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
                         }
                     }
