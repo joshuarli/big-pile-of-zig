@@ -2749,6 +2749,154 @@ test "annotated empty collections reach a generic length" {
     try expectFirstCode(state.allocator(), "pure measure(items) { items.len() }\nlet v = measure(1)\n", "check.callable-mismatch");
 }
 
+test "conditional exits leave the procedure while a successful try resumes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc choose(i: Int) [error, io] -> Result[Int, Error] {
+        \\  defer { print "proc" }
+        \\  let found = try {
+        \\    defer { print "try" }
+        \\    return Ok(11) when i == 1
+        \\    if i == 2 { return Ok(22) }
+        \\    fail "no" unless i == 3
+        \\    33
+        \\  }
+        \\  print "continued"
+        \\  Ok(if let Ok(value) = found { value } else { 44 })
+        \\}
+        \\for i in [1, 2, 3, 4] {
+        \\  match choose(i) {
+        \\    Err(error) => print $error.message
+        \\    Ok(n) => print $n
+        \\  }
+        \\}
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("try\nproc\n11\ntry\nproc\n22\ntry\ncontinued\nproc\n33\ntry\nproc\nno\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "typed fail and returned Err escape while propagation recovers locally" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\error Refusal = Rejected(message: Str)
+        \\proc choose(n: Int) [] -> Result[Str, Refusal] {
+        \\  let recovered: Result[Int, Refusal] = try {
+        \\    if n == 1 { return Err(Refusal.Rejected(message: "outer")) }
+        \\    if n == 2 { fail .Rejected(message: "explicit") }
+        \\    if n == 3 { Err(Refusal.Rejected(message: "inner"))? }
+        \\    4
+        \\  }
+        \\  if recovered is Err(Refusal.Rejected) { return Ok("recovered") }
+        \\  Ok("end")
+        \\}
+        \\for n in [1,2,3,4] {
+        \\  match choose(n) {
+        \\    Err(error) => print $error.message
+        \\    Ok(text) => print $text
+        \\  }
+        \\}
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("outer\nexplicit\nrecovered\nend\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const program = try zxsh.prepare(state.allocator(), "typed.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "nested try returns run each cleanup once in lexical order" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc escape() [io] -> Result[Str] {
+        \\  defer { print "proc" }
+        \\  let outer: Result[Int] = try {
+        \\    defer { print "outer" }
+        \\    let inner: Result[Int] = try {
+        \\      defer { print "inner" }
+        \\      return Ok("early")
+        \\    }
+        \\    1
+        \\  }
+        \\  Ok("after")
+        \\}
+        \\print ${escape()?}
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("inner\nouter\nproc\nearly\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a try return snapshots the value before cleanup mutates its slot" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc escape() [io] -> Str {
+        \\  var message = "original"
+        \\  defer { print $message }
+        \\  let found: Result[Int] = try {
+        \\    defer { message = "changed" }
+        \\    return message
+        \\  }
+        \\  "after"
+        \\}
+        \\print ${escape()}
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("changed\noriginal\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "try transfers check the enclosing return and require a success type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectFirstCode(arena, "let value: Result[Int] = try { return 1 }\n", "check.return-outside-callable");
+    try expectFirstCode(arena,
+        \\proc escape() -> Result[Str] {
+        \\  let value: Result[Int] = try { return Ok(1) }
+        \\  Ok("after")
+        \\}
+    , "check.type-mismatch");
+    try expectFirstCode(arena,
+        \\proc escape() -> Result[Str] {
+        \\  let value = try { return Ok("early") }
+        \\  Ok("after")
+        \\}
+    , "check.try-success-type");
+}
+
+test "the verifier requires the return jump to exit every recovery" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\proc escape() -> Result[Str] {
+        \\  let found: Result[Int] = try { return Ok("early") }
+        \\  Ok("after")
+        \\}
+        \\print ${escape()?}
+    );
+    var m = try Mutable.init(arena, p);
+    const leave = for (m.code, 0..) |inst, i| {
+        if (inst.op == .recovery_end and inst.d == ir.recovery_exit) break i;
+    } else return error.TestUnexpectedResult;
+    try testing.expectEqual(ir.Op.jump, m.code[leave + 1].op);
+    m.code[leave].d = ir.none;
+    try expectRejected(arena, m.program(), "bad recovery control flow");
+}
+
 test "try blocks carry structured success values" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
