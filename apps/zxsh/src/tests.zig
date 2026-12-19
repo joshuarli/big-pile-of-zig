@@ -13459,6 +13459,36 @@ test "lint top-level const order and inferred private effects match their mutabi
     try testing.expect(std.mem.indexOf(u8, effects.stderr, "lint.prefer-inferred-private-effects") != null);
 }
 
+test "lint selects positional constructor and public Result edits independently" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const declaration = "export type Outcome = {detail: Result[Int]}\n";
+    const helper =
+        \\error ProofError = Failed(kind: Str, message: Str)
+        \\proc refuse(kind: Str) -> Result[Unit, ProofError] {
+        \\  return Err(ProofError.Failed(
+    ;
+    const original = declaration ++ helper ++ "kind, \"missing\"))\n}\n";
+    const named = helper ++ "kind:, message: \"missing\"))\n}\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proof.xsh", .data = original });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    for ([_][]const u8{ "lint.positional-error-arguments", "lint.public-result-error" }, [_][]const u8{
+        declaration ++ named,
+        "export type Outcome = {detail: Result[Int, Error]}\n" ++ named,
+    }) |rule, expected| {
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "lint", "--fix", "--only", rule, "proof.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        if (result.term != .exited or result.term.exited != 0) std.debug.print("{s}", .{result.stderr});
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+        try testing.expectEqualStrings(expected, try tmp.dir.readFileAlloc(testing.io, "proof.xsh", arena, .limited(4096)));
+    }
+}
+
 test "lint fix converges cascade fixes in one invocation" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -5538,8 +5538,10 @@ const Checker = struct {
         if (t.module == null and t.args.len == 1 and std.mem.eql(u8, t.name, "Result")) {
             var span = t.span;
             if (t.optional) span.end -= 1;
+            const ok_end = t.args[0].span.end;
             try self.diags.add(.{
                 .code = "check.public-result-error",
+                .fix_edit = .{ .span = .{ .start = ok_end, .end = ok_end }, .replacement = ", Error" },
                 .message = "a public signature must spell the error type of its Result",
                 .span = span,
                 .label = "write `Result[T, Error]`, or name the error family callers can rely on",
