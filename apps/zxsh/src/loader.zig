@@ -338,6 +338,8 @@ fn resolve(
     for (0..search.len + 1) |i| {
         const dir = if (i == 0) beside else search[i - 1];
         const candidate = try std.fs.path.join(arena, &.{ dir, relative });
+        if (std.mem.eql(u8, std.fs.path.basename(candidate), std.fs.path.basename(importer_file.import_path)) and
+            std.mem.eql(u8, try absoluteSpelling(arena, cwd, candidate), try absoluteSpelling(arena, cwd, importer_file.import_path))) continue;
         if (for (candidates.items) |previous| {
             if (std.mem.eql(u8, previous, candidate)) break true;
         } else false) continue;
@@ -401,6 +403,10 @@ fn absolute(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) error{O
 
 fn diagnosticPath(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) Error![]const u8 {
     if (std.mem.indexOfScalar(u8, path, '/') == null) return path;
+    return absoluteSpelling(arena, cwd, path);
+}
+
+fn absoluteSpelling(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) Error![]const u8 {
     const is_absolute = std.fs.path.isAbsolutePosix(path);
     if (!is_absolute and !std.fs.path.isAbsolutePosix(cwd)) return path;
     var display: std.ArrayList(u8) = .empty;
@@ -595,6 +601,27 @@ fn trimConfigComment(raw: []const u8) []const u8 {
         if (char != ' ' and char != '\t') seen_text = true;
     }
     return std.mem.trim(u8, raw, " \t");
+}
+
+test "a same-name import skips the importing path before trying the next root" {
+    const testing = std.testing;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    try tmp.dir.createDir(testing.io, "lib", .default_dir);
+    const module = "export const root = \"project\"\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib/origin.xsh", .data = module });
+    const search = try std.fmt.allocPrint(arena, "{s}:lib", .{cwd});
+    const entry = "use origin\nprint ${origin.root}\n";
+    const graph = (try load(arena, testing.io, cwd, "origin.xsh", entry, search)).loaded;
+    try testing.expectEqual(2, graph.files.len);
+    try testing.expectEqualStrings(module, graph.files[1].text);
+    try testing.expectEqual(1, graph.files[0].imports[0].module);
+    const missing = (try load(arena, testing.io, cwd, "origin.xsh", entry, cwd)).loaded;
+    try testing.expectEqual(0, missing.files[0].imports[0].missing.len);
 }
 
 test "module_path reads a value and its continuation lines" {

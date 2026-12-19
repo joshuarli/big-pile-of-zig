@@ -155,7 +155,9 @@ and 8,192 items) and nothing is live at the end.
 
 - Modules: `use a.b [as alias]` resolved beside the importing file, through
   `XSH_MODULE_PATH` and through the entry's project module roots, as one
-  program checked before anything runs; `export` on callables and
+  program checked before anything runs. Lookup skips the importing path
+  itself, so a script can share its name with a project module.
+  `export` on callables and
   bindings, reached as `alias.f(...)` and `alias.name`; imported modules'
   top levels run first, imports before importers. An exporting module needs
   its `##!` and `##` doc comments, its top level may only declare, and a
