@@ -8,6 +8,7 @@ const xsht_reference = @import("xsht_reference.zig");
 const config_name = "xsht-config.ini";
 
 pub const KeyedRules = struct {
+    imported: bool = false,
     item_shorthand: bool = false,
     proc_return: bool = false,
     set_: bool = false,

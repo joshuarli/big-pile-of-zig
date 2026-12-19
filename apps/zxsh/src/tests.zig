@@ -13547,6 +13547,67 @@ test "lint inferred pure return requires a preserved checked contract" {
     try testing.expect(std.mem.indexOf(u8, imported_fixed, "pure f() { lib.one() }") != null);
 }
 
+test "directory lint fixes a shared module without applying root-only alias edits" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const helper =
+        \\##! Relay helpers.
+        \\pure accept(value: Int) -> Int { value }
+        \\## Forward a value.
+        \\export pure relay(value: Int) -> Int { accept(value: value) }
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "helper.xsh", .data = helper });
+    for ([_][]const u8{ "a.xsh", "b.xsh" }) |path| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = path, .data = "use helper\nprint ${helper.relay(1)}\n" });
+    }
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    for ([_][]const u8{ ".", ".", "helper.xsh" }, 0..) |path, i| {
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "lint", "--fix", path },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+        const fixed = try tmp.dir.readFileAlloc(testing.io, "helper.xsh", arena, .limited(4096));
+        try testing.expect(std.mem.indexOf(u8, fixed, if (i == 2) "export let relay = accept" else "accept(value:)") != null);
+    }
+}
+
+test "lint leaves inferred CLI parameter types alone" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "cli.xsh", .data = "cli main(name = \"world\") [io] {\n  print $name\n}\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "cli.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "lint.default-param-type") == null);
+}
+
+test "lint reports propagated conversions and leaves recovered parses alone" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "parse.xsh", .data = "let text = \"13\"\nprint (text.parse_int()?) (text.parse_int() ?? 0)\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", "lint.prefer-as-conversion", "parse.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, result.stderr, "warn[lint.prefer-as-conversion]"));
+}
+
 test "lint and fmt keep only required conversion parentheses" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

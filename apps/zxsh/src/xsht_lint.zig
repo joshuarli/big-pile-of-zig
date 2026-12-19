@@ -251,7 +251,7 @@ pub const Findings = struct {
         if (!prefer_conversion) {
             try self.importBlocks(analysis.entry.stmts);
             try self.topLevelConstOrder(analysis.entry.stmts);
-            try self.preferCallableAliases(analysis.entry.stmts);
+            if (!self.keyed.imported) try self.preferCallableAliases(analysis.entry.stmts);
             try self.blockPipelines(analysis.entry.stmts);
             try self.testExpectRun(analysis.entry.stmts);
         }
@@ -874,9 +874,8 @@ pub const Findings = struct {
                     for (spawn.run) |segment| try self.splicedVector(segment.command);
                 },
                 .@"try" => |inner| {
-                    if (self.prefer_conversion) {
-                        try self.propagatedConversion(value, inner);
-                    } else {
+                    if (!self.suppress_expression_rules) try self.propagatedConversion(value, inner);
+                    if (!self.prefer_conversion) {
                         if (!self.suppress_expression_rules) {
                             try self.redundantRequireTry(value, inner);
                             try self.scalarDisplayParse(value, inner);
@@ -5308,7 +5307,7 @@ pub const Findings = struct {
     fn defaultParameterAnnotations(self: *Findings, f: *const ast.Func) !void {
         for (f.params) |param| {
             const ty = param.ty orelse continue;
-            if (param.default == null or param.rest) continue;
+            if (param.default == null or param.rest or ty.span.start <= param.span.end) continue;
             if (self.typeExprRefsUserType(ty)) continue;
             const between = self.source.text[param.span.end..ty.span.start];
             const colon = std.mem.lastIndexOfScalar(u8, between, ':') orelse continue;

@@ -982,6 +982,8 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
     std.mem.sort([]const u8, files, {}, pathLessThan);
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     var diagnostics: std.StringHashMapUnmanaged(void) = .empty;
+    var roots: std.StringHashMapUnmanaged(void) = .empty;
+    for (try discovery.lintRoots(env, paths, files)) |root| try roots.put(arena, root, {});
     var status: u8 = 0;
     const started = std.Io.Clock.Timestamp.now(io, .awake);
     var lint_notes: usize = 0;
@@ -990,7 +992,8 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
         const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path;
         if ((try seen.getOrPut(arena, canonical)).found_existing) continue;
         const original_before = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch null;
-        switch (try handler_tools.runWithDiagnostics(arena, io, env, err, .lint_fix, path, &diagnostics)) {
+        const imported = !roots.contains(path);
+        switch (try handler_tools.runWithDiagnostics(arena, io, env, err, if (imported) .lint_fix_import else .lint_fix, path, &diagnostics)) {
             .status => |result| status = @max(status, @intFromEnum(result)),
             .unsupported => |reason| return refuse(io, env, err, reason),
         }
@@ -1001,7 +1004,8 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
         if (preparation != .prepared or preparation.prepared != .program) continue;
         const source = preparation.prepared.program.source;
         const infer_returns = discovery.inferPureReturns(path) catch false;
-        const keyed: @import("xsht_discovery.zig").KeyedRules = discovery.keyedRules(path, &.{}) catch .{ .item_shorthand = true, .private_effects = true, .env_string = true };
+        var keyed: @import("xsht_discovery.zig").KeyedRules = discovery.keyedRules(path, &.{}) catch .{ .item_shorthand = true, .private_effects = true, .env_string = true };
+        keyed.imported = imported;
         var dead_code: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
         for (preparation.prepared.program.notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try dead_code.append(arena, note);
         const collected = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{

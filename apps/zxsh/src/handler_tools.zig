@@ -7,7 +7,7 @@ const Discovery = @import("xsht_discovery.zig").Discovery;
 const diag = zxsh.diag;
 const unsupported_format: Result = .{ .unsupported = "formatting outside the supported guard error-handler layout" };
 
-pub const Command = enum { lint_fix, fmt };
+pub const Command = enum { lint_fix, lint_fix_import, fmt };
 
 pub const Exit = enum(u8) { ok = 0, findings = 1, rejected = 2, write_failed = 4 };
 
@@ -101,7 +101,7 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
                         if (finding.severity == .err) break false;
                     } else true;
                     if (warning_only) {
-                        return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, printed, &.{});
+                        return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, command, printed, &.{});
                     }
                 }
                 var checker_edits: std.ArrayList(diag.SourceEdit) = .empty;
@@ -117,7 +117,7 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
                     var after: zxsh.Analysis = undefined;
                     const checked = (try prepareAnalyzed(arena, io, env, err, path, formatted, &after)) orelse return .{ .status = .rejected };
                     if (checked == .rejected) return unsupported_format;
-                    return lintChecked(arena, io, env, err, path, original, checked.program.source, &after, &discovery, printed, &.{});
+                    return lintChecked(arena, io, env, err, path, original, checked.program.source, &after, &discovery, command, printed, &.{});
                 }
                 if (r.analysis) |*rejected_analysis| {
                     var only_check_diagnostics = true;
@@ -127,7 +127,7 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
                             break;
                         }
                     }
-                    if (only_check_diagnostics) return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, printed, r.diagnostics);
+                    if (only_check_diagnostics) return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, command, printed, r.diagnostics);
                 }
                 for (r.diagnostics) |finding| {
                     if (std.mem.eql(u8, finding.code, "check.unsupported-api") and
@@ -155,7 +155,7 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
             }
             break :legacy legacy_edits.items;
         },
-        .program => |p| return lintChecked(arena, io, env, err, path, original, p.source, &analysis, &discovery, printed, &.{}),
+        .program => |p| return lintChecked(arena, io, env, err, path, original, p.source, &analysis, &discovery, command, printed, &.{}),
     };
     var rewritten = (try applyEdits(arena, original, edits)) orelse {
         return .{ .unsupported = "overlapping block-header edits are not supported by zxsh yet" };
@@ -193,15 +193,16 @@ fn renderNew(arena: std.mem.Allocator, err: *std.Io.Writer, source: zxsh.Source,
     }
 }
 
-fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis, discovery: *Discovery, printed: *std.StringHashMapUnmanaged(void), rejected_diagnostics: []const diag.Diagnostic) !Result {
+fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis, discovery: *Discovery, command: Command, printed: *std.StringHashMapUnmanaged(void), rejected_diagnostics: []const diag.Diagnostic) !Result {
     const infer_returns = discovery.inferPureReturns(path) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
-    const keyed = discovery.keyedRules(path, &.{}) catch |failure| switch (failure) {
+    var keyed = discovery.keyedRules(path, &.{}) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
+    keyed.imported = command == .lint_fix_import;
     const width = discovery.lineWidth(path) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
