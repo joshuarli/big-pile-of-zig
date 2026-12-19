@@ -9831,6 +9831,47 @@ test "the verifier rejects forged process.parent_pid arguments and result slots"
     try expectRejected(arena, extra.program(), "bad host call arity");
 }
 
+test "typed causes render nominal process identity through cleanup and translation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const script =
+        \\error OuterError = Failed(message: Str)
+        \\proc cleanup(original: ProcessError) -> Result[Unit, ProcessError] {
+        \\  Err(original, cause: OuterError.Failed(message: "cleanup cause"))
+        \\}
+        \\let r: Result[Unit, ProcessError] = try { run /bin/sh -c "exit 7" }
+        \\if let Err(original) = r {
+        \\  print (original.kind)
+        \\
+    ;
+    const outer = try runCounted(arena, script ++
+        \\  let captured: Result[Unit, ProcessError] = try {
+        \\    defer cleanup(original)?
+        \\    print "body completed"
+        \\  }
+        \\  captured?
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), outer.status);
+    try testing.expectEqualStrings("nonzero-exit\nbody completed\n", outer.stdout);
+    try testing.expect(std.mem.startsWith(u8, outer.stderr, "err: ProcessError.NonzeroExit: "));
+    try testing.expect(std.mem.indexOf(u8, outer.stderr, " [exit 7] at \"t.xsh:5:") != null);
+    try testing.expect(std.mem.indexOf(u8, outer.stderr, "\ncaused by: OuterError.Failed: \"cleanup cause\"\nat t.xsh:") != null);
+
+    const inner = try runCounted(arena, script ++
+        \\  let translated = Err(OuterError.Failed(message: "translated"), cause: original)
+        \\  translated?
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), inner.status);
+    try testing.expect(std.mem.startsWith(u8, inner.stderr, "err: OuterError.Failed: \"translated\"\n"));
+    try testing.expect(std.mem.indexOf(u8, inner.stderr, "\ncaused by: ProcessError.NonzeroExit: ") != null);
+    try testing.expect(std.mem.indexOf(u8, inner.stderr, " [exit 7] at \"t.xsh:5:") != null);
+}
+
 test "process.run propagates typed policy failures with the rejected status" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
