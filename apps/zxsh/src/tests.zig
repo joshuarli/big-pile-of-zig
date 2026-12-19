@@ -3265,6 +3265,57 @@ test "the verifier requires a string-list destination for regex captures" {
     try expectRejected(arena, m.program(), "bad regex captures");
 }
 
+test "Int bitset methods widen UInt modes and masks without truncation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let mode: UInt? = 0o100755
+        \\let missing: UInt? = null
+        \\let entries = [{path: "a", mode: mode}, {path: "b", mode: missing}]
+        \\assert ((entries |> where .path == "a")[0].mode ?? 0).bit_and(0o777) == 0o755
+        \\let mask: UInt = 4611686018427387904
+        \\let top: UInt = 9223372036854775807
+        \\let bits: Int = (entries[1].mode ?? 0).bit_or(mask: mask)
+        \\assert bits == mask
+        \\assert top.clear_bits(mask) == 4611686018427387903
+        \\assert bits.bit_and(top) == mask
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+
+    const negative = try runCounted(arena, "let mode: UInt = 1\nlet value = mode.bit_and(-1)\n", &.{});
+    try testing.expect(negative.status != 0);
+    try testing.expect(std.mem.indexOf(u8, negative.stderr, "integer-bitset") != null);
+}
+
+test "UInt in the function body excludes signed scalar bitset evaluation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const signed = try runCounted(arena,
+        \\pure bits(a: Int, b: Int) -> Int { a.bit_or(b) }
+        \\let n: UInt = 0
+        \\assert bits(n, -1) == -1
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), signed.status);
+
+    for ([_][]const u8{
+        "pure bits(a: UInt, b: Int) -> Int { a.bit_or(b) }\nlet result = bits(0, -1)\n",
+        "pure bits(a: Int, b: UInt) -> Int { a.bit_or(b) }\nlet result = bits(-1, 0)\n",
+        "pure bits(a: Int) -> Int { let m: UInt = 0; a.bit_or(1) }\nlet result = bits(-1)\n",
+        "pure bits(a: Int) -> UInt { a.bit_and(1) }\nlet result = bits(-1)\n",
+        "pure bits(a: Int) -> Int { a.clear_bits(-1) }\nlet result = bits(0)\n",
+        "proc bits(a: Int) -> Int { a.bit_or(1) }\nlet result = bits(-1)\n",
+    }) |source| {
+        const ran = try runCounted(arena, source, &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "integer-bitset") != null);
+    }
+}
+
 test "the verifier rejects an unknown Int bitset operation" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

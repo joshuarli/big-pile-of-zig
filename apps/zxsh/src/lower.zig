@@ -5757,7 +5757,12 @@ const Lowerer = struct {
                     const dst = try self.temp(self.typeOf(e));
                     if (bitset) {
                         const operation = std.meta.stringToEnum(ir.IntBitset, m.name).?;
-                        try self.emit(.{ .op = .int_bitset, .a = dst, .b = input, .c = args[0], .d = @intFromEnum(operation), .span = try self.spanPair(e.span, e.span) });
+                        const mask = if (self.slots.items[args[0]] == .uint) blk: {
+                            const widened = try self.temp(.int);
+                            try self.copyInto(widened, args[0]);
+                            break :blk widened;
+                        } else args[0];
+                        try self.emit(.{ .op = .int_bitset, .a = dst, .b = input, .c = mask, .d = @intFromEnum(operation), .span = try self.spanPair(e.span, e.span) });
                     } else try self.emit(.{ .op = if (self.facts.builtins[e.id] == .float_pow) .float_pow else .float_atan2, .a = dst, .b = input, .c = args[0] });
                     return dst;
                 }

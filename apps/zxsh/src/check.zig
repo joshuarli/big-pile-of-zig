@@ -17919,9 +17919,9 @@ const Checker = struct {
             }
         }
         if (std.meta.stringToEnum(ir.IntBitset, m.name) != null) bitset: {
-            const receiver = try self.checkOperand(m.receiver);
-            if (receiver != .int) {
-                if (self.facts.table.desc(self.solver.resolve(receiver)) != .variable) break :bitset;
+            const receiver = self.solver.resolve(try self.checkOperand(m.receiver));
+            if (receiver != .int and receiver != .uint) {
+                if (self.facts.table.desc(receiver) != .variable) break :bitset;
                 try self.unifyTypes(receiver, .int, m.receiver.span);
             }
             try self.redundantParens(m.receiver, .postfix);
