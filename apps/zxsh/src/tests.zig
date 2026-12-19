@@ -10024,6 +10024,18 @@ test "a typed Result callable fails with a target-typed variant, not a message" 
     try testing.expectEqualStrings("3\n", ran.stdout);
 }
 
+test "pure assertions check the inferred result after the body" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure keep(value, allow: Bool) { assert allow; Ok(value) }
+        \\assert keep(7, true)? == 7
+        \\assert keep("rejected", false) is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(state.allocator(), "pure keep(x) { assert true; x }\n", "check.try-context");
+}
+
 test "typed Result assertions propagate only into AssertionError" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

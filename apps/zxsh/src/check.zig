@@ -8396,7 +8396,8 @@ const Checker = struct {
                 }
                 self.producer_contracts_required = true;
                 if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result and self.facts.table.desc(self.ctx.ret) != .typed_result) {
-                    return self.err("check.try-context", "`assert` requires a Result-returning context", stmt.span, "`assert` requires a Result-returning context");
+                    if (!self.ctx.inferred_pure or self.ctx.in_default) return self.err("check.try-context", "`assert` requires a Result-returning context", stmt.span, "`assert` requires a Result-returning context");
+                    try self.ctx.inferred_pure_propagations.append(self.arena, .{ .failure = assertion_family, .span = stmt.span });
                 }
                 if (self.ctx.retry_attempt) |attempt| {
                     try self.joinRetryFailure(attempt, assertion_family, stmt.span);
