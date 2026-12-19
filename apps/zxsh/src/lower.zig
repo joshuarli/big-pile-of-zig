@@ -2297,6 +2297,30 @@ const Lowerer = struct {
         }
     }
 
+    fn guardUint(self: *Lowerer, input: u32, expected: ir.Type, at: Span) Error!u32 {
+        return self.guardUintAt(input, expected, at, .value);
+    }
+
+    fn guardUintAt(self: *Lowerer, input: u32, expected: ir.Type, at: Span, site: enum { value, yield, delegation }) Error!u32 {
+        if (expected != .uint or input == ir.none or self.slots.items[input] != .int) return input;
+        const converted = try self.temp(.uint);
+        const message = try self.string(if (site == .value) "value violates UInt constraint in UInt" else "yield violates UInt constraint in UInt");
+        try self.emit(.{ .op = .require_uint, .a = converted, .b = input, .c = message + 2, .d = if (site == .yield) ir.constraint_caller_span else ir.none, .span = try self.span(at) });
+        return converted;
+    }
+
+    fn enumPayload(self: *Lowerer, e: *const ast.Expr, variant: u32, args: []const *ast.Expr) Error!u32 {
+        const ty = self.typeOf(e);
+        const fields = self.facts.table.desc(ty).enumeration.payloads.?[variant];
+        const values = try self.arena.alloc(u32, args.len);
+        // The constructor validates the payload after every operand has run.
+        for (args, values) |arg, *slot| slot.* = try self.lowerGivenArgument(arg, .snapshot);
+        for (args, values, fields) |arg, *slot, field| slot.* = try self.guardUint(slot.*, field, arg.span);
+        const result = try self.temp(ty);
+        try self.emit(.{ .op = .enum_new, .a = result, .b = variant, .c = try self.list(values) });
+        return result;
+    }
+
     fn errorPayload(self: *Lowerer, variant: types.ErrorVariant, args: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource) Error!u32 {
         const values = try self.arena.dupe(u32, try self.arguments(args, named, plan));
         for (values, variant.fields, 0..) |*value, field, position| {
@@ -2306,10 +2330,7 @@ const Lowerer = struct {
                 .named => |index| named[index].value,
                 else => unreachable,
             } else args[position];
-            const message = try self.string("value violates UInt constraint in UInt");
-            const converted = try self.temp(.uint);
-            try self.emit(.{ .op = .require_uint, .a = converted, .b = value.*, .c = message + 2, .span = try self.span(argument.span) });
-            value.* = converted;
+            value.* = try self.guardUint(value.*, field.ty, argument.span);
         }
         return self.list(values);
     }
@@ -3411,7 +3432,8 @@ const Lowerer = struct {
                         const pulled = try self.nextStreamValue(stream.slot, next, item_type, pull_span);
                         self.body.items[top].d = ir.stream_delegate_pull;
                         self.body.items[top].c = try self.span(s.span) + 1;
-                        try self.emit(.{ .op = .stream_yield, .a = pulled.item });
+                        const checked = try self.guardUintAt(pulled.item, irType(instance.ret), s.span, .delegation);
+                        try self.emit(.{ .op = .stream_yield, .a = checked });
                         try self.emit(.{ .op = .jump, .a = top });
                         self.body.items[pulled.end_branch].b = self.here();
                         try self.emit(.{ .op = .scope_leave, .span = where });
@@ -3429,7 +3451,8 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
                         const element = try self.temp(self.facts.table.item(self.slots.items[value]));
                         try self.emit(.{ .op = .list_get, .a = element, .b = value, .c = index, .span = try self.span(item.value.span) });
-                        try self.emit(.{ .op = .stream_yield, .a = element });
+                        const checked = try self.guardUintAt(element, irType(instance.ret), s.span, .yield);
+                        try self.emit(.{ .op = .stream_yield, .a = checked });
                         try self.emit(.{ .op = .inc, .a = index, .b = index, .span = try self.span(item.value.span) });
                         try self.emit(.{ .op = .jump, .a = top });
                         self.body.items[branch].c = self.here();
@@ -3441,7 +3464,8 @@ const Lowerer = struct {
                             try self.emit(.{ .op = .require_uint_record, .a = converted, .b = value, .c = message, .d = ir.constraint_caller_span, .span = try self.span(item.value.span) });
                             break :converted converted;
                         } else value;
-                        try self.emit(.{ .op = .stream_yield, .a = yielded });
+                        const checked = try self.guardUintAt(yielded, wanted, s.span, .yield);
+                        try self.emit(.{ .op = .stream_yield, .a = checked });
                     }
                     return;
                 };
@@ -4327,11 +4351,7 @@ const Lowerer = struct {
             },
             .variant_payload => |payload| {
                 if (self.facts.enum_constructors.get(e.id)) |variant| {
-                    const args = try self.arena.alloc(u32, payload.args.len);
-                    for (payload.args, args) |arg, *slot| slot.* = try self.expr(arg);
-                    const result = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .enum_new, .a = result, .b = variant, .c = try self.list(args) });
-                    return result;
+                    return self.enumPayload(e, variant, payload.args);
                 }
                 const family_type = self.typeOf(e);
                 const family = self.facts.table.desc(family_type).error_family;
@@ -4491,11 +4511,7 @@ const Lowerer = struct {
             .binary => unreachable,
             .call => |call| {
                 if (self.facts.enum_constructors.get(e.id)) |variant| {
-                    const args = try self.arena.alloc(u32, call.args.len);
-                    for (call.args, args) |arg, *slot| slot.* = try self.expr(arg);
-                    const result = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .enum_new, .a = result, .b = variant, .c = try self.list(args) });
-                    return result;
+                    return self.enumPayload(e, variant, call.args);
                 }
                 const result_constructor = self.facts.generic_constructors.get(e.id) orelse self.facts.builtins[e.id];
                 if (result_constructor == .authored_proc_error) {
@@ -4970,11 +4986,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.enum_constructors.get(e.id)) |ordinal| {
-                    const args = try self.arena.alloc(u32, m.args.len);
-                    for (m.args, args) |arg, *slot| slot.* = try self.expr(arg);
-                    const result = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .enum_new, .a = result, .b = ordinal, .c = try self.list(args) });
-                    return result;
+                    return self.enumPayload(e, ordinal, m.args);
                 }
                 if (self.facts.builtins[e.id] == .indexed_closed_call or self.facts.builtins[e.id] == .field_closed_call) {
                     const receiver = if (self.facts.builtins[e.id] == .field_closed_call) field: {
@@ -5433,13 +5445,15 @@ const Lowerer = struct {
                     const original = try self.temp(ty);
                     try self.copyInto(original, receiver);
                     const map = self.facts.table.desc(ty).map;
-                    const key = try self.mapSetArgument(m.args[0], map.key);
+                    const key = try self.mapSetKey(m.args[0], map.key);
                     const updated = try self.temp(ty);
                     if (lookup_builtin == .map_remove) {
                         try self.emit(.{ .op = .map_remove, .a = updated, .b = try self.list(&.{ original, key }) });
                     } else {
                         const push = lookup_builtin == .map_push;
-                        const value = try self.mapSetArgument(m.args[1], if (push) self.facts.table.item(map.value) else map.value);
+                        const input = try self.lowerGivenArgument(m.args[1], .snapshot);
+                        const expected = if (push) self.facts.table.item(map.value) else map.value;
+                        const value = try self.guardUint(input, self.facts.table.view().present(expected), m.args[1].span);
                         try self.emit(.{ .op = if (push) .map_push else .map_set, .a = updated, .b = try self.list(&.{ original, key, value }), .span = try self.span(e.span) });
                     }
                     return updated;
@@ -6374,7 +6388,7 @@ const Lowerer = struct {
         return self.expr(parents);
     }
 
-    fn mapSetArgument(self: *Lowerer, expression: *const ast.Expr, expected: ir.Type) Error!u32 {
+    fn mapSetKey(self: *Lowerer, expression: *const ast.Expr, expected: ir.Type) Error!u32 {
         const input = try self.lowerGivenArgument(expression, .snapshot);
         if (self.facts.table.view().present(expected) != .uint or self.slots.items[input] != .int) return input;
         const converted = try self.temp(.uint);
@@ -8105,7 +8119,7 @@ const Lowerer = struct {
                 return;
             }
         }
-        try self.copyInto(dst, source);
+        try self.copyInto(dst, try self.guardUint(source, dest_type, at));
     }
 
     fn mapValidationMode(self: *Lowerer, fatal: u32) u32 {

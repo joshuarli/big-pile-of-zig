@@ -1272,7 +1272,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .require_uint => {
             if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or (inst.c == ir.none and (f.ret != .uint or f.kind == .entry or f.kind == .@"test")) or (inst.c != ir.none and inst.c >= 2 and inst.c - 2 >= p.strings.len)) return "bad require_uint";
-            if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !pure or inst.c == ir.none or inst.c < 2)) return "bad unsigned argument span";
+            if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !(pure or f.kind == .stream) or inst.c == ir.none or inst.c < 2)) return "bad unsigned argument span";
         },
         .require_uint_schema => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or inst.c > 3 or (inst.c == 1 and s.table().desc(f.ret) != .result) or ((inst.c == 1 or inst.c == 2) and (p.spans.len < 2 or inst.span > p.spans.len - 2))) return "bad require_uint_schema",
         .require_uint_list => {

@@ -4999,7 +4999,7 @@ const Checker = struct {
                 if (implicit_message) fields[0] = .{ .name = "message", .ty = .str };
                 for (variant.fields, fields[0..variant.fields.len], 0..) |field, *field_target, fi| {
                     const field_type = try self.resolveType(field.ty);
-                    if (!field_type.isScalar() and !field_type.isOwnedHandle() and !self.facts.table.view().isOptionalErrorField(field_type)) {
+                    if (!self.facts.table.view().isErrorField(field_type)) {
                         try self.unsupported(field.ty.span, "a non-scalar error field");
                         valid = false;
                     }
@@ -10164,7 +10164,7 @@ const Checker = struct {
             } else if (self.facts.table.isOpen(prior) or self.facts.table.isOpen(actual)) {
                 try self.unifyTypes(prior, actual, arm.value.span);
                 joined = try self.solver.substitute(prior, &.{}, &.{});
-            } else if (prior != actual and self.facts.table.view().recordUintConvertible(actual, prior)) {
+            } else if ((prior == .uint and actual == .int) or (prior != actual and self.facts.table.view().recordUintConvertible(actual, prior))) {
                 joined = prior;
             } else if (prior != .unit and actual != .unit and self.facts.table.view().recordUintConvertible(prior, actual)) {
                 joined = actual;
@@ -14734,7 +14734,7 @@ const Checker = struct {
                     try self.unifyTypes(then, otherwise, if (record_join) i.otherwise.span else e.span);
                     return self.solver.substitute(then, &.{}, &.{});
                 }
-                if (self.facts.table.view().recordUintConvertible(otherwise, then)) return then;
+                if ((then == .uint and otherwise == .int) or self.facts.table.view().recordUintConvertible(otherwise, then)) return then;
                 if (self.facts.table.view().recordUintConvertible(then, otherwise)) return otherwise;
                 if (self.facts.table.assignable(then, otherwise)) return otherwise;
                 if (self.facts.table.assignable(otherwise, then)) return then;
@@ -16353,7 +16353,10 @@ const Checker = struct {
                     }
                 }
             }
-            if (scope.expected) |want| return self.checkArgAs(value, want);
+            if (scope.expected) |want| {
+                if (scope.kind == .stream and want == .uint) return self.checkUintArgAs(value, want);
+                return self.checkArgAs(value, want);
+            }
         }
         const context_item = scope.expected orelse scope.item;
         if (scope.kind == .collect and context_item == null and splice and value.kind == .list and value.kind.list.len == 0) {
@@ -16453,6 +16456,7 @@ const Checker = struct {
             if (self.facts.table.isOpen(prior) or self.facts.table.isOpen(item)) {
                 try self.unifyTypes(prior, item, value.span);
             } else if (scope.expected != null) {
+                if (scope.kind == .stream and prior == .uint and item == .int) return;
                 try self.mismatch(value.span, prior, item);
             } else if (prior == .poison or item == .poison or self.facts.table.assignable(item, prior)) {
                 return;
@@ -16619,9 +16623,14 @@ const Checker = struct {
             inference.empty.deinit(self.arena);
         }
         var inferred = try self.listItemType(items[0], null, scope);
+        var needs_uint_check = false;
         for (items[1..]) |item| {
             if (item.kind == .list) self.list_expected = inferred;
             const actual = try self.listItemType(item, null, scope);
+            if (inferred == .uint and actual == .int) {
+                needs_uint_check = true;
+                continue;
+            }
             if (inferred == .erased_record and self.facts.table.view().isRecord(actual)) continue;
             if (actual == .erased_record and self.facts.table.view().isRecord(inferred)) {
                 inferred = .erased_record;
@@ -16673,6 +16682,8 @@ const Checker = struct {
             }
         }
         if (inferred == .poison) return .poison;
+        // A later Any element can widen the whole list before publication.
+        if (inferred == .uint and needs_uint_check) try self.facts.uint_list_inputs.put(self.arena, e.id, (try self.listOf(.int)).?);
         return try self.listOf(try self.solver.substitute(inferred, &.{}, &.{})) orelse {
             try self.unsupported(items[0].span, "a list of this type");
             return .poison;
@@ -24809,7 +24820,9 @@ const Checker = struct {
             try self.err("check.arity", message, e.span, message);
             return .poison;
         }
-        for (args, constructor.fields) |arg, field| try self.checkArgAs(arg, field);
+        for (args, constructor.fields) |arg, field| {
+            if (field == .uint) try self.checkUintArgAs(arg, field) else try self.checkArgAs(arg, field);
+        }
         try self.facts.enum_constructors.put(self.arena, e.id, constructor.variant);
         return constructor.ty;
     }
