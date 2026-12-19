@@ -4870,6 +4870,39 @@ test "map element assignment preserves aliases" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "generic locals check each compound result against the original storage type" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const ran = try runCounted(arena,
+        \\pure bump(a, b) { var x = a; x += b; x *= b; x -= b; x /= b; x }
+        \\pure append(a, b) { var x = a; x += b; x }
+        \\pure scale(a, b) { var x = a; x *= b; x /= b; x }
+        \\assert bump(10, 2) == 11
+        \\assert bump(1.5, 2.0) == 2.5
+        \\assert append("a", "b") == "ab"
+        \\let input = [1]
+        \\assert append(input, [2]) == [1, 2]
+        \\assert input == [1]
+        \\assert scale(2s, 2) == 2s
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    for ([_][]const u8{
+        "pure f(a,b) { var x = a; x += b; x }\nlet _ = f([1], [true])\n",
+        "pure f(a,b) { var x = a; x -= b; x }\nlet n: UInt = 1\nlet _ = f(n, n)\n",
+        "pure f(a,b) { var x = a; x *= b; x }\nlet _ = f(1, 2s)\n",
+        "pure f(a,b) { var x = a; x /= b; x }\nlet _ = f(2s, 1s)\n",
+        "pure f(a,b) { var x = a; x /= b; x }\nlet _ = f(1.5, 1)\n",
+    }) |source| {
+        const result = try zxsh.prepare(arena, "compound.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expect(!result.rejected.hasUnsupported());
+        try testing.expectEqualStrings("check.operator-type", result.rejected.diagnostics[0].code);
+    }
+}
+
 test "inferred places retain the receiver storage contract at each call" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

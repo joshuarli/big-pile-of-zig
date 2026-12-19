@@ -600,7 +600,7 @@ const PipelineKeyDomain = enum { sort, count };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
-    kind: enum { equality, ordering, integer_add, generic_add, generic_mul, generic_rem, recursive_add, subtract, uint_div, membership, grounded_membership },
+    kind: enum { equality, ordering, integer_add, generic_add, generic_mul, generic_rem, recursive_add, subtract, uint_div, generic_div, membership, grounded_membership },
     left: Type,
     right: Type,
     expression: u32 = 0,
@@ -698,7 +698,7 @@ const StoreRequirement = struct {
     destination: Type,
     value: Type,
     span: Span,
-    kind: enum { field, add, record_copy, record_argument, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
+    kind: enum { field, add, sub, mul, div, record_copy, record_argument, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
     when_present: ?Type = null,
     literal: u32 = 0,
 };
@@ -9226,6 +9226,31 @@ const Checker = struct {
             if (a.op == .set and try self.checkCopiedStore(stmt, binding, value_ty)) return;
             const list_append = a.op == .add and binding.ref == .local and self.isList(value_ty) and
                 (self.facts.table.desc(binding.ty) == .variable or self.isList(binding.ty));
+            // A generic local keeps its initializer's type. The operand may have
+            // a different type (Duration *= Int), so check the result per call.
+            if (a.op != .set and a.op != .rem and binding.ref == .local and
+                self.facts.table.desc(self.solver.resolve(binding.ty)) == .variable and
+                self.facts.table.desc(self.solver.resolve(value_ty)) == .variable and
+                self.ctx.func != null and self.facts.funcs[self.ctx.func.?].signature == .active and
+                !try self.inferredPresence(a.value))
+            {
+                try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .store = .{
+                    .destination = binding.ty,
+                    .value = value_ty,
+                    .span = a.value.span,
+                    .kind = switch (a.op) {
+                        .add => .add,
+                        .sub => .sub,
+                        .mul => .mul,
+                        .div => .div,
+                        .set, .rem => unreachable,
+                    },
+                } });
+                self.invalidate(binding.ref);
+                try self.capture(binding.ref);
+                try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                return;
+            }
             const same_item = if (a.op == .set and binding.ref == .local and !try self.inferredPresence(a.value)) item: {
                 if (self.solver.resolve(binding.ty) == self.solver.resolve(value_ty)) break :item true;
                 const function = self.ctx.func orelse break :item false;
@@ -28991,7 +29016,7 @@ const Checker = struct {
             const arithmetic = requirement.selection.binary_arithmetic;
             const right = try self.solver.substitute(arithmetic.right, &.{}, &.{});
             const result: ?Type = switch (arithmetic.operation) {
-                .divide => if ((receiver == .int or receiver == .uint) and (right == .int or right == .uint)) .int else if (receiver == .float and right == .float) .float else if (receiver == .duration and right == .int) .duration else if (receiver == .duration and right == .duration) .int else null,
+                .divide => divisionResult(receiver, right),
                 .subtract => if ((receiver == .int or receiver == .uint) and (right == .int or right == .uint)) .int else if (receiver == .float and right == .float) .float else if (receiver == .duration and right == .duration) .duration else if (receiver == right and self.facts.table.desc(receiver) == .set) receiver else null,
             };
             const ty = result orelse {
@@ -29528,13 +29553,28 @@ const Checker = struct {
     fn checkStoreRequirement(self: *Checker, store: StoreRequirement, at: Span) error{OutOfMemory}!bool {
         if (store.when_present == .null and store.kind != .unsigned_local) return true;
         const view = self.facts.table.view();
-        if (store.kind != .add and view.assignable(store.value, store.destination)) return true;
         switch (store.kind) {
-            .add => {
-                if (!try self.checkBinaryRequirement(.{ .kind = .generic_add, .left = store.destination, .right = store.value }, at)) return false;
-                // Integer addition produces Int even for unsigned operands.
-                if (store.destination != .uint) return true;
-                const message = "callable application requirement failed: operation requires UInt, found Int";
+            .add, .sub, .mul, .div => {},
+            else => if (view.assignable(store.value, store.destination)) return true,
+        }
+        switch (store.kind) {
+            .add, .sub, .mul, .div => {
+                const left = store.destination;
+                const right = store.value;
+                if (!try self.checkBinaryRequirement(.{ .kind = switch (store.kind) {
+                    .add => .generic_add,
+                    .sub => .subtract,
+                    .mul => .generic_mul,
+                    .div => .generic_div,
+                    else => unreachable,
+                }, .left = left, .right = right }, at)) return false;
+                const result: Type = if (store.kind == .div)
+                    divisionResult(left, right).?
+                else if (store.kind == .mul and right == .duration)
+                    .duration
+                else if (left == .uint) .int else left;
+                if (result == left) return true;
+                const message = try self.diags.fmt("callable application requirement failed: operation requires {s}, found {s}", .{ try self.typeName(left), try self.typeName(result) });
                 try self.err("check.operator-type", message, at, message);
             },
             .record_argument => {
@@ -29909,6 +29949,7 @@ const Checker = struct {
                 (self.facts.table.isList(left) and self.facts.table.isList(right) and self.facts.table.item(left) == self.facts.table.item(right)),
             .generic_mul => ((left == .int or left == .uint) and (right == .int or right == .uint)) or (left == .float and right == .float) or (left == .duration and right == .int) or (left == .int and right == .duration),
             .generic_rem => (left == .int or left == .uint) and (right == .int or right == .uint),
+            .generic_div => divisionResult(left, right) != null,
             .uint_div => ((left == .int or left == .uint) and (right == .int or right == .uint)) or
                 (left == .duration and right == .duration),
             .recursive_add => left == right and (left == .int or left == .float),
@@ -29920,7 +29961,7 @@ const Checker = struct {
         const message = switch (requirement.kind) {
             .membership, .grounded_membership => unreachable,
             .ordering => try self.diags.fmt("callable application requirement failed: OrderingOperand does not support {s}", .{try self.typeName(left)}),
-            .uint_div => if (left == .duration)
+            .uint_div, .generic_div => if (requirement.kind == .uint_div and left == .duration)
                 try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(left)})
             else
                 try self.diags.fmt("callable application requirement failed: Divide is not defined for {s} and {s}", .{ try self.typeName(left), try self.typeName(right) }),
@@ -30627,6 +30668,14 @@ fn orderingOperand(ty: Type) bool {
         .int, .uint, .float, .duration, .str => true,
         else => false,
     };
+}
+
+fn divisionResult(left: Type, right: Type) ?Type {
+    if ((left == .int or left == .uint) and (right == .int or right == .uint)) return .int;
+    if (left == .float and right == .float) return .float;
+    if (left == .duration and right == .int) return .duration;
+    if (left == .duration and right == .duration) return .int;
+    return null;
 }
 
 fn subtractionResult(operand: Type) ?Type {
