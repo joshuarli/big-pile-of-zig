@@ -3914,7 +3914,7 @@ const Lowerer = struct {
     }
 
     fn checkedSpawnWord(self: *Lowerer, word: ast.Word, value: u32) Error!u32 {
-        const validation: ir.SpawnOperandCheck = if (word.parts.len == 1 and word.parts[0] == .value) .argv_item else .word;
+        const validation: ir.SpawnOperandCheck = if (self.slots.items[value] == .path or (word.parts.len == 1 and word.parts[0] == .value)) .argv_item else .word;
         try self.emit(.{ .op = .spawn_operand_check, .a = value, .b = @intFromEnum(validation), .span = try self.span(word.span) });
         return value;
     }
@@ -3938,7 +3938,40 @@ const Lowerer = struct {
             const ty = self.typeOf(value);
             if (ty == .path or self.facts.table.view().isList(ty)) return self.expr(value);
         }
+        for (word.parts) |part| {
+            if (part != .value or !self.nativePath(part.value)) continue;
+            var operands: std.ArrayList(u32) = .empty;
+            for (word.parts) |fragment| try operands.append(self.arena, switch (fragment) {
+                .text => |t| try self.constStr(t),
+                .value => |inner| try self.pathFragment(inner),
+            });
+            return self.interpolatePath(.path, operands.items, word.span);
+        }
         return self.wordText(word);
+    }
+
+    fn nativePath(self: *Lowerer, e: *const ast.Expr) bool {
+        const ty = self.typeOf(e);
+        return ty == .path or ty == .rel_path;
+    }
+
+    fn pathFragment(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        return if (self.nativePath(e)) self.expr(e) else self.displayed(e);
+    }
+
+    fn interpolatePath(self: *Lowerer, ty: ir.Type, operands: []const u32, at: Span) Error!u32 {
+        const dst = try self.temp(ty);
+        try self.emit(.{ .op = .path_interpolate, .a = dst, .b = try self.list(operands), .span = try self.span(at) });
+        return dst;
+    }
+
+    fn padFragment(self: *Lowerer, value: u32, following: []const ast.FPart) Error!u32 {
+        if (following.len == 0 or following[0] != .pad) return value;
+        const pad = following[0].pad;
+        const dst = try self.temp(if (self.slots.items[value] == .str) .str else .path);
+        try self.ints.append(self.arena, pad.width);
+        try self.emit(.{ .op = .str_pad, .a = dst, .b = value, .c = @intCast(self.ints.items.len - 1), .d = @intFromEnum(pad.kind) });
+        return dst;
     }
 
     fn wordText(self: *Lowerer, word: ast.Word) Error!u32 {
@@ -4455,13 +4488,7 @@ const Lowerer = struct {
                         .expr => |inner| try self.displayed(inner),
                         .pad => continue,
                     };
-                    const piece = if (index + 1 < parts.len and parts[index + 1] == .pad) padded: {
-                        const pad = parts[index + 1].pad;
-                        const dst = try self.temp(.str);
-                        try self.ints.append(self.arena, pad.width);
-                        try self.emit(.{ .op = .str_pad, .a = dst, .b = shown, .c = @intCast(self.ints.items.len - 1), .d = @intFromEnum(pad.kind) });
-                        break :padded dst;
-                    } else shown;
+                    const piece = try self.padFragment(shown, parts[index + 1 ..]);
                     result = if (result) |acc| blk: {
                         const joined = try self.temp(.str);
                         try self.emit(.{ .op = .concat, .a = joined, .b = acc, .c = piece });
@@ -4472,18 +4499,16 @@ const Lowerer = struct {
             },
             .fpath => |parts| {
                 var operands: std.ArrayList(u32) = .empty;
-                for (parts) |part| {
+                for (parts, 0..) |part, index| {
                     const value = switch (part) {
                         .text => |t| try self.constStr(t),
                         .dollar_name => |d| try self.constStr(self.source.slice(d.span)),
-                        .expr => |inner| if (self.typeOf(inner) == .path or self.typeOf(inner) == .rel_path) try self.expr(inner) else try self.displayed(inner),
-                        .pad => unreachable,
+                        .expr => |inner| try self.pathFragment(inner),
+                        .pad => continue,
                     };
-                    try operands.append(self.arena, value);
+                    try operands.append(self.arena, try self.padFragment(value, parts[index + 1 ..]));
                 }
-                const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .path_interpolate, .a = dst, .b = try self.list(operands.items), .span = try self.span(e.span) });
-                return dst;
+                return self.interpolatePath(self.typeOf(e), operands.items, e.span);
             },
             .name => |name| {
                 if (self.facts.builtins[e.id] == .enum_variant) {

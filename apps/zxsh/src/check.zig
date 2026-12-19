@@ -26399,18 +26399,19 @@ const Checker = struct {
         for (parts, 0..) |part, i| switch (part) {
             .text => |bytes| try written.appendSlice(self.arena, bytes),
             .dollar_name => |name| try written.appendSlice(self.arena, self.source.slice(name.span)),
-            .pad => unreachable,
+            .pad => continue,
             .expr => |value| {
                 const ty = self.facts.types[value.id];
                 if (ty == .poison) return false;
+                const unformatted_relative = ty == .rel_path and (i + 1 == parts.len or parts[i + 1] != .pad);
                 const before_slash = written.items.len == 0 or written.items[written.items.len - 1] == '/';
                 const after_slash = i + 1 == parts.len or (parts[i + 1] == .text and std.mem.startsWith(u8, parts[i + 1].text, "/"));
-                if (ty != .rel_path or !before_slash or !after_slash) {
+                if (!unformatted_relative or !before_slash or !after_slash) {
                     try self.diags.add(.{
                         .code = "check.validated-literal",
                         .span = value.span,
-                        .message = if (ty != .rel_path) try self.diags.fmt("this path interpolates a {s}, so it is not a RelPath", .{try self.typeName(ty)}) else "this interpolation is not set off by `/`, so the path is not a RelPath",
-                        .label = if (ty != .rel_path) "only an unformatted RelPath keeps an interpolating path a RelPath" else "write `/` between an interpolated path and its neighbours",
+                        .message = if (!unformatted_relative) try self.diags.fmt("this path interpolates a {s}, so it is not a RelPath", .{try self.typeName(ty)}) else "this interpolation is not set off by `/`, so the path is not a RelPath",
+                        .label = if (!unformatted_relative) "only an unformatted RelPath keeps an interpolating path a RelPath" else "write `/` between an interpolated path and its neighbours",
                         .note = note,
                     });
                     return false;

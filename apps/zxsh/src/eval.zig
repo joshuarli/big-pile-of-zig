@@ -20291,9 +20291,17 @@ const Machine = struct {
                     self.store(&s[inst.a], if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
                 },
                 .str_pad => {
-                    const shown = s[inst.b].str.bytes;
+                    const native = s[inst.b] == .path;
+                    const shown = commandWordBytes(s[inst.b]);
                     const width: usize = @intCast(self.p.ints[inst.c]);
-                    const length = std.unicode.utf8CountCodepoints(shown) catch shown.len;
+                    // A path's display determines the width, but padding must
+                    // surround the original bytes, including malformed UTF-8.
+                    const length = std.unicode.utf8CountCodepoints(shown) catch count: {
+                        if (!native) break :count shown.len;
+                        const display = try lossyUtf8(self.heap, shown);
+                        defer self.heap.free(display);
+                        break :count std.unicode.utf8CountCodepoints(display) catch unreachable;
+                    };
                     if (length >= width) {
                         self.store(&s[inst.a], share(s[inst.b]));
                         continue;
@@ -20317,7 +20325,7 @@ const Machine = struct {
                             @memcpy(padded[sign + fill ..], shown[sign..]);
                         },
                     }
-                    self.store(&s[inst.a], try self.ownStr(padded));
+                    self.store(&s[inst.a], if (native) try self.ownPath(padded) else try self.ownStr(padded));
                 },
                 .str_upper => {
                     const bytes = unicode_text.xsh.upper(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {
