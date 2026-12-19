@@ -6329,7 +6329,9 @@ const Checker = struct {
                         const failure = self.ctx.inferred_nominal_failure.?;
                         if (result == .typed_result and result.typed_result.failure != failure) {
                             try self.unsupported(func.body.span, "inferred mixed Result failure types");
-                        } else if (result != .typed_result) info.ret = try self.facts.table.typedResult(self.arena, inferred, failure);
+                        } else if (result != .typed_result and result != .result) {
+                            info.ret = try self.facts.table.typedResult(self.arena, inferred, failure);
+                        }
                     } else if (result == .typed_result and self.ctx.inferred_failure == .ordinary and self.facts.table.desc(result.typed_result.failure) == .error_family) {
                         info.ret = try self.facts.table.result(self.arena, result.typed_result.item);
                     } else if (result != .result and result != .typed_result) {
