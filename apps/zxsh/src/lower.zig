@@ -3745,7 +3745,7 @@ const Lowerer = struct {
                 try slots.appendSlice(self.arena, self.extra.items[operands + 1 ..][0..len]);
                 if (i < capture.tail.len) command_node = capture.tail[i];
             }
-            const dst = try self.temp(self.typeOf(e));
+            const dst = try self.temp(if (capture.redirected_statement) .bytes else self.typeOf(e));
             try self.emit(.{
                 .op = .run_pipeline_capture,
                 .a = dst,
@@ -3754,7 +3754,7 @@ const Lowerer = struct {
                 .d = @intFromEnum(runForm(capture.form)),
                 .span = try self.span(e.span),
             });
-            return dst;
+            return if (capture.redirected_statement) ir.none else dst;
         }
         const operands = try self.runOperands(capture.command, self.runFlags(capture.command), at, false);
         const dst = try self.temp(self.typeOf(e));
@@ -3869,7 +3869,7 @@ const Lowerer = struct {
                 const slot = if (redirect.stream == .stdin and flags.stdin == .bytes)
                     try self.expr(redirect.target.parts[0].value)
                 else
-                    try self.checkedSpawnWord(redirect.target, try self.wordText(redirect.target));
+                    try self.checkedSpawnWord(redirect.target, try self.redirectText(redirect.target));
                 redirect_slots.set(redirect.stream, slot);
                 redirects = redirects[1..];
             } else {
@@ -3889,6 +3889,14 @@ const Lowerer = struct {
         }
         try args.appendSlice(self.arena, overlays.items);
         return self.list(args.items);
+    }
+
+    fn redirectText(self: *Lowerer, word: ast.Word) Error!u32 {
+        if (word.bare == .ident and word.parts[0] == .value) {
+            const name = word.parts[0].value;
+            if (self.facts.literal_redirects.contains(name.id)) return self.constStr(name.kind.name);
+        }
+        return self.wordText(word);
     }
 
     fn overlayText(self: *Lowerer, word: ast.Word, spawned: bool) Error!u32 {
