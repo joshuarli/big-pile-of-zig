@@ -4332,20 +4332,7 @@ pub const Findings = struct {
     fn legacyTestProc(self: *Findings, stmt: *const ast.Stmt, f: anytype) !void {
         if (f.kind != .proc) return;
         if (!std.mem.startsWith(u8, f.name, "test_")) return;
-        const path = self.source.pathAt(stmt.span.start);
-        var in_root = false;
-        for (self.keyed.test_roots) |root| {
-            const trimmed = std.mem.trim(u8, root, "/");
-            if (trimmed.len == 0) continue;
-            if (std.mem.startsWith(u8, path, trimmed) and (path.len == trimmed.len or path[trimmed.len] == '/')) {
-                in_root = true;
-            }
-            if (std.mem.indexOf(u8, path, trimmed)) |at| {
-                const after = at + trimmed.len;
-                if ((at == 0 or path[at - 1] == '/') and (after == path.len or path[after] == '/')) in_root = true;
-            }
-        }
-        if (!in_root) return;
+        if (!self.keyed.test_file) return;
         var head_end = f.body.span.start;
         while (head_end > stmt.span.start and (self.source.text[head_end - 1] == ' ' or self.source.text[head_end - 1] == '\t' or self.source.text[head_end - 1] == '\n' or self.source.text[head_end - 1] == '{')) head_end -= 1;
         const head_span: Span = .{ .start = stmt.span.start, .end = head_end };
