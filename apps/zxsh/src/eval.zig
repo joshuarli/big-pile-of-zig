@@ -8452,7 +8452,10 @@ const Machine = struct {
         if (builtin.os.tag == .linux) {
             const linux = std.os.linux;
             var st: linux.Statx = undefined;
-            const mask: linux.STATX = .{ .TYPE = true, .MODE = true, .NLINK = true, .UID = true, .GID = true, .ATIME = true, .MTIME = true, .CTIME = true, .INO = true, .SIZE = true, .BLOCKS = true, .BTIME = true };
+            // XSH's musl metadata API lacks creation time. statx may still
+            // supply fields outside the requested mask.
+            const request_birth = !builtin.abi.isMusl();
+            const mask: linux.STATX = .{ .TYPE = true, .MODE = true, .NLINK = true, .UID = true, .GID = true, .ATIME = true, .MTIME = true, .CTIME = true, .INO = true, .SIZE = true, .BLOCKS = true, .BTIME = request_birth };
             const flags: u32 = if (path == null) 0x1000 else if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW;
             const code = std.posix.errno(std.c.statx(if (fd == -1) std.c.AT.FDCWD else fd, path orelse "", flags, mask, &st));
             if (code != .SUCCESS) return .{ .errno = code };
@@ -8472,7 +8475,7 @@ const Machine = struct {
                 .atime_ns = hostTime(st.atime.sec, st.atime.nsec),
                 .mtime_ns = hostTime(st.mtime.sec, st.mtime.nsec),
                 .ctime_ns = hostTime(st.ctime.sec, st.ctime.nsec),
-                .birth_ns = if (st.mask.BTIME and st.btime.sec >= 0) hostTime(st.btime.sec, st.btime.nsec) else null,
+                .birth_ns = if (request_birth and st.mask.BTIME and st.btime.sec >= 0) hostTime(st.btime.sec, st.btime.nsec) else null,
             } };
         }
         var st: std.c.Stat = undefined;
@@ -16758,6 +16761,7 @@ const Machine = struct {
             .cli_stop = failure.cli_stop,
             .kind = failure.kind,
             .label = failure.kind_label,
+            .errno = failure.errno,
             .origin = null,
             .payload_span = failure.payload_span,
             .cleanup_rendered = failure.cleanup_rendered,

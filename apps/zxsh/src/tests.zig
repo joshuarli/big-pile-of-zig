@@ -11641,6 +11641,52 @@ test "crypto.ed25519_verify checks RFC 8032 vectors and malformed inputs" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "try preserves native read errno across procedure calls and leaves decoding errors unnumbered" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc read_missing(path: Path) [fs, error] -> Bytes {
+        \\  path.read_bytes()?
+        \\}
+        \\let root = fs.tempdir()?
+        \\let root_path = root.host_path()?
+        \\let path = fp"{root_path}/missing"
+        \\if let Err(failure) = try { path.read_text()? } {
+        \\  assert (failure.errno ?? -1) == 2
+        \\} else { assert false }
+        \\if let Err(failure) = try { read_missing(path) } {
+        \\  assert (failure.errno ?? -1) == 2
+        \\} else { assert false }
+        \\path.write(b"\xff")?
+        \\if let Err(failure) = try { path.read_text()? } {
+        \\  assert failure.errno == null
+        \\} else { assert false }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Linux musl path and descriptor metadata omit creation time" {
+    if (@import("builtin").os.tag != .linux or !@import("builtin").abi.isMusl()) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let root = fs.tempdir()?
+        \\let root_path = root.host_path()?
+        \\let host_path = fp"{root_path}/data"
+        \\host_path.write("abc")?
+        \\let fd = unix.open_fd(host_path, nonblock: false)?
+        \\let named = fs.stat(host_path)?
+        \\let opened = unix.fd_stat(fd)?
+        \\unix.close_fd(fd)
+        \\assert named.birth_ns == null
+        \\assert opened.birth_ns == null
+        \\assert named.mtime_ns == opened.mtime_ns
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "unix.fd_stat reads descriptor metadata and reports a closed descriptor" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
