@@ -425,7 +425,7 @@ pub const EffectSet = std.EnumSet(ast.Effect);
 /// call to a proc whose effects it inherits.
 pub const EffectSite = union(enum) {
     direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false, needs_result: bool = false, note: ?[]const u8 = null, guards: []const u32 = &.{}, check_exclusions: bool = true },
-    call: struct { callee: u32, span: Span, expression: ?u32 = null, source: ?*const ast.Expr = null, handles_error: bool = false, guards: []const u32 = &.{} },
+    call: struct { callee: u32, span: Span, expression: ?u32 = null, source: ?*const ast.Expr = null, handles_error: bool = false, unit_statement: bool = false, guards: []const u32 = &.{} },
     erased_call: struct { span: Span, name: []const u8 },
 };
 
@@ -1551,7 +1551,7 @@ const Context = struct {
     func: ?u32,
     ret: Type,
     inferred_ret: bool = false,
-    bare_unit_return_seen: bool = false,
+    bare_unit_return: ?Span = null,
     inferred_pure: bool = false,
     pure_exit: bool = false,
     inferred_proc: bool = false,
@@ -6245,6 +6245,7 @@ const Checker = struct {
             if (param.ty) |annotation| self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].schema_context = try self.annotationContext(annotation, info.module);
         }
         try self.checkBody(func.body, info.ret);
+        if (self.ctx.inferred_ret and !self.ctx.inferred_proc and !self.ctx.inferred_pure) try self.checkDefaultProcReturns();
         if (self.ctx.inferred_pure) {
             if (self.ctx.pure_exit and !self.ctx.return_reachable and self.ctx.inferred_type == null and !self.ctx.inferred_poison) {
                 const message = try self.diags.fmt("pure `{s}` needs a return annotation: its return shape is underdetermined", .{func.name});
@@ -7100,26 +7101,49 @@ const Checker = struct {
         return .poison;
     }
 
-    fn rejectValueAfterBareReturn(self: *Checker, found: Type, span: Span) error{OutOfMemory}!void {
-        const function = self.ctx.func.?;
-        const produced = switch (self.facts.table.desc(found)) {
-            .result => |item| item,
-            else => found,
-        };
-        if (produced == .unit) return;
-        const body = self.facts.funcs[function].decl.body.span;
-        const opening: Span = .{ .start = body.start, .end = body.start + 1 };
-        if (self.callsItself(function)) {
-            const label = try self.diags.fmt("expected Unit, found {s}", .{try self.typeName(produced)});
-            const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = opening, .label = "type inference started here" }});
-            return self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = span, .label = label, .secondary = secondary });
+    fn checkDefaultProcReturns(self: *Checker) error{OutOfMemory}!void {
+        for (self.ctx.inferred_returns.items) |candidate| {
+            const bare = self.ctx.bare_unit_return orelse {
+                try self.unsupported(candidate.span, "an inferred return type");
+                continue;
+            };
+            const value_first = candidate.span.start < bare.start;
+            const item = switch (self.facts.table.desc(candidate.ty)) {
+                .result => |payload| payload,
+                else => candidate.ty,
+            };
+            if (item == .unit) {
+                if (value_first) try self.unsupported(candidate.span, "an inferred return type");
+                continue;
+            }
+            const span = if (value_first) bare else candidate.span;
+            const function = self.ctx.func.?;
+            for (self.facts.funcs[function].sites.items) |site| {
+                if (site != .call or !site.call.unit_statement) continue;
+                const peer = site.call.callee;
+                if (peer != function and !self.callsFunction(peer, function)) continue;
+                const start = self.facts.funcs[peer].decl.body.span.start;
+                const origin: Span = .{ .start = start, .end = start + 1 };
+                const expected: Type = if (value_first) item else .unit;
+                const found: Type = if (value_first) .unit else item;
+                const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(expected), try self.typeName(found) });
+                const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = origin, .label = "type inference started here" }});
+                return self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = span, .label = label, .secondary = secondary });
+            }
+            if (self.callsFunction(function, function)) {
+                const value = if (self.isResultType(candidate.ty)) try self.inferredReturnTypeName(candidate.ty) else try self.diags.fmt("Result[{s}, <unknown>]", .{try self.typeName(item)});
+                const unit = "Result[Unit, Error]";
+                const message = try self.diags.fmt("incompatible recursive proc completions `{s}` and `{s}`", .{ if (value_first) value else unit, if (value_first) unit else value });
+                return self.err("check.type-mismatch", message, span, message);
+            }
+            _ = try self.rejectProcCompletion(item, .unit, span);
+            return;
         }
-        _ = try self.rejectProcCompletion(produced, .unit, span);
     }
 
-    fn callsItself(self: *const Checker, function: u32) bool {
+    fn callsFunction(self: *const Checker, function: u32, target: u32) bool {
         for (self.facts.funcs[function].expressions.items) |id| {
-            if (self.facts.calls[id] == function) return true;
+            if (self.facts.calls[id] == target) return true;
         }
         return false;
     }
@@ -8498,8 +8522,7 @@ const Checker = struct {
                     if (self.ctx.in_test and self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.item == .unit) return;
                     if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(ty, stmt.span, true);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) {
-                        if (self.ctx.bare_unit_return_seen) return self.rejectValueAfterBareReturn(ty, stmt.span);
-                        return self.unsupported(stmt.span, "an inferred return type");
+                        return self.ctx.inferred_returns.append(self.arena, .{ .ty = ty, .span = stmt.span, .explicit_return = true });
                     }
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
                     const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and !self.isResultType(ty)) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
@@ -8515,7 +8538,7 @@ const Checker = struct {
                         if (self.facts.funcs[function].decl.kind == .stream) return;
                     }
                     if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(.unit, stmt.span, true);
-                    if (self.ctx.inferred_ret) self.ctx.bare_unit_return_seen = true;
+                    if (self.ctx.inferred_ret and self.ctx.bare_unit_return == null) self.ctx.bare_unit_return = stmt.span;
                     const expected = switch (self.facts.table.desc(self.ctx.ret)) {
                         .result => |item| item,
                         .typed_result => |result| if (result.item == .unit) .unit else self.ctx.ret,
@@ -27676,7 +27699,8 @@ const Checker = struct {
                 }
             } else unsolved_retry_call = true;
         } else if (self.ctx.in_recovery) handles_error = true;
-        const call: @FieldType(EffectSite, "call") = .{ .callee = index, .span = e.span, .expression = e.id, .source = e, .handles_error = handles_error };
+        const unit_statement = self.ctx.statement_expr == e.id and self.ctx.return_reachable and self.facts.funcs[index].decl.ret == null;
+        const call: @FieldType(EffectSite, "call") = .{ .callee = index, .span = e.span, .expression = e.id, .source = e, .handles_error = handles_error, .unit_statement = unit_statement };
         if (unsolved_retry_call) try self.unsolved_retry_calls.append(self.arena, call);
         if (self.ctx.in_recovery and !self.isResultType(ret)) {
             if (self.facts.funcs[index].declared) |declared| {
