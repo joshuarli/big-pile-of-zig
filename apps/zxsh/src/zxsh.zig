@@ -234,8 +234,10 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
         for (modules) |module| for (module.program.stmts) |stmt| {
-            if (stmt.kind != .let or literalInitializer(stmt.kind.let.value) or aliasCandidate(stmt.kind.let.value) or scriptPathInitializer(stmt.kind.let.value) != null or moduleInitializer(stmt.kind.let.value, null)) continue;
-            try unsupportedInitializer(&diags, stmt.kind.let.value);
+            if (stmt.kind != .let) continue;
+            const value = stmt.kind.let.value;
+            if (literalInitializer(value) or aliasCandidate(value) or scriptPathInitializer(value) != null or moduleInitializer(value, null) or importedInitializer(module, value, null)) continue;
+            try unsupportedInitializer(&diags, value);
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
@@ -257,7 +259,7 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         for (modules) |module| for (module.program.stmts) |stmt| {
             if (stmt.kind != .let or literalInitializer(stmt.kind.let.value)) continue;
             const value = stmt.kind.let.value;
-            if (moduleInitializer(value, &facts)) continue;
+            if (moduleInitializer(value, &facts) or importedInitializer(module, value, &facts)) continue;
             if (scriptPathInitializer(value)) |operand| {
                 if (facts.builtins[value.id] == .path_display and facts.builtins[operand.id] == .process_script_path) continue;
             }
@@ -350,6 +352,27 @@ fn moduleInitializer(value: *const ast.Expr, facts: ?*const check.Facts) bool {
         } else true,
         else => false,
     };
+}
+
+fn importedInitializer(module: check.Module, value: *const ast.Expr, facts: ?*const check.Facts) bool {
+    if (value.kind != .method) return false;
+    const method = value.kind.method;
+    if (method.receiver.kind != .name or method.args.len != 0 or method.named.len != 0) return false;
+    var next: usize = 0;
+    for (module.program.stmts) |stmt| {
+        if (stmt.kind != .use) continue;
+        if (next == module.file.imports.len) return false;
+        const target = module.file.imports[next];
+        next += 1;
+        if (target != .module or !std.mem.eql(u8, stmt.kind.use.alias, method.receiver.kind.name)) continue;
+        const resolved = facts orelse return true;
+        const index = resolved.calls[value.id];
+        if (resolved.builtins[value.id] != .module_call or index >= resolved.funcs.len) return false;
+        const function = resolved.funcs[index];
+        return function.module == target.module and function.decl.exported and function.decl.kind == .pure and
+            function.decl.params.len == 0 and std.mem.eql(u8, function.decl.name, method.name);
+    }
+    return false;
 }
 
 fn aliasCandidate(value: *const ast.Expr) bool {

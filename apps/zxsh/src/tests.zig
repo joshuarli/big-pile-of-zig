@@ -10442,6 +10442,40 @@ fn runDynamicModuleUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, path
     try testing.expectEqualStrings(expected, out.written());
 }
 
+test "loaded pure initializers see initialized imports in dependency order" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "base.xsh", .data =
+        \\##! Base.
+        \\## Reads a number.
+        \\export pure number() -> Int { 41 }
+    });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib.xsh", .data =
+        \\##! Library.
+        \\use base
+        \\let value: Int = base.number()
+        \\## Computes the answer.
+        \\export pure answer() -> Int { value + 1 }
+    });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "plugin.xsh", .data =
+        \\##! Plugin.
+        \\use lib as answers
+        \\## Computed answer.
+        \\export let value: Int = answers.answer()
+    });
+    const path = try tmp.dir.realPathFileAlloc(testing.io, "plugin.xsh", arena);
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Plugin = module { export let value: Int }
+        \\let plugin = module.load(Path(args[0]))?.require(Plugin)?
+        \\print ${plugin.value}
+    , .run);
+    try testing.expect(p == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, p, path, "42\n");
+}
+
 test "module identity keeps initialized handles across reentry and reloads changed leaves" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -10713,6 +10747,11 @@ test "a maltyped child returns a load error and unsupported initialization is re
     const arena = state.allocator();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "unsafe.xsh", .data =
+        \\##! Effectful dependency.
+        \\## Prints a marker.
+        \\export proc init() [io] -> Str { print "poison"; "x" }
+    });
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = "##! A module.\n## Label.\nexport pure label(value: Str) -> Str { missing(value) }\n" });
     const path = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
     const p = try zxsh.prepare(arena, "test.xsh",
@@ -10731,6 +10770,11 @@ test "a maltyped child returns a load error and unsupported initialization is re
         },
         .{
             .source = "##! A module.\nproc init() [io] -> Str { print \"side\"; \"x\" }\nlet value = init()\n## Label.\nexport pure label(value: Str) -> Str { value }\n",
+            .status = 2,
+            .error_prefix = "err[zxsh.unsupported]",
+        },
+        .{
+            .source = "##! A module.\nuse unsafe\nlet value = unsafe.init()\n## Label.\nexport pure label(value: Str) -> Str { value }\n",
             .status = 2,
             .error_prefix = "err[zxsh.unsupported]",
         },
