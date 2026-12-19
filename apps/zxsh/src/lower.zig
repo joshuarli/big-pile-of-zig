@@ -337,6 +337,7 @@ const Lowerer = struct {
     slot_depths: std.ArrayList(u32) = .empty,
     loops: std.ArrayList(Loop) = .empty,
     cleanup_depth: u32 = 0,
+    context_depth: u32 = 0,
     collect_slot: ?u32 = null,
     recovery: ?*Recovery = null,
     condition_span: ?Span = null,
@@ -2841,7 +2842,9 @@ const Lowerer = struct {
             }
         }
         var value = try self.dataExpr(rhs);
-        if (op == .add and ref == .local and steps.items.len == 1 and target.kind == .index and
+        // A context escape must fail before a deferred action can see a write.
+        const outer = ref == .local and self.slot_depths.items[ref.local] < self.context_depth;
+        if (!outer and op == .add and ref == .local and steps.items.len == 1 and target.kind == .index and
             self.facts.table.view().isList(self.slots.items[ref.local]) and self.facts.table.view().isList(self.typeOf(target)))
         {
             try self.emit(.{
@@ -2890,7 +2893,7 @@ const Lowerer = struct {
                 .rem => .rem,
                 .set => unreachable,
             };
-            const in_place_local = steps.items.len == 0 and ref == .local and operation == .list_concat and self.slots.items[ref.local] == wanted;
+            const in_place_local = !outer and steps.items.len == 0 and ref == .local and operation == .list_concat and self.slots.items[ref.local] == wanted;
             if (in_place_local) wrote_in_place = true;
             const result = if (in_place_local) ref.local else try self.temp(if (wanted == .uint) .int else wanted);
             try self.emit(.{ .op = operation, .a = result, .b = current, .c = value, .span = if (operation == .list_concat or operation == .concat) ir.none else try self.spanAssignment(statement.span) });
@@ -2903,7 +2906,7 @@ const Lowerer = struct {
         }
         for (steps.items, 0..) |step, step_index| {
             const parent_type = self.slots.items[step.parent];
-            const in_place_local = step_index + 1 == steps.items.len and ref == .local and step.parent == ref.local and step.expr.kind == .index;
+            const in_place_local = !outer and step_index + 1 == steps.items.len and ref == .local and step.parent == ref.local and step.expr.kind == .index;
             if (in_place_local) wrote_in_place = true;
             const result = if (in_place_local) ref.local else try self.temp(parent_type);
             switch (step.expr.kind) {
@@ -2919,6 +2922,7 @@ const Lowerer = struct {
         if (wrote_in_place and self.cleanup_depth -| self.slot_depths.items[ref.local] != 0) {
             try self.emit(.{ .op = .copy, .a = ref.local, .b = ref.local });
         }
+        if (outer) return self.emit(.{ .op = .copy, .a = ref.local, .b = value, .span = try self.scopeStatementSpan(statement.span) });
         try self.write(ref, value);
     }
 
@@ -3148,11 +3152,19 @@ const Lowerer = struct {
                         try self.copyInto(widened, value);
                         return self.write(ref, widened);
                     }
+                    if (ref == .local and self.slot_depths.items[ref.local] < self.context_depth) {
+                        return self.emit(.{ .op = .copy, .a = ref.local, .b = value, .span = try self.scopeStatementSpan(s.span) });
+                    }
                     return self.write(ref, value);
                 }
                 if (self.facts.table.isList(self.typeOf(a.value))) {
                     return switch (ref) {
-                        .local => |slot| self.emit(.{ .op = .list_extend, .a = slot, .b = value }),
+                        .local => |slot| self.emit(.{
+                            .op = .list_extend,
+                            .a = slot,
+                            .b = value,
+                            .span = if (self.slot_depths.items[slot] < self.context_depth) try self.scopeStatementSpan(s.span) else ir.none,
+                        }),
                         .global => |g| self.emit(.{ .op = .list_extend_global, .a = g, .b = value }),
                         .constant, .module, .callable => unreachable,
                     };
@@ -3226,6 +3238,9 @@ const Lowerer = struct {
                 self.cleanup_depth += 1;
                 defer self.cleanup_depth -= 1;
                 try self.enterEnvOverlay(overlay, if (scope.propagated) try self.spanPair(s.span, s.span) else try self.scopeStatementSpan(s.span), null);
+                const previous_context = self.context_depth;
+                self.context_depth = self.cleanup_depth;
+                defer self.context_depth = previous_context;
                 try self.block(scope.body);
                 if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
             },
@@ -7190,6 +7205,9 @@ const Lowerer = struct {
             self.cleanup_depth += 1;
             defer self.cleanup_depth -= 1;
             try self.enterEnvOverlay(overlay, try self.spanPair(s.span, s.span), .{ .result = result, .failed = &failed });
+            const previous_context = self.context_depth;
+            self.context_depth = self.cleanup_depth;
+            defer self.context_depth = previous_context;
             const completes = self.scopeBodyCompletes(scope.body);
             const value = if (completes and self.facts.table.desc(result_type).result != .unit)
                 try self.blockValue(scope.body)
@@ -7231,6 +7249,9 @@ const Lowerer = struct {
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
         try self.enterEnvOverlay(overlay, try self.spanPair(s.span, s.span), null);
+        const previous_context = self.context_depth;
+        self.context_depth = self.cleanup_depth;
+        defer self.context_depth = previous_context;
         if (!self.scopeBodyCompletes(scope.body)) {
             try self.block(scope.body);
             return self.temp(self.facts.value_env_scopes.get(s).?);
