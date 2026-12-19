@@ -14855,6 +14855,9 @@ const Checker = struct {
             else => return self.unsupportedTypeExpr(expression, "typed Result propagation in a try block"),
         } else if (propagates) try self.checkPropagationType(target, expression.span) else view.present(target);
         if (present == .poison) return .poison;
+        if (propagates and self.facts.table.view().isOptional(present)) {
+            return self.rejectHeldOptional(expression.span, if (expression.kind == .field) "check.null-safe-field" else "check.null-safe-index");
+        }
         if (present == .any) return self.rejectAnyUse(target_expr.span, switch (expression.kind) {
             .field => "a field receiver",
             .index => "an index receiver",
@@ -18771,6 +18774,12 @@ const Checker = struct {
         return receiver;
     }
 
+    fn rejectHeldOptional(self: *Checker, span: Span, code: []const u8) error{OutOfMemory}!Type {
+        const message = "Result propagation leaves an Optional receiver; guard the next hop explicitly";
+        try self.err(code, message, span, message);
+        return .poison;
+    }
+
     fn rejectOptionalMethod(self: *Checker, e: *const ast.Expr, name: []const u8, receiver: Type) error{OutOfMemory}!Type {
         const actual = try self.typeName(receiver);
         const payload = try self.typeName(self.facts.table.view().present(receiver));
@@ -21809,6 +21818,15 @@ const Checker = struct {
             defer self.run_try = saved;
             return self.checkExpr(inner);
         }
+        if (e.guarded_method_span) |span| switch (operand.kind) {
+            .string, .int, .float, .uint, .boolean, .bytes, .path => {
+                _ = try self.checkExpr(inner);
+                const message = "`?.` requires an Optional or Result value";
+                try self.err("check.null-safe-field", message, span, message);
+                return .poison;
+            },
+            else => {},
+        };
         if (self.ctx.in_recovery and self.ctx.parallel_worker) {
             if (!self.ctx.in_defer and self.ctx.in_pipeline and (inner.kind == .call or inner.kind == .name)) {
                 const ty = try self.checkExpr(inner);
@@ -22001,7 +22019,11 @@ const Checker = struct {
                     return want;
                 };
             }
-            return self.checkPropagationType(ty, e.span);
+            const payload = try self.checkPropagationType(ty, e.span);
+            if (self.guarded_optional_receiver == e.id and self.facts.table.view().isOptional(payload)) {
+                return self.rejectHeldOptional(e.guarded_method_span.?, "check.optional-method");
+            }
+            return payload;
         }
         if (inner.kind != .method) {
             _ = try self.checkExpr(inner);
@@ -24102,6 +24124,11 @@ const Checker = struct {
         }
         if (operand.kind != .@"try") return false;
         const inner = unparen(operand.kind.@"try");
+        if (isErrorConstructor(inner) and inner.kind.call.args.len == 1 and self.facts.table.desc(self.facts.types[inner.id]) == .typed_result) {
+            const payload = unparen(inner.kind.call.args[0]);
+            if (payload.kind == .method and self.facts.builtins[payload.id] == .typed_error)
+                return self.streamValueArgs(payload.kind.method.args, payload.kind.method.named, 0);
+        }
         return switch (inner.kind) {
             .spawn => self.facts.types[yielded.value.id] == .process_handle,
             .method => |method| self.streamSimpleExpr(method.receiver, 0) and self.streamValueArgs(method.args, method.named, 0),
@@ -25137,6 +25164,11 @@ const Checker = struct {
                         } else {
                             self.facts.builtins[e.id] = .result_error;
                         }
+                        // A direct Err(...)? in a producer needs the nominal
+                        // variant for stream_propagate, just like a typed call.
+                        if (failure_desc == .error_family and self.ctx.callback_try == e.id and self.ctx.func != null and
+                            self.facts.funcs[self.ctx.func.?].decl.kind == .stream)
+                            return self.facts.table.typedResult(self.arena, wanted_desc.result, failure);
                         return wanted;
                     }
                     if (branch) |join| {

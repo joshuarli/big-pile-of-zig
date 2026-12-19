@@ -2010,6 +2010,7 @@ const CleanupFailure = struct {
     identity: []const u8,
     recoverable: ?RecoverableError = null,
     observed_error: ?RecoverableError = null,
+    pull_owner: ?usize = null,
     /// A deferred action's own Result failure, holding one reference that
     /// `releaseCapturedPayload` drops.
     result: ?*ResultFailure = null,
@@ -16716,6 +16717,12 @@ const Machine = struct {
     fn captureProcessFailure(self: *Machine, failure: Failure, base: usize) error{OutOfMemory}!RecoverableError {
         const types = @import("types.zig");
         var captured: RecoverableError = switch (failure) {
+            .stream_exit => |exit| .{
+                .label = "nonzero-exit",
+                .detail = .fromText(try std.fmt.allocPrint(self.arena, "`{s}` exited with status {d}", .{ exit.name, exit.code })),
+                .payload_span = exit.span,
+                .process_exit = exit.code,
+            },
             .command => |command| captured: {
                 var summary = try self.commandSummary(command.argv, command.kind);
                 summary.payload_span = command.span;
@@ -16782,12 +16789,14 @@ const Machine = struct {
                 try self.renderFailure()
         else
             null;
+        const pull_owner = self.pullResultOwner(primary);
         var frames = std.mem.reverseIterator(self.frames.items);
         const recovery: ?usize = recovery: {
             while (frames.next()) |frame| {
                 if (frame.recovery) |scope| {
                     if (self.catchesImplicitFailure(frame, scope, primary)) break :recovery scope.cleanup_base;
                 }
+                if (pull_owner != null and frame.stream == null) break :recovery frame.cleanup_base;
             }
             break :recovery null;
         };
@@ -16799,12 +16808,17 @@ const Machine = struct {
             },
             .shape_capacity => |capacity| .{ .detail = .fromText(try self.contextMessage(try osErrorMessage(self.arena, .NOMEM), base)), .label = @tagName(capacity.kind), .errno = @intFromEnum(std.posix.E.NOMEM) },
             .command, .process => try self.captureProcessFailure(primary, base),
+            .stream_exit => if (pull_owner != null) try self.captureProcessFailure(primary, base) else null,
+            .adapter_error => |failure| if (pull_owner != null) .{
+                .detail = .fromText(try self.contextMessage(failure.message, base)),
+                .label = failure.kind,
+                .origin = failure.span + 1,
+            } else null,
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
             .stream_producer => |failure| .{
                 .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, base)), .label = failure.kind, .origin = failure.span + 1,
                 .error_variant = failure.variant,
-                .typed = if (failure.typed) |typed| share(.{ .typed_error = typed }).typed_error else null,
             },
             .result_failure => |failure| try self.recoverableResultFailure(failure, base),
             else => null,
@@ -16851,7 +16865,12 @@ const Machine = struct {
             .identity = identity,
             .recoverable = recoverable,
             .observed_error = observed_error,
+            .pull_owner = pull_owner,
             .entry_defer = entry_defer_span != null,
+        };
+        // Retain the producer payload only after the fallible capture work.
+        if (primary == .stream_producer) if (primary.stream_producer.typed) |typed| {
+            if (captured.recoverable) |*error_value| error_value.typed = share(.{ .typed_error = typed }).typed_error;
         };
         if (self.failure.? == .result_failure) if (self.failure.?.result_failure.typed) |typed| {
             if (captured.recoverable) |*error_value| error_value.typed = share(.{ .typed_error = typed }).typed_error;
@@ -17057,6 +17076,28 @@ const Machine = struct {
         return .{ .returned = .{ .result_fail = failure } };
     }
 
+    // Cross delegated producers, but never skip a plain consumer to reach a
+    // Result caller. Eager propagation keeps the original failure call path.
+    fn pullResultOwner(self: *const Machine, failure: Failure) ?usize {
+        switch (failure) {
+            .stream_producer, .stream_exit, .adapter_error => {},
+            else => return null,
+        }
+        var index = self.frames.items.len;
+        while (index > 0) {
+            index -= 1;
+            const frame = self.frames.items[index];
+            if (frame.stream != null) continue;
+            if (!frame.observes_result) return null;
+            const function = self.p.functions[frame.func];
+            if (function.kind != .proc and function.kind != .pure) return null;
+            if (self.p.types[@intFromEnum(function.ret)] != .result) return null;
+            if (frame.pc == 0 or self.p.code[function.code.start + frame.pc - 1].op != .stream_next) return null;
+            return index;
+        }
+        return null;
+    }
+
     fn beginFailure(self: *Machine, failure: CleanupFailure) Error!void {
         const owner = self.frames.items.len - 1;
         if (self.activeAction()) |target| {
@@ -17068,6 +17109,7 @@ const Machine = struct {
                     if (self.catchesImplicitFailure(frame, recovery, failure.failure) and (index > action.owner or recovery.cleanup_base > action.action_base)) return self.routeFailure(failure);
                 };
                 if (failure.observed_error != null and index > action.owner and frame.observes_result) return self.routeFailure(failure);
+                if (failure.pull_owner == index and index > action.owner) return self.routeFailure(failure);
             }
             const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
             try self.unwinds.append(self.heap, .{ .owner = owner, .base = base, .mode = .{ .action_failure = .{ .target = target, .failure = failure } } });
@@ -17080,6 +17122,9 @@ const Machine = struct {
         const frame = self.frames.items[self.frames.items.len - 1];
         if (frame.recovery) |recovery| {
             if (failure.recoverable != null and self.catchesImplicitFailure(frame, recovery, failure.failure)) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
+        }
+        if (failure.pull_owner == self.frames.items.len - 1) {
+            return self.beginUnwind(.{ .convert = .{ .failure = failure, .observed = failure.recoverable.? } }, frame.cleanup_base);
         }
         if (frame.observes_result) {
             if (failure.observed_error) |observed| {
@@ -19384,7 +19429,9 @@ const Machine = struct {
                         try self.unwindWithin(scope.scope);
                         continue;
                     };
-                    try self.beginFailure(try self.captureFailure());
+                    const captured = try self.captureFailure();
+                    errdefer self.releaseCapturedPayload(captured);
+                    try self.beginFailure(captured);
                     continue;
                 },
                 else => |other| return other,

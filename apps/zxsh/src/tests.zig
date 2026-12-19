@@ -7447,6 +7447,72 @@ const Ran = struct {
     stats: zxsh.eval.Stats,
 };
 
+test "guarded command hops propagate before method and slice access" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc inspect(command: Str) -> Result[Str] {
+        \\  let rows = [row for row in run.text /bin/sh -c $command?.lines()]
+        \\  assert rows.len() == 1
+        \\  Ok((run.text /bin/sh -c $command)?[0..1])
+        \\}
+        \\assert inspect("echo hello")? == "h"
+        \\assert inspect("exit 3") is Err(_)
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    const bad = try zxsh.prepare(state.allocator(), "guard.xsh",
+        \\pure both(s: Str) -> Result[Str?] { Ok(s) }
+        \\pure upper(s: Str) -> Result[Str?] { Ok(both(s)?.upper()) }
+        \\
+    , .check);
+    try testing.expect(bad == .rejected);
+    try testing.expectEqualStrings("check.optional-method", bad.rejected.diagnostics[0].code);
+    try testing.expectEqualStrings("Result propagation leaves an Optional receiver; guard the next hop explicitly", bad.rejected.diagnostics[0].message);
+    try expectDiagnostic(state.allocator(),
+        \\let text = run.text echo "plain"?.trim()
+        \\
+    , "check.null-safe-field");
+    try expectDiagnostic(state.allocator(),
+        \\pure rows() -> Result[List[Str]?] { Ok(["item"]) }
+        \\pure first() -> Result[Str] { Ok(rows()?[0]) }
+        \\
+    , "check.null-safe-index");
+}
+
+test "only a pulling Result function owns the producer error after unwind" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\error Pull = Late
+        \\pure fail_item() -> Result[Int, Pull] { Err(.Late("later")) }
+        \\stream rows() [error] -> Stream[Int] { yield 1; yield fail_item()? }
+        \\
+    ;
+    const program = try zxsh.prepare(state.allocator(), "pull.xsh", source ++
+        \\proc total() [error] -> Result[Int] {
+        \\  let items = rows() |> collect()
+        \\  Ok(items.len())
+        \\}
+        \\let saved = total()
+        \\assert saved is Err(Pull.Late)
+        \\if let Err(problem) = saved { assert problem.message == "later" } else { assert false }
+        \\
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    const plain = try runCounted(state.allocator(),
+        \\error Pull = Late
+        \\stream rows() [error] -> Stream[Int] { yield 1; yield Err(Pull.Late("later"))? }
+        \\proc total() -> Int { rows() |> sum() }
+        \\proc outer() -> Result[Int] { Ok(total()) }
+        \\assert outer() is Err(_)
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), plain.status);
+    try testing.expect(std.mem.indexOf(u8, plain.stderr, "Pull.Late: later") != null);
+}
+
 test "stream propagation reports the error excerpt and retains the producer call path" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
