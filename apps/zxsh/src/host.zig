@@ -532,6 +532,7 @@ pub const Call = enum(u32) {
     codec_formats,
     bytes_split,
     time_format_ms,
+    process_parent_pid,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -1810,6 +1811,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .tui_cell_left_pad = .{ .owner = .module, .module = "tui", .name = "cell_left_pad", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
     .tui_cell_right_pad = .{ .owner = .module, .module = "tui", .name = "cell_right_pad", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
     .process_signals = .{ .owner = .module, .module = "process", .name = "signals", .output = .signals, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .process_parent_pid = .{ .owner = .module, .module = "process", .name = "parent_pid", .output = .int, .effects = process, .params = &.{} },
     .process_group_id = .{ .owner = .module, .module = "process", .name = "group_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_session_id = .{ .owner = .module, .module = "process", .name = "session_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_new_session = .{ .owner = .module, .module = "process", .name = "new_session", .output = .int, .effects = process, .params = &.{} },
