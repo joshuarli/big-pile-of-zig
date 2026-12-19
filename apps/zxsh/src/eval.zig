@@ -7744,9 +7744,11 @@ const Machine = struct {
     const CopyPolicy = enum { auto, always, never };
     const CopyOutcome = struct { method: CopyMethod, bytes: i64, holes: i64 };
     const CopyStep = union(enum) { done: CopyOutcome, errno: std.posix.E };
+    const CopyError = error{ OutOfMemory, Failed, WithinExpired, ShutdownPending };
+    const CopyInput = union(enum) { regular: i64, fifo, device };
     const CopyAttempts = struct { reflink: ?std.posix.E = null, offload: ?std.posix.E = null };
 
-    fn installFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+    fn installFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || CopyError)!Slot {
         const kind = "fs-install";
         const source = try self.hostPath(scratch, args.path(0));
         const dest = try self.hostPath(scratch, args.path(1));
@@ -7776,7 +7778,7 @@ const Machine = struct {
         defer _ = std.c.close(input);
         var file = root.createFileAtomic(io, dest, .{ .replace = overwrite }) catch |err| return self.installFileError(kind, err, span);
         defer file.deinit(io);
-        switch (try copyStream(scratch, input, file.file.handle, false)) {
+        switch (try self.copyStream(scratch, input, file.file.handle, false, .{ .regular = 0 })) {
             .done => {},
             .errno => |code| return self.hostFailure(kind, null, code, span),
         }
@@ -7802,7 +7804,7 @@ const Machine = struct {
         return kind == std.posix.S.IFREG or kind == std.posix.S.IFIFO or kind == std.posix.S.IFCHR or kind == std.posix.S.IFBLK;
     }
 
-    fn copyFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+    fn copyFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || CopyError)!Slot {
         const kind = "fs-copy";
         var policies: [2]CopyPolicy = .{ .auto, .never };
         for (&policies, [_]usize{ 2, 3 }, [_][]const u8{ "sparse must be `auto`, `always`, or `never`", "reflink must be `auto`, `always`, or `never`" }) |*policy, index, refusal| {
@@ -7814,14 +7816,21 @@ const Machine = struct {
         const shown = try std.fmt.allocPrint(scratch, "{s} -> {s}", .{ try lossyUtf8(scratch, source), try lossyUtf8(scratch, dest) });
         var attempts: CopyAttempts = .{};
         var replaced = false;
-        const outcome = copyFileUnnamed(scratch, source, dest, .{
+        const outcome = self.copyFileUnnamed(scratch, source, dest, .{
             .sparse = policies[0],
             .reflink = policies[1],
             .overwrite = args.flag(4, true),
             .mode = args.optionalInt(5),
             .force = args.flag(6, false),
         }, &attempts, &replaced) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
+            error.ShutdownPending => {
+                if (self.pendingHook() != null or self.hook_frame != null) return err;
+                const message = try std.fmt.allocPrint(scratch, "fs.copy_file was canceled by signal {d}", .{shutdown.primary.load(.acquire)});
+                const failure = try self.failureValue(message, "canceled", span);
+                failure.result_fail.plan_shutdown = true;
+                return failure;
+            },
+            else => return err,
         };
         const done = switch (outcome) {
             .done => |done| done,
@@ -7850,7 +7859,7 @@ const Machine = struct {
 
     const CopyFileOptions = struct { sparse: CopyPolicy, reflink: CopyPolicy, overwrite: bool, mode: ?i64, force: bool };
 
-    fn copyFileUnnamed(scratch: std.mem.Allocator, source: [*:0]const u8, dest: [*:0]const u8, options: CopyFileOptions, attempts: *CopyAttempts, replaced: *bool) error{OutOfMemory}!union(enum) { done: CopyOutcome, failure: CopyFailure } {
+    fn copyFileUnnamed(self: *Machine, scratch: std.mem.Allocator, source: [*:0]const u8, dest: [*:0]const u8, options: CopyFileOptions, attempts: *CopyAttempts, replaced: *bool) CopyError!union(enum) { done: CopyOutcome, failure: CopyFailure } {
         const Result = @typeInfo(@typeInfo(@TypeOf(copyFileUnnamed)).@"fn".return_type.?).error_union.payload;
         const refuse = struct {
             fn message(text: []const u8) Result {
@@ -7927,7 +7936,10 @@ const Machine = struct {
         const outcome: CopyStep = if (written.mode & std.posix.S.IFMT == std.posix.S.IFREG) regular: {
             const truncated = std.posix.errno(std.c.ftruncate(output, 0));
             if (truncated != .SUCCESS) break :regular .{ .errno = truncated };
-            break :regular copyTransfer(scratch, input, output, opened, options, attempts);
+            errdefer if (!existed) {
+                _ = std.c.unlink(dest);
+            };
+            break :regular try self.copyTransfer(scratch, input, output, opened, options, attempts);
         } else if (options.reflink == .always) cloneAlways(input, output, opened.size) else copySpecial(input, output);
         switch (outcome) {
             .done => |done| return .{ .done = done },
@@ -7988,13 +8000,25 @@ const Machine = struct {
         };
     }
 
-    fn copyStream(scratch: std.mem.Allocator, input: std.posix.fd_t, output: std.posix.fd_t, sparse: bool) error{OutOfMemory}!union(enum) { done: [2]i64, errno: std.posix.E } {
+    fn copyStream(self: *Machine, scratch: std.mem.Allocator, input: std.posix.fd_t, output: std.posix.fd_t, sparse: bool, source: CopyInput) CopyError!CopyStep {
         const block = 4096;
         var buffer: [1 << 16]u8 = undefined;
-        var offset: i64 = 0;
-        var written: i64 = 0;
+        const prefix: i64 = if (source == .regular) source.regular else 0;
+        var offset = prefix;
+        var written = prefix;
         var holes: std.ArrayList([2]i64) = .empty;
         while (true) {
+            // A restarted read on a stalled FIFO can otherwise hide shutdown
+            // indefinitely. Use the same bounded readiness wait as stdin.
+            if (source != .regular) {
+                try self.checkInputWait();
+                var fd: std.posix.pollfd = .{ .fd = input, .events = std.posix.POLL.IN, .revents = 0 };
+                const ready = std.c.poll(@ptrCast(&fd), 1, 10);
+                const code = std.posix.errno(ready);
+                if (code == .INTR) continue;
+                if (code != .SUCCESS) return .{ .errno = code };
+                if (ready == 0 and !(source == .fifo and host_process.darwinFifoReadiness(input) != 0)) continue;
+            }
             const read = std.c.read(input, &buffer, buffer.len);
             if (read < 0) {
                 const code = std.posix.errno(read);
@@ -8021,7 +8045,7 @@ const Machine = struct {
         const sized = std.posix.errno(std.c.ftruncate(output, offset));
         if (sized != .SUCCESS) return .{ .errno = sized };
         for (holes.items) |hole| if (punchHole(output, hole[0], hole[1])) |code| return .{ .errno = code };
-        return .{ .done = .{ offset, written } };
+        return .{ .done = .{ .method = if (prefix == 0) .read_write else .copy_file_range, .bytes = offset, .holes = offset - written } };
     }
 
     fn pwriteAll(output: std.posix.fd_t, bytes: []const u8, offset: i64) ?std.posix.E {
@@ -8073,7 +8097,7 @@ const Machine = struct {
         return .{ .done = .{ .method = method, .count = done } };
     }
 
-    fn copyTransfer(scratch: std.mem.Allocator, input: std.posix.fd_t, output: std.posix.fd_t, metadata: HostStat, options: CopyFileOptions, attempts: *CopyAttempts) CopyStep {
+    fn copyTransfer(self: *Machine, scratch: std.mem.Allocator, input: std.posix.fd_t, output: std.posix.fd_t, metadata: HostStat, options: CopyFileOptions, attempts: *CopyAttempts) CopyError!CopyStep {
         if (options.reflink == .always) return cloneAlways(input, output, metadata.size);
         if (builtin.os.tag == .linux and options.reflink == .auto) {
             const ficlone: u32 = 0x40049409;
@@ -8083,13 +8107,32 @@ const Machine = struct {
         }
         const len = metadata.size;
         const regular = metadata.mode & std.posix.S.IFMT == std.posix.S.IFREG;
-        if (!regular or len == 0 or options.sparse == .always) {
-            const streamed = copyStream(scratch, input, output, options.sparse == .always) catch return .{ .errno = .NOMEM };
-            return switch (streamed) {
-                .done => |done| .{ .done = .{ .method = .read_write, .bytes = done[0], .holes = done[0] - done[1] } },
-                .errno => |code| .{ .errno = code },
-            };
+        // procfs and sysfs report nominal sizes. Probe offload once with
+        // explicit offsets, then read to EOF after any transferred prefix.
+        if (builtin.os.tag == .linux and regular) {
+            var fs: StatFs = undefined;
+            const code = std.posix.errno(fstatfs(input, &fs));
+            if (code != .SUCCESS) return .{ .errno = code };
+            if (fs.f_type == 0x9fa0 or fs.f_type == 0x62656572) {
+                var prefix: i64 = 0;
+                if (options.sparse != .always) {
+                    var from: i64 = 0;
+                    var to: i64 = 0;
+                    const count = std.os.linux.copy_file_range(input, &from, output, &to, 1 << 30, 0);
+                    const offload = std.os.linux.errno(count);
+                    if (offload != .SUCCESS) {
+                        attempts.offload = offload;
+                    } else if (count > 0) {
+                        prefix = @intCast(count);
+                        const seek = std.c.lseek(input, prefix, std.c.SEEK.SET);
+                        if (seek < 0) return .{ .errno = std.posix.errno(seek) };
+                    }
+                }
+                return self.copyStream(scratch, input, output, options.sparse == .always, .{ .regular = prefix });
+            }
         }
+        if (!regular) return self.copyStream(scratch, input, output, options.sparse == .always, if (metadata.mode & std.posix.S.IFMT == std.posix.S.IFIFO) .fifo else .device);
+        if (len == 0 or options.sparse == .always) return self.copyStream(scratch, input, output, options.sparse == .always, .{ .regular = 0 });
         const extents = if (options.sparse == .auto and metadata.blocks * 512 < len) switch (dataExtents(scratch, input, len) catch return .{ .errno = .NOMEM }) {
             .extents => |extents| extents,
             .errno => |code| return .{ .errno = code },
@@ -8409,7 +8452,10 @@ const Machine = struct {
         if (builtin.os.tag == .linux) {
             const linux = std.os.linux;
             var st: linux.Statx = undefined;
-            const mask: linux.STATX = .{ .TYPE = true, .MODE = true, .NLINK = true, .UID = true, .GID = true, .ATIME = true, .MTIME = true, .CTIME = true, .INO = true, .SIZE = true, .BLOCKS = true, .BTIME = true };
+            // XSH's musl metadata API lacks creation time. statx may still
+            // supply fields outside the requested mask.
+            const request_birth = !builtin.abi.isMusl();
+            const mask: linux.STATX = .{ .TYPE = true, .MODE = true, .NLINK = true, .UID = true, .GID = true, .ATIME = true, .MTIME = true, .CTIME = true, .INO = true, .SIZE = true, .BLOCKS = true, .BTIME = request_birth };
             const flags: u32 = if (path == null) 0x1000 else if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW;
             const code = std.posix.errno(std.c.statx(if (fd == -1) std.c.AT.FDCWD else fd, path orelse "", flags, mask, &st));
             if (code != .SUCCESS) return .{ .errno = code };
@@ -8429,7 +8475,7 @@ const Machine = struct {
                 .atime_ns = hostTime(st.atime.sec, st.atime.nsec),
                 .mtime_ns = hostTime(st.mtime.sec, st.mtime.nsec),
                 .ctime_ns = hostTime(st.ctime.sec, st.ctime.nsec),
-                .birth_ns = if (st.mask.BTIME and st.btime.sec >= 0) hostTime(st.btime.sec, st.btime.nsec) else null,
+                .birth_ns = if (request_birth and st.mask.BTIME and st.btime.sec >= 0) hostTime(st.btime.sec, st.btime.nsec) else null,
             } };
         }
         var st: std.c.Stat = undefined;
@@ -16715,6 +16761,7 @@ const Machine = struct {
             .cli_stop = failure.cli_stop,
             .kind = failure.kind,
             .label = failure.kind_label,
+            .errno = failure.errno,
             .origin = null,
             .payload_span = failure.payload_span,
             .cleanup_rendered = failure.cleanup_rendered,
@@ -27118,6 +27165,7 @@ const StatFs = if (builtin.os.tag.isDarwin()) extern struct {
     f_reserved: [7]u32,
 } else extern struct { f_type: c_long, rest: [15]c_long };
 extern "c" fn statfs(path: [*:0]const u8, stats: *StatFs) c_int;
+extern "c" fn fstatfs(fd: c_int, stats: *StatFs) c_int;
 extern "c" fn getmntinfo(entries: *?[*]StatFs, flags: c_int) c_int;
 extern "c" fn mknod(path: [*:0]const u8, mode: std.c.mode_t, dev: i32) c_int;
 extern "c" fn mknodat(dir: c_int, path: [*:0]const u8, mode: std.c.mode_t, dev: u64) c_int;

@@ -11269,6 +11269,83 @@ test "native test deadline kills and reaps a command process group" {
     return error.TestChildDidNotExit;
 }
 
+test "copy_file preserves refused procfs offload and reads through EOF" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    std.Io.Dir.cwd().access(testing.io, "/proc/version", .{}) catch return error.SkipZigTest;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy.xsh", .data =
+        \\let proc_root = fs.open_root(p"/proc")?
+        \\let expected = proc_root.read_bytes(p"version")?
+        \\for sparse in ["auto", "never", "always"] {
+        \\  let dest = Path(sparse)
+        \\  let report = fs.copy_file(p"/proc/version", dest, sparse:, reflink: "auto")?
+        \\  if sparse == "always" { assert report.offload_error == null } else { assert report.offload_error?.errno == 18 }
+        \\  assert report.method == "read_write"
+        \\  assert report.bytes == expected.len()
+        \\  assert dest.read_bytes()? == expected
+        \\}
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const ran = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "copy.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
+}
+
+test "copy_file cancels stalled input and removes only newly created outputs" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for ([_]std.posix.SIG{ .TERM, .INT }) |signal| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+        const fifo = try std.fs.path.joinZ(arena, &.{ root, "input" });
+        const existed = signal == .INT;
+        if (existed) try tmp.dir.writeFile(testing.io, .{ .sub_path = "out", .data = "original" });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy.xsh", .data =
+            \\fs.mkfifo(p"input", 0o600)
+            \\let _ = fs.copy_file(p"input", p"out")?
+            \\
+        });
+        var child = try process.Child.spawn(testing.allocator, testing.io, .{
+            .argv = &.{ tool, "copy.xsh" }, .cwd = root,
+            .stdin = .ignore, .stdout = .ignore, .stderr = .ignore,
+        });
+        defer child.deinit(testing.io);
+        // Keep the FIFO open so only cancellation can wake the second read.
+        const writer = for (0..500) |_| {
+            const fd = std.c.open(fifo, .{ .ACCMODE = .RDWR, .CLOEXEC = true });
+            if (fd >= 0) break fd;
+            if (std.posix.errno(fd) != .NOENT or child.tryWait() != null) return error.TestUnexpectedResult;
+            try testing.io.sleep(.fromMilliseconds(10), .awake);
+        } else return error.TestUnexpectedResult;
+        defer _ = std.c.close(writer);
+        try testing.expectEqual(@as(isize, 3), std.c.write(writer, "abc", 3));
+        for (0..500) |_| {
+            if (tmp.dir.statFile(testing.io, "out", .{})) |stat| {
+                if (stat.size == 3) break;
+            } else |err| if (err != error.FileNotFound) return err;
+            try testing.io.sleep(.fromMilliseconds(10), .awake);
+        } else return error.TestUnexpectedResult;
+        try testing.expect(child.signal(@intCast(@intFromEnum(signal))));
+        const term = try child.wait(testing.io, .{ .duration = .{ .raw = .fromSeconds(3), .clock = .awake } });
+        try testing.expectEqual(process.Term{ .exited = 3 }, term orelse return error.TestUnexpectedResult);
+        if (existed) {
+            try testing.expectEqualStrings("abc", try tmp.dir.readFileAlloc(testing.io, "out", arena, .limited(32)));
+        } else try testing.expectError(error.FileNotFound, tmp.dir.statFile(testing.io, "out", .{}));
+    }
+}
+
 test "native signal waits for child publication and claims the whole group" {
     var clock = zxsh.eval.TestClock.init(testing.io, null);
     try testing.expect(clock.beginChildLaunch());
@@ -11723,6 +11800,52 @@ test "crypto.ed25519_verify checks RFC 8032 vectors and malformed inputs" {
         \\assert crypto.ed25519_verify(message: b"", public_key: public_key, signature: signature)?
         \\assert !crypto.ed25519_verify(b"\x00", public_key, signature)?
         \\test.error_kind(crypto.ed25519_verify(b"", public_key[0..31], signature), "crypto-ed25519-public-key-length")
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "try preserves native read errno across procedure calls and leaves decoding errors unnumbered" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc read_missing(path: Path) [fs, error] -> Bytes {
+        \\  path.read_bytes()?
+        \\}
+        \\let root = fs.tempdir()?
+        \\let root_path = root.host_path()?
+        \\let path = fp"{root_path}/missing"
+        \\if let Err(failure) = try { path.read_text()? } {
+        \\  assert (failure.errno ?? -1) == 2
+        \\} else { assert false }
+        \\if let Err(failure) = try { read_missing(path) } {
+        \\  assert (failure.errno ?? -1) == 2
+        \\} else { assert false }
+        \\path.write(b"\xff")?
+        \\if let Err(failure) = try { path.read_text()? } {
+        \\  assert failure.errno == null
+        \\} else { assert false }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Linux musl path and descriptor metadata omit creation time" {
+    if (@import("builtin").os.tag != .linux or !@import("builtin").abi.isMusl()) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let root = fs.tempdir()?
+        \\let root_path = root.host_path()?
+        \\let host_path = fp"{root_path}/data"
+        \\host_path.write("abc")?
+        \\let fd = unix.open_fd(host_path, nonblock: false)?
+        \\let named = fs.stat(host_path)?
+        \\let opened = unix.fd_stat(fd)?
+        \\unix.close_fd(fd)
+        \\assert named.birth_ns == null
+        \\assert opened.birth_ns == null
+        \\assert named.mtime_ns == opened.mtime_ns
+        \\
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
