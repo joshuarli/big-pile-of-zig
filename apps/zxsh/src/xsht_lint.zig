@@ -116,6 +116,8 @@ pub const Findings = struct {
     prefer_conversion: bool = false,
     check_failed: bool = false,
     visited: []bool,
+    parent_expr: ?*const ast.Expr = null,
+    parent_stmt: ?*const ast.Stmt = null,
     diagnostics: std.ArrayList(zxsh.diag.Diagnostic) = .empty,
     named_messages: std.ArrayList(struct { family: []const u8, variant: []const u8 }) = .empty,
     function: ?u32 = null,
@@ -830,6 +832,12 @@ pub const Findings = struct {
 
     fn visit(self: *Findings, value: anytype) error{ OutOfMemory, WriteFailed, VerificationFailed }!void {
         const T = @TypeOf(value);
+        const previous_expr = self.parent_expr;
+        const previous_stmt = self.parent_stmt;
+        defer {
+            self.parent_expr = previous_expr;
+            self.parent_stmt = previous_stmt;
+        }
         const previous_function = self.function;
         const previous_reads = self.locals_read;
         const initializing_mark = self.initializing.items.len;
@@ -852,6 +860,13 @@ pub const Findings = struct {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
             if (!self.prefer_conversion and !self.suppress_expression_rules) {
+                if (previous_expr == null or previous_expr.?.kind != .paren) {
+                    const core = unparenLocal(value);
+                    if (core.kind == .binary) {
+                        if (core.kind.binary.op == .mul) try self.preferSizeLiteral(value, core) else try self.preferIsEmpty(value, core);
+                    }
+                }
+                if (value.kind == .index) try self.preferNegativeIndex(value);
                 try self.redundantPathParse(value);
                 try self.preferListSplicing(value);
                 try self.mapLiteralChain(value);
@@ -861,6 +876,7 @@ pub const Findings = struct {
                 try self.preferRegexLiteral(value);
                 try self.errorFallbackBlock(value);
             }
+            self.parent_expr = value;
             switch (value.kind) {
                 .call => |call| {
                     if (!self.prefer_conversion and !self.suppress_expression_rules and call.named.len != 0) try self.namedArgumentSpread(value.id, call.named);
@@ -1053,6 +1069,8 @@ pub const Findings = struct {
         } else if (T == *ast.Stmt or T == *const ast.Stmt) {
             if (value.kind == .let) if (value.kind.let.name) |name| try self.initializing.append(self.arena, name);
             if (!self.prefer_conversion and value.kind == .expr) try self.markStatementCall(value.kind.expr, value.spelling != .postfix_guard);
+            self.parent_stmt = value;
+            self.parent_expr = null;
             try self.statement(value);
             if (value.kind == .func and !self.prefer_conversion) {
                 self.function = self.analysis.facts.func_index.get(value.kind.func);
@@ -2498,9 +2516,237 @@ pub const Findings = struct {
         return null;
     }
 
+    fn sameNamePath(a: *const ast.Expr, b: *const ast.Expr) bool {
+        const left = unparenLocal(a);
+        const right = unparenLocal(b);
+        switch (left.kind) {
+            .name => |name| return right.kind == .name and std.mem.eql(u8, name, right.kind.name),
+            .field => |field| {
+                if (field.access != .direct or right.kind != .field) return false;
+                const other = right.kind.field;
+                return other.access == .direct and std.mem.eql(u8, field.name, other.name) and sameNamePath(field.target, other.target);
+            },
+            else => return false,
+        }
+    }
+
+    fn decimal(self: *Findings, expr: *const ast.Expr) ?i64 {
+        const core = unparenLocal(expr);
+        if (core.kind != .int) return null;
+        const text = self.expressionText(core);
+        if (text.len == 0) return null;
+        for (text) |byte| if (!std.ascii.isDigit(byte)) return null;
+        return core.kind.int;
+    }
+
+    fn preferNegativeIndex(self: *Findings, expr: *const ast.Expr) !void {
+        const access = expr.kind.index;
+        if (access.access != .direct) return;
+        if (self.parent_stmt) |stmt| if (stmt.kind == .assign) {
+            if (stmt.kind.assign.target) |target| if (expr.span.start >= target.span.start and expr.span.end <= target.span.end) return;
+        };
+        const index = unparenLocal(access.index);
+        if (index.kind != .binary or index.kind.binary.op != .sub) return;
+        const binary = index.kind.binary;
+        const distance = self.decimal(binary.rhs) orelse return;
+        if (distance < 1 or distance > std.math.maxInt(u32)) return;
+        const len = unparenLocal(binary.lhs);
+        if (len.kind != .method) return;
+        const method = len.kind.method;
+        if (!std.mem.eql(u8, method.name, "len") or method.args.len != 0 or method.named.len != 0 or
+            !sameNamePath(access.target, method.receiver)) return;
+        const facts = &self.analysis.facts;
+        if (facts.table.desc(facts.types[access.target.id]) != .list) return;
+        const edit: ?Edit = if (fmt.containsComment(self.expressionText(index))) null else .{
+            .span = index.span,
+            .replacement = try std.fmt.allocPrint(self.arena, "-{s}", .{self.expressionText(unparenLocal(binary.rhs))}),
+        };
+        try self.add("lint.prefer-negative-index", "prefer a negative index for an item counted from the end",
+            try std.fmt.allocPrint(self.arena, "this is the item {d} from the end; write `-{d}`", .{ distance, distance }), index.span, edit);
+        if (edit) |fix| self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "count from the end -> {s}", .{fix.replacement});
+    }
+
+    fn preferIsEmpty(self: *Findings, expr: *const ast.Expr, core: *const ast.Expr) !void {
+        const binary = core.kind.binary;
+        const reversed = self.decimal(binary.lhs) == 0;
+        const zero = unparenLocal(if (reversed) binary.lhs else binary.rhs);
+        if (zero.kind != .int or !std.mem.eql(u8, self.expressionText(zero), "0")) return;
+        const empty = switch (binary.op) {
+            .eq => true,
+            .ne => false,
+            .gt => if (!reversed) false else return,
+            .lt => if (reversed) false else return,
+            else => return,
+        };
+        const length = unparenLocal(if (reversed) binary.rhs else binary.lhs);
+        if (length.kind != .method) return;
+        const method = length.kind.method;
+        if (method.args.len != 0 or method.named.len != 0) return;
+        const facts = &self.analysis.facts;
+        const ty = facts.types[method.receiver.id];
+        if (ty == .str) {
+            if (!std.mem.eql(u8, method.name, "byte_len") and !std.mem.eql(u8, method.name, "count_chars")) return;
+        } else {
+            if (!std.mem.eql(u8, method.name, "len")) return;
+            if (ty != .bytes) switch (facts.table.desc(ty)) {
+                .list, .set, .map => {},
+                else => return,
+            };
+        }
+        const spelling = if (empty) "`.is_empty()`" else "`! ... .is_empty()`";
+        try self.add("lint.prefer-is-empty", "prefer `is_empty()` over comparing a length with zero",
+            try std.fmt.allocPrint(self.arena, "this only asks whether the value is empty; write {s}", .{spelling}), core.span, null);
+        var span = expr.span;
+        var negate = !empty;
+        if (self.parent_expr) |parent| {
+            if (parent.kind == .unary and parent.kind.unary.op == .not) {
+                span = parent.span;
+                negate = !negate;
+            }
+        }
+        if (fmt.containsComment(self.source.slice(span)) or method.name_span.end + 2 != length.span.end or
+            !std.mem.endsWith(u8, self.expressionText(length), "()")) return;
+        const prefix = self.source.text[length.span.start..method.name_span.start];
+        const replacement = try std.fmt.allocPrint(self.arena, "{s}{s}is_empty()", .{ if (negate) "! " else "", prefix });
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.fix_edit = .{ .span = span, .replacement = replacement };
+        diagnostic.help = try std.fmt.allocPrint(self.arena, "test emptiness directly -> {s}", .{replacement});
+    }
+
+    const SizeProduct = struct {
+        total: i64 = 1,
+        powers: usize = 0,
+        has_count: bool = false,
+
+        fn collect(product: *SizeProduct, self: *Findings, expr: *const ast.Expr) bool {
+            const core = unparenLocal(expr);
+            if (core.kind == .binary and core.kind.binary.op == .mul) {
+                return product.collect(self, core.kind.binary.lhs) and product.collect(self, core.kind.binary.rhs);
+            }
+            const factor = self.decimal(core) orelse return false;
+            if (factor < 1) return false;
+            if (factor == 1024) {
+                product.powers += 1;
+            } else {
+                if (product.has_count) return false;
+                product.has_count = true;
+            }
+            product.total = std.math.mul(i64, product.total, factor) catch return false;
+            return true;
+        }
+    };
+
+    fn preferSizeLiteral(self: *Findings, expr: *const ast.Expr, core: *const ast.Expr) !void {
+        var fixed_type = false;
+        if (self.parent_expr) |parent| switch (parent.kind) {
+            .binary => |binary| switch (binary.op) {
+                .mul => return,
+                .add, .sub, .div, .rem, .eq, .ne, .lt, .le, .gt, .ge => fixed_type = true,
+                else => {},
+            },
+            .call => |call| {
+                const facts = &self.analysis.facts;
+                if (std.mem.eql(u8, call.callee, "range") and facts.calls[parent.id] == std.math.maxInt(u32) and
+                    !facts.closed_calls.contains(parent.id)) return;
+            },
+            else => {},
+        };
+        if (self.parent_stmt) |stmt| if (stmt.kind == .let and stmt.kind.let.value == expr and stmt.kind.let.ty != null) {
+            fixed_type = true;
+        };
+        var product = SizeProduct{};
+        if (!product.collect(self, core) or product.powers == 0) return;
+        const units = [_][]const u8{ "KiB", "MiB", "GiB" };
+        const power: u6 = @min(product.powers, units.len);
+        const literal = try std.fmt.allocPrint(self.arena, "{d}{s}", .{ product.total >> (power * 10), units[power - 1] });
+        const safe = fixed_type and std.mem.indexOfAny(u8, self.expressionText(expr), "#\n") == null;
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = "lint.prefer-size-literal",
+            .span = core.span,
+            .message = try std.fmt.allocPrint(self.arena, "a byte count written as a product is the size literal `{s}`", .{literal}),
+            .label = try std.fmt.allocPrint(self.arena, "write `{s}`", .{literal}),
+            .fix_edit = if (safe) .{ .span = expr.span, .replacement = literal } else null,
+            .help = if (safe) try std.fmt.allocPrint(self.arena, "use the size literal -> {s}", .{literal}) else null,
+            .note = if (safe) null else "a size literal is `UInt` and the product is `Int`; this value's type is inferred where it is used, so check that nothing negative is stored there before rewriting it",
+        });
+    }
+
+    fn preferOptionalBinding(self: *Findings, test_stmt: *const ast.Stmt, next: *const ast.Stmt) !void {
+        if (next.kind != .let) return;
+        const binding = next.kind.let;
+        const name = binding.name orelse return;
+        if (binding.mutable or binding.constant or binding.fields != null or (binding.ty != null and binding.ty.?.optional)) return;
+        const Failure = union(enum) { block: Span, action: Span };
+        var failure: Failure = undefined;
+        var op: ast.BinaryOp = .ne;
+        const condition = switch (test_stmt.kind) {
+            .guard => |guard| blk: {
+                failure = .{ .block = guard.otherwise.span };
+                break :blk guard.cond;
+            },
+            .@"if" => |branch| blk: {
+                const body = if (branch.otherwise) |other| switch (other) {
+                    .block => |body| if (branch.then.stmts.len == 0) body else return,
+                    else => return,
+                } else branch.then;
+                if (body.stmts.len != 1 or body.stmts[0].spelling != .postfix_guard) return;
+                const exit = body.stmts[0];
+                switch (exit.kind) {
+                    .@"return", .@"break", .@"continue" => failure = .{ .action = exit.span },
+                    else => return,
+                }
+                if (branch.otherwise == null) op = .eq;
+                break :blk branch.cond;
+            },
+            else => return,
+        };
+        const cond = unparenLocal(condition);
+        if (cond.kind != .binary or cond.kind.binary.op != op) return;
+        const binary = cond.kind.binary;
+        const subject = if (unparenLocal(binary.lhs).kind == .null) binary.rhs else if (unparenLocal(binary.rhs).kind == .null) binary.lhs else return;
+        if (!sameNamePath(subject, binding.value)) return;
+        const facts = &self.analysis.facts;
+        const bound = facts.types[unparenLocal(binding.value).id];
+        if (bound == .any or bound == .poison or facts.table.isOpen(bound)) return;
+        const desc = facts.table.desc(bound);
+        if (desc == .optional) return;
+        var annotation: []const u8 = "";
+        if (binding.ty) |ty| {
+            const text = self.source.slice(ty.span);
+            const restated = typeExprMatches(facts, ty, bound) or (desc == .enumeration and std.mem.eql(u8, text, desc.enumeration.name));
+            if (!restated) annotation = try std.fmt.allocPrint(self.arena, ": {s}", .{text});
+        }
+        const span = test_stmt.span.join(binding.value.span);
+        const subject_text = self.expressionText(subject);
+        const head = try std.fmt.allocPrint(self.arena, "guard let {s}{s} = {s} else ", .{ name, annotation, subject_text });
+        try self.add("lint.prefer-optional-binding",
+            try std.fmt.allocPrint(self.arena, "bind `{s}` with `guard let` instead of testing `{s}` for null and naming it again", .{ name, subject_text }),
+            "`guard let` tests the optional and binds its value in one step", span, null);
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        const edits = try self.arena.alloc(Edit, if (failure == .block) 2 else 1);
+        switch (failure) {
+            .block => |body| {
+                edits[0] = .{ .span = .{ .start = span.start, .end = body.start }, .replacement = head };
+                edits[1] = .{ .span = .{ .start = body.end, .end = span.end }, .replacement = "" };
+            },
+            .action => |action| {
+                const indent = self.lineIndent(span);
+                edits[0] = .{ .span = span, .replacement = try std.fmt.allocPrint(self.arena, "{s}{{\n{s}  {s}\n{s}}}", .{ head, indent, self.source.slice(action), indent }) };
+            },
+        }
+        for (edits) |edit| if (fmt.containsComment(self.source.slice(edit.span))) {
+            diagnostic.note = "a comment between the null test and the binding needs a manual rewrite";
+            return;
+        };
+        diagnostic.fix_edits = edits;
+        diagnostic.help = try std.fmt.allocPrint(self.arena, "bind the optional with `guard let` -> {s}", .{edits[0].replacement});
+    }
+
     fn scanGuards(self: *Findings, stmts: []const *const ast.Stmt) !void {
         var available: std.StringHashMapUnmanaged([]const u8) = .empty;
-        for (stmts) |stmt| {
+        for (stmts, 0..) |stmt, index| {
+            if (index > 0) try self.preferOptionalBinding(stmts[index - 1], stmt);
             switch (stmt.kind) {
                 .let => |b| {
                     const name = b.name orelse continue;
