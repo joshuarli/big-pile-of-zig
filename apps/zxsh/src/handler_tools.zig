@@ -7,7 +7,7 @@ const Discovery = @import("xsht_discovery.zig").Discovery;
 const diag = zxsh.diag;
 const unsupported_format: Result = .{ .unsupported = "formatting outside the supported guard error-handler layout" };
 
-pub const Command = enum { lint_fix, fmt };
+pub const Command = enum { lint_fix, lint_fix_import, fmt };
 
 pub const Exit = enum(u8) { ok = 0, findings = 1, rejected = 2, write_failed = 4 };
 
@@ -24,40 +24,150 @@ pub fn migrationOnly(diagnostics: []const diag.Diagnostic) bool {
     return true;
 }
 
-fn unportedMigrationOnly(diagnostics: []const diag.Diagnostic) bool {
-    var unported = false;
-    for (diagnostics) |finding| {
-        if (std.mem.eql(u8, finding.code, "parse.enum-migration") or
-            (std.mem.eql(u8, finding.code, "check.removed-record-require") and finding.help != null))
-        {
-            unported = true;
-        } else if (!std.mem.eql(u8, finding.code, "parse.block-header-migration")) return false;
+const FixInput = struct {
+    loaded: zxsh.loader.Loaded,
+    prepared: zxsh.Prepared,
+};
+
+pub fn prepareForFix(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8, analysis: ?*zxsh.Analysis) !?FixInput {
+    const cwd = std.process.currentPathAlloc(io, arena) catch ".";
+    switch (try zxsh.loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH"))) {
+        .project_error => |message| {
+            try err.print("xsht: {s}\n", .{message});
+            return null;
+        },
+        .loaded => |loaded| return .{ .loaded = loaded, .prepared = try zxsh.prepareLoadedAnalyzed(arena, loaded, .lint, analysis) },
     }
-    return unported;
+}
+
+fn migrationRule(code: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, code, "parse.enum-migration")) return "lint.enum-declaration";
+    if (std.mem.eql(u8, code, "check.removed-record-require")) return "lint.removed-record-require";
+    if (std.mem.eql(u8, code, "parse.block-header-migration")) return "lint.block-header";
+    if (std.mem.eql(u8, code, "parse.env-scope-migration")) return "lint.env-scope";
+    if (std.mem.eql(u8, code, "parse.compatibility-vocabulary") or std.mem.eql(u8, code, "check.compatibility-vocabulary")) return "lint.compatibility-vocabulary";
+    return null;
+}
+
+fn selected(only: []const []const u8, rule: []const u8) bool {
+    for (only) |name| if (std.mem.eql(u8, rule, name)) return true;
+    return only.len == 0;
+}
+
+fn membershipEdits(arena: std.mem.Allocator, graph: zxsh.loader.Loaded, rejected: @FieldType(zxsh.Prepared, "rejected"), edits: *std.ArrayList(diag.SourceEdit)) !void {
+    const analysis = rejected.analysis orelse return;
+    const bundle = try xsht_lint.Findings.Bundle.init(arena, graph.source, &analysis);
+    for (graph.source.files, 0..) |range, i| {
+        for (rejected.diagnostics) |finding| {
+            if (finding.span.start >= range.start and finding.span.start < range.end) break;
+        } else continue;
+        const findings = try bundle.collectFile(i, false, .{ .imported = i != 0 }, true);
+        for (findings) |finding| {
+            if (!std.mem.eql(u8, finding.code, "lint.prefer-in")) continue;
+            _ = try appendFixEdits(arena, edits, finding, range.end);
+        }
+    }
+}
+
+fn rewriteModules(arena: std.mem.Allocator, graph: zxsh.loader.Loaded, edits: []diag.SourceEdit) !?zxsh.loader.Loaded {
+    const texts = try arena.alloc([]const u8, graph.files.len);
+    sortEdits(edits);
+    var next: usize = 0;
+    for (graph.files, graph.source.files, texts) |file, range, *text| {
+        const first = next;
+        while (next < edits.len and edits[next].span.start <= range.end) : (next += 1) {
+            const span = &edits[next].span;
+            if (span.start == range.end and span.end > range.end) break;
+            if (file.embedded_template or span.start < range.start or span.end > range.end or span.end < span.start) return null;
+            span.start -= range.start;
+            span.end -= range.start;
+        }
+        text.* = if (first == next) file.text else (try applySortedEdits(arena, file.text, edits[first..next])) orelse return null;
+    }
+    if (next != edits.len) return null;
+    return zxsh.loader.reparse(arena, graph, texts);
+}
+
+pub fn migrate(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer, input: FixInput, only: []const []const u8) !?Result {
+    if (input.prepared != .rejected) return null;
+    var graph = input.loaded;
+    var checked = input.prepared;
+    var requested = false;
+    var membership = selected(only, "lint.prefer-in");
+    var imported = false;
+    var record = false;
+    for (checked.rejected.diagnostics) |finding| {
+        if (finding.span.start > graph.source.files[0].end) imported = true;
+        if (!std.mem.eql(u8, finding.code, "check.removed-membership")) membership = false;
+        const rule = migrationRule(finding.code) orelse continue;
+        if (std.mem.eql(u8, finding.code, "check.removed-record-require")) record = true;
+        if (selected(only, rule) or (std.mem.eql(u8, finding.code, "parse.enum-migration") and selected(only, "lint.removed-record-require"))) requested = true;
+    }
+    if (!requested and !(membership and imported)) return null;
+    for (0..2) |stage| {
+        const diagnostics = checked.rejected.diagnostics;
+        var edits: std.ArrayList(diag.SourceEdit) = .empty;
+        if (membership) {
+            try membershipEdits(arena, graph, checked.rejected, &edits);
+        } else for (diagnostics) |finding| {
+            if (std.mem.eql(u8, finding.code, "parse.module-load")) continue;
+            if (stage == 0 and record and std.mem.eql(u8, finding.code, "check.field-access")) continue;
+            if (migrationRule(finding.code) == null or (stage != 0 and !std.mem.startsWith(u8, finding.code, "check."))) {
+                try diag.renderAll(err, graph.source, diagnostics);
+                return .{ .status = .rejected };
+            }
+            if (finding.migration_edit) |edit| {
+                try edits.append(arena, edit);
+            } else if (finding.fix_edits.len != 0) {
+                try edits.appendSlice(arena, finding.fix_edits);
+            } else {
+                try renderMigrationWarnings(err, graph.source, diagnostics);
+                return .{ .status = .findings };
+            }
+        }
+        if (edits.items.len == 0) break;
+        graph = (try rewriteModules(arena, graph, edits.items)) orelse
+            return .{ .unsupported = "migration edits overlap or change module imports" };
+        checked = try zxsh.prepareLoaded(arena, graph, .lint);
+        if (checked == .program) {
+            for (input.loaded.files, graph.files) |before, after| {
+                if (std.mem.eql(u8, before.text, after.text)) continue;
+                const result = try install(arena, io, .cwd(), err, before.absolute, before.text, after.text);
+                if (result != .status or result.status != .ok) return result;
+            }
+            return .{ .status = .ok };
+        }
+        if (membership) break;
+    }
+    try diag.renderAll(err, graph.source, checked.rejected.diagnostics);
+    return .{ .status = .rejected };
 }
 
 pub fn renderMigrationWarnings(err: *std.Io.Writer, source: zxsh.Source, diagnostics: []const diag.Diagnostic) !void {
-    for (diagnostics, 0..) |finding, i| {
-        if (i != 0) try err.writeByte('\n');
+    var rendered = false;
+    for (diagnostics) |finding| {
         var warning = finding;
-        warning.code = if (std.mem.eql(u8, finding.code, "parse.block-header-migration"))
-            "lint.block-header"
-        else if (std.mem.eql(u8, finding.code, "parse.env-scope-migration"))
-            "lint.env-scope"
-        else
-            "lint.compatibility-vocabulary";
+        warning.code = migrationRule(finding.code) orelse continue;
+        if (rendered) try err.writeByte('\n');
+        rendered = true;
         warning.severity = .warn;
         warning.primary_marker = '^';
         try diag.render(err, source, warning);
     }
 }
 
+pub const LintReport = struct {
+    printed: std.StringHashMapUnmanaged(void) = .empty,
+    findings: usize = 0,
+    notes: usize = 0,
+};
+
 pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: Command, path: []const u8) !Result {
-    var printed: std.StringHashMapUnmanaged(void) = .empty;
-    return runWithDiagnostics(arena, io, env, err, command, path, &printed);
+    var report: LintReport = .{};
+    return runWithDiagnostics(arena, io, env, err, command, path, &report);
 }
 
-pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: Command, path: []const u8, printed: *std.StringHashMapUnmanaged(void)) !Result {
+pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: Command, path: []const u8, report: *LintReport) !Result {
     const cwd = std.Io.Dir.cwd();
     const stat = cwd.statFile(io, path, .{}) catch |cause| {
         try err.print("xsht: failed to read '{s}': {s}\n", .{ path, @errorName(cause) });
@@ -82,7 +192,8 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
         return install(arena, io, cwd, err, path, original, formatted);
     }
     var analysis: zxsh.Analysis = undefined;
-    const prepared = (try prepareAnalyzed(arena, io, env, err, path, original, &analysis)) orelse return .{ .status = .rejected };
+    const input = (try prepareForFix(arena, io, env, err, path, original, &analysis)) orelse return .{ .status = .rejected };
+    const prepared = input.prepared;
     var discovery = try Discovery.init(arena, io, err);
     const source = switch (prepared) {
         .program => |p| p.source,
@@ -92,116 +203,82 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
-    const edits = switch (prepared) {
-        .rejected => |r| legacy: {
-            if (unportedMigrationOnly(r.diagnostics)) return .{ .unsupported = "lint fixes for removed `type` enum declarations and `record.require` calls are not supported by zxsh yet" };
-            if (!migrationOnly(r.diagnostics)) {
-                if (r.analysis) |*rejected_analysis| {
-                    const warning_only = for (r.diagnostics) |finding| {
-                        if (finding.severity == .err) break false;
-                    } else true;
-                    if (warning_only) {
-                        return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, printed, &.{});
-                    }
+    if (try migrate(arena, io, err, input, &.{})) |result| return result;
+    switch (prepared) {
+        .rejected => |r| {
+            if (r.analysis) |*rejected_analysis| {
+                const warning_only = for (r.diagnostics) |finding| {
+                    if (finding.severity == .err) break false;
+                } else true;
+                if (warning_only) {
+                    return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, command, report, &.{}, &.{});
                 }
-                var checker_edits: std.ArrayList(diag.SourceEdit) = .empty;
-                for (r.diagnostics) |finding| {
-                    if (!finding.hasFix()) break;
-                    if (!try appendFixEdits(arena, &checker_edits, finding, r.source.files[0].end)) break;
-                } else if (checker_edits.items.len != 0) {
-                    const changed = (try applyEdits(arena, original, checker_edits.items)) orelse
-                        return .{ .unsupported = "overlapping checker fixes are not supported by zxsh yet" };
-                    const width = try discovery.lineWidth(path);
-                    const patched = try zxsh.Source.init(arena, path, changed);
-                    const formatted = (try xsht_format.format(arena, patched, width)) orelse return unsupported_format;
-                    var after: zxsh.Analysis = undefined;
-                    const checked = (try prepareAnalyzed(arena, io, env, err, path, formatted, &after)) orelse return .{ .status = .rejected };
-                    if (checked == .rejected) return unsupported_format;
-                    return lintChecked(arena, io, env, err, path, original, checked.program.source, &after, &discovery, printed, &.{});
-                }
-                if (r.analysis) |*rejected_analysis| {
-                    var only_check_diagnostics = true;
-                    for (r.diagnostics) |finding| {
-                        if (!std.mem.startsWith(u8, finding.code, "check.")) {
-                            only_check_diagnostics = false;
-                            break;
-                        }
-                    }
-                    if (only_check_diagnostics) return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, printed, r.diagnostics);
-                }
-                for (r.diagnostics) |finding| {
-                    if (std.mem.eql(u8, finding.code, "check.unsupported-api") and
-                        (std.mem.startsWith(u8, finding.message, "`fs.root_mkdir`") or std.mem.startsWith(u8, finding.message, "`fs.root_write`")))
-                    {
-                        return .{ .unsupported = "lint fixes for removed FsRoot module calls are not supported by zxsh yet" };
-                    }
-                    const help = finding.help orelse continue;
-                    if (std.mem.eql(u8, finding.code, "check.compatibility-vocabulary") and std.mem.indexOf(u8, help, " -> ") != null and finding.migration_edit == null)
-                        return .{ .unsupported = "lint fixes beyond guard error-handler headers are not supported by zxsh yet" };
-                }
-                try renderNew(arena, err, r.source, r.diagnostics, printed);
-                return .{ .status = .rejected };
             }
-            var legacy_edits: std.ArrayList(diag.SourceEdit) = .empty;
+            var checker_edits: std.ArrayList(diag.SourceEdit) = .empty;
             for (r.diagnostics) |finding| {
-                const edit = finding.migration_edit orelse {
-                    try renderMigrationWarnings(err, r.source, r.diagnostics);
-                    return .{ .status = .rejected };
-                };
-                if (edit.span.end > r.source.files[0].end) {
-                    return .{ .unsupported = "lint fixes in imported files are not supported by zxsh yet" };
-                }
-                try legacy_edits.append(arena, edit);
+                if (!finding.hasFix()) break;
+                if (!try appendFixEdits(arena, &checker_edits, finding, r.source.files[0].end)) break;
+            } else if (checker_edits.items.len != 0) {
+                const changed = (try applyEdits(arena, original, checker_edits.items)) orelse
+                    return .{ .unsupported = "overlapping checker fixes are not supported by zxsh yet" };
+                const width = try discovery.lineWidth(path);
+                const patched = try zxsh.Source.init(arena, path, changed);
+                const formatted = (try xsht_format.format(arena, patched, width)) orelse return unsupported_format;
+                var after: zxsh.Analysis = undefined;
+                const checked = (try prepareAnalyzed(arena, io, env, err, path, formatted, &after)) orelse return .{ .status = .rejected };
+                if (checked == .rejected) return unsupported_format;
+                return lintChecked(arena, io, env, err, path, original, checked.program.source, &after, &discovery, command, report, &.{}, &.{});
             }
-            break :legacy legacy_edits.items;
+            if (r.analysis) |*rejected_analysis| {
+                var only_check_diagnostics = true;
+                for (r.diagnostics) |finding| {
+                    if (!std.mem.startsWith(u8, finding.code, "check.")) {
+                        only_check_diagnostics = false;
+                        break;
+                    }
+                }
+                if (only_check_diagnostics) return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, command, report, r.diagnostics, &.{});
+            }
+            for (r.diagnostics) |finding| {
+                if (std.mem.eql(u8, finding.code, "check.unsupported-api") and
+                    (std.mem.startsWith(u8, finding.message, "`fs.root_mkdir`") or std.mem.startsWith(u8, finding.message, "`fs.root_write`")))
+                {
+                    return .{ .unsupported = "lint fixes for removed FsRoot module calls are not supported by zxsh yet" };
+                }
+                const help = finding.help orelse continue;
+                if (std.mem.eql(u8, finding.code, "check.compatibility-vocabulary") and std.mem.indexOf(u8, help, " -> ") != null and finding.migration_edit == null)
+                    return .{ .unsupported = "lint fixes beyond guard error-handler headers are not supported by zxsh yet" };
+            }
+            try renderNew(arena, err, r.source, r.diagnostics, report);
+            return .{ .status = .rejected };
         },
-        .program => |p| return lintChecked(arena, io, env, err, path, original, p.source, &analysis, &discovery, printed, &.{}),
-    };
-    var rewritten = (try applyEdits(arena, original, edits)) orelse {
-        return .{ .unsupported = "overlapping block-header edits are not supported by zxsh yet" };
-    };
-    if (std.mem.eql(u8, original, rewritten)) return .{ .status = .ok };
-    var checked = (try prepare(arena, io, env, err, path, rewritten)) orelse return .{ .status = .rejected };
-    if (checked == .rejected and migrationOnly(checked.rejected.diagnostics)) stage: {
-        const r = checked.rejected;
-        var later: std.ArrayList(diag.SourceEdit) = .empty;
-        for (r.diagnostics) |finding| {
-            if (!std.mem.eql(u8, finding.code, "check.compatibility-vocabulary")) break :stage;
-            const edit = finding.migration_edit orelse break :stage;
-            if (edit.span.end > r.source.files[0].end) break :stage;
-            try later.append(arena, edit);
-        }
-        rewritten = (try applyEdits(arena, rewritten, later.items)) orelse break :stage;
-        checked = (try prepare(arena, io, env, err, path, rewritten)) orelse return .{ .status = .rejected };
+        .program => |p| return lintChecked(arena, io, env, err, path, original, p.source, &analysis, &discovery, command, report, &.{}, p.notes),
     }
-    if (checked == .rejected) {
-        try renderNew(arena, err, checked.rejected.source, checked.rejected.diagnostics, printed);
-        return .{ .status = .rejected };
-    }
-    return install(arena, io, cwd, err, path, original, rewritten);
 }
 
-fn renderNew(arena: std.mem.Allocator, err: *std.Io.Writer, source: zxsh.Source, diagnostics: []const diag.Diagnostic, printed: *std.StringHashMapUnmanaged(void)) !void {
+fn renderNew(arena: std.mem.Allocator, err: *std.Io.Writer, source: zxsh.Source, diagnostics: []const diag.Diagnostic, report: *LintReport) !void {
     var first = true;
     for (diagnostics) |finding| {
         var rendered: std.Io.Writer.Allocating = .init(arena);
         try diag.render(&rendered.writer, source, finding);
-        if ((try printed.getOrPut(arena, rendered.written())).found_existing) continue;
+        if ((try report.printed.getOrPut(arena, rendered.written())).found_existing) continue;
+        if (finding.severity == .note) report.notes += 1 else if (finding.severity == .warn) report.findings += 1;
         if (!first) try err.writeByte('\n');
         first = false;
         try err.writeAll(rendered.written());
     }
 }
 
-fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis, discovery: *Discovery, printed: *std.StringHashMapUnmanaged(void), rejected_diagnostics: []const diag.Diagnostic) !Result {
+fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis, discovery: *Discovery, command: Command, report: *LintReport, rejected_diagnostics: []const diag.Diagnostic, notes: []const diag.Diagnostic) !Result {
     const infer_returns = discovery.inferPureReturns(path) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
-    const keyed = discovery.keyedRules(path, &.{}) catch |failure| switch (failure) {
+    var keyed = discovery.keyedRules(path, &.{}) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
+    keyed.imported = command == .lint_fix_import;
     const width = discovery.lineWidth(path) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
@@ -209,6 +286,8 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     var candidate = source.text[0..source.files[0].end];
     var current_source = source;
     var current_analysis = analysis;
+    var dead_code: std.ArrayList(diag.Diagnostic) = .empty;
+    for (notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try dead_code.append(arena, note);
     var first_round = true;
     var changed = false;
     var seen: std.StringHashMapUnmanaged(void) = .empty;
@@ -217,30 +296,36 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         const findings = try discovery.filterLintFindings(current_source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
             try xsht_lint.Findings.collectGatedState(arena, current_source, current_analysis, infer_returns, keyed, first_round and rejected_diagnostics.len != 0),
             try xsht_lint.Findings.collectReachability(arena, current_source, current_analysis),
+            if (first_round) dead_code.items else &.{},
         }));
         var edits: std.ArrayList(diag.SourceEdit) = .empty;
+        var converted = false;
         for (findings) |finding| {
-            if (!finding.hasFix()) continue;
-            _ = try appendFixEdits(arena, &edits, finding, @intCast(candidate.len));
+            if (!try appendFixEdits(arena, &edits, finding, @intCast(candidate.len))) continue;
+            if (std.mem.eql(u8, finding.code, "lint.prefer-as-conversion")) converted = true;
         }
         if (edits.items.len == 0) {
             if (first_round and rejected_diagnostics.len != 0) {
-                try renderNew(arena, err, current_source, rejected_diagnostics, printed);
+                try renderNew(arena, err, current_source, rejected_diagnostics, report);
                 return .{ .status = .rejected };
             }
             if (!changed) {
-                for (findings) |finding| if (!finding.hasFix()) try renderNew(arena, err, current_source, &.{finding}, printed);
+                for (findings) |finding| if (!finding.hasFix()) try renderNew(arena, err, current_source, &.{finding}, report);
                 for (findings) |finding| if (!finding.hasFix() and xsht_lint.blocksLint(finding)) return .{ .status = .findings };
             }
             return install(arena, io, .cwd(), err, path, original, candidate);
         }
         const rewritten = (try applyEdits(arena, candidate, edits.items)) orelse return .{ .status = .rejected };
-        const rewritten_source = try zxsh.Source.init(arena, path, rewritten);
-        const formatted = (try xsht_format.format(arena, rewritten_source, width)) orelse rewritten;
+        const cleaned = if (converted)
+            (try cleanupConversionFixes(arena, io, env, err, path, rewritten)) orelse return .{ .status = .rejected }
+        else
+            rewritten;
+        const rewritten_source = try zxsh.Source.init(arena, path, cleaned);
+        const formatted = (try xsht_format.format(arena, rewritten_source, width)) orelse cleaned;
         const next_analysis = try arena.create(zxsh.Analysis);
         const checked = (try prepareAnalyzed(arena, io, env, err, path, formatted, next_analysis)) orelse return .{ .status = .rejected };
         if (checked == .rejected) {
-            try renderNew(arena, err, checked.rejected.source, checked.rejected.diagnostics, printed);
+            try renderNew(arena, err, checked.rejected.source, checked.rejected.diagnostics, report);
             return .{ .status = .rejected };
         }
         candidate = formatted;
@@ -291,10 +376,6 @@ pub fn install(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, err: *std.
     return .{ .status = .ok };
 }
 
-fn prepare(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8) !?zxsh.Prepared {
-    return prepareAnalyzed(arena, io, env, err, path, text, null);
-}
-
 fn prepareAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8, analysis: ?*zxsh.Analysis) !?zxsh.Prepared {
     return switch (try zxsh.prepareScriptAnalyzed(arena, io, env, path, text, .lint, analysis)) {
         .prepared => |prepared| prepared,
@@ -303,6 +384,41 @@ fn prepareAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process
             return null;
         },
     };
+}
+
+pub fn removeParens(arena: std.mem.Allocator, edits: *std.ArrayList(zxsh.diag.SourceEdit), span: @import("source.zig").Span) !void {
+    try edits.appendSlice(arena, &.{
+        .{ .span = .{ .start = span.start, .end = span.start + 1 }, .replacement = "" },
+        .{ .span = .{ .start = span.end - 1, .end = span.end }, .replacement = "" },
+    });
+}
+
+pub fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8) !?[]const u8 {
+    var candidate = text;
+    while (true) {
+        const preparation = try zxsh.prepareScript(arena, io, env, path, candidate, .lint);
+        switch (preparation) {
+            .project_error => |message| {
+                try err.print("xsht: {s}\n", .{message});
+                return null;
+            },
+            .prepared => |prepared| switch (prepared) {
+                .program => return candidate,
+                .rejected => |rejected| {
+                    var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+                    for (rejected.diagnostics) |diagnostic| {
+                        if (!std.mem.eql(u8, diagnostic.code, "check.redundant-parens") or diagnostic.span.end > candidate.len) {
+                            try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
+                            return null;
+                        }
+                        try removeParens(arena, &removals, diagnostic.span);
+                    }
+                    if (removals.items.len == 0) return null;
+                    candidate = (try applyEdits(arena, candidate, removals.items)) orelse return null;
+                },
+            },
+        }
+    }
 }
 
 pub fn appendFixEdits(arena: std.mem.Allocator, edits: *std.ArrayList(diag.SourceEdit), finding: diag.Diagnostic, limit: u32) !bool {
@@ -324,11 +440,19 @@ pub fn appendFixEdits(arena: std.mem.Allocator, edits: *std.ArrayList(diag.Sourc
 }
 
 pub fn applyEdits(arena: std.mem.Allocator, original: []const u8, edits: []diag.SourceEdit) !?[]const u8 {
+    sortEdits(edits);
+    return applySortedEdits(arena, original, edits);
+}
+
+fn sortEdits(edits: []diag.SourceEdit) void {
     std.mem.sort(diag.SourceEdit, edits, {}, struct {
         fn lessThan(_: void, a: diag.SourceEdit, b: diag.SourceEdit) bool {
             return a.span.start < b.span.start or (a.span.start == b.span.start and a.span.end < b.span.end);
         }
     }.lessThan);
+}
+
+fn applySortedEdits(arena: std.mem.Allocator, original: []const u8, edits: []const diag.SourceEdit) !?[]const u8 {
     var rewritten: std.ArrayList(u8) = .empty;
     var end: u32 = 0;
     for (edits) |edit| {
@@ -400,16 +524,99 @@ test "checked lint preserves a declined pattern test after fixing another findin
     try testing.expectEqualStrings(expected, try tmp.dir.readFileAlloc(testing.io, "test.xsh", arena, .limited(4096)));
 }
 
-test "lint fixes refuse only rejections made of migrations zxsh cannot apply" {
-    const span: @FieldType(diag.Diagnostic, "span") = .{ .start = 0, .end = 1 };
-    const enum_migration: diag.Diagnostic = .{ .code = "parse.enum-migration", .message = "", .span = span, .label = "" };
-    const fixable_require: diag.Diagnostic = .{ .code = "check.removed-record-require", .message = "", .span = span, .label = "", .help = "{name: 7}.require(Name)" };
-    const unfixable_require: diag.Diagnostic = .{ .code = "check.removed-record-require", .message = "", .span = span, .label = "" };
-    const header: diag.Diagnostic = .{ .code = "parse.block-header-migration", .message = "", .span = span, .label = "" };
-    const mismatch: diag.Diagnostic = .{ .code = "check.type-mismatch", .message = "", .span = span, .label = "" };
-    try std.testing.expect(unportedMigrationOnly(&.{enum_migration}));
-    try std.testing.expect(unportedMigrationOnly(&.{ fixable_require, header }));
-    try std.testing.expect(!unportedMigrationOnly(&.{unfixable_require}));
-    try std.testing.expect(!unportedMigrationOnly(&.{ enum_migration, mismatch }));
-    try std.testing.expect(!unportedMigrationOnly(&.{header}));
+test "lint validates syntax and record migrations in memory before replacing any module" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const entry = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.join(arena, &.{ entry, "main.xsh" });
+    const header = "##! Choices.\n## Select.\n";
+    const module = header ++ "export type Choice = Selected(Int) | Empty # café\n";
+    const prefix = "use choice as c\ntype Name = {name: Str}\n";
+    const fixable = prefix ++ "let _ = record.require({name: \"café\"}, {name: \"Str\"})? # kept\n";
+    const env: std.process.Environ.Map = .init(arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "choice.xsh", .data = module });
+    for ([_][]const u8{
+        fixable ++ "let broken: Int = \"bad\"\n",
+        prefix ++ "let _ = record.require({name: 7}, {name: \"Str\"})?\n",
+        prefix ++ "let _ = record.require({name: \"ok\"}, # kept\n  {name: \"Str\"})?\n",
+    }) |original| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = original });
+        var err: std.Io.Writer.Allocating = .init(arena);
+        const result = try run(arena, testing.io, &env, &err.writer, .lint_fix, path);
+        try testing.expect(result == .status and result.status != .ok);
+        try testing.expectEqualStrings(module, try tmp.dir.readFileAlloc(testing.io, "choice.xsh", arena, .limited(4096)));
+        try testing.expectEqualStrings(original, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
+    }
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = fixable });
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const result = try run(arena, testing.io, &env, &err.writer, .lint_fix, path);
+    try testing.expectEqualStrings("", err.written());
+    try testing.expectEqual(Exit.ok, result.status);
+    try testing.expectEqualStrings(header ++ "export enum Choice { Selected(Int) , Empty } # café\n", try tmp.dir.readFileAlloc(testing.io, "choice.xsh", arena, .limited(4096)));
+    try testing.expectEqualStrings(prefix ++ "let _ = {name: \"café\"}.require(Name)? # kept\n", try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
+}
+
+test "lint carries the input through a chain of single-use call arguments" {
+    const testing = std.testing;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fs.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "main.xsh" });
+    const env: std.process.Environ.Map = .init(arena);
+    const input =
+        \\pure inc(n: Int) -> Int { n + 1 }
+        \\pure add(a: Int, b: Int) -> Int { a + b }
+        \\let x = inc(2)
+        \\let y = add(8, b: x)
+        \\let z = inc(y)
+        \\let fixed: Int = inc(5)
+        \\let result = add(fixed, z)
+        \\print $result
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = input });
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const result = try run(arena, testing.io, &env, &err.writer, .lint_fix, path);
+    try testing.expectEqual(Exit.ok, result.status);
+    const fixed = try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096));
+    try testing.expect(std.mem.indexOf(u8, fixed, "let z = inc(2) |> add(8, b: _) |> inc(_)") != null);
+    try testing.expect(std.mem.indexOf(u8, fixed, "let fixed: Int = inc(5)") != null);
+    const repeated = try run(arena, testing.io, &env, &err.writer, .lint_fix, path);
+    try testing.expectEqual(Exit.ok, repeated.status);
+    try testing.expectEqualStrings(fixed, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
+}
+
+test "imported membership fixes recheck the consumer before writing the module" {
+    const testing = std.testing;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
+    const header = "##! Membership.\n## Check a word.\nexport pure present(s: Str) -> Bool { return ";
+    const module = header ++ "s.contains(\"café\") }\n";
+    const entry = "use words\nassert words.present(\"café\")\n";
+    const env: std.process.Environ.Map = .init(arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "words.xsh", .data = module });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = entry ++ "let broken: Int = \"bad\"\n" });
+    var errors: std.Io.Writer.Allocating = .init(arena);
+    const rejected = try run(arena, testing.io, &env, &errors.writer, .lint_fix, path);
+    try testing.expectEqual(Exit.rejected, rejected.status);
+    try testing.expectEqualStrings(module, try tmp.dir.readFileAlloc(testing.io, "words.xsh", arena, .limited(4096)));
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = entry });
+    for (0..2) |_| {
+        var err: std.Io.Writer.Allocating = .init(arena);
+        const result = try run(arena, testing.io, &env, &err.writer, .lint_fix, path);
+        try testing.expectEqualStrings("", err.written());
+        try testing.expectEqual(Exit.ok, result.status);
+        try testing.expectEqualStrings(header ++ "\"café\" in s }\n", try tmp.dir.readFileAlloc(testing.io, "words.xsh", arena, .limited(4096)));
+    }
 }

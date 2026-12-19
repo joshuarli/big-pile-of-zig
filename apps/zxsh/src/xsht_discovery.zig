@@ -8,6 +8,8 @@ const xsht_reference = @import("xsht_reference.zig");
 const config_name = "xsht-config.ini";
 
 pub const KeyedRules = struct {
+    imported: bool = false,
+    collect_without_comprehensions: bool = false,
     item_shorthand: bool = false,
     proc_return: bool = false,
     set_: bool = false,
@@ -16,7 +18,7 @@ pub const KeyedRules = struct {
     env_string: bool = false,
     tempdir_scope: bool = false,
     line_width: usize = 120,
-    test_roots: []const []const u8 = &.{},
+    test_file: bool = false,
 };
 pub const Purpose = enum { scripts, formatting };
 
@@ -289,6 +291,8 @@ pub const Discovery = struct {
             }
         }.has;
         var rules: KeyedRules = .{
+            .collect_without_comprehensions = selected(only, "lint.prefer-collect") and
+                !selected(only, "lint.prefer-list-comp") and !selected(only, "lint.prefer-map-comp"),
             .item_shorthand = selected(only, "lint.prefer-item-shorthand") or try self.lintKeyEnabled(path, "prefer-item-shorthand", true),
             .set_ = selected(only, "lint.prefer-set") or try self.lintKeyEnabled(path, "prefer-set", false),
             .text_pattern = selected(only, "lint.prefer-text-pattern") or try self.lintKeyEnabled(path, "prefer-text-pattern", false),
@@ -297,22 +301,10 @@ pub const Discovery = struct {
             .tempdir_scope = selected(only, "lint.prefer-tempdir-scope") or try self.lintKeyEnabled(path, "prefer-tempdir-scope", true),
         };
         rules.proc_return = !try self.annotateIncludesReturns(path) and
-            (selected(only, "lint.prefer-inferred-proc-return") or try self.lintKeyEnabled(path, "prefer-inferred-proc-return", false));
+            (selected(only, "lint.prefer-inferred-proc-return") or try self.lintKeyEnabled(path, "prefer-inferred-proc-returns", false));
         rules.line_width = try self.lineWidth(path);
-        rules.test_roots = try self.testRoots(path);
+        rules.test_file = (try self.exportOptions(path)).test_file;
         return rules;
-    }
-
-    pub fn testRoots(self: *Discovery, path: []const u8) ![]const []const u8 {
-        const doc = (try self.nearestConfig(path)) orelse return &.{"tests"};
-        const configured = iniText(doc.global("test_roots")) orelse return &.{"tests"};
-        var roots: std.ArrayList([]const u8) = .empty;
-        var split = std.mem.splitScalar(u8, configured, '\n');
-        while (split.next()) |root| {
-            const trimmed = std.mem.trim(u8, root, " \t\r");
-            if (trimmed.len != 0) try roots.append(self.arena, trimmed);
-        }
-        return roots.items;
     }
 
     pub fn annotateIncludesReturns(self: *Discovery, path: []const u8) !bool {
@@ -373,6 +365,37 @@ pub const Discovery = struct {
             const doc = (try self.nearestConfig(file.path)) orelse continue;
             try self.validateLintConfig(doc);
         }
+    }
+
+    pub fn errorFamilyFiles(self: *Discovery, env: *const std.process.Environ.Map, roots: []const []const u8, only: []const []const u8) ![]const []const u8 {
+        if (only.len == 0) return roots;
+        for (only) |rule| {
+            if (!std.mem.eql(u8, rule, "lint.prefer-implicit-message") and
+                !std.mem.eql(u8, rule, "lint.positional-error-arguments") and
+                !std.mem.eql(u8, rule, "lint.public-result-error")) return roots;
+        }
+        var files: std.StringArrayHashMapUnmanaged([]const u8) = .empty;
+        for (roots) |path| {
+            const key = try self.canonical(path);
+            if (files.contains(key)) continue;
+            var scratch = std.heap.ArenaAllocator.init(self.arena);
+            defer scratch.deinit();
+            const text = std.Io.Dir.cwd().readFileAlloc(self.io, path, scratch.allocator(), .limited(zxsh.max_source_bytes)) catch |failure| switch (failure) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {
+                    try files.put(self.arena, key, path);
+                    continue;
+                },
+            };
+            const graph = try zxsh.loader.load(scratch.allocator(), self.io, self.cwd, path, text, env.get("XSH_MODULE_PATH"));
+            if (graph == .loaded) for (graph.loaded.order) |id| {
+                const file = graph.loaded.files[id];
+                if (id == 0 or file.embedded_template or files.contains(file.absolute)) continue;
+                try files.put(self.arena, try self.arena.dupe(u8, file.absolute), try self.arena.dupe(u8, file.import_path));
+            };
+            try files.put(self.arena, key, path);
+        }
+        return files.values();
     }
 
     pub fn lintRoots(self: *Discovery, env: *const std.process.Environ.Map, paths: []const []const u8, candidates: []const []const u8) ![]const []const u8 {

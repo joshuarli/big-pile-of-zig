@@ -85,7 +85,7 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, cached_property
 from pathlib import Path
 from typing import Literal, NoReturn
 from unittest.mock import patch
@@ -101,7 +101,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'apps' / 'zxsh'
 PINS = APP / 'compat' / 'pins.json'
 SELECTION = APP / 'parity' / 'selection.tsv'
-# Committed progress baselines, rewritten only by --update-baseline.
+# Committed progress baselines.
 PROGRESS = APP / 'compat' / 'progress'
 FRONTIER = PROGRESS / 'frontier.tsv'
 PASSING = PROGRESS / 'passing.txt'
@@ -402,10 +402,36 @@ XSHT_OPTION_VALUES = frozenset({
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir(\.parent\(\))?\}/')
 TEST_BENCH = 'dev/tests/test-bench.xsh'
+TEST_CHECK_INVENTORY = 'formal/tests/scripts/test-check-inventory.xsh'
 TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
 TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
+TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
+DEV_FIXTURES = {
+    'dev/tests/test-performance-matrix.xsh': (
+        'core/wc.xsh', 'core/sort.xsh', 'core/awk.xsh', 'core/lib/search.xsh',
+        'core/lib/dhcp_frame.xsh', 'core/lib/text_input.xsh',
+        'bench/consolidation/xsh/directory.xsh', 'bench/consolidation/xsh/json.xsh',
+        'bench/consolidation/run.py', 'bench/consolidation/fixtures.py',
+        *(f'dev/performance/{path}' for path in (
+            'inference_measurement.py', 'inference_workloads.xsh', 'profile_bench.py', 'closure_rows.xsh',
+            'qualified_bench.xsh', 'compression/shootout.xsh', 'core_cases.py', 'workloads.py',
+            'fingerprint.xsh', 'par_map/artifact-hashes.xsh', 'worker_dag.xsh', 'test_matrix.py',
+            'fresh_source.py', 'results.py', 'laputa_plan.xsh', 'oracle_mutants/build_oracle.sh',
+            'oracle_mutants/parallel_assertions.xsh', 'oracle_mutants/service_oracle.py')),
+    ),
+    'dev/tests/test-performance-worker-dag.xsh': (
+        'dev/performance/worker_dag/driver.xsh', 'dev/performance/worker_dag/worker.xsh'),
+    'dev/tests/test-performance-pinned-launch.xsh': ('dev/performance/pinned_launch/launch.sh',),
+    'dev/tests/test-performance-fingerprint.xsh': (
+        'dev/performance/cli/fingerprint.xsh', 'dev/performance/fingerprint/confined-read.xsh',
+        'dev/performance/fingerprint/confined-stream.xsh', 'dev/performance/fingerprint/path-hash.xsh',
+        'dev/performance/fingerprint/spool.xsh', 'dev/performance/fingerprint/stream.xsh'),
+    'dev/tests/test-util-linux-check.xsh': (
+        'core/tests/test-lslocks.xsh', 'core/tests/test-lsipc.xsh', 'core/tests/test-lsmem.xsh',
+        'core/tests/test-mountpoint.xsh', 'core/tests/test-namei.xsh'),
+}
 REPOSITORY_CONTRACTS = 'dev/tests/test-repository-contracts.xsh'
 REPOSITORY_CONTRACT_FIXTURES = frozenset({
     'dev/checks/ignored-options-baseline.json', 'dev/checks/kernel-reads-baseline.json',
@@ -491,6 +517,19 @@ class TargetTree:
             return Executable(data)
         return data
 
+    @cache
+    def imports(self, path: str) -> tuple[str, ...]:
+        return tuple(match.group(1).decode().replace('.', '/') + '.xsh'
+                     for match in USE.finditer(self.read(path) or b''))
+
+    @cached_property
+    def directories(self) -> dict[str, list[str]]:
+        descendants: dict[str, list[str]] = {}
+        for path in self.paths:
+            for slash in re.finditer('/', path):
+                descendants.setdefault(path[:slash.end()], []).append(path)
+        return descendants
+
     def closure(self, entry: str) -> dict[str, Staged]:
         """Every user module `entry` imports, transitively, resolved as XSH
         resolves them: beside the importing file, then through the project
@@ -501,8 +540,7 @@ class TargetTree:
         pending = [entry]
         while pending:
             importer = pending.pop()
-            for match in USE.finditer(self.read(importer) or b''):
-                relative = '/'.join(match.group(1).decode().split('.')) + '.xsh'
+            for relative in self.imports(importer):
                 for base in [posixpath.dirname(importer), *roots]:
                     path = posixpath.normpath(posixpath.join(base, relative))
                     if path in self.paths:
@@ -533,6 +571,8 @@ class TargetTree:
         for path in tuple(staged):
             if path.endswith('.xsh'):
                 staged.update(self.source_fixtures(path, test_dir))
+        for path in DEV_FIXTURES.get(entry, ()):
+            staged[path] = self.staged(path)
         if entry == REPOSITORY_CONTRACTS:
             staged.update((path, self.staged(path)) for path in self.paths if
                           path in REPOSITORY_CONTRACT_FIXTURES or
@@ -540,8 +580,13 @@ class TargetTree:
                                                       path.startswith(('core/tests/', 'tests/xsh/')))))
         if entry == TEST_BENCH:
             staged.update(self.closure('dev/main.xsh'))
-            for path in ('dev/main.xsh', 'dev/images.lock', 'Cargo.toml', 'rust-toolchain.toml', 'xsht-config.ini'):
+            for path in ('dev/main.xsh', 'dev/images.lock', 'dev/performance/anchors.json', 'Cargo.toml',
+                         'rust-toolchain.toml', 'xsht-config.ini'):
                 staged[path] = self.staged(path)
+        if entry == TEST_CHECK_INVENTORY:
+            staged.update((path, self.staged(path)) for path in self.paths if
+                          path == 'xsh-lean.md' or path.startswith(('formal/', 'dev/verify/aeneas/')) or
+                          (path.startswith(('src/', 'crates/xsh-registry/src/')) and path.endswith('.rs')))
         if entry == TEST_CHECK_WORKFLOWS:
             staged.update((path, self.staged(path)) for path in self.paths if path.startswith('.github/workflows/'))
             for path in ('dev/main.xsh', 'Makefile'):
@@ -550,6 +595,8 @@ class TargetTree:
             script = 'dev/performance/core-cases.xsh'
             staged.update(self.closure(script))
             staged[script] = self.staged(script)
+        if entry == TEST_HOST_TRACE:
+            staged.update((path, self.staged(path)) for path in self.paths if path.startswith('formal/corpus/host/'))
         if entry == TEST_LIFECYCLE:
             staged['Dockerfile.test'] = self.staged('Dockerfile.test')
             staged['.work/tmp'] = Directory()
@@ -586,9 +633,9 @@ class TargetTree:
                 named = [path for path in self.paths if fixture.fullmatch(path)]
             elif literal != prefix or prefix.endswith('/'):
                 directory = prefix.rsplit('/', 1)[0] + '/'
-                named = [path for path in self.paths if path.startswith(directory)]
+                named = self.directories.get(directory, [])
             else:
-                named = [prefix] if prefix in self.paths else [path for path in self.paths if path.startswith(prefix + '/')]
+                named = [prefix] if prefix in self.paths else self.directories.get(prefix + '/', [])
             for path in named:
                 if path not in staged:
                     staged[path] = self.staged(path)
@@ -653,7 +700,8 @@ def local_tree() -> LocalTree:
     return LocalTree()
 
 
-def module_path(config: str) -> list[str]:
+@cache
+def module_path(config: str) -> tuple[str, ...]:
     """The `module_path` entries of a config's top section: one value, then
     indented continuation lines."""
     entries: list[str] = []
@@ -670,7 +718,7 @@ def module_path(config: str) -> list[str]:
             collecting = True
             if value.strip():
                 entries.append(value.strip())
-    return entries
+    return tuple(entries)
 
 
 def staging(case: Case, target: str, script: bytes) -> tuple[str, dict[str, Staged]]:
@@ -2277,6 +2325,104 @@ def read_lines(path: Path) -> list[str]:
     return [line for line in path.read_text(encoding='utf-8').splitlines() if line and not line.startswith('#')]
 
 
+def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str, str]], baseline: set[str]) -> set[str]:
+    previous = None
+    finished = None
+    for run in runs:
+        if any(run[key] != value for key, value in expected.items()):
+            raise ValueError('native qualification provenance mismatch')
+        start = datetime.datetime.strptime(run['run'].split('-')[0], '%Y%m%dT%H%M%SZ').replace(tzinfo=datetime.timezone.utc)
+        end = datetime.datetime.fromisoformat(run['finished'])
+        if end <= start or (finished and start <= finished):
+            raise ValueError('need two distinct completed native runs in chronological order')
+        finished = end
+        verdicts = {}
+        counts = dict.fromkeys(('passed', 'skipped', 'unsupported', 'differ', 'rejected', 'spurious',
+                                'needs_environment', 'upstream_race', 'not_ratcheted', 'missing', 'extra'), 0)
+        files = {f'native/{path}': tests for path, tests in recorded.items()}
+        for case in run['cases']:
+            tests = files.pop(case['id'], None)
+            if tests is None:
+                raise ValueError('duplicate or unknown native file')
+            if tests.keys() != case['tests'].keys():
+                raise ValueError(f'incomplete or extra test IDs in {case["id"]}')
+            bad = False
+            for key, verdict in case['tests'].items():
+                if verdict not in counts or verdict in ('missing', 'extra'):
+                    raise ValueError(f'invalid verdict for {key}')
+                if verdict in ('passed', 'skipped') and verdict != tests[key]:
+                    live = case.get('recorded_failures_in_reference_now', {}).get(key)
+                    if live != verdict or not live_reference_needed(key, tests[key], 'differ', {'outcome': verdict}, LINUX):
+                        raise ValueError(f'unverified live outcome for {key}')
+                counts[verdict] += 1
+                verdicts[key] = verdict
+                bad |= verdict in ('differ', 'rejected', 'spurious')
+            if case['verdict'] != ('differ' if bad else 'match'):
+                raise ValueError(f'inconsistent file verdict for {case["id"]}')
+        counts.update(files=len(recorded), tests=len(verdicts))
+        if files or any(run['counts'][key] != value for key, value in counts.items()):
+            raise ValueError('incomplete native coverage or inconsistent totals')
+        if run['counts']['ratchet'] != 'new' or run['counts']['slow_in_reference']:
+            raise ValueError('need a complete native gain without losses or slow reference cases')
+        if previous is not None and verdicts != previous:
+            raise ValueError('native runs disagree')
+        previous = verdicts
+    if len(runs) != 2 or not previous:
+        raise ValueError('need two complete native receipts')
+    ids = {key for key, verdict in previous.items() if verdict in ('passed', 'skipped')}
+    if not baseline or not baseline < ids:
+        raise ValueError('promotion must strictly extend the committed baseline')
+    return ids
+
+
+def unique_entries(pairs: list[tuple[str, object]]) -> dict:
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError('duplicate JSON key in native receipt')
+    return values
+
+
+def promote_native(target: str, names: list[str]) -> int:
+    scope = NativeScope(APP / 'compat', LINUX, target)
+    execution = os.environ.get('ZXSH_PARITY_EXECUTION', '')
+    if not execution.startswith('linux-x86-64-fixture:') or source_state(ROOT).changes:
+        raise ValueError('promotion requires the Linux fixture and a clean checkout')
+    runs = []
+    for name in names:
+        if not re.fullmatch(r'[0-9]{8}T[0-9]{6}Z-native-[0-9]+', name):
+            raise ValueError('expected a native run ID')
+        path = SCRATCH / 'receipts' / f'{name}.json'
+        raw = path.read_bytes()
+        run = json.loads(raw, object_pairs_hook=unique_entries)
+        if run['run'] != name or path.is_symlink():
+            raise ValueError('receipt name mismatch or symlink')
+        print(f'zxsh-parity: {name} sha256 {hashlib.sha256(raw).hexdigest()}')
+        runs.append(run)
+    revision = runs[0]['bpoz']['revision']
+    if not re.fullmatch('[0-9a-f]{40}', revision):
+        raise ValueError('invalid qualification revision')
+    git(ROOT, 'merge-base', '--is-ancestor', revision, 'HEAD')
+    git(ROOT, 'diff', '--exit-code', '--quiet', revision, 'HEAD', '--', '.', ':!docs', ':!TODO.md', ':!scripts/zxsh-parity.py')
+    reference = reference_binary(target, build_xsht=True, build_helper=True).resolve()
+    tool = Path(runs[0]['candidate']['path'])
+    if tool.name != 'zxsht' or not tool.resolve().is_relative_to(ROOT / '.zig-cache') or tool != tool.resolve():
+        raise ValueError('expected a local zxsht build artifact')
+    tests = native_inputs(scope, reference, tool, True)
+    expected = {
+        'mode': 'native', 'class': 'qualifying', 'target': target, 'native_platform': LINUX,
+        'case_set': digest(tests), 'execution': execution, 'diagnostics': 'structure',
+        'fixture_tools': describe_fixture_tools(fixture_tools()),
+        'host': {'system': platform.system(), 'release': platform.release(), 'machine': platform.machine()},
+        'bpoz': {'revision': revision, 'tree': git(ROOT, 'rev-parse', revision + '^{tree}'), 'dirty': False, 'changes': []},
+        'candidate': {'path': str(tool), 'sha256': digest(tool), 'origin': 'build'},
+        'reference': {'path': str(reference), 'sha256': digest(reference), 'provenance': reference_provenance(target)},
+    }
+    recorded = recorded_outcomes(tests)
+    baseline = scope.path('progress', 'passing.txt')
+    ids = promotion_ids(runs, expected, recorded, set(read_lines(baseline)))
+    return int(passing_ratchet(ids, sorted(recorded), [], True, baseline, platform_name=LINUX) != 'held')
+
+
 def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], update: bool,
                     baseline_path: Path = PASSING, drop: frozenset[str] = frozenset(), platform_name: str = 'macos-arm64') -> str:
     """Fails when a test id that matched its recorded outcome in the
@@ -2291,7 +2437,8 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
             raise
         baseline = set()
         missing_baseline = True
-    in_scope = {case_id for case_id in baseline if case_id.partition('::')[0] in set(paths)}
+    selected = set(paths)
+    in_scope = {case_id for case_id in baseline if case_id.partition('::')[0] in selected} if only else baseline
     lost = sorted(in_scope - as_recorded)
     gained = sorted(as_recorded - baseline)
     for case_id in lost:
@@ -2317,7 +2464,7 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
         die('--update-baseline needs a full native run, without --native-only')
     baseline_path.parent.mkdir(parents=True, exist_ok=True)
     baseline_path.write_text(f'# Native test ids that match their recorded {platform_name} outcome. Written by\n'
-                       f'# `scripts/zxsh-parity.py --native ZXSHT --update-baseline`; never edit by hand.\n'
+                       '# `scripts/zxsh-parity.py` via --update-baseline or --promote-native; never edit by hand.\n'
                        + ''.join(f'{case_id}\n' for case_id in sorted(as_recorded)), encoding='utf-8')
     print(f'zxsh-parity: ratchet: wrote {len(as_recorded)} ids to {baseline_path}')
     return 'held'
@@ -2484,6 +2631,7 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
     baseline or check crashes. --update-baseline records the run, and is
     refused when a file that checked clean no longer does; files that gained
     gaps are printed so the commit can explain them."""
+    run_dir.chmod(0o700)
     tree = TargetTree.at(target)
     print_fixture_tools(fixture_tools())
     results = {path: gaps(tool, tree, path, run_dir / 'check', reference_tool, receipt=receipt) for path in paths}
@@ -3032,6 +3180,14 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         ('tests/xsh/tooling-fmt.xsh', 'tests/fixtures/runtime/cli-args.xsh'),
         ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/run-trace-argv.xsh'),
         ('tests/xsh/tooling-commands.xsh', 'tests/fixtures/runtime/cli-trace.xsh'),
+        (TEST_HOST_TRACE, 'formal/corpus/host/cases/argv/argv-union.xsh'),
+        (TEST_HOST_TRACE, 'formal/corpus/host/exit-status.jsonl'),
+        (TEST_CHECK_INVENTORY, 'xsh-lean.md'),
+        (TEST_CHECK_INVENTORY, 'formal/coverage.json'),
+        (TEST_CHECK_INVENTORY, 'formal/tests/scripts/fixtures/arena.rs'),
+        (TEST_CHECK_INVENTORY, 'dev/verify/aeneas/lean/lakefile.toml'),
+        (TEST_CHECK_INVENTORY, 'src/runtime/eval/indexed/full.rs'),
+        (TEST_CHECK_INVENTORY, 'crates/xsh-registry/src/stream_parameters.rs'),
         (TEST_TOOLING_TEST, 'tests/xsh/basic.xsh'),
         (TEST_TOOLING_TEST, 'tests/xsh/stdlib/dns.xsh'),
     ]
@@ -3068,6 +3224,14 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         print(result.stderr.decode('utf-8', 'replace'))
     failures += not ok
     dev_fixtures = (
+        (TEST_BENCH, 'test_anchors_round_trip_byte_for_byte'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_matrix_references_and_family_coverage'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_laputa_provenance_matches_a_faithful_checkout'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_python_owned_oracles_reject_mutants'),
+        ('dev/tests/test-performance-worker-dag.xsh', 'test_closure_shape_and_inputs_are_fixed'),
+        ('dev/tests/test-performance-pinned-launch.xsh', 'test_execs_only_a_runtime_with_the_pinned_length_and_digest'),
+        ('dev/tests/test-performance-fingerprint.xsh', 'test_harness_runs_end_to_end_through_a_perf_seam'),
+        ('dev/tests/test-util-linux-check.xsh', 'test_positive_boundaries_are_real_declared_selectors'),
         (TEST_CHECK_WORKFLOWS, 'test_the_repository_workflows_are_valid'),
         (TEST_CORE_CASES, 'test_the_command_line_prepares_one_case_and_refuses_bad_arguments'),
         ('dev/tests/test-cargo-steps.xsh', 'test_build_steps_run_cargo_under_the_preload_and_test_runs_do_not'),
@@ -3596,7 +3760,10 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
             sys.stdout.close()
             sys.stdout = stdout
     a = ['`a`']
-    run = lambda tool, rows, update=False: quietly(lambda: frontier(tools[tool], target, directory / 'work', update, paths,
+    work = directory / 'work'
+    work.mkdir()
+    work.chmod(0o2700)
+    run = lambda tool, rows, update=False: quietly(lambda: frontier(tools[tool], target, work, update, paths,
                                                                   baseline(tool, rows)))
     # label: (outcome, expected)
     tree = TargetTree.at(target)
@@ -3612,6 +3779,8 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     sibling_tools = subprocess.run([str(installed['xsht'])], check=False, timeout=DEFAULT_TIMEOUT)
     table = {
         'native-sibling-tools': (sibling_tools.returncode, 0),
+        'fixture-directory-index': (tree.directories['core/tests/data/checksum/'],
+                                    [path for path in tree.paths if path.startswith('core/tests/data/checksum/')]),
         'fixture-core-dir-parent': ('xsht-config.ini' in archive and archive['xsht-config.ini'] == tree.read('xsht-config.ini'), True),
         'fixture-imported-launcher': ({'core/basename.xsh', 'core/aliases.json', 'core/tests/support/uu-launch.xsh'} <= basename.keys(), True),
         'fixture-imported-directory': ('core/tests/data/uutils/cp/hello_dir/hello.txt' in tree.native_files('core/tests/test-uu-cp-4.xsh'), True),
@@ -3624,6 +3793,7 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
         'fixture-context-script': ({'tests/fixtures/runtime/assertion-failure.xsh', 'tests/fixtures/runtime/cli-args.xsh'}
                                     <= tree.native_files('tests/xsh/xsh-cli.xsh').keys(), True),
         'frontier-holds': (run('one', {first: a, second: a}), 0),
+        'frontier-staging-setgid-parent': (stat.S_IMODE(work.stat().st_mode), 0o700),
         'frontier-progress-unrecorded': (run('clean-first', {first: a, second: a}), 1),
         'frontier-progress-recorded': (run('clean-first', {first: a, second: a}, update=True), 0),
         'frontier-clean-regression': (run('one', {first: [], second: a}), 1),
@@ -3662,6 +3832,8 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     dropped = passing.read_text(encoding='utf-8').endswith(f'{first}::t1\n') and f'{first}::t2' not in passing.read_text(encoding='utf-8')
     table['passing-drop-written'] = ('dropped' if dropped else 'kept', 'dropped')
     passing.write_text(kept, encoding='utf-8')
+    table['passing-whole-file-lost'] = (quietly(lambda: passing_ratchet(set(), [], [], True, passing)), 'lost')
+    table.update(promotion_controls())
     failures = 0
     for label, (outcome, expected) in table.items():
         ok = outcome == expected
@@ -3671,6 +3843,38 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
         print('FAIL control passing-lost-not-recorded: the baseline was rewritten')
         failures += 1
     return len(table), failures
+
+
+def promotion_controls() -> dict:
+    expected = {'class': 'qualifying', 'candidate': {'origin': 'build', 'sha256': 'a'}, 'case_set': 'b',
+                'target': 'pin', 'bpoz': {'dirty': False}, 'reference': {'sha256': 'c'}, 'execution': 'fixture'}
+    recorded = {'f': {'f::a': 'passed', 'f::b': 'skipped', 'f::c': 'passed', 'f::d': 'passed'}}
+    counts = dict.fromkeys(('unsupported', 'rejected', 'needs_environment', 'upstream_race',
+                            'not_ratcheted', 'missing', 'extra', 'slow_in_reference'), 0)
+    counts.update(files=1, tests=4, passed=1, skipped=1, differ=1, spurious=1, ratchet='new')
+    case = {'id': 'native/f', 'verdict': 'differ', 'tests': dict(recorded['f'], **{'f::c': 'spurious', 'f::d': 'differ'})}
+    first = dict(expected, run='20260101T000000Z-native-1', finished='2026-01-01T00:01:00+00:00', cases=[case], counts=counts)
+    second = dict(first, run='20260101T000200Z-native-2', finished='2026-01-01T00:03:00+00:00')
+
+    def check(other: dict, baseline: str = 'f::a') -> set[str]:
+        try:
+            return promotion_ids([first, other], expected, recorded, {baseline})
+        except ValueError:
+            return set()
+
+    controls = {'promotion-mixed': (check(second), {'f::a', 'f::b'}),
+                'promotion-lost': (check(second, 'old::id'), set())}
+    for label, changes in {
+        'reused': first, 'exploratory': {'class': 'exploratory'}, 'dirty': {'bpoz': {'dirty': True}},
+        'candidate': {'candidate': {'origin': 'supplied'}}, 'pin': {'target': 'other'},
+        'inventory': {'case_set': 'other'}, 'reference': {'reference': {}}, 'fixture': {'execution': 'native'},
+        'partial': {'cases': []}, 'duplicate': {'cases': [case, case]}, 'counts': {'counts': dict(counts, passed=2)},
+        'missing': {'cases': [dict(case, tests={})]}, 'loss': {'counts': dict(counts, ratchet='lost')},
+        'unstable': {'cases': [dict(case, tests={**case['tests'], 'f::c': 'differ', 'f::d': 'spurious'})]},
+        'skip': {'cases': [dict(case, tests={**case['tests'], 'f::a': 'skipped', 'f::b': 'passed'})]},
+    }.items():
+        controls[f'promotion-{label}'] = (check({**second, **changes}), set())
+    return controls
 
 
 def native_inputs(scope: NativeScope, reference: Path, tool: Path, update: bool) -> Path:
@@ -3774,6 +3978,7 @@ def main() -> int:
     parser.add_argument('--sweep', action='store_true')
     parser.add_argument('--native', type=Path, metavar='ZXSHT',
                         help='run native tests, or with --self-test run native preparation controls, with this zxsht')
+    parser.add_argument('--promote-native', nargs=2, metavar='RUN', help='protect repeated Linux matches from two complete qualifying receipts')
     parser.add_argument('--native-only', action='append', default=[], metavar='PREFIX')
     parser.add_argument('--frontier', type=Path, metavar='ZXSHT', help='count what zxsht check refuses per native file')
     parser.add_argument('--update-baseline', action='store_true',
@@ -3794,6 +3999,13 @@ def main() -> int:
     DIAGNOSTICS = options.diagnostics
     pins = load_pins()
     target = pins['target']
+    if options.promote_native:
+        if len(sys.argv) != 4:
+            die('--promote-native takes only two native run IDs')
+        try:
+            return promote_native(target, options.promote_native)
+        except (KeyError, TypeError, AttributeError, OSError, ValueError, subprocess.CalledProcessError) as error:
+            die(f'cannot promote native results: {error}')
     if options.update_baseline and options.native is None and options.frontier is None:
         die('--update-baseline needs --native or --frontier')
     if options.drop and (options.native is None or not options.update_baseline):

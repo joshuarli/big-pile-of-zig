@@ -215,6 +215,7 @@ pub const Op = enum(u16) {
     text_convert,
     path_interpolate,
     path_parent,
+    path_dirname,
     path_normalize,
     path_name,
     path_basename,
@@ -630,6 +631,7 @@ pub const SchemaCheck = enum(u32) {
     }
 };
 pub const schema_unwrapped: u32 = 0;
+pub const schema_call_argument: u32 = 1;
 
 pub const list_set_extend: u32 = 0;
 

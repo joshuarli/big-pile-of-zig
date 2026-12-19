@@ -122,6 +122,19 @@ pub fn build(b: *std.Build) void {
     const zxsh = zxsh_bin.addCopyFile(parity_exe.getEmittedBin(), "zxsh");
     const zxsht = zxsh_bin.addCopyFile(parity_dep.artifact("zxsht").getEmittedBin(), "zxsht");
     _ = zxsh_bin.addCopyFile(parity_dep.artifact("xsh-test-helper").getEmittedBin(), "xsh-test-helper");
+    const fleet = b.step("zxsh-buildlib", "Run Buildlib's full check plan with the parity binaries");
+    if (b.option([]const u8, "zxsh-buildlib", "Buildlib checkout to exercise during zxsh-parity")) |checkout| {
+        const run = b.addSystemCommand(&.{ "python3", "benchmarks/xsh_check.py", "--runtime", "zxsh", "--area", "all", "--xsh" });
+        run.setCwd(.{ .cwd_relative = checkout });
+        run.setEnvironmentVariable("PYTHONPATH", "src");
+        run.addFileArg(zxsh);
+        run.addArg("--xsht");
+        run.addFileArg(zxsht);
+        fleet.dependOn(&run.step);
+        parity_step.dependOn(fleet);
+    } else {
+        fleet.dependOn(&b.addFail("set -Dzxsh-buildlib to the Buildlib checkout path").step);
+    }
     const parity_controls = b.addSystemCommand(parity_command);
     parity_controls.addArgs(&.{ "--self-test", "--candidate-from-build", "--native" });
     parity_controls.setCwd(b.path("."));

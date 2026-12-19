@@ -684,7 +684,7 @@ pub const Table = struct {
     }
 };
 
-const ModuleCallType = enum { int, str, bool, int_list, any, text_result };
+const ModuleCallType = enum { int, str, bool, path, int_list, any, text_result, path_result, int_result, unit_result, text_list_result };
 
 /// Type queries over a table's descriptors, which the indexed program
 /// carries. A view borrows the descriptors: results that are slices, such as
@@ -724,9 +724,11 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
-    pub fn isOptionalErrorField(self: Self, ty: Type) bool {
+    pub fn isErrorField(self: Self, ty: Type) bool {
+        if (ty.isScalar() or ty.isOwnedHandle()) return true;
         return switch (self.desc(ty)) {
             .optional => |inner| inner.isScalar() or inner == .process_status or self.desc(inner) == .enumeration,
+            .list => |element| element == .uint,
             else => false,
         };
     }
@@ -816,10 +818,25 @@ fn ViewFor(comptime Descriptor: type) type {
                         if (variant.name.len == 0) return "an unnamed error variant";
                         for (family.variants[0..vi]) |previous| if (std.mem.eql(u8, previous.name, variant.name)) return "a repeated error variant";
                         for (variant.fields, 0..) |entry, fi| {
-                            const optional_scalar = self.isOptionalErrorField(entry.ty);
+                            if (!earlier(entry.ty, i)) return "an error field of an invalid type";
                             const builtin_enum = family.module == null and self.descs[@intFromEnum(entry.ty)] == .enumeration;
-                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty.isOwnedHandle() or optional_scalar or builtin_enum)) return "an error field of an invalid type";
+                            if (!self.isErrorField(entry.ty) and !builtin_enum) return "an error field of an invalid type";
                             for (variant.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
+                        }
+                    }
+                    // Process operations construct payloads by variant and field index.
+                    if (isProcessErrorFamily(family)) {
+                        if (family.variants.len != process_error_variants.len) return "invalid ProcessError variants";
+                        for (family.variants, process_error_variants) |variant, expected| {
+                            if (!std.mem.eql(u8, variant.name, expected.name) or variant.implicit_message or
+                                variant.facets.len != expected.facets.len) return "invalid ProcessError variant";
+                            for (variant.facets, expected.facets) |facet, expected_name| {
+                                if (!std.mem.eql(u8, facet, expected_name)) return "invalid ProcessError facet";
+                            }
+                            const fields = variant.fields;
+                            if (fields.len != 2 or !std.mem.eql(u8, fields[0].name, "message") or fields[0].ty != .str or
+                                !std.mem.eql(u8, fields[1].name, "status") or self.desc(fields[1].ty) != .optional or
+                                self.desc(fields[1].ty).optional != .process_status) return "invalid ProcessError fields";
                         }
                     }
                 },
@@ -912,10 +929,23 @@ fn ViewFor(comptime Descriptor: type) type {
         return failure == .error_family and isAssertionErrorFamily(failure.error_family);
     }
 
+    /// A nominal failure can widen to Error before an assignment wraps the
+    /// Result in an optional. Each copy still has to verify independently.
+    pub fn resultStoreIntermediate(self: Self, from: Type, to: Type) ?Type {
+        if (self.desc(from) != .typed_result or !self.isOptional(to)) return null;
+        const inner = self.present(to);
+        if (self.desc(inner) != .result or !self.assignable(from, inner)) return null;
+        return inner;
+    }
+
     pub fn isProcessResult(self: Self, t: Type) bool {
         const result = self.desc(t);
         if (result != .typed_result) return false;
-        const failure = self.desc(result.typed_result.failure);
+        return self.isProcessError(result.typed_result.failure);
+    }
+
+    pub fn isProcessError(self: Self, t: Type) bool {
+        const failure = self.desc(t);
         return failure == .error_family and isProcessErrorFamily(failure.error_family);
     }
 
@@ -1079,11 +1109,49 @@ fn ViewFor(comptime Descriptor: type) type {
             .str => .str,
             .bool => .bool,
             .any => if (position == .parameter) .any else null,
+            .path => if (position == .parameter) .path else null,
             else => switch (self.rawDesc(t)) {
                 .list => |element| if (element == .int) .int_list else null,
-                .result => |success| if (position == .result and success == .str) .text_result else null,
+                .result => |success| if (position != .result) null else switch (success) {
+                    .str => .text_result,
+                    .path => .path_result,
+                    .int => .int_result,
+                    .unit => .unit_result,
+                    else => if (self.valid(success) and self.rawDesc(success) == .list and self.rawDesc(success).list == .str) .text_list_result else null,
+                },
                 else => null,
             },
+        };
+    }
+
+    pub fn moduleParameterFits(self: Self, wanted: Type, child: Self, got: Type) bool {
+        const left = self.moduleCallType(wanted, .parameter);
+        const right = child.moduleCallType(got, .parameter);
+        if (left != null and right != null) return left == right or left == .any or right == .any;
+        // Only compare descriptors whose children are builtins. Other type
+        // indices are local to each module, even when the numbers agree.
+        return self.comparableModuleParameter(wanted) and child.comparableModuleParameter(got) and
+            equalDesc(asDesc(self.rawDesc(wanted)), asDesc(child.rawDesc(got)));
+    }
+
+    fn moduleScalar(t: Type) bool {
+        return t == .int or t == .str or t == .bool or t == .any;
+    }
+
+    // A contract may inspect these signatures without transporting their
+    // values. Calling the method still requires moduleCallType.
+    pub fn comparableModuleParameter(self: Self, t: Type) bool {
+        if (!self.valid(t)) return false;
+        if (self.moduleCallType(t, .parameter) != null) return true;
+        return switch (self.rawDesc(t)) {
+            .list => |element| moduleScalar(element),
+            .record => |members| for (members) |member| {
+                if (!moduleScalar(member.ty)) break false;
+            } else true,
+            .callable => |sig| sig.pure and moduleScalar(sig.ret) and for (sig.params) |argument| {
+                if (!moduleScalar(argument.ty)) break false;
+            } else true,
+            else => false,
         };
     }
 
@@ -1091,6 +1159,13 @@ fn ViewFor(comptime Descriptor: type) type {
         return switch (self.present(t)) {
             .int, .str, .bool, .path => true,
             else => false,
+        };
+    }
+
+    pub fn isCommandEnvValue(self: Self, ty: Type) bool {
+        return switch (ty) {
+            .str, .path, .rel_path, .int, .uint, .bool, .duration => true,
+            else => self.isList(ty),
         };
     }
 

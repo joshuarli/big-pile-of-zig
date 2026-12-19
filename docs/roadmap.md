@@ -6,19 +6,21 @@ Updated 2026-12-19. Resume with [Closure-driven development](#closure-driven-dev
 
 ZXSH continues Z5–Z7 on native Linux x86-64 musl first. The Zig ownership consumer lane stays paused. Keep XSH at `065c8f98`. Restore the [qualified Linux release](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-reference-b885384d17d7ab6c83df5121c7bbee2c48da5014d3b567712c93fd42160c2760) with `python3 -I scripts/zxsh-inventory.py --restore-linux-reference` before following the [fixture instructions](commands.md). The owner approved same-pin requalification and retention. The receipt digest selects the release. Independently rebuilt binaries have different hashes. BPOZ-328 tracks the sandbox and profile deadline failures in the retained reference.
 
-**Owner steering (2026-12-17): shift from feature-driven to closure-driven development.** Restore genuine lost native ratchet IDs, eliminate paired selection divergences, resolve the frontier timeouts, and commit a clean refreshed Linux ratchet before another large feature batch. Then work the high-fanout dogfooding gaps (Path join, non-scalar Object schemas, match patterns, buildlib process-group support) to get unchanged `buildlib` running end-to-end and then `repomod`; group remaining unsupported corpus by semantic cause; establish continuous differential qualification; stage material upstream XSH contract changes independently without moving the pin; and fix algorithmic performance blockers while keeping general micro-optimization deferred. The complete priorities and constraints are in [Closure-driven development](#closure-driven-development-2026-12-17).
+**Owner steering (2026-12-19).** Protect reproducible native gains independently of compatibility and release qualification. Prioritize spurious passes, then work remaining disagreements by semantic family. Run the [Buildlib workload](commands.md#buildlib-fleet-checks) during Linux qualification. Compare Repomod on fixed inputs. Stage new upstream behavior separately until an explicit retarget. Keep runtime optimization focused on algorithmic blockers and improve the development loop.
 
-Two Linux runs at `9399c65b` agreed on every native verdict. They matched 13,224 of 17,166 outcomes, including 264 recorded skips, with 3,497 gains and zero baseline losses. The remaining 3,733 unsupported, 159 differing, 48 rejected and two spurious outcomes are separate categories. All 316 controls passed. The standalone frontier with the same ReleaseSafe binary finished all 1,170 files without a timeout, crash or check regression. It found 1,067 check-clean files, 1,025 gaps and 772 files passing all tests. GNU sort passed 18 tests and GNU cut passed 15. Nested-machine bounds finished with five passes and four unsupported cases.
+Two qualifying Linux runs at `b8fc5f7b` agreed on all 17,166 native verdicts. The regression baseline protects 13,384 matches (13,117 passes and 267 matching skips). The latest promotion added 83 IDs with zero losses. All 344 controls passed twice. Compatibility remains red with 60 differences and 3,722 unsupported cases. No files were rejected and there were no missing, extra or spurious passes.
 
-All 5,944 applicable paired cases matched on the second run. On the first run and three of ten focused replays the Rust reference failed the parallel worker script assertion (BPOZ-319). The Darwin-only kernel case needs its own host. The standalone sweep found 11 differences in 2,074 scripts.
+Both runs matched 5,944 of 5,945 paired cases. The Darwin kernel case needs its own host. The pinned Rust worker race (BPOZ-319) did not recur in these two runs. [XSH #829](https://github.com/laputa-systems/xsh/pull/829) fixed temporary path collisions upstream at `ca65a078d`. Keep this case enabled at the frozen pin.
 
-Use `./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe` in the configured fixture. When the native gate blocks the frontier, run `sh scripts/zxsh-parity-gate.sh --frontier PATH/TO/zxsht` on the same artifact and verify its SHA-256 against the native receipt. Supplied binaries give exploratory receipts.
+The standalone sweep on the same binaries had zero differences and zero invalid results across 2,074 files. It matched 561 executions, 313 rejections and 1,003 test files run as scripts. It refused 190 files and left seven unmeasured (BPOZ-301).
 
-Both ratchets stay at the prior baseline. The native writer refuses disagreements even with zero lost IDs. Start with the 19 full-inference body differences and 15 formatter layout differences. Rejections cover the bench, inferred-require, opaque-any and compression files. Inspect set misuse and signal hook cleanup for spurious passes. Review the 33 files with more gaps before updating the frontier. Run both progress checks and the full paired gate again before advancing.
+Use `./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-buildlib="$BUILDLIB_REPO"` in the configured fixture with the [Buildlib environment](commands.md#buildlib-fleet-checks) active. When the native gate blocks the frontier or sweep, run `sh scripts/zxsh-parity-gate.sh --frontier PATH/TO/zxsht` and `sh scripts/zxsh-parity-gate.sh --sweep --candidate PATH/TO/zxsh --trace-tool PATH/TO/zxsht`. Verify both SHA-256 hashes against the qualifying receipts. Supplied binaries give exploratory receipts.
+
+Two standalone frontier runs on the qualifying binaries agreed on 979 gaps, 1,071 check-clean files and 802 files passing all tests across 1,170 files. No check-clean file regressed. The generated baseline records the newly visible gaps in 25 files. Prioritize mixed migrations in `tooling-lint-migrations.xsh`, return analysis in `checker-control-flow.xsh` and nested module checks in `block-parameters.xsh`.
 
 Parked branches (on origin, unmerged, worktrees removed): `lane/base-decoders` @ `34c9a667` (string base decoding; rebase onto `main` and re-verify before merging), `lane/builtin-registration-metadata` @ `7230eaf1` (worker host-call admission refactor; rebase and re-verify), `lane/zxsh-type-corpus` @ `ac65cbbb` (WIP type-corpus harness; retry only if wanted again), `recovery/devin-925c6b1f-z5core` @ `4832b0da` (recovered timeout-lane fragments; salvage only, never merge wholesale).
 
-Keep large feature batches and broad runtime optimization deferred until the Linux ratchets advance.
+Keep broad runtime optimization deferred.
 
 ## Closure-driven development (2026-12-17)
 
@@ -26,7 +28,7 @@ The owner reviewed the 2026-12-17 Linux requalification (`dfef3d85`) and directe
 
 The next meaningful milestone is a usable, independently qualified Linux ZXSH that can execute real fleet workloads unchanged. ZXSH is in the high-fanout compatibility closure phase: foundational architecture is established, but correctness edge cases, platform behavior and performance still need closure before product qualification. The owner's engineering estimates (not measurements) are 90–95% for foundational interpreter implementation, 75–85% for compatibility at the frozen pin, 60–75% for production-ready Linux x86-64 replacement and 50–65% for fully qualified cross-platform replacement.
 
-Immediate priorities, in order:
+The original priorities follow. The December 19 direction above supersedes their ordering and separates regression protection from compatibility.
 
 1. Restore all genuine lost native ratchet IDs, eliminate paired selection divergences, resolve the frontier timeouts, and commit a clean refreshed Linux ratchet. Preserving correctness is now as important as adding functionality; do not start another large feature batch before this closure advances.
 2. Prioritize the high-fanout gaps exposed by real dogfooding: `Path` join, non-scalar `Object` schema arguments, match patterns, and buildlib process-group support. Get unchanged `buildlib` running end-to-end, followed by unchanged `repomod`.
@@ -514,6 +516,15 @@ that checked clean and no longer does; fix the regression instead. A file
 can legitimately gain gaps when a construct that hid later ones becomes
 supported; the update prints each such file, and the commit body lists
 them with the construct that unmasked them. Never edit these files by hand.
+
+Linux also supports [monotonic promotion](commands.md) while disagreements
+remain. Two complete qualifying runs of the same build must agree on every
+verdict. Only matching passes and skips enter the regression baseline.
+Keep the candidate and local receipts until promotion, and record both
+receipt hashes and the tested commit in the promotion commit. The native
+compatibility gate continues to reject differences, rejections, missing or
+extra IDs and spurious passes. The frontier and release gates retain their
+own requirements.
 
 A pass can be spurious: an expected-failure test passes because zxsh emits
 the expected code for the wrong reason. A ratchet id may leave
@@ -1282,11 +1293,20 @@ their previous committed baselines (9,727 matching native outcomes and 1,618
 frontier gaps): the native update was refused with 14 lost IDs and 233
 differences, and the frontier update with the two test timeouts above.
 
-### Fleet compatibility (2026-12-18)
+### Fleet compatibility (2026-12-19)
 
-At buildlib `7f256669`, all 32 XSH files checked and 25 native tests passed. For the ReleaseSafe replay, use the unchanged `benchmarks/xsh_check.py` plan returned by `area_plan("all")`. Check its entries with zxsht, run the 12 exact test IDs, check the install entries with the module path set to the XSH directory and run all 11 steps with zxsh via `run_step`. This passed, including concurrent installation and recovery, with 381 Python tests passed and 30 skipped. The outer wrapper requires a shipped Rust runtime identity, so this replay verifies behavior only.
+At Buildlib `7f256669`, all 32 XSH files checked and 25 native tests passed. Buildlib `650b363d` adds explicit runtime selection to the wrapper and retains the same workload. Include [Buildlib fleet checks](commands.md#buildlib-fleet-checks) in Linux qualification. The full wrapper with zxsh passed the 12 selected native tests and all 11 steps, including concurrent installation and recovery, with 381 Python tests passed and 30 skipped. Production runtime selection remains unchanged.
 
-Run `zxsht check ./*.xsh` in `stuff/xsh/repomod` with the repository's `xsht-config.ini` present. At `aeeb8d85`, the original 149 files produced 997 diagnostics, down from 1,524. At `2ab35d38`, 411 files produced 2,157 diagnostics, including 1,234 path joins. Pinned Rust also rejects path division. Stage that change for a future target. Keep working the current target's inference, typed Result fallbacks and method handling separately.
+For each Repomod snapshot export `xsh` and `xsht-config.ini` together with `git archive` from `laputa-systems/stuff`. In the exported `xsh/repomod` directory, run `export LC_ALL=C` before `zxsht check ./*.xsh` to fix the shell glob order. Count diagnostics beginning with `err[`. Both snapshots still fail checking.
+
+| Stuff revision | Files | Frozen `9399c65b` | Frozen `23348299` and `b8fc5f7b` | Path joins `3ad7537d` | Path joins and Unit `afba2457` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `aeeb8d85` | 149 | 997 | 990 | 149 | 147 |
+| `3bc0b34c` | 411 | 2,157 | 2,146 | 592 | 565 |
+
+Compare the staged branches against `9399c65b`. They predate the latest frozen fixes. The separate branch `lane/zx-delta` lowers XSH `fa9fdb6a` through path interpolation. It removes all 699 and 1,234 join diagnostics respectively. The stacked branch `lane/zx-unit` adds the Unit syntax from XSH `4882a7ed4`. Both features are refused at the Rust pin. On the larger snapshot Unit cleared 46 expected-expression errors and cut module-load failures from 88 to 20. Mixed Ok/Err list inference remains open.
+
+Parse failures can add unchecked assignment diagnostics across loaded modules. The larger staged snapshot still has 198 such diagnostics. Separate the post-pin regex features in XSH `dd273fe69` (look-around and backreferences) from unsupported pipeline forms before treating these as assignment defects.
 
 ### Dogfooding baseline (2026-12-17)
 

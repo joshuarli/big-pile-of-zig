@@ -334,6 +334,12 @@ pub const Expr = struct {
         return if (self.kind == .collect_stream) self.kind.collect_stream else self;
     }
 
+    pub fn isValueCallPipeline(self: *const Expr) bool {
+        if (self.kind != .block or self.kind.block.stmts.len != 2) return false;
+        const binding = self.kind.block.stmts[0];
+        return binding.kind == .let and binding.kind.let.pipeline_input and self.kind.block.stmts[1].kind == .expr;
+    }
+
     pub fn isEmptyListMembership(self: *const Expr) bool {
         if (self.kind != .binary) return false;
         const binary = self.kind.binary;
@@ -507,6 +513,7 @@ pub const ResultValueArm = struct {
 pub const ResultConstructor = struct { side: enum { ok, err }, span: Span };
 
 pub const ScalarMatchArm = struct {
+    open_field: ?Span = null,
     arm_span: ?Span = null,
     constructor: ?ResultConstructor = null,
     pattern: ?*Expr,
@@ -549,6 +556,30 @@ pub const BindingField = struct {
 pub const ForBinding = union(enum) {
     name: []const u8,
     record: []const BindingField,
+};
+
+pub const ForLoop = struct {
+    binding: ForBinding,
+    iterable: *Expr,
+    body: *Block,
+    pipeline: bool = false,
+    comprehension: ?Comprehension = null,
+    indexed: bool = false,
+
+    pub const Head = struct { index: ?[]const u8 = null, item: ForBinding, source: *Expr };
+
+    pub fn head(self: ForLoop, expand: bool) Head {
+        if (!self.indexed or expand) return .{ .item = self.binding, .source = self.iterable };
+        const fields = self.binding.record;
+        return .{
+            .index = fields[0].target.name orelse "_",
+            .item = switch (fields[1].target) {
+                .name => |name| .{ .name = name orelse "_" },
+                .record => |nested| .{ .record = nested },
+            },
+            .source = self.iterable.kind.shape_pipeline.source,
+        };
+    }
 };
 
 pub const ErrorFieldLiteral = struct {
@@ -641,7 +672,13 @@ pub const Redirect = struct {
 /// What a value-position run produces.
 pub const RunForm = enum { status, text, bytes, capture_text, capture_bytes };
 
-pub const RunCapture = struct { form: RunForm, command: Command, tail: []const Command = &.{}, captured: bool = false };
+pub const RunCapture = struct {
+    form: RunForm,
+    command: Command,
+    tail: []const Command = &.{},
+    captured: bool = false,
+    redirected_statement: bool = false,
+};
 
 pub const Param = struct {
     name: []const u8,
@@ -776,7 +813,7 @@ pub const Stmt = struct {
             ty: ?*TypeExpr = null,
         },
         @"while": While,
-        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: ?Comprehension = null },
+        @"for": ForLoop,
         @"with": struct { bindings: []const ResourceBinding, body: *Block },
         env_scope: struct { overlay: ?*Expr, body: *Block, propagated: bool, kind: ContextScope = .env, name: []const u8 = "" },
         @"return": ?*Expr,

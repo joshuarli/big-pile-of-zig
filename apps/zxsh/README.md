@@ -77,10 +77,24 @@ remain unsupported.
 error-handler headers with `lint.block-header`. The full lint ruleset is
 unsupported.
 `zxsht lint --list` prints the pinned rule catalog in text or JSON Lines.
-`zxsht lint --fix FILE` moves legacy guard error-handler parameters after the
-opening brace and rechecks the rewritten file before replacing it. Scoped
+`zxsht lint --fix FILE` can migrate legacy enum and block headers, checked
+`record.require` calls and removed membership methods in imported files.
+It reparses proposed edits in memory, preserves the import graph and checks
+the entry and its dependencies before writing. A failed check leaves all
+files in that graph unchanged. Each changed file is replaced atomically
+after checking that its contents still match the input. A write failure
+can leave earlier files updated. Run the command again after migrations
+to apply ordinary lint fixes to the checked source. Scoped
 `--only check.bool-statement,check.ignored-result --fix` applies the selected
-checker edits to the named files. `zxsht lint FILE...` and
+checker edits to the named files. A selected fix can leave unrelated
+diagnostics in place. The edited script is checked again before writing.
+A new checker error rejects the edit, including a new effect requirement
+in a caller. Removing redundant parentheses can expose another pair.
+Lint checks shared imports once using each module's own settings.
+When `--only` selects exclusively from
+`lint.prefer-implicit-message`, `lint.positional-error-arguments` and
+`lint.public-result-error`, lint follows imports and `--fix` can edit
+the imported files. `zxsht lint FILE...` and
 `--only lint.dead-code` end with the same timing line as `zxsht check`.
 `zxsht lint --only lint.dead-code FILE...` also reports unreachable statements:
 one finding for each statement sequence, at its first statement after one that
@@ -95,9 +109,10 @@ by Rust XSH at `2c92eebef`. `zxsht highlight` uses the Zig lexer and emits JSON
 Lines. `zxsht grep` compares supported expression patterns against parsed
 source. `zxsht ast` reports parse errors. The Rust arena dump remains unsupported.
 
-`zxsht trace FILE` reports preparation errors with exit 2. A checker error
-includes the empty trace summary. A script that prepares successfully receives
-`zxsh.unsupported` before execution, including scripts that would fail at runtime.
+`zxsht trace FILE` runs the prepared script and reports preparation errors
+with exit 2. In the default text format a checker error includes the empty
+trace summary. Raw text and JSONL traces record signal receipt, hook entry
+and exit, escalation and forwarding for registered hooks.
 
 `Regex.captures` returns the full match followed by its capture groups, with
 empty strings for unmatched groups and an empty list for no match. Captures
@@ -151,7 +166,9 @@ and 8,192 items) and nothing is live at the end.
 
 - Modules: `use a.b [as alias]` resolved beside the importing file, through
   `XSH_MODULE_PATH` and through the entry's project module roots, as one
-  program checked before anything runs; `export` on callables and
+  program checked before anything runs. Lookup skips the importing path
+  itself, so a script can share its name with a project module.
+  `export` on callables and
   bindings, reached as `alias.f(...)` and `alias.name`; imported modules'
   top levels run first, imports before importers. An exporting module needs
   its `##!` and `##` doc comments, its top level may only declare, and a
@@ -170,8 +187,18 @@ and 8,192 items) and nothing is live at the end.
   `Err(is MismatchedExport)` selects the corresponding failure facet.
   A handle keeps that version alive.
   Reloading after an imported file changes picks up the new version.
-  The contract can declare pure functions with up to eight
-  `Str`, `Int`, `Bool` or `List[Int]` parameters and a result of one of those types.
+  Loaded functions and procedures accept up to eight `Str`, `Int`, `Bool`,
+  `Path`, `List[Int]` or `Any` parameters. Supported returns include `Str`,
+  `Int`, `Bool`, `List[Int]` and a `Result` containing `Str`, `Path`, `Int`,
+  `Unit` or `List[Str]`. A procedure's declared effects must match any
+  explicit contract and the caller must allow them.
+  A top-level `Any` parameter on either side can match a
+  concrete parameter. The caller checks widened arguments against the
+  implementation before dispatch. An invalid argument fails the call
+  without entering the export. Return types and nested parameter types
+  still have to match. Inspecting a contract with a record or callable
+  parameter does not enable passing those values across a loaded module
+  boundary.
   Calls accept positional or named arguments and evaluate them in source
   order. Parameter names and default presence must match the contract. An
   omitted argument uses the export's default in the loaded module's scope.
@@ -710,6 +737,11 @@ and 8,192 items) and nothing is live at the end.
   when commands are the sole source of failure. A command failure inside
   `within` continues through the enclosing Result boundary.
   An unchecked `run.status` reports a nonzero child exit as `Status`.
+  `process.run(plan)` returns `Result[Status, ProcessError]`. A rejected
+  exit or signal keeps the child's status in the error. The original
+  failure kind survives recovery, including when multiple kinds map to
+  the same variant. The verifier checks variant names, facets, field
+  types and field order before execution.
 - Effect clauses on `proc`, with inference over the call graph: `run`
   needs `process` and `error`, `?` needs `error`, `env.int` needs `env`,
   `io` implies the host effects, and a clause bounds the body and its
@@ -1251,7 +1283,9 @@ and can supply simulated terminal attributes.
   consumer stops early, fails, or is dropped unfinished has that group killed
   with `SIGKILL` and the child reaped. A stream can be grouped in parentheses,
   consumed in a `for` loop, or passed into a stage with `|>`. Byte pipelines
-  reject `run.stream`.
+  reject `run.stream`. A plain `run` pipeline can redirect the final
+  command's stdout to a file. The statement produces `Unit` and propagates
+  a failed stage.
 - `spawn run`, `spawn run.status`, and `spawn plan` return `Result[ProcessHandle]`.
   A spawned run accepts one command segment with inline environment overlays
   and file redirections. A single `Bytes` value can supply stdin. An explicit
@@ -1259,7 +1293,9 @@ and can supply simulated terminal attributes.
   child's actual exit status when waited on. On macOS, `--cpumax=` validates
   the positive limit. On Linux, it applies a cgroup v2 CPU quota. A plan built
   by `process.command_argv` keeps its working directory, environment and
-  deadline. `wait handle` consumes a live handle and returns its `Status` in
+  deadline. Plan construction checks each environment list entry at runtime.
+  A non-path entry or a path containing `:` fails before the plan can run.
+  `wait handle` consumes a live handle and returns its `Status` in
   a `Result`, including a nonzero exit status. `wait handles` consumes a list
   of handles in order and either returns their statuses or reports the first
   error. Both forms require the `process` effect and are unavailable in pure

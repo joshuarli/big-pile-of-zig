@@ -227,13 +227,12 @@ pub fn alone(arena: std.mem.Allocator, path: []const u8, text: []const u8) Error
     return closure.finish(arena, files.items, order);
 }
 
-/// Reparses a closure after replacing only the entry text, returning null when
-/// its use edges change. The result borrows `loaded`'s path, import and
-/// non-entry text storage; that storage and `arena` must outlive the result.
-pub fn reparseEntry(arena: std.mem.Allocator, loaded: Loaded, text: []const u8) Error!?Loaded {
-    if (loaded.files.len == 0 or loaded.files.len != loaded.parsed.len) return null;
+/// Replaces the first `texts.len` files in load order, starting at the entry.
+/// The result borrows paths, imports and text. Changed use edges return null.
+pub fn reparse(arena: std.mem.Allocator, loaded: Loaded, texts: []const []const u8) Error!?Loaded {
+    if (loaded.files.len == 0 or loaded.files.len != loaded.parsed.len or texts.len > loaded.files.len) return null;
     const files = try arena.dupe(File, loaded.files);
-    files[0].text = text;
+    for (texts, 0..) |text, i| files[i].text = text;
     var closure: ParseClosure = .{};
     for (files, loaded.parsed) |*file, before| {
         file.invalid_utf8_offset = null;
@@ -338,6 +337,8 @@ fn resolve(
     for (0..search.len + 1) |i| {
         const dir = if (i == 0) beside else search[i - 1];
         const candidate = try std.fs.path.join(arena, &.{ dir, relative });
+        if (std.mem.eql(u8, std.fs.path.basename(candidate), std.fs.path.basename(importer_file.import_path)) and
+            std.mem.eql(u8, try absoluteSpelling(arena, cwd, candidate), try absoluteSpelling(arena, cwd, importer_file.import_path))) continue;
         if (for (candidates.items) |previous| {
             if (std.mem.eql(u8, previous, candidate)) break true;
         } else false) continue;
@@ -373,18 +374,19 @@ fn identity(arena: std.mem.Allocator, io: std.Io, path: []const u8) error{OutOfM
 
 /// XSH_MODULE_PATH for the xsh children of the tests in `entry_path`: the
 /// inherited `module_path` entries, then that file's project module roots
-/// as absolute paths, without repeats; null when there are none. A project
-/// config the file cannot use contributes no roots.
+/// as absolute paths, without adding repeats. No overlay is installed
+/// when there are no entries or a configured path cannot be encoded.
 pub fn childModulePath(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, entry_path: []const u8, module_path: ?[]const u8) error{OutOfMemory}!?[]const u8 {
     var entries: std.ArrayList([]const u8) = .empty;
     if (module_path) |list| {
-        var dirs = std.mem.tokenizeScalar(u8, list, ':');
+        var dirs = std.mem.splitScalar(u8, list, ':');
         while (dirs.next()) |dir| try entries.append(arena, dir);
     }
     var roots: std.ArrayList([]const u8) = .empty;
     if (try projectRoots(arena, io, cwd, entry_path, try absolute(arena, cwd, entry_path), &roots) == null) {
         for (roots.items) |root| {
             const full = try absolute(arena, cwd, root);
+            if (std.mem.indexOfScalar(u8, full, ':') != null) return null;
             for (entries.items) |entry| {
                 if (std.mem.eql(u8, entry, full)) break;
             } else try entries.append(arena, full);
@@ -401,6 +403,10 @@ fn absolute(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) error{O
 
 fn diagnosticPath(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) Error![]const u8 {
     if (std.mem.indexOfScalar(u8, path, '/') == null) return path;
+    return absoluteSpelling(arena, cwd, path);
+}
+
+fn absoluteSpelling(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) Error![]const u8 {
     const is_absolute = std.fs.path.isAbsolutePosix(path);
     if (!is_absolute and !std.fs.path.isAbsolutePosix(cwd)) return path;
     var display: std.ArrayList(u8) = .empty;
@@ -595,6 +601,27 @@ fn trimConfigComment(raw: []const u8) []const u8 {
         if (char != ' ' and char != '\t') seen_text = true;
     }
     return std.mem.trim(u8, raw, " \t");
+}
+
+test "a same-name import skips the importing path before trying the next root" {
+    const testing = std.testing;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    try tmp.dir.createDir(testing.io, "lib", .default_dir);
+    const module = "export const root = \"project\"\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib/origin.xsh", .data = module });
+    const search = try std.fmt.allocPrint(arena, "{s}:lib", .{cwd});
+    const entry = "use origin\nprint ${origin.root}\n";
+    const graph = (try load(arena, testing.io, cwd, "origin.xsh", entry, search)).loaded;
+    try testing.expectEqual(2, graph.files.len);
+    try testing.expectEqualStrings(module, graph.files[1].text);
+    try testing.expectEqual(1, graph.files[0].imports[0].module);
+    const missing = (try load(arena, testing.io, cwd, "origin.xsh", entry, cwd)).loaded;
+    try testing.expectEqual(0, missing.files[0].imports[0].missing.len);
 }
 
 test "module_path reads a value and its continuation lines" {
