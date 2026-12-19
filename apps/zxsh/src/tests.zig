@@ -17709,6 +17709,92 @@ test "guard let binds and collects a directory stream only after success" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "qualified sort key callbacks keep ties stable and propagate invalid schemas" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\let rows = """{"i":2,"name":"c"}
+        \\{"i":1,"name":"a"}
+        \\{"i":1,"name":"b"}
+        \\"""
+        \\|> json.lines
+        \\|> sort-by json.get(., ["i"])?
+    ;
+    const ran = try runCounted(arena, source ++ ".require(Int)?\n" ++
+        \\for row in rows { print ${json.get(row, ["name"])?.require(Str)?} }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("a\nb\nc\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectFirstCode(arena, source ++ "\n", "check.dynamic-boundary");
+    const failed = try runCounted(arena,
+        \\let rows = """{"i":2}
+        \\{"i":"bad"}
+        \\"""
+        \\|> json.lines
+        \\|> sort-by json.get(., ["i"])?.require(Int)?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), failed.status);
+    try testing.expect(std.mem.indexOf(u8, failed.stderr, "expected Int, found Str") != null);
+    try testing.expectEqual(@as(u64, 0), failed.stats.live_bytes);
+}
+
+test "pipeline reduction postfix, conditional fold and eager list drop retain item types" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let low = [3, 1, 2] |> reduce-by(min: true, jobs: 2) { |n| {key: "all", value: n} }.get("all") ?? -1
+        \\print $low
+        \\let total = [1, 2, 3] |> fold(0) { |acc, n|
+        \\  var next = acc
+        \\  if n > 1 { next = next + n }
+        \\  if n > 1 { next } else { if n == 1 { acc } else { 0 } }
+        \\}
+        \\print $total
+        \\print ${"one\ntwo\n".lines() |> drop(1) |> first()?}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\n5\ntwo\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    // Materializing a lazy map here would visit a third item after first succeeded.
+    try expectFirstCode(state.allocator(),
+        \\var visits = 0
+        \\let result = [1, 2, 3] |> map { |i| visits += 1; i } |> drop(1) |> first()?
+        \\print $result $visits
+        \\
+    , "zxsh.unsupported");
+}
+
+test "parallel file mapping and nested path streams close each cursor" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "f", .data = "one\ntwo\n" });
+    const arena = state.allocator();
+    const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena,
+        \\let dir = env.get("DIR")? as Path
+        \\let rows = fs.files(dir) |> par-map(jobs: 2) { |entry| [entry.name] } |> flat-map { |paths| paths }
+        \\print ${rows[0]}
+        \\proc read() [fs, env, io, error] {
+        \\  let root = env.get("DIR")? as Path
+        \\  let file = fp"{root}/f"
+        \\  let lines = [file, file] |> flat-map { |path| path.lines()? }
+        \\  for text in lines { print $text }
+        \\}
+        \\read()
+        \\
+    , &.{.{ "DIR", directory }});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("f\none\ntwo\none\ntwo\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "sort-by collects an inline walk stream before sorting" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

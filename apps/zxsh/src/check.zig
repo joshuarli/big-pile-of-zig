@@ -15103,12 +15103,17 @@ const Checker = struct {
         const upstream = if (input.kind == .take_stream) unparen(input.kind.take_stream.source) else input;
         if (operator == .first) switch (upstream.kind) {
             // Callback stages need to stop as soon as first has an item.
-            .pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .buffer_adapter =>
+            .shape_pipeline => |shape| if (shape.operator != .drop or isStructuredPipeline(unparen(shape.source)))
+                return self.unsupportedTypeExpr(expression, "this stage before pipeline first"),
+            .pipeline, .key_pipeline, .parallel_pipeline, .buffer_adapter =>
                 return self.unsupportedTypeExpr(expression, "this stage before pipeline first"),
             else => {},
         };
         const ty = try self.checkExpr(source);
         if (ty == .poison) return .poison;
+        if (operator == .first and upstream.kind == .shape_pipeline and
+            !self.isList(self.facts.types[upstream.kind.shape_pipeline.source.id]))
+            return self.unsupportedTypeExpr(expression, "this stage before pipeline first");
         if (try self.hostStreamItem(source, ty)) |item| return self.facts.table.result(self.arena, item);
         if (self.facts.table.desc(ty) == .set) {
             const item = self.facts.table.desc(ty).set;
@@ -15343,9 +15348,9 @@ const Checker = struct {
         if (statements.len == 0) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const tail = statements[statements.len - 1];
         const result_match = tail.kind == .result_match and tail.kind.result_match.value_form != null;
-        if (tail.kind != .expr and !result_match) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        if (tail.kind != .expr and !result_match and !isValueIf(tail)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         for (statements[0 .. statements.len - 1]) |statement| switch (statement.kind) {
-            .let, .assign, .expr, .command, .deferred => {},
+            .let, .assign, .expr, .command, .deferred, .@"if" => {},
             else => return self.unsupportedTypeExpr(expression, "the `|>` operator"),
         };
         const item_type = if (self.namedStreamProducer(fold.source)) |index| blk: {
@@ -15782,6 +15787,20 @@ const Checker = struct {
             },
             .flat_map => blk: {
                 if (self.isList(mapped.item_type)) break :blk mapped.item_type;
+                // The reference only verifies the path receiver inside a function.
+                if (self.ctx.func != null and self.facts.table.desc(mapped.item_type) == .stream and
+                    statements.len == 1 and tail.?.kind == .expr and pipeline.suffix == .none)
+                {
+                    const source = unparen(tail.?.kind.expr);
+                    if (source.kind == .@"try") switch (self.facts.builtins[unparen(source.kind.@"try").id]) {
+                        .path_stream_lines, .path_stream_bytes => {
+                            if (try self.noteStreamPullFailure(source.span, true)) return .poison;
+                            const item = (try self.hostStreamItem(source, mapped.item_type)).?;
+                            break :blk try self.facts.table.list(self.arena, item);
+                        },
+                        else => {},
+                    };
+                }
                 if (self.facts.table.isOpen(mapped.item_type) or self.facts.table.desc(mapped.item_type) == .stream) {
                     return self.unsupportedTypeExpr(expression, "the `|>` operator");
                 }
@@ -15979,7 +15998,16 @@ const Checker = struct {
             stream.collected_list = collected;
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             break :blk collected;
-        } else try self.checkExpr(stage.source);
+        } else blk: {
+            const input = try self.checkExpr(stage.source);
+            if (input != .poison and self.hostStreamCall(unparen(stage.source)) != null) {
+                if (try self.hostStreamItem(stage.source, input)) |item| {
+                    if (try self.noteStreamPullFailure(stage.source.span, true)) return .poison;
+                    break :blk try self.facts.table.list(self.arena, item);
+                }
+            }
+            break :blk input;
+        };
         if (list == .poison) return .poison;
         if (!self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         if (stage.jobs) |value| try self.checkArgAs(value, .int);

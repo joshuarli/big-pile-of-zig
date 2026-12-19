@@ -1161,7 +1161,18 @@ const Lowerer = struct {
             if (binding != value) try self.copyInto(binding, value);
             if (node.kind.pipeline.stage == .map or node.kind.pipeline.stage == .flat_map)
                 try self.map_bodies.append(self.arena, node.kind.pipeline.body.span);
-            const mapped = try self.blockValue(node.kind.pipeline.body);
+            const body = node.kind.pipeline.body;
+            const mapped = mapped: {
+                // Drain each checked path stream before the next outer item.
+                if (node.kind.pipeline.stage == .flat_map and body.stmts.len == 1 and body.stmts[0].kind == .expr) {
+                    const source_expr = body.stmts[0].kind.expr;
+                    const nested_type = self.facts.table.desc(self.typeOf(source_expr));
+                    if (nested_type == .stream) {
+                        break :mapped (try self.collectHostStreamInput(source_expr, self.shapeListType(nested_type.stream), try self.span(source_expr.span))).?;
+                    }
+                }
+                break :mapped try self.blockValue(body);
+            };
             switch (node.kind.pipeline.stage) {
                 .map => value = mapped,
                 .flat_map => {
@@ -1504,16 +1515,18 @@ const Lowerer = struct {
         const stage_span = try self.span(expression.span);
         const layout = self.facts.parallel_stages.get(expression.id).?;
         const jobs = if (stage.jobs != null) try self.temp(.int) else ir.none;
-        const input = if (self.pipelineStream(expression.id)) |stream| blk: {
+        const direct = self.pipelineStream(expression.id);
+        const input = if (direct != null or self.facts.table.desc(self.typeOf(stage.source)) == .result) blk: {
             try self.emit(.{ .op = .scope_enter, .span = where });
             self.cleanup_depth += 1;
             defer self.cleanup_depth -= 1;
-            const cursor = try self.openStream(stream, where);
+            const source = try self.shapeInput(stage.source, direct, where);
             if (stage.jobs) |value| {
                 try self.copyInto(jobs, try self.expr(value));
                 try self.emit(.{ .op = .worker_count, .a = jobs, .span = stage_span });
             }
-            const rows = try self.collectStream(cursor, stream.next, stream.collected_list.?, where);
+            const list_type = if (direct) |stream| stream.collected_list.? else self.shapeListType(self.facts.table.desc(self.slots.items[source.slot]).stream);
+            const rows = try self.collectStream(source.slot, source.next.?, list_type, where);
             try self.leaveWithValue(rows, where);
             break :blk rows;
         } else blk: {
