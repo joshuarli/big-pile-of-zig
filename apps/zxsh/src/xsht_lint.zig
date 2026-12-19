@@ -906,6 +906,8 @@ pub const Findings = struct {
                         try self.fsRootReceiver(value, method);
                         try self.preferSlice(value);
                         try self.durationArithmetic(value, method);
+                        if (std.mem.eql(u8, method.name, "lines")) try self.preferReadLines(value);
+                        if (std.mem.eql(u8, method.name, "write")) try self.preferWriteLines(value, method);
                         try self.preferStringConcat(value, method);
                         try self.preferIn(value, method);
                         try self.assertionHelperForMethod(value, method);
@@ -2041,6 +2043,81 @@ pub const Findings = struct {
             } else true,
             else => false,
         };
+    }
+
+    fn isStringList(self: *Findings, expr: *const ast.Expr) bool {
+        const desc = self.analysis.facts.table.desc(self.analysis.facts.types[expr.id]);
+        return desc == .list and desc.list == .str;
+    }
+
+    fn readTextLinesPath(self: *Findings, expr: *const ast.Expr) ?*const ast.Expr {
+        if (expr.kind != .method) return null;
+        const lines = expr.kind.method;
+        if (!std.mem.eql(u8, lines.name, "lines") or lines.args.len != 0 or lines.named.len != 0) return null;
+        const propagated = unparenLocal(lines.receiver);
+        if (propagated.kind != .@"try") return null;
+        const read = unparenLocal(propagated.kind.@"try");
+        if (read.kind != .method) return null;
+        const method = read.kind.method;
+        if (!std.mem.eql(u8, method.name, "read_text") or method.args.len != 0 or method.named.len != 0) return null;
+        if (self.analysis.facts.types[method.receiver.id] != .path or !self.isStringList(expr)) return null;
+        return method.receiver;
+    }
+
+    fn preferReadLines(self: *Findings, expr: *const ast.Expr) !void {
+        const path = self.readTextLinesPath(expr) orelse return;
+        // A direct loop gets advice about lazy lines instead. Rewriting it would hide that advice.
+        for (self.diagnostics.items) |d| {
+            if (d.span.start <= expr.span.start and expr.span.end <= d.span.end and std.mem.eql(u8, d.code, "lint.prefer-file-lines")) return;
+        }
+        try self.add("lint.prefer-read-lines", "a file is read as text only to be split into lines", "`read_lines()?` reads and splits in one call with the same failures", expr.span, null);
+        if (std.mem.indexOfScalar(u8, self.source.slice(expr.span), '#') != null) return;
+        const suffix: Span = .{ .start = path.span.end, .end = expr.span.end };
+        var expected: []const u8 = ".read_text()?.lines()";
+        var tokens = std.mem.tokenizeAny(u8, self.source.slice(suffix), " \t\r\n");
+        while (tokens.next()) |token| {
+            if (!std.mem.startsWith(u8, expected, token)) return;
+            expected = expected[token.len..];
+        }
+        if (expected.len != 0) return;
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.fix_edit = .{ .span = suffix, .replacement = ".read_lines()?" };
+        diagnostic.help = "read the lines with `read_lines` -> .read_lines()?";
+    }
+
+    fn newlineLiteral(expr: *const ast.Expr) bool {
+        const value = unparenLocal(expr);
+        return value.kind == .string and std.mem.eql(u8, value.kind.string, "\n");
+    }
+
+    fn preferWriteLines(self: *Findings, expr: *const ast.Expr, method: @FieldType(ast.Expr.Kind, "method")) !void {
+        if (method.args.len != 1 or method.named.len != 0 or self.analysis.facts.types[method.receiver.id] != .path) return;
+        const data = unparenLocal(method.args[0]);
+        if (data.kind != .binary or data.kind.binary.op != .add or !newlineLiteral(data.kind.binary.rhs)) return;
+        const left = unparenLocal(data.kind.binary.lhs);
+        if (left.kind != .method) return;
+        const join = left.kind.method;
+        if (!std.mem.eql(u8, join.name, "join") or join.named.len != 0 or join.args.len != 1 or !newlineLiteral(join.args[0])) return;
+        const list = unparenLocal(join.receiver);
+        if (!self.isStringList(list)) return;
+        const nonempty = list.kind == .list and for (list.kind.list) |item| {
+            if (item.kind != .spread) break true;
+        } else false;
+        try self.add("lint.prefer-write-lines", "lines are joined and newline-terminated by hand before a write", "`write_lines` terminates each line of a `List[Str]`", expr.span, null);
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        if (!nonempty) diagnostic.note = "for an empty list this writes one newline and `write_lines` writes an empty file";
+        if (std.mem.indexOfScalar(u8, self.source.slice(expr.span), '#') != null) return;
+        const path = self.source.slice(method.receiver.span);
+        switch (method.receiver.kind) {
+            .name, .field, .call, .method, .index => {},
+            .path => if (!std.mem.startsWith(u8, path, "p\"")) return,
+            .fpath => if (!std.mem.startsWith(u8, path, "fp\"")) return,
+            else => return,
+        }
+        const replacement = try std.fmt.allocPrint(self.arena, "{s}.write_lines({s})", .{ path, self.source.slice(list.span) });
+        if (nonempty) diagnostic.fix_edit = .{ .span = expr.span, .replacement = replacement };
+        const caution = if (nonempty) "" else " (apply manually: an empty list then writes an empty file)";
+        diagnostic.help = try std.fmt.allocPrint(self.arena, "write the lines with `write_lines`{s} -> {s}", .{ caution, replacement });
     }
 
     fn durationArithmetic(self: *Findings, value: *const ast.Expr, method: @FieldType(ast.Expr.Kind, "method")) !void {
@@ -5050,6 +5127,9 @@ pub const Findings = struct {
             },
             .@"for" => |loop| if (!self.prefer_conversion) {
                 try self.scalarIteration(stmt, loop.binding, loop.iterable, loop.body);
+                if (self.readTextLinesPath(unparenLocal(loop.iterable)) != null) {
+                    try self.add("lint.prefer-file-lines", "prefer file-backed lines in line-by-line loops", "`read_text()?.lines()` reads the full file first; use `path.lines()?` when consuming once", loop.iterable.span, null);
+                }
                 try self.preferMapEntryIteration(stmt, loop.binding, loop.iterable, loop.body);
                 try self.preferYieldDelegation(stmt, loop);
             },

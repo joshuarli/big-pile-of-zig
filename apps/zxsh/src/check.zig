@@ -20861,6 +20861,7 @@ const Checker = struct {
         if (data_type != .str and data_type != .bytes and data_type != .poison) {
             try self.mismatch(args[1].span, .str, data_type);
         }
+        const edit = try self.removedFsEdit("write", e.span, path, path_type, null);
         try self.diags.add(.{
             .code = "check.removed-fs-function",
             .message = "`fs.write` was removed; call the `Path` method `write`",
@@ -20870,12 +20871,13 @@ const Checker = struct {
                 "`write` is a method of `Path`, and this argument is a `Str`; convert it first with `Path(text)`"
             else
                 null,
-            .help = try self.removedFsHelp("write", e.span, path, path_type, null),
+            .fix_edit = edit,
+            .help = if (edit) |fix| try self.diags.fmt("call the `Path` method `write` -> {s}", .{fix.replacement}) else null,
         });
         return if (propagated) .unit else self.facts.table.result(self.arena, .unit);
     }
 
-    fn removedFsHelp(self: *Checker, function: []const u8, call: Span, receiver: *const ast.Expr, ty: Type, label: ?[]const u8) error{OutOfMemory}!?[]const u8 {
+    fn removedFsEdit(self: *Checker, function: []const u8, call: Span, receiver: *const ast.Expr, ty: Type, label: ?[]const u8) error{OutOfMemory}!?diag.SourceEdit {
         const head = std.mem.trimStart(u8, self.source.text[call.start..receiver.span.start], " \t");
         if (!std.mem.startsWith(u8, head, "fs.") or !std.mem.startsWith(u8, head["fs.".len..], function)) return null;
         const open = head["fs.".len + function.len ..];
@@ -20901,11 +20903,14 @@ const Checker = struct {
             else => if (ty == .path or ty == .rel_path) try self.diags.fmt("({s})", .{written}) else return null,
         };
         const labeled = if (label) |name| try self.diags.fmt("{s}: ", .{name}) else "";
-        const help = if (next[0] == ')')
-            try self.diags.fmt("call the `Path` method `{s}` -> {s}.{s}(", .{ function, shown, function })
-        else
-            try self.diags.fmt("call the `Path` method `{s}` -> {s}.{s}{s}{s}", .{ function, shown, function, open, labeled });
-        return help;
+        // Leave the remaining arguments intact so nested calls can be migrated independently.
+        return .{
+            .span = .{ .start = call.start, .end = call.end - @as(u32, @intCast(next.len)) },
+            .replacement = if (next[0] == ')')
+                try self.diags.fmt("{s}.{s}(", .{ shown, function })
+            else
+                try self.diags.fmt("{s}.{s}{s}{s}", .{ shown, function, open, labeled }),
+        };
     }
 
     fn removedFsRootCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!?Type {
@@ -20995,6 +21000,7 @@ const Checker = struct {
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
         }
         const literal = if (path) |receiver| receiver.kind == .string else false;
+        const edit = if (path) |receiver| try self.removedFsEdit(name, e.span, receiver, path_type, label) else null;
         try self.diags.add(.{
             .code = "check.removed-fs-function",
             .message = if (executable)
@@ -21007,7 +21013,8 @@ const Checker = struct {
                 try self.diags.fmt("`{s}` is a method of `Path`, and this argument is a `Str`; convert it first with `Path(text)`", .{name})
             else
                 null,
-            .help = if (path) |receiver| (if (path_type == .path or path_type == .rel_path or literal) try self.removedFsHelp(name, e.span, receiver, path_type, label) else null) else null,
+            .fix_edit = edit,
+            .help = if (edit) |fix| try self.diags.fmt("call the `Path` method `{s}` -> {s}", .{ name, fix.replacement }) else null,
         });
         return ty;
     }
