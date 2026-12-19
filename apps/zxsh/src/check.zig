@@ -1294,6 +1294,15 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
     @memset(c.facts.error_variants, std.math.maxInt(u32));
     c.solver = .{ .arena = arena, .table = &c.facts.table };
     try c.run(modules, order);
+    if (!diags.has()) {
+        var writes = c.signal_writes.keyIterator();
+        while (writes.next()) |index| {
+            if (!c.early_exit_reads.contains(index.*)) continue;
+            const message = "indexed IR could not encode `full_ir_verification`: checked optional field receiver has no non-null branch proof";
+            try c.err("compact.indexed-build", message, .{ .start = 0, .end = 1 }, message);
+            break;
+        }
+    }
     if (c.collection_method_without_contract and !c.producer_contracts_required and !diags.has()) {
         try c.compactGroundFailure();
     }
@@ -1486,6 +1495,7 @@ const Narrowing = struct {
     mutable: bool,
     /// A deferred cleanup that assigns the place ran after the proof.
     defer_cleared: bool = false,
+    after_early_exit: bool = false,
 
     fn readType(fact: Narrowing) Type {
         return switch (fact.state) {
@@ -1720,6 +1730,8 @@ const Checker = struct {
     /// Where Rust reports it: the enclosing function, or the script start.
     generic_argument_too_deep: ?Span = null,
     defer_cleared_read: bool = false,
+    signal_writes: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    early_exit_reads: std.AutoHashMapUnmanaged(u32, void) = .empty,
     env_typed_reads: std.ArrayList(u32) = .empty,
     propagated_any: ?Span = null,
     excluded_calls: std.ArrayList(ExcludedCall) = .empty,
@@ -3938,7 +3950,10 @@ const Checker = struct {
             const name = try self.typeName(expected);
             const message = try self.diags.fmt("unchecked Any cannot establish {s}; validate with `.require(Type)` or use a checked type pattern", .{name});
             const help = if (expected == .erased_record) null else try self.diags.fmt("validate the dynamic value as {s} -> .require()?", .{name});
-            try self.diags.add(.{ .code = "check.dynamic-boundary", .message = message, .span = span, .label = message, .help = help });
+            try self.diags.add(.{
+                .code = "check.dynamic-boundary", .message = message, .span = span, .label = message, .help = help,
+                .fix_edit = if (help != null) try self.dynamicValidationEdit(span, expected, "") else null,
+            });
             return;
         }
         if (view.isList(expected) and view.isList(found) and view.isRecord(view.item(expected)) and
@@ -4187,7 +4202,8 @@ const Checker = struct {
                 const validated = x.ty.module == null and !x.ty.optional and
                     ((x.ty.args.len == 0 and std.mem.eql(u8, x.ty.name, "RelPath")) or
                         (x.ty.args.len == 1 and std.mem.eql(u8, x.ty.name, "NonEmpty")));
-                const tested = scalarNamed(x.ty) orelse if (outcome and current == .any and self.facts.schema_type_tests.contains(cond.id) and view.isRecord(self.facts.tested[cond.id]))
+                const tested = scalarNamed(x.ty) orelse if (outcome and current == .any and self.facts.schema_type_tests.contains(cond.id) and
+                    (view.isRecord(self.facts.tested[cond.id]) or view.desc(self.facts.tested[cond.id]) == .map))
                     self.facts.tested[cond.id]
                 else if (outcome and x.ty.module == null and !x.ty.optional and
                     (((current == .any and std.mem.eql(u8, x.ty.name, "List")) or (validated and (current == .any or view.desc(current) == .list or view.desc(current) == .nonempty or current == .path or current == .rel_path)))))
@@ -8110,6 +8126,11 @@ const Checker = struct {
         };
         const nesting = if (stmt.kind == .let) self.argumentNesting(stmt.kind.let.value) else 0;
         try self.checkStmtInner(stmt);
+        if (stmt.kind == .assign and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.signal != null) {
+            if (self.facts.bindings.get(stmt)) |ref| {
+                if (ref == .global) try self.signal_writes.put(self.arena, ref.global, {});
+            }
+        }
         if (stmt.kind == .let) try self.noteBindingContext(stmt, nesting);
         _ = try self.refuseDepth(stmt.span);
     }
@@ -8271,8 +8292,13 @@ const Checker = struct {
                     .@"if" => |nested| alwaysReturnsWithTargets(nested, targets),
                 } else false;
                 if (else_leaves) self.restoreProofState(after_then);
-                if (then_leaves and !else_leaves) try self.assume(i.cond, false);
-                if (else_leaves and !then_leaves) try self.assume(i.cond, true);
+                if (then_leaves != else_leaves) {
+                    const before_exit = self.narrowings.items.len;
+                    try self.assume(i.cond, else_leaves);
+                    if (self.ctx.kind == .entry) {
+                        for (self.narrowings.items[before_exit..]) |*fact| fact.after_early_exit = true;
+                    }
+                }
                 if (!then_leaves and !else_leaves) if (i.otherwise) |otherwise| switch (otherwise) {
                     .block => |block| try self.commonAssertionFacts(i.then, block),
                     .@"if" => {},
@@ -8516,7 +8542,9 @@ const Checker = struct {
                     }
                 }
                 const condition_type = try self.checkExpr(a.cond);
-                if (self.facts.table.isOpen(condition_type)) {
+                if (condition_type == .any) {
+                    try self.dynamicBool(a.cond);
+                } else if (self.facts.table.isOpen(condition_type)) {
                     try self.unsupported(a.cond.span, "an inferred assertion operand");
                 } else if (condition_type != .bool and condition_type != .poison) {
                     try self.err("check.assert-condition", "assert condition requires Bool", a.cond.span, try self.diags.fmt("found {s}", .{try self.typeName(condition_type)}));
@@ -11150,6 +11178,30 @@ const Checker = struct {
         return null;
     }
 
+    fn dynamicValidationEdit(self: *Checker, span: Span, target: Type, spelling: []const u8) error{OutOfMemory}!?diag.SourceEdit {
+        if (self.ctx.kind != .entry or self.ctx.in_defer or self.ctx.in_pipeline or self.ctx.in_recovery) return null;
+        const binding = self.lookup(self.source.slice(span)) orelse return null;
+        if (binding.ty != .any) return null;
+        const view = self.facts.table.view();
+        if (!target.isScalar() and !(view.isList(target) and view.item(target).isScalar())) return null;
+        return .{
+            .span = .{ .start = span.end, .end = span.end },
+            .replacement = try self.diags.fmt(".require({s})?", .{spelling}),
+        };
+    }
+
+    fn dynamicBool(self: *Checker, cond: *const ast.Expr) error{OutOfMemory}!void {
+        const message = "unchecked Any cannot establish Bool; validate with `.require(Type)` or use a checked type pattern";
+        try self.diags.add(.{
+            .code = "check.dynamic-boundary",
+            .message = message,
+            .span = cond.span,
+            .label = message,
+            .help = try self.dynamicValidationHelp(cond, "Bool", "Bool"),
+            .fix_edit = try self.dynamicValidationEdit(cond.span, .bool, "Bool"),
+        });
+    }
+
     fn dynamicDisplayBoundary(self: *Checker, span: Span, use: []const u8) error{OutOfMemory}!void {
         const message = try self.diags.fmt("unchecked Any used as {s} must be validated; validate with `.require(Type)` or use a checked type pattern", .{use});
         return self.err("check.dynamic-boundary", message, span, message);
@@ -11278,6 +11330,7 @@ const Checker = struct {
         self.implicit_path_condition = if (operand.kind == .method and self.ctx.kind != .pure) operand.id else null;
         try self.control_conditions.put(self.arena, operand.id, {});
         const ty = try self.checkExpr(cond);
+        if (ty == .any) return self.dynamicBool(cond);
         if (self.facts.table.isOpen(ty)) {
             if (self.facts.table.desc(ty) != .variable) return self.unsupported(cond.span, "a boolean use of an inferred compound type");
             try self.unifyTypes(ty, .bool, cond.span);
@@ -13509,6 +13562,11 @@ const Checker = struct {
                     });
                     return .poison;
                 };
+                if (self.ctx.kind == .entry and binding.mutable and binding.ref == .global and self.facts.table.view().isOptional(binding.ty)) {
+                    if (self.placeProof(.{ .ref = binding.ref, .path = &.{}, .mutable = true })) |fact| {
+                        if (fact.after_early_exit and fact.state == .typed) try self.early_exit_reads.put(self.arena, binding.ref.global, {});
+                    }
+                }
                 if (self.narrowed(binding) == .null) try self.facts.null_effect_arguments.put(self.arena, e.id, {}) else _ = self.facts.null_effect_arguments.remove(e.id);
                 if (binding.ref == .local and self.ctx.func != null and binding.ref.local < self.facts.funcs[self.ctx.func.?].params.len and !binding.mutable) {
                     try self.facts.forwarded_parameters.put(self.arena, e.id, binding.ref.local);
@@ -15916,8 +15974,12 @@ const Checker = struct {
             .count => item == .int or item == .uint or item == .str or item == .bool,
         };
         if (accepted) return true;
-        if ((domain == .sort and self.facts.table.view().isRecord(item)) or item == .any) {
-            try self.unsupported(at, if (domain == .sort) "a sort key of this type" else "a count key of this type");
+        if (item == .any) {
+            try self.dynamicDisplayBoundary(at, if (domain == .sort) "a sort key" else "a count key");
+            return false;
+        }
+        if (domain == .sort and self.facts.table.view().isRecord(item)) {
+            try self.unsupported(at, "a sort key of this type");
             return false;
         }
         const prefix = if (site == .application) "callable application requirement failed: " else "";
@@ -23696,7 +23758,8 @@ const Checker = struct {
                         const spelling = if (operand.expression == b.rhs and wanted == result) "" else shown;
                         try self.diags.add(.{
                             .code = "check.dynamic-boundary", .message = message, .span = expression.span, .label = message,
-                            .help = try self.arithmeticValidationHelp(expression, shown, spelling),
+                            .help = try self.dynamicValidationHelp(expression, shown, spelling),
+                            .fix_edit = try self.dynamicValidationEdit(expression.span, result, spelling),
                         });
                     } else {
                         const message = "unchecked Any used as an arithmetic operand must be validated; validate with `.require(Type)` or use a checked type pattern";
@@ -23761,6 +23824,10 @@ const Checker = struct {
         switch (b.op) {
             .in, .not_in => {
                 if (lhs == .poison or rhs == .poison) return .bool;
+                if (rhs == .any) {
+                    try self.dynamicDisplayBoundary(rhs_span, "a membership container");
+                    return .bool;
+                }
                 if (rhs == .env_path_list) {
                     if (lhs == .str and unparen(b.lhs).kind == .string) {
                         self.facts.types[unparen(b.lhs).id] = .path;
@@ -24006,7 +24073,7 @@ const Checker = struct {
         return true;
     }
 
-    fn arithmeticValidationHelp(self: *Checker, expression: *const ast.Expr, shown: []const u8, spelling: []const u8) error{OutOfMemory}!?[]const u8 {
+    fn dynamicValidationHelp(self: *Checker, expression: *const ast.Expr, shown: []const u8, spelling: []const u8) error{OutOfMemory}!?[]const u8 {
         if (expression.kind == .name and expression.span.end - expression.span.start != expression.kind.name.len) return null;
         if (self.ctx.retry_attempt == null) {
             if (self.ctx.func) |index| {

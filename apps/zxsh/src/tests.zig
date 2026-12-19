@@ -10,6 +10,83 @@ const grep = @import("xsht_grep.zig");
 
 const testing = std.testing;
 
+test "unchecked dynamic operands require validation before interpretation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "if row.ok { print yes }",
+        "while row.ok { break }",
+        "assert row.ok",
+        "let xs = [n for n in [1] if row.ok]",
+        "let found = 1 in row.xs",
+        "let sorted = [row] |> sort-by .n",
+        "let counted = [row] |> count { |item| item.n }",
+    }) |use| {
+        const source = try std.mem.concat(arena, u8, &.{ "let row: Record = {ok: true, n: 1, xs: [1]}\n", use, "\n" });
+        try expectFirstCode(arena, source, "check.dynamic-boundary");
+    }
+}
+
+test "checker edits only validate named Any values with a concrete propagating use" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const root = "let raw: Any = 1\n";
+    for ([_]struct { source: []const u8, fix: ?[]const u8 }{
+        .{ .source = root ++ "let n: Int = raw\n", .fix = ".require()?" },
+        .{ .source = root ++ "let n = raw + 1\n", .fix = ".require(Int)?" },
+        .{ .source = root ++ "if raw { print yes }\n", .fix = ".require(Bool)?" },
+        .{ .source = root ++ "let n = raw + raw\n", .fix = null },
+        .{ .source = "pure take(raw: Any) -> Int { let n: Int = raw; n }\n", .fix = null },
+    }) |case| {
+        const result = try zxsh.prepare(arena, "validation.xsh", case.source, .check);
+        try testing.expect(result == .rejected);
+        const finding = result.rejected.diagnostics[0];
+        try testing.expectEqualStrings("check.dynamic-boundary", finding.code);
+        if (case.fix) |expected| {
+            const edit = finding.fix_edit orelse return error.TestUnexpectedResult;
+            try testing.expectEqualStrings(expected, edit.replacement);
+            const fixed = try std.mem.concat(arena, u8, &.{ case.source[0..edit.span.start], edit.replacement, case.source[edit.span.end..] });
+            try testing.expect((try zxsh.prepare(arena, "validation.xsh", fixed, .check)) == .program);
+        } else try testing.expect(finding.fix_edit == null);
+    }
+}
+
+test "dynamic map narrowing is confined to the checked branch" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\for text in ["{}", "[]", "1"] {
+        \\  let doc = json.decode(text)?
+        \\  if doc is List[Any] {
+        \\    print f"list {doc.len()}"
+        \\  } else if doc is Map[Any] {
+        \\    print f"map {doc.len()}"
+        \\  } else {
+        \\    print "other"
+        \\  }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("map 0\nlist 0\nother\n", ran.stdout);
+    try expectDiagnostic(arena, "let doc = json.decode(\"{}\")?\nif doc is Map[Any] { print (doc.len()) }\nprint (doc.len())\n", "check.dynamic-boundary");
+}
+
+test "an entry guard cannot rely on an optional global written by a signal hook" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const entry = "var s: Path? = p\"/a\"\n";
+    const guard = "if s == null { exit 2 }\nprint s.display()\n";
+    const hook = "on USR1 [process] { s = null }\n";
+    try expectDiagnostic(arena, entry ++ hook ++ guard, "compact.indexed-build");
+    try expectDiagnostic(arena, entry ++ guard ++ hook, "compact.indexed-build");
+    _ = try prepared(arena, entry ++ hook ++ "if s != null { print s.display() }\n");
+    _ = try prepared(arena, entry ++ "var other: Path? = p\"/b\"\non USR1 [process] { other = null }\n" ++ guard);
+}
+
 test "loop head queries distinguish indexed loops from explicit enumeration" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
