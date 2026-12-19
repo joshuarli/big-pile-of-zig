@@ -20336,8 +20336,9 @@ const Machine = struct {
                     const failure = try self.failureValue(message, "path-prefix", null);
                     self.store(&s[inst.a], failure);
                 },
-                .path_parent => {
-                    const parent = pathParent(s[inst.b].path.bytes);
+                .path_parent, .path_dirname => {
+                    const path = s[inst.b].path.bytes;
+                    const parent = if (inst.op == .path_dirname) pathDirname(path) else pathParent(path);
                     self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, parent)));
                 },
                 .path_normalize => {
@@ -26314,6 +26315,14 @@ fn writeDebugString(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!voi
         else => try w.writeByte(c),
     };
     try w.writeByte('"');
+}
+
+fn pathDirname(path: []const u8) []const u8 {
+    const trimmed = std.mem.trimEnd(u8, path, "/");
+    if (trimmed.len == 0) return if (path.len == 0) "." else "/";
+    const slash = std.mem.lastIndexOfScalar(u8, trimmed, '/') orelse return ".";
+    const parent = std.mem.trimEnd(u8, trimmed[0..slash], "/");
+    return if (parent.len == 0) "/" else parent;
 }
 
 fn pathBasename(path: []const u8) []const u8 {

@@ -3052,6 +3052,39 @@ test "CRLF end positions exclude the carriage return" {
     try testing.expectEqual(@as(u32, 2), position.column);
 }
 
+test "dirname removes the last component without normalizing dots or path bytes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure directory(file) { file.dirname() }
+        \\pure optional(file: Path?) -> Path? { file?.dirname() }
+        \\let relative: RelPath = p"one/two"
+        \\assert directory(relative) == p"one"
+        \\assert optional(null) == null
+        \\assert (optional(p"a/b") ?? p"missing") == p"a"
+        \\let raw = b"a/\xff/file" as Path
+        \\assert raw.dirname().bytes() == b"a/\xff"
+        \\for file in [p"a/./b", p"leaf", p"/", p"trailing//leaf///", p"//server/foo", p"", p"a/.", p"////", p"//x", p"a/../f"] {
+        \\  print (directory(file)) (file.parent())
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("a/. a\n. .\n/ /\ntrailing trailing\n//server //server\n. .\na .\n/ /\n/ /\na/.. a/..\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectDiagnostic(arena, "let r: RelPath = p\"a/b\"\nlet d: RelPath = r.dirname()\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "let d = p\"a\".dirname(1)\n", "check.arity");
+    try expectDiagnostic(arena, "let d = p\"a\".dirname(value: 1)\n", "check.arity");
+    try expectDiagnostic(arena, "let s = \"a\"\nlet d = s.dirname()\n", "check.unknown-method");
+
+    const p = try prepared(arena, "let i = 1\nlet d = p\"a\".dirname()\n");
+    var m = try Mutable.init(arena, p);
+    const inst = m.find(0, .path_dirname);
+    m.code[inst].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad path dirname");
+}
+
 test "the verifier rejects a path interpolation with a non-string operand" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

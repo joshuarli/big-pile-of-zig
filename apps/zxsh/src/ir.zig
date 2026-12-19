@@ -215,6 +215,7 @@ pub const Op = enum(u16) {
     text_convert,
     path_interpolate,
     path_parent,
+    path_dirname,
     path_normalize,
     path_name,
     path_basename,

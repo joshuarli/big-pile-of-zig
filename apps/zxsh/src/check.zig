@@ -314,6 +314,7 @@ pub const Builtin = enum {
     path_starts_with,
     path_ends_with,
     path_parent,
+    path_dirname,
     path_normalize,
     path_name,
     path_basename,
@@ -16775,7 +16776,7 @@ const Checker = struct {
                 if (self.facts.host_calls.contains(e.id)) {
                     try self.facts.guarded_optional_calls.put(self.arena, e.id, inner);
                 } else switch (self.facts.builtins[e.id]) {
-                    .str_trim, .str_upper, .str_lower, .str_is_empty, .list_is_empty, .str_starts_with, .str_ends_with, .path_name, .path_basename, .path_is_dir, .path_exists => try self.facts.guarded_method_receivers.put(self.arena, e.id, inner),
+                    .str_trim, .str_upper, .str_lower, .str_is_empty, .list_is_empty, .str_starts_with, .str_ends_with, .path_dirname, .path_name, .path_basename, .path_is_dir, .path_exists => try self.facts.guarded_method_receivers.put(self.arena, e.id, inner),
                     else => {
                         try self.unsupported(e.span, "`?.` on this method");
                         return .poison;
@@ -17677,7 +17678,8 @@ const Checker = struct {
                 self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
                 return .unit;
             }
-            if (self.isList(receiver) and std.mem.eql(u8, m.name, "to_set") and !propagated) {
+            if (!propagated and ((self.isList(receiver) and std.mem.eql(u8, m.name, "to_set")) or
+                ((receiver == .path or receiver == .rel_path) and std.mem.eql(u8, m.name, "dirname")))) {
                 var positional: usize = 0;
                 var named: usize = 0;
                 while (positional < m.args.len or named < m.named.len) {
@@ -17788,6 +17790,22 @@ const Checker = struct {
             return .poison;
         }
         if (self.facts.table.desc(receiver) == .loaded_module and std.mem.eql(u8, m.name, "require")) return self.dynamicModuleCheck(e, m);
+        if (!propagated and std.mem.eql(u8, m.name, "dirname")) {
+            if (self.facts.table.desc(receiver) == .variable) {
+                try self.unifyTypes(.path, receiver, m.receiver.span);
+                self.facts.types[m.receiver.id] = .path;
+                receiver = .path;
+            }
+            if (receiver == .path or receiver == .rel_path) {
+                if (m.args.len != 0) {
+                    for (m.args) |arg| _ = try self.checkExpr(arg);
+                    try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+                    return .poison;
+                }
+                self.facts.builtins[e.id] = .path_dirname;
+                return .path;
+            }
+        }
         if (find and self.findMethodReceiver(receiver)) return self.checkFindMethod(e, m, receiver);
         if (!propagated and m.args.len == 0 and std.mem.eql(u8, m.name, "byte_len") and self.facts.table.view().isOptional(receiver)) {
             return self.rejectOptionalMethod(e, m.name, receiver);
