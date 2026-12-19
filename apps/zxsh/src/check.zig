@@ -1356,7 +1356,7 @@ const Binding = struct {
     nonempty_from_mutable: bool = false,
     contract: ?u32 = null,
     generic_origin: ?GenericOrigin = null,
-    failed_constructor_default: bool = false,
+    invalid_field_source: bool = false,
     inferred_method_result: bool = false,
     computed_record: bool = false,
     entry_stream: bool = false,
@@ -6195,7 +6195,7 @@ const Checker = struct {
             info.locals.items[position] = ty;
             try self.checkBindingName(param.name, param.span);
             try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = param.name, .ref = .{ .local = @intCast(position) }, .ty = ty, .mutable = false, .declaration_span = param.span });
-            if (failed_constructor) self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].failed_constructor_default = true;
+            if (failed_constructor) self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].invalid_field_source = true;
             if (param.ty) |annotation| self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].schema_context = try self.annotationContext(annotation, info.module);
         }
         try self.checkBody(func.body, info.ret);
@@ -8913,6 +8913,13 @@ const Checker = struct {
             }
             const scope = &self.scopes.items[self.scopes.items.len - 1];
             const binding = &scope.items[scope.items.len - 1];
+            if (ty == .poison) {
+                const call = if (initializer.kind == .@"try") unparen(initializer.kind.@"try") else initializer;
+                for (self.diags.items.items[diagnostics_start..]) |finding| {
+                    if (std.meta.eql(finding.span, call.span) and std.mem.eql(u8, finding.code, "check.removed-record-require"))
+                        binding.invalid_field_source = true;
+                }
+            }
             binding.inferred_nullable_payload = inferred_nullable_payload;
             binding.process_error = process_error;
             binding.host_stream_result = !l.mutable and self.isHostStreamResult(initializer);
@@ -14356,7 +14363,7 @@ const Checker = struct {
                                 return .poison;
                             }
                         }
-                        if (binding.failed_constructor_default) {
+                        if (binding.invalid_field_source) {
                             const message = "field access requires a record-like value";
                             try self.err("check.field-access", message, e.span, message);
                         }
@@ -20244,19 +20251,20 @@ const Checker = struct {
         const start = self.diags.items.items.len;
         for (method.args) |arg| _ = try self.checkDiagnosticArgument(arg);
         for (method.named) |arg| _ = try self.checkExpr(arg.value);
-        const help = if (start == self.diags.items.items.len) try self.recordRequireMigration(e, method) else null;
+        const edit = if (start == self.diags.items.items.len) try self.recordRequireMigration(e, method) else null;
         try self.diags.add(.{
             .code = "check.removed-record-require",
             .message = "`record.require` was removed; declare a named schema and use `.require(Schema)`; optional keys, callable contracts, and dynamic policies need explicit application validation",
             .span = e.span,
             .label = "removed string contract API",
-            .help = help,
+            .help = if (edit) |replacement| try self.diags.fmt("validate the existing named schema -> {s}", .{replacement}) else null,
+            .migration_edit = if (edit) |replacement| .{ .span = e.span, .replacement = replacement } else null,
         });
         return .poison;
     }
 
     fn recordRequireMigration(self: *Checker, e: *const ast.Expr, method: anytype) error{OutOfMemory}!?[]const u8 {
-        if (self.module != 0 or std.mem.indexOfScalar(u8, self.source.slice(e.span), '#') != null) return null;
+        if (std.mem.indexOfScalar(u8, self.source.slice(e.span), '#') != null) return null;
         const required_expr = if (method.args.len == 2 and method.named.len == 0)
             method.args[1]
         else if (method.args.len == 1 and method.named.len == 1 and std.mem.eql(u8, method.named[0].name, "required"))
@@ -20304,7 +20312,7 @@ const Checker = struct {
             if (matches) schema = syntax.name;
         }
         return if (schema) |name|
-            try self.diags.fmt("validate the existing named schema -> {s}.require({s})", .{ self.source.slice(receiver.span), name })
+            try self.diags.fmt("{s}.require({s})", .{ self.source.slice(receiver.span), name })
         else
             null;
     }
@@ -23132,7 +23140,7 @@ const Checker = struct {
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
             if (operand.kind == .aggregate_pipeline or operand.kind == .sort_pipeline or operand.kind == .count_pipeline or operand.kind == .key_pipeline or
                 operand.kind == .parallel_pipeline or operand.kind == .fold_pipeline or
-                (operand.kind == .pipeline and operand.kind.pipeline.stage != .each) or (operand.kind == .method and operand.kind.method.pipeline_count) or isValueCallPipeline(operand)) {
+                (operand.kind == .pipeline and operand.kind.pipeline.stage != .each) or (operand.kind == .method and operand.kind.method.pipeline_count) or operand.isValueCallPipeline()) {
                 try self.diags.add(.{
                     .phase = phase_grouping,
                     .code = "check.ambiguous-grouping",
@@ -30377,12 +30385,6 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
     };
 }
 
-fn isValueCallPipeline(expr: *const ast.Expr) bool {
-    if (expr.kind != .block or expr.kind.block.stmts.len != 2) return false;
-    const binding = expr.kind.block.stmts[0];
-    return binding.kind == .let and binding.kind.let.pipeline_input;
-}
-
 fn isStructuredPipeline(expr: *const ast.Expr) bool {
     return switch (expr.kind) {
         .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
@@ -30421,7 +30423,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         while (receiver.kind == .method) receiver = receiver.kind.method.receiver;
         if (receiver.kind == .shape_pipeline) return position != .none;
     }
-    if (isValueCallPipeline(inner) or inner.kind == .collect_stream) return position != .none;
+    if (inner.isValueCallPipeline() or inner.kind == .collect_stream) return position != .none;
     if (inner.kind == .result_match_values or (inner.kind == .scalar_match and !inner.kind.scalar_match.pattern_test and !inner.kind.scalar_match.pattern_condition)) return position != .none;
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or
         inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or

@@ -77,8 +77,14 @@ remain unsupported.
 error-handler headers with `lint.block-header`. The full lint ruleset is
 unsupported.
 `zxsht lint --list` prints the pinned rule catalog in text or JSON Lines.
-`zxsht lint --fix FILE` moves legacy guard error-handler parameters after the
-opening brace and rechecks the rewritten file before replacing it. Scoped
+`zxsht lint --fix FILE` can migrate legacy enum and block headers, checked
+`record.require` calls and removed membership methods in imported files.
+It reparses proposed edits in memory, preserves the import graph and checks
+the entry and its dependencies before writing. A failed check leaves all
+files in that graph unchanged. Each changed file is replaced atomically
+after checking that its contents still match the input. A write failure
+can leave earlier files updated. Run the command again after migrations
+to apply ordinary lint fixes to the checked source. Scoped
 `--only check.bool-statement,check.ignored-result --fix` applies the selected
 checker edits to the named files. When `--only` selects exclusively from
 `lint.prefer-implicit-message`, `lint.positional-error-arguments` and

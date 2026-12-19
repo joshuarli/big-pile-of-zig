@@ -334,6 +334,12 @@ pub const Expr = struct {
         return if (self.kind == .collect_stream) self.kind.collect_stream else self;
     }
 
+    pub fn isValueCallPipeline(self: *const Expr) bool {
+        if (self.kind != .block or self.kind.block.stmts.len != 2) return false;
+        const binding = self.kind.block.stmts[0];
+        return binding.kind == .let and binding.kind.let.pipeline_input and self.kind.block.stmts[1].kind == .expr;
+    }
+
     pub fn isEmptyListMembership(self: *const Expr) bool {
         if (self.kind != .binary) return false;
         const binary = self.kind.binary;

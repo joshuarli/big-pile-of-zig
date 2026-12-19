@@ -1172,7 +1172,7 @@ fn writeBranchExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.S
 
 fn writeScalarMatch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, m: @FieldType(ast.Expr.Kind, "scalar_match"), width: usize, indent: usize, layout: enum { statement, expression, broken }) std.Io.Writer.Error!bool {
     if (m.pattern_condition or m.arms.len == 0) return false;
-    const multiline = layout == .broken or std.mem.indexOfScalar(u8, source.slice(expr.span), '\n') != null;
+    const multiline = layout != .expression or std.mem.indexOfScalar(u8, source.slice(expr.span), '\n') != null;
     try out.writeAll("match ");
     if (!try writeExpr(arena, out, source, m.subject, width, indent)) return false;
     try out.writeAll(" {");
@@ -1566,9 +1566,7 @@ fn writeExprMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
         },
         .block => |block| {
             if (desugar_expansion and block.atomic_replacement) return writeDesugaredAtomically(arena, out, source, block, width, indent);
-            if (block.stmts.len == 2 and block.stmts[0].kind == .let and block.stmts[0].kind.let.pipeline_input and
-                block.stmts[1].kind == .expr)
-            {
+            if (expr.isValueCallPipeline()) {
                 if (containsComment(source.slice(expr.span))) return false;
                 if (!try writeExpr(arena, out, source, block.stmts[0].kind.let.value, width, indent)) return false;
                 try out.writeAll(" |> ");

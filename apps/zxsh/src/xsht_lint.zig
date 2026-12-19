@@ -918,6 +918,8 @@ pub const Findings = struct {
                     self.regex_recovery_context = true;
                 },
                 .method => |method| if (!self.prefer_conversion) {
+                    if (self.analysis.facts.builtins[value.id] == .any_require and method.args.len == 1 and method.args[0].kind == .name)
+                        try self.used_type_names.put(self.arena, method.args[0].kind.name, {});
                     if (!self.suppress_expression_rules) {
                         if (method.named.len != 0) try self.namedArgumentSpread(value.id, method.named);
                         try self.pathSinks(value, method);
@@ -4231,30 +4233,23 @@ pub const Findings = struct {
             if (first.kind == .expr and second.kind == .expr) try self.preferWriteMode(first, second);
             if (first.kind != .let or second.kind != .let) continue;
             const first_binding = first.kind.let;
+            if (first_binding.mutable or first_binding.constant or first_binding.ty != null or first_binding.pipeline_input) continue;
             const name = first_binding.name orelse continue;
             if (std.mem.eql(u8, name, "_")) continue;
             const inner = unparenLocal(first_binding.value);
-            if (inner.kind != .call and inner.kind != .method) continue;
-            const second_binding = second.kind.let;
-            const second_name = second_binding.name orelse continue;
-            _ = second_name;
-            const outer = unparenLocal(second_binding.value);
-            if (outer.kind != .call and outer.kind != .method) continue;
+            if (inner.kind != .call and !inner.isValueCallPipeline()) continue;
+            const outer = unparenLocal(second.kind.let.value);
+            if (outer.kind != .call) continue;
             var hole: ?*const ast.Expr = null;
             var hole_count: usize = 0;
-            const named_values: []const ast.NamedArg = switch (outer.kind) {
-                .call => outer.kind.call.named,
-                .method => outer.kind.method.named,
-                else => &.{},
-            };
-            for (callArgValues(outer)) |arg| {
+            for (outer.kind.call.args) |arg| {
                 const core = unparenLocal(arg);
                 if (core.kind == .name and std.mem.eql(u8, core.kind.name, name)) {
                     hole = core;
                     hole_count += 1;
                 }
             }
-            for (named_values) |arg| {
+            for (outer.kind.call.named) |arg| {
                 const core = unparenLocal(arg.value);
                 if (core.kind == .name and std.mem.eql(u8, core.kind.name, name)) {
                     hole = core;
@@ -4313,6 +4308,7 @@ pub const Findings = struct {
     }
 
     fn redundantDiscard(self: *Findings, stmt: *const ast.Stmt, b: anytype) !void {
+        if (b.ty != null or b.fields != null) return;
         if (b.name) |name| if (!std.mem.eql(u8, name, "_")) return;
         if (self.function) |index| {
             if (self.analysis.facts.funcs[index].decl.ret == null and self.tail_stmts.contains(stmt)) return;
@@ -4320,8 +4316,10 @@ pub const Findings = struct {
         const value = unparenLocal(b.value);
         if (value.kind != .@"try") return;
         const inner = unparenLocal(value.kind.@"try");
-        if (inner.kind != .call and inner.kind != .method) return;
+        const script = self.analysis.facts.test_scripts.get(inner.id) orelse return;
+        if (script.kind != .expect) return;
         const span: Span = .{ .start = stmt.span.start, .end = b.value.span.start };
+        if (fmt.containsComment(self.source.slice(span))) return;
         var replacement: []const u8 = self.source.slice(b.value.span);
         if (self.parseCallText(replacement)) |call| replacement = try self.renderCall(stmt.span, call.prefix, call.args, call.suffix);
         const edit: ?Edit = if (fmt.containsComment(self.source.slice(stmt.span))) null else .{ .span = stmt.span, .replacement = replacement };
@@ -5635,7 +5633,8 @@ pub const Findings = struct {
                 try self.add("lint.lexical-block", "use a lexical block for an unconditional scope", "retain the block's binding and cleanup scope", stmt.span, .{ .span = head, .replacement = "" });
                 self.diagnostics.items[self.diagnostics.items.len - 1].help = "use a lexical block";
             },
-            .type_decl => |decl| if (!self.prefer_conversion) try self.type_decls.append(self.arena, .{ .name = decl.name, .span = stmt.span }),
+            .type_decl => |decl| if (!self.prefer_conversion and !decl.exported and !std.mem.startsWith(u8, decl.name, "_"))
+                try self.type_decls.append(self.arena, .{ .name = decl.name, .span = stmt.span }),
             .result_match => |m| {
                 if (m.error_binding != null or m.error_pattern != null or std.mem.eql(u8, m.success_name, "_")) return;
                 const pattern = m.success_pattern_span orelse return;
@@ -5647,6 +5646,7 @@ pub const Findings = struct {
                 if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(assignment.value);
             },
             .let => |b| {
+                if (b.pipeline_input) return;
                 if (!self.prefer_conversion) try self.preferEmptyMapLiteral(b);
                 if (!self.prefer_conversion) try self.redundantDiscard(stmt, b);
                 if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(b.value);
@@ -5841,7 +5841,7 @@ pub const Findings = struct {
                 error.SourceTooLarge => return null,
             };
         } else {
-            const rewritten = zxsh.loader.reparseEntry(arena, self.analysis.loaded orelse return null, candidate_text) catch |failure| switch (failure) {
+            const rewritten = zxsh.loader.reparse(arena, self.analysis.loaded orelse return null, &.{candidate_text}) catch |failure| switch (failure) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.SourceTooLarge => return null,
             } orelse return null;

@@ -1855,18 +1855,16 @@ const Parser = struct {
 
     const enum_migration = "tagged unions use `enum Name { A, B }`; replace this `type` declaration";
 
-    fn legacyEnum(self: *Parser, declaration: Span, eq: Span) Error!void {
+    fn legacyEnum(self: *Parser, declaration: Span, keyword: Span, eq: Span) Error!void {
         const saved = self.snapshot();
         const multiline = self.tok.tag == .newline;
         self.skipNewlines();
-        var payload = false;
-        var alternatives: usize = 0;
+        var separators: std.ArrayList(Span) = .empty;
         var end = eq;
         while (self.tok.tag == .ident) {
             end = self.tok.span;
             self.advance();
             if (self.tok.tag == .lparen and self.tok.span.start == end.end) {
-                payload = true;
                 var depth: usize = 0;
                 while (self.tok.tag != .eof and self.tok.tag != .newline) {
                     if (self.tok.tag == .lparen) depth += 1;
@@ -1884,12 +1882,17 @@ const Parser = struct {
                 self.lex = line_lex;
                 break;
             }
-            alternatives += 1;
+            try separators.append(self.arena, self.tok.span);
             self.advance();
             if (multiline) self.skipNewlines();
         }
-        if (alternatives == 0 or !(multiline or payload)) return self.restore(saved);
-        try self.diags.add(.{ .code = "parse.enum-migration", .message = enum_migration, .span = declaration.join(if (multiline) eq else end), .label = "use an explicit enum declaration", .help = try self.enumMigrationHelp(alternatives) });
+        if (separators.items.len == 0) return self.restore(saved);
+        const edits = try self.arena.alloc(diag.SourceEdit, separators.items.len + 3);
+        edits[0] = .{ .span = keyword, .replacement = "enum" };
+        edits[1] = .{ .span = eq, .replacement = "{" };
+        for (separators.items, 2..) |span, i| edits[i] = .{ .span = span, .replacement = "," };
+        edits[edits.len - 1] = .{ .span = .{ .start = end.end, .end = end.end }, .replacement = " }" };
+        try self.diags.add(.{ .code = "parse.enum-migration", .message = enum_migration, .span = declaration.join(if (multiline) eq else end), .label = "use an explicit enum declaration", .help = try self.enumMigrationHelp(separators.items.len), .fix_edits = edits });
         return error.RecoverFromToken;
     }
 
@@ -1921,7 +1924,7 @@ const Parser = struct {
         const eq = (try self.expect(.eq, "`=`")).span;
         const declaration = self.export_start orelse start;
         self.export_start = null;
-        try self.legacyEnum(declaration, eq);
+        try self.legacyEnum(declaration, start, eq);
         const value = if (self.isIdent("module") or self.isIdent("exact")) try self.parseModuleContract() else if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseType();
         if (self.tok.tag == .pipe and value.module == null and value.args.len == 0 and !value.optional) {
             var end = value.span;
