@@ -1939,11 +1939,30 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
     };
     switch (prepared) {
         .program => |program| {
-            for (program.ir.code) |instruction| switch (instruction.op) {
+            for (program.ir.code, 0..) |instruction, pc| switch (instruction.op) {
                 .call, .closed_call, .proc_call, .pure_call, .cli_call => {},
                 .module_load, .module_call, .host_call, .json_lines, .json_get, .json_encode, .json_decode, .json_edit => {},
-                .stream_open, .spawn => return refuse(io, env, err, "trace events for stream producers and spawned processes are not supported by zxsh yet"),
-                .par_map => return refuse(io, env, err, "trace events for parallel jobs are not supported by zxsh yet"),
+                .spawn => return refuse(io, env, err, "trace events for spawned processes are not supported by zxsh yet"),
+                .stream_open => {
+                    for (program.ir.trace_stages) |stage| {
+                        if (stage.producer == pc) break;
+                    } else return refuse(io, env, err, "trace events for this stream producer are not supported by zxsh yet");
+                },
+                .par_map => {
+                    const callback = program.ir.functions[instruction.d].code;
+                    for (program.ir.code[callback.start..callback.end()]) |body| switch (body.op) {
+                        .call, .closed_call, .pure_call, .proc_call, .cli_call, .host_call, .run, .par_map, .result_propagate =>
+                            return refuse(io, env, err, "nested events in parallel callbacks are not supported by zxsh yet"),
+                        else => {},
+                    };
+                    for (program.ir.trace_stages) |stage| {
+                        if (stage.start >= callback.start and stage.start < callback.end())
+                            return refuse(io, env, err, "nested stages in parallel callbacks are not supported by zxsh yet");
+                    }
+                    for (program.ir.trace_stages) |stage| {
+                        if (stage.kind == .par_map and stage.start == pc and stage.end == pc + 1) break;
+                    } else return refuse(io, env, err, "trace events for this parallel stage are not supported by zxsh yet");
+                },
                 .context_register => return refuse(io, env, err, "trace events for resource contexts are not supported by zxsh yet"),
                 else => {},
             };
