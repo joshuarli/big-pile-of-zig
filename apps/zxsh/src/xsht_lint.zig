@@ -928,6 +928,51 @@ pub const Findings = struct {
         });
     }
 
+    fn wholeRunValue(self: *Findings, value: *const ast.Expr) bool {
+        const stmt = self.parent_stmt orelse return false;
+        const span = value.span;
+        const line = self.source.lineIndex(span.start);
+        const text = self.source.lineText(line);
+        const start = self.source.line_starts[line];
+        if (span.end - start > text.len or std.mem.indexOfScalar(u8, self.source.slice(span), '#') != null) return false;
+        if (std.mem.trim(u8, text[span.end - start ..], " \t").len != 0) return false;
+        const prefix = std.mem.trim(u8, text[0 .. span.start - start], " \t");
+        return switch (stmt.kind) {
+            .let => |binding| binding.value == value and std.mem.endsWith(u8, prefix, "="),
+            .assign => |assignment| assignment.op == .set and assignment.value == value and std.mem.endsWith(u8, prefix, "="),
+            .@"return" => |returned| returned == value and std.mem.eql(u8, prefix, "return"),
+            else => false,
+        };
+    }
+
+    fn preferRunArgv(self: *Findings, value: *const ast.Expr, run: *const ast.Expr) !void {
+        const builtins = self.analysis.facts.builtins;
+        if (self.check_failed or run.kind != .method or builtins[run.id] != .process_run) return;
+        const call = run.kind.method;
+        if (call.args.len != 1 or call.named.len != 0) return;
+        const command = call.args[0];
+        if (command.kind != .method or builtins[command.id] != .process_command) return;
+        const plan = command.kind.method;
+        if (plan.args.len != 2 or plan.named.len != 0 or plan.args[1].kind != .name) return;
+        const vector = plan.args[1].kind.name;
+        if (listPatternIndex(plan.args[0], vector) != 0) return;
+
+        const replacement = try std.fmt.allocPrint(self.arena, "run.status @{s} ?", .{vector});
+        const edit: Edit = .{ .span = value.span, .replacement = replacement };
+        const fix = self.wholeRunValue(value) and try self.probeEditClean(edit);
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = "lint.prefer-run-argv",
+            .message = try std.fmt.allocPrint(self.arena, "a command vector is rebuilt to be run; `{s}` runs it", .{replacement}),
+            .span = value.span,
+            .primary_marker = '^',
+            .label = "the first element is already the program and `argv[0]`",
+            .fix_edit = if (fix) edit else null,
+            .help = if (fix) try std.fmt.allocPrint(self.arena, "run the vector -> {s}", .{replacement}) else null,
+            .note = if (fix) null else "a run form is written as the whole value of a binding, assignment, or `return`; bind the status first",
+        });
+    }
+
     fn splicedVector(self: *Findings, command: ast.Command) !void {
         if (command.kind != .run) return;
         for (command.words) |word| {
@@ -1022,6 +1067,7 @@ pub const Findings = struct {
                     if (!self.prefer_conversion) {
                         if (!self.suppress_expression_rules) {
                             try self.redundantRequireTry(value, inner);
+                            try self.preferRunArgv(value, inner);
                             try self.scalarDisplayParse(value, inner);
                             try self.jsonEncodeDecodeRoundtrip(inner);
                         }
