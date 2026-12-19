@@ -406,6 +406,30 @@ TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
 TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
+DEV_FIXTURES = {
+    'dev/tests/test-performance-matrix.xsh': (
+        'core/wc.xsh', 'core/sort.xsh', 'core/awk.xsh', 'core/lib/search.xsh',
+        'core/lib/dhcp_frame.xsh', 'core/lib/text_input.xsh',
+        'bench/consolidation/xsh/directory.xsh', 'bench/consolidation/xsh/json.xsh',
+        'bench/consolidation/run.py', 'bench/consolidation/fixtures.py',
+        *(f'dev/performance/{path}' for path in (
+            'inference_measurement.py', 'inference_workloads.xsh', 'profile_bench.py', 'closure_rows.xsh',
+            'qualified_bench.xsh', 'compression/shootout.xsh', 'core_cases.py', 'workloads.py',
+            'fingerprint.xsh', 'par_map/artifact-hashes.xsh', 'worker_dag.xsh', 'test_matrix.py',
+            'fresh_source.py', 'results.py', 'laputa_plan.xsh', 'oracle_mutants/build_oracle.sh',
+            'oracle_mutants/parallel_assertions.xsh', 'oracle_mutants/service_oracle.py')),
+    ),
+    'dev/tests/test-performance-worker-dag.xsh': (
+        'dev/performance/worker_dag/driver.xsh', 'dev/performance/worker_dag/worker.xsh'),
+    'dev/tests/test-performance-pinned-launch.xsh': ('dev/performance/pinned_launch/launch.sh',),
+    'dev/tests/test-performance-fingerprint.xsh': (
+        'dev/performance/cli/fingerprint.xsh', 'dev/performance/fingerprint/confined-read.xsh',
+        'dev/performance/fingerprint/confined-stream.xsh', 'dev/performance/fingerprint/path-hash.xsh',
+        'dev/performance/fingerprint/spool.xsh', 'dev/performance/fingerprint/stream.xsh'),
+    'dev/tests/test-util-linux-check.xsh': (
+        'core/tests/test-lslocks.xsh', 'core/tests/test-lsipc.xsh', 'core/tests/test-lsmem.xsh',
+        'core/tests/test-mountpoint.xsh', 'core/tests/test-namei.xsh'),
+}
 REPOSITORY_CONTRACTS = 'dev/tests/test-repository-contracts.xsh'
 REPOSITORY_CONTRACT_FIXTURES = frozenset({
     'dev/checks/ignored-options-baseline.json', 'dev/checks/kernel-reads-baseline.json',
@@ -545,6 +569,8 @@ class TargetTree:
         for path in tuple(staged):
             if path.endswith('.xsh'):
                 staged.update(self.source_fixtures(path, test_dir))
+        for path in DEV_FIXTURES.get(entry, ()):
+            staged[path] = self.staged(path)
         if entry == REPOSITORY_CONTRACTS:
             staged.update((path, self.staged(path)) for path in self.paths if
                           path in REPOSITORY_CONTRACT_FIXTURES or
@@ -3183,6 +3209,13 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
     failures += not ok
     dev_fixtures = (
         (TEST_BENCH, 'test_anchors_round_trip_byte_for_byte'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_matrix_references_and_family_coverage'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_laputa_provenance_matches_a_faithful_checkout'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_python_owned_oracles_reject_mutants'),
+        ('dev/tests/test-performance-worker-dag.xsh', 'test_closure_shape_and_inputs_are_fixed'),
+        ('dev/tests/test-performance-pinned-launch.xsh', 'test_execs_only_a_runtime_with_the_pinned_length_and_digest'),
+        ('dev/tests/test-performance-fingerprint.xsh', 'test_harness_runs_end_to_end_through_a_perf_seam'),
+        ('dev/tests/test-util-linux-check.xsh', 'test_positive_boundaries_are_real_declared_selectors'),
         (TEST_CHECK_WORKFLOWS, 'test_the_repository_workflows_are_valid'),
         (TEST_CORE_CASES, 'test_the_command_line_prepares_one_case_and_refuses_bad_arguments'),
         ('dev/tests/test-cargo-steps.xsh', 'test_build_steps_run_cargo_under_the_preload_and_test_runs_do_not'),
