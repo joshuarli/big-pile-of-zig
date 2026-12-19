@@ -1419,6 +1419,23 @@ const SchemaField = struct {
 
 const CycleRef = struct { span: Span, name: []const u8 };
 
+const Application = struct {
+    index: u32,
+    depth: u8,
+    arguments: []const Type,
+
+    const Context = struct {
+        pub fn hash(_: @This(), key: Application) u64 {
+            const seed = (@as(u64, key.index) << 8) | key.depth;
+            return std.hash.Wyhash.hash(seed, std.mem.sliceAsBytes(key.arguments));
+        }
+
+        pub fn eql(_: @This(), a: Application, b: Application) bool {
+            return a.index == b.index and a.depth == b.depth and std.mem.eql(Type, a.arguments, b.arguments);
+        }
+    };
+};
+
 const TypeDecl = struct {
     stmt: *const ast.Stmt,
     module: u32,
@@ -1646,6 +1663,7 @@ const Checker = struct {
     specialized_schema: ?[]const SchemaField = null,
     scope_module: u32 = 0,
     specialization_depth: u8 = 0,
+    applications: std.HashMapUnmanaged(Application, struct { ty: Type, schema: ?[]const SchemaField }, Application.Context, 80) = .empty,
     /// Set when resolving a declaration ran into one being resolved.
     cycle_seen: bool = false,
     /// Declarations being resolved, outermost first.
@@ -5651,8 +5669,6 @@ const Checker = struct {
             try self.unsupported(span, "deep generic type applications");
             return .poison;
         }
-        self.specialization_depth += 1;
-        defer self.specialization_depth -= 1;
         const decl = self.type_decls.items[index];
         const syntax = decl.stmt.kind.type_decl;
         if (syntax.parameters.len != arguments.len or syntax.parameters.len == 0) return self.unsupportedType(syntax.value, "this generic type application");
@@ -5661,6 +5677,27 @@ const Checker = struct {
             try self.err("check.recursive-type", message, self.generic_declaration_span orelse span, message);
             return .poison;
         }
+        const key: Application = .{ .index = index, .depth = self.specialization_depth, .arguments = arguments };
+        if (key.depth != 0) if (self.applications.get(key)) |previous| {
+            self.specialized_schema = previous.schema;
+            return previous.ty;
+        };
+        self.specialization_depth += 1;
+        defer {
+            self.specialization_depth -= 1;
+            if (key.depth == 0) self.applications.clearRetainingCapacity();
+        }
+        const start = self.diags.items.items.len;
+        const ty = try self.expandApplication(index, arguments);
+        if (key.depth != 0 and ty != .poison and self.diags.items.items.len == start) {
+            try self.applications.put(self.arena, key, .{ .ty = ty, .schema = self.specialized_schema });
+        }
+        return ty;
+    }
+
+    fn expandApplication(self: *Checker, index: u32, arguments: []const Type) error{OutOfMemory}!Type {
+        const decl = self.type_decls.items[index];
+        const syntax = decl.stmt.kind.type_decl;
         const saved_module = self.module;
         const saved_parameters = self.type_parameters;
         const saved_arguments = self.type_arguments;

@@ -4410,6 +4410,29 @@ test "declared schema slots ground nested and receiver constructors" {
     try testing.expectEqualStrings("7 list\nreturn s receiver\n", ran.stdout);
 }
 
+test "nested phantom aliases share expansions within a bounded arena and preserve distinct arguments" {
+    const storage = try testing.allocator.alloc(u8, 16 * 1024 * 1024);
+    defer testing.allocator.free(storage);
+    var buffer = std.heap.FixedBufferAllocator.init(storage);
+    const arena = buffer.allocator();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    try source.writer.writeAll("type P0[T] = {n: Int}\n");
+    for (1..31) |level| {
+        try source.writer.print("type P{d}[T] = P{d}[P{d}[T]]\n", .{ level, level - 1, level - 1 });
+    }
+    try source.writer.writeAll(
+        \\type Box[T] = {item: T}
+        \\type Pair[T] = {left: Box[T], right: Box[Str]}
+        \\pure f(x: Pair[P30[Int]]) -> Int { x.left.item.n + x.right.item.byte_len() }
+        \\print f({left: {item: {n: 1}}, right: {item: "ab"}})
+        \\
+    );
+    const ran = try runCounted(arena, source.written(), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("3\n", ran.stdout);
+}
+
 test "a literal receiver cannot ground a phantom constructor argument" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
