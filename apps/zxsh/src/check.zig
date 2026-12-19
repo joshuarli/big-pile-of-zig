@@ -555,6 +555,7 @@ const ProjectionRequirement = struct {
         binary_arithmetic: struct { operation: enum { divide, subtract }, right: Type },
         result_part: enum { success, failure },
         map_lookup: Type,
+        indexed_storage: Type,
         map_key_list,
         copied_storage: struct {
             writes: std.ArrayList(Type),
@@ -697,7 +698,7 @@ const StoreRequirement = struct {
     destination: Type,
     value: Type,
     span: Span,
-    kind: enum { field, record_copy, record_argument, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
+    kind: enum { field, add, record_copy, record_argument, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
     when_present: ?Type = null,
     literal: u32 = 0,
 };
@@ -12730,7 +12731,7 @@ const Checker = struct {
                     const view = self.facts.table.view();
                     if (!view.isRecord(current) or view.nominal(current) != null) {
                         if (self.facts.table.isOpen(current)) {
-                            if (op == .set and self.facts.table.desc(current) == .variable and !try self.inferredPresence(field.target)) {
+                            if ((op == .set or op == .add) and self.facts.table.desc(current) == .variable and !try self.inferredPresence(field.target)) {
                                 if (try self.inferField(current, field.name, part.span, .{ .write = .{ .root = root_type, .nested = remaining + 1 != path.items.len } })) |ty| {
                                     break :blk ty;
                                 }
@@ -12751,13 +12752,16 @@ const Checker = struct {
                 },
                 .index => |index| blk: {
                     const descriptor = self.facts.table.desc(current);
+                    if (descriptor == .variable and (op == .set or op == .add) and !try self.inferredPresence(index.target)) {
+                        const key = try self.checkExpr(index.index);
+                        if (key == .poison) return .poison;
+                        if (try self.inferProjection(current, part.span, .{ .indexed_storage = key })) |item| break :blk item;
+                    }
                     if (descriptor == .map) {
                         const actual_key = try self.pathLiteralAs(index.index, try self.checkExpr(index.index), descriptor.map.key);
                         if (descriptor.map.key == .uint and actual_key == .int) {
-                            try self.unsupported(index.index.span, "a UInt map assignment key");
-                            return .poison;
-                        }
-                        if (self.facts.table.isOpen(descriptor.map.key)) {
+                            try self.noteUintKeyValidation(index.index.span);
+                        } else if (self.facts.table.isOpen(descriptor.map.key)) {
                             if (!mapKeyType(actual_key)) return self.unsupportedTypeExpr(index.index, "this inferred map key");
                             try self.unifyTypes(descriptor.map.key, actual_key, index.index.span);
                         } else if (self.facts.table.desc(actual_key) == .variable) {
@@ -12909,6 +12913,10 @@ const Checker = struct {
         const assignment_span = self.terminatedStatementSpan(stmt.span);
         const binding = self.lookup(name) orelse return self.undeclaredAssignment(stmt.span, name, false);
         if (!binding.mutable) {
+            if (self.ctx.kind == .pure) {
+                const reason = "pure functions can assign only to local `var` bindings declared inside the same pure function";
+                try self.err("check.pure-assignment", reason, assignment_span, reason);
+            }
             const message = try self.diags.fmt("cannot assign to `{s}`: it is not a `var`; declare with `var` to allow reassignment", .{name});
             return self.err("check.assign-let", message, assignment_span, message);
         }
@@ -12940,7 +12948,7 @@ const Checker = struct {
         } else if (op == .add and self.isList(target_ty) and self.isList(value_ty) and (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty))) {
             try self.unifyTypes(target_ty, value_ty, value.span);
         } else if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) {
-            if (op != .set or target.kind != .field) return self.unsupported(stmt.span, "a var store involving an inferred type");
+            if (op != .set and op != .add) return self.unsupported(stmt.span, "a var store involving an inferred type");
             const function = self.ctx.func orelse return self.unsupported(stmt.span, "a var store involving an inferred type");
             const info = &self.facts.funcs[function];
             if (info.signature != .active) return self.unsupported(stmt.span, "a var store involving an inferred type");
@@ -12948,7 +12956,7 @@ const Checker = struct {
                 .destination = target_ty,
                 .value = value_ty,
                 .span = value.span,
-                .kind = .field,
+                .kind = if (op == .add) .add else .field,
             } });
         } else if (target_ty == .float and op == .rem) {
             return self.err("check.operator-type", "`%=` is not defined for Float", assignment_span, "compound assignment requires Int or Float operands");
@@ -27769,6 +27777,7 @@ const Checker = struct {
                 .binary_arithmetic => |arithmetic| if (std.meta.eql(arithmetic, requirement.selection.binary_arithmetic)) return requirement.types.field_type,
                 .result_part => |part| if (requirement.selection.result_part == part) return requirement.types.field_type,
                 .map_lookup => |key| if (requirement.selection.map_lookup == key) return requirement.types.field_type,
+                .indexed_storage => |key| if (requirement.selection.indexed_storage == key) return requirement.types.field_type,
                 .copied_storage => {},
                 .callback => {},
                 .integer_arithmetic => |arithmetic| {
@@ -28018,8 +28027,9 @@ const Checker = struct {
                 try self.unresolvedCallType(call.span, .projection);
                 return .poison;
             }
-            if (requirement.selection == .map_lookup) {
-                requirement.selection.map_lookup = try self.solver.substitute(requirement.selection.map_lookup, scheme.variables, call.arguments);
+            switch (requirement.selection) {
+                .map_lookup, .indexed_storage => |*key| key.* = try self.solver.substitute(key.*, scheme.variables, call.arguments),
+                else => {},
             }
             var open_replacement = false;
             // Keep the unspecialized handler result to identify which argument supplied it.
@@ -28125,6 +28135,7 @@ const Checker = struct {
                         .binary_arithmetic => "arithmetic with an unbound operand",
                         .result_part => "a Result match with an unbound subject",
                         .map_lookup => "a map lookup with an unbound receiver",
+                        .indexed_storage => "indexed assignment with an unbound receiver",
                         .map_key_list => "map keys with an unbound receiver",
                         .copied_storage => "copied record storage with an unbound input",
                         .list_index => "an index with an unbound receiver",
@@ -28205,7 +28216,7 @@ const Checker = struct {
                     .{ .application = call.span },
                 .guarded_field, .guarded_result_field, .recovered_field => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
                 .collect_source => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
-                .guarded_optional, .fallback_value, .binary_arithmetic, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list, .target_variant => .{ .application = call.span },
+                .guarded_optional, .fallback_value, .binary_arithmetic, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .indexed_storage, .map_key_list, .target_variant => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -28671,6 +28682,30 @@ const Checker = struct {
                     return false;
                 },
             };
+            try self.unifyTypes(expected, item, at);
+            return true;
+        }
+        if (requirement.selection == .indexed_storage) {
+            // The selected storage type comes from the receiver, independently
+            // of the value being stored. Check the write against it afterwards.
+            const key = try self.solver.substitute(requirement.selection.indexed_storage, &.{}, &.{});
+            if (key == .poison) return true;
+            const key_type: Type, const item: Type = switch (self.facts.table.desc(receiver)) {
+                .map => |map| .{ map.key, map.value },
+                .list => |element| .{ .int, element },
+                else => {
+                    const message = try self.diags.fmt("callable application requirement failed: indexing is not defined for {s} with key Some({s})", .{ try self.typeName(receiver), try self.typeName(key) });
+                    try self.err("check.index-type", message, at, message);
+                    return false;
+                },
+            };
+            if (self.facts.table.desc(key) == .variable) {
+                try self.unifyTypes(key_type, key, at);
+            } else if (!self.mapKeyFits(key_type, key)) {
+                const message = try self.diags.fmt("callable application requirement failed: operation requires {s}, found {s}", .{ try self.typeName(key_type), try self.typeName(key) });
+                try self.err("check.operator-type", message, at, message);
+                return false;
+            }
             try self.unifyTypes(expected, item, at);
             return true;
         }
@@ -29401,8 +29436,15 @@ const Checker = struct {
     fn checkStoreRequirement(self: *Checker, store: StoreRequirement, at: Span) error{OutOfMemory}!bool {
         if (store.when_present == .null and store.kind != .unsigned_local) return true;
         const view = self.facts.table.view();
-        if (view.assignable(store.value, store.destination)) return true;
+        if (store.kind != .add and view.assignable(store.value, store.destination)) return true;
         switch (store.kind) {
+            .add => {
+                if (!try self.checkBinaryRequirement(.{ .kind = .generic_add, .left = store.destination, .right = store.value }, at)) return false;
+                // Integer addition produces Int even for unsigned operands.
+                if (store.destination != .uint) return true;
+                const message = "callable application requirement failed: operation requires UInt, found Int";
+                try self.err("check.operator-type", message, at, message);
+            },
             .record_argument => {
                 if (view.isRecord(store.destination) and view.isRecord(store.value)) {
                     for (view.desc(store.destination).record) |field| {

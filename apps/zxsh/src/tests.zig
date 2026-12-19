@@ -4807,18 +4807,64 @@ test "map element assignment preserves aliases" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
-test "compound assignment through an inferred field receiver is refused" {
+test "inferred places retain the receiver storage contract at each call" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(r) { var x = r; x.value += 2 }\n", .run);
-    switch (result) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |rejected| {
-            try testing.expectEqual(@as(usize, 1), rejected.diagnostics.len);
-            try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, rejected.diagnostics[0].message, "assignment through this field receiver") != null);
-        },
+    const arena = arena_state.allocator();
+    const replace = "pure replace(items, key, value) { var local = items; local[key] = value; local }\n";
+    const ran = try runCounted(arena, replace ++
+        \\pure f(r) { var x = r; x.value += 2 }
+        \\pure bump(r, step) { var x = r; x.value += step; x }
+        \\let input = [1, 2]
+        \\assert replace(input, 0, 7) == [7, 2]
+        \\let key: UInt = 0
+        \\assert replace(input, key, 7) == [7, 2]
+        \\assert input == [1, 2]
+        \\let table = replace({["k"]: "old"}, "k", "new")
+        \\assert table["k"] == "new"
+        \\assert bump({value: 1.5}, 2.0).value == 3.5
+        \\assert bump({value: 5}, 3).value == 8
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    for ([_][]const u8{
+        replace ++ "let _ = replace([1], 0, \"wrong\")\n",
+        replace ++ "let _ = replace([1], \"key\", 0)\n",
+        replace ++ "let _ = replace(\"text\", 0, \"x\")\n",
+        replace ++ "let _ = replace({name: 1}, \"name\", 2)\n",
+        replace ++ "let _ = replace({[\"k\"]: 1}, 0, 2)\n",
+        "pure bad(r) { var x = r; x.value += 2; x }\nlet _ = bad({value: true})\n",
+        "pure bad(r, n) { var x = r; x.value += n; x }\nlet n: UInt = 5\nlet _ = bad({value: n}, n)\n",
+    }) |source| {
+        const result = try zxsh.prepare(arena, "bad-place.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expect(!result.rejected.hasUnsupported());
+        try testing.expect(std.mem.startsWith(u8, result.rejected.diagnostics[0].code, "check."));
     }
+}
+
+test "inferred map assignment checks signed selectors before writing" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc replace(items, key: Int, value) [error] { var copy = items; copy[key] = value; copy }
+        \\var table: Map[UInt, Str] = {}
+        \\table[0] = "original"
+        \\let _ = replace(table, -1, "ignored failure")
+        \\let first = replace(table, 0, "zero")?
+        \\assert table[0] == "original"
+        \\print ${first[0]}
+        \\let last = replace(table, 9223372036854775807, "last")?
+        \\print ${last[9223372036854775807]}
+        \\let _ = replace(table, -1, "bad")?
+        \\print "unreachable"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("zero\nlast\n", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "schema check failed: expected UInt, found Int") != null);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
 test "a print splice reports the list display conversion" {
