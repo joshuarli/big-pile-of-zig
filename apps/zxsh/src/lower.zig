@@ -1042,15 +1042,30 @@ const Lowerer = struct {
         return stride;
     }
 
+    fn serialStage(stage: anytype) bool {
+        return stage.suffix == .none and (stage.stage.transformsItems() or stage.stage == .tee);
+    }
+
+    fn pipelineLimit(self: *Lowerer, produced: u32, limit: u32) Error!u32 {
+        const more = try self.temp(.bool);
+        try self.emit(.{ .op = .lt, .a = more, .b = produced, .c = limit });
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
+        return branch;
+    }
+
     fn listPipeline(self: *Lowerer, expression: *const ast.Expr, consumer: ?*const ast.Stmt) Error!u32 {
-        const pipeline = expression.kind.pipeline;
+        const shaped = if (expression.kind == .take_stream) expression.kind.take_stream.source.kind.shape_pipeline else null;
+        const last = if (shaped) |shape| shape.source else expression;
+        const pipeline = last.kind.pipeline;
+        const take_count = if (shaped != null) expression.kind.take_stream.limit else if (pipeline.suffix == .take) pipeline.suffix.take else null;
         var stages: std.ArrayList(*const ast.Expr) = .empty;
-        var first = expression;
+        var first = last;
         try stages.append(self.arena, first);
         while (first.kind.pipeline.iterable.kind == .pipeline) {
             const predecessor = first.kind.pipeline.iterable;
             const stage = predecessor.kind.pipeline;
-            if (!stage.stage.transformsItems() or stage.suffix != .none) break;
+            if (!serialStage(stage)) break;
             first = predecessor;
             try stages.append(self.arena, first);
         }
@@ -1075,8 +1090,8 @@ const Lowerer = struct {
             self.cleanup_depth -= 1;
         };
         const leading = if (input.kind == .take_stream and !self.facts.bound_stream_collections.contains(input.id)) input.kind.take_stream else null;
-        const range = if (leading == null and pipeline.suffix != .take and input_call.kind == .call) self.facts.range_collections.get(input.id) else null;
-        const bounded = !streaming or pipeline.suffix == .take;
+        const range = if (leading == null and input_call.kind == .call) self.facts.range_collections.get(input.id) else null;
+        const bounded = !streaming;
         const cursor = if (bounded) try self.constInt(0) else ir.none;
         const limit = if (bounded) try self.temp(.int) else ir.none;
         const stride = if (range) |bounds| try self.rangeStride(bounds, cursor, limit, where) else ir.none;
@@ -1097,7 +1112,10 @@ const Lowerer = struct {
         const result = if (pipeline.stage == .each or consumer != null) ir.none else try self.temp(result_type);
         const count_suffix = pipeline.suffix == .count;
         const list_result = if (count_suffix) blk: {
-            if (pipeline.stage == .where or pipeline.stage == .tee) break :blk try self.temp(if (range != null) self.typeOf(input) else self.slots.items[source]);
+            if (pipeline.stage == .where or pipeline.stage == .tee) {
+                const binding = self.facts.map_pipelines.get(last.id).?.item;
+                break :blk try self.temp(self.shapeListType(self.slots.items[binding]));
+            }
             const item_ty = blk2: {
                 const tail = pipeline.body.stmts[pipeline.body.stmts.len - 1];
                 break :blk2 if (tail.kind == .expr) self.typeOf(tail.kind.expr) else self.slots.items[item];
@@ -1125,11 +1143,21 @@ const Lowerer = struct {
             try self.emit(.{ .op = .list_len, .a = limit, .b = source });
             if (leading) |take| try self.capListLength(limit, take.limit);
         }
-        if (pipeline.suffix == .take) {
-            if (streaming) {
-                try self.copyInto(limit, try self.expr(pipeline.suffix.take));
-            } else try self.capListLength(limit, pipeline.suffix.take);
-        }
+        // Options run once before the first pull. A filtered item costs no
+        // output, while one input can exhaust the limit inside a flat-map.
+        const drop = if (shaped != null and shaped.?.operator == .drop) blk: {
+            const amount = try self.temp(.int);
+            try self.copyInto(amount, try self.expr(shaped.?.operator.drop));
+            break :blk amount;
+        } else ir.none;
+        const dropped = if (drop != ir.none) try self.constInt(0) else ir.none;
+        const produced = if (take_count != null) try self.constInt(0) else ir.none;
+        const maximum = if (take_count) |count| blk: {
+            const amount = try self.temp(.int);
+            try self.copyInto(amount, try self.expr(count));
+            break :blk amount;
+        } else ir.none;
+        const empty = if (take_count != null) try self.pipelineLimit(produced, maximum) else ir.none;
         const next = if (direct) |stream| try self.temp(stream.next) else if (files or host_stream) try self.temp(self.facts.aggregate_stream_next.get(self.slots.items[source]).?) else ir.none;
         const top = self.here();
         const bound_branch = if (bounded) blk: {
@@ -1177,7 +1205,7 @@ const Lowerer = struct {
                 .map => value = mapped,
                 .flat_map => {
                     value = mapped;
-                    if (index != 0 or consumer != null) {
+                    if (index != 0 or consumer != null or take_count != null) {
                         const inner_cursor = try self.constInt(0);
                         const inner_limit = try self.temp(.int);
                         try self.emit(.{ .op = .list_len, .a = inner_limit, .b = mapped });
@@ -1209,6 +1237,19 @@ const Lowerer = struct {
                 },
             }
         }
+        if (drop != ir.none) {
+            try self.emit(.{ .op = .inc, .a = dropped, .b = dropped, .span = where });
+            const keep = try self.temp(.bool);
+            try self.emit(.{ .op = .lt, .a = keep, .b = drop, .c = dropped });
+            const branch = self.here();
+            try self.emit(.{ .op = .branch, .a = keep, .b = branch + 1 });
+            try skipped.append(self.arena, .{ .branch = branch, .depth = flat_loops.items.len });
+        }
+        if (shaped != null and shaped.?.operator == .enumerate) {
+            const numbered = try self.temp(self.facts.table.item(result_type));
+            try self.emit(.{ .op = .record_new, .a = numbered, .b = try self.list(&.{ produced, value }) });
+            value = numbered;
+        }
         var consumer_loop: ?Loop = null;
         if (consumer) |statement| {
             const loop = statement.kind.@"for";
@@ -1222,10 +1263,14 @@ const Lowerer = struct {
             for (consumer_loop.?.continues.items) |at| self.patchTarget(at, self.here());
         }
         if (stop_on == null and list_result != ir.none) {
-            if (pipeline.stage == .flat_map) {
+            if (pipeline.stage == .flat_map and take_count == null) {
                 try self.emit(.{ .op = .list_extend, .a = list_result, .b = value });
             } else try self.appendPipelineItem(list_result, value);
         }
+        const full = if (take_count != null) blk: {
+            try self.emit(.{ .op = .inc, .a = produced, .b = produced, .span = where });
+            break :blk try self.pipelineLimit(produced, maximum);
+        } else ir.none;
         var depth = flat_loops.items.len;
         while (depth != 0) {
             for (skipped.items) |skip| if (skip.depth == depth) {
@@ -1245,6 +1290,10 @@ const Lowerer = struct {
         } else if (bounded) try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
         try self.emit(.{ .op = .jump, .a = top });
         if (bounded) self.body.items[bound_branch].c = self.here();
+        if (take_count != null) {
+            self.body.items[empty].c = self.here();
+            self.body.items[full].c = self.here();
+        }
         if (stop_on) |truth| {
             if (truth) self.body.items[decision].b = self.here() else self.body.items[decision].c = self.here();
         }
@@ -3282,7 +3331,7 @@ const Lowerer = struct {
                 var first_stage = pipeline;
                 while (first_stage.kind == .pipeline) {
                     const stage = first_stage.kind.pipeline;
-                    if (stage.suffix != .none or !stage.stage.transformsItems()) break;
+                    if (!serialStage(stage)) break;
                     if ((has_loop_body and self.facts.map_pipelines.get(pipeline.id).?.mode == .produce) or self.pipelineStream(first_stage.id) != null) {
                         _ = try self.listPipeline(pipeline, s);
                         return;
@@ -6267,6 +6316,12 @@ const Lowerer = struct {
                 return ir.none;
             },
             .take_stream => |take| {
+                if (take.source.kind == .shape_pipeline) {
+                    const shape = take.source.kind.shape_pipeline;
+                    if ((shape.operator == .drop or shape.operator == .enumerate) and shape.source.kind == .pipeline and
+                        serialStage(shape.source.kind.pipeline) and self.facts.map_pipelines.get(shape.source.id).?.mode == .produce)
+                        return self.listPipeline(e, null);
+                }
                 if (self.facts.collected_streams.get(e.id)) |direct| {
                     const where = try self.span(take.source.span);
                     try self.emit(.{ .op = .scope_enter, .span = where });
