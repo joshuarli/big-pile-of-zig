@@ -702,3 +702,5 @@ test "runtime inspection" {
     }
     try testing.expect(found_she and found_he);
 }
+
+// throwaway proof comment
