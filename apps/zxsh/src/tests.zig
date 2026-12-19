@@ -8654,6 +8654,136 @@ test "nested match arms complete the enclosing Result" {
     try runUnderAllocator(testing.allocator, program, 0);
 }
 
+test "process.run propagates typed policy failures with the rejected status" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "process-policy.xsh",
+        \\proc launch(command: Command) [process, error] -> Result[Status, ProcessError] {
+        \\  let status = process.run(command)?
+        \\  Ok(status)
+        \\}
+        \\let plan = process.command_argv("/bin/sh", ["sh", "-c", "exit 7"], accept: [0])
+        \\if let Err(problem) = launch(plan) {
+        \\  assert problem.kind == "unexpected-exit"
+        \\  match problem {
+        \\    ProcessError.UnexpectedExit {status: child} => {
+        \\      guard child != null else { exit 99 }
+        \\      assert child.exited_with(7)
+        \\    }
+        \\    else => exit 98
+        \\  }
+        \\} else { exit 97 }
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 0);
+}
+
+test "process.run owns redirection errors across matches and allocation failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "process-redirection.xsh",
+        \\let plan = process.command_argv("/bin/true", ["true"], stdout: p"/dev/null/out")
+        \\if let Err(problem) = process.run(plan) {
+        \\  assert problem.kind == "redirection"
+        \\  match problem {
+        \\    ProcessError.Redirection {message: text, status: child} => {
+        \\      assert child == null
+        \\      assert text == problem.message
+        \\    }
+        \\    else => exit 98
+        \\  }
+        \\} else { exit 97 }
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "ProcessError retains a noncanonical kind through spawn and recovery" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "process-kind.xsh",
+        \\if let Err(problem) = spawn run /dev/null {
+        \\  assert problem.kind == "not-executable"
+        \\} else { exit 98 }
+        \\let outcome: Result[Unit, ProcessError] = try { run /dev/null }
+        \\if let Err(problem) = outcome {
+        \\  assert problem.kind == "not-executable"
+        \\} else { exit 97 }
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 0);
+}
+
+test "process.run recovery can be stored in an optional broad result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "process-store.xsh",
+        \\var outcome: Result[Status, Error]? = null
+        \\let ran = try { process.run(process.command_argv("/bin/true", ["true"]))? }
+        \\outcome = ran
+        \\assert outcome != null
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 0);
+    try expectDiagnostic(state.allocator(),
+        \\var outcome: Result[Int, Error]? = null
+        \\outcome = process.run(process.command_argv("true", ["true"]))
+    , "check.type-mismatch");
+}
+
+test "process.run rejects unguarded status and incompatible propagation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectDiagnostic(state.allocator(),
+        \\let outcome = process.run(process.command_argv("true", ["true"]))
+        \\if let Err(problem) = outcome { let _ = problem.status }
+    , "check.unknown-field");
+    try expectDiagnostic(state.allocator(),
+        \\proc wrong(plan: Command) [process, error] -> Result[Status, Str] {
+        \\  let status = process.run(plan)?
+        \\  Ok(status)
+        \\}
+    , "check.try-error");
+}
+
+test "the verifier requires process.run to produce the checked ProcessError layout" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena, "let _ = process.run(process.command_argv(\"true\", [\"true\"]))\n");
+    var m = try Mutable.init(arena, p);
+    const run = &m.code[m.find(0, .process_run)];
+    run.d = 1;
+    try expectRejected(arena, m.program(), "bad process operation");
+    run.d = ir.none;
+    const descs = try arena.dupe(types.RuntimeDesc, p.types);
+    m.base.types = descs;
+    const result = &descs[@intFromEnum(m.slot_types[m.functions[0].slots.start + run.a])];
+    const original = result.typed_result;
+    result.* = .{ .result = .process_status };
+    try expectRejected(arena, m.program(), "bad process operation");
+    result.* = .{ .typed_result = original };
+    result.typed_result.failure = .str;
+    try expectRejected(arena, m.program(), "bad process operation");
+    result.typed_result = original;
+    result.typed_result.item = .int;
+    try expectRejected(arena, m.program(), "bad process operation");
+    result.typed_result = original;
+    const family = &descs[@intFromEnum(original.failure)].error_family;
+    const variants = try arena.dupe(types.ErrorVariant, family.variants);
+    family.variants = variants;
+    const original_variant = variants[0];
+    variants[0].fields = original_variant.fields[0..1];
+    try expectRejected(arena, m.program(), "invalid ProcessError fields");
+    variants[0].fields = &.{ .{ .name = "message", .ty = .str }, .{ .name = "status", .ty = .str } };
+    try expectRejected(arena, m.program(), "invalid ProcessError fields");
+    variants[0] = original_variant;
+    variants[0].facets = &.{"Timeout"};
+    try expectRejected(arena, m.program(), "invalid ProcessError facet");
+    family.variants = variants[1..];
+    try expectRejected(arena, m.program(), "invalid ProcessError variants");
+}
+
 test "a recovered process timeout matches its qualified error variant" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -1107,7 +1107,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .failure_kind => {
             const src = s.typeOf(inst.b) orelse return "bad Error operand";
-            if (s.table().desc(src) != .failure or !s.is(inst.a, .str)) return "bad Error kind projection";
+            if (!s.table().isProcessError(src) or !s.is(inst.a, .str)) return "bad Error kind projection";
         },
         .failure_message => {
             const src = s.typeOf(inst.b) orelse return "bad Error operand";
@@ -2216,11 +2216,15 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             };
             if (!valid) return "bad process call operands";
         },
-        .process_run, .process_exit_code => {
+        .process_run => {
+            const result = s.typeOf(inst.a) orelse return "bad process result";
+            if (pure or !s.is(inst.b, .command) or !s.table().isProcessResult(result) or
+                s.table().desc(result).typed_result.item != .process_status or inst.span == ir.none or
+                inst.c != 0 or inst.d != ir.none) return "bad process operation";
+        },
+        .process_exit_code => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad process result");
-            const item: ir.Type = if (inst.op == .process_run) .process_status else .int;
-            const input: ir.Type = if (inst.op == .process_run) .command else .process_status;
-            if ((inst.op == .process_run and pure) or !s.is(inst.b, input) or result != .result or result.result != item or inst.span == ir.none or (inst.op == .process_exit_code and inst.c > 1)) return "bad process operation";
+            if (!s.is(inst.b, .process_status) or result != .result or result.result != .int or inst.span == ir.none or inst.c > 1) return "bad process operation";
         },
         .list_new => {
             if (!s.list(inst.a)) return "list_new into a non-list slot";

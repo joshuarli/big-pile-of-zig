@@ -3129,8 +3129,12 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = mode, .span = try self.spanThroughLine(s.span) });
                         return self.write(ref, converted);
                     }
-                    if (target_type != .int and view.present(target_type) == .int and self.slots.items[value] == .uint) {
-                        const widened = try self.temp(.int);
+                    const intermediate = if (target_type != .int and view.present(target_type) == .int and self.slots.items[value] == .uint)
+                        ir.Type.int
+                    else
+                        view.resultStoreIntermediate(self.slots.items[value], target_type);
+                    if (intermediate) |inner| {
+                        const widened = try self.temp(inner);
                         try self.copyInto(widened, value);
                         return self.write(ref, widened);
                     }
@@ -4905,10 +4909,15 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
                     return dst;
                 }
+                if (target_desc == .error_family and std.mem.eql(u8, f.name, "kind")) {
+                    const dst = try self.temp(.str);
+                    try self.emit(.{ .op = .failure_kind, .a = dst, .b = target });
+                    return dst;
+                }
                 if (target_desc == .failure) {
                     const ty = self.typeOf(e);
                     const dst = try self.temp(ty);
-                    try self.emit(.{ .op = if (std.mem.eql(u8, f.name, "kind")) .failure_kind else if (ty == .str) .failure_message else .failure_errno, .a = dst, .b = target });
+                    try self.emit(.{ .op = if (ty == .str) .failure_message else .failure_errno, .a = dst, .b = target });
                     return dst;
                 }
                 if (self.slots.items[target] == .erased_record) {

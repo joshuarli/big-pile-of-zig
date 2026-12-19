@@ -824,6 +824,21 @@ fn ViewFor(comptime Descriptor: type) type {
                             for (variant.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
                         }
                     }
+                    // Process operations construct payloads by variant and field index.
+                    if (isProcessErrorFamily(family)) {
+                        if (family.variants.len != process_error_variants.len) return "invalid ProcessError variants";
+                        for (family.variants, process_error_variants) |variant, expected| {
+                            if (!std.mem.eql(u8, variant.name, expected.name) or variant.implicit_message or
+                                variant.facets.len != expected.facets.len) return "invalid ProcessError variant";
+                            for (variant.facets, expected.facets) |facet, expected_name| {
+                                if (!std.mem.eql(u8, facet, expected_name)) return "invalid ProcessError facet";
+                            }
+                            const fields = variant.fields;
+                            if (fields.len != 2 or !std.mem.eql(u8, fields[0].name, "message") or fields[0].ty != .str or
+                                !std.mem.eql(u8, fields[1].name, "status") or self.desc(fields[1].ty) != .optional or
+                                self.desc(fields[1].ty).optional != .process_status) return "invalid ProcessError fields";
+                        }
+                    }
                 },
                 .failure => {},
                 .list, .nonempty => |t| if (!earlier(t, i) or (self.isOpaqueReference(t) and self.desc(t) != .callable)) return "a list of an invalid item type",
@@ -914,10 +929,23 @@ fn ViewFor(comptime Descriptor: type) type {
         return failure == .error_family and isAssertionErrorFamily(failure.error_family);
     }
 
+    /// A nominal failure can widen to Error before an assignment wraps the
+    /// Result in an optional. Each copy still has to verify independently.
+    pub fn resultStoreIntermediate(self: Self, from: Type, to: Type) ?Type {
+        if (self.desc(from) != .typed_result or !self.isOptional(to)) return null;
+        const inner = self.present(to);
+        if (self.desc(inner) != .result or !self.assignable(from, inner)) return null;
+        return inner;
+    }
+
     pub fn isProcessResult(self: Self, t: Type) bool {
         const result = self.desc(t);
         if (result != .typed_result) return false;
-        const failure = self.desc(result.typed_result.failure);
+        return self.isProcessError(result.typed_result.failure);
+    }
+
+    pub fn isProcessError(self: Self, t: Type) bool {
+        const failure = self.desc(t);
         return failure == .error_family and isProcessErrorFamily(failure.error_family);
     }
 
