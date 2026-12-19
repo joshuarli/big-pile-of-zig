@@ -5603,7 +5603,7 @@ const Machine = struct {
         errdefer self.heap.destroy(search);
         search.pattern = try self.heap.dupe(u8, pattern);
         errdefer self.heap.free(search.pattern);
-        search.compiled = regex.Regex.compile(self.heap, search.pattern, .{}) catch |err| switch (err) {
+        search.compiled = @import("regex_literal.zig").compile(self.heap, search.pattern) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
         };
@@ -5663,7 +5663,7 @@ const Machine = struct {
     }
 
     fn regexReplace(self: *Machine, pattern: []const u8, text: []const u8, replacement: []const u8, span: u32) (Error || error{Failed})!Slot {
-        var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
+        var compiled = @import("regex_literal.zig").compile(self.heap, pattern) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
         };
@@ -5683,7 +5683,7 @@ const Machine = struct {
 
     fn regexCompile(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!Slot {
         if (try @import("regex_literal.zig").validate(self.heap, pattern) != .valid) {
-            const message = (try regex.refusal(self.heap, pattern)) orelse return self.fail(.{ .dynamic_unsupported = .{
+            const message = (try @import("regex_literal.zig").refusal(self.heap, pattern)) orelse return self.fail(.{ .dynamic_unsupported = .{
                 .message = "this regex pattern is not supported by zxsh yet", .span = span,
             } });
             return self.failureValue(message, "regex-compile", span);

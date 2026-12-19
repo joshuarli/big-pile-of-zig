@@ -6,6 +6,8 @@ unicode: bool = true,
 /// Rust regex-lite semantics: match scalars with ASCII shorthands, boundaries and folding.
 /// The Rust `u` flag has no effect in this mode.
 regex_lite: bool = false,
+/// XSH's lookahead and fixed-width lookbehind extension to regex-lite.
+regex_lite_lookaround: bool = false,
 case_insensitive: bool = false,
 /// `^` and `$` at line ends too.
 multi_line: bool = false,

@@ -21,10 +21,28 @@ pub const SearchError = spectra.Regex.SearchError;
 pub const regex_lite_limits: Limits = .{ .repetition = .literal(100_000) };
 
 pub const Options = struct {
+    /// Enable capture-free assertions and fixed-scalar-width lookbehind.
+    lookaround: bool = false,
     case_insensitive: bool = false,
     multi_line: bool = false,
     dot_matches_new_line: bool = false,
     limits: Limits = regex_lite_limits,
+
+    fn engine(options: Options, diagnostic: ?*spectra.Regex.Diagnostic) spectra.Regex.Options {
+        return .{
+            .syntax = .{
+                .dialect = .rust,
+                .case_insensitive = options.case_insensitive,
+                .multi_line = options.multi_line,
+                .dot_matches_new_line = options.dot_matches_new_line,
+                .regex_lite = true,
+                .regex_lite_lookaround = options.lookaround,
+                .utf8 = true,
+            },
+            .limits = options.limits,
+            .diagnostic = diagnostic,
+        };
+    }
 };
 
 pub const Regex = struct {
@@ -35,18 +53,8 @@ pub const Regex = struct {
     /// what the caller's pattern asks for. A pattern outside regex-lite's
     /// syntax fails here rather than being silently given Rust's meaning.
     pub fn compile(gpa: std.mem.Allocator, pattern: []const u8, options: Options) CompileError!Regex {
-        if (!Supported.check(pattern)) return error.Unsupported;
-        return .{ .inner = try spectra.Regex.compile(gpa, .init(pattern), .{
-            .syntax = .{
-                .dialect = .rust,
-                .case_insensitive = options.case_insensitive,
-                .multi_line = options.multi_line,
-                .dot_matches_new_line = options.dot_matches_new_line,
-                .regex_lite = true,
-                .utf8 = true,
-            },
-            .limits = options.limits,
-        }) };
+        if (Supported.outsideDialect(pattern, options) != null) return error.Unsupported;
+        return .{ .inner = try spectra.Regex.compile(gpa, .init(pattern), options.engine(null)) };
     }
 
     pub fn deinit(re: *Regex) void {
@@ -95,13 +103,13 @@ pub const Regex = struct {
 /// when the pattern compiles or the refusal has no regex-lite counterpart,
 /// such as a pattern over this module's resource limits.
 pub fn refusal(gpa: std.mem.Allocator, pattern: []const u8) std.mem.Allocator.Error!?[]const u8 {
-    if (Supported.outsideDialect(pattern)) |message| return message;
+    return refusalWithOptions(gpa, pattern, .{});
+}
+
+pub fn refusalWithOptions(gpa: std.mem.Allocator, pattern: []const u8, options: Options) std.mem.Allocator.Error!?[]const u8 {
+    if (Supported.outsideDialect(pattern, options)) |message| return message;
     var diagnostic: spectra.Regex.Diagnostic = .{};
-    var compiled = spectra.Regex.compile(gpa, .init(pattern), .{
-        .syntax = .{ .dialect = .rust, .regex_lite = true, .utf8 = true },
-        .limits = regex_lite_limits,
-        .diagnostic = &diagnostic,
-    }) catch |err| switch (err) {
+    var compiled = spectra.Regex.compile(gpa, .init(pattern), options.engine(&diagnostic)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Invalid, error.Unsupported => return Refusal.message(pattern, diagnostic),
         error.TooLarge => return null,
@@ -115,6 +123,8 @@ const Refusal = struct {
         const at = @min(diagnostic.span.start, pattern.len);
         const rest = pattern[at..];
         return switch (diagnostic.reason) {
+            .variable_lookbehind => "look-behind requires fixed-width pattern",
+            .backreference_undefined => "invalid group reference",
             .unclosed_group => if (std.mem.startsWith(u8, rest, "(?") and flagsRunToEnd(rest[2..]))
                 "expected ':' or ')' to end inline flags, but got end of pattern"
             else
@@ -219,11 +229,7 @@ const Refusal = struct {
 };
 
 const Supported = struct {
-    fn check(pattern: []const u8) bool {
-        return outsideDialect(pattern) == null;
-    }
-
-    fn outsideDialect(pattern: []const u8) ?[]const u8 {
+    fn outsideDialect(pattern: []const u8, options: Options) ?[]const u8 {
         var i: usize = 0;
         while (i < pattern.len) : (i += 1) {
             if (pattern[i] != '\\') continue;
@@ -232,6 +238,7 @@ const Supported = struct {
             if (next == 'p' or next == 'P') return "Unicode character classes are not supported";
             i += 1;
         }
+        if (options.lookaround) return null;
         for ([_][]const u8{ "(?=", "(?!", "(?<=", "(?<!" }) |look| {
             if (std.mem.indexOf(u8, pattern, look) != null) return "look-around is not supported";
         }

@@ -9018,6 +9018,36 @@ test "callback loop control reports only the originating diagnostic" {
 }
 
 
+test "regex lookaround agrees across literals, dynamic compilation and cached searches" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\assert rx"foo(?=bar)".find("foobar foobaz") == [{start: 0, end: 3, text: "foo"}]
+        \\assert rx"foo(?!bar)".find("foobar foobaz") == [{start: 7, end: 10, text: "foo"}]
+        \\assert rx"(?<=é)x".replace("éxex éx", with: "-") == "é-ex é-"
+        \\assert rx"(?<!é)x".replace("éxex éx", with: "-") == "éxe- éx"
+        \\let flag = regex.compile(r"(?<!\S)--prerelease\b")?
+        \\assert flag.matches("gh --prerelease")
+        \\assert ! flag.matches("gh--prerelease")
+        \\assert flag.find("--prerelease")[0].start == 0
+        \\assert rx"^([^:=#\s][^:=#]*?)\s*(::?)(?!=)(.*)$".captures("a: b") == ["a: b", "a", ":", " b"]
+        \\assert regex.compile(r"(?<=a+)b") is Err(_)
+        \\assert regex.compile(r"(?<!a|bc)d") is Err(_)
+        \\assert regex.compile(r"(a\1)") is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(arena, "let invalid = rx\"(?<=a+)b\"\n", "check.regex-literal");
+    for ([_][]const u8{ "(?=(x))x", "(?!(z))(a)", "(a)\\1", "(?P<n>x)(?P=n)" }) |pattern| {
+        const literal = try std.fmt.allocPrint(arena, "let r = rx\"{s}\"\n", .{pattern});
+        try expectFirstCode(arena, literal, "zxsh.unsupported");
+        const dynamic = try runCounted(arena, try std.fmt.allocPrint(arena, "let r = regex.compile(r\"{s}\")\nprint reached\n", .{pattern}), &.{});
+        try testing.expectEqual(@as(u8, 2), dynamic.status);
+        try testing.expectEqualStrings("", dynamic.stdout);
+        try testing.expect(std.mem.indexOf(u8, dynamic.stderr, "err[zxsh.unsupported]") != null);
+    }
+}
+
 test "regex.compile aborts as unsupported on a pattern only over the engine's limits" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

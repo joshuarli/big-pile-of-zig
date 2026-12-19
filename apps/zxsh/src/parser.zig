@@ -7636,7 +7636,7 @@ const Parser = struct {
                     switch (try @import("regex_literal.zig").validate(self.arena, pattern)) {
                         .valid => {},
                         .unsupported, .unclosed_class => {
-                            const reason = (try @import("regex").refusal(self.arena, pattern)) orelse
+                            const reason = (try @import("regex_literal.zig").refusal(self.arena, pattern)) orelse
                                 return self.unsupported(t.span, "this regex pattern");
                             const message = try std.fmt.allocPrint(self.arena, "invalid regex literal: {s}", .{reason});
                             return self.fail("check.regex-literal", message, t.span, "invalid regular expression");

@@ -130,6 +130,7 @@ fn assign(rows: []Row, layout: Layout) u32 {
 /// is charged to `Limits.nfa` on its own, as a pattern is.
 pub fn plan(gpa: Allocator, hir: *const Hir, options: PlanOptions, diagnostic: ?*Diagnostic) compile_mod.Error!Plan {
     const rows = try gpa.alloc(Row, hir.lookarounds);
+    errdefer gpa.free(rows);
     // Each lookaround's parent: the nearest lookaround around it, found by walking down from
     // each body (children come before parents in the nodes, so a pass from the end finds every
     // parent before its children).
@@ -157,13 +158,12 @@ pub fn plan(gpa: Allocator, hir: *const Hir, options: PlanOptions, diagnostic: ?
         }
     }
     var made: usize = 0;
-    errdefer {
-        for (rows[0..made]) |*r| r.nfa.deinit(gpa);
-        gpa.free(rows);
-    }
     // Rows are kept by number; the nodes come in any order, each number once.
     var seen = try std.DynamicBitSetUnmanaged.initEmpty(gpa, hir.lookarounds);
     defer seen.deinit(gpa);
+    errdefer {
+        for (rows, 0..) |*row, index| if (seen.isSet(index)) row.nfa.deinit(gpa);
+    }
     for (hir.nodes) |node| switch (node) {
         .lookaround => |la| {
             aegis.assert.invariant(la.index < hir.lookarounds and !seen.isSet(la.index), "each lookaround has a number of its own");

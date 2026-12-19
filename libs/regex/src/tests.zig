@@ -4,6 +4,66 @@ const regex = @import("root.zig");
 const testing = std.testing;
 const Span = regex.Span;
 
+test "lookaround is opt-in and lookbehind counts scalars" {
+    const a = testing.allocator;
+    const options: regex.Options = .{ .lookaround = true };
+    for ([_][]const u8{ "(?=x)", "(?!x)", "(?<=x)", "(?<!x)" }) |pattern| {
+        try testing.expectError(error.Unsupported, regex.Regex.compile(a, pattern, .{}));
+        try testing.expectEqualStrings("look-around is not supported", (try regex.refusal(a, pattern)).?);
+        try testing.expect(try regex.refusalWithOptions(a, pattern, options) == null);
+    }
+    for ([_][]const u8{ "(?<=a+)b", "(?<!a|bc)d", "(?<=é|ab)x", "(?<=(?:ab){1,2})x" }) |pattern| {
+        try testing.expectError(error.Invalid, regex.Regex.compile(a, pattern, options));
+        try testing.expectEqualStrings("look-behind requires fixed-width pattern", (try regex.refusalWithOptions(a, pattern, options)).?);
+    }
+    for ([_][]const u8{ "(?=(x))x", "(?<!(?P<z>z))x", "(x)\\1", "(?P<n>x)(?P=n)" }) |pattern| {
+        if (regex.Regex.compile(a, pattern, options)) |compiled| {
+            var unexpected = compiled;
+            unexpected.deinit();
+            return error.TestUnexpectedResult;
+        } else |err| try testing.expect(err == error.Invalid or err == error.Unsupported);
+        try testing.expect(try regex.refusalWithOptions(a, pattern, options) == null);
+    }
+    for ([_][]const u8{ "\\2(a)", "(a\\1)", "(?P=n)(?P<n>x)" }) |pattern|
+        try testing.expectEqualStrings("invalid group reference", (try regex.refusalWithOptions(a, pattern, options)).?);
+    var re = try regex.Regex.compile(a, "(?<=(?:é|x){2})(a)(?!b)(?=(?i)c)c", options);
+    defer re.deinit();
+    var cache = try re.cache(a);
+    defer cache.deinit();
+    var groups: [2]?Span = undefined;
+    try testing.expect(try re.captures(&cache, "éxac", &groups));
+    try testing.expectEqual(@as(?Span, .{ .start = 3, .end = 5 }), groups[0]);
+    try testing.expectEqual(@as(?Span, .{ .start = 3, .end = 4 }), groups[1]);
+    try testing.expect(!try re.isMatch(&cache, "éxaC"));
+    try testing.expect(!try re.isMatch(&cache, "éac"));
+    try testing.expect(try re.isMatch(&cache, "xxac"));
+}
+
+fn exerciseLookaround(allocator: std.mem.Allocator) !void {
+    var re = try regex.Regex.compile(allocator, "(?<!\\S)x(?=(?!y)(?:\\s|$))", .{ .lookaround = true });
+    defer re.deinit();
+    var cache = try re.cache(allocator);
+    defer cache.deinit();
+    try testing.expect(try re.isMatch(&cache, " x "));
+    try testing.expectEqual(@as(?Span, .{ .start = 3, .end = 4 }), try re.find(&cache, "ax x"));
+}
+
+test "lookaround compilation and search cache release partial allocations" {
+    try testing.checkAllAllocationFailures(testing.allocator, exerciseLookaround, .{});
+}
+
+test "stored assertion rows enforce the configured oracle budget" {
+    var limits = regex.regex_lite_limits;
+    limits.oracle = .fromRaw(@sizeOf(usize));
+    var re = try regex.Regex.compile(testing.allocator, "a(?=b)", .{ .lookaround = true, .limits = limits });
+    defer re.deinit();
+    var cache = try re.cache(testing.allocator);
+    defer cache.deinit();
+    const text: [@bitSizeOf(usize)]u8 = @splat('a');
+    try testing.expectError(error.HaystackTooLong, re.find(&cache, &text));
+    try testing.expect(!try re.isMatch(&cache, &text));
+}
+
 const Recorded = struct {
     origin: []const u8,
     status: i32,

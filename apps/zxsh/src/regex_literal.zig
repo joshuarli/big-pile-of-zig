@@ -1,6 +1,16 @@
 const std = @import("std");
 const regex = @import("regex");
 
+const options: regex.Options = .{ .lookaround = true };
+
+pub fn compile(gpa: std.mem.Allocator, pattern: []const u8) regex.CompileError!regex.Regex {
+    return regex.Regex.compile(gpa, pattern, options);
+}
+
+pub fn refusal(gpa: std.mem.Allocator, pattern: []const u8) std.mem.Allocator.Error!?[]const u8 {
+    return regex.refusalWithOptions(gpa, pattern, options);
+}
+
 /// Anchored greedy scalar prefix and remainder, without a search cache.
 pub fn prefixCaptures(pattern: []const u8, input: []const u8, out: *[3]?regex.Span) ?bool {
     if (pattern.len < "^([0-9]+)(.*)$".len or pattern[0] != '^' or !std.mem.endsWith(u8, pattern, ")(.*)$")) return null;
@@ -208,7 +218,7 @@ fn group(pattern: []const u8) ?Group {
 pub fn validate(gpa: std.mem.Allocator, pattern: []const u8) error{OutOfMemory}!Validity {
     const legacy = validateLegacy(pattern);
     if (legacy != .unsupported) return legacy;
-    var compiled = @import("regex").Regex.compile(gpa, pattern, .{}) catch |err| switch (err) {
+    var compiled = compile(gpa, pattern) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Invalid, error.Unsupported, error.TooLarge => return .unsupported,
     };

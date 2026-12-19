@@ -80,6 +80,8 @@ pub const Reason = enum {
     cache_too_large,
     /// A lookaround where the automaton asked for cannot answer it (one built without the oracle).
     unsupported_lookaround,
+    variable_lookbehind,
+    unsupported_lookaround_capture,
     /// A lookaround in a pattern of a `Set`, which searches without lookaround's rows.
     unsupported_lookaround_in_set,
     /// `ecmascript.validate`'s flags: one not of `dgimsuvy`, one given twice, or `u` with `v`.

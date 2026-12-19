@@ -44,9 +44,23 @@ is no scheduler, clock or I/O in this module.
   refuses, such as `found open group without closing ')'`, or null when the
   pattern compiles or the refusal is one of this module's resource limits.
 
+## Optional lookaround
+
+Set `.lookaround = true` in `Options` to enable `(?=...)`, `(?!...)`,
+`(?<=...)` and `(?<!...)` in the Rust parser. Lookbehind requires a fixed
+number of Unicode scalars. For example, `(?<=é|a)x` is valid and
+`(?<=é|ab)x` is invalid. Captures outside assertions retain their numbering.
+Captures inside assertions and backreferences are unsupported.
+
+Use `refusalWithOptions(gpa, pattern, options)` for the same dialect as
+compilation. A valid construct the engine cannot execute has no syntax
+diagnostic. The search oracle stores one bit per stored assertion row per
+input position within `limits.oracle` (2 MiB by default). Searches exceeding
+that budget return `error.HaystackTooLong`.
+
 ## Differences from XSH regex-lite
 
-- regex-lite has no Unicode property classes or lookaround. This module rejects
+- By default the module follows regex-lite and rejects
   `\p{...}`, `\P{...}` and lookaround with `error.Unsupported` instead of giving
   them Rust's meaning.
 - The engine bounds automaton size and repetition but, unlike regex-lite, also
