@@ -5994,6 +5994,76 @@ test "maps of NonEmpty values can be read and pushed" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "take counts only accepted rows and can stop inside flat-map" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\stream numbers() [io] -> Stream[Int] {
+        \\  defer { print "closed" }
+        \\  for n in range(5) { print f"pull {n}"; yield n }
+        \\}
+        \\proc amount() [io] -> Int { print "count"; return 3 }
+        \\proc main() [io] {
+        \\  let rows = numbers()
+        \\    |> tee { |n| print f"seen {n}" }
+        \\    |> where . % 2 == 0
+        \\    |> flat-map { |n| [n, n + 10] }
+        \\    |> tee { |v| print f"value {v}" }
+        \\    |> take(amount())
+        \\    |> collect()
+        \\  print f"last {rows[2]}"
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("count\npull 0\nseen 0\nvalue 0\nvalue 10\npull 1\nseen 1\npull 2\nseen 2\nvalue 2\nclosed\nlast 2\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "drop and enumerate retain mapped values before a bounded take" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\stream numbers() [io] -> Stream[Int] {
+        \\  defer { print "closed" }
+        \\  for n in range(5) { print f"pull {n}"; yield n }
+        \\}
+        \\proc main() [io] {
+        \\  let kept = numbers() |> map { |i| i + 1 } |> drop(1) |> take(1) |> collect()
+        \\  print f"kept {kept[0]}"
+        \\  let tagged = numbers() |> map { |i| i + 2 } |> enumerate |> take(2) |> collect()
+        \\  print f"tagged {tagged[1].index}:{tagged[1].value}"
+        \\  let empty = numbers() |> tee { |i| print bad } |> take(0)
+        \\  print ${empty.len()}
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("pull 0\npull 1\nclosed\nkept 2\npull 0\npull 1\nclosed\ntagged 1:3\n0\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a loop break closes a producer before the next tee observation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\stream numbers() [io] -> Stream[Int] {
+        \\  defer { print "closed" }
+        \\  for n in range(5) { print f"pull {n}"; yield n }
+        \\}
+        \\proc main() [io] {
+        \\  for i in numbers() |> tee { |n| print f"seen {n}" } |> where . % 2 == 0 {
+        \\    print f"keep {i}"
+        \\    if i == 2 { break }
+        \\  }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("pull 0\nseen 0\nkeep 0\npull 1\nseen 1\npull 2\nseen 2\nkeep 2\nclosed\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "take accepts UInt limits on lists and streams" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
