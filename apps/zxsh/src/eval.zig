@@ -1243,6 +1243,8 @@ const TypedError = struct {
     /// Original process labels can share a nominal variant. As for
     /// ResultFailure.kind_label, these are static or owned by the machine arena.
     process_kind: ?[]const u8 = null,
+    /// Original process operation, independent of later propagation sites.
+    process_span: ?u32 = null,
     /// The cause and contexts it carried as a failure, kept when a match
     /// takes it out of an `Err` so a later `Err(value)` restores them.
     annotations: ?*FailureAnnotations = null,
@@ -3451,7 +3453,7 @@ const Machine = struct {
         errdefer if (message) |value| self.release(.{ .str = value });
         const copy = try self.heap.create(TypedError);
         if (failure.annotations) |annotations| annotations.refs += 1;
-        copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .process_kind = typed.process_kind, .annotations = failure.annotations };
+        copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = typed.process_kind, .annotations = failure.annotations };
         return copy;
     }
 
@@ -3828,7 +3830,7 @@ const Machine = struct {
                 const annotations = if (typed.annotations) |notes| try self.transferAnnotations(notes, span) else null;
                 errdefer if (annotations) |notes| self.releaseAnnotations(notes);
                 const kind = if (typed.process_kind) |label| try self.arena.dupe(u8, label) else null;
-                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit, .process_kind = kind, .annotations = annotations };
+                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = kind, .annotations = annotations };
                 break :blk .{ .typed_error = copy };
             },
             .result_fail => |failure| blk: {
@@ -6727,7 +6729,7 @@ const Machine = struct {
         for (value.fields, fields) |field, *copy| copy.* = share(field);
         errdefer for (fields) |field| self.release(field);
         const replacement = try self.heap.create(TypedError);
-        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit, .process_kind = value.process_kind };
+        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit, .process_span = value.process_span, .process_kind = value.process_kind };
         self.release(.{ .typed_error = value });
         failure.typed = replacement;
         failure.rendered_trace = null;
@@ -12800,6 +12802,7 @@ const Machine = struct {
             if (desc != .error_family or !@import("types.zig").isProcessErrorFamily(desc.error_family)) continue;
             failure.result_fail.typed = try self.messageErrorPayload(@enumFromInt(family), @import("types.zig").processErrorVariant(kind), message);
             failure.result_fail.typed.?.process_kind = kind;
+            failure.result_fail.typed.?.process_span = span;
             break;
         }
         return failure;
@@ -17492,6 +17495,7 @@ const Machine = struct {
             const payload = try self.messageErrorPayload(variant.family, variant.variant, captured.detail.text.bytes);
             payload.process_exit = captured.process_exit;
             payload.process_kind = captured.label;
+            payload.process_span = captured.payload_span;
             if (captured.process_exit) |code| {
                 for (family.variants[variant.variant].fields, payload.fields) |field, *value| {
                     if (std.mem.eql(u8, field.name, "status")) value.* = .{ .process_status = .{ .exited = code } };
@@ -22883,6 +22887,7 @@ const Machine = struct {
                         if (failure.typed == null) {
                             const payload = try self.messageErrorPayload(family, variant, (try failure.detail.display(self.arena)).bytes);
                             payload.process_kind = failure.kindName();
+                            payload.process_span = failure.payload_span;
                             failure.typed = payload;
                         }
                     }
@@ -26657,6 +26662,24 @@ const Machine = struct {
         }
     }
 
+    // Cause chains show the nominal variant, independently of the observable
+    // kind (for example, a process operation's original failure category).
+    fn writeCauseDetail(self: *Machine, w: *std.Io.Writer, typed: ?*const TypedError, kind: []const u8, message: []const u8) Error!void {
+        if (typed) |value| {
+            const family = self.p.types[@intFromEnum(value.family)].error_family;
+            try w.print("{s}.{s}: ", .{ family.name, family.variants[value.variant].name });
+        } else try w.print("{s}: ", .{kind});
+        try writeDebugString(w, message);
+        const value = typed orelse return;
+        if (value.process_exit) |status| try w.print(" [exit {d}]", .{status});
+        const span = value.process_span orelse return;
+        if (span == ir.none) return;
+        var location: std.Io.Writer.Allocating = .init(self.arena);
+        try diag.writeRange(&location.writer, self.host.source, self.p.spans[span]);
+        try w.writeAll(" at ");
+        try writeDebugString(w, location.written());
+    }
+
     fn writeErrorCause(self: *Machine, w: *std.Io.Writer, initial: Slot) Error!void {
         var cause = initial;
         var depth: usize = 0;
@@ -26665,8 +26688,7 @@ const Machine = struct {
             if (cause == .result_fail) {
                 const failure = cause.result_fail;
                 if (failure.typed == null and failure.kind_label == null and failure.kind == .validation) try w.writeAll("Error.");
-                try w.print("{s}: ", .{failure.kindName()});
-                try writeDebugString(w, (try failure.detail.display(self.arena)).bytes);
+                try self.writeCauseDetail(w, failure.typed, failure.kindName(), (try failure.detail.display(self.arena)).bytes);
                 if (failure.annotations) |annotations| try self.writeErrorAnnotations(w, annotations);
                 try w.writeByte('\n');
                 cause = if (failure.annotations) |annotations| annotations.cause orelse return else return;
@@ -26674,9 +26696,8 @@ const Machine = struct {
                 const typed = cause.typed_error;
                 const family = self.p.types[@intFromEnum(typed.family)].error_family;
                 const variant = family.variants[typed.variant];
-                try w.print("{s}: ", .{try self.namedFailureLabel(typed)});
                 const message = if (typed.contextual_message) |text| text.bytes else if (@import("types.zig").streamErrorMessageField(variant)) |index| typed.fields[index].str.bytes else family.name;
-                try writeDebugString(w, message);
+                try self.writeCauseDetail(w, typed, family.name, message);
                 if (typed.annotations) |annotations| try self.writeErrorAnnotations(w, annotations);
                 try w.writeByte('\n');
                 cause = if (typed.annotations) |annotations| annotations.cause orelse return else return;
@@ -27007,11 +27028,7 @@ const Machine = struct {
                     const annotations = e.annotations.?;
                     try w.writeAll("err: ");
                     if (e.typed == null and e.kind_label == null and e.kind == .validation) try w.writeAll("Error.");
-                    try w.print("{s}: ", .{e.kindName()});
-                    try writeDebugString(w, message);
-                    if (e.typed) |typed| if (typed.process_exit) |status| {
-                        try w.print(" [exit {d}]", .{status});
-                    };
+                    try self.writeCauseDetail(w, e.typed, e.kindName(), message);
                     try self.writeErrorAnnotations(w, annotations);
                     try w.print("\nexecutable: {s}\n", .{self.host.executable});
                     if (annotations.cause) |cause| try self.writeErrorCause(w, cause);
