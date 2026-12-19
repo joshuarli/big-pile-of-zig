@@ -16716,7 +16716,8 @@ const Machine = struct {
         const exported = child.machine.p.exports[index];
         if (mode == .erased_result) {
             if (exported.kind == .callable) {
-                return try self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
+                const callable = try self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
+                return callable;
             }
             const ty = exported.value_type orelse .poison;
             const view: ir.types.View = .{ .descs = child.machine.p.types };
