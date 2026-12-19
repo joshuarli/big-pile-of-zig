@@ -306,6 +306,12 @@ pub const Host = struct {
     /// The `linux` test fake a native test passed to this nested script.
     linux_fake: ?test_linux_fake.Fake = null,
     unix_fake: ?test_unix_fake.Fake = null,
+
+    // The trace runner uses the anonymous command label for CLI usage,
+    // while source locations still refer to the file being traced.
+    fn cliPath(self: *const Host) []const u8 {
+        return if (self.trace != null) "command" else self.source.path;
+    }
 };
 
 pub const preparation_observation_env = "ZXSH_TEST_PREPARATION_OBSERVATION";
@@ -2071,7 +2077,7 @@ pub const Error = error{ OutOfMemory, WriteFailed, Canceled };
 pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
     var cli_values: []const cli.Value = &.{};
     var selected: u32 = 0;
-    if (p.cli) |params| switch (try cli.route(arena, params, p.cli_entries, p.cli_description, host.source.path, host.args, host.out, host.err)) {
+    if (p.cli) |params| switch (try cli.route(arena, params, p.cli_entries, p.cli_description, host.cliPath(), host.args, host.out, host.err)) {
         .status => |status| return status,
         .selected => |choice| {
             selected = choice.index;
@@ -6243,6 +6249,10 @@ const Machine = struct {
     fn tracePropagation(self: *Machine, failure: *ResultFailure, at: u32, base: usize) Error!void {
         const trace = self.host.trace orelse return;
         if (!trace.raw or trace.format == .flamegraph or at == ir.none) return;
+        // The entry wrapper forwards main's result with an empty span.
+        // Only source-level propagation creates an event.
+        const span = self.p.spans[at];
+        if (span.start == span.end and self.frames.items.len == 1) return;
         if (failure.annotations) |annotations| {
             if (annotations.cause) |cause| {
                 const display = try self.propagatedFailure(failure, at, null);
@@ -6258,13 +6268,13 @@ const Machine = struct {
                     next = if (entry) |previous| previous.cause else null;
                 }
                 const chain: RuntimeTrace.ErrorChain = .{ .causes = causes.items, .causes_truncated = next != null, .detail = detail, .kind = detail.kind, .message = detail.message };
-                _ = try trace.begin("result.propagate", null, null, self.host.source, self.p.spans[at], trace.script.id, .{
+                _ = try trace.child("result.propagate", null, null, self.host.source, span, self.traceParent(), .{
                     .result_propagate = .{ .kind = failure.kindName(), .chain = chain },
                 });
                 return;
             }
         }
-        _ = try trace.begin("result.propagate", null, null, self.host.source, self.p.spans[at], trace.script.id, .{
+        _ = try trace.child("result.propagate", null, null, self.host.source, span, self.traceParent(), .{
             .result_propagate = .{ .kind = failure.kindName(), .chain = null },
         });
     }
@@ -15829,7 +15839,7 @@ const Machine = struct {
         const descriptor = try reader.schema(schema, operation.policy());
         const environment: []const cli_schema.Pair = if (operation == .parse_full and slots_used[2] != ir.none) try self.cliPairs(slots[slots_used[2]].record, 0) else &.{};
         const command_operand = slots_used[if (operation == .parse_full) 3 else 2];
-        const base = std.fs.path.basename(self.host.source.path);
+        const base = std.fs.path.basename(self.host.cliPath());
         const stem = if (std.mem.endsWith(u8, base, ".xsh")) base[0 .. base.len - 4] else base;
         const command = if (command_operand == ir.none) stem else slots[command_operand].str.bytes;
         const parsed = try reader.parse(argv, descriptor, environment, operation.policy(), command, self.activeEnv());
@@ -19915,7 +19925,18 @@ const Machine = struct {
                         .ignore_pending_primary = shutdown.primary.load(.acquire) == number,
                     };
                 },
-                .cli_call => try self.cliCall(s, inst, self.p.slot_types[f.slots.start + inst.a]),
+                .cli_call => {
+                    if (self.host.trace != null and inst.span != ir.none) {
+                        const operation: cli_schema.Operation = @enumFromInt(inst.c);
+                        const api = switch (operation) {
+                            inline else => |op| "module.cli." ++ @tagName(op),
+                        };
+                        try self.traceApi(api, inst.span);
+                    }
+                    const result = self.cliCall(s, inst, self.p.slot_types[f.slots.start + inst.a]);
+                    try self.traceReturned();
+                    try result;
+                },
                 .cli_present => s[inst.a] = .{ .boolean = self.cli_values[inst.b] != .missing },
                 .cli_selected => s[inst.a] = .{ .boolean = self.cli_selected == inst.b },
                 .cli_validate => {
