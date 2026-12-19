@@ -4788,7 +4788,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "proc choose(value = if true { fail \"failed\" } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "pure f(a: Int) -> Int { a }\nlet values = 1\nprint ${f(...values)}\n",
         "let row: Record? = {a: 1}\nlet fields = row?.keys()\n",
-        "let xs = [b\"\"\"abc\"\"\"]\n",
         "match 1 {\n}\n",
         "run printf @g\"*.txt\"\n",
         "let args = [\"printf\", \"ready\"]\nlet rows = run.stream @args\n",
@@ -6596,6 +6595,57 @@ test "block margins skip nested interpolation source and preserve Unicode blank 
     try expectFirstCode(arena, "let x = f\"\"\"\n  {1}\n bad\n  \"\"\"\n", "parse.block-string-margin");
 }
 
+test "triple quoted bytes preserve layout and use byte escapes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let xs = [b"""abc"""]
+        \\let d = b"""abc"""
+        \\assert xs[0] == d and d == b"abc"
+        \\let kept = b"""
+        \\  foo
+        \\ x
+        \\  """
+        \\assert kept == b"\n  foo\n x\n  "
+        \\assert b"""á\0\"\\\xff\t\r\n$""" == b"á\0\"\\\xff\t\r\n$"
+        \\assert b"""""" == b""
+        \\assert b"""{"a": "x\\\"y"}""" == b"{\"a\": \"x\\\"y\"}"
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    for ([_][]const u8{ "\\$", "\\q", "\\xfg", "\\x+1", "\\x0", "\\x" }) |escape| {
+        const source = try std.fmt.allocPrint(arena, "let x = b\"\"\"{s}\"\"\"", .{escape});
+        try expectFirstCode(arena, source, "lex.invalid-escape");
+    }
+    try expectFirstCode(arena, "let x = b\"\"\"\\u{41}\"\"\"", "lex.invalid-bytes-escape");
+    try expectFirstCode(arena, "let x = b\"\"\"open\"\"", "lex.unterminated-bytes");
+}
+
+test "indexed map stores retain record fields across replacement and snapshots" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\type Piece = {text: Str}
+        \\var members: Map[Str] = {}
+        \\let name = f"name{1}"
+        \\let value: Piece = {text: f"answer{42}"}
+        \\members[name] = value.text
+        \\let snapshot = members
+        \\for n in [2, 3] {
+        \\  let replacement: Piece = {text: f"answer{n}"}
+        \\  members[name] = replacement.text
+        \\}
+        \\assert members.len() == 1
+        \\assert (members.get(name) ?? "") == "answer3"
+        \\assert (snapshot.get(name) ?? "") == "answer42"
+    ;
+    const program = try zxsh.prepare(state.allocator(), "map.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 test "triple quoted paths keep exact layout and interpolate in command words" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -6639,7 +6689,7 @@ test "a rejected literal, sigil or operator is named by its form" {
         .{ .source = "let r = rx\"(?i)a{100001}\"\n", .message = "this regex pattern is not supported by zxsh yet" },
         .{ .source = "cli main(delay: List[Duration] = [1s]) {}\n", .message = "this cli parameter type is not supported by zxsh yet" },
         .{ .source = "let equal = rx\"a\" == rx\"b\"\n", .message = "regex equality is not supported by zxsh yet" },
-        .{ .source = "let d = b\"\"\"abc\"\"\"\n", .message = "this `b\"\"\"` string literal is not supported by zxsh yet" },
+        .{ .source = "let d = b\"\"\"\\u{41}\"\"\"\n", .code = "lex.invalid-bytes-escape", .message = "unicode escapes are not valid in bytes literals" },
         .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a as Int\n", .code = "check.conversion", .message = "no conversion from Int to Int" },
         .{ .source = "let a = 1\nlet b = a |> f\n", .message = "the `|>` operator is not supported by zxsh yet" },
