@@ -414,8 +414,12 @@ sh scripts/zxsh-parity-gate.sh --promote-native "$first" "$second"
 ```
 
 Use only trusted local receipts from these builds. They are unsigned. The
-command verifies the retained reference, candidate digest, source revision,
-fixture, inventory, counts and every test verdict. It writes only a strict
+command verifies the retained reference, source revision, fixture, inventory,
+counts and every test verdict. It rehashes all three candidate binaries beside
+one another in the build cache. Both receipts must record the same `sha256`
+for `zxsht`, `zxsh_sha256` for `zxsh` and `xsh_test_helper_sha256` for
+`xsh-test-helper`. Older receipts without those fields cannot promote.
+The command writes only a strict
 superset of the current Linux `passing.txt` and prints both receipt hashes
 for the commit. It cannot drop IDs, update the frontier or qualify a release.
 
