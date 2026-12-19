@@ -18290,9 +18290,14 @@ const Checker = struct {
             if (self.facts.table.isOpen(key)) {
                 const function = self.ctx.func orelse return self.unsupportedTypeExpr(m.args[0], "an inferred map key");
                 const info = &self.facts.funcs[function];
-                if (info.signature != .active) return self.unsupportedTypeExpr(m.args[0], "an inferred map key");
                 const source = self.facts.refs[unparen(m.args[0]).id];
-                if (map.key == .uint and source == .local and source.local < info.params.len and self.facts.table.desc(key) == .variable) {
+                if (info.signature != .active) {
+                    // A declared signature has no call-site requirements. A known map key
+                    // fixes a local type variable even when its first write comes later.
+                    if (!mapKeyType(map.key) or self.facts.table.desc(key) != .variable)
+                        return self.unsupportedTypeExpr(m.args[0], "an inferred map key");
+                    try self.unifyTypes(map.key, key, m.args[0].span);
+                } else if (map.key == .uint and source == .local and source.local < info.params.len and self.facts.table.desc(key) == .variable) {
                     try self.unifyTypes(key, .uint, m.args[0].span);
                 } else try info.operator_requirements.append(self.arena, .{ .map_key = .{ .map = receiver, .key = key, .span = m.args[0].span } });
             } else if (map.key == .uint and key == .int) {

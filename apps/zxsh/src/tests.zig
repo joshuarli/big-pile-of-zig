@@ -2203,6 +2203,43 @@ test "the verifier checks a prepared Pure default's diagnostic span mode" {
     try expectRejected(arena, mutated.program(), "bad unsigned argument span");
 }
 
+test "map lookup constrains a local list item before its first append" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const body =
+        \\proc lookup() -> Int {
+        \\  var items = []
+        \\  loop {
+        \\    if items.len() > 0 {
+        \\      let first = items[0]
+        \\      return (CODES.get(items[0]) ?? 0) + (CODES.get(first) ?? 0)
+        \\    }
+        \\
+    ;
+    const suffix = "  }\n}\nprint (lookup())\n";
+    const strings = "const CODES: Map[Int] = {x: 5}\n";
+    const integers = "const CODES: Map[Int, Int] = {[1]: 5}\n";
+    for ([_][]const u8{
+        strings ++ body ++ "    items += [\"x\"]\n" ++ suffix,
+        integers ++ body ++ "    items += [1]\n" ++ suffix,
+    }) |source| {
+        const ran = try runCounted(arena, source, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings("10\n", ran.stdout);
+    }
+
+    const conflict = strings ++ body ++ "    items += [7]\n" ++ suffix;
+    switch (try zxsh.prepare(arena, "conflict.xsh", conflict, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expect(!r.hasUnsupported());
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code);
+            try testing.expectEqualStrings("7", r.source.slice(r.diagnostics[0].span));
+        },
+    }
+}
+
 test "membership resolves at each application and validates unsigned keys first" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
