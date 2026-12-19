@@ -23309,7 +23309,7 @@ const Checker = struct {
             .{ .id = b.rhs.id, .side = .right }
         else
             null;
-        const right_first: ?Type = if (equality and (b.lhs.kind == .variant or (freshTextErr(b.lhs) and !freshTextErr(b.rhs)) or (resultConstructor(b.lhs) and !resultConstructor(b.rhs))))
+        const right_first: ?Type = if (equality and ((b.lhs.kind == .variant and b.rhs.kind != .variant) or (freshTextErr(b.lhs) and !freshTextErr(b.rhs)) or (resultConstructor(b.lhs) and !resultConstructor(b.rhs))))
             try self.checkOperand(b.rhs)
         else
             null;

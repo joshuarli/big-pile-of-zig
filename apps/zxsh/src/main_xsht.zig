@@ -974,46 +974,22 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
     const files = try arena.dupe([]const u8, discovered);
     std.mem.sort([]const u8, files, {}, pathLessThan);
     var seen: std.StringHashMapUnmanaged(void) = .empty;
-    var diagnostics: std.StringHashMapUnmanaged(void) = .empty;
+    var lint_report: handler_tools.LintReport = .{};
     var roots: std.StringHashMapUnmanaged(void) = .empty;
     for (try discovery.lintRoots(env, paths, files)) |root| try roots.put(arena, root, {});
     var status: u8 = 0;
     const started = std.Io.Clock.Timestamp.now(io, .awake);
-    var lint_notes: usize = 0;
-    var lint_findings: usize = 0;
     for (files) |path| {
         const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path;
         if ((try seen.getOrPut(arena, canonical)).found_existing) continue;
-        const original_before = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch null;
         const imported = !roots.contains(path);
-        switch (try handler_tools.runWithDiagnostics(arena, io, env, err, if (imported) .lint_fix_import else .lint_fix, path, &diagnostics)) {
+        switch (try handler_tools.runWithDiagnostics(arena, io, env, err, if (imported) .lint_fix_import else .lint_fix, path, &lint_report)) {
             .status => |result| status = @max(status, @intFromEnum(result)),
             .unsupported => |reason| return refuse(io, env, err, reason),
         }
-        const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch continue;
-        if (original_before) |before| if (!std.mem.eql(u8, before, text)) continue;
-        var analysis: zxsh.Analysis = undefined;
-        const preparation = zxsh.prepareScriptAnalyzed(arena, io, env, path, text, .lint, &analysis) catch continue;
-        if (preparation != .prepared or preparation.prepared != .program) continue;
-        const source = preparation.prepared.program.source;
-        const infer_returns = discovery.inferPureReturns(path) catch false;
-        var keyed: @import("xsht_discovery.zig").KeyedRules = discovery.keyedRules(path, &.{}) catch .{ .item_shorthand = true, .private_effects = true, .env_string = true };
-        keyed.imported = imported;
-        var dead_code: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
-        for (preparation.prepared.program.notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try dead_code.append(arena, note);
-        const collected = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-            try xsht_lint.Findings.collectGated(arena, source, &analysis, infer_returns, keyed),
-            try xsht_lint.Findings.collectReachability(arena, source, &analysis),
-            dead_code.items,
-        });
-        const findings = try discovery.filterLintFindings(source, collected);
-        for (findings) |finding| {
-            if (finding.severity == .note) lint_notes += 1 else lint_findings += 1;
-        }
     }
-    if (lint_findings != 0) status = @max(status, 1);
-    if (lint_notes != 0) {
-        try err.print("xsht lint: {d} finding{s}, {d} note{s}\n", .{ lint_findings, if (lint_findings == 1) "" else "s", lint_notes, if (lint_notes == 1) "" else "s" });
+    if (lint_report.notes != 0) {
+        try err.print("xsht lint: {d} finding{s}, {d} note{s}\n", .{ lint_report.findings, if (lint_report.findings == 1) "" else "s", lint_report.notes, if (lint_report.notes == 1) "" else "s" });
     }
     const elapsed = inSeconds(elapsedNanos(io, started));
     try err.print("xsht lint: {d} {s} in {d:.2}s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix {d:.2}s)\n", .{ seen.count(), if (seen.count() == 1) "file" else "files", elapsed, elapsed });

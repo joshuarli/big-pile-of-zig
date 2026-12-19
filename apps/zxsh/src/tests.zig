@@ -14314,6 +14314,39 @@ test "path scope lints preserve result tails and refuse unsafe cleanup and no-cl
     try testing.expectEqualStrings(unchanged, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
 }
 
+test "lint fixes a dependency without counting new suggestions in the unchanged importer" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const cases = [_]struct { module: []const u8, entry: []const u8, fixed: []const u8 }{
+        .{
+            .module = "type Choice = Selected(Int) | Empty\n",
+            .entry = "use choice as c\n",
+            .fixed = "enum Choice {",
+        },
+        .{
+            .module = "##! Choices.\n## Public choice.\nexport type Choice = Selected(Int) | Empty\n## Same identity.\nexport type Alias = Choice\n",
+            .entry = "use choice as c\nlet item: c.Alias = c.Selected(7)\nmatch item { c.Selected(n) => print $n; c.Empty => print \"empty\" }\n",
+            .fixed = "export enum Choice {",
+        },
+    };
+    for (cases) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "choice.xsh", .data = case.module });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "entry.xsh", .data = case.entry });
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "lint", "--fix", "entry.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+        try testing.expectEqualStrings(case.entry, try tmp.dir.readFileAlloc(testing.io, "entry.xsh", arena, .limited(4096)));
+        const module = try tmp.dir.readFileAlloc(testing.io, "choice.xsh", arena, .limited(4096));
+        try testing.expect(std.mem.indexOf(u8, module, case.fixed) != null);
+    }
+}
+
 test "constructor lints preserve typed callbacks, module aliases, field order and ambiguous arguments" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -14424,6 +14457,7 @@ test "constructor lints preserve typed callbacks, module aliases, field order an
     });
     try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, combined.term);
     try testing.expect(std.mem.indexOf(u8, combined.stderr, "err[check.inferred-variant]") != null);
+    try testing.expect(std.mem.indexOf(u8, combined.stderr, "comparison.xsh:2:12") != null);
     try testing.expectEqualStrings(comparison, try tmp.dir.readFileAlloc(testing.io, "comparison.xsh", arena, .limited(4096)));
 }
 
