@@ -313,7 +313,22 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         },
         .env_scope => |scope| if (!try writeEnvScope(arena, out, source, scope, width, indent)) return false,
         .if_let => |branch| {
-            if (branch.continuation or branch.otherwise == null or branch.fields != null or branch.ty != null) return false;
+            if (branch.continuation) {
+                const failure = branch.otherwise orelse return false;
+                if (desugar_expansion or branch.pattern != .present or branch.fields != null or failure.fallback_binding != null or
+                    containsComment(source.text[statement.span.start..failure.span.start])) return false;
+                try out.writeAll("guard let ");
+                try out.writeAll(branch.name orelse "_");
+                if (branch.ty) |ty| {
+                    try out.writeAll(": ");
+                    if (!try writeTypeExpr(arena, out, source, ty)) return false;
+                }
+                try out.writeAll(" = ");
+                if (!try writeExpr(arena, out, source, branch.value, width, indent)) return false;
+                try out.writeAll(" else ");
+                return writeBranch(arena, out, source, failure, width, indent);
+            }
+            if (branch.otherwise == null or branch.fields != null or branch.ty != null) return false;
             if (containsComment(source.text[statement.span.start..branch.then.span.start]) or
                 containsComment(source.text[branch.then.span.end..branch.otherwise.?.span.start])) return false;
             try out.writeAll("if let ");
@@ -1116,7 +1131,7 @@ fn writeScalarMatch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
         const span = arm.arm_span orelse return false;
         if (span.start < cursor or arm.guard != null or arm.type_pattern != null or arm.facet != null or
             arm.error_fields != null or arm.error_literals.len != 0 or
-            (arm.pattern == null and arm.structural_pattern == null and !arm.wildcard and arm.constructor == null)) return false;
+            (arm.pattern == null and arm.structural_pattern == null and !arm.wildcard and arm.constructor == null and arm.binding == null)) return false;
         const gap = source.text[cursor..span.start];
         if (multiline) {
             try out.writeByte('\n');
@@ -1899,6 +1914,8 @@ fn writeArmHead(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sour
             try out.writeAll(" | ");
             if (!try writeExpr(arena, out, source, alternative, width, indent)) return false;
         }
+    } else if (arm.binding) |binding| {
+        try out.writeAll(binding.name);
     } else if (arm.wildcard) {
         const raw = source.slice(arm.arm_span orelse return false);
         try out.writeAll(if (std.mem.startsWith(u8, raw, "else")) "else" else "_");

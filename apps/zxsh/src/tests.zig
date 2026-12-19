@@ -13544,6 +13544,134 @@ test "lint top-level const order and inferred private effects match their mutabi
     try testing.expect(std.mem.indexOf(u8, effects.stderr, "lint.prefer-inferred-private-effects") != null);
 }
 
+test "lint fixes narrowed bindings, list reads, emptiness and typed sizes without changing inferred products" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data =
+        \\enum Mode { Fast, Slow }
+        \\
+        \\pure last(items: List[Int], fallback: Int?) -> Int {
+        \\  return 0 when fallback == null
+        \\  let value = fallback
+        \\  if !(items.len() > 0) {
+        \\    return value
+        \\  }
+        \\
+        \\  items[items.len() - 1]
+        \\}
+        \\
+        \\pure fast(mode: Mode?) -> Bool {
+        \\  guard mode != null else {
+        \\    # absent
+        \\    return false
+        \\  }
+        \\  let choice: Mode = mode
+        \\  match choice {
+        \\    Fast => true
+        \\    Slow => false
+        \\  }
+        \\}
+        \\
+        \\let size: UInt = 2 * 1024 * 1024
+        \\let chunk = 4 * 1024
+        \\assert size > (8 * 1024)
+        \\assert last([1], chunk) == 1
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const rules = "lint.prefer-optional-binding,lint.prefer-negative-index,lint.prefer-is-empty,lint.prefer-size-literal";
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", rules, "case.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    const fixed = try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(4096));
+    try testing.expectEqualStrings(
+        \\enum Mode { Fast, Slow }
+        \\
+        \\pure last(items: List[Int], fallback: Int?) -> Int {
+        \\  guard let value = fallback else {
+        \\    return 0
+        \\  }
+        \\  if items.is_empty() {
+        \\    return value
+        \\  }
+        \\
+        \\  items[-1]
+        \\}
+        \\
+        \\pure fast(mode: Mode?) -> Bool {
+        \\  guard let choice = mode else {
+        \\    # absent
+        \\    return false
+        \\  }
+        \\  match choice {
+        \\    Fast => true
+        \\    Slow => false
+        \\  }
+        \\}
+        \\
+        \\let size: UInt = 2MiB
+        \\let chunk = 4 * 1024
+        \\assert size > 8KiB
+        \\assert last([1], chunk) == 1
+        \\
+    , fixed);
+    const formatted = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", "--check", "case.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, formatted.term);
+    const remaining = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", rules, "case.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, remaining.term);
+    try testing.expectEqual(1, std.mem.count(u8, remaining.stderr, "warn[lint."));
+    try testing.expect(std.mem.indexOf(u8, remaining.stderr, "warn[lint.prefer-size-literal]") != null);
+}
+
+test "lint retains comments, writes, distinct list paths, dynamic offsets and non-size products" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const source =
+        \\proc check(a: List[Int], b: List[Int], n: Int, fallback: Int?) -> Int {
+        \\  return 0 when fallback == null # manual
+        \\  let value = fallback
+        \\  var copy = a
+        \\  copy[copy.len() - 1] = b[a.len() - 1]
+        \\  let another = a[a.len() - n]
+        \\  if a.len() == 1 {
+        \\    return n
+        \\  }
+        \\  let size = 2 * 3 * 1024
+        \\  let ignored = n * (4 * 1024)
+        \\  for i in range(2 * 1024) {
+        \\    print $i
+        \\  }
+        \\  size + value + another + ignored
+        \\}
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = source });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const rules = "lint.prefer-optional-binding,lint.prefer-negative-index,lint.prefer-is-empty,lint.prefer-size-literal";
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", rules, "case.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+    try testing.expectEqual(1, std.mem.count(u8, result.stderr, "warn[lint."));
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "needs a manual rewrite") != null);
+    try testing.expectEqualStrings(source, try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(4096)));
+}
+
 test "lint rewrites only direct line reads and provably nonempty writes" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
