@@ -5614,7 +5614,6 @@ test "UInt widens to nullable Int without widening nullable or unrelated inputs"
     const widen: u32 = for (mutable.functions, 0..) |function, i| {
         if (std.mem.eql(u8, function.name, "widen")) break @intCast(i);
     } else return error.TestUnexpectedResult;
-    // Forge a return of the Bool parameter into the same nullable Int.
     mutable.code[mutable.find(widen, .ret)].a = 1;
     try expectRejected(arena, mutable.program(), "return value does not match the return type");
 }
