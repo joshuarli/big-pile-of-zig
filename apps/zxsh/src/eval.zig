@@ -1240,6 +1240,9 @@ const TypedError = struct {
     fields: []Slot,
     contextual_message: ?Str = null,
     process_exit: ?u32 = null,
+    /// Original process labels can share a nominal variant. As for
+    /// ResultFailure.kind_label, these are static or owned by the machine arena.
+    process_kind: ?[]const u8 = null,
     /// The cause and contexts it carried as a failure, kept when a match
     /// takes it out of an `Err` so a later `Err(value)` restores them.
     annotations: ?*FailureAnnotations = null,
@@ -3318,11 +3321,12 @@ const Machine = struct {
         errdefer if (message) |value| self.release(.{ .str = value });
         const copy = try self.heap.create(TypedError);
         if (failure.annotations) |annotations| annotations.refs += 1;
-        copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .annotations = failure.annotations };
+        copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .process_kind = typed.process_kind, .annotations = failure.annotations };
         return copy;
     }
 
     fn namedFailureLabel(self: *Machine, value: *const TypedError) Error![]const u8 {
+        if (value.process_kind) |kind| return kind;
         const identity: ErrorVariantIdentity = .{ .family = value.family, .variant = value.variant };
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         const variant = family.variants[value.variant];
@@ -3685,7 +3689,8 @@ const Machine = struct {
                 errdefer if (message) |text| self.release(.{ .str = text });
                 const annotations = if (typed.annotations) |notes| try self.transferAnnotations(notes, span) else null;
                 errdefer if (annotations) |notes| self.releaseAnnotations(notes);
-                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit, .annotations = annotations };
+                const kind = if (typed.process_kind) |label| try self.arena.dupe(u8, label) else null;
+                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit, .process_kind = kind, .annotations = annotations };
                 break :blk .{ .typed_error = copy };
             },
             .result_fail => |failure| blk: {
@@ -6396,7 +6401,7 @@ const Machine = struct {
         for (value.fields, fields) |field, *copy| copy.* = share(field);
         errdefer for (fields) |field| self.release(field);
         const replacement = try self.heap.create(TypedError);
-        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit };
+        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit, .process_kind = value.process_kind };
         self.release(.{ .typed_error = value });
         failure.typed = replacement;
         failure.rendered_trace = null;
@@ -12433,6 +12438,7 @@ const Machine = struct {
         for (self.p.types, 0..) |desc, family| {
             if (desc != .error_family or !@import("types.zig").isProcessErrorFamily(desc.error_family)) continue;
             failure.result_fail.typed = try self.messageErrorPayload(@enumFromInt(family), @import("types.zig").processErrorVariant(kind), message);
+            failure.result_fail.typed.?.process_kind = kind;
             break;
         }
         return failure;
@@ -17095,6 +17101,7 @@ const Machine = struct {
             if (!@import("types.zig").isProcessErrorFamily(family)) break :process_error null;
             const payload = try self.messageErrorPayload(variant.family, variant.variant, captured.detail.text.bytes);
             payload.process_exit = captured.process_exit;
+            payload.process_kind = captured.label;
             if (captured.process_exit) |code| {
                 for (family.variants[variant.variant].fields, payload.fields) |field, *value| {
                     if (std.mem.eql(u8, field.name, "status")) value.* = .{ .process_status = .{ .exited = code } };
@@ -21487,8 +21494,7 @@ const Machine = struct {
                     }
                 },
                 .failure_kind => {
-                    const source = s[inst.b];
-                    const name = if (source == .result_fail) source.result_fail.kindName() else try self.namedFailureLabel(source.typed_error);
+                    const name = try self.namedFailureLabel(s[inst.b].typed_error);
                     self.store(&s[inst.a], staticText(name));
                 },
                 .failure_message => {
@@ -22437,14 +22443,6 @@ const Machine = struct {
                     for (args) |operand| plan.items.appendAssumeCapacity(if (operand == ir.none) @as(Slot, .none) else share(s[operand]));
                     self.store(&s[inst.a], .{ .command = plan });
                 },
-                .process_run => {
-                    if (self.host.trace != null and inst.span != ir.none) try self.traceApi("module.process.run", inst.span);
-                    self.commandPlan(s, inst, inst.b, null) catch |err| {
-                        try self.traceReturned();
-                        return err;
-                    };
-                    if (self.interrupted_trace == null) try self.traceReturned();
-                },
                 .spawn_operand_check => try self.checkSpawnOperand(s[inst.a], @enumFromInt(inst.b), inst.span),
                 .spawn_env_list => {
                     var joined: std.ArrayList(u8) = .empty;
@@ -22452,14 +22450,30 @@ const Machine = struct {
                     _ = try self.overlayEnvironmentList(s[inst.b], self.p.slot_types[f.slots.start + inst.b], &joined, inst.span);
                     self.store(&s[inst.a], try self.ownStr(try joined.toOwnedSlice(self.heap)));
                 },
-                .spawn, .process_call => {
-                    if (inst.op == .spawn) try self.spawnChild(s, inst) else try self.processCall(s, inst);
-                    if ((inst.op == .spawn or inst.c == @intFromEnum(ir.ProcessCall.wait)) and s[inst.a] == .result_fail) {
+                .spawn, .process_run, .process_call => {
+                    switch (inst.op) {
+                        .spawn => try self.spawnChild(s, inst),
+                        .process_run => {
+                            if (self.host.trace != null and inst.span != ir.none) try self.traceApi("module.process.run", inst.span);
+                            self.commandPlan(s, inst, inst.b, null) catch |err| {
+                                try self.traceReturned();
+                                return err;
+                            };
+                            if (self.interrupted_trace == null) try self.traceReturned();
+                        },
+                        .process_call => try self.processCall(s, inst),
+                        else => unreachable,
+                    }
+                    if ((inst.op != .process_call or inst.c == @intFromEnum(ir.ProcessCall.wait)) and s[inst.a] == .result_fail) {
                         const failure = s[inst.a].result_fail;
                         const result_type = self.p.slot_types[f.slots.start + inst.a];
                         const family = self.p.types[@intFromEnum(result_type)].typed_result.failure;
                         const variant = @import("types.zig").processErrorVariant(failure.kindName());
-                        if (failure.typed == null) failure.typed = try self.messageErrorPayload(family, variant, (try failure.detail.display(self.arena)).bytes);
+                        if (failure.typed == null) {
+                            const payload = try self.messageErrorPayload(family, variant, (try failure.detail.display(self.arena)).bytes);
+                            payload.process_kind = failure.kindName();
+                            failure.typed = payload;
+                        }
                     }
                 },
                 .process_exit_code => {
@@ -24141,11 +24155,18 @@ const Machine = struct {
         if (accept) |policy| switch (status) {
             .exited => |code| if (!policy.codes.isSet(code)) {
                 const message = try std.fmt.allocPrint(self.arena, "`{s}` exited with unaccepted status {d}", .{ policy.target.bytes, code });
-                return try self.failureValue(message, "unexpected-exit", span);
+                const failure = try self.processErrorValue(message, "unexpected-exit", span);
+                if (failure.result_fail.typed) |typed| {
+                    typed.process_exit = code;
+                    typed.fields[1] = .{ .process_status = status };
+                }
+                return failure;
             },
             .signal => |signal| {
                 const message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ policy.target.bytes, signal });
-                return try self.failureValue(message, "signal", span);
+                const failure = try self.processErrorValue(message, "signal", span);
+                if (failure.result_fail.typed) |typed| typed.fields[1] = .{ .process_status = status };
+                return failure;
             },
             .exec => unreachable,
         };
