@@ -217,6 +217,145 @@ test "inferred list literals widen to Any without weakening declared items" {
     try expectDiagnostic(state.allocator(), "let values = [true, 1]\n", "check.type-mismatch");
 }
 
+test "generic command arguments validate words and input at each call" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const plan = "pure plan(word, input) { process.command_argv(\"cat\", [\"cat\", word], stdin: input) }\n";
+    const ran = try runCounted(arena, plan ++
+        \\let _ = plan("text", b"data")
+        \\let _ = plan(p"file", p"source")
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectDiagnostic(arena, plan ++ "let _ = plan(5, b\"data\")\n", "check.type-mismatch");
+    try expectDiagnostic(arena, plan ++ "let _ = plan(\"text\", true)\n", "check.type-mismatch");
+}
+
+test "erased Record accepts inferred fields at return and argument boundaries" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure wrap(value) -> Record { {item: value} }
+        \\pure pass(row: Record) -> Record { row }
+        \\pure forward(value) -> Record { pass({item: value}) }
+        \\print (json.encode(wrap(5))?)
+        \\print (json.encode(forward("ok"))?)
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("{\"item\":5}\n{\"item\":\"ok\"}\n", ran.stdout);
+}
+
+test "generic splices constrain list parameters and typed rest arguments" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const extend = "pure extended(items, extra) { [@items, extra] }\n";
+    const ran = try runCounted(arena, extend ++
+        \\proc count(...words: List[Str]) { print (words.len()) }
+        \\proc forward(...words) { count(@words) }
+        \\forward("a", "b")
+        \\assert extended([1], 2) == [1, 2]
+        \\assert extended(["a"], "b") == ["a", "b"]
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2\n", ran.stdout);
+    try expectDiagnostic(arena, extend ++ "let _ = extended(5, 3)\n", "check.type-mismatch");
+}
+
+test "generic guard narrows optional UInt before widening it to Int" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Row = {value: UInt?}
+        \\pure number(row) {
+        \\  if row.value != null {
+        \\    let n: Int = row.value
+        \\    n
+        \\  } else { -1 }
+        \\}
+        \\let some: Row = {value: 2}
+        \\let none: Row = {value: null}
+        \\assert number(some) == 2
+        \\assert number(none) == -1
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "map comprehension keys inferred from fields are checked per call" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const index = "pure by_name(value) { {node.name: node for node in value.nodes} }\n";
+    const ran = try runCounted(arena, index ++ "assert by_name({nodes: [{name: \"k\"}]}).get(\"k\")?.name == \"k\"\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectDiagnostic(arena, index ++ "let _ = by_name({nodes: [{name: [1]}]})\n", "check.type-mismatch");
+}
+
+test "a diverging resource scope contributes only its explicit return" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc select(root: Path, value) [fs, error] {
+        \\  with temporary = fs.tempdir_in(root)? {
+        \\    let selected = {temporary: temporary.host_path()?, value: value}
+        \\    return selected
+        \\  }?
+        \\}
+        \\tempdir parent {
+        \\  let result = select(parent, 3)?
+        \\  assert result.value == 3
+        \\  assert !result.temporary.exists()?
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "an incompatible inferred loop item fails at the callable application" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectDiagnostic(state.allocator(),
+        \\pure last_word(words) -> Str? {
+        \\  var found = null
+        \\  for word in words { found = word }
+        \\  found
+        \\}
+        \\let _ = last_word([1])
+        \\
+    , "check.callable-mismatch");
+}
+
+test "inferred tempdir results preserve generic fields after cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc save(row) [fs, error] {
+        \\  tempdir root {
+        \\    let file = fp"{root}/item"
+        \\    file.write(row.data)?
+        \\    {root: root, data: file.read_text()?, tag: row.tag}
+        \\  }
+        \\}
+        \\
+    ;
+    const ran = try runCounted(arena, source ++
+        \\let a = save({data: "text", tag: 5})?
+        \\let b = save({data: b"bytes", tag: "tag"})?
+        \\assert a.tag == 5 and a.data == "text"
+        \\assert b.tag == "tag" and b.data == "bytes"
+        \\assert !a.root.exists()? and !b.root.exists()?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectDiagnostic(arena, source ++ "let _ = save({data: 5, tag: 1})\n", "check.callable-mismatch");
+}
+
 test "inferred list spread mismatch uses the whole spread span" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
