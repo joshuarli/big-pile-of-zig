@@ -5397,15 +5397,23 @@ test "native tests share module roots with spawned scripts without changing the 
     } else return error.TestUnexpectedResult;
     var out: std.Io.Writer.Allocating = .init(arena);
     var err: std.Io.Writer.Allocating = .init(arena);
+    var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
     const outcome = try zxsh.eval.runTest(arena, .{
         .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
         .executable = "zxsht", .args = &.{}, .env = &env,
         .source = try zxsh.Source.init(arena, "t.xsh", text),
-        .scripts = .{ .xsh_bin = tool, .temp_root = root, .module_path = "/inherited:/configured", .deadline = .none },
+        .scripts = .{ .xsh_bin = tool, .temp_root = root, .module_path = "/inherited:/configured", .deadline = .none, .records = &records },
     }, p, @intCast(index), "child");
     try testing.expectEqualStrings("", err.written());
     try testing.expect(outcome == .passed);
     try testing.expectEqualStrings("/inherited", env.get("XSH_MODULE_PATH").?);
+    try testing.expectEqual(2, records.items.len);
+    for (records.items, [_][]const u8{ "/override", "/inherited:/configured" }) |record, expected| {
+        try testing.expect(!record.inherited_environment_changed);
+        try testing.expectEqual(1, record.environment.len);
+        try testing.expectEqualStrings("XSH_MODULE_PATH", record.environment[0].name);
+        try testing.expectEqualStrings(expected, record.environment[0].value);
+    }
 }
 
 test "indexing a module with a runtime key is named as unsupported" {

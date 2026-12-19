@@ -2177,13 +2177,12 @@ pub const TestOutcome = union(enum) {
 /// top level, then the test. Output goes to the host's writers.
 pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32, name: []const u8) Error!TestOutcome {
     var counting: Counting = .{ .child = host.gpa };
-    var environment: Environment = .{ .base = host.env };
+    const module_path = if (host.scripts) |scripts| scripts.module_path else null;
+    var configured = if (module_path != null) try host.env.clone(counting.allocator()) else null;
+    defer if (configured) |*env| env.deinit();
+    if (configured) |*env| try env.put("XSH_MODULE_PATH", module_path.?);
+    var environment: Environment = .{ .base = if (configured) |*env| env else host.env };
     defer environment.deinit();
-    // Ordinary commands inherit the test's environment too. Install the
-    // combined roots on its private copy, leaving the worker unchanged.
-    if (host.scripts) |scripts| if (scripts.module_path) |path| {
-        try (try environment.mutable(counting.allocator())).put("XSH_MODULE_PATH", path);
-    };
     var execution_host = host;
     execution_host.environment = &environment;
     var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = execution_host, .p = p };
@@ -24635,6 +24634,11 @@ const Machine = struct {
                 if (host.records != null) try overrides.append(record_arena, .{ .name = try record_arena.dupe(u8, field.name), .value = try record_arena.dupe(u8, text) });
             }
         }
+        if (host.records != null) if (host.module_path) |module_path| {
+            for (overrides.items) |entry| {
+                if (std.mem.eql(u8, entry.name, "XSH_MODULE_PATH")) break;
+            } else try overrides.append(record_arena, .{ .name = "XSH_MODULE_PATH", .value = try record_arena.dupe(u8, module_path) });
+        };
         const written = if (ops[6] != ir.none) s[ops[6]].str.bytes else "";
         const path = try self.scriptPath(host.temp_root, if (written.len == 0) "script.xsh" else written);
         std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = s[ops[1]].str.bytes }) catch
