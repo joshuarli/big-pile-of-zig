@@ -25431,7 +25431,18 @@ const Checker = struct {
             }
             if (std.mem.eql(u8, call.callee, "abort")) {
                 const single_arg = call.args.len == 1 and call.named.len == 0;
-                if (single_arg) _ = try self.checkDiagnosticArgument(call.args[0]);
+                const status_type = if (single_arg) try self.checkDiagnosticArgument(call.args[0]) else .poison;
+                // Replacing a call with control flow requires a real statement
+                // and permission to perform the process effect in this scope.
+                const declared = if (self.ctx.func) |index| self.facts.funcs[index].declared else null;
+                const replacement = if (single_arg and self.ctx.statement_root == e.id and status_type == .int and
+                    self.ctx.kind != .pure and !self.ctx.parallel_worker and self.ctx.pure_callback_scope == null and
+                    self.ctx.deferred_action != e.id and (declared == null or allows(declared.?, .process)) and
+                    self.excludedBy(self.ctx.excluded, .process) == null and
+                    std.mem.indexOfScalar(u8, self.source.slice(e.span), '#') == null)
+                    try self.diags.fmt("exit {s}", .{self.source.slice(call.args[0].span)})
+                else
+                    null;
                 const force = for (call.named) |arg| {
                     if (std.mem.eql(u8, arg.name, "force")) break true;
                 } else false;
@@ -25447,10 +25458,8 @@ const Checker = struct {
                         &.{"`exit` is a statement: move the exit out of this expression, for example into a `guard ... else { exit STATUS }`"}
                     else
                         &.{},
-                    .help = if (single_arg and self.ctx.statement_root == e.id)
-                        try self.diags.fmt("use the `exit` statement -> exit {s}", .{self.source.slice(call.args[0].span)})
-                    else
-                        null,
+                    .fix_edit = if (replacement) |text| .{ .span = e.span, .replacement = text } else null,
+                    .help = if (replacement) |text| try self.diags.fmt("use the `exit` statement -> {s}", .{text}) else null,
                 });
                 return .poison;
             }

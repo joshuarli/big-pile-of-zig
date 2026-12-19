@@ -5677,13 +5677,26 @@ const Parser = struct {
             if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread) {
                 descending = markStageSpread(args.positional[0], .desc);
             } else {
-                if (args.positional.len > @as(usize, @intFromBool(by != null)) or args.named.len > 1 or
-                    (args.named.len == 1 and !std.mem.eql(u8, args.named[0].name, "desc"))) return self.unsupported(pipe, "the `|>` operator");
-                if (args.named.len == 1) descending = args.named[0].value;
-                if (args.positional.len == 1) {
-                    named_key = args.positional[0];
-                    if (named_key.?.kind != .name) return self.unsupported(pipe, "the `|>` operator");
+                if (args.positional.len > @as(usize, @intFromBool(by != null))) return self.unsupported(pipe, "the `|>` operator");
+                if (args.positional.len == 1) named_key = args.positional[0];
+                for (args.named) |arg| {
+                    const target = if (std.mem.eql(u8, arg.name, "desc"))
+                        &descending
+                    else if (by != null and std.mem.eql(u8, arg.name, "block"))
+                        &named_key
+                    else
+                        return self.unsupported(pipe, "the `|>` operator");
+                    if (target.* != null) {
+                        const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{arg.name});
+                        return self.fail("check.stream-callable", message, arg.span, message);
+                    }
+                    target.* = arg.value;
+                    if (target == &named_key and self.tok.tag == .lbrace) {
+                        const message = "stage accepts either a block or a named callable";
+                        return self.fail("check.stream-callable", message, arg.span, message);
+                    }
                 }
+                if (named_key) |key| if (key.kind != .name) return self.unsupported(pipe, "the `|>` operator");
             }
             end = args.close;
         }

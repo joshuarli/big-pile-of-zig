@@ -519,15 +519,8 @@ pub const Findings = struct {
         }
     }
 
-    fn stageCallable(self: *Findings, value: *const ast.Expr, pipeline: anytype) !void {
-        _ = value;
-        if (pipeline.named_callback != null) return;
-        const accepted = switch (pipeline.stage) {
-            .map, .where, .flat_map, .each, .tee, .any, .all => true,
-        };
-        if (!accepted) return;
-        if (pipeline.binding.len == 0 or pipeline.binding[0] == 0) return;
-        const block = pipeline.body;
+    fn stageCallable(self: *Findings, stage: []const u8, stage_span: Span, binding: []const u8, block: *const ast.Block) !void {
+        if (self.check_failed or binding.len == 0 or binding[0] == 0) return;
         if (block.excess_parameter != null or block.stmts.len != 1) return;
         const stmt = block.stmts[0];
         if (stmt.kind != .expr) return;
@@ -536,16 +529,24 @@ pub const Findings = struct {
         if (self.analysis.facts.calls[call_expr.id] == std.math.maxInt(u32)) return;
         const call = call_expr.kind.call;
         if (call.args.len != 1 or call.named.len != 0) return;
-        if (call.args[0].kind != .name or !std.mem.eql(u8, call.args[0].kind.name, pipeline.binding)) return;
-        const stage_span = pipeline.stage_span;
+        if (!exprIsDirectName(call.args[0], binding)) return;
         if (std.mem.indexOfScalar(u8, self.source.slice(stage_span), '#') != null) return;
         const prefix = std.mem.trimEnd(u8, self.source.text[stage_span.start..block.span.start], " \t\r\n");
         const callee = self.source.slice(call.callee_span);
-        const replacement = if (prefix.len != 0 and prefix[prefix.len - 1] == ')' and std.mem.indexOfScalar(u8, prefix, '(') != null)
-            try std.fmt.allocPrint(self.arena, "{s}, block: {s})", .{ prefix[0 .. prefix.len - 1], callee })
-        else
-            try std.fmt.allocPrint(self.arena, "{s}({s})", .{ if (pipeline.stage == .flat_map) "flat-map" else @tagName(pipeline.stage), callee });
-        try self.add("lint.stage-callable", "transparent stream block can name its callable directly", "use the same checked one-item call", stage_span, .{ .span = stage_span, .replacement = replacement });
+        const replacement = configured: {
+            if (std.mem.indexOfScalar(u8, prefix, '(')) |open| {
+                if (prefix[prefix.len - 1] != ')') return;
+                const args = std.mem.trim(u8, prefix[open + 1 .. prefix.len - 1], " \t\r\n");
+                if (args.len != 0) {
+                    const comma = if (args[args.len - 1] == ',') "" else ",";
+                    break :configured try std.fmt.allocPrint(self.arena, "{s}({s}{s} block: {s})", .{ stage, args, comma, callee });
+                }
+            }
+            break :configured try std.fmt.allocPrint(self.arena, "{s}({s})", .{ stage, callee });
+        };
+        const edit: Edit = .{ .span = stage_span, .replacement = replacement };
+        if (!try self.probeEditClean(edit)) return;
+        try self.add("lint.stage-callable", "transparent stream block can name its callable directly", "use the same checked one-item call", stage_span, edit);
         self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use named stage callable -> {s}", .{replacement});
     }
 
@@ -654,6 +655,65 @@ pub const Findings = struct {
             });
         }
         try self.dollarInExpressionString(expr, raw);
+    }
+
+    // Const selection precedes scope collection. Reserve literals with
+    // possible holes there, then require all roots to resolve before fixing.
+    fn interpolationCandidate(self: *Findings, expr: *const ast.Expr, require_scope: bool) ?Span {
+        const raw = self.source.slice(expr.span);
+        const prefix: usize = if (expr.kind == .path) 1 else 0;
+        if (raw.len < prefix + 2 or raw[prefix] != '"' or (prefix == 1 and raw[0] != 'p')) return null;
+        if (std.mem.indexOfScalar(u8, raw, '{') == null) return null;
+        var first: ?Span = null;
+        var i = prefix + 1;
+        while (i < raw.len - 1) {
+            const byte = raw[i];
+            if (byte == '\\') {
+                if (std.mem.startsWith(u8, raw[i..], "\\u{")) {
+                    i = (std.mem.indexOfScalarPos(u8, raw, i + 3, '}') orelse return null) + 1;
+                } else i += 2;
+                continue;
+            }
+            if (byte != '{' and byte != '}') {
+                i += 1;
+                continue;
+            }
+            if (raw[i + 1] == byte) {
+                i += 2;
+                continue;
+            }
+            if (byte == '}') return null;
+            const end = std.mem.indexOfScalarPos(u8, raw, i + 1, '}') orelse return null;
+            var names = std.mem.splitScalar(u8, raw[i + 1 .. end], '.');
+            const root = names.next().?;
+            if (!bareFieldLabel(root) or (require_scope and !self.nameInScope(root))) return null;
+            while (names.next()) |field| if (!bareFieldLabel(field)) return null;
+            if (first == null) first = .{ .start = expr.span.start + @as(u32, @intCast(i)), .end = expr.span.start + @as(u32, @intCast(end + 1)) };
+            i = end + 1;
+        }
+        return first;
+    }
+
+    fn missingFPrefix(self: *Findings, expr: *const ast.Expr) !void {
+        const span = self.interpolationCandidate(expr, true) orelse return;
+        const raw = self.source.slice(expr.span);
+        if (std.mem.indexOf(u8, raw, "f\\\"") != null or
+            (std.mem.startsWith(u8, raw, "\"\"\"") and std.mem.indexOf(u8, raw, "f\"") != null)) return;
+        const hole = self.source.slice(span);
+        const name = std.mem.sliceTo(hole[1 .. hole.len - 1], '.');
+        const replacement = try std.mem.concat(self.arena, u8, &.{ "f", raw });
+        const edit: Edit = .{ .span = expr.span, .replacement = replacement };
+        if (!try self.probeEditClean(edit)) return;
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = "lint.missing-f-prefix",
+            .message = try std.fmt.allocPrint(self.arena, "`{{{s}}}` is literal text without the `f` prefix", .{name}),
+            .label = try std.fmt.allocPrint(self.arena, "`{s}` is a binding in scope", .{name}),
+            .span = span,
+            .primary_marker = '^',
+            .fix_edit = edit,
+            .help = try std.fmt.allocPrint(self.arena, "use `{s}\"...\"` to interpolate -> {s}", .{ if (expr.kind == .path) "fp" else "f", replacement }),
+        });
     }
 
     fn dollarInExpressionString(self: *Findings, expr: *const ast.Expr, raw: []const u8) !void {
@@ -994,7 +1054,9 @@ pub const Findings = struct {
                 },
                 .string => |literal| if (!self.prefer_conversion) {
                     try self.stringLiteral(value, literal);
+                    if (!self.check_failed) try self.missingFPrefix(value);
                 },
+                .path => if (!self.prefer_conversion and !self.check_failed) try self.missingFPrefix(value),
                 .fstring => |parts| if (!self.prefer_conversion and !self.suppress_expression_rules) try self.redundantSingleInterpolation(value, parts, false),
                 .fpath => |parts| if (!self.prefer_conversion and !self.suppress_expression_rules) try self.redundantSingleInterpolation(value, parts, true),
                 .field => |field| if (!self.prefer_conversion and self.keyed.env_string) {
@@ -1005,12 +1067,17 @@ pub const Findings = struct {
                     }
                 },
                 .pipeline => |p| if (!self.prefer_conversion) {
-                    try self.stageCallable(value, p);
+                    if (p.named_callback == null) try self.stageCallable(if (p.stage == .flat_map) "flat-map" else @tagName(p.stage), p.stage_span, p.binding, p.body);
                     try self.prepareStreamPredicate(value, p);
                     if (self.keyed.item_shorthand) try self.itemShorthand(p.body, p.binding, p.binding_span, p.stage_span.start);
                 },
                 .count_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, p.stage.start),
-                .sort_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) if (p.key) |key| try self.itemShorthand(key.body, key.binding, key.binding_span, p.stage.start),
+                .sort_pipeline => |p| if (!self.prefer_conversion) {
+                    if (p.key) |key| {
+                        if (key.named == null) try self.stageCallable("sort-by", p.stage, key.binding, key.body);
+                        if (self.keyed.item_shorthand) try self.itemShorthand(key.body, key.binding, key.binding_span, p.stage.start);
+                    }
+                },
                 .key_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, p.stage.start),
                 .parallel_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.callback.body, p.callback.binding, p.callback.binding_span, p.stage.start),
                 .binary => |binary| if (!self.prefer_conversion) {
@@ -2501,7 +2568,7 @@ pub const Findings = struct {
     fn preferConst(self: *Findings, stmt: *const ast.Stmt) !void {
         if (stmt.kind != .let) return;
         const binding = stmt.kind.let;
-        if (binding.constant or binding.mutable or binding.name == null or binding.pipeline_input or !inertLiteral(binding.value)) return;
+        if (binding.constant or binding.mutable or binding.name == null or binding.pipeline_input or !self.inertLiteral(binding.value)) return;
         var start = stmt.span.start;
         if (binding.exported) {
             const prefix = self.source.text[start..binding.name_span.start];
@@ -2549,15 +2616,16 @@ pub const Findings = struct {
         };
     }
 
-    fn inertLiteral(expr: *const ast.Expr) bool {
+    fn inertLiteral(self: *Findings, expr: *const ast.Expr) bool {
         return switch (expr.kind) {
-            .null, .boolean, .int, .uint, .float, .duration, .string, .path, .bytes, .regex => true,
-            .paren => |inner| inertLiteral(inner),
+            .null, .boolean, .int, .uint, .float, .duration, .bytes, .regex => true,
+            .string, .path => self.interpolationCandidate(expr, false) == null,
+            .paren => |inner| self.inertLiteral(inner),
             .list => |items| for (items) |item| {
-                if (item.kind == .spread or !inertLiteral(item)) break false;
+                if (item.kind == .spread or !self.inertLiteral(item)) break false;
             } else true,
             .record => |fields| for (fields) |field| {
-                if (!inertLiteral(field.value)) break false;
+                if (!self.inertLiteral(field.value)) break false;
             } else true,
             else => false,
         };
@@ -6062,7 +6130,9 @@ pub const Findings = struct {
                 try self.defaultParameterAnnotations(f);
                 const index = self.analysis.facts.func_index.get(f) orelse return;
                 try self.missingEffects(stmt, f, index);
-                if (self.keyed.private_effects and !self.check_failed and !f.exported) {
+                if (self.keyed.private_effects and !self.check_failed and !f.exported and f.kind != .@"test" and
+                    !(f.kind == .proc and std.mem.eql(u8, f.name, "main")))
+                {
                     if (f.effects) |effects| {
                         const info = self.analysis.facts.funcs[index];
                         var declared: zxsh.check.EffectSet = .empty;
