@@ -10144,7 +10144,7 @@ const Checker = struct {
                 } else {
                     const view = self.facts.table.view();
                     const desc = view.desc(ty);
-                    const schema = ty == .erased_record or ty == .rel_path or desc == .list or desc == .map or desc == .set or desc == .enumeration or desc == .@"union" or desc == .nonempty;
+                    const schema = ty == .erased_record or ty == .rel_path or desc == .record or desc == .list or desc == .map or desc == .set or desc == .enumeration or desc == .@"union" or desc == .nonempty;
                     const validated = desc == .nonempty or ty == .rel_path;
                     const source_ok = subject == .any or (validated and (view.desc(subject) == .list or view.desc(subject) == .nonempty or subject == .path or subject == .rel_path));
                     if (constructed != null or !source_ok or (!ty.isScalar() and ty != .null and !schema)) {
