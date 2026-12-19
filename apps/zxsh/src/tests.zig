@@ -9362,6 +9362,50 @@ test "nested match arms complete the enclosing Result" {
     try runUnderAllocator(testing.allocator, program, 0);
 }
 
+test "process.parent_pid returns the host parent as a fallible process observation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc read() [process] -> Result[Int, Error] { process.parent_pid() }
+        \\let parent = read()?
+        \\assert parent == process.parent_pid()?
+        \\print $parent
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings(try std.fmt.allocPrint(arena, "{d}\n", .{std.c.getppid()}), ran.stdout);
+    const program = try zxsh.prepare(arena, "parent.xsh", source, .run);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "process.parent_pid checks the effect, argument list and Result type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "pure read() -> Result[Int, Error] { process.parent_pid() }\n", "check.pure-effect");
+    try expectDiagnostic(arena, "proc read() [error] -> Result[Int, Error] { process.parent_pid() }\n", "check.effect-violation");
+    try expectDiagnostic(arena, "let _ = process.parent_pid(1)\n", "check.arity");
+    try expectDiagnostic(arena, "let _ = process.parent_pid(pid: 1)\n", "check.arity");
+    try expectDiagnostic(arena, "let _: Int = process.parent_pid()\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "let _: Result[Str, Error] = process.parent_pid()\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "let _: Result[Int, ProcessError] = process.parent_pid()\n", "check.type-mismatch");
+}
+
+test "the verifier rejects forged process.parent_pid arguments and result slots" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var m = try Mutable.init(arena, try prepared(arena, "let _ = process.parent_pid()\n"));
+    const call = m.code[m.find(0, .host_call)];
+    m.slot_types[m.functions[0].slots.start + call.a] = .int;
+    try expectRejected(arena, m.program(), "bad host call result");
+    var extra = try Mutable.init(arena, try prepared(arena, "let _ = process.group_id(1)\n"));
+    extra.code[extra.find(0, .host_call)].c = call.c;
+    try expectRejected(arena, extra.program(), "bad host call arity");
+}
+
 test "process.run propagates typed policy failures with the rejected status" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
