@@ -172,6 +172,11 @@ fn constantSizeWithinLimit(value: ConstValue, units: *usize, depth: usize) bool 
     return units.* <= 1_048_576;
 }
 
+/// A fixed list can be supplied by its default, but one script argument cannot fill it.
+pub fn defaultMainList(param: ast.Param, ty: Type, view: types.View) bool {
+    return !param.rest and param.default != null and view.desc(ty) == .list;
+}
+
 /// A `proc main` the script calls after its top-level statements because
 /// the last of them does not call it.
 pub const Main = struct {
@@ -3740,6 +3745,12 @@ const Checker = struct {
         }
     }
 
+    fn missingMainSpread(self: *Checker, decl: *const ast.Func) error{OutOfMemory}!void {
+        const message = "proc main must use the spread form `(...argv: List[Str])` to receive script arguments; a fixed parameter of this type cannot bind script arguments in the compact runtime";
+        const brace: Span = .{ .start = decl.body.span.start, .end = decl.body.span.start + 1 };
+        return self.err("compact.main-missing-spread", message, brace, message);
+    }
+
     fn mainTextParameter(self: *const Checker, ty: Type, has_default: bool) bool {
         const item = if (has_default) self.facts.table.view().present(ty) else ty;
         return item == .str or item == .path or (item == .rel_path and ty != item);
@@ -3872,10 +3883,8 @@ const Checker = struct {
                 try self.unsupported(param.span, "this main rest parameter type");
                 return;
             }
-            if (t == .poison or self.mainTextParameter(t, param.default != null)) continue;
-            const message = "proc main must use the spread form `(...argv: List[Str])` to receive script arguments; a fixed parameter of this type cannot bind script arguments in the compact runtime";
-            const brace: Span = .{ .start = info.decl.body.span.start, .end = info.decl.body.span.start + 1 };
-            return self.err("compact.main-missing-spread", message, brace, message);
+            if (t == .poison or self.mainTextParameter(t, param.default != null) or defaultMainList(param, t, self.facts.table.view())) continue;
+            return self.missingMainSpread(info.decl);
         }
         // XSH locates an out-of-range status at the script's first
         // statement: a declaration's own extent, or a statement through the
@@ -6100,6 +6109,13 @@ const Checker = struct {
         @memset(failed_constructor_defaults, false);
         for (func.params, info.params, 0..) |param, *slot, param_index| {
             const ty = slot.*;
+            if (!func.cli and func.kind == .proc and std.mem.eql(u8, func.name, "main") and
+                !param.rest and param.default == null and param_index != 0 and func.params[param_index - 1].default != null)
+            {
+                const message = "required parameters cannot follow defaulted parameters";
+                const span = if (param.ty) |annotation| param.span.join(annotation.span) else param.span;
+                try self.err("check.default-param", message, span, message);
+            }
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
                 info.active_default = default;
@@ -14591,6 +14607,10 @@ const Checker = struct {
                 return self.blockValueExpected(scope.body, if (completion) .proc_completion else .expression, result_expected);
             },
             .block => |b| {
+                if (b.parameters.len != 0) {
+                    const message = "parameter value blocks require a Result fallback";
+                    try self.err("check.fallback-block-context", message, b.parameters[0], message);
+                }
                 const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
                 const context = if (result_expected) |want| context: {
                     const ty = self.facts.table.view().present(want);
@@ -23162,7 +23182,14 @@ const Checker = struct {
     }
 
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
-        if (b.op == .fallback and b.rhs.kind == .block and b.rhs.kind.block.fallback_handler) return self.transferFallbackType(b.lhs, b.rhs);
+        if (b.op == .fallback and b.rhs.kind == .block) {
+            if (b.rhs.kind.block.excess_parameter != null) {
+                const message = "error fallback block requires exactly one parameter";
+                try self.err("check.fallback-block-params", message, b.rhs.span, message);
+                return .poison;
+            }
+            if (b.rhs.kind.block.fallback_handler) return self.transferFallbackType(b.lhs, b.rhs);
+        }
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
             if (operand.kind == .aggregate_pipeline or operand.kind == .sort_pipeline or operand.kind == .count_pipeline or operand.kind == .key_pipeline or
                 operand.kind == .parallel_pipeline or operand.kind == .fold_pipeline or
@@ -26921,15 +26948,19 @@ const Checker = struct {
                 try self.err("check.type-mismatch", "splice item type does not match rest parameter", args[0].span, "splice item type does not match rest parameter");
                 return .poison;
             }
+            const source = args[0].kind.spread;
+            const script_args = source.kind == .name and std.mem.eql(u8, source.kind.name, "args") and terminalMainCall(self.module_statements) == e;
             for (info.params, info.decl.params) |ty, param| {
                 if ((param.rest and self.isList(ty) and (self.itemOf(ty) == .str or self.itemOf(ty) == item)) or (!param.rest and self.mainTextParameter(ty, param.default != null))) continue;
+                if (script_args and defaultMainList(param, ty, self.facts.table.view())) continue;
+                if (script_args and !param.rest and param.default == null) {
+                    try self.missingMainSpread(info.decl);
+                    return .poison;
+                }
                 try self.unsupported(args[0].span, "this main argument spread");
                 return .poison;
             }
-            const source = args[0].kind.spread;
-            const script_args = source.kind == .name and std.mem.eql(u8, source.kind.name, "args");
-            const terminal = terminalMainCall(self.module_statements);
-            try self.facts.main_spreads.put(self.arena, e.id, script_args and terminal == e);
+            try self.facts.main_spreads.put(self.arena, e.id, script_args);
             return info.ret;
         }
         if (info.decl.cli) {
