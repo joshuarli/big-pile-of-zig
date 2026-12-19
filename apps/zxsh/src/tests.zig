@@ -13772,6 +13772,112 @@ test "search path extension is a manual hint only for the same variable" {
     try testing.expectEqualStrings(source, fixed);
 }
 
+test "constructor lints preserve typed callbacks, module aliases, field order and ambiguous arguments" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "kinds.xsh", .data =
+        \\##! Kinds.
+        \\## File kind.
+        \\export enum Kind { File, Binary }
+        \\## Entry.
+        \\export type Entry = {name: Str, kind: Kind, count: Int = 0}
+        \\
+    });
+    const header =
+        \\use kinds as k
+        \\
+        \\type Scale = pure(n: Int) -> Int
+        \\type Holder = {callback: Scale}
+        \\type Pair = {left: Int, right: Int}
+        \\type Maybe = {left: Int?, right: Str?}
+        \\error Broken = Bad(kind: Str, message: Str)
+        \\
+        \\pure double(n: Int) -> Int { n * 2 }
+        \\proc reject() -> Result[Unit, Broken] {
+        \\
+    ;
+    const unchanged =
+        \\let pair = Pair(left: 1, right: 2)
+        \\let nullable = Maybe(left: 1, right: "b")
+        \\let reordered = k.Entry(kind: .File, name: "b")
+        \\let name = "c"
+        \\let pun = k.Entry(name:, kind: .File)
+        \\let inferred = k.Binary
+        \\print holder.callback(4)
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = header ++
+        \\  return Err(Broken.Bad(kind: "broken", message: "no"))
+        \\}
+        \\
+        \\let holder = Holder(callback: double)
+        \\let entry = k.Entry(name: "a", kind: k.File)
+        \\let entries: List[k.Entry] = [{name: "b", kind: k.Binary, count: 1}]
+        \\print (entry.kind == k.File)
+        \\
+    ++ unchanged });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const rules = "lint.prefer-positional-constructor,lint.prefer-inferred-variant";
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", rules, "main.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    const fixed = try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096));
+    try testing.expectEqualStrings(header ++
+        \\  return Err(.Bad(kind: "broken", message: "no"))
+        \\}
+        \\
+        \\let holder = Holder(double)
+        \\let entry = k.Entry("a", .File)
+        \\let entries: List[k.Entry] = [{name: "b", kind: .Binary, count: 1}]
+        \\print (entry.kind == .File)
+        \\
+    ++ unchanged, fixed);
+    const second = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", rules, "main.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, second.term);
+
+    const declined =
+        \\use kinds as k
+        \\let entry = k.Entry(
+        \\  name: "test", # preserve
+        \\  kind: .Binary,
+        \\)
+        \\let entries = [entry]
+        \\let rebuilt = entries |> map { |entry| k.Entry(entry.name, k.File) }
+        \\let untyped = k.Binary
+        \\let any: Any = k.File
+        \\print (rebuilt.len())
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "decline.xsh", .data = declined });
+    const refusal = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", rules, "decline.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, refusal.term);
+    try testing.expectEqual(1, std.mem.count(u8, refusal.stderr, "warn[lint.prefer-positional-constructor]"));
+    try testing.expectEqual(0, std.mem.count(u8, refusal.stderr, "warn[lint.prefer-inferred-variant]"));
+    try testing.expectEqualStrings(declined, try tmp.dir.readFileAlloc(testing.io, "decline.xsh", arena, .limited(4096)));
+
+    const comparison = "use kinds as k\nlet both = k.Binary == k.File\nprint $both\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "comparison.xsh", .data = comparison });
+    const dual = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", rules, "comparison.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, dual.term);
+    try testing.expectEqual(2, std.mem.count(u8, dual.stderr, "warn[lint.prefer-inferred-variant]"));
+    try testing.expectEqual(2, std.mem.count(u8, dual.stderr, "help: select the variant from the expected type"));
+    try testing.expectEqualStrings(comparison, try tmp.dir.readFileAlloc(testing.io, "comparison.xsh", arena, .limited(4096)));
+}
+
 test "lint fixes narrowed bindings, list reads, emptiness and typed sizes without changing inferred products" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

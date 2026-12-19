@@ -119,6 +119,7 @@ pub const Findings = struct {
     parent_expr: ?*const ast.Expr = null,
     parent_stmt: ?*const ast.Stmt = null,
     statement_path: bool = false,
+    in_item_scope: bool = false,
     diagnostics: std.ArrayList(zxsh.diag.Diagnostic) = .empty,
     named_messages: std.ArrayList(struct { family: []const u8, variant: []const u8 }) = .empty,
     function: ?u32 = null,
@@ -836,7 +837,9 @@ pub const Findings = struct {
         const previous_expr = self.parent_expr;
         const previous_stmt = self.parent_stmt;
         const previous_path = self.statement_path;
+        const previous_item_scope = self.in_item_scope;
         defer {
+            self.in_item_scope = previous_item_scope;
             self.statement_path = previous_path;
             self.parent_expr = previous_expr;
             self.parent_stmt = previous_stmt;
@@ -872,6 +875,7 @@ pub const Findings = struct {
                 }
                 if (value.kind == .index) try self.preferNegativeIndex(value);
                 if (value.kind == .if_expr) try self.conditionPropagation(value.kind.if_expr.cond);
+                if (!self.check_failed) try self.constructorRules(value);
                 try self.redundantPathParse(value);
                 try self.preferListSplicing(value);
                 try self.mapLiteralChain(value);
@@ -1125,6 +1129,10 @@ pub const Findings = struct {
                 }
             }
         } else if (T == ast.Block) {
+            if (previous_expr) |parent| switch (parent.kind) {
+                .pipeline, .parallel_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .fold_pipeline, .reduce_by => self.in_item_scope = true,
+                else => {},
+            };
             block_mark = self.names.items.len;
             absence_block_mark = self.absence_bindings.items.len;
             byte_block_mark = self.bytes_bindings.items.len;
@@ -5739,6 +5747,8 @@ pub const Findings = struct {
             },
             .@"return" => |value| if (!self.prefer_conversion) if (value) |expr| {
                 if (self.function != null) {
+                    const info = &self.analysis.facts.funcs[self.function.?];
+                    if (!self.check_failed and info.decl.ret != null) try self.expectedVariants(expr, info.ret);
                     try self.redundantOkReturn(expr);
                     if (self.resultReturnIsPath()) try self.resultPathParseRoundtrip(expr);
                     try self.resultRedundantRequire(expr);
@@ -5804,6 +5814,17 @@ pub const Findings = struct {
                     return;
                 };
                 if (!self.prefer_conversion) try self.inferredRequireTarget(b.value, ty);
+                if (!self.prefer_conversion and !self.check_failed) {
+                    const facts = &self.analysis.facts;
+                    if (facts.bindings.get(stmt)) |ref| switch (ref) {
+                        .global => |index| try self.expectedVariants(b.value, facts.globals.items[index]),
+                        .local => |index| if (self.function) |function| {
+                            const locals = facts.funcs[function].locals.items;
+                            if (index < locals.len) try self.expectedVariants(b.value, locals[index]);
+                        },
+                        else => {},
+                    };
+                }
                 if (b.value.kind == .record or b.value.kind == .record_spread or b.value.kind == .record_update) {
                     try self.record(ty, b.value);
                 } else if (b.name != null and !std.mem.eql(u8, b.name.?, "_")) {
@@ -7868,6 +7889,173 @@ pub const Findings = struct {
         const replacement = try self.arena.dupe(u8, replacement_writer.written());
         try self.add("lint.prefer-nested-record-update", "nested record spreads can use disjoint update paths", "the repeated record reads are stable and statically known", expr.span, .{ .span = expr.span, .replacement = replacement });
         self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "replace nested spreads with static field paths -> {s}", .{replacement});
+    }
+
+    fn importedSchema(self: *Findings, receiver: *const ast.Expr, name: []const u8) ?[]const ast.SchemaField {
+        if (receiver.kind != .name) return null;
+        const loaded = self.analysis.loaded orelse return null;
+        var index: usize = 0;
+        for (self.analysis.entry.stmts) |stmt| {
+            if (stmt.kind != .use) continue;
+            const target = loaded.files[0].imports[index];
+            index += 1;
+            if (!std.mem.eql(u8, stmt.kind.use.alias, receiver.kind.name) or target != .module) continue;
+            const module = loaded.parsed[target.module].program orelse return null;
+            for (module.stmts) |member| {
+                if (member.kind != .type_decl) continue;
+                const decl = member.kind.type_decl;
+                if (decl.exported and std.mem.eql(u8, decl.name, name) and decl.parameters.len == 0) return decl.value.record;
+            }
+        }
+        return null;
+    }
+
+    // Empty containers, optional nulls and literals with more than one
+    // possible type can make distinct declared fields interchangeable.
+    fn fieldsOverlap(view: types.View, a: Type, b: Type) bool {
+        if (a == b or a == .any or b == .any or a == .poison or b == .poison) return true;
+        if (view.isOptional(a)) return b == .null or view.isOptional(b) or fieldsOverlap(view, view.present(a), b);
+        if (view.isOptional(b)) return fieldsOverlap(view, b, a);
+        if (view.isUnion(a)) {
+            for (view.desc(a).@"union") |member| if (fieldsOverlap(view, member, b)) return true;
+            return false;
+        }
+        if (view.isUnion(b)) return fieldsOverlap(view, b, a);
+        const left = view.desc(a);
+        const right = view.desc(b);
+        if (left == .variable or right == .variable) return true;
+        return switch (left) {
+            .scalar => switch (a) {
+                .str, .path, .rel_path => b == .str or b == .path or b == .rel_path,
+                .int, .uint => b == .int or b == .uint,
+                .erased_record => right == .record or right == .map,
+                .proc_handle, .pure_handle => right == .callable or right == .function_ref or b == .proc_handle or b == .pure_handle,
+                else => false,
+            },
+            .enumeration => false,
+            .record, .map => right == .record or right == .map or b == .erased_record,
+            .list, .nonempty => right == .list or right == .nonempty,
+            .result, .typed_result => right == .result or right == .typed_result,
+            .error_family, .failure => right == .error_family or right == .failure,
+            .callable, .function_ref => right == .callable or right == .function_ref or b == .proc_handle or b == .pure_handle,
+            else => std.meta.activeTag(left) == std.meta.activeTag(right),
+        };
+    }
+
+    fn positionalConstructor(self: *Findings, expr: *const ast.Expr, named: []const ast.NamedArg, fields: []const types.Field) !void {
+        if (named.len == 0) return;
+        const schema = switch (expr.kind) {
+            .call => |call| blk: {
+                if (call.args.len != 0) return;
+                const decl = self.findTypeDecl(call.callee) orelse return;
+                if (decl.parameters.len != 0) return;
+                break :blk decl.value.record orelse return;
+            },
+            .method => |method| blk: {
+                if (method.args.len != 0) return;
+                break :blk self.importedSchema(method.receiver, method.name) orelse return;
+            },
+            else => return,
+        };
+        if (named.len > schema.len) return;
+        const view = self.analysis.facts.table.view();
+        const filled = try self.arena.alloc(Type, named.len);
+        for (named, 0..) |arg, i| {
+            if (!std.mem.eql(u8, schema[i].name, arg.name) or arg.value.shorthand_span != null or arg.value.span.start == arg.span.start) return;
+            const ty = fields[findFieldIndex(fields, arg.name) orelse return].ty;
+            for (filled[0..i]) |prev| if (fieldsOverlap(view, prev, ty)) return;
+            filled[i] = ty;
+        }
+        try self.add("lint.prefer-positional-constructor", "constructor fields can be passed positionally",
+            "no two of these fields can hold the same value", expr.span, null);
+        const span = named[0].span.join(named[named.len - 1].span);
+        if (std.mem.indexOfScalar(u8, self.source.slice(span), '#') != null) return;
+        var cursor = span.start;
+        var replacement: std.ArrayList(u8) = .empty;
+        for (named) |arg| {
+            try replacement.appendSlice(self.arena, self.source.text[cursor..arg.span.start]);
+            try replacement.appendSlice(self.arena, self.source.text[arg.value.span.start..arg.span.end]);
+            cursor = arg.span.end;
+        }
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.fix_edit = .{ .span = span, .replacement = replacement.items };
+        diagnostic.help = try std.fmt.allocPrint(self.arena, "pass the fields in declaration order -> {s}", .{replacement.items});
+    }
+
+    fn constructorRules(self: *Findings, expr: *const ast.Expr) !void {
+        const facts = &self.analysis.facts;
+        if (expr.kind == .binary and expr.kind.binary.op.isEquality()) {
+            const lhs = unparenLocal(expr.kind.binary.lhs);
+            const rhs = unparenLocal(expr.kind.binary.rhs);
+            if (lhs.kind == .field) try self.expectedVariants(lhs, facts.types[rhs.id]);
+            if (rhs.kind == .field) try self.expectedVariants(rhs, facts.types[lhs.id]);
+            return;
+        }
+        const plan = facts.constructs.get(expr.id) orelse return;
+        const args = switch (expr.kind) {
+            .call => |call| call.args,
+            .method => |method| method.args,
+            else => return,
+        };
+        const named = if (expr.kind == .call) expr.kind.call.named else expr.kind.method.named;
+        const desc = facts.table.desc(facts.types[expr.id]);
+        if (desc != .record or desc.record.len != plan.len) return;
+        try self.positionalConstructor(expr, named, desc.record);
+        // The checked plan is sorted by field name, unlike the declaration.
+        for (plan, desc.record) |source, field| switch (source) {
+            .positional => |i| if (i < args.len) try self.expectedVariants(args[i], field.ty),
+            .named => |i| if (i < named.len) try self.expectedVariants(named[i].value, field.ty),
+            else => {},
+        };
+    }
+
+    fn expectedVariants(self: *Findings, value: *const ast.Expr, expected: Type) error{OutOfMemory}!void {
+        if (self.in_item_scope) return;
+        const facts = &self.analysis.facts;
+        const expr = unparenLocal(value);
+        const ty = facts.table.view().present(expected);
+        const desc = facts.table.desc(ty);
+        switch (expr.kind) {
+            .list => |items| if (desc == .list) {
+                for (items) |item| try self.expectedVariants(item, desc.list);
+            },
+            .record => |fields| if (desc == .record) {
+                for (fields) |field| {
+                    const index = findFieldIndex(desc.record, field.name) orelse continue;
+                    try self.expectedVariants(field.value, desc.record[index].ty);
+                }
+            },
+            .call => |call| if (call.args.len == 1 and call.named.len == 0) {
+                if (std.mem.eql(u8, call.callee, "Err") and desc == .typed_result)
+                    try self.expectedVariants(call.args[0], desc.typed_result.failure);
+                if (std.mem.eql(u8, call.callee, "Ok")) switch (desc) {
+                    .typed_result => |result| try self.expectedVariants(call.args[0], result.item),
+                    .result => |item| try self.expectedVariants(call.args[0], item),
+                    else => {},
+                };
+            },
+            .field, .method => {
+                if (facts.types[expr.id] != ty) return;
+                if (desc == .enumeration) {
+                    if (!facts.enum_constructors.contains(expr.id)) return;
+                } else if (desc != .error_family or facts.builtins[expr.id] != .typed_error) return;
+                const receiver = if (expr.kind == .field) expr.kind.field.target else expr.kind.method.receiver;
+                if (receiver.kind != .name) return;
+                const span = receiver.span;
+                try self.add("lint.prefer-inferred-variant", "the expected type already selects this variant",
+                    "qualifier the expected type makes redundant", span, null);
+                if (self.source.text[span.end] != '.') return;
+                for (self.source.slice(span)) |byte| if (!std.ascii.isAlphanumeric(byte) and byte != '_') return;
+                const before = self.source.text[0..span.start];
+                const trimmed = std.mem.trimEnd(u8, before, " \t\r\n");
+                if (trimmed.len != 0 and std.mem.indexOfScalar(u8, before[trimmed.len..], '\n') != null and
+                    std.mem.indexOfScalar(u8, "([{,", trimmed[trimmed.len - 1]) == null) return;
+                const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+                diagnostic.fix_edit = .{ .span = span, .replacement = "" };
+                diagnostic.help = "select the variant from the expected type";
+            },
+            else => {},
+        }
     }
 
     fn resolveRecordSchema(self: *const Findings, ty: *const ast.TypeExpr, depth: usize) ?[]const ast.SchemaField {
