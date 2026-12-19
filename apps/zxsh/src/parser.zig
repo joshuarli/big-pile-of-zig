@@ -4949,9 +4949,10 @@ const Parser = struct {
 
     fn unterminatedLiteral(self: *Parser, span: Span) Error {
         const path_fmt = std.mem.startsWith(u8, self.text(span), "fp\"");
+        const bytes = std.mem.startsWith(u8, self.text(span), "b\"");
         try self.diags.add(.{
             .phase = 0,
-            .code = if (path_fmt) "lex.unterminated-path-fmt-string" else "lex.unterminated-string",
+            .code = if (path_fmt) "lex.unterminated-path-fmt-string" else if (bytes) "lex.unterminated-bytes" else "lex.unterminated-string",
             .message = if (path_fmt) "unterminated path fmt string literal" else "unterminated string literal",
             .span = span,
             .label = if (path_fmt) "path fmt string literal starts here" else "string literal starts here",
@@ -5022,7 +5023,7 @@ const Parser = struct {
     const EscapeLiteral = enum { text, bytes, glob };
 
     fn invalidStringEscape(self: *Parser, literal: EscapeLiteral, span: Span) Error {
-        if (literal == .glob) return self.fail("lex.invalid-escape", "invalid escape sequence", span, "unsupported escape sequence");
+        if (literal == .glob or literal == .bytes) return self.fail("lex.invalid-escape", "invalid escape sequence", span, "unsupported escape sequence");
         return self.unsupported(span, "this escape");
     }
 
@@ -5045,16 +5046,16 @@ const Parser = struct {
             switch (e) {
                 '\\' => try out.append(self.arena, '\\'),
                 '"' => try out.append(self.arena, '"'),
-                '$' => try out.append(self.arena, '$'),
+                '$' => if (literal == .bytes) return self.invalidStringEscape(literal, esc_span) else try out.append(self.arena, '$'),
                 'n' => try out.append(self.arena, '\n'),
                 'r' => try out.append(self.arena, '\r'),
                 't' => try out.append(self.arena, '\t'),
                 '0' => try out.append(self.arena, 0),
                 'x' => {
                     const hex = t[i..@min(i + 2, span.end)];
-                    const valid = hex.len == 2 and (literal != .glob or (std.ascii.isHex(hex[0]) and std.ascii.isHex(hex[1])));
+                    const valid = hex.len == 2 and (literal == .text or (std.ascii.isHex(hex[0]) and std.ascii.isHex(hex[1])));
                     const value = if (valid) std.fmt.parseInt(u8, hex, 16) catch null else null;
-                    if (value == null) return self.invalidStringEscape(literal, if (literal == .glob) esc_span else .{ .start = i - 2, .end = @min(i + 2, span.end) });
+                    if (value == null) return self.invalidStringEscape(literal, if (literal != .text) esc_span else .{ .start = i - 2, .end = @min(i + 2, span.end) });
                     try out.append(self.arena, value.?);
                     i += 2;
                 },
@@ -7682,10 +7683,11 @@ const Parser = struct {
                     self.advance();
                     return self.parseStringLiteral(t.span);
                 }
-                if (std.mem.startsWith(u8, literal, "b\"") and !std.mem.startsWith(u8, literal, "b\"\"\"")) {
+                if (std.mem.startsWith(u8, literal, "b\"")) {
                     self.advance();
+                    const body = self.quotedBody(t.span, 1);
                     var decoded: std.ArrayList(u8) = .empty;
-                    try self.decodeEscapes(&decoded, self.source.text[0 .. t.span.end - 1], t.span.start + 2, .bytes);
+                    try self.decodeEscapes(&decoded, self.source.text[0..body.end], body.start, .bytes);
                     return self.newExpr(t.span, .{ .bytes = try decoded.toOwnedSlice(self.arena) });
                 }
                 return self.unsupportedLiteral(t.span);
@@ -7695,6 +7697,7 @@ const Parser = struct {
                 if (first == '"') return self.unterminated(t.span.start);
                 if (first == '\'') return self.singleQuoted(t.span.start);
                 if (std.mem.startsWith(u8, self.text(t.span), "rx\"")) return self.unterminatedLiteral(t.span);
+                if (std.mem.startsWith(u8, self.text(t.span), "b\"")) return self.unterminatedLiteral(t.span);
                 if (std.mem.startsWith(u8, self.text(t.span), "g\"")) return self.unterminatedLiteral(t.span);
                 if (std.mem.startsWith(u8, self.text(t.span), "fp\"") or std.mem.startsWith(u8, self.text(t.span), "p\"")) return self.unterminatedLiteral(t.span);
                 return self.expectedExpression();
