@@ -2597,6 +2597,7 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
     baseline or check crashes. --update-baseline records the run, and is
     refused when a file that checked clean no longer does; files that gained
     gaps are printed so the commit can explain them."""
+    run_dir.chmod(0o700)
     tree = TargetTree.at(target)
     print_fixture_tools(fixture_tools())
     results = {path: gaps(tool, tree, path, run_dir / 'check', reference_tool, receipt=receipt) for path in paths}
@@ -3710,7 +3711,10 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
             sys.stdout.close()
             sys.stdout = stdout
     a = ['`a`']
-    run = lambda tool, rows, update=False: quietly(lambda: frontier(tools[tool], target, directory / 'work', update, paths,
+    work = directory / 'work'
+    work.mkdir()
+    work.chmod(0o2700)
+    run = lambda tool, rows, update=False: quietly(lambda: frontier(tools[tool], target, work, update, paths,
                                                                   baseline(tool, rows)))
     # label: (outcome, expected)
     tree = TargetTree.at(target)
@@ -3740,6 +3744,7 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
         'fixture-context-script': ({'tests/fixtures/runtime/assertion-failure.xsh', 'tests/fixtures/runtime/cli-args.xsh'}
                                     <= tree.native_files('tests/xsh/xsh-cli.xsh').keys(), True),
         'frontier-holds': (run('one', {first: a, second: a}), 0),
+        'frontier-staging-setgid-parent': (stat.S_IMODE(work.stat().st_mode), 0o700),
         'frontier-progress-unrecorded': (run('clean-first', {first: a, second: a}), 1),
         'frontier-progress-recorded': (run('clean-first', {first: a, second: a}, update=True), 0),
         'frontier-clean-regression': (run('one', {first: [], second: a}), 1),
