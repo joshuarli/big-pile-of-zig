@@ -1059,9 +1059,6 @@ const Lowerer = struct {
             self.cleanup_depth -= 1;
         };
         const leading = if (input.kind == .take_stream and !self.facts.bound_stream_collections.contains(input.id)) input.kind.take_stream else null;
-        // Range traversal must reach the normal loop checkpoints before a
-        // potentially enormous input is exhausted. A take limit counts items
-        // rather than coordinates, so keep its existing lowering.
         const range = if (leading == null and pipeline.suffix != .take and input_call.kind == .call) self.facts.range_collections.get(input.id) else null;
         const bounded = !streaming or pipeline.suffix == .take;
         const cursor = if (bounded) try self.constInt(0) else ir.none;

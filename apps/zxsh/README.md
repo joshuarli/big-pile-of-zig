@@ -80,7 +80,10 @@ unsupported.
 `zxsht lint --fix FILE` moves legacy guard error-handler parameters after the
 opening brace and rechecks the rewritten file before replacing it. Scoped
 `--only check.bool-statement,check.ignored-result --fix` applies the selected
-checker edits to the named files. `zxsht lint FILE...` and
+checker edits to the named files. When `--only` selects exclusively from
+`lint.prefer-implicit-message`, `lint.positional-error-arguments` and
+`lint.public-result-error`, lint follows imports and `--fix` can edit
+the imported files. `zxsht lint FILE...` and
 `--only lint.dead-code` end with the same timing line as `zxsht check`.
 `zxsht lint --only lint.dead-code FILE...` also reports unreachable statements:
 one finding for each statement sequence, at its first statement after one that
@@ -95,9 +98,10 @@ by Rust XSH at `2c92eebef`. `zxsht highlight` uses the Zig lexer and emits JSON
 Lines. `zxsht grep` compares supported expression patterns against parsed
 source. `zxsht ast` reports parse errors. The Rust arena dump remains unsupported.
 
-`zxsht trace FILE` reports preparation errors with exit 2. A checker error
-includes the empty trace summary. A script that prepares successfully receives
-`zxsh.unsupported` before execution, including scripts that would fail at runtime.
+`zxsht trace FILE` runs the prepared script and reports preparation errors
+with exit 2. In the default text format a checker error includes the empty
+trace summary. Raw text and JSONL traces record signal receipt, hook entry
+and exit, escalation and forwarding for registered hooks.
 
 `Regex.captures` returns the full match followed by its capture groups, with
 empty strings for unmatched groups and an empty list for no match. Captures
