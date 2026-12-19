@@ -6522,6 +6522,28 @@ test "dynamic enum tests refuse nested nominal payloads before lowering" {
     };
 }
 
+test "widened errors retain the declared facets of their own variant" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error FetchError = Refused(port: Int) : PermissionDenied, Timeout, Transient | Usage
+        \\pure delayed(problem: Error) -> Bool {
+        \\  match problem { is Timeout => true, else => false }
+        \\}
+        \\let refused: Error = FetchError.Refused(22)
+        \\assert refused is PermissionDenied == true
+        \\assert refused is Timeout == true
+        \\assert refused is Transient == true
+        \\assert delayed(refused)
+        \\let other: Error = FetchError.Usage("bad input")
+        \\assert other is Timeout == false
+        \\assert other is Transient == false
+        \\assert !delayed(other)
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "facet matches on proven scalar Any values fall through" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

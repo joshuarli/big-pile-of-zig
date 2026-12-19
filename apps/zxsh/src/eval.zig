@@ -1547,6 +1547,14 @@ const Slot = union(enum) {
     set: *ListObj,
     map: *ListObj,
     record: *RecordObj,
+
+    fn errorVariant(self: Slot) ?ErrorVariantIdentity {
+        return switch (self) {
+            .result_fail => |failure| failure.errorVariant(),
+            .typed_error => |typed| .{ .family = typed.family, .variant = typed.variant },
+            else => null,
+        };
+    }
 };
 
 fn cleanupCarriesResource(failure: CleanupFailure) bool {
@@ -3182,9 +3190,11 @@ const Machine = struct {
         return .{ .result_fail = failure };
     }
 
-    fn resultFailureHasNamedFacet(self: *const Machine, failure: *const ResultFailure, name: []const u8) bool {
-        if (ir.ErrorFacet.fromName(name)) |facet| return failure.facets.contains(facet);
-        const identity = failure.errorVariant() orelse return false;
+    fn hasNamedFacet(self: *const Machine, value: Slot, name: []const u8) bool {
+        if (value == .result_fail) {
+            if (ir.ErrorFacet.fromName(name)) |facet| return value.result_fail.facets.contains(facet);
+        }
+        const identity = value.errorVariant() orelse return false;
         const variant = self.p.types[@intFromEnum(identity.family)].error_family.variants[identity.variant];
         for (variant.facets) |facet| if (std.mem.eql(u8, facet, name)) return true;
         return false;
@@ -20980,22 +20990,17 @@ const Machine = struct {
                     } else null;
                 },
                 .is_result_error_variant => {
-                    const value = s[inst.b];
-                    const variant: ?ErrorVariantIdentity = switch (value) {
-                        .result_fail => |failure| failure.errorVariant(),
-                        .typed_error => |typed| .{ .family = typed.family, .variant = typed.variant },
-                        else => null,
-                    };
+                    const variant = s[inst.b].errorVariant();
                     s[inst.a] = .{ .boolean = if (variant) |tag| @intFromEnum(tag.family) == inst.c and tag.variant == inst.d else false };
                 },
                 .is_result_error_facet => {
                     const value = s[inst.b];
                     const facet: ir.ErrorFacet = @enumFromInt(inst.c);
-                    s[inst.a] = .{ .boolean = value == .result_fail and value.result_fail.facets.contains(facet) };
+                    s[inst.a] = .{ .boolean = if (value == .result_fail) value.result_fail.facets.contains(facet) else self.hasNamedFacet(value, facet.name()) };
                 },
                 .is_result_error_named_facet => {
                     const value = s[inst.b];
-                    s[inst.a] = .{ .boolean = value == .result_fail and self.resultFailureHasNamedFacet(value.result_fail, self.p.strings[inst.c]) };
+                    s[inst.a] = .{ .boolean = self.hasNamedFacet(value, self.p.strings[inst.c]) };
                 },
                 .observer_propagate => {
                     if (s[inst.a] != .result_fail) continue;
