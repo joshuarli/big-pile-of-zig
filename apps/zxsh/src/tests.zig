@@ -10572,6 +10572,49 @@ fn runRecoveryFailureUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared) !v
     try testing.expect(std.mem.indexOf(u8, err.written(), "AssertionError.Failed: assertion failed: false: caught 2") != null);
 }
 
+test "try catches eager pipeline capacity failures with host errno and cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\let lowest = 0 - 9223372036854775807 - 1
+        \\let failed = try {
+        \\  defer { print "cleanup" }
+        \\  ["a", "b", "c"] |> repeat(9223372036854775807)
+        \\}
+        \\assert failed is Err(is HostIo)
+        \\if let Err(error) = failed { assert error.errno == 12 }
+        \\let second = try { [] |> range(lowest, 9223372036854775807) }
+        \\assert second is Err(is HostIo)
+        \\if let Err(error) = second { assert error.errno == 12 }
+        \\let ok = try { [] |> range(4, 1) }
+        \\assert ok? == [4, 3, 2]
+        \\let small = try { [1, 2] |> repeat(2) }
+        \\assert small? == [1, 2, 1, 2]
+        \\let zero = try { [1, 2] |> repeat(-2) }
+        \\assert zero? == []
+        \\print "done"
+        \\
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("cleanup\ndone\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const program = try zxsh.prepare(arena, "capacity.xsh", source, .run);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "eager pipelines in try keep argument and recovery checks" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectFirstCode(arena, "let x = try { [1] |> repeat(\"x\") }\n", "check.type-mismatch");
+    try expectFirstCode(arena, "let x = try { [1] |> repeat(1, 2) }\n", "zxsh.unsupported");
+    try expectFirstCode(arena, "let x = try { [] |> range(1) }\n", "zxsh.unsupported");
+    try expectFirstCode(arena, "proc count() -> Int { 2 }\nlet x = try { [1] |> repeat(count()) }\n", "zxsh.unsupported");
+    try expectFirstCode(arena, "error Stop = Bad(message: Str)\nlet x: Result[List[Int], Stop] = try { [1] |> repeat(2) }\n", "zxsh.unsupported");
+}
+
 test "propagated recovered assertions and deferred cleanup survive allocation failure" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

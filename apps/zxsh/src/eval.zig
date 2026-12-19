@@ -3631,6 +3631,14 @@ const Machine = struct {
         return l;
     }
 
+    fn newShapeList(self: *Machine, count: u128, capacity: @FieldType(Failure, "shape_capacity")) (Error || error{Failed})!*ListObj {
+        if (count > max_shape_items or count > std.math.maxInt(isize) / @sizeOf(Slot)) return self.fail(.{ .shape_capacity = capacity });
+        return self.newList(&.{}, @intCast(count)) catch |err| switch (err) {
+            error.OutOfMemory => self.fail(.{ .shape_capacity = capacity }),
+            else => err,
+        };
+    }
+
     fn expandGlobLiteral(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!Slot {
         var buffer = std.heap.ArenaAllocator.init(self.heap);
         defer buffer.deinit();
@@ -17350,7 +17358,12 @@ const Machine = struct {
                 .ordinary => |kind| try self.captureOrdinary(kind, failure.message, base),
                 .runtime => |label| .{ .detail = .fromText(try self.contextMessage(failure.message, base)), .label = label },
             },
-            .shape_capacity => |capacity| .{ .detail = .fromText(try self.contextMessage(try osErrorMessage(self.arena, .NOMEM), base)), .label = @tagName(capacity.kind), .errno = @intFromEnum(std.posix.E.NOMEM) },
+            .shape_capacity => |capacity| .{
+                .detail = .fromText(try self.contextMessage(try osErrorMessage(self.arena, .NOMEM), base)),
+                .label = @tagName(capacity.kind),
+                .errno = @intFromEnum(std.posix.E.NOMEM),
+                .facets = .initOne(@import("types.zig").hostErrorFacet(.NOMEM)),
+            },
             .command, .process => try self.captureProcessFailure(primary, base),
             .stream_exit => if (pull_owner != null) try self.captureProcessFailure(primary, base) else null,
             .adapter_error => |failure| if (pull_owner != null) .{
@@ -22524,8 +22537,7 @@ const Machine = struct {
                         continue;
                     }
                     const total = @as(u128, input.len) * @as(u128, @intCast(count));
-                    if (total > max_shape_items) return self.fail(.{ .shape_capacity = .{ .kind = .repeat, .span = inst.span } });
-                    const result = try self.newList(&.{}, @intCast(total));
+                    const result = try self.newShapeList(total, .{ .kind = .repeat, .span = inst.span });
                     for (0..@intCast(count)) |_| {
                         for (input) |item| result.items.appendAssumeCapacity(share(item));
                     }
@@ -22535,8 +22547,7 @@ const Machine = struct {
                     const start = s[inst.b].int;
                     const end = s[inst.c].int;
                     const count = @abs(@as(i128, start) - end);
-                    if (count > max_shape_items) return self.fail(.{ .shape_capacity = .{ .kind = .range, .span = inst.span } });
-                    const result = try self.newList(&.{}, @intCast(count));
+                    const result = try self.newShapeList(count, .{ .kind = .range, .span = inst.span });
                     const stride: i64 = if (start < end) 1 else -1;
                     var value = start;
                     while (value != end) : (value += stride) result.items.appendAssumeCapacity(.{ .int = value });
