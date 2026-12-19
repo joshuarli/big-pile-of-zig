@@ -825,7 +825,7 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens")) {
                 const span = diagnostic.span;
                 if (span.end <= original.len) {
-                    try removeParens(arena, &removals, span);
+                    try handler_tools.removeParens(arena, &removals, span);
                 }
                 continue;
             }
@@ -861,13 +861,6 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         status = @max(status, @intFromEnum(installed.status));
     }
     return status;
-}
-
-fn removeParens(arena: std.mem.Allocator, edits: *std.ArrayList(zxsh.diag.SourceEdit), span: @import("source.zig").Span) !void {
-    try edits.appendSlice(arena, &.{
-        .{ .span = .{ .start = span.start, .end = span.start + 1 }, .replacement = "" },
-        .{ .span = .{ .start = span.end - 1, .end = span.end }, .replacement = "" },
-    });
 }
 
 const LintOutcome = union(enum) {
@@ -1155,7 +1148,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                 if (fix and selected) {
                     const span = diagnostic.span;
                     if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens") and span.end <= original.len) {
-                        try removeParens(arena, &edits, span);
+                        try handler_tools.removeParens(arena, &edits, span);
                         continue;
                     }
                     if (diagnostic.migration_edit) |edit| {
@@ -1177,7 +1170,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
             const rewritten = (if (edits.items.len == 0) original else try handler_tools.applyEdits(arena, original, edits.items)) orelse
                 return refuse(io, env, err, "overlapping checker fixes are not supported by zxsh yet");
             var cleaned = if (prefer_conversion and preparation.prepared == .program)
-                (try cleanupConversionFixes(arena, io, env, err, path, rewritten)) orelse {
+                (try handler_tools.cleanupConversionFixes(arena, io, env, err, path, rewritten)) orelse {
                     status = @max(status, 2);
                     continue;
                 }
@@ -1279,34 +1272,6 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
         changed = true;
     }
     return null;
-}
-
-fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8) !?[]const u8 {
-    var candidate = text;
-    while (true) {
-        const preparation = try zxsh.prepareScript(arena, io, env, path, candidate, .lint);
-        switch (preparation) {
-            .project_error => |message| {
-                try err.print("xsht: {s}\n", .{message});
-                return null;
-            },
-            .prepared => |prepared| switch (prepared) {
-                .program => return candidate,
-                .rejected => |rejected| {
-                    var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
-                    for (rejected.diagnostics) |diagnostic| {
-                        if (!std.mem.eql(u8, diagnostic.code, "check.redundant-parens") or diagnostic.span.end > candidate.len) {
-                            try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
-                            return null;
-                        }
-                        try removeParens(arena, &removals, diagnostic.span);
-                    }
-                    if (removals.items.len == 0) return null;
-                    candidate = (try handler_tools.applyEdits(arena, candidate, removals.items)) orelse return null;
-                },
-            },
-        }
-    }
 }
 
 /// Checks the IDs as `xsht test --exact-id` does before anything runs, then

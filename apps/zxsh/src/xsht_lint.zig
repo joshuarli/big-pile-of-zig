@@ -894,7 +894,6 @@ pub const Findings = struct {
                     for (spawn.run) |segment| try self.splicedVector(segment.command);
                 },
                 .@"try" => |inner| {
-                    if (!self.suppress_expression_rules) try self.propagatedConversion(value, inner);
                     if (!self.prefer_conversion) {
                         if (!self.suppress_expression_rules) {
                             try self.redundantRequireTry(value, inner);
@@ -904,6 +903,7 @@ pub const Findings = struct {
                         capture_saved = self.in_capture;
                         self.in_capture = true;
                     }
+                    if (!self.suppress_expression_rules) try self.propagatedConversion(value, inner);
                 },
                 .unary => |unary| if (!self.prefer_conversion) {
                     if (unary.op == .not) {
@@ -1536,10 +1536,10 @@ pub const Findings = struct {
         const head = self.source.text[stage_start..block.start];
         if (block_text.len == 0 or std.mem.indexOfScalar(u8, block_text, '\n') != null or
             std.mem.indexOfAny(u8, head, "\n#") != null) return null;
-        const synthetic_text = std.fmt.allocPrint(self.arena, "let _ = [] |> {s}{s}\n", .{ head, block_text }) catch return null;
+        const synthetic_text = std.fmt.allocPrint(self.arena, "[] |> {s}{s}\n", .{ head, block_text }) catch return null;
         const synthetic = zxsh.Source.init(self.arena, "item-shorthand.xsh", synthetic_text) catch return null;
         const formatted = (fmt.format(self.arena, synthetic, self.line_width) catch return null) orelse return null;
-        const prefix = std.fmt.allocPrint(self.arena, "let _ = [] |> {s}", .{head}) catch return null;
+        const prefix = std.fmt.allocPrint(self.arena, "[] |> {s}", .{head}) catch return null;
         if (!std.mem.startsWith(u8, formatted, prefix)) return null;
         var printed = formatted[prefix.len..];
         if (printed.len == 0) return null;
@@ -2476,6 +2476,7 @@ pub const Findings = struct {
     }
 
     fn redundantPathDefault(self: *Findings, call: Span, arg: ast.NamedArg, message: []const u8, label: []const u8) !void {
+        if (arg.span.start < call.start or arg.span.end > call.end) return;
         const before = std.mem.trimEnd(u8, self.source.text[call.start..arg.span.start], " \r\n\t");
         const trailing = std.mem.trimStart(u8, self.source.text[arg.span.end..call.end], " \r\n\t");
         const after = std.mem.trimStart(u8, if (std.mem.startsWith(u8, trailing, ",")) trailing[1..] else trailing, " \r\n\t");

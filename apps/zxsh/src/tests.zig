@@ -13996,6 +13996,36 @@ test "lint selects positional constructor and public Result edits independently"
     }
 }
 
+test "ordinary lint fixes prefer the original scalar and simplify other conversions" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "numbers.xsh", .data =
+        \\proc work(count: Int, text: Str) {
+        \\  let x = f"{count}".parse_int()?
+        \\  let y = text.parse_int()?
+        \\  print $x $y
+        \\}
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "numbers.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings(
+        \\proc work(count: Int, text: Str) {
+        \\  let x = count
+        \\  let y = text as Int
+        \\  print $x $y
+        \\}
+        \\
+    , try tmp.dir.readFileAlloc(testing.io, "numbers.xsh", arena, .limited(4096)));
+}
+
 test "lint fix converges cascade fixes in one invocation" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

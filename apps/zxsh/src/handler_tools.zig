@@ -220,9 +220,10 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             try xsht_lint.Findings.collectReachability(arena, current_source, current_analysis),
         }));
         var edits: std.ArrayList(diag.SourceEdit) = .empty;
+        var converted = false;
         for (findings) |finding| {
-            if (!finding.hasFix()) continue;
-            _ = try appendFixEdits(arena, &edits, finding, @intCast(candidate.len));
+            if (!try appendFixEdits(arena, &edits, finding, @intCast(candidate.len))) continue;
+            if (std.mem.eql(u8, finding.code, "lint.prefer-as-conversion")) converted = true;
         }
         if (edits.items.len == 0) {
             if (first_round and rejected_diagnostics.len != 0) {
@@ -236,8 +237,12 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             return install(arena, io, .cwd(), err, path, original, candidate);
         }
         const rewritten = (try applyEdits(arena, candidate, edits.items)) orelse return .{ .status = .rejected };
-        const rewritten_source = try zxsh.Source.init(arena, path, rewritten);
-        const formatted = (try xsht_format.format(arena, rewritten_source, width)) orelse rewritten;
+        const cleaned = if (converted)
+            (try cleanupConversionFixes(arena, io, env, err, path, rewritten)) orelse return .{ .status = .rejected }
+        else
+            rewritten;
+        const rewritten_source = try zxsh.Source.init(arena, path, cleaned);
+        const formatted = (try xsht_format.format(arena, rewritten_source, width)) orelse cleaned;
         const next_analysis = try arena.create(zxsh.Analysis);
         const checked = (try prepareAnalyzed(arena, io, env, err, path, formatted, next_analysis)) orelse return .{ .status = .rejected };
         if (checked == .rejected) {
@@ -304,6 +309,41 @@ fn prepareAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process
             return null;
         },
     };
+}
+
+pub fn removeParens(arena: std.mem.Allocator, edits: *std.ArrayList(zxsh.diag.SourceEdit), span: @import("source.zig").Span) !void {
+    try edits.appendSlice(arena, &.{
+        .{ .span = .{ .start = span.start, .end = span.start + 1 }, .replacement = "" },
+        .{ .span = .{ .start = span.end - 1, .end = span.end }, .replacement = "" },
+    });
+}
+
+pub fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8) !?[]const u8 {
+    var candidate = text;
+    while (true) {
+        const preparation = try zxsh.prepareScript(arena, io, env, path, candidate, .lint);
+        switch (preparation) {
+            .project_error => |message| {
+                try err.print("xsht: {s}\n", .{message});
+                return null;
+            },
+            .prepared => |prepared| switch (prepared) {
+                .program => return candidate,
+                .rejected => |rejected| {
+                    var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+                    for (rejected.diagnostics) |diagnostic| {
+                        if (!std.mem.eql(u8, diagnostic.code, "check.redundant-parens") or diagnostic.span.end > candidate.len) {
+                            try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
+                            return null;
+                        }
+                        try removeParens(arena, &removals, diagnostic.span);
+                    }
+                    if (removals.items.len == 0) return null;
+                    candidate = (try applyEdits(arena, candidate, removals.items)) orelse return null;
+                },
+            },
+        }
+    }
 }
 
 pub fn appendFixEdits(arena: std.mem.Allocator, edits: *std.ArrayList(diag.SourceEdit), finding: diag.Diagnostic, limit: u32) !bool {
