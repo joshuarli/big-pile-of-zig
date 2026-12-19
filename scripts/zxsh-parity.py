@@ -85,7 +85,7 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, cached_property
 from pathlib import Path
 from typing import Literal, NoReturn
 from unittest.mock import patch
@@ -491,6 +491,19 @@ class TargetTree:
             return Executable(data)
         return data
 
+    @cache
+    def imports(self, path: str) -> tuple[str, ...]:
+        return tuple(match.group(1).decode().replace('.', '/') + '.xsh'
+                     for match in USE.finditer(self.read(path) or b''))
+
+    @cached_property
+    def directories(self) -> dict[str, list[str]]:
+        descendants: dict[str, list[str]] = {}
+        for path in self.paths:
+            for slash in re.finditer('/', path):
+                descendants.setdefault(path[:slash.end()], []).append(path)
+        return descendants
+
     def closure(self, entry: str) -> dict[str, Staged]:
         """Every user module `entry` imports, transitively, resolved as XSH
         resolves them: beside the importing file, then through the project
@@ -501,8 +514,7 @@ class TargetTree:
         pending = [entry]
         while pending:
             importer = pending.pop()
-            for match in USE.finditer(self.read(importer) or b''):
-                relative = '/'.join(match.group(1).decode().split('.')) + '.xsh'
+            for relative in self.imports(importer):
                 for base in [posixpath.dirname(importer), *roots]:
                     path = posixpath.normpath(posixpath.join(base, relative))
                     if path in self.paths:
@@ -586,9 +598,9 @@ class TargetTree:
                 named = [path for path in self.paths if fixture.fullmatch(path)]
             elif literal != prefix or prefix.endswith('/'):
                 directory = prefix.rsplit('/', 1)[0] + '/'
-                named = [path for path in self.paths if path.startswith(directory)]
+                named = self.directories.get(directory, [])
             else:
-                named = [prefix] if prefix in self.paths else [path for path in self.paths if path.startswith(prefix + '/')]
+                named = [prefix] if prefix in self.paths else self.directories.get(prefix + '/', [])
             for path in named:
                 if path not in staged:
                     staged[path] = self.staged(path)
@@ -653,7 +665,8 @@ def local_tree() -> LocalTree:
     return LocalTree()
 
 
-def module_path(config: str) -> list[str]:
+@cache
+def module_path(config: str) -> tuple[str, ...]:
     """The `module_path` entries of a config's top section: one value, then
     indented continuation lines."""
     entries: list[str] = []
@@ -670,7 +683,7 @@ def module_path(config: str) -> list[str]:
             collecting = True
             if value.strip():
                 entries.append(value.strip())
-    return entries
+    return tuple(entries)
 
 
 def staging(case: Case, target: str, script: bytes) -> tuple[str, dict[str, Staged]]:
@@ -3711,6 +3724,8 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     sibling_tools = subprocess.run([str(installed['xsht'])], check=False, timeout=DEFAULT_TIMEOUT)
     table = {
         'native-sibling-tools': (sibling_tools.returncode, 0),
+        'fixture-directory-index': (tree.directories['core/tests/data/checksum/'],
+                                    [path for path in tree.paths if path.startswith('core/tests/data/checksum/')]),
         'fixture-core-dir-parent': ('xsht-config.ini' in archive and archive['xsht-config.ini'] == tree.read('xsht-config.ini'), True),
         'fixture-imported-launcher': ({'core/basename.xsh', 'core/aliases.json', 'core/tests/support/uu-launch.xsh'} <= basename.keys(), True),
         'fixture-imported-directory': ('core/tests/data/uutils/cp/hello_dir/hello.txt' in tree.native_files('core/tests/test-uu-cp-4.xsh'), True),
