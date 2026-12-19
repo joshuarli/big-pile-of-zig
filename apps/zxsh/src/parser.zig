@@ -4606,7 +4606,11 @@ const Parser = struct {
             const literal = probe.next();
             if (literal.tag == .invalid) return self.unterminatedLiteral(literal.span);
         }
-        if (startsTypedArgument(t, start)) {
+        // In a head or comprehension the guarded hop applies to the whole
+        // command. In an initializer it belongs to the final argument.
+        const guarded_word = self.runWordOwnsGuard() and (t[start] == '"' or std.ascii.isAlphabetic(t[start])) and
+            hasGuardedSuffix(t, self.commandTokenAt(start).span.end);
+        if (startsTypedArgument(t, start) or guarded_word) {
             self.typed_argument_group = t[start] == '(';
             defer self.typed_argument_group = false;
             const parsed = try self.parseEmbedded(start, @intCast(t.len), if (t[start] == '(') .command_argument else .prefix);
@@ -4697,6 +4701,7 @@ const Parser = struct {
                 '?' => {
                     if (mode == .statement and !grouped and pos.* != start and statementQuestion(t, pos.*)) break;
                     if (self.spawn_command) break;
+                    if (self.run_capture_head != null and !self.run_stream_form and !self.runWordOwnsGuard() and hasGuardedSuffix(t, pos.*)) break;
                     if (self.run_capture_head != null and (pos.* + 1 >= t.len or isWordEnd(t[pos.* + 1]) or
                         t[pos.* + 1] == ')' or t[pos.* + 1] == ']')) break;
                     if (pos.* + 1 < t.len and t[pos.* + 1] == '.' and parts.items.len != 0 and parts.items[parts.items.len - 1] == .value)
@@ -4763,6 +4768,14 @@ const Parser = struct {
         };
     }
 
+    fn runWordOwnsGuard(self: *const Parser) bool {
+        return self.run_capture_head != null and !self.run_stream_form and !self.field_before_block and self.bracket_depth == 0;
+    }
+
+    fn hasGuardedSuffix(t: []const u8, at: u32) bool {
+        return at + 1 < t.len and t[at] == '?' and (t[at + 1] == '.' or t[at + 1] == '[');
+    }
+
     fn parseSplice(self: *Parser, pos: *u32, mode: CommandScan, grouped: bool) Error!ast.Word {
         const t = self.source.text[0..self.lex.limit];
         const start = pos.*;
@@ -4782,6 +4795,8 @@ const Parser = struct {
             pos.* = end;
             break :blk try self.newExpr(.{ .start = start, .end = end }, .{ .name = t[after..end] });
         };
+        if (self.runWordOwnsGuard() and hasGuardedSuffix(t, pos.*))
+            return self.fail("parse.expected-terminator", "expected statement terminator", self.commandTokenAt(pos.* + 1).span, "expected statement terminator");
         if (pos.* < t.len and !commandWordEnd(t[pos.*], mode) and !(self.parenthesized_expr_depth > 0 and t[pos.*] == ')')) {
             const command_try = t[pos.*] == '?' and (mode == .spawn or self.run_capture_head != null or
                 (mode == .statement and !grouped and statementQuestion(t, pos.*)));
@@ -6528,6 +6543,15 @@ const Parser = struct {
                     self.advance();
                     if (mark.start == e.span.end and self.tok.span.start == mark.end) {
                         if (self.tok.tag == .lbracket) {
+                            // A capturing run propagates command failure itself.
+                            // Index the success value after the explicit hop.
+                            var receiver = e;
+                            while (receiver.kind == .paren) receiver = receiver.kind.paren;
+                            if (receiver.kind == .run_capture and !receiver.kind.run_capture.captured and receiver.kind.run_capture.form != .status) {
+                                e = try self.newExpr(e.span.join(mark), .{ .@"try" = e });
+                                e = try self.parseIndexSuffix(e, .direct);
+                                continue;
+                            }
                             e = try self.parseIndexSuffix(e, .guarded);
                             continue;
                         }
