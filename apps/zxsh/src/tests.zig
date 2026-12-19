@@ -16511,6 +16511,30 @@ test "retry backoff reports its schedule diagnostics" {
     try expectFirstCode(arena, "proc again() [error] -> Result[Int] {\n  retry backoff 1s..5s within 5s { 1 }\n}\n", "check.effect-violation");
 }
 
+test "retry selects declared facets through an erased error" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error FetchError = Busy(message: Str) : Transient | Fatal(message: Str)
+        \\var attempts = 0
+        \\proc attempt(fatal: Bool) [error] -> Result[Str] {
+        \\  attempts += 1
+        \\  if fatal { return Err(FetchError.Fatal(message: "stop")) }
+        \\  if attempts < 3 { return Err(FetchError.Busy(message: "again")) }
+        \\  "ok"
+        \\}
+        \\let text = retry [0ms, 0ms] on (is Transient) { attempt(false)? }?
+        \\assert text == "ok"
+        \\assert attempts == 3
+        \\let stopped = retry [0ms] on (Transient) { attempt(true)? }
+        \\assert attempts == 4
+        \\assert stopped is Err(_)
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(state.allocator(), "let value = retry [] on (is Bogus) { 1 }\n", "check.pattern-constructor");
+}
+
 test "retry selectors match variants, alternations and facets" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

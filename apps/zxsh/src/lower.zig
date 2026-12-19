@@ -6856,7 +6856,7 @@ const Lowerer = struct {
             }
             for (selection.facets) |facet| {
                 const hit = try self.temp(.bool);
-                try self.emit(.{ .op = .is_result_error_facet, .a = hit, .b = result, .c = @intFromEnum(facet) });
+                try self.emitResultFacetTest(result, facet, hit);
                 const br = self.here();
                 try self.emit(.{ .op = .branch, .a = hit, .b = br + 1, .c = br + 1 });
                 try true_jumps.append(self.arena, br);

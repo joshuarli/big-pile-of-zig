@@ -1488,7 +1488,7 @@ const implicit_retry_error = "a call with an implicit error in a retry attempt";
 
 pub const RetryVariant = struct { family: Type, variant: u32 };
 
-pub const RetrySelection = struct { variants: []const RetryVariant = &.{}, facets: []const types.ErrorFacet = &.{} };
+pub const RetrySelection = struct { variants: []const RetryVariant = &.{}, facets: []const []const u8 = &.{} };
 
 const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null, loop_depth: u32 = 0, expected_item: ?Type = null, expected_result: ?Type = null };
 const ValueLoop = struct { ty: ?Type = null };
@@ -21130,7 +21130,7 @@ const Checker = struct {
         return true;
     }
 
-    fn collectRetrySelection(self: *Checker, result: Type, selector: *const ast.Expr, variants: *std.ArrayList(RetryVariant), facets: *std.ArrayList(types.ErrorFacet)) error{OutOfMemory}!bool {
+    fn collectRetrySelection(self: *Checker, result: Type, selector: *const ast.Expr, variants: *std.ArrayList(RetryVariant), facets: *std.ArrayList([]const u8)) error{OutOfMemory}!bool {
         switch (selector.kind) {
             .binary => |binary| {
                 if (binary.op != .set_union) {
@@ -21145,12 +21145,12 @@ const Checker = struct {
                     const checked = try self.checkRetrySelector(result, selector.span);
                     return checked != .poison;
                 }
-                if (types.ErrorFacet.fromName(name)) |facet| {
+                if (try self.knownErrorFacetName(name)) {
                     if (!self.retryFacetPossible(result, name)) {
                         try self.err("check.pattern-type", "error facet pattern does not match value type", selector.span, "error facet pattern does not match value type");
                         return false;
                     }
-                    try facets.append(self.arena, facet);
+                    try facets.append(self.arena, name);
                     return true;
                 }
                 try self.err("check.unknown-type", "unknown type", selector.span, "unknown type");
@@ -21211,23 +21211,22 @@ const Checker = struct {
         }
         if (facet_name) |name| {
             if (result == .poison) return .poison;
-            const facet = types.ErrorFacet.fromName(name) orelse {
-                try self.err("check.retry-pattern", "retry selection requires a nominal error, facet, type or wildcard pattern", facet_span orelse expr.span, "retry selection requires a nominal error, facet, type or wildcard pattern");
+            if (!try self.knownErrorFacetName(name)) {
+                try self.unknownErrorFacet(facet_span orelse expr.span, name, null);
                 return .poison;
-            };
+            }
             if (!self.retryFacetPossible(result, name)) {
                 try self.err("check.pattern-type", "error facet pattern does not match value type", facet_span orelse expr.span, "error facet pattern does not match value type");
                 return .poison;
             }
-            const owned = try self.arena.alloc(types.ErrorFacet, 1);
-            owned[0] = facet;
+            const owned = try self.arena.dupe([]const u8, &.{name});
             try self.facts.retry_selections.put(self.arena, expr.id, .{ .facets = owned });
             return result;
         }
         const selected = selector orelse return result;
         if (result == .poison) return .poison;
         var variants: std.ArrayList(RetryVariant) = .empty;
-        var facets: std.ArrayList(types.ErrorFacet) = .empty;
+        var facets: std.ArrayList([]const u8) = .empty;
         if (!try self.collectRetrySelection(result, selected, &variants, &facets)) return .poison;
         if (variants.items.len == 0 and facets.items.len == 0) return result;
         try self.facts.retry_selections.put(self.arena, expr.id, .{
