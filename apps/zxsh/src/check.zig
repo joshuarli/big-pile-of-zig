@@ -741,7 +741,7 @@ const PipelineRequirementSite = union(enum) {
 const CollectYield = enum { item, delegation };
 
 const ConversionRequirement = struct {
-    kind: enum { command_word, command_input, path_operand, map_key },
+    kind: enum { command_word, command_input, path_operand, write_data, write_atomic_data, map_key },
     value: Type,
     span: Span,
 };
@@ -875,7 +875,7 @@ pub const Instance = struct {
     locals: []const Type,
     types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
-    with_results: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
+    scope_results: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     calls: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     poly_targets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     stream_sources: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
@@ -2132,12 +2132,14 @@ const Checker = struct {
             if (stmt.span.start < info.decl.span.start or stmt.span.end > info.decl.span.end) continue;
             try instance.value_ifs.put(self.arena, stmt, try self.solver.substitute(entry.value_ptr.*, variables, arguments));
         }
-        var managed = self.facts.with_results.iterator();
-        while (managed.next()) |entry| {
-            const stmt = entry.key_ptr.*;
-            if (stmt.span.start < info.decl.span.start or stmt.span.end > info.decl.span.end) continue;
-            if (!self.facts.table.isOpen(entry.value_ptr.*)) continue;
-            try instance.with_results.put(self.arena, stmt, try self.solver.substitute(entry.value_ptr.*, variables, arguments));
+        for ([_]*const std.AutoHashMapUnmanaged(*const ast.Stmt, Type){ &self.facts.with_results, &self.facts.result_env_scopes }) |results| {
+            var managed = results.iterator();
+            while (managed.next()) |entry| {
+                const stmt = entry.key_ptr.*;
+                if (stmt.span.start < info.decl.span.start or stmt.span.end > info.decl.span.end) continue;
+                if (!self.facts.table.isOpen(entry.value_ptr.*)) continue;
+                try instance.scope_results.put(self.arena, stmt, try self.solver.substitute(entry.value_ptr.*, variables, arguments));
+            }
         }
         const index: u32 = @intCast(self.facts.instances.items.len);
         try self.facts.instances.append(self.arena, instance);
@@ -7508,6 +7510,11 @@ const Checker = struct {
                 } else if (ty != .unit and ty != .poison) try self.unsupported(stmt.span, "an inferred return type");
                 continue;
             }
+            if (last and self.ctx.inferred_proc and stmt.kind == .env_scope and !stmt.kind.env_scope.propagated and endsInValue(stmt.kind.env_scope.body)) {
+                const result = try self.checkScopeTail(stmt, null);
+                try self.joinReturn(result, stmt.span, false);
+                continue;
+            }
             if (last and ret != .unit and ret != .poison and !self.ctx.inferred_ret and scopeAtTail(stmt) != null) {
                 _ = try self.checkScopeTail(stmt, ret);
                 continue;
@@ -7659,7 +7666,7 @@ const Checker = struct {
         }
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and body.stmts.len != 0) {
             const tail = body.stmts[body.stmts.len - 1];
-            if (tail.kind != .expr and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and self.ctx.inferred_type != null) {
+            if (tail.kind != .expr and !self.facts.result_env_scopes.contains(tail) and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and self.ctx.inferred_type != null) {
                 self.ctx.inferred_type = try self.joinCompletions(self.ctx.inferred_type.?, .unit, body.span);
             }
         }
@@ -17656,7 +17663,7 @@ const Checker = struct {
                         .{ try self.checkExpr(mode_expr), try self.checkExpr(data_expr) };
                     const data = if (data_expr.span.start < mode_expr.span.start) data_type else mode_type;
                     const mode = if (data_expr.span.start < mode_expr.span.start) mode_type else data_type;
-                    if (data != .str and data != .bytes and data != .poison) try self.mismatch(data_expr.span, .str, data);
+                    try self.checkWriteData(data, data_expr.span, m.name);
                     if (mode != .int and mode != .poison) try self.mismatch(mode_expr.span, .int, mode);
                     if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
                     try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
@@ -17686,7 +17693,7 @@ const Checker = struct {
                     return .poison;
                 }
                 const data = try self.checkExpr(arg.value);
-                if (data != .str and data != .bytes and data != .poison) try self.mismatch(arg.value.span, .str, data);
+                try self.checkWriteData(data, arg.value.span, m.name);
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
                 try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
                 try self.requirePathFailureEffect(e);
@@ -18284,10 +18291,10 @@ const Checker = struct {
         if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
         if (receiver == .path and m.named.len == 0 and (m.args.len == 1 or (m.args.len == 2 and std.mem.eql(u8, m.name, "write"))) and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {
             const data = try self.checkExpr(m.args[0]);
-            if (data != .str and data != .bytes and data != .poison) try self.mismatch(m.args[0].span, .str, data);
+            try self.checkWriteData(data, m.args[0].span, m.name);
             if (m.args.len == 2) {
                 const mode = try self.checkExpr(m.args[1]);
-                if ((data != .str and data != .bytes) or mode != .int) {
+                if ((data != .str and data != .bytes and !self.facts.table.isOpen(data)) or mode != .int) {
                     try self.unsupported(e.span, "this method");
                     return .poison;
                 }
@@ -19772,6 +19779,17 @@ const Checker = struct {
         const message = try self.diags.fmt("`utils.cache` takes `fn` as Any, which gives no instance for type parameter {s} of generic `{s}`; pass a function with concrete parameter types", .{ parameters.items, info.name });
         try self.err("check.callable-mismatch", message, span, message);
         return true;
+    }
+
+    fn checkWriteData(self: *Checker, data: Type, span: Span, method: []const u8) error{OutOfMemory}!void {
+        if (data == .str or data == .bytes or data == .poison) return;
+        if (self.facts.table.isOpen(data) and self.ctx.func != null) {
+            try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .conversion = .{
+                .kind = if (std.mem.eql(u8, method, "write")) .write_data else .write_atomic_data,
+                .value = data,
+                .span = span,
+            } });
+        } else try self.mismatch(span, .str, data);
     }
 
     fn checkRootWriteData(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
@@ -28780,17 +28798,24 @@ const Checker = struct {
     fn checkConversionRequirement(self: *Checker, operand: ConversionRequirement, site: ConversionSite) error{OutOfMemory}!bool {
         const value = operand.value;
         if (value == .poison) return true;
+        const at = switch (site) { .argument, .application => |span| span };
         const requirement: []const u8 = switch (operand.kind) {
             .command_word => if (self.facts.table.view().isArgvWord(value)) return true else "a command word, which must be Str or Path",
             .command_input => if (value == .bytes or value == .path) return true else "command input, which must be Bytes or Path",
             .path_operand => if (value == .str or value == .bytes) return true else "a Path operand, which must be Str or Bytes",
+            .write_data, .write_atomic_data => {
+                if (value == .str or value == .bytes) return true;
+                const method = if (operand.kind == .write_data) "PathWrite" else "write_atomic";
+                const message = try self.diags.fmt("callable application requirement failed: {s} has no canonical result for Path", .{method});
+                try self.err("check.callable-mismatch", message, at, message);
+                return false;
+            },
             .map_key => if (mapKeyType(value)) return true else "a Map key",
         };
         const message = switch (site) {
             .argument => try self.diags.fmt("{s} cannot be used here: the generic parameter it is bound to is used as {s}", .{ try self.typeName(value), requirement }),
             .application => try self.diags.fmt("callable application requirement failed: field projection requires <type needs an annotation>, found {s}", .{try self.typeName(value)}),
         };
-        const at = switch (site) { .argument, .application => |span| span };
         try self.err("check.type-mismatch", message, at, message);
         return false;
     }
@@ -29329,7 +29354,10 @@ const Checker = struct {
                             }
                             break :projected null;
                         },
-                        .conversion => |value| self.loopItemArgumentSpan(&info, value.value, scheme.params, expression, args, named),
+                        .conversion => |value| switch (value.kind) {
+                            .write_data, .write_atomic_data => null,
+                            else => self.loopItemArgumentSpan(&info, value.value, scheme.params, expression, args, named),
+                        },
                         .env_value => |value| self.requirementArgumentSpan(value.value, scheme.params, expression, args, named),
                         .binary => |binary| if (binary.kind == .grounded_membership) self.loopItemArgumentSpan(&info, binary.left, scheme.params, expression, args, named) else null,
                         .fallback => |fallback| self.requirementArgumentSpan(fallback.value, scheme.params, expression, args, named),

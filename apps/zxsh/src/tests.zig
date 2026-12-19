@@ -294,6 +294,32 @@ test "an incompatible inferred loop item fails at the callable application" {
     , "check.callable-mismatch");
 }
 
+test "inferred tempdir results preserve generic fields after cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc save(row) [fs, error] {
+        \\  tempdir root {
+        \\    let file = fp"{root}/item"
+        \\    file.write(row.data)?
+        \\    {root: root, data: file.read_text()?, tag: row.tag}
+        \\  }
+        \\}
+        \\
+    ;
+    const ran = try runCounted(arena, source ++
+        \\let a = save({data: "text", tag: 5})?
+        \\let b = save({data: b"bytes", tag: "tag"})?
+        \\assert a.tag == 5 and a.data == "text"
+        \\assert b.tag == "tag" and b.data == "bytes"
+        \\assert !a.root.exists()? and !b.root.exists()?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectDiagnostic(arena, source ++ "let _ = save({data: 5, tag: 1})\n", "check.callable-mismatch");
+}
+
 test "inferred list spread mismatch uses the whole spread span" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
