@@ -4249,8 +4249,11 @@ const Lowerer = struct {
                 .method => |syntax| .{ syntax.args, syntax.named, syntax.receiver.span },
                 else => unreachable,
             };
-            const source = try self.read(call.receiver, receiver_span);
-            const receiver = if (call.receiver == .local and self.facts.table.desc(self.slots.items[source]) == .module_callable) snapshot: {
+            const source = switch (call.receiver) {
+                .binding => |ref| try self.read(ref, receiver_span),
+                .expression => |expression| try self.expr(expression),
+            };
+            const receiver = if (call.receiver == .binding and call.receiver.binding == .local) snapshot: {
                 const saved = try self.temp(self.slots.items[source]);
                 try self.copyInto(saved, source);
                 break :snapshot saved;
@@ -6332,6 +6335,16 @@ const Lowerer = struct {
         const view = self.facts.table.view();
         const guard = try self.beginGuardedSelection(target, returned, at);
         const record = self.slots.items[guard.present];
+        if (view.desc(record) == .module_handle) {
+            const contract = self.facts.dynamic_contracts.items[view.desc(record).module_handle];
+            for (contract.values, 0..) |field, index| {
+                if (!std.mem.eql(u8, field.name, name)) continue;
+                const selected = try self.temp(field.ty);
+                try self.emit(.{ .op = .module_value, .a = selected, .b = guard.present, .c = @intCast(index), .span = try self.span(selection) });
+                return self.finishGuardedSelection(guard, selected);
+            }
+            unreachable;
+        }
         if (view.desc(record) == .failure) {
             if (std.mem.eql(u8, name, "errno")) {
                 const errno = try self.temp(returned);

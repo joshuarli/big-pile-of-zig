@@ -2029,6 +2029,44 @@ test "a dynamic module exports a function alias under the alias name" {
     }
 }
 
+test "loaded procedures require checked effects and cannot run in a forged pure caller" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const contract =
+        \\type Api = module { export proc write(root: Path) [fs, error] -> Result[Path, Error] }
+        \\let api = module.load(p"implementation.xsh")?.require(Api)?
+        \\
+    ;
+    try expectFirstCode(arena, contract ++ "pure run_it(root: Path) -> Result[Path, Error] { api.write(root) }\n", "check.pure-effect");
+    var program = try prepared(arena, contract ++ "proc run_it(root: Path) [fs, error] -> Result[Path, Error] { api.write(root) }\n");
+    const functions = try arena.dupe(ir.Function, program.functions);
+    program.functions = functions;
+    for (functions) |*function| {
+        if (function.kind != .proc) continue;
+        function.kind = .pure;
+        try expectRejected(arena, program, "pure function calls a module proc");
+        function.kind = .proc;
+        function.callable_effects = 0;
+        try expectRejected(arena, program, "module proc exceeds caller effects");
+        break;
+    } else return error.TestUnexpectedResult;
+
+    const loaded = try zxsh.loader.alone(arena, "implementation.xsh",
+        \\##! A proc.
+        \\## Returns its path.
+        \\export proc write(root: Path) [fs, error] -> Result[Path, Error] { root }
+    );
+    var implementation = switch (try zxsh.prepareLoaded(arena, loaded, .module)) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    const exports = try arena.dupe(ir.ModuleExport, implementation.exports);
+    implementation.exports = exports;
+    exports[0].effects = 0;
+    try expectRejected(arena, implementation, "module export effects do not match function");
+}
+
 test "a signature inspected by require cannot transport unsupported arguments" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -2105,6 +2143,31 @@ test "verified Any requirement cannot synthesize a nested module callable" {
     switch (try verify.verify(arena, program)) {
         .ok => return error.TestUnexpectedResult,
         .failed => |failure| try testing.expectEqualStrings("bad Any requirement", failure.reason),
+    }
+}
+
+test "dynamic module initializers only admit literal nested loads and checked projections" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const accepted =
+        \\##! Outer module.
+        \\type Inner = module { export let version: Int }
+        \\## Loads the version.
+        \\export let version = module.load(p"inner.xsh")?.require(Inner)?.version
+    ;
+    const loaded = try zxsh.loader.alone(arena, "outer.xsh", accepted);
+    try testing.expect(try zxsh.prepareLoaded(arena, loaded, .module) == .program);
+    for ([_]struct { source: []const u8, code: []const u8 }{
+        .{ .source = "on SIGINT [] {\n}\n", .code = "check.signal-hook-module" },
+        .{ .source = "let nested = module.load(path_fn())?\n", .code = "zxsh.unsupported" },
+        .{ .source = "let nested = module.load(p\"inner.xsh\")?.require(Api)?.run()\n", .code = "zxsh.unsupported" },
+    }) |case| {
+        const invalid = try zxsh.loader.alone(arena, "outer.xsh", case.source);
+        switch (try zxsh.prepareLoaded(arena, invalid, .module)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |rejected| try testing.expectEqualStrings(case.code, rejected.diagnostics[0].code),
+        }
     }
 }
 

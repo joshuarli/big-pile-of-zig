@@ -1181,7 +1181,7 @@ pub const ContractValue = struct {
     ty: Type,
     optional: bool,
 };
-pub const DynamicCall = struct { contract: u32, method: u32, receiver: Ref };
+pub const DynamicCall = struct { contract: u32, method: u32, receiver: union(enum) { binding: Ref, expression: *const ast.Expr } };
 pub const DynamicValueRead = struct {
     access: union(enum) { field: u32, key: []const u8 },
     receiver: Ref,
@@ -2760,7 +2760,7 @@ const Checker = struct {
         };
         _ = try self.resolveDecl(index, stmt.kind.type_decl.name_span);
         if (self.type_decls.items[index].contract) |contract| for (contract.methods) |entry| {
-            if (entry.syntax.ret == null or (entry.syntax.kind == .proc and entry.syntax.effects == null)) {
+            if (entry.syntax.ret == null) {
                 try self.unsupported(entry.syntax.span, "a module contract with an inferred signature");
                 continue;
             }
@@ -2818,7 +2818,7 @@ const Checker = struct {
             }
         }
         for (checked.methods) |entry| {
-            if (entry.syntax.kind != .pure or entry.syntax.ret == null or entry.params.len > 8 or view.moduleCallType(entry.ret, .result) == null) {
+            if ((entry.syntax.kind != .pure and entry.syntax.kind != .proc) or entry.syntax.ret == null or entry.params.len > 8 or view.moduleCallType(entry.ret, .result) == null) {
                 try self.unsupported(span, "this dynamic module signature");
                 return null;
             }
@@ -8792,6 +8792,11 @@ const Checker = struct {
         };
         if (l.ty) |annotation| try self.provideSchemaContext(l.value, try self.annotationContext(annotation, self.module));
         if (l.ty == null and early == null) early = try self.selectedCallable(l.value);
+        if (!l.mutable and !l.exported and l.ty == null and l.name != null and initializer.kind == .field and initializer.kind.field.target.kind == .name) {
+            if (self.lookup(initializer.kind.field.target.kind.name)) |binding| {
+                if (self.dynamicContractOf(binding) != null) try self.allowDeclarationValue(initializer);
+            }
+        }
         const outer_list_expected = self.list_expected;
         defer self.list_expected = outer_list_expected;
         self.list_expected = if (context_value and !empty_set) null else early;
@@ -14973,6 +14978,13 @@ const Checker = struct {
                     if (try self.processHandleField(expression.id, field.name)) |ty| break :blk ty;
                     return self.unknownFixedField(expression.span, "ProcessHandle", field.name);
                 }
+                if (propagates and view.desc(present) == .module_handle) {
+                    const contract = view.desc(present).module_handle;
+                    for (self.facts.dynamic_contracts.items[contract].values) |value| {
+                        if (std.mem.eql(u8, value.name, field.name) and !value.optional) break :blk value.ty;
+                    }
+                    return self.unsupportedTypeExpr(expression, "a guarded module projection outside the required value exports");
+                }
                 if (!view.isRecord(present)) return self.unsupportedTypeExpr(expression, "guarded field access on this receiver");
                 const index = view.field(present, field.name) orelse {
                     const message = try self.diags.fmt("unknown field `{s}` on known record type", .{field.name});
@@ -17494,6 +17506,11 @@ const Checker = struct {
                         if (propagated) if (try self.dynamicModuleProjection(e, binding, contract, key)) |ty| return ty;
                         return self.dynamicValueRead(e, binding, contract, key, true);
                     }
+                    if (!propagated and std.mem.eql(u8, m.name, "keys") and m.args.len == 0 and m.named.len == 0) {
+                        _ = try self.checkExprExpected(m.receiver, binding.ty);
+                        self.facts.builtins[e.id] = .map_keys;
+                        return self.facts.table.list(self.arena, .str);
+                    }
                     for (m.args) |arg| _ = try self.checkExpr(arg);
                     const message = try self.diags.fmt("unknown method `{s}` on Record", .{m.name});
                     try self.err("check.unknown-method", message, e.span, try self.diags.fmt("`{s}` is not defined for Record", .{m.name}));
@@ -18076,6 +18093,12 @@ const Checker = struct {
             return .poison;
         }
         if (self.facts.table.desc(receiver) == .loaded_module and std.mem.eql(u8, m.name, "require")) return self.dynamicModuleCheck(e, m);
+        if (self.facts.table.desc(receiver) == .module_handle) {
+            const contract = self.facts.table.desc(receiver).module_handle;
+            for (self.facts.dynamic_contracts.items[contract].methods, 0..) |method, i| {
+                if (std.mem.eql(u8, method.syntax.name, m.name)) return self.dynamicCall(e, null, contract, @intCast(i), m.args, m.named);
+            }
+        }
         if (!propagated and std.mem.eql(u8, m.name, "dirname")) {
             if (self.facts.table.desc(receiver) == .variable) {
                 try self.unifyTypes(.path, receiver, m.receiver.span);
@@ -19188,7 +19211,7 @@ const Checker = struct {
         return self.facts.table.result(self.arena, ty);
     }
 
-    fn dynamicCall(self: *Checker, e: *const ast.Expr, binding: Binding, contract: u32, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+    fn dynamicCall(self: *Checker, e: *const ast.Expr, binding: ?Binding, contract: u32, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const method = self.facts.dynamic_contracts.items[contract].methods[index];
         for (args) |argument| {
             if (argument.kind == .spread or argument.kind == .named_spread) return self.unsupportedTypeExpr(argument, "argument spreads to a dynamic module");
@@ -19197,8 +19220,21 @@ const Checker = struct {
             if (self.facts.table.view().moduleCallType(ty, .parameter) == null) return self.unsupportedTypeExpr(e, "calling a dynamic module with a structural parameter");
         }
         _ = try self.bindNamedArguments(e, method.syntax.params, method.params, .runtime, args, named);
-        try self.capture(binding.ref);
-        try self.facts.dynamic_calls.put(self.arena, e.id, .{ .contract = contract, .method = index, .receiver = binding.ref });
+        if (method.syntax.kind == .proc) {
+            if (self.ctx.parallel_worker) return self.unsupportedTypeExpr(e, "calling a module proc from a parallel worker");
+            var effects: ?u8 = null;
+            if (method.syntax.effects) |declared| {
+                var bits: u8 = 0;
+                for (declared) |effect| bits |= @as(u8, 1) << @intFromEnum(effect);
+                effects = bits;
+            }
+            try self.checkCallableEffects(e, method.syntax.name, effects);
+        }
+        if (binding) |bound| try self.capture(bound.ref);
+        try self.facts.dynamic_calls.put(self.arena, e.id, .{
+            .contract = contract, .method = index,
+            .receiver = if (binding) |bound| .{ .binding = bound.ref } else .{ .expression = e.kind.method.receiver },
+        });
         return method.ret;
     }
 
@@ -25476,13 +25512,17 @@ const Checker = struct {
         }
         _ = try self.bindNamedArguments(e, params, types_wanted, .runtime, args, named);
         if (signature.pure) return;
+        try self.checkCallableEffects(e, label, signature.effects);
+    }
+
+    fn checkCallableEffects(self: *Checker, e: *const ast.Expr, label: []const u8, effects: ?u8) error{OutOfMemory}!void {
         if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful proc is not allowed in pure functions", e.span, "effectful proc is not allowed in pure functions");
-        if (signature.effects != null or self.ctx.kind != .proc or self.facts.funcs[self.ctx.func.?].declared == null) try self.excludeCallableEffects(e.span, label, signature.effects);
-        if (signature.effects == null and self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].declared != null) {
+        if (effects != null or self.ctx.kind != .proc or self.facts.funcs[self.ctx.func.?].declared == null) try self.excludeCallableEffects(e.span, label, effects);
+        if (effects == null and self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].declared != null) {
             const message = try self.diags.fmt("callable `{s}` has an unknown or unrestricted effect contract; use a named callable with checked effects or establish an explicit checked contract at its declaration", .{label});
             try self.err("check.effect-violation", message, e.span, message);
         } else for (std.meta.tags(ast.Effect)) |effect| {
-            if (signature.effects == null or (signature.effects.? & (@as(u8, 1) << @intFromEnum(effect))) != 0) {
+            if (effects == null or (effects.? & (@as(u8, 1) << @intFromEnum(effect))) != 0) {
                 const message = try self.diags.fmt("effect `{s}` required by `{s}` is not in caller's declared effects", .{ @tagName(effect), label });
                 const note = if (self.ctx.func) |owner| try self.diags.fmt("call chain: {s} -> {s}", .{ self.facts.funcs[owner].decl.name, label }) else null;
                 try self.recordEffect(.{ .effect = effect, .span = e.span, .message = message, .note = note, .check_exclusions = false });
