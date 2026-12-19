@@ -18126,6 +18126,7 @@ const Checker = struct {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
             if (receiver == .any) return self.rejectAnyUse(m.receiver.span, "a method receiver");
+            if (try self.rejectPercentDecodeReceiver(e, receiver)) return .poison;
             try self.unsupported(e.span, if ((self.isList(receiver) and std.mem.eql(u8, m.name, "get")) or (receiver == .path and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic")))) "named arguments to this method" else "this method");
             return .poison;
         }
@@ -18860,9 +18861,18 @@ const Checker = struct {
                 }
             }
             if (receiver == .any) return self.rejectAnyUse(m.receiver.span, "a method receiver");
+            if (try self.rejectPercentDecodeReceiver(e, receiver)) return .poison;
             try self.unsupported(e.span, "this method");
         }
         return .poison;
+    }
+
+    fn rejectPercentDecodeReceiver(self: *Checker, e: *const ast.Expr, receiver: Type) error{OutOfMemory}!bool {
+        const method = host.Call.str_percent_decode.signature().name;
+        if (!std.mem.eql(u8, e.kind.method.name, method) or receiver == .poison or self.facts.table.isOpen(receiver)) return false;
+        const name = try self.valueTypeName(receiver);
+        try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on {s}", .{ method, name }), e.span, try self.diags.fmt("`{s}` is not defined for {s}", .{ method, name }));
+        return true;
     }
 
     fn byteLengthMigration(self: *Checker, m: anytype, receiver: Type) error{OutOfMemory}!?Type {
@@ -20178,7 +20188,7 @@ const Checker = struct {
                 const duplicate = std.mem.startsWith(u8, diagnostic.message, "parameter `");
                 const missing = method and signature.owner != .root_method and call != .path_ext_or and
                     std.mem.startsWith(u8, diagnostic.message, "missing required parameter");
-                if (duplicate or missing) diagnostic.code = "check.named-arg";
+                if (call != .str_percent_decode and (duplicate or missing)) diagnostic.code = "check.named-arg";
                 try self.spellHostRequireHelp(diagnostic);
             }
         }

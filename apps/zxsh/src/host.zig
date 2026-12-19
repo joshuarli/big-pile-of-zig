@@ -534,6 +534,7 @@ pub const Call = enum(u32) {
     time_format_ms,
     process_parent_pid,
     path_ext_or,
+    str_percent_decode,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -2077,6 +2078,9 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .str_base64_decode = .{ .owner = .str_method, .module = "Str", .name = "base64_decode", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .str_base32_decode = .{ .owner = .str_method, .module = "Str", .name = "base32_decode", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .str_percent_decode = .{ .owner = .str_method, .module = "Str", .name = "percent_decode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "plus_as_space", .arg = .bool, .optional = true },
+    } },
     .bytes_pack_le = .{ .owner = .module, .module = "bytes", .name = "pack_le", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "value", .arg = .int },
         .{ .name = "width", .arg = .int },

@@ -9700,6 +9700,41 @@ const Machine = struct {
         return .{ .list = list };
     }
 
+    fn strPercentDecode(self: *Machine, text: Slot, plus_as_space: bool, span: u32) Error!Slot {
+        const input = text.str.bytes;
+        const first = std.mem.indexOfAny(u8, input, if (plus_as_space) "%+" else "%") orelse
+            return self.successValue(share(text));
+        const output = try self.heap.alloc(u8, input.len);
+        @memcpy(output[0..first], input[0..first]);
+        var written = first;
+        var rest = input[first..];
+        while (rest.len != 0) : (written += 1) {
+            // Uri.percentDecodeInPlace also accepts signed numbers such as
+            // %+A. XSH requires two hex digits and preserves malformed escapes.
+            if (rest[0] == '%' and rest.len >= 3) {
+                if (std.fmt.hexToBytes(output[written..][0..1], rest[1..3])) |_| {
+                    rest = rest[3..];
+                    continue;
+                } else |err| switch (err) {
+                    error.InvalidCharacter => {},
+                    error.InvalidLength, error.NoSpaceLeft => unreachable,
+                }
+            }
+            output[written] = if (plus_as_space and rest[0] == '+') ' ' else rest[0];
+            rest = rest[1..];
+        }
+        const decoded = output[0..written];
+        if (!std.unicode.utf8ValidateSlice(decoded)) {
+            defer self.heap.free(output);
+            var buffer: [96]u8 = undefined;
+            const message = std.fmt.bufPrint(&buffer, "percent-decoded data is not valid UTF-8 at byte {d}", .{invalidUtf8Offset(decoded)}) catch unreachable;
+            return self.failureValue(message, "invalid-utf8", span);
+        }
+        var value = try self.ownStr(output);
+        value.str.bytes = decoded;
+        return self.successValue(value);
+    }
+
     fn strBaseDecode(self: *Machine, input: []const u8, encoding: base_encoding.Encoding, span: u32) Error!Slot {
         switch (try base_encoding.decode(self.heap, encoding, input)) {
             .ok => |bytes| {
@@ -14557,6 +14592,7 @@ const Machine = struct {
             },
             .str_base64_decode => return self.strBaseDecode(args.get(0).?.str.bytes, .base64, span),
             .str_base32_decode => return self.strBaseDecode(args.get(0).?.str.bytes, .base32, span),
+            .str_percent_decode => return self.strPercentDecode(args.get(0).?, args.flag(1, false), span),
             .time_from_calendar => {
                 const ns = datetime.time.fromCalendar(args.int(0), args.int(1), args.int(2), args.optionalInt(3) orelse 0, args.optionalInt(4) orelse 0, args.optionalInt(5) orelse 0, args.flag(6, false), args.flag(7, false)) catch |err| return self.failureValue(switch (err) {
                     error.InvalidCalendarDate => "invalid calendar date",

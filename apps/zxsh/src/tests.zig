@@ -9988,12 +9988,42 @@ test "par-map joins workers and frees transferred results" {
     try testing.expectEqual(stats.allocations, stats.frees);
 }
 
+test "percent decoding consumes only hex pairs and reports decoded UTF-8 offsets" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try zxsh.prepare(arena, "decode.xsh",
+        \\pure decode(value: Str) -> Result[Str, Error] { value.percent_decode() }
+        \\assert decode("a+b")? == "a+b"
+        \\assert "x+%2b%2F%00".percent_decode(plus_as_space: true)? == "x +/\0"
+        \\assert "x+%2b".percent_decode(false)? == "x++"
+        \\assert "%25%32%46".percent_decode()? == "%2F"
+        \\assert "%+a%-0%_0%2%q%%41%é%".percent_decode()? == "%+a%-0%_0%2%q%A%é%"
+        \\assert "%c3%A9".percent_decode()? == "é"
+        \\test.error_kind("%c3".percent_decode(), "invalid-utf8")?
+        \\match "é%41%FF".percent_decode() {
+        \\  Ok(_) => assert false
+        \\  Err(e) => assert e.message == "percent-decoded data is not valid UTF-8 at byte 3"
+        \\}
+    , .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, @as(u8, 0) });
+    try expectDiagnostic(arena, "let bad = \"x\".percent_decode(plus_as_space: 1)\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "let bad = \"x\".percent_decode(wrong: true)\n", "check.named-arg");
+    try expectDiagnostic(arena, "let bad = \"x\".percent_decode(true, false)\n", "check.arity");
+    try expectDiagnostic(arena, "let bad = \"x\".percent_decode(true, plus_as_space: false)\n", "check.arity");
+    try expectDiagnostic(arena, "let n = 1\nlet bad = n.percent_decode()\n", "check.unknown-method");
+    try expectDiagnostic(arena, "let n = 1\nlet bad = n.percent_decode(plus_as_space: true)\n", "check.unknown-method");
+}
+
 test "workers evaluate supported pure host calls" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const ran = try runCounted(state.allocator(),
         \\let decoded = ["aGk=", "aGk="] |> par-map(jobs: 2) { |text| text.base64_decode()?.utf8()? }
         \\assert decoded == ["hi", "hi"]
+        \\let urls = ["%41", "+%2B"] |> par-map(jobs: 2) { |text| text.percent_decode(true)? }
+        \\assert urls == ["A", " +"]
         \\
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
