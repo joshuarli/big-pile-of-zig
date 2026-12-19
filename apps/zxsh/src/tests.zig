@@ -10,6 +10,42 @@ const grep = @import("xsht_grep.zig");
 
 const testing = std.testing;
 
+test "error constructors reject overlapping positional payloads and arguments after names" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const schema =
+        \\error E = Pair(second: Str, first: Str) | Located(file: Path, message: Str) | Maybe(code: Int, other: Int?) | Triple(zulu: Int, mike: Str, alpha: Bool) | Nullable(a: Int?, b: Str?)
+        \\
+    ;
+    const rejected = try zxsh.prepare(arena, "t.xsh", schema ++
+        \\let second = "s"
+        \\let first = "f"
+        \\let a: E = .Pair(second, first)
+        \\let b = E.Located(p"conf", "bad")
+        \\let c = E.Maybe(1, null)
+        \\let d = E.Triple(alpha: true, 1, "m")
+        \\let e = E.Nullable(1, "text")
+        \\
+    , .run);
+    try testing.expect(rejected == .rejected);
+    const diagnostics = rejected.rejected.diagnostics;
+    try testing.expectEqual(@as(usize, 6), diagnostics.len);
+    for (diagnostics) |item| try testing.expectEqualStrings("check.positional-error-arguments", item.code);
+    try testing.expectEqualStrings("pass `second` by name -> second:", diagnostics[0].help.?);
+    try testing.expectEqualStrings("pass `message` by name -> message: ", diagnostics[1].additional_help[0]);
+    try testing.expectEqualStrings("1", rejected.rejected.source.slice(diagnostics[3].span));
+    try testing.expectEqualStrings("this fills `mike`", diagnostics[4].label);
+    const ran = try runCounted(arena, schema ++
+        \\let pair = E.Pair("s", first: "f")
+        \\let triple: E = .Triple(1, "m", alpha: true)
+        \\assert pair == E.Pair(first: "f", second: "s")
+        \\assert triple == E.Triple(1, alpha: true, mike: "m")
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "match widening a Result to Result[Any] preserves success and failure" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
