@@ -13269,7 +13269,7 @@ const Checker = struct {
                 if (variant.implicit_message) {
                     if (payload.args.len == 1) try self.checkArgAs(payload.args[0], .str);
                 } else {
-                    const plan = (try self.errorFieldPlan(payload.args, payload.named, variant)) orelse {
+                    const plan = (try self.errorFieldPlan(e.span, payload.args, payload.named, variant)) orelse {
                         try self.unsupported(e.span, "this target-typed error variant");
                         return .poison;
                     };
@@ -16653,9 +16653,46 @@ const Checker = struct {
         try self.err("compact.indexed-build", "indexed IR could not encode full_ir_verification", .{ .start = 0, .end = 1 }, "indexed IR could not encode full_ir_verification");
     }
 
-    fn errorFieldPlan(self: *Checker, args: []const *ast.Expr, named: []const ast.NamedArg, variant: types.ErrorVariant) error{OutOfMemory}!?[]const ArgSource {
+    fn positionalErrorDiagnostic(self: *Checker, args: []const *ast.Expr, fields: []const types.Field, span: Span, conflict: ?[2][]const u8) error{OutOfMemory}!void {
+        const helps = try self.arena.alloc([]const u8, args.len);
+        const edits = try self.arena.alloc(diag.SourceEdit, args.len);
+        for (args, fields, helps, edits) |arg, field, *help, *edit| {
+            const shorthand = arg.kind == .name and arg.span.len() == field.name.len and std.mem.eql(u8, arg.kind.name, field.name);
+            edit.* = .{
+                .span = if (shorthand) arg.span else .{ .start = arg.span.start, .end = arg.span.start },
+                .replacement = try self.diags.fmt("{s}:{s}", .{ field.name, if (shorthand) "" else " " }),
+            };
+            help.* = try self.diags.fmt("pass `{s}` by name -> {s}", .{ field.name, edit.replacement });
+        }
+        try self.diags.add(.{
+            .code = "check.positional-error-arguments",
+            .span = span,
+            .message = if (conflict) |pair|
+                try self.diags.fmt("fields `{s}` and `{s}` can hold the same value, so they must be passed by name", .{ pair[0], pair[1] })
+            else "positional error constructor arguments must come before named ones",
+            .label = if (conflict != null) "positional arguments could be swapped unnoticed" else try self.diags.fmt("this fills `{s}`", .{fields[0].name}),
+            .note = if (conflict) |pair| try self.diags.fmt("write `{s}: ...` and `{s}: ...`; positional payload fields must have types no single value fits both of", .{ pair[0], pair[1] }) else null,
+            .help = helps[0],
+            .additional_help = helps[1..],
+            .fix_edits = edits,
+        });
+    }
+
+    fn errorFieldPlan(self: *Checker, span: Span, args: []const *ast.Expr, named: []const ast.NamedArg, variant: types.ErrorVariant) error{OutOfMemory}!?[]const ArgSource {
         const fields = variant.fields;
         if (args.len > fields.len or args.len + named.len != fields.len) return null;
+        const leading = leadingPositionals(args, named);
+        const prefix = fields[0..leading.len];
+        outer: for (prefix, 0..) |left, i| {
+            for (prefix[i + 1 ..]) |right| {
+                if (!errorFieldsOverlap(self.facts.table.view(), left.ty, right.ty)) continue;
+                try self.positionalErrorDiagnostic(leading, prefix, span, .{ left.name, right.name });
+                break :outer;
+            }
+        }
+        for (leading.len..args.len) |i| {
+            try self.positionalErrorDiagnostic(args[i..][0..1], fields[i..][0..1], args[i].span, null);
+        }
         const plan = try self.arena.alloc(ArgSource, fields.len);
         const filled = try self.arena.alloc(bool, fields.len);
         @memset(filled, false);
@@ -16697,7 +16734,7 @@ const Checker = struct {
             try self.unsupported(e.span, "this error constructor");
             return .poison;
         }
-        const plan = (try self.errorFieldPlan(m.args, m.named, variant)) orelse {
+        const plan = (try self.errorFieldPlan(e.span, m.args, m.named, variant)) orelse {
             try self.unsupported(e.span, "this error constructor");
             return .poison;
         };
@@ -29853,6 +29890,24 @@ fn docAbove(text: []const u8, offset: u32, file_start: u32) bool {
 /// Whether one value could fill fields of both types, which makes passing
 /// them by position ambiguous: equal types, `T` and `T?`, two lists, two
 /// records.
+fn errorFieldsOverlap(view: types.View, a: Type, b: Type) bool {
+    if (a == .any or b == .any or a == b) return true;
+    if (view.isOptional(a)) return view.isOptional(b) or b == .null or errorFieldsOverlap(view, view.present(a), b);
+    if (view.isOptional(b)) return errorFieldsOverlap(view, b, a);
+    if (view.isUnion(a)) {
+        for (view.desc(a).@"union") |member| if (errorFieldsOverlap(view, member, b)) return true;
+        return false;
+    }
+    if (view.isUnion(b)) return errorFieldsOverlap(view, b, a);
+    if (shareable(view, a, b)) return true;
+    const left = view.desc(a);
+    const right = view.desc(b);
+    if (left == .map or left == .record or a == .erased_record) return right == .map or right == .record or b == .erased_record;
+    if (left == .result or left == .typed_result) return right == .result or right == .typed_result;
+    if (left == .error_family or left == .failure) return right == .error_family or right == .failure;
+    return (left == .stream and right == .stream) or (left == .callable and right == .callable);
+}
+
 fn shareable(view: types.View, a: Type, b: Type) bool {
     if (literalFamily(view.present(a)) == literalFamily(view.present(b))) return true;
     if (view.isList(a) and view.isList(b)) return true;
