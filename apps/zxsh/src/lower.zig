@@ -932,7 +932,7 @@ const Lowerer = struct {
                 break;
             }
             try self.stmt(s);
-            if (statementReturns(s)) break;
+            if (statementReturns(s) or self.facts.first_item_returns.contains(s)) break;
         } else {
             if (self.current_return == .unit) {
                 try self.emit(.{ .op = .ret, .a = ir.none });
@@ -3323,11 +3323,14 @@ const Lowerer = struct {
                     break :iterable .{ .list = list_slot };
                 };
                 const top = self.here();
-                const more = try self.temp(.bool);
-                try self.emit(.{ .op = if (source == .range) .ne else .lt, .a = more, .b = cursor, .c = limit });
-                const branch = self.here();
-                try self.emit(.{ .op = .branch, .a = more });
-                self.body.items[branch].b = self.here();
+                const branch = if (self.facts.first_item_returns.contains(s)) null else test_more: {
+                    const more = try self.temp(.bool);
+                    try self.emit(.{ .op = if (source == .range) .ne else .lt, .a = more, .b = cursor, .c = limit });
+                    const at = self.here();
+                    try self.emit(.{ .op = .branch, .a = more });
+                    self.body.items[at].b = self.here();
+                    break :test_more at;
+                };
                 const item = switch (f.binding) {
                     .name => self.facts.bindings.get(s).?.local,
                     .record => try self.temp(self.facts.table.item(self.slots.items[source.list])),
@@ -3339,6 +3342,7 @@ const Lowerer = struct {
                     .range => try self.copyInto(item, cursor),
                 }
                 if (f.binding == .record) try self.bindRecord(f.binding.record, item);
+                const test_at = branch orelse return self.block(f.body);
                 const scalar_width = if (source == .text) width: {
                     const result = try self.temp(.int);
                     try self.emit(.{ .op = .str_byte_len, .a = result, .b = item });
@@ -3354,7 +3358,7 @@ const Lowerer = struct {
                 }
                 try self.emit(.{ .op = .jump, .a = top });
                 const exit = self.here();
-                self.body.items[branch].c = exit;
+                self.body.items[test_at].c = exit;
                 const loop = self.loops.pop().?;
                 for (loop.breaks.items) |at| self.patchTarget(at, exit);
                 for (loop.continues.items) |at| self.patchTarget(at, step);
