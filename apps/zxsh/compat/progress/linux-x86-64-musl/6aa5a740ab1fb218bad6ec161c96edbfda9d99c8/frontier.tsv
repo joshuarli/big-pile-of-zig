@@ -587,7 +587,7 @@ dev/tests/test-images.xsh	0
 dev/tests/test-inference-measurement.xsh	0
 dev/tests/test-inference-workloads.xsh	0
 dev/tests/test-jq-score.xsh	1	test: FAIL without a diagnostic
-dev/tests/test-leases.xsh	1	test: FAIL without a diagnostic
+dev/tests/test-leases.xsh	0
 dev/tests/test-libc.xsh	0
 dev/tests/test-lifecycle.xsh	1	test: FAIL without a diagnostic
 dev/tests/test-locale-metadata.xsh	0
@@ -688,9 +688,9 @@ tests/xsh/assertions.xsh	0
 tests/xsh/atomically.xsh	1	test: FAIL without a diagnostic
 tests/xsh/basic.xsh	1	test: FAIL without a diagnostic
 tests/xsh/binding-defects.xsh	0
-tests/xsh/binding-publication-compact.xsh	1	test: this dynamic module signature
+tests/xsh/binding-publication-compact.xsh	0
 tests/xsh/binding-publication-identity.xsh	1	test: FAIL without a diagnostic
-tests/xsh/binding-publication-matrix.xsh	1	a nested `xsht profile` command
+tests/xsh/binding-publication-matrix.xsh	1	test: `xsht profile`
 tests/xsh/binding-publication-readers.xsh	4	test: FAIL without a diagnostic	test: a rejected dynamically loaded module	test: an archive read from a byte stream other than a process's	test: this dynamic module signature
 tests/xsh/block-parameters.xsh	3	test: FAIL without a diagnostic	test: `with` with `else`	test: this stream producer body
 tests/xsh/block-strings.xsh	0
@@ -703,7 +703,7 @@ tests/xsh/bytes-length-scalar.xsh	0
 tests/xsh/call-argument-binding.xsh	0
 tests/xsh/call-depth.xsh	0
 tests/xsh/callable-aliases.xsh	0
-tests/xsh/callable-map.xsh	2	a function used as a value	calling a local value
+tests/xsh/callable-map.xsh	0
 tests/xsh/callable-union.xsh	2	ERR check.type-mismatch	a union of these types
 tests/xsh/capture-refresh.xsh	0
 tests/xsh/ceremonial-propagation.xsh	2	test: FAIL without a diagnostic	test: `?` after a command
@@ -720,7 +720,7 @@ tests/xsh/checker-streams.xsh	1	test: FAIL without a diagnostic
 tests/xsh/cleanup-report-context.xsh	0
 tests/xsh/cli-byte-arguments.xsh	2	test: FAIL without a diagnostic	test: this main rest parameter type
 tests/xsh/cli-scoped-preparation.xsh	0
-tests/xsh/collect.xsh	5	test: ERR check.type-mismatch	test: FAIL without a diagnostic	test: the `|>` operator	test: this stream binding	test: this stream yield
+tests/xsh/collect.xsh	1	test: FAIL without a diagnostic
 tests/xsh/collections.xsh	1	test: FAIL without a diagnostic
 tests/xsh/command-continuation.xsh	1	test: FAIL without a diagnostic
 tests/xsh/command-operation-boundaries.xsh	0
@@ -732,7 +732,7 @@ tests/xsh/constant-resolution.xsh	0
 tests/xsh/constants.xsh	0
 tests/xsh/constructor-application-boundaries.xsh	0
 tests/xsh/context-scopes.xsh	9	test: FAIL without a diagnostic	test: a `cd` scope in a stream, worker or defer	test: a non-scalar error field	test: erasing a typed error or Result	test: this `env` overlay	test: this error cause	test: this stream binding	test: this stream producer body	test: this type
-tests/xsh/conventional-forms.xsh	3	test: ERR check.type-mismatch	test: ERR parse.expected-token	test: FAIL without a diagnostic
+tests/xsh/conventional-forms.xsh	0
 tests/xsh/conventional-result.xsh	1	test: FAIL without a diagnostic
 tests/xsh/coverage-decisions.xsh	1	test: FAIL without a diagnostic
 tests/xsh/coverage-tool.xsh	1	test: FAIL without a diagnostic
@@ -745,12 +745,12 @@ tests/xsh/desugar.xsh	0
 tests/xsh/diagnostic-cascades.xsh	0
 tests/xsh/diagnostic-rendering.xsh	0
 tests/xsh/discovery.xsh	0
-tests/xsh/display-strings.xsh	1	test: FAIL without a diagnostic
+tests/xsh/display-strings.xsh	0
 tests/xsh/duration-arithmetic.xsh	0
 tests/xsh/dynamic-bool-equality.xsh	0
 tests/xsh/dynamic-boundaries.xsh	1	test: FAIL without a diagnostic
 tests/xsh/dynamic-error-boundary.xsh	3	test: FAIL without a diagnostic	test: `Err` with this failure payload	test: this match subject
-tests/xsh/dynamic-module-imports.xsh	8	test: FAIL without a diagnostic	test: Result propagation from a worker without a Result-returning enclosing function	test: a module projection outside the checked value exports	test: a module type in this position	test: a rejected dynamically loaded module	test: this dynamic module value type	test: this match subject	test: this method
+tests/xsh/dynamic-module-imports.xsh	7	test: FAIL without a diagnostic	test: Result propagation from a worker without a Result-returning enclosing function	test: a module projection outside the checked value exports	test: a module type in this position	test: this dynamic module value type	test: this match subject	test: this method
 tests/xsh/effect-replay.xsh	4	test: FAIL without a diagnostic	test: a record field of this type	test: item failure attribution in a map or flat-map stage	test: this stream binding
 tests/xsh/effects.xsh	2	test: FAIL without a diagnostic	test: child xsht preparation
 tests/xsh/empty-membership.xsh	0
@@ -830,7 +830,7 @@ tests/xsh/full-inference-signal-iteration.xsh	0
 tests/xsh/full-inference-stream-effects.xsh	0
 tests/xsh/full-inference-uint-arithmetic.xsh	0
 tests/xsh/generic-comprehension-list-builds.xsh	0
-tests/xsh/generic-constructors.xsh	1	test: FAIL without a diagnostic
+tests/xsh/generic-constructors.xsh	0
 tests/xsh/generic-env-values.xsh	0
 tests/xsh/generic-nullary-variants.xsh	0
 tests/xsh/generic-optional-returns.xsh	0
@@ -909,13 +909,13 @@ tests/xsh/lint-slices-destructuring.xsh	0
 tests/xsh/lint-strings.xsh	0
 tests/xsh/lint-unused-export.xsh	0
 tests/xsh/lint2-accumulators.xsh	0
-tests/xsh/lint2-annotations.xsh	1	test: FAIL without a diagnostic
-tests/xsh/lint2-effects.xsh	1	test: FAIL without a diagnostic
+tests/xsh/lint2-annotations.xsh	0
+tests/xsh/lint2-effects.xsh	0
 tests/xsh/lint2-expressions.xsh	0
 tests/xsh/lint2-guards.xsh	0
-tests/xsh/lint2-records.xsh	1	test: FAIL without a diagnostic
+tests/xsh/lint2-records.xsh	0
 tests/xsh/lint2-recovery.xsh	0
-tests/xsh/lint2-statements.xsh	1	test: FAIL without a diagnostic
+tests/xsh/lint2-statements.xsh	0
 tests/xsh/lint2-values.xsh	0
 tests/xsh/list-append-aliasing.xsh	0
 tests/xsh/list-append-top-level-aliasing.xsh	1	test: FAIL without a diagnostic
@@ -932,7 +932,7 @@ tests/xsh/main-callable-path.xsh	0
 tests/xsh/map-top-level-publication.xsh	1	test: FAIL without a diagnostic
 tests/xsh/match-else.xsh	1	test: FAIL without a diagnostic
 tests/xsh/match-exhaustive.xsh	0
-tests/xsh/mistakes.xsh	3	test: ERR check.unknown-method	test: FAIL without a diagnostic	test: child xsht preparation
+tests/xsh/mistakes.xsh	1	test: FAIL without a diagnostic
 tests/xsh/module-command-contracts.xsh	2	test: FAIL without a diagnostic	test: a module function called in command style
 tests/xsh/module-contract-parameters.xsh	10	test: ERR parse.module-load	test: FAIL without a diagnostic	test: `.require` on a statically imported module	test: a function used as a value	test: a module type in this position	test: a module used as a value	test: calling a dynamic module with a structural parameter	test: this dynamic module signature	test: this match subject	test: validated types
 tests/xsh/module-contract-types.xsh	14	test: ERR check.unresolved-name	test: ERR parse.module-load	test: FAIL without a diagnostic	test: a module contract with a widened return type	test: a module contract with widened parameter types	test: a module type in this position	test: a module used as a value	test: calling a stream before stream execution is supported	test: this dynamic module signature	test: this dynamic module value type	test: this match subject	test: this module contract entry	test: this type	test: validated types
@@ -940,7 +940,7 @@ tests/xsh/module-generalized-exports.xsh	12	test: FAIL without a diagnostic	test
 tests/xsh/module-load-prepared-cache.xsh	8	test: FAIL without a diagnostic	test: a rejected dynamically loaded module	test: prepared image caching	test: this dynamic module signature	test: this match subject	test: this stream binding	test: this stream yield	test: this type
 tests/xsh/module-load-script-arguments.xsh	1	test: FAIL without a diagnostic
 tests/xsh/module-require-match.xsh	4	test: FAIL without a diagnostic	test: a module type in this position	test: a module used as a value	test: a rejected dynamically loaded module
-tests/xsh/module-returned-callables.xsh	12	test: ERR check.pattern-capitalized-binding	test: ERR check.unresolved-call	test: ERR check.unresolved-name	test: FAIL without a diagnostic	test: `Next`	test: a function used as a value	test: a module type in this position	test: calling a local value	test: calling an indexed value	test: this dynamic module signature	test: this match pattern	test: this match subject
+tests/xsh/module-returned-callables.xsh	11	test: ERR check.unresolved-name	test: FAIL without a diagnostic	test: `Next`	test: a function used as a value	test: a module projection outside the checked value exports	test: a module type in this position	test: a recursive callable enum payload	test: calling a local value	test: calling an indexed value	test: this dynamic module signature	test: this match subject
 tests/xsh/named-argument-spreading.xsh	8	ERR check.arity	ERR check.unresolved-name	a named spread in this call	argument spreads to a dynamic module	named argument spreads	this error constructor	this match pattern	this method
 tests/xsh/named-arguments.xsh	0
 tests/xsh/narrowed-reads.xsh	0
@@ -1001,7 +1001,7 @@ tests/xsh/record-update.xsh	0
 tests/xsh/record_binding.xsh	0
 tests/xsh/regex-literals.xsh	0
 tests/xsh/repeat.xsh	4	test: ERR parse.repeat-statement	test: FAIL without a diagnostic	test: `repeat`	test: this command argument
-tests/xsh/require-result-map.xsh	2	a generic schema argument	this method
+tests/xsh/require-result-map.xsh	2	a generic schema argument	this Result method receiver
 tests/xsh/resource-ownership.xsh	1	test: FAIL without a diagnostic
 tests/xsh/resource-scope-failure-tail.xsh	0
 tests/xsh/resource-scope-return.xsh	0
@@ -1047,7 +1047,7 @@ tests/xsh/ssh-session.xsh	0
 tests/xsh/stage-engine-oracles.xsh	0
 tests/xsh/stage-functions.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stage-list-stream-parity.xsh	0
-tests/xsh/statement-driver.xsh	1	a nested `xsht profile` command
+tests/xsh/statement-driver.xsh	1	test: FAIL without a diagnostic
 tests/xsh/statement-frame-oracles.xsh	1	test: FAIL without a diagnostic
 tests/xsh/statement-propagation.xsh	1	test: FAIL without a diagnostic
 tests/xsh/statement-route-oracles.xsh	0
@@ -1149,7 +1149,7 @@ tests/xsh/stdlib/process_creation_mask.xsh	2	ERR check.arity	`process.run` with 
 tests/xsh/stdlib/process_frames.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/process_prims.xsh	1	`process.set_group_id`
 tests/xsh/stdlib/process_sched.xsh	0
-tests/xsh/stdlib/process_script_path.xsh	1	a nested `xsht profile` command
+tests/xsh/stdlib/process_script_path.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/process_usage.xsh	1	this method
 tests/xsh/stdlib/random.xsh	0
 tests/xsh/stdlib/record.xsh	0
@@ -1190,10 +1190,10 @@ tests/xsh/string-patterns.xsh	3	`match`	this `is` pattern	this text pattern
 tests/xsh/sugar-conditionals.xsh	0
 tests/xsh/system-report-collect.xsh	1	this dynamic module signature
 tests/xsh/system-report.xsh	6	ERR check.json-compatible	ERR check.local-inference	ERR check.unknown-field	a record field of this type	an empty list without a declared type	this dynamic module signature
-tests/xsh/target-typed-variants.xsh	9	test: ERR check.inferred-variant	test: ERR check.non-exhaustive-match	test: ERR check.type-mismatch	test: FAIL without a diagnostic	test: `Err`	test: a union of these types	test: this `is` pattern	test: this enum match pattern	test: this match pattern
+tests/xsh/target-typed-variants.xsh	1	test: FAIL without a diagnostic
 tests/xsh/tempdir-scopes.xsh	1	test: FAIL without a diagnostic
 tests/xsh/tempdir.xsh	4	test: FAIL without a diagnostic	test: a `tempdir` scope in a stream, worker or defer	test: this command argument	test: this stream producer body
-tests/xsh/test-declarations.xsh	1	test: FAIL without a diagnostic
+tests/xsh/test-declarations.xsh	0
 tests/xsh/test-import-context.xsh	1	test: FAIL without a diagnostic
 tests/xsh/test-selection-cli.xsh	1	test: FAIL without a diagnostic
 tests/xsh/tooling-check-session.xsh	1	test: FAIL without a diagnostic
@@ -1204,12 +1204,12 @@ tests/xsh/tooling-fmt.xsh	0
 tests/xsh/tooling-lint-migrations.xsh	0
 tests/xsh/tooling-lint.xsh	0
 tests/xsh/tooling-test.xsh	1	test: FAIL without a diagnostic
-tests/xsh/tooling-trace.xsh	1	a nested `xsht profile` command
+tests/xsh/tooling-trace.xsh	1	test: FAIL without a diagnostic
 tests/xsh/top-level-binding-publication-scaling.xsh	2	test: FAIL without a diagnostic	test: `xsht runtime-stats`
 tests/xsh/try-capture.xsh	0
 tests/xsh/try-run.xsh	1	test: FAIL without a diagnostic
-tests/xsh/typed-callable-verifier.xsh	6	ERR check.result-fallback	a function used as a value	a map of invalid types	an inferred return type	argument spreads	calling a local value
-tests/xsh/typed-callables.xsh	16	ERR check.callable-mismatch	ERR check.fallback-block-result	ERR check.type-mismatch	ERR check.unresolved-name	`Err`	a Result containing a callable	a callable value without an effect clause	a function used as a value	a map of invalid types	a named spread in this call	a union of these types	an inferred return type	calling a local value	this Result error type	this match subject	this method
+tests/xsh/typed-callable-verifier.xsh	3	an inferred return type	argument spreads	calling a local value
+tests/xsh/typed-callables.xsh	15	ERR check.callable-mismatch	ERR check.fallback-block-result	ERR check.type-mismatch	ERR check.unresolved-name	`Err`	a Result containing a callable	a callable value without an effect clause	a function used as a value	a named spread in this call	a union of these types	an inferred return type	calling a local value	this Result error type	this match subject	this method
 tests/xsh/typed-causes.xsh	1	test: FAIL without a diagnostic
 tests/xsh/typed-map-keys.xsh	1	test: FAIL without a diagnostic
 tests/xsh/typed-return-bindings.xsh	0
