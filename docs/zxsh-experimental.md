@@ -4,6 +4,31 @@ Rust XSH remains the production default. This bundle is for opt-in trials on
 Linux x86-64-v3 with AES, PCLMUL and ADX. Use isolated copies of fleet
 repositories. Unsupported operations and behavioral gaps remain.
 
+### Try the first prerelease
+
+The [9a0a858d prerelease](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-experimental-9a0a858d627011bbd96df8a595be11d6c3b16256) is unsigned. Use this trusted digest and the two pinned revisions to verify the downloaded archive before running it.
+
+~~~sh
+tag=zxsh-experimental-9a0a858d627011bbd96df8a595be11d6c3b16256
+archive="$tag-x86_64-linux-musl.tar.gz"
+gh release download "$tag" --repo joshuarli/big-pile-of-zig --pattern "$archive"
+python3 -I scripts/zxsh-experimental.py unpack "$archive" ./zxsh-trial \
+  --sha256 e54ab6e30cd6728a25a1240bffc2e972920a230452869c92878e18985f7a2fbe \
+  --revision 9a0a858d627011bbd96df8a595be11d6c3b16256 \
+  --xsh 6aa5a740ab1fb218bad6ec161c96edbfda9d99c8
+~~~
+
+From an isolated Buildlib checkout with its test environment active, set
+`trial` to the absolute path of the unpacked directory and select ZXSH
+for one invocation.
+
+~~~sh
+PYTHONPATH=src python3 benchmarks/xsh_check.py --runtime zxsh --area all \
+  --xsh "$trial/zxsh" --xsht "$trial/zxsht"
+~~~
+
+### Build another version
+
 Build from a clean, dedicated checkout at a fixed commit. Keep it unchanged
 throughout the build. The [qualification gate](commands.md) exercises test
 fixtures. The distribution uses ReleaseSafe musl executables with native

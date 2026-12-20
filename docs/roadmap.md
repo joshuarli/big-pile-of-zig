@@ -6,6 +6,23 @@ Updated 2026-12-20. Resume with [Upstream convergence](#upstream-convergence-202
 
 ZXSH targets `6aa5a740` on native Linux x86-64 musl first. Z5–Z7 remain open. The Zig ownership consumer lane stays paused. Restore the [retained Linux reference](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-reference-b4a902f29a5e1e1765db3145129265ef6ba3afd6872ddc642559deb1152a1f33) with `python3 -I scripts/zxsh-inventory.py --restore-linux-reference` before following the [fixture instructions](commands.md). The receipt digest selects the release. Independently rebuilt binaries have different hashes. BPOZ-328 tracks the remaining reference sandbox failure.
 
+### Experimental Linux delivery
+
+The [opt-in Linux prerelease](zxsh-experimental.md) at `9a0a858d` keeps
+Rust as the production default. See the [production comparison](zxsh-fleet.md)
+for cold and warm results. The Linux baseline protects 15,625 of 17,829
+outcomes. There are 2,204 unsupported outcomes and 787 frontier gaps.
+
+Prioritize the 83 files blocked during checking (1,220 unsupported IDs).
+Files reporting match typing cover 352 IDs, Result or error-field typing
+278, dynamic modules 164 and callable typing 63. Their union covers 626
+IDs. Multiple blockers can affect a file. Measure actual outcomes after
+each fix. Start with the 140-case system-report file and its dynamic
+collector signature. Of 984 unsupported IDs in check-clean files, 858
+reported nested refusals. Investigate `xsht api`, validated types and
+dynamic module contracts there. Preserve the jq showcase and profile
+benchmark as unsupported until they execute correctly.
+
 ### Historical Linux qualification at `065c8f98`
 
 The [earlier retained reference](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-reference-b885384d17d7ab6c83df5121c7bbee2c48da5014d3b567712c93fd42160c2760) and both historical ratchets remain available for contract comparisons.

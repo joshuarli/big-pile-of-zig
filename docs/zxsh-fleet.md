@@ -52,6 +52,37 @@ per interpreter by summed process CPU or elapsed time. Setup and harness work
 are excluded. The paired aggregate ratio uses summed CPU across the four
 operations at each repetition.
 
+### Published Linux trial against production Rust
+
+On 2026-12-20 the [downloaded experimental archive](zxsh-experimental.md)
+ran the same four operations as Rust dist `6aa5a740` on the same archived
+inputs as the repeated baseline below. Six independent homes per tool and
+operation each saw a cold launch, a proof promotion and a third launch.
+The Rust receipts confirmed 24 cold fills, 24 promotions and 24 trusted hits.
+ZXSH used no prepared cache. All 72 pairs agreed. Another 24 pairs agreed
+on Buildlib readiness, exit 7, timeout and SIGTERM, with no live descendants.
+
+Median CPU milliseconds and peak RSS MiB show Rust / ZXSH. Cold means an
+empty prepared cache. The OS page cache was left intact.
+
+| Operation | Cold CPU | Warm CPU | Cold RSS | Warm RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Repomod workflows | 1354.06 / 735.80 | 77.18 / 730.14 | 534.37 / 476.10 | 28.44 / 476.26 |
+| Repomod language tags | 1616.38 / 755.72 | 102.30 / 764.19 | 537.76 / 475.66 | 45.81 / 476.10 |
+| Buildlib paths | 9.23 / 4.30 | 2.72 / 4.32 | 27.40 / 21.21 | 21.21 / 21.21 |
+| Buildlib failed job | 9.17 / 4.32 | 2.63 / 4.39 | 27.05 / 21.21 | 21.21 / 21.21 |
+
+Across 24 operations per state, Rust / ZXSH completed 1.33 / 2.66 operations
+per CPU-second cold and 21.53 / 2.66 warm. Observed wall rates were
+1.34 / 2.66 and 21.42 / 2.65 operations per second. The executable sizes
+were 31,893,720 / 69,615,240 bytes. The two Repomod operations accounted
+for over 99% of ZXSH CPU time. In a separate busy-host probe, six
+`zxsht check` invocations on the Repomod CLI alone used 741–766 ms CPU
+and 472–474 MiB peak RSS. Empty script launches took under 1 ms CPU.
+Preparing the large import closure merits investigation before execution
+optimization. The check probe is a proxy and cannot apportion allocations
+among compiler stages. Small RSS readings include the launcher's peak.
+
 ### Repeated process baseline
 
 On 2026-12-20 runner `933058e1` used Stuff `3bc0b34c` and Buildlib `57aabfcf`.
