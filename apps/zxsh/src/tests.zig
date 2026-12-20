@@ -3362,6 +3362,23 @@ test "an operand is read before a right side that assigns its variable" {
     try testing.expectEqualStrings("6 3 10 ab 2 old\n", ran.stdout);
 }
 
+test "an inferred proc returns the capture record through propagated cd and env scopes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc capture(root: Path) [fs, process, env, error] {
+        \\  cd (root) {
+        \\    env ({LANG: "C"}) { run.capture --text /bin/echo paired }?
+        \\  }?
+        \\}
+        \\let observed = capture(fs.cwd()?)?
+    ;
+    const ran = try runCounted(state.allocator(), source ++ "\nprint $observed.stdout\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("paired\n\n", ran.stdout);
+    try expectFirstCode(state.allocator(), source ++ "\nprint $observed.missing\n", "check.unknown-field");
+}
+
 test "a Unit environment scope tail propagates a Result Unit expression" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -7698,7 +7698,7 @@ const Checker = struct {
                 } else if (ty != .unit and ty != .poison) try self.unsupported(stmt.span, "an inferred return type");
                 continue;
             }
-            if (last and self.ctx.inferred_proc and stmt.kind == .env_scope and !stmt.kind.env_scope.propagated and endsInValue(stmt.kind.env_scope.body)) {
+            if (last and self.ctx.inferred_proc and stmt.kind == .env_scope and endsInValue(stmt.kind.env_scope.body)) {
                 const result = try self.checkScopeTail(stmt, null);
                 try self.joinReturn(result, stmt.span, false);
                 continue;
@@ -7881,7 +7881,7 @@ const Checker = struct {
         }
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and body.stmts.len != 0) {
             const tail = body.stmts[body.stmts.len - 1];
-            if (tail.kind != .expr and !self.facts.result_env_scopes.contains(tail) and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and !self.facts.first_item_returns.contains(tail) and self.ctx.inferred_type != null) {
+            if (tail.kind != .expr and !self.facts.result_env_scopes.contains(tail) and !self.facts.value_env_scopes.contains(tail) and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and !self.facts.first_item_returns.contains(tail) and self.ctx.inferred_type != null) {
                 self.ctx.inferred_type = try self.joinCompletions(self.ctx.inferred_type.?, .unit, body.span);
             }
         }
