@@ -17035,7 +17035,7 @@ const Checker = struct {
         const decl = self.facts.funcs[target].decl;
         if (decl.kind != .pure) return null;
         for (decl.params) |parameter| if (parameter.default != null) return null;
-        return try self.declarationSignature(target);
+        return self.declarationSignature(target);
     }
 
     fn inferClosedPureList(self: *Checker, items: []const *ast.Expr) error{OutOfMemory}!?Type {

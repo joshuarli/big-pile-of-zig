@@ -5175,14 +5175,20 @@ test "bound ranges share a single lazy cursor and validate their operands" {
 test "stream producers can cancel a child after yielding" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
-    _ = try prepared(state.allocator(),
+    const ran = try runCounted(state.allocator(),
         \\stream items() [process, error] -> Stream[Int] {
-        \\  let child = spawn run sleep 5 ?
+        \\  let child = spawn run tail -f /dev/null ?
+        \\  let pid = child.pid
         \\  yield 1
         \\  child.cancel(signal: "KILL", kill_after: 0ms)
+        \\  yield pid
         \\}
-        \\for i in items() { print $i }
-    );
+        \\for i in items() {
+        \\  if i == 1 { print first } else { assert process.kill(i, signal: "0") is Err(_); print stopped }
+        \\}
+    , &.{.{ "PATH", "/usr/bin:/bin" }});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("first\nstopped\n", ran.stdout);
 }
 
 test "the verifier requires initialized Int range bounds and a source span" {
