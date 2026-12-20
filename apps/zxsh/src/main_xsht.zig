@@ -412,22 +412,25 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         .exact_filter = exact,
     };
     var project_files: std.ArrayList(NativeFile) = .empty;
-    const prepare_all = project_filters != null or progress;
-    if (prepare_all) {
-        const paths = if (progress) try progressPaths(arena, io, run.err, files.items, run.filters, exact) else files.items;
+    const paths = try selectedTestPaths(arena, io, files.items, run.filters, exact);
+    if (progress) try reportTestPaths(run.err, paths.len);
+    if (project_filters != null) {
         if (try prepareProjectTests(run, paths, &project_files, &totals, progress)) |status| return status;
     }
-    const file_count = if (prepare_all) project_files.items.len else files.items.len;
+    const file_count = if (project_filters != null) project_files.items.len else paths.len;
+    var last_update: std.Io.Clock.Timestamp = .now(io, .awake);
     for (0..file_count) |index| {
-        const file = if (prepare_all) project_files.items[index] else blk: {
-            break :blk readTestFile(run, files.items[index], &totals) catch |e| switch (e) {
+        const file = if (project_filters != null) project_files.items[index] else blk: {
+            const loaded = readTestFile(run, paths[index], &totals) catch |e| switch (e) {
                 error.EventWriteFailed => {
                     const cause = events.?.err orelse error.WriteFailed;
                     try err.interface.print("zxsht: cannot write test events {s}: {s}\n", .{ events_path.?, @errorName(cause) });
                     return 2;
                 },
                 else => return e,
-            } orelse continue;
+            };
+            if (progress) try checkedTests(io, run.err, &last_update, index + 1, file_count);
+            break :blk loaded orelse continue;
         };
         runFile(run, file, &totals) catch |e| switch (e) {
             error.EventWriteFailed => {
@@ -478,9 +481,10 @@ fn findingTests(err: *std.Io.Writer) !void {
     try err.flush();
 }
 
-fn progressPaths(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer, paths: []const []const u8, filters: []const []const u8, exact: bool) ![]const []const u8 {
+fn selectedTestPaths(arena: std.mem.Allocator, io: std.Io, paths: []const []const u8, filters: []const []const u8, exact: bool) ![]const []const u8 {
+    if (filters.len == 0) return paths;
     var selected: std.ArrayList([]const u8) = .empty;
-    if (filters.len != 0) for (paths) |path| {
+    for (paths) |path| {
         var text: ?[]const u8 = null;
         defer if (text) |source| arena.free(source);
         for (filters) |filter| {
@@ -496,19 +500,21 @@ fn progressPaths(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer, path
                     error.OutOfMemory => return error.OutOfMemory,
                     else => break,
                 };
-                if (std.mem.indexOf(u8, text.?, filter) != null) break;
+                if (!std.unicode.utf8ValidateSlice(text.?) or std.mem.indexOf(u8, text.?, filter) != null) break;
             }
         } else continue;
         try selected.append(arena, path);
-    };
-    const result = if (filters.len == 0) paths else selected.items;
-    if (result.len == 0) {
+    }
+    return selected.items;
+}
+
+fn reportTestPaths(err: *std.Io.Writer, count: usize) !void {
+    if (count == 0) {
         try err.writeAll("xsht: no native test files selected\n");
     } else {
-        try err.print("xsht: native test files to load: {d}\nxsht: native test files to check: {d}\n", .{ result.len, result.len });
+        try err.print("xsht: native test files to load: {d}\nxsht: native test files to check: {d}\n", .{ count, count });
     }
     try err.flush();
-    return result;
 }
 
 fn checkedTests(io: std.Io, err: *std.Io.Writer, last: *std.Io.Clock.Timestamp, checked: usize, total: usize) !void {
@@ -610,7 +616,8 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
     };
     var ids: std.ArrayList([]const u8) = .empty;
     var seen: std.StringHashMapUnmanaged(void) = .empty;
-    const selected_paths = if (progress) try progressPaths(arena, io, err, paths, filters.items, exact) else paths;
+    const selected_paths = try selectedTestPaths(arena, io, paths, filters.items, exact);
+    if (progress) try reportTestPaths(err, selected_paths.len);
     var last_update: std.Io.Clock.Timestamp = .now(io, .awake);
     for (selected_paths, 0..) |path, checked| {
         if (progress) try checkedTests(io, err, &last_update, checked, selected_paths.len);
@@ -2750,7 +2757,6 @@ fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayLis
                     if (!entryTest(function)) continue;
                     const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, function.name });
                     if (!matchesTestFilter(run, id)) continue;
-                    if (run.exact_ids.len != 0 and !exactSelected(run.exact_ids, id)) continue;
                     count += 1;
                     if (run.exact_filter) for (run.filters, matched) |filter, *found| {
                         if (std.mem.eql(u8, id, filter)) found.* = true;

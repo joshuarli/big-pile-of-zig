@@ -208,6 +208,50 @@ test "zxsht runs a file's tests at once and reports them in declaration order" {
     });
 }
 
+test "discovery progress preserves explicit file stdout and lifecycle outcomes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var stdout: []const u8 = "";
+    for ([_]bool{ false, true }) |progress| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const output = try runFixture(arena, tmp.dir, "test pass { assert true }\n", .{
+            .watchdog = .fromSeconds(10),
+            .status = 0,
+            .progress = progress,
+        });
+        if (progress) {
+            try testing.expectEqualStrings(stdout, output.stdout);
+            try testing.expectEqualStrings("xsht: finding native test files\nxsht: native test files to load: 1\nxsht: native test files to check: 1\nxsht: checked 1/1 native test files\n", output.stderr);
+        } else {
+            stdout = output.stdout;
+            try testing.expectEqualStrings("", output.stderr);
+        }
+        try expectOutcomes(arena, tmp.dir, &.{.{ .case_id = "fixture.xsh::pass", .outcome = "passed" }});
+    }
+}
+
+test "filtered discovery cannot hide invalid UTF-8 when progress is enabled" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_]bool{ false, true }) |progress| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.createDir(testing.io, "tests", .default_dir);
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "tests/bad.xsh", .data = "\xff" });
+        const output = try runFixture(arena, tmp.dir, "test pass { assert true }\n", .{
+            .watchdog = .fromSeconds(10),
+            .status = 2,
+            .progress = progress,
+            .filter = "pass",
+        });
+        try testing.expect(std.mem.indexOf(u8, output.stderr, "tests/bad.xsh is not valid UTF-8") != null);
+        try testing.expect(std.mem.indexOf(u8, output.stdout, "1 passed; 0 failed; 0 skipped") != null);
+    }
+}
+
 test "zxsht refuses existing event paths before starting a test" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -488,6 +532,8 @@ test "native parity reports a namespace child's refused Linux primitive as unsup
 
 const FixtureRun = struct {
     watchdog: std.Io.Duration,
+    progress: bool = false,
+    filter: ?[]const u8 = null,
     sink: []const u8 = "events.jsonl",
     stop_on_refusal: bool = false,
     status: u8 = 1,
@@ -506,14 +552,15 @@ fn runFixture(arena: std.mem.Allocator, dir: std.Io.Dir, source: []const u8, opt
         try dir.symLink(io, candidate, "zxsh", .{});
         break :bin try dir.realPathFileAlloc(io, "zxsht", arena);
     } else emitted;
-    try dir.writeFile(io, .{ .sub_path = "fixture.xsh", .data = source });
+    try dir.writeFile(io, .{ .sub_path = if (options.filter != null) "tests/fixture.xsh" else "fixture.xsh", .data = source });
     var env: std.process.Environ.Map = .init(arena);
     try env.put("TMPDIR", cwd);
     if (options.stop_on_refusal) try env.put("PATH", cwd);
 
     var args: std.ArrayList([]const u8) = .empty;
-    try args.appendSlice(arena, &.{ zxsht, "test", "--timeout", "1s", "--events-jsonl", options.sink, "fixture.xsh" });
+    try args.appendSlice(arena, &.{ zxsht, "test", "--timeout", "1s", "--events-jsonl", options.sink, options.filter orelse "fixture.xsh" });
     if (options.stop_on_refusal) try args.append(arena, "--stop-on-unsupported");
+    if (options.progress) try args.append(arena, "--progress");
     if (options.jobs) |jobs| try args.appendSlice(arena, &.{ "--jobs", jobs });
     var child = try process.Child.spawn(arena, io, .{
         .argv = args.items,

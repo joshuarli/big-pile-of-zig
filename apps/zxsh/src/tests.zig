@@ -16111,6 +16111,7 @@ test "test runner recognizes options and rejects unknown options" {
     }
     const xsht = @import("main_xsht.zig");
     try testing.expectEqual(xsht.TestOption.keep_temp, xsht.testOption("--keep-temp"));
+    try testing.expectEqual(xsht.TestOption.progress, xsht.testOption("--progress"));
     try testing.expectEqual(xsht.TestOption.timeout, xsht.testOption("--timeout"));
     try testing.expectEqual(xsht.TestOption.events_jsonl, xsht.testOption("--events-jsonl"));
     try testing.expectEqual(xsht.TestOption.exact_id, xsht.testOption("--exact-id"));
