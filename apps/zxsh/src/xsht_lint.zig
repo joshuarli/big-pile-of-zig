@@ -8569,6 +8569,43 @@ pub const Findings = struct {
 
     fn constructorRules(self: *Findings, expr: *const ast.Expr) !void {
         const facts = &self.analysis.facts;
+        switch (expr.kind) {
+            .result_match => |m| if (m.qualifier) |span| {
+                const subject = facts.table.desc(facts.types[m.value.id]);
+                if (subject == .typed_result and facts.table.desc(subject.typed_result.failure) == .error_family)
+                    try self.patternQualifier(span);
+            },
+            .scalar_match => |m| {
+                const subject = facts.types[m.subject.id];
+                for (m.arms) |arm| {
+                    const expected = if (arm.constructor) |constructor| switch (facts.table.desc(subject)) {
+                        .result => |item| if (constructor.side == .ok) item else continue,
+                        .typed_result => |pair| if (constructor.side == .ok) pair.item else pair.failure,
+                        else => continue,
+                    } else subject;
+                    const desc = facts.table.desc(expected);
+                    if (desc != .enumeration and desc != .error_family) continue;
+                    if (m.pattern_test or arm.constructor != null) {
+                        if (arm.pattern) |pattern| try self.patternVariant(pattern);
+                    }
+                    for (arm.alternatives) |other| try self.patternVariant(other);
+                }
+            },
+            .is_type => |test_type| {
+                const subject = facts.table.desc(facts.types[test_type.value.id]);
+                if (test_type.error_variant != null and subject == .typed_result and facts.tested[expr.id] == subject.typed_result.failure) {
+                    try self.patternQualifier(test_type.ty.span);
+                } else if (test_type.ty.module) |module| {
+                    if (facts.scalar_pattern_variants.contains(expr) or
+                        (subject == .error_family and facts.tested_error_variants.contains(expr.id)))
+                    {
+                        const start = test_type.ty.span.start;
+                        try self.patternQualifier(.{ .start = start, .end = start + @as(u32, @intCast(module.len)) });
+                    }
+                }
+            },
+            else => {},
+        }
         if (expr.kind == .binary and expr.kind.binary.op.isEquality()) {
             const lhs = unparenLocal(expr.kind.binary.lhs);
             const rhs = unparenLocal(expr.kind.binary.rhs);
@@ -8592,6 +8629,24 @@ pub const Findings = struct {
             .named => |i| if (i < named.len) try self.expectedVariants(named[i].value, field.ty),
             else => {},
         };
+    }
+
+    fn patternVariant(self: *Findings, expr: *const ast.Expr) !void {
+        const qualifier = switch (expr.kind) {
+            .field => |field| field.target,
+            .method => |method| method.receiver,
+            else => return,
+        };
+        if (qualifier.kind == .name) try self.patternQualifier(qualifier.span);
+    }
+
+    fn patternQualifier(self: *Findings, span: Span) !void {
+        if (span.end >= self.source.text.len or self.source.text[span.end] != '.') return;
+        if (fmt.containsComment(self.source.slice(span))) return;
+        const edit = Edit{ .span = span, .replacement = "" };
+        if (!try self.probeEditClean(edit)) return;
+        try self.add("lint.prefer-inferred-variant", "the matched value's type already selects this variant",
+            "qualifier the matched type makes redundant", span, edit);
     }
 
     fn expectedVariants(self: *Findings, value: *const ast.Expr, expected: Type) error{OutOfMemory}!void {
