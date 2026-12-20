@@ -15548,6 +15548,36 @@ const Machine = struct {
                 }
                 return self.ownStr(try self.heap.dupe(u8, text[0..end]));
             },
+            .str_nfc, .str_nfd, .str_nfkc, .str_nfkd, .str_remove_combining => {
+                const text = args.get(0).?.str.bytes;
+                const normalization = unicode_text.normalize;
+                var input = std.unicode.Utf8View.initUnchecked(text).iterator();
+                var output: std.ArrayList(u8) = .empty;
+                defer output.deinit(self.heap);
+                if (call == .str_remove_combining) {
+                    while (input.nextCodepointSlice()) |part| {
+                        const scalar = std.unicode.utf8Decode(part) catch unreachable;
+                        if (normalization.combiningClass(scalar) == 0) try output.appendSlice(self.heap, part);
+                    }
+                } else {
+                    const form: normalization.Form = switch (call) {
+                        .str_nfc => .nfc,
+                        .str_nfd => .nfd,
+                        .str_nfkc => .nfkc,
+                        .str_nfkd => .nfkd,
+                        else => unreachable,
+                    };
+                    const points = try scratch.alloc(u21, std.unicode.utf8CountCodepoints(text) catch unreachable);
+                    for (points) |*point| point.* = input.nextCodepoint().?;
+                    const normalized = try normalization.normalize(scratch, form, points);
+                    for (normalized) |point| {
+                        var bytes: [4]u8 = undefined;
+                        const n = std.unicode.utf8Encode(point, &bytes) catch unreachable;
+                        try output.appendSlice(self.heap, bytes[0..n]);
+                    }
+                }
+                return self.ownStr(try output.toOwnedSlice(self.heap));
+            },
             .str_ord => {
                 var it = std.unicode.Utf8View.initUnchecked(args.get(0).?.str.bytes).iterator();
                 const scalar = it.nextCodepoint() orelse return .none;

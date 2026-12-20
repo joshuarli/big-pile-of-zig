@@ -439,6 +439,10 @@ and 8,192 items) and nothing is live at the end.
   with a byte offset in the decoded data.
   `Str.count_chars()` counts Unicode scalar values. `Str.upper()` applies
   full Unicode uppercase mappings, including expansions.
+  `Str.nfc()` and `Str.nfd()` normalize canonically. `Str.nfkc()` and
+  `Str.nfkd()` include compatibility mappings. `Str.remove_combining()`
+  removes scalars with nonzero canonical combining class. It leaves
+  precomposed accents intact unless the caller decomposes them first.
   `Str.split(separator, maxsplit)` accepts one or two positional arguments;
   an empty separator splits at Unicode scalar boundaries.
   `collect { ... }` runs its block once and returns a list. `yield value`
