@@ -3088,6 +3088,11 @@ const Ledger = struct {
         kind: enum { test_skip, test_failure, timeout, not_admitted },
         detail: []const u8,
         limit: ?[]const u8,
+
+        pub fn jsonStringify(self: Reason, writer: *std.json.Stringify) std.json.Stringify.Error!void {
+            if (self.limit) |limit| return writer.write(.{ .kind = self.kind, .detail = self.detail, .limit = limit });
+            try writer.write(.{ .kind = self.kind, .detail = self.detail });
+        }
     };
     const Counts = struct {
         passed: usize = 0,
@@ -3150,7 +3155,7 @@ const Ledger = struct {
         try event(self.sink, .{
             .schema = 1, .run_id = self.run_id, .event = "case_finished",
             .case_id = id, .outcome = @tagName(outcome), .duration_ns = duration,
-            .reason = reason, .detail = limit orelse detail,
+            .reason = reason,
         });
         state.* = .finished;
         switch (outcome) {

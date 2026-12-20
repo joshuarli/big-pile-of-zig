@@ -1240,6 +1240,8 @@ const Parser = struct {
         var args: std.ArrayList(*ast.TypeExpr) = .empty;
         var end = name_span;
         if (self.tok.tag == .lbracket) {
+            try self.enter(self.tok.span);
+            defer self.leave();
             self.advance();
             while (true) {
                 try args.append(self.arena, try self.parseTypeArguments(declared));
@@ -6556,52 +6558,27 @@ const Parser = struct {
                     }
                     if (ast.SchemaPolicy.fromMethod(self.text(name_span)) != null) {
                         var probe = self.lex;
-                        const first = probe.next();
+                        var first = probe.next();
+                        while (first.tag == .newline) first = probe.next();
                         if (first.tag == .ident and probe.next().tag == .lbracket) {
-                            var nested_comma = false;
-                            var depth: usize = 1;
-                            while (depth != 0) {
-                                const token = probe.next();
-                                switch (token.tag) {
-                                    .lbracket => depth += 1,
-                                    .rbracket => depth -= 1,
-                                    .comma => nested_comma = true,
-                                    .eof => break,
-                                    else => {},
-                                }
-                            }
-                            const generic = eqlAny(self.text(first.span), &.{ "Map", "Set", "NonEmpty", "Result", "Union" }) or (nested_comma and std.mem.eql(u8, self.text(first.span), "List"));
                             if (std.mem.eql(u8, self.text(first.span), "Result") and !std.mem.eql(u8, self.text(name_span), "require")) return self.unsupported(first.span, "a generic schema argument");
-                            if (generic) {
-                                self.advance();
-                                const ty = try self.parseType();
-                                const argument = try self.newExpr(ty.span, .{ .schema_type = ty });
-                                const close = try self.expect(.rparen, "`)` after require schema");
-                                const positional = try self.arena.alloc(*ast.Expr, 1);
-                                positional[0] = argument;
-                                e = try self.newExpr(e.span.join(close.span), .{ .method = .{
-                                    .receiver = e,
-                                    .name = self.text(name_span),
-                                    .name_span = name_span,
-                                    .args = positional,
-                                } });
-                                continue;
-                            }
-                            if (!std.mem.eql(u8, self.text(first.span), "List")) {
-                                self.advance();
-                                const ty = try self.parseType();
-                                const argument = try self.newExpr(ty.span, .{ .schema_type = ty });
-                                const close = try self.expect(.rparen, "`)` after require schema");
-                                const positional = try self.arena.alloc(*ast.Expr, 1);
-                                positional[0] = argument;
-                                e = try self.newExpr(e.span.join(close.span), .{ .method = .{
-                                    .receiver = e,
-                                    .name = self.text(name_span),
-                                    .name_span = name_span,
-                                    .args = positional,
-                                } });
-                                continue;
-                            }
+                            // A schema application is a type even when every
+                            // nested constructor takes just one argument.
+                            self.advance();
+                            self.skipNewlines();
+                            const ty = try self.parseType();
+                            const argument = try self.newExpr(ty.span, .{ .schema_type = ty });
+                            self.skipNewlines();
+                            const close = try self.expect(.rparen, "`)` after require schema");
+                            const positional = try self.arena.alloc(*ast.Expr, 1);
+                            positional[0] = argument;
+                            e = try self.newExpr(e.span.join(close.span), .{ .method = .{
+                                .receiver = e,
+                                .name = self.text(name_span),
+                                .name_span = name_span,
+                                .args = positional,
+                            } });
+                            continue;
                         }
                     }
                     const name = self.text(name_span);

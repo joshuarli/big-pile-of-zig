@@ -6385,6 +6385,68 @@ test "record schema requirement Results can be stored and matched" {
     try testing.expectEqualStrings("", err.written());
 }
 
+test "list map schemas release conversions and preserve input aliases on nested failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\type Row = {name: Str}
+        \\let raw: Any = [{name: "a"}, {name: "b"}]
+        \\let rows: List[Map[Any]] = raw.require(List[Map[Any]])?
+        \\assert rows[1].get("name")?.require(Str)? == "b"
+        \\assert raw.require(List[Row])?[0].name == "a"
+        \\let invalid: List[Any] = [{a: 1}, {b: "wrong"}]
+        \\match invalid.require(List[Map[Int]]) {
+        \\    Err(failure) => assert failure.message == "schema check failed at $[1][\"b\"]: expected Int, found Str"
+        \\    Ok(_) => assert false
+        \\}
+        \\let mixed: List[Any] = [{a: 1}, 5]
+        \\match mixed.require(List[Map[Any]]) {
+        \\    Err(failure) => assert failure.message == "schema check failed at $[1]: expected Map, found Int"
+        \\    Ok(_) => assert false
+        \\}
+        \\
+    ;
+    const program = try zxsh.prepare(state.allocator(), "list-maps.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "list map schema narrows the container without proving the value type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\let raw: Any = [{count: 1}]
+        \\let checked = raw.require(
+        \\  List[Map[Any]]
+        \\)
+        \\let rows: List[Map[Any]] = if let Ok(found) = checked { found } else { [] }
+        \\let value = rows[0].get("count")?
+        \\
+    ;
+    const ran = try runCounted(arena, source ++ "print (value.require(Int)?)\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\n", ran.stdout);
+    try expectDiagnostic(arena, source ++ "let count: Int = value\n", "check.dynamic-boundary");
+    try expectFirstCode(arena, "let raw: Any = []\nlet rows = raw.require(List[Map[Any]],)\n", "parse.expected-token");
+    try expectDiagnostic(arena, "let raw: Any = []\nlet rows = raw.require(List[Map[List[Int], Int]])?\n", "check.map-key-type");
+}
+
+test "list map schema verifier rejects forged conversion modes and inputs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let raw: Any = [{count: 1}]\nlet rows = raw.require(List[Map[Any]])?\n");
+    var changed = try Mutable.init(arena, program);
+    const inst = &changed.code[changed.find(0, .any_require)];
+    const original = inst.*;
+    inst.c = @intFromEnum(ir.SchemaCheck.lexical);
+    try expectRejected(arena, changed.program(), "bad Any requirement");
+    inst.* = original;
+    inst.b = changed.code[changed.find(0, .const_int)].a;
+    try expectRejected(arena, changed.program(), "bad Any requirement");
+}
+
 test "map schema aliases validate values and support chained lookups" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

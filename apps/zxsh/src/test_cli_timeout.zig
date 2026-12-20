@@ -747,7 +747,26 @@ fn expectOutcomes(arena: std.mem.Allocator, dir: std.Io.Dir, expected: []const C
             try testing.expectEqual(count, summary.completed);
             return;
         }
-        const actual = try std.json.parseFromSliceLeaky(CaseOutcome, arena, row, options);
+        // Native timing consumers reject extra terminal fields.
+        const terminal = try std.json.parseFromSliceLeaky(struct {
+            schema: u8,
+            run_id: []const u8,
+            event: []const u8,
+            case_id: []const u8,
+            outcome: []const u8,
+            duration_ns: u64,
+            reason: ?struct {
+                kind: []const u8,
+                detail: []const u8,
+                limit: ?[]const u8 = null,
+            },
+        }, arena, row, .{});
+        const actual: CaseOutcome = .{
+            .event = terminal.event,
+            .case_id = terminal.case_id,
+            .outcome = terminal.outcome,
+            .detail = if (terminal.reason) |reason| reason.limit orelse reason.detail else null,
+        };
         try testing.expect(count < expected.len);
         try testing.expectEqualDeep(expected[count], actual);
         if (std.mem.eql(u8, actual.outcome, "not_executed")) {
