@@ -1399,6 +1399,11 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def staging_checkout() -> Path:
+    common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+    return (common.parent if common.name == '.git' else ROOT).resolve()
+
+
 def new_run_dir(directory: Path | None) -> Path:
     """Where run directories go: under the main checkout, also from a linked
     worktree, so that a path a test builds below its root is as long wherever
@@ -1410,9 +1415,7 @@ def new_run_dir(directory: Path | None) -> Path:
     if override := os.environ.get('ZXSH_PARITY_RUN_ROOT'):
         root = Path(override).resolve()
     else:
-        common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
-        main = common.parent if common.name == '.git' else ROOT
-        root = main / '.work' / 'tmp' / 'zxsh-parity'
+        root = staging_checkout() / '.work' / 'tmp' / 'zxsh-parity'
     root.mkdir(parents=True, exist_ok=True)
     return Path(tempfile.mkdtemp(prefix='run.', dir=root))
 
@@ -1438,8 +1441,7 @@ def check_native_socket_path(run_dir: Path) -> None:
 def new_native_run_dir(directory: Path | None, platform: str) -> Path:
     if platform != LINUX:
         return new_run_dir(directory)
-    common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
-    checkout = (common.parent if common.name == '.git' else ROOT).resolve()
+    checkout = staging_checkout()
     override = os.environ.get('ZXSH_PARITY_RUN_ROOT')
     parent = (directory or (Path(override) if override else checkout / '.work')).resolve()
     if not parent.is_relative_to(checkout):
@@ -3953,10 +3955,11 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
         binary.write_text(binary.name, encoding='utf-8')
         print(f'{"ok  " if ok else "FAIL"} control native-reference-{binary.name}-drift')
         failures += not ok
+    checkout = staging_checkout()
     staging = (
         ('socket-path-too-long', lambda: check_native_socket_path(directory / ('a' * 100)),
          'native staging path cannot fit Unix sockets'),
-        ('outside-checkout', lambda: new_native_run_dir(ROOT.parent, LINUX),
+        ('outside-checkout', lambda: new_native_run_dir(checkout.parent, LINUX),
          'native staging must be inside the Git checkout'),
     )
     for label, check, expected in staging:
@@ -3968,7 +3971,7 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
             ok = False
         print(f'{"ok  " if ok else "FAIL"} control native-staging-{label}')
         failures += not ok
-    setgid_parent = Path(tempfile.mkdtemp(prefix='m', dir=ROOT / '.work'))
+    setgid_parent = Path(tempfile.mkdtemp(prefix='m', dir=checkout / '.work'))
     try:
         setgid_parent.chmod(0o2700)
         try:
