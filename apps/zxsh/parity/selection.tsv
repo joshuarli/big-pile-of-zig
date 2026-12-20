@@ -5122,6 +5122,7 @@ local/bpoz303-trap-and-wait	local:cases/bpoz303/helper.py	["trap-and-wait"]	{}	x
 local/bpoz303-unknown	local:cases/bpoz303/helper.py	["unknown"]	{}	xsh-test-helper
 local/bpoz303-fifo-zero-width	local:cases/bpoz303/helper.py	["fifo-write-acked","fifo","input","0","1"]	{}	xsh-test-helper
 local/bpoz291-test-list	local:cases/bpoz291/tool.xsh	["test","--list"]	{}	xsht-cli
+local/bpoz291-test-file-root	local:cases/bpoz291/tool.xsh	["test","extra/"]	{}	xsht-cli
 local/bpoz291-test-list-json	local:cases/bpoz291/tool.xsh	["test","--list-json","alpha"]	{}	xsht-cli
 local/bpoz291-test-list-exact	local:cases/bpoz291/tool.xsh	["test","--list","--exact","checks/listing.xsh::zebra"]	{}	xsht-cli
 local/bpoz291-test-list-conflict	local:cases/bpoz291/tool.xsh	["test","--list","--list-json"]	{}	xsht-cli

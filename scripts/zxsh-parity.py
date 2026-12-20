@@ -1302,7 +1302,8 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
         cand.stderr = ref.stderr
     cli_command = case.args[0] if case.mode == 'xsht-cli' and case.args else None
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
-                 tests=case.mode == 'xsht-test', lint=case.mode == 'xsht-lint' or cli_command == 'lint',
+                 tests=case.mode == 'xsht-test' or cli_command == 'test',
+                 lint=case.mode == 'xsht-lint' or cli_command == 'lint',
                  check=case.mode == 'xsht-check' or cli_command == 'check')
 
 
