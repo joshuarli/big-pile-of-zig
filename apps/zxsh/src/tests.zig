@@ -2914,6 +2914,7 @@ test "dynamic module initializers admit literal text reads and checked nested lo
         \\##! Outer module.
         \\pure answer() -> Int { 42 }
         \\let calculated = answer()
+        \\let data = [{items: ["first", "second"]}]
         \\let label = p"label.txt".read_text()?
         \\type Inner = module { export let version: Int }
         \\## Loads the version.
@@ -2927,6 +2928,7 @@ test "dynamic module initializers admit literal text reads and checked nested lo
         .{ .source = "proc read() -> Int { 1 }\nlet value = read()\n", .code = "zxsh.unsupported" },
         .{ .source = "pure read(n: Int) -> Int { n }\nlet value = read(1)\n", .code = "zxsh.unsupported" },
         .{ .source = "let text = path_fn().read_text()?\n", .code = "zxsh.unsupported" },
+        .{ .source = "let nested = [{item: path_fn()}]\n", .code = "zxsh.unsupported" },
         .{ .source = "let nested = module.load(p\"inner.xsh\")?.require(Api)?.run()\n", .code = "zxsh.unsupported" },
     }) |case| {
         const invalid = try zxsh.loader.alone(arena, "outer.xsh", case.source);
@@ -12915,6 +12917,49 @@ test "module identity keeps initialized handles across reentry and reloads chang
     , .run);
     try testing.expect(p == .program);
     try runDynamicModuleUnderAllocator(testing.allocator, p, root, "1\n1\n2\n1\n");
+}
+
+test "dynamic modules match nested data by shape and wire enums by declaration" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\##! Rows.
+        \\type Row = {names: List[Str], count: Int?}
+        \\type Settings = {name: Str, level: Int = 1}
+        \\## Keep field defaults.
+        \\export pure tune(s: Settings) -> Settings { s }
+        \\enum State: Str { Ready = "ready", Absent = "absent" }
+        \\## Report the current state.
+        \\export pure current() -> State { Ready }
+        \\## Echo the rows.
+        \\export pure echo(rows: List[Row]) -> Result[List[Row], Error] { Ok(rows) }
+    });
+    const file = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Row = {count: Int?, names: List[Str]}
+        \\type Wrong = {count: Int?, names: List[Int]}
+        \\type Narrow = {names: List[Str]}
+        \\type Partial = module { export pure echo(rows: List[Row]) -> Result[List[Narrow], Error] }
+        \\type Bare = {name: Str, level: Int}
+        \\type Tune = module { export pure tune(s: Bare) -> Bare }
+        \\enum State: Str { Ready = "ready", Absent = "absent" }
+        \\type Echo = module { export pure echo(rows: List[Row]) -> Result[List[Row], Error] }
+        \\type Invalid = module { export pure echo(rows: List[Row]) -> Result[List[Wrong], Error] }
+        \\type Foreign = module { export pure current() -> State }
+        \\let child = module.load(Path(args[0]))?
+        \\assert child.require(Invalid) is Err(_)
+        \\assert child.require(Foreign) is Err(_)
+        \\assert child.require(Tune) is Err(_)
+        \\assert child.require(Partial) is Ok(_)
+        \\let api = child.require(Echo)?
+        \\let rows: List[Row] = [{names: ["a", "b"], count: null}]
+        \\assert api.echo(rows)? == rows
+    , .run);
+    try testing.expect(p == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, p, file, "");
 }
 
 test "dynamic module Any returns own nested fields across reload and cache hits" {

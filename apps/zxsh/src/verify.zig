@@ -661,6 +661,8 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             if (method.kind != .pure and method.kind != .proc) return at("module contract method is not supported");
             if (method.kind == .pure and (method.effects orelse 0) != 0) return at("pure module method has effects");
             if (table.moduleCallType(method.ret, .result) == null) return at("module contract return type is invalid");
+            if (!ir.ModuleFieldDefault.valid(method.field_defaults, table, method.params, method.ret)) return at("invalid module contract field default");
+            if (!ir.ModuleSchema.valid(method.schemas, method.params.len)) return at("invalid module contract schema");
             if (method.params.len != method.parameter_names.len or method.params.len != method.parameter_defaults.len or method.params.len != method.parameter_rest.len) return at("module contract parameter count mismatch");
             if (method.effects) |effects| if (effects & 0x80 != 0) return at("module contract has unknown effects");
             for (contract.methods[0..i]) |previous| if (std.mem.eql(u8, previous.name, method.name)) return at("duplicate module contract method");
@@ -684,6 +686,8 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             if (function.kind == .proc and exported.effects != function.callable_effects) return at("module export effects do not match function");
             if (function.kind == .pure and (exported.effects orelse 0) != 0) return at("pure module export has effects");
             if (function.callable_names.len != function.params) return at("module export function lacks parameter names");
+            if (!ir.ModuleFieldDefault.valid(exported.field_defaults, table, p.slot_types[function.slots.start..][0..function.params], function.ret)) return at("invalid module export field default");
+            if (!ir.ModuleSchema.valid(exported.schemas, function.params)) return at("invalid module export schema");
             for (exported.parameter_names, 0..) |name, param| {
                 if (!std.mem.eql(u8, name, function.callable_names[param])) return at("module export parameter name does not match function");
                 if (table.desc(p.slot_types[function.slots.start + param]) == .stream) return at("a stream parameter on a module export");
@@ -1586,7 +1590,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (mode == .lexical) return "bad Any requirement";
             if (mode == .type_pattern and (desc != .result or inst.d != ir.none)) return "bad Any requirement";
             if (inst.d == ir.schema_call_argument) {
-                if (mode != .require or source != .any or dst == .any or s.table().moduleCallType(dst, .parameter) == null) return "bad Any requirement";
+                if (mode != .require or source != .any or s.table().moduleCallType(dst, .parameter) != .data) return "bad Any requirement";
             } else if (inst.d != ir.none and inst.d != ir.schema_unwrapped) return "bad Any requirement";
             const failure = s.table().desc(source) == .failure or s.table().desc(source) == .error_family;
             if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record) and !failure) or dst == .unit or s.table().isOpaqueReference(dst) or opaque_references[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";

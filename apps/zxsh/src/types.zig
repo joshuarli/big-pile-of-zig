@@ -315,7 +315,7 @@ pub const RuntimeDesc = union(enum) {
     result: Type,
     typed_result: TypedResult,
     error_family: ErrorFamily,
-    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null, payloads: ?[]const []const Type = null },
+    enumeration: struct { module: u32, origin: ?[]const u8 = null, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null, payloads: ?[]const []const Type = null },
     optional: Type,
     nominal_record: NominalRecord,
     record: []const Field,
@@ -717,7 +717,7 @@ pub const Table = struct {
     }
 };
 
-const ModuleCallType = enum { int, str, bool, path, int_list, any, text_result, path_result, int_result, unit_result, text_list_result };
+const ModuleCallType = enum { data, any, root, data_result, unit_result };
 
 /// Type queries over a table's descriptors, which the indexed program
 /// carries. A view borrows the descriptors: results that are slices, such as
@@ -1183,32 +1183,71 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    fn moduleData(self: Self, t: Type) bool {
+        if (t.isScalar() or t == .erased_record) return true;
+        return switch (self.desc(t)) {
+            .optional, .list => |inner| self.moduleData(inner),
+            .enumeration => |e| e.wire_values != null,
+            .record => |fields| for (fields) |member| {
+                if (!self.moduleData(member.ty)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
     pub fn moduleCallType(self: Self, t: Type, position: enum { parameter, result }) ?ModuleCallType {
         if (!self.valid(t)) return null;
-        return switch (t) {
-            .int => .int,
-            .str => .str,
-            .bool => .bool,
-            .any => .any,
-            .path => if (position == .parameter) .path else null,
-            else => switch (self.rawDesc(t)) {
-                .list => |element| if (element == .int) .int_list else null,
-                .result => |success| if (position != .result) null else switch (success) {
-                    .str => .text_result,
-                    .path => .path_result,
-                    .int => .int_result,
-                    .unit => .unit_result,
-                    else => if (self.valid(success) and self.rawDesc(success) == .list and self.rawDesc(success).list == .str) .text_list_result else null,
-                },
-                else => null,
+        if (t == .any) return .any;
+        if (t == .fs_root and position == .parameter) return .root;
+        if (position == .result and self.rawDesc(t) == .result) {
+            const inner = self.rawDesc(t).result;
+            if (inner == .unit) return .unit_result;
+            return if (self.moduleData(inner)) .data_result else null;
+        }
+        return if (self.moduleData(t)) .data else null;
+    }
+
+    pub fn moduleTypeFits(self: Self, wanted: Type, child: Self, got: Type) bool {
+        if (@intFromEnum(wanted) < Type.builtin_count or @intFromEnum(got) < Type.builtin_count) return wanted == got;
+        const left = self.desc(wanted);
+        const right = child.desc(got);
+        return switch (left) {
+            .optional => |inner| right == .optional and self.moduleTypeFits(inner, child, right.optional),
+            .list => |inner| right == .list and self.moduleTypeFits(inner, child, right.list),
+            .result => |inner| right == .result and self.moduleTypeFits(inner, child, right.result),
+            .enumeration => |a| blk: {
+                if (right != .enumeration or a.wire_values == null) break :blk false;
+                const b = right.enumeration;
+                if (b.wire_values == null or a.variants.len != b.variants.len or !std.mem.eql(u8, a.name, b.name)) break :blk false;
+                if (Descriptor == RuntimeDesc) {
+                    if (!std.mem.eql(u8, a.origin orelse break :blk false, b.origin orelse break :blk false)) break :blk false;
+                } else if (a.module != b.module) break :blk false;
+                for (a.variants, b.variants, a.wire_values.?, b.wire_values.?) |x, y, u, v| {
+                    if (!std.mem.eql(u8, x, y) or !std.mem.eql(u8, u, v)) break :blk false;
+                }
+                break :blk true;
             },
+            .record => |fields| right == .record and for (fields) |part| {
+                const index = child.field(got, part.name) orelse break false;
+                if (!self.moduleTypeFits(part.ty, child, right.record[index].ty)) break false;
+            } else true,
+            else => false,
         };
     }
 
     pub fn moduleParameterFits(self: Self, wanted: Type, child: Self, got: Type) bool {
+        if (!self.valid(wanted) or !child.valid(got)) return false;
+        if (child.desc(got) == .optional and !self.isOptional(wanted)) return self.moduleParameterFits(wanted, child, child.desc(got).optional);
+        if (child.desc(got) == .@"union") {
+            for (child.desc(got).@"union") |member| if (self.moduleParameterFits(wanted, child, member)) return true;
+            return false;
+        }
         const left = self.moduleCallType(wanted, .parameter);
         const right = child.moduleCallType(got, .parameter);
-        if (left != null and right != null) return left == right or left == .any or right == .any;
+        if (left != null and right != null) {
+            if (left == .root or right == .root) return left == right;
+            return left == .any or right == .any or child.moduleTypeFits(got, self, wanted);
+        }
         // Only compare descriptors whose children are builtins. Other type
         // indices are local to each module, even when the numbers agree.
         return self.comparableModuleParameter(wanted) and child.comparableModuleParameter(got) and

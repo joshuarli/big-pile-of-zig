@@ -307,6 +307,12 @@ fn legacyTestProc(func: *const ast.Func) bool {
 fn literalInitializer(value: *const ast.Expr) bool {
     return switch (value.kind) {
         .int, .uint, .float, .duration, .regex, .string, .path, .bytes, .boolean, .null => true,
+        .list => |items| for (items) |item| {
+            if (!literalInitializer(item)) break false;
+        } else true,
+        .record => |fields| for (fields) |field| {
+            if (!literalInitializer(field.value)) break false;
+        } else true,
         else => false,
     };
 }
