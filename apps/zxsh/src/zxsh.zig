@@ -237,7 +237,7 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         for (modules) |module| for (module.program.stmts) |stmt| {
             if (stmt.kind != .let) continue;
             const value = stmt.kind.let.value;
-            if (literalInitializer(value) or aliasCandidate(value) or scriptPathInitializer(value) != null or moduleInitializer(value, null) or importedInitializer(module, value, null)) continue;
+            if (literalInitializer(value) or aliasCandidate(value) or scriptPathInitializer(value) != null or moduleInitializer(value, null) or importedInitializer(module, value, null) or localInitializer(module, value, null)) continue;
             try unsupportedInitializer(&diags, value);
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
@@ -254,7 +254,7 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         for (modules) |module| for (module.program.stmts) |stmt| {
             if (stmt.kind != .let or literalInitializer(stmt.kind.let.value)) continue;
             const value = stmt.kind.let.value;
-            if (moduleInitializer(value, &facts) or importedInitializer(module, value, &facts)) continue;
+            if (moduleInitializer(value, &facts) or importedInitializer(module, value, &facts) or localInitializer(module, value, &facts)) continue;
             if (scriptPathInitializer(value)) |operand| {
                 if (facts.builtins[value.id] == .path_display and facts.builtins[operand.id] == .process_script_path) continue;
             }
@@ -353,6 +353,21 @@ fn moduleInitializer(value: *const ast.Expr, facts: ?*const check.Facts) bool {
         } else true,
         else => false,
     };
+}
+
+fn localInitializer(module: check.Module, value: *const ast.Expr, facts: ?*const check.Facts) bool {
+    if (value.kind != .call) return false;
+    const call = value.kind.call;
+    if (call.args.len != 0 or call.named.len != 0) return false;
+    for (module.program.stmts) |stmt| {
+        if (stmt.kind != .func) continue;
+        const decl = stmt.kind.func;
+        if (decl.kind != .pure or decl.params.len != 0 or !std.mem.eql(u8, decl.name, call.callee)) continue;
+        const resolved = facts orelse return true;
+        const index = resolved.calls[value.id];
+        return index < resolved.funcs.len and resolved.funcs[index].decl == decl;
+    }
+    return false;
 }
 
 fn importedInitializer(module: check.Module, value: *const ast.Expr, facts: ?*const check.Facts) bool {

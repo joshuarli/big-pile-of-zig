@@ -21,6 +21,7 @@ pub const Trace = struct {
 
     pub const Start = struct {
         id: usize,
+        parent: ?usize = null,
         depth: usize,
         timestamp: std.Io.Timestamp,
         time_us: i96,
@@ -85,10 +86,18 @@ pub const Trace = struct {
         }
     };
     const Sample = struct {
+        id: usize,
+        parent: ?usize,
+        self_us: i96,
+        recursive: bool = false,
         name: []const u8,
         kind: []const u8,
         us: i96,
         location: Location,
+
+        fn function(self: Sample) bool {
+            return std.mem.eql(u8, self.kind, "proc") or std.mem.eql(u8, self.kind, "pure");
+        }
     };
 
     pub fn location(self: *Trace, source: source_mod.Source, span: source_mod.Span) std.mem.Allocator.Error!Location {
@@ -142,6 +151,7 @@ pub const Trace = struct {
         defer self.mutex.unlock(self.io);
         const start: Start = .{
             .id = self.count + 1,
+            .parent = parent,
             .depth = depth,
             .timestamp = .now(self.io, .awake),
             .time_us = @divTrunc(std.Io.Timestamp.now(self.io, .real).nanoseconds, std.time.ns_per_us),
@@ -166,6 +176,9 @@ pub const Trace = struct {
         if (script) self.script_us = duration;
         if (command) |target| {
             try self.samples.append(self.output.allocator, .{
+                .id = start.id,
+                .parent = start.parent,
+                .self_us = duration,
                 .name = try self.output.allocator.dupe(u8, target),
                 .kind = kind[0 .. std.mem.indexOfScalar(u8, kind, '.') orelse kind.len],
                 .us = duration,
@@ -443,28 +456,65 @@ pub const Trace = struct {
         try out.writeByte('"');
     }
 
+    fn indexSamples(self: *Trace) std.mem.Allocator.Error!void {
+        const samples = self.samples.items;
+        var indices: std.AutoHashMapUnmanaged(usize, usize) = .empty;
+        defer indices.deinit(self.output.allocator);
+        for (samples, 0..) |sample, i| try indices.put(self.output.allocator, sample.id, i);
+        for (samples) |*sample| sample.parent = if (sample.parent) |id| indices.get(id) else null;
+        for (samples) |*sample| {
+            if (sample.parent) |parent| {
+                samples[parent].self_us = @max(0, samples[parent].self_us - sample.us);
+                if (!sample.function()) continue;
+                var ancestor = sample.parent;
+                while (ancestor) |index| {
+                    const frame = samples[index];
+                    if (std.mem.eql(u8, frame.kind, sample.kind) and std.mem.eql(u8, frame.name, sample.name)) {
+                        sample.recursive = true;
+                        break;
+                    }
+                    ancestor = frame.parent;
+                }
+            }
+        }
+    }
+
     pub fn render(self: *Trace) Error![]const u8 {
         const kept = @min(self.limit, self.count);
         const out = &self.output.writer;
+        if (!self.raw or self.format == .flamegraph) try self.indexSamples();
         if (self.format == .flamegraph) {
             var self_us = self.script_us orelse 0;
-            for (self.samples.items) |sample| {
-                if (sample.us == 0) continue;
-                const separator: u8 = if (std.mem.eql(u8, sample.kind, "run")) ':' else '.';
-                try out.print("script;{s}{c}{s} {d}\n", .{ sample.kind, separator, sample.name, sample.us });
-                self_us -= sample.us;
+            var stack: std.ArrayList(usize) = .empty;
+            defer stack.deinit(self.output.allocator);
+            for (self.samples.items, 0..) |sample, i| {
+                if (sample.parent == null) self_us -= sample.us;
+                if (sample.self_us == 0) continue;
+                var current: ?usize = i;
+                while (current) |index| {
+                    try stack.append(self.output.allocator, index);
+                    current = self.samples.items[index].parent;
+                }
+                try out.writeAll("script");
+                while (stack.pop()) |index| {
+                    const frame = self.samples.items[index];
+                    const separator: u8 = if (frame.function() or std.mem.eql(u8, frame.kind, "run")) ':' else '.';
+                    try out.print(";{s}{c}{s}", .{ frame.kind, separator, frame.name });
+                }
+                try out.print(" {d}\n", .{sample.self_us});
             }
             if (self_us > 0) try out.print("script {d}\n", .{self_us});
             return self.output.written();
         }
         if (!self.raw) {
-            const hot = try self.hotCommands();
+            const hot = try self.hotCommands(false);
+            const functions = try self.hotCommands(true);
             switch (self.format) {
-                .text => try self.textSummary(kept, hot),
+                .text => try self.textSummary(kept, functions, hot),
                 .jsonl => {
                     try std.json.Stringify.value(.{
                         .event_count = kept,
-                        .function_calls = &[_]struct {}{},
+                        .function_calls = functions,
                         .hot_commands = hot,
                         .script_duration_us = self.script_us,
                         .timed_event_count = self.timed,
@@ -501,6 +551,10 @@ pub const Trace = struct {
         total_us: i96,
 
         fn lessThan(_: void, a: HotCommand, b: HotCommand) bool {
+            if (a.self_us) |us| {
+                if (us != b.self_us.?) return us > b.self_us.?;
+                return std.mem.lessThan(u8, a.name, b.name);
+            }
             if (a.total_us != b.total_us) return a.total_us > b.total_us;
             const kind_order = std.mem.order(u8, a.kind, b.kind);
             if (kind_order != .eq) return kind_order == .lt;
@@ -508,10 +562,11 @@ pub const Trace = struct {
         }
     };
 
-    fn hotCommands(self: *Trace) std.mem.Allocator.Error![]const HotCommand {
+    fn hotCommands(self: *Trace, functions: bool) std.mem.Allocator.Error![]const HotCommand {
         const allocator = self.output.allocator;
         var groups: std.StringArrayHashMapUnmanaged(std.ArrayList(Sample)) = .empty;
         for (self.samples.items) |sample| {
+            if (sample.function() != functions) continue;
             const key = try std.mem.concat(allocator, u8, &.{ sample.kind, ":", sample.name });
             const entry = try groups.getOrPut(allocator, key);
             if (!entry.found_existing) entry.value_ptr.* = .empty;
@@ -527,8 +582,16 @@ pub const Trace = struct {
             std.mem.sort(Sample, group.items, {}, order);
             const last = group.items[group.items.len - 1];
             var total: i96 = 0;
-            for (group.items) |sample| total += sample.us;
+            var outer: i96 = 0;
+            var exclusive: i96 = 0;
+            for (group.items) |sample| {
+                total += sample.us;
+                exclusive += sample.self_us;
+                if (!sample.recursive) outer += sample.us;
+            }
             command.* = .{
+                .outer_total_us = if (functions) outer else null,
+                .self_us = if (functions) exclusive else null,
                 .avg_us = @as(f64, @floatFromInt(total)) / @as(f64, @floatFromInt(group.items.len)),
                 .count = group.items.len,
                 .kind = last.kind,
@@ -543,14 +606,14 @@ pub const Trace = struct {
             };
         }
         std.mem.sort(HotCommand, hot, {}, HotCommand.lessThan);
-        return hot[0..@min(10, hot.len)];
+        return if (functions) hot else hot[0..@min(10, hot.len)];
     }
 
     fn quantile(values: []const Sample, percent: usize) i96 {
         return values[(values.len * percent + 99) / 100 - 1].us;
     }
 
-    fn textSummary(self: *Trace, kept: usize, hot: []const HotCommand) Error!void {
+    fn textSummary(self: *Trace, kept: usize, functions: []const HotCommand, hot: []const HotCommand) Error!void {
         const out = &self.output.writer;
         const allocator = self.output.allocator;
         const event_count = try std.fmt.allocPrint(allocator, "{d}", .{kept});
@@ -559,20 +622,31 @@ pub const Trace = struct {
         try out.writeAll("trace summary\n");
         try table(2, out, &.{ .{ "metric", "value" }, .{ "events", event_count }, .{ "timed events", timed_count }, .{ "script duration", duration } }, .{ 15, 7 }, .{ false, true });
         try out.writeAll("\nfunction calls (duration µs)\n");
-        try table(1, out, &.{ .{"status"}, .{"none"} }, .{6}, .{false});
+        try self.summaryRows(true, functions);
         try out.writeAll("\nhot commands (top 10 by total µs)\n");
+        try self.summaryRows(false, hot);
+    }
+
+    fn summaryRows(self: *Trace, comptime functions: bool, hot: []const HotCommand) Error!void {
+        const out = &self.output.writer;
+        const allocator = self.output.allocator;
         if (hot.len == 0) {
             try table(1, out, &.{ .{"status"}, .{"none"} }, .{6}, .{false});
             return;
         }
-        const rows = try allocator.alloc([11][]const u8, hot.len + 1);
-        rows[0] = .{ "kind", "name", "calls", "total", "p50", "p75", "p90", "p99", "slowest span", "max", "avg" };
+        const n = if (functions) 13 else 11;
+        const rows = try allocator.alloc([n][]const u8, hot.len + 1);
+        rows[0] = [_][]const u8{ "kind", "name", "calls", "total" } ++ (if (functions) [_][]const u8{ "self", "outer" } else [_][]const u8{}) ++ [_][]const u8{ "p50", "p75", "p90", "p99", "slowest span", "max", "avg" };
         for (hot, rows[1..]) |command, *row| {
-            row.* = .{
+            row.* = [_][]const u8{
                 command.kind,
                 command.name,
                 try std.fmt.allocPrint(allocator, "{d}", .{command.count}),
                 try std.fmt.allocPrint(allocator, "{d}", .{command.total_us}),
+            } ++ (if (functions) [_][]const u8{
+                try std.fmt.allocPrint(allocator, "{d}", .{command.self_us.?}),
+                try std.fmt.allocPrint(allocator, "{d}", .{command.outer_total_us.?}),
+            } else [_][]const u8{}) ++ [_][]const u8{
                 try std.fmt.allocPrint(allocator, "{d}", .{command.p50_us}),
                 try std.fmt.allocPrint(allocator, "{d}", .{command.p75_us}),
                 try std.fmt.allocPrint(allocator, "{d}", .{command.p90_us}),
@@ -582,7 +656,11 @@ pub const Trace = struct {
                 try std.fmt.allocPrint(allocator, "{d:.2}", .{command.avg_us}),
             };
         }
-        try table(11, out, rows, .{ 4, 8, 5, 5, 3, 3, 3, 3, 12, 3, 3 }, .{ false, false, true, true, true, true, true, true, false, true, true });
+        if (functions) {
+            try table(13, out, rows, .{ 4, 4, 5, 5, 4, 5, 3, 3, 3, 3, 12, 3, 3 }, .{ false, false, true, true, true, true, true, true, true, true, false, true, true });
+        } else {
+            try table(11, out, rows, .{ 4, 8, 5, 5, 3, 3, 3, 3, 12, 3, 3 }, .{ false, false, true, true, true, true, true, true, false, true, true });
+        }
     }
 
     fn table(comptime n: usize, out: *std.Io.Writer, rows: []const [n][]const u8, minimum: [n]usize, right: [n]bool) std.Io.Writer.Error!void {

@@ -211,8 +211,8 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     if (argv.len >= 2 and unsupportedCommand(argv[1])) {
         return refuse(io, env, &err.interface, try std.fmt.allocPrint(arena, "`xsht {s}` is not supported by zxsh yet", .{argv[1]}));
     }
-    if (argv.len < 2 or !std.mem.eql(u8, argv[1], "test")) {
-        try err.interface.writeAll(usage);
+    if (!std.mem.eql(u8, command, "test")) {
+        try err.interface.print("xsht: unknown command '{s}'\n", .{command});
         return 2;
     }
     if (hasListOption(args)) return listTests(arena, io, env, &out.interface, &err.interface, args);

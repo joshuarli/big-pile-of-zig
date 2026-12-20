@@ -464,6 +464,11 @@ TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 DEV_FIXTURES = {
+    'tests/xsh/tooling-trace.xsh': (
+        'tests/fixtures/runtime/observed-module.xsh',
+        'tests/fixtures/runtime/par-map-rendezvous.xsh',
+        'tests/fixtures/runtime/trace-many-calls.xsh',
+    ),
     TEST_ROUTE: ('bench/codemode/harness_xsh/tests/muse-reply.jsonl', 'bench/codemode/harness/fixtures.py',
                  'bench/codemode/harness/service.mjs', 'bench/codemode/harness_xsh/fixture_host.py'),
     'dev/tests/test-aeneas-mutate.xsh': ('xsht-config.ini',),
@@ -3673,6 +3678,9 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         ('tests/xsh/parser-diagnostics.xsh', 'tests/fixtures/sema/named-argument-pun-missing.xsh'),
         ('tests/xsh/tooling-fmt.xsh', 'tests/fixtures/runtime/cli-args.xsh'),
         ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/run-trace-argv.xsh'),
+        ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/observed-module.xsh'),
+        ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/par-map-rendezvous.xsh'),
+        ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/trace-many-calls.xsh'),
         ('tests/xsh/tooling-commands.xsh', 'tests/fixtures/runtime/cli-trace.xsh'),
         (TEST_HOST_TRACE, 'formal/corpus/host/cases/argv/argv-union.xsh'),
         (TEST_HOST_TRACE, 'formal/corpus/host/exit-status.jsonl'),

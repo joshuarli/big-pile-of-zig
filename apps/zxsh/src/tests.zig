@@ -2821,6 +2821,8 @@ test "dynamic module initializers admit literal text reads and checked nested lo
     const arena = state.allocator();
     const accepted =
         \\##! Outer module.
+        \\pure answer() -> Int { 42 }
+        \\let calculated = answer()
         \\let label = p"label.txt".read_text()?
         \\type Inner = module { export let version: Int }
         \\## Loads the version.
@@ -2831,6 +2833,8 @@ test "dynamic module initializers admit literal text reads and checked nested lo
     for ([_]struct { source: []const u8, code: []const u8 }{
         .{ .source = "on SIGINT [] {\n}\n", .code = "check.signal-hook-module" },
         .{ .source = "let nested = module.load(path_fn())?\n", .code = "zxsh.unsupported" },
+        .{ .source = "proc read() -> Int { 1 }\nlet value = read()\n", .code = "zxsh.unsupported" },
+        .{ .source = "pure read(n: Int) -> Int { n }\nlet value = read(1)\n", .code = "zxsh.unsupported" },
         .{ .source = "let text = path_fn().read_text()?\n", .code = "zxsh.unsupported" },
         .{ .source = "let nested = module.load(p\"inner.xsh\")?.require(Api)?.run()\n", .code = "zxsh.unsupported" },
     }) |case| {
@@ -22834,6 +22838,37 @@ test "trace runs proc and module calls and keeps script output on stdout" {
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     try testing.expectEqualStrings("1\n\"ok\"\n", result.stdout);
     try testing.expect(std.mem.indexOf(u8, result.stderr, "trace summary") != null);
+}
+
+test "trace separates recursive functions from commands and records their stack" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "calls.xsh", .data =
+        \\pure visit(n: Int) -> Int {
+        \\  if n == 0 { return 1 }
+        \\  visit(n - 1) + 1
+        \\}
+        \\let _ = visit(2)
+    });
+    const summary = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "trace", "--trace-format", "jsonl", "calls.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, summary.term);
+    const data = try std.json.parseFromSliceLeaky(std.json.Value, arena, summary.stderr, .{});
+    const functions = data.object.get("function_calls").?.array.items;
+    try testing.expectEqual(1, functions.len);
+    try testing.expectEqual(0, data.object.get("hot_commands").?.array.items.len);
+    const visit = functions[0].object;
+    try testing.expectEqual(3, visit.get("count").?.integer);
+    try testing.expectEqual(visit.get("outer_total_us").?.integer, visit.get("self_us").?.integer);
+    const unknown = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "--syscalls" } });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, unknown.term);
+    try testing.expectEqualStrings("xsht: unknown command '--syscalls'\n", unknown.stderr);
 }
 
 test "trace writes empty checked traces but leaves parse errors and refusals unstaged" {
