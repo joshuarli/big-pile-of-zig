@@ -206,6 +206,37 @@ test "zxsht runs a file's tests at once and reports them in declaration order" {
     });
 }
 
+test "zxsht admits another file within the worker budget and reports in selection order" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{ "1", "2" }) |jobs| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const parallel = jobs[0] == '2';
+        const first = if (parallel)
+            "test first { wait until p\"ready\".exists()? within 5s every 10ms }\n"
+        else
+            "test first { p\"ready\".write(\"\")? }\n";
+        const second = if (parallel)
+            "test second { p\"ready\".write(\"\")? }\n"
+        else
+            "test second { assert p\"ready\".exists()? }\n";
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "other.xsh", .data = second });
+        const output = try runFixture(arena, tmp.dir, first, .{
+            .selection = &.{ "fixture.xsh", "other.xsh" },
+            .watchdog = .fromSeconds(10),
+            .jobs = jobs,
+            .status = 0,
+        });
+        try testing.expectEqualStrings("fixture.xsh::first ... ok\nother.xsh::second ... ok\ntest result: ok. 2 passed; 0 failed; 0 skipped\n", output.stdout);
+        try expectOutcomes(arena, tmp.dir, &.{
+            .{ .case_id = "fixture.xsh::first", .outcome = "passed" },
+            .{ .case_id = "other.xsh::second", .outcome = "passed" },
+        });
+    }
+}
+
 test "discovery progress preserves explicit file stdout and lifecycle outcomes" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -228,6 +259,86 @@ test "discovery progress preserves explicit file stdout and lifecycle outcomes" 
         }
         try expectOutcomes(arena, tmp.dir, &.{.{ .case_id = "fixture.xsh::pass", .outcome = "passed" }});
     }
+}
+
+test "coverage records actual checkpoints up to a failing assertion and attributes helper calls" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const source =
+        \\pure inc(n: Int) -> Int {
+        \\  n + 1
+        \\}
+        \\test fail_here { |_|
+        \\  assert inc(1) == 3
+        \\  assert true
+        \\}
+        \\test other { |_| assert true }
+    ;
+    _ = try runFixture(arena, tmp.dir, source, .{
+        .watchdog = .fromSeconds(5),
+        .selection = &.{ "--cov-json", "nested/report.json", "fixture.xsh" },
+        .jobs = "1",
+    });
+    const data = try tmp.dir.readFileAlloc(testing.io, "nested/report.json", arena, .limited(4096));
+    const report = try std.json.parseFromSliceLeaky(struct {
+        source_coverage: [1]struct {
+            executable_line_numbers: []const u32,
+            covered_lines: usize,
+            covered_procs: usize,
+            line_tests: std.json.ArrayHashMap([]const []const u8),
+        },
+    }, arena, data, .{ .ignore_unknown_fields = true });
+    const file = report.source_coverage[0];
+    try testing.expectEqualSlices(u32, &.{ 2, 3, 5, 6, 8 }, file.executable_line_numbers);
+    try testing.expectEqual(3, file.covered_lines);
+    try testing.expectEqual(3, file.covered_procs);
+    try testing.expect(!file.line_tests.map.contains("6"));
+    try testing.expectEqualStrings("fixture.xsh::fail_here", file.line_tests.map.get("2").?[0]);
+    try testing.expectEqualStrings("fixture.xsh::other", file.line_tests.map.get("8").?[0]);
+}
+
+test "coverage write failure belongs to the run and preserves the passing case" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const output = try runFixture(arena, tmp.dir, "test pass { assert true }\n", .{
+        .watchdog = .fromSeconds(5),
+        .selection = &.{ "--cov-json", ".", "fixture.xsh" },
+    });
+    try testing.expect(std.mem.indexOf(u8, output.stdout, "coverage-json ... FAILED") != null);
+    try expectOutcomes(arena, tmp.dir, &.{.{ .case_id = "fixture.xsh::pass", .outcome = "passed" }});
+    const events = try tmp.dir.readFileAlloc(testing.io, "events.jsonl", arena, .limited(4096));
+    const last = std.mem.trimEnd(u8, events, "\n");
+    const end = try std.json.parseFromSliceLeaky(struct {
+        status: u8,
+        reason: struct { kind: []const u8 },
+        counts: struct { passed: usize, failed: usize },
+    }, arena, last[std.mem.lastIndexOfScalar(u8, last, '\n').? + 1 ..], .{ .ignore_unknown_fields = true });
+    try testing.expectEqual(1, end.status);
+    try testing.expectEqualStrings("coverage_failure", end.reason.kind);
+    try testing.expectEqual(1, end.counts.passed);
+    try testing.expectEqual(0, end.counts.failed);
+}
+
+test "coverage refuses unmeasured branches without replacing a previous report" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "report.json", .data = "previous" });
+    const output = try runFixture(arena, tmp.dir, "test branch { |_| if true { assert true } }\n", .{
+        .watchdog = .fromSeconds(5),
+        .status = 2,
+        .selection = &.{ "--cov-json", "report.json", "fixture.xsh" },
+    });
+    try testing.expect(std.mem.indexOf(u8, output.stderr, "err[zxsh.unsupported]") != null);
+    try testing.expectEqualStrings("previous", try tmp.dir.readFileAlloc(testing.io, "report.json", arena, .limited(4096)));
 }
 
 test "filtered discovery cannot hide invalid UTF-8 when progress is enabled" {

@@ -17,6 +17,7 @@ const cli = @import("cli.zig");
 const handler_tools = @import("handler_tools.zig");
 const process = @import("process");
 const test_select = @import("test_select.zig");
+const Coverage = @import("Coverage.zig");
 const xsht_annotate = @import("xsht_annotate.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
 const xsht_exports = @import("xsht_exports.zig");
@@ -231,7 +232,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     var nocapture = false;
     var exact = false;
     var coverage = false;
-    var coverage_json = false;
+    var coverage_json: ?[]const u8 = null;
     var coverage_api = false;
     var stop_on_refusal = false;
     var limit = default_test_limit;
@@ -316,7 +317,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
                 try err.interface.writeAll("xsht: `xsht test --cov-json` requires FILE\n");
                 return 2;
             }
-            coverage_json = true;
+            coverage_json = argv[i];
             continue;
         }
         if (option == .api) {
@@ -360,7 +361,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         try err.interface.writeAll("xsht: `--exact` requires FILTER\n");
         return 2;
     }
-    if (coverage or coverage_json) return refuse(io, env, &err.interface, "`xsht test` coverage is not supported by zxsh yet");
+    if (coverage) return refuse(io, env, &err.interface, "`xsht test` text coverage is not supported by zxsh yet");
     if (progress) try findingTests(&err.interface);
     const project_filters: ?[]const []const u8 = if (exact_ids.items.len != 0) null else if (exact or files.items.len == 0) files.items else for (files.items) |path| {
         if (!std.mem.eql(u8, std.fs.path.extension(path), ".xsh")) break files.items;
@@ -398,6 +399,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     const xsh_bin = try std.fs.path.join(arena, &.{ std.fs.path.dirname(executable) orelse ".", "zxsh" });
     const temp_base = env.get("TMPDIR") orelse "/tmp";
     var totals: Totals = .{};
+    var collector: ?Coverage = if (coverage_json) |path| .{ .arena = arena, .path = path } else null;
     const run_nanos = std.Io.Timestamp.now(io, .real).toNanoseconds();
     const run: Run = .{
         .gpa = gpa,
@@ -406,6 +408,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         .out = &out.interface,
         .err = &err.interface,
         .events = if (events) |*writer| writer else null,
+        .coverage = if (collector) |*value| value else null,
         .executable = executable,
         .env = env,
         .xsh_bin = xsh_bin,
@@ -437,6 +440,18 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
     const paths = try selectedTestPaths(run.arena, run.io, paths_in, run.filters, run.exact_filter);
     if (progress) try reportTestPaths(run.err, paths.len);
     if (try prepareProjectTests(run, paths, &files, totals, progress)) |status| return status;
+    if (run.coverage) |collector| {
+        collector.discover(run.io, run.err) catch |failure| switch (failure) {
+            error.UnsupportedCoverage => return refuse(run.io, run.env, run.err, Coverage.unsupported),
+            error.DiscoveryFailed => return 2,
+            else => return failure,
+        };
+        for (files.items) |file| {
+            if (file.selected.len == 0) continue;
+            const program = file.prepared.prepared.program;
+            if (!try collector.bind(file.path, program.source, program.ir, file.selected)) return refuse(run.io, run.env, run.err, Coverage.unsupported);
+        }
+    }
     var ledger: Ledger = undefined;
     if (run.events) |sink| {
         ledger = .{ .sink = sink, .io = run.io, .started = .now(run.io, .awake), .run_id = try std.fmt.allocPrint(run.arena, "{d}-{d}", .{ std.c.getpid(), run.run_nanos }) };
@@ -455,11 +470,27 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
         for (files.items) |file| count += file.selected.len + @as(usize, @intFromBool(file.invalid()));
         try run.out.print("running {d} tests\n", .{if (project) count else run.exact_ids.len});
     }
-    for (files.items) |file| {
-        try runFile(run, file, totals);
+    var remaining = files.items;
+    while (remaining.len != 0) {
+        // Rejections report in place and can stop the run before later files.
+        var count: usize = 0;
+        while (count < remaining.len and remaining[count].selected.len != 0) count += 1;
+        if (count == 0) {
+            try reportRejectedFile(run, remaining[0], totals);
+            remaining = remaining[1..];
+        } else {
+            try runTests(run, remaining[0..count], totals);
+            remaining = remaining[count..];
+        }
         if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(run.io, null);
         if (totals.invalid_selection) return 2;
         if (totals.forced or (run.fail_fast and totals.failed != 0)) break;
+    }
+    const coverage_failure = if (run.coverage) |collector| try collector.write(run.io) else null;
+    if (coverage_failure) |message| {
+        totals.failed += 1;
+        try run.out.writeAll("test coverage-json ... FAILED\n");
+        try totals.failures.append(run.arena, .{ .id = "coverage-json", .message = message });
     }
     if (totals.failures.items.len != 0) {
         try run.out.writeAll("\nfailures:\n\n");
@@ -476,7 +507,7 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
         try run.err.writeAll("zxsht: native test thread remains running after 6s of cancellation; process shutdown is required\n");
     }
     const status: u8 = if (totals.forced) 1 else if (totals.rejected_files != 0) 2 else if (totals.failed != 0) 1 else if (incomplete) 2 else 0;
-    if (run.ledger) |events| try events.end(status);
+    if (run.ledger) |events| try events.end(status, coverage_failure);
     return status;
 }
 
@@ -2182,6 +2213,7 @@ const Run = struct {
     err: *std.Io.Writer,
     events: ?*std.Io.File.Writer,
     ledger: ?*Ledger = null,
+    coverage: ?*Coverage = null,
     executable: []const u8,
     env: *const std.process.Environ.Map,
     xsh_bin: []const u8,
@@ -2235,16 +2267,20 @@ fn halfRoundsUp(millis: i96, tenths: i96) bool {
     return @mod(tenths, 2) == 1;
 }
 
-var next_temp: u32 = 0;
+var next_temp: usize = 0;
 
 /// A fresh, empty temporary root for one test.
-fn makeTempRoot(run: Run, test_name: []const u8) ![]const u8 {
+fn makeTempRoot(run: Run, test_name: []const u8, number: usize) ![]const u8 {
+    var index = number;
     while (true) {
-        const name = try std.fmt.allocPrint(run.arena, "xsh-test-{d}-{d}-{d}-{s}", .{ std.c.getpid(), run.run_nanos, next_temp, test_name });
-        next_temp += 1;
+        const name = try std.fmt.allocPrint(run.arena, "xsh-test-{d}-{d}-{d}-{s}", .{ std.c.getpid(), run.run_nanos, index, test_name });
         const path = try std.fs.path.join(run.arena, &.{ run.temp_base, name });
         std.Io.Dir.cwd().createDir(run.io, path, .default_dir) catch |e| switch (e) {
-            error.PathAlreadyExists => continue,
+            error.PathAlreadyExists => {
+                index = next_temp;
+                next_temp += 1;
+                continue;
+            },
             else => return e,
         };
         return path;
@@ -2291,6 +2327,7 @@ const TestResult = struct {
     /// The evaluator's failure report.
     failure: []const u8 = "",
     skip_reason: []const u8 = "",
+    hits: []const u8 = "",
 };
 
 const Selected = struct { function: u32, name: []const u8, id: []const u8 };
@@ -2299,6 +2336,7 @@ const Selected = struct { function: u32, name: []const u8, id: []const u8 };
 const Slot = struct {
     child: ?process.Child = null,
     channel: std.c.fd_t = -1,
+    file: usize = 0,
     /// The index of the selected test it is running.
     running: ?usize = null,
 };
@@ -2319,9 +2357,7 @@ fn testJobs(jobs: ?usize, count: usize) usize {
 }
 
 /// At most half the workers per file, with that limit kept within 8 to 16.
-fn concurrency(jobs: ?usize, count: usize) usize {
-    const workers = testJobs(jobs, count);
-    if (workers <= 1) return 1;
+fn fileLimit(workers: usize) usize {
     return @min(workers, std.math.clamp(workers / 2, 8, 16));
 }
 
@@ -2343,15 +2379,48 @@ fn selectTests(run: Run, path: []const u8, program: zxsh.ir.Program) ![]const Se
     return selected.items;
 }
 
-/// Report results in admission order so the native runner can pair numbered
-/// test roots with their `case_finished` events.
-fn runTests(run: Run, path: []const u8, selected: []const Selected, totals: *Totals) !void {
-    const count = selected.len;
-    if (count == 0) return;
-    const results = try run.arena.alloc(?TestResult, count);
-    @memset(results, null);
-    const roots = try run.arena.alloc([]const u8, count);
-    const slots = try run.arena.alloc(Slot, concurrency(run.jobs, count));
+const FileQueue = struct {
+    next: usize,
+    end: usize,
+    active: usize = 0,
+
+    fn ready(self: FileQueue, limit: usize) bool {
+        return self.next < self.end and self.active < limit;
+    }
+};
+
+/// Workers prepare one file each. Spread new workers over ready files, then
+/// reuse their preparation while that file still has pending tests.
+fn readyFile(queues: []const FileQueue, limit: usize, cursor: *usize, slot: *const Slot) ?usize {
+    if (slot.child != null and queues[slot.file].ready(limit)) return slot.file;
+    for (0..queues.len) |_| {
+        const file = cursor.*;
+        cursor.* = (file + 1) % queues.len;
+        if (queues[file].ready(limit)) return file;
+    }
+    return null;
+}
+
+/// Reserve root numbers and report in selection order even when files overlap.
+fn runTests(run: Run, files: []const NativeFile, totals: *Totals) !void {
+    const queues = try run.arena.alloc(FileQueue, files.len);
+    var count: usize = 0;
+    for (files, queues) |file, *queue| {
+        queue.* = .{ .next = count, .end = count + file.selected.len };
+        count = queue.end;
+    }
+    const first_root = next_temp;
+    next_temp += count;
+    const Case = struct { selection: Selected, root: ?[]const u8 = null, result: ?TestResult = null };
+    const cases = try run.arena.alloc(Case, count);
+    const workers = testJobs(run.jobs, count);
+    const limit = fileLimit(workers);
+    var capacity: usize = 0;
+    for (files, queues) |file, queue| {
+        capacity += @min(file.selected.len, limit);
+        for (cases[queue.next..queue.end], file.selected) |*item, selection| item.* = .{ .selection = selection };
+    }
+    const slots = try run.arena.alloc(Slot, @min(workers, capacity));
     @memset(slots, .{});
     defer for (slots) |*slot| retire(run, slot);
     const polled = try run.arena.alloc(std.c.pollfd, slots.len);
@@ -2360,21 +2429,31 @@ fn runTests(run: Run, path: []const u8, selected: []const Selected, totals: *Tot
     zxsh.eval.native_supervisor_active.store(true, .release);
     defer zxsh.eval.native_supervisor_active.store(false, .release);
     var admitted: usize = 0;
+    var cursor: usize = 0;
     var reported: usize = 0;
     var admitting = true;
-    while (true) {
+    while (reported < count) {
         if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) interruptWorkers(run, slots);
         for (slots, 0..) |*slot, worker| {
             if (!admitting or admitted == count) break;
             if (slot.running != null) continue;
-            if (slot.child == null) try spawnWorker(run, path, slot);
-            const index = admitted;
+            const file = readyFile(queues, limit, &cursor, slot) orelse break;
+            if (slot.file != file) retire(run, slot);
+            slot.file = file;
+            if (slot.child == null) try spawnWorker(run, files[file].path, slot);
+            const queue = &queues[file];
+            const index = queue.next;
+            queue.next += 1;
+            queue.active += 1;
             admitted += 1;
-            if (run.ledger) |ledger| try ledger.start(selected[index].id, worker);
-            roots[index] = try makeTempRoot(run, selected[index].name);
+            const item = &cases[index];
+            if (run.ledger) |ledger| try ledger.start(item.selection.id, worker);
+            const root = try makeTempRoot(run, item.selection.name, first_root + index);
+            item.root = root;
             slot.running = index;
-            sendTest(slot.channel, selected[index].function, roots[index]) catch {
-                results[index] = try lostResult(run, slot, roots[index]);
+            sendTest(slot.channel, item.selection.function, root) catch {
+                queue.active -= 1;
+                item.result = try lostResult(run, slot, root);
             };
         }
         var waiting: usize = 0;
@@ -2383,7 +2462,6 @@ fn runTests(run: Run, path: []const u8, selected: []const Selected, totals: *Tot
             owners[waiting] = slot;
             waiting += 1;
         };
-        if (waiting == 0 and reported == admitted) break;
         if (waiting != 0 and std.c.poll(polled.ptr, @intCast(waiting), 20) < 0) {
             if (std.c.errno(@as(c_int, -1)) == .INTR) continue;
             return error.SystemResources;
@@ -2391,19 +2469,23 @@ fn runTests(run: Run, path: []const u8, selected: []const Selected, totals: *Tot
         for (polled[0..waiting], owners[0..waiting]) |entry, slot| {
             if (entry.revents == 0) continue;
             const index = slot.running.?;
-            if (readResult(run.arena, slot.channel)) |result| {
+            queues[slot.file].active -= 1;
+            const trace_size = if (run.coverage) |coverage| coverage.traceSize(files[slot.file].path) else 0;
+            if (readResult(run.arena, slot.channel, trace_size)) |result| {
                 slot.running = null;
-                results[index] = result;
+                cases[index].result = result;
                 if (result.verdict == .forced) {
                     admitting = false;
                     totals.forced = true;
                     retire(run, slot);
                 }
-            } else |_| results[index] = try lostResult(run, slot, roots[index]);
+            } else |_| cases[index].result = try lostResult(run, slot, cases[index].root.?);
         }
         while (reported < count) : (reported += 1) {
-            const result = results[reported] orelse break;
-            try report(run, totals, selected[reported].id, result);
+            const item = &cases[reported];
+            if (!admitting and item.root == null) continue;
+            const result = item.result orelse break;
+            try report(run, totals, item.selection.id, result);
             if (run.nocapture) try run.out.flush();
             if (run.fail_fast and totals.failed != 0) admitting = false;
         }
@@ -2411,6 +2493,7 @@ fn runTests(run: Run, path: []const u8, selected: []const Selected, totals: *Tot
 }
 
 fn report(run: Run, totals: *Totals, id: []const u8, result: TestResult) !void {
+    if (run.coverage) |coverage| try coverage.observe(id, result.hits);
     switch (result.verdict) {
         .passed => {
             totals.passed += 1;
@@ -2543,6 +2626,7 @@ fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
         try std.fmt.allocPrint(run.arena, "{d}", .{pair[1]}), path,
         limit,                                                if (run.keep_temp) "1" else "0",
         if (run.stop_on_refusal) "1" else "0",                if (run.nocapture) "1" else "0",
+        if (run.coverage) |coverage| try coverage.sourceHash(path) else "none",
     });
     try argv.appendSlice(run.arena, run.exact_ids);
     slot.child = try process.Child.spawn(run.gpa, run.io, .{
@@ -2610,10 +2694,13 @@ fn sendResult(gpa: std.mem.Allocator, channel: std.c.fd_t, result: TestResult) !
         try frame.writer.writeInt(u32, std.math.cast(u32, part.len) orelse return error.ResultTooLarge, .little);
         try frame.writer.writeAll(part);
     }
+    // Only instrumented, joined evaluators send a bitmap.
+    if (result.hits.len != 0) try frame.writer.writeInt(u32, @intCast(result.hits.len), .little);
     try sendAll(channel, frame.written());
+    if (result.hits.len != 0) try sendAll(channel, result.hits);
 }
 
-fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t) !TestResult {
+fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize) !TestResult {
     var head: [17]u8 = undefined;
     try receiveAll(channel, &head);
     var parts: [4][]const u8 = undefined;
@@ -2624,22 +2711,32 @@ fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t) !TestResult {
         try receiveAll(channel, bytes);
         part.* = bytes;
     }
+    const verdict = std.enums.fromInt(Verdict, head[0]) orelse return error.ChannelClosed;
+    const hits: []const u8 = if (trace_size != 0 and verdict != .forced) blk: {
+        var size: [4]u8 = undefined;
+        try receiveAll(channel, &size);
+        if (std.mem.readInt(u32, &size, .little) != trace_size) return error.ChannelClosed;
+        const bytes = try arena.alloc(u8, trace_size);
+        try receiveAll(channel, bytes);
+        break :blk bytes;
+    } else "";
     return .{
-        .verdict = std.enums.fromInt(Verdict, head[0]) orelse return error.ChannelClosed,
+        .verdict = verdict,
         .limit_ns = std.mem.readInt(u64, head[1..9], .little),
         .elapsed_ns = std.mem.readInt(u64, head[9..17], .little),
         .stdout = parts[0],
         .stderr = parts[1],
         .failure = parts[2],
         .skip_reason = parts[3],
+        .hits = hits,
     };
 }
 
-/// `zxsht --zxsht-test-worker FD FILE LIMIT KEEP STOP NOCAPTURE [ID...]` prepares FILE
+/// `zxsht --zxsht-test-worker FD FILE LIMIT KEEP STOP NOCAPTURE SOURCE_HASH [ID...]` prepares FILE
 /// as `zxsht test` does, then runs each test the parent sends on the socket
 /// FD and answers with its result, until the parent closes the socket.
 fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
-    if (args.len < 6) {
+    if (args.len < 7) {
         try err.writeAll(usage);
         return 2;
     }
@@ -2654,8 +2751,8 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
     const path = args[1];
     const limit: ?std.Io.Duration = if (std.mem.eql(u8, args[2], "none")) null else .fromNanoseconds(std.fmt.parseInt(i96, args[2], 10) catch return 2);
     const executable = std.process.executablePathAlloc(io, arena) catch "zxsht";
-    const exact_ids = try arena.alloc([]const u8, args.len - 6);
-    for (exact_ids, args[6..]) |*id, arg| id.* = arg;
+    const exact_ids = try arena.alloc([]const u8, args.len - 7);
+    for (exact_ids, args[7..]) |*id, arg| id.* = arg;
     const run: Run = .{
         .gpa = gpa,
         .arena = arena,
@@ -2675,6 +2772,11 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
         .exact_ids = exact_ids,
     };
     const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch return 2;
+    const collect = !std.mem.eql(u8, args[6], "none");
+    if (collect) {
+        const expected = std.fmt.parseInt(u64, args[6], 10) catch return 2;
+        if (std.hash.Wyhash.hash(0, text) != expected) return 2;
+    }
     const display = if (std.mem.indexOfScalar(u8, path, '/') == null) try std.fmt.allocPrint(arena, "./{s}", .{path}) else path;
     const cwd = std.process.currentPathAlloc(io, arena) catch ".";
     const module_path = try zxsh.loader.childModulePath(arena, io, cwd, path, env.get("XSH_MODULE_PATH"));
@@ -2690,13 +2792,16 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
         receiveAll(channel, &header) catch return 0;
         const root = try arena.alloc(u8, std.mem.readInt(u32, header[4..8], .little));
         receiveAll(channel, root) catch return 2;
-        try runAssigned(run, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel);
+        try runAssigned(run, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, collect);
     }
 }
 
 /// Runs one test in a supervised thread, as `zxsht test` once did in its own process.
-fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t) !void {
+fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, collect: bool) !void {
     const name = program.ir.functions[function].name;
+    const hits: []u8 = if (collect) try run.gpa.alloc(u8, zxsh.eval.TestCoverage.size(program.ir.code)) else &.{};
+    defer if (collect) run.gpa.free(hits);
+    if (collect) @memset(hits, 0);
     var captured_out: std.Io.Writer.Allocating = .init(run.gpa);
     defer captured_out.deinit();
     var captured_err: std.Io.Writer.Allocating = .init(run.gpa);
@@ -2722,6 +2827,7 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
         .stdout_file = if (run.nocapture) .stdout() else null,
         .stderr_file = if (run.nocapture) .stderr() else null,
         .test_failure = &failure.writer,
+        .test_coverage = if (collect) .{ .code = program.ir.code, .bits = hits } else null,
         .executable = run.executable,
         .args = &.{},
         .env = run.env,
@@ -2774,6 +2880,7 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
         .stdout = captured_out.written(),
         .stderr = captured_err.written(),
         .failure = failure.written(),
+        .hits = hits,
     };
     switch (outcome) {
         .passed => {},
@@ -2905,7 +3012,7 @@ fn readTestFile(run: Run, path: []const u8, totals: *Totals) !?NativeFile {
     return .{ .path = path, .prepared = prepared };
 }
 
-fn runFile(run: Run, file: NativeFile, totals: *Totals) !void {
+fn reportRejectedFile(run: Run, file: NativeFile, totals: *Totals) !void {
     const path = file.path;
     const script = switch (file.prepared) {
         .project_error => |message| {
@@ -2939,7 +3046,7 @@ fn runFile(run: Run, file: NativeFile, totals: *Totals) !void {
                 try ledger.finish(path, .failed, 0, message.written(), null);
             }
         },
-        .program => try runTests(run, path, file.selected, totals),
+        .program => unreachable,
     }
 }
 
@@ -3051,7 +3158,7 @@ const Ledger = struct {
         }
     }
 
-    fn end(self: *Ledger, status: u8) !void {
+    fn end(self: *Ledger, status: u8, coverage_failure: ?[]const u8) !void {
         for (self.cases.keys(), self.cases.values()) |id, state| switch (state) {
             .pending => try self.finish(id, .not_executed, 0, "stopped after the first failure", null),
             .running => return error.MissingTestResult,
@@ -3059,7 +3166,8 @@ const Ledger = struct {
         };
         try event(self.sink, .{
             .schema = 1, .run_id = self.run_id, .event = "run_finished",
-            .status = status, .reason = null, .counts = self.counts,
+            .status = status, .reason = if (coverage_failure) |message| .{ .kind = "coverage_failure", .detail = message } else null,
+            .counts = self.counts,
             .selected = self.cases.count(), .completed = self.cases.count(),
             .duration_ns = elapsedNanos(self.io, self.started),
         });

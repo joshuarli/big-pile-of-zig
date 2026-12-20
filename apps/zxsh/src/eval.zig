@@ -299,6 +299,7 @@ pub const Host = struct {
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
     trace: ?*RuntimeTrace = null,
+    test_coverage: ?TestCoverage = null,
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
     /// the test runner installs one.
     scripts: ?ScriptHost = null,
@@ -384,6 +385,23 @@ pub fn writeInvocationRecords(arena: std.mem.Allocator, io: std.Io, root: []cons
         else => return err,
     };
 }
+
+/// One bit per instruction in the test program. The supervisor reads the
+/// bitmap only after joining the evaluator and its workers.
+pub const TestCoverage = struct {
+    code: []const ir.Inst,
+    bits: []u8,
+
+    pub fn size(code: []const ir.Inst) usize {
+        return (code.len + 7) / 8;
+    }
+
+    fn mark(self: TestCoverage, code: []const ir.Inst, pc: usize) void {
+        if (code.ptr != self.code.ptr) return;
+        const mask = @as(u8, 1) << @as(u3, @truncate(pc));
+        _ = @atomicRmw(u8, &self.bits[pc / 8], .Or, mask, .monotonic);
+    }
+};
 
 pub const ScriptHost = struct {
     records: ?*std.ArrayList(InvocationRecord) = null,
@@ -21532,6 +21550,9 @@ const Machine = struct {
             try self.checkWorkerStopAt(frame.pc);
             const f = self.p.functions[frame.func];
             const inst = self.p.code[f.code.start + frame.pc];
+            if (self.host.test_coverage) |hits| {
+                if (inst.checkpoint or frame.pc == 0) hits.mark(self.p.code, f.code.start + frame.pc);
+            }
             if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
             if (inst.checkpoint or inst.op == .scope_enter or inst.op == .stream_next or (inst.op == .jump and inst.a <= frame.pc)) try self.checkWithin();
             frame.pc += 1;
