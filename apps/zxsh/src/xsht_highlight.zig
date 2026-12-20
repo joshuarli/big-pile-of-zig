@@ -80,7 +80,7 @@ fn paint(arena: std.mem.Allocator, source: []const u8, kinds: []Kind, recursion:
                 if (after_dot) break :case if (next.tag == .lparen) .function else .property;
                 if (keywords.has(word) or
                     (at_start and next.tag == .ident and declarations.has(word)) or
-                    (at_start and nameHasOperand(word) and next.tag != .newline and !adjacent) or
+                    ((at_start or previous.?.tag == .fat_arrow) and nameHasOperand(word) and next.tag != .newline and !adjacent) or
                     (in_use and std.mem.eql(u8, word, "as")) or
                     (next.tag != .lparen and std.mem.eql(u8, word, "print"))) break :case .keyword;
                 if (std.ascii.isUpper(word[0])) break :case .type;

@@ -1084,6 +1084,65 @@ test "declared Result supplies enum variants in both if let completion arms" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "fail diagnostics preserve command and cause syntax" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "proc load() -> Result[Int] { fail }\n", "check.unresolved-proc-command");
+    try expectDiagnostic(arena, "proc load(e: Error) -> Result[Int] { fail \"lost\" because e }\n", "parse.fail-because");
+    try expectDiagnostic(arena, "error E = Lost\nproc load(e: Error) -> Result[Int, E] { fail .Lost() because e }\n", "parse.fail-because");
+    try expectDiagnostic(arena, "error E = Lost\nproc load() -> Result[Int] { fail .Lost() }\n", "check.inferred-variant");
+    try expectDiagnostic(arena, "proc load() -> Result[Int] { return Err(error.failure(\"no\"), cause: \"bad\") }\n", "check.type-mismatch");
+}
+
+test "Result match completion with an explicit return or fail arm" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure wrap(r: Result[Int]) -> Result[Int] {
+        \\  match r {
+        \\    Ok(n) => Ok(n + 1)
+        \\    Err(e) => fail f"bad: {e.message}"
+        \\  }
+        \\}
+        \\pure or_zero(r: Result[Int]) -> Int {
+        \\  match r {
+        \\    Ok(n) => return n
+        \\    Err(_) => 0
+        \\  }
+        \\}
+        \\print (or_zero(wrap(Ok(5))))
+        \\let missing: Result[Int] = Err(error.failure("missing"))
+        \\print (or_zero(wrap(missing)))
+        \\match wrap(missing) {
+        \\  Ok(_) => print "unexpected"
+        \\  Err(e) => print (e.message)
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("6\n0\nbad: missing\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "error constructors resolve alongside a local error binding" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let a: Result[Int] = Err(error.failure("msg"))
+        \\match a {
+        \\  Ok(_) => print "ok"
+        \\  Err(error) => {
+        \\    print (error.failure(message: error.message).message)
+        \\    let failed = error.fail(error.message)
+        \\    print (failed is Err(_))
+        \\  }
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("msg\ntrue\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "try catches subject propagation while if let handles a plain Err" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -8307,6 +8366,26 @@ test "Linux uptime reads the zero-sized procfs file" {
     , &.{});
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "process set_group_id checks both IDs before reporting a missing process" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\test.error_kind(process.set_group_id(pgid: -1, pid: 0), "pid-range")?
+        \\test.error_kind(process.set_group_id(2147483648, 0), "pid-range")?
+        \\test.error_kind(process.kill_group(0, "0"), "pid-range")?
+        \\test.error_kind(process.kill_group(-3, "NOSUCH"), "pid-range")?
+        \\test.error_kind(process.kill_group(2147483648, "0"), "pid-range")?
+        \\let missing = process.set_group_id(2000000000, 0)
+        \\test.error_kind(missing, "process-set-group-id")?
+        \\if let Err(e) = missing {
+        \\  assert e.errno == 3
+        \\}
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
 test "unix kill_process_group validates its target and tolerates a missing group" {
@@ -16992,9 +17071,10 @@ test "an errored inferred return does not cause caller mismatches" {
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
-            try testing.expectEqual(@as(usize, 2), r.diagnostics.len);
-            try testing.expectEqualStrings("check.unresolved-name", r.diagnostics[0].code);
-            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[1].code);
+            try testing.expectEqual(@as(usize, 3), r.diagnostics.len);
+            try testing.expectEqualStrings("check.unresolved-proc-command", r.diagnostics[0].code);
+            try testing.expectEqualStrings("check.infer-return", r.diagnostics[1].code);
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[2].code);
         },
     }
 }

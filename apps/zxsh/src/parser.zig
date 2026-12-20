@@ -550,6 +550,22 @@ const Parser = struct {
                     }
                     break :blk try self.parseExpr();
                 };
+                if (self.isIdent("because")) {
+                    const because = self.tok.span;
+                    self.advance();
+                    const cause = try self.parseExpr();
+                    const failure = if (value.kind == .variant or value.kind == .variant_payload)
+                        self.text(value.span)
+                    else
+                        try self.diags.fmt("error.failure({s})", .{self.text(value.span)});
+                    try self.diags.add(.{
+                        .code = "parse.fail-because",
+                        .message = "`fail FAILURE because CAUSE` was removed",
+                        .span = because.join(cause.span),
+                        .label = "pass the cause to `Err`",
+                        .note = try self.diags.fmt("write `return Err({s}, cause: {s})`", .{ failure, self.text(cause.span) }),
+                    });
+                }
                 const end = switch (self.tok.tag) {
                     .semicolon, .newline => self.tok.span,
                     .comma => if (self.endsMatchArmBody()) self.tok.span else value.span,
@@ -2125,6 +2141,8 @@ const Parser = struct {
 
     fn matchArmValue(self: *Parser, stmt: *ast.Stmt) Error!?*ast.Expr {
         if (stmt.kind == .expr) return stmt.kind.expr;
+        if (stmt.kind == .@"return" or stmt.kind == .@"fail")
+            return self.newExpr(stmt.span, .{ .block = try self.singleStatementBlock(stmt) });
         if (stmt.kind != .@"if") return null;
         const branch = stmt.kind.@"if";
         const fallback = branch.otherwise orelse return null;

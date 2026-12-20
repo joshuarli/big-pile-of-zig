@@ -2159,6 +2159,20 @@ pub const Findings = struct {
     const FailFamily = struct { name: []const u8, variant: []const u8, declaration: Span, exported: bool };
     const FailConstructor = struct { family: usize, call: Span };
 
+    fn preferFailReturn(self: *Findings, stmt: *const ast.Stmt, expr: *const ast.Expr) !void {
+        if (expr.kind != .call) return;
+        const call = expr.kind.call;
+        if (!std.mem.eql(u8, call.callee, "Err") or call.args.len != 1 or call.named.len != 0) return;
+        const failure = call.args[0];
+        if (failure.kind != .variant and failure.kind != .variant_payload) return;
+        const span: Span = .{ .start = stmt.span.start, .end = expr.span.end };
+        const edit: ?Edit = if (fmt.containsComment(self.source.slice(span))) null else .{
+            .span = span,
+            .replacement = try std.fmt.allocPrint(self.arena, "fail {s}", .{self.source.slice(failure.span)}),
+        };
+        try self.add("lint.prefer-fail", "return an error written `.Variant(...)` with `fail`", "`fail .Variant(...)` means this `return Err(...)`", span, edit);
+    }
+
     fn preferFail(self: *Findings) !void {
         const file_text = self.source.slice(.{ .start = self.source.files[self.file_index].start, .end = self.source.files[self.file_index].end });
         if (std.mem.indexOf(u8, file_text, "error ") == null) return;
@@ -6257,6 +6271,7 @@ pub const Findings = struct {
             },
             .@"return" => |value| if (!self.prefer_conversion) if (value) |expr| {
                 if (self.function != null) {
+                    try self.preferFailReturn(stmt, expr);
                     const info = &self.analysis.facts.funcs[self.function.?];
                     if (!self.check_failed and info.decl.ret != null) try self.expectedVariants(expr, info.ret);
                     try self.redundantOkReturn(expr);

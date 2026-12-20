@@ -430,6 +430,7 @@ pub const Call = enum(u32) {
     tui_cell_right_pad,
     process_signals,
     process_group_id,
+    process_set_group_id,
     process_session_id,
     process_new_session,
     process_spawn,
@@ -1879,6 +1880,10 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .process_signals = .{ .owner = .module, .module = "process", .name = "signals", .output = .signals, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .process_parent_pid = .{ .owner = .module, .module = "process", .name = "parent_pid", .output = .int, .effects = process, .params = &.{} },
     .process_group_id = .{ .owner = .module, .module = "process", .name = "group_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_set_group_id = .{ .owner = .module, .module = "process", .name = "set_group_id", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "pid", .arg = .int },
+        .{ .name = "pgid", .arg = .int },
+    } },
     .process_session_id = .{ .owner = .module, .module = "process", .name = "session_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_new_session = .{ .owner = .module, .module = "process", .name = "new_session", .output = .int, .effects = process, .params = &.{} },
     .process_spawn = .{ .owner = .module, .module = "process", .name = "spawn", .output = .process_spawned, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },

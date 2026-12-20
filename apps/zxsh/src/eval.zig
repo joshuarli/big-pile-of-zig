@@ -16089,7 +16089,7 @@ const Machine = struct {
             .tui_reset, .tui_bold, .tui_dim, .tui_red, .tui_green, .tui_yellow, .tui_blue, .tui_magenta, .tui_cyan, .tui_white, .tui_gray, .tui_clear, .tui_home, .tui_erase_line, .tui_hide_cursor, .tui_show_cursor => return staticText(host_tui.escape(call.signature().name)),
             .system_locale_numeric_info, .system_locale_time_info, .system_parse_long_double, .system_format_long_double => return self.localeNumericCall(scratch, call, args, result_type, span),
             .process_parent_pid => return self.successValue(.{ .int = std.c.getppid() }),
-            .process_signals, .process_group_id, .process_session_id, .process_new_session, .process_priority, .process_set_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
+            .process_signals, .process_group_id, .process_set_group_id, .process_session_id, .process_new_session, .process_priority, .process_set_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
             .process_spawn => {
                 var local = [_]Slot{ .none, args.get(0).? };
                 try self.commandPlan(&local, .{ .op = .host_call, .a = 0, .b = 1, .span = span }, 1, result_type);
@@ -16170,6 +16170,19 @@ const Machine = struct {
                     .failure => |failure| return failure,
                 };
                 break :blk .{ host_process_control.groupId(pid), "process-group-id" };
+            },
+            .process_set_group_id => {
+                const pid = switch (try self.pidOperand(args.int(0), "process.set_group_id", span)) {
+                    .pid => |value| value,
+                    .failure => |failure| return failure,
+                };
+                const pgid = switch (try self.pidOperand(args.int(1), "process.set_group_id", span)) {
+                    .pid => |value| value,
+                    .failure => |failure| return failure,
+                };
+                const code = host_process_control.setGroupId(pid, pgid);
+                if (code != .SUCCESS) return self.hostFailure("process-set-group-id", null, code, span);
+                return self.successValue(.unit);
             },
             .process_session_id => blk: {
                 const pid = switch (try self.pidOperand(args.optionalInt(0) orelse 0, "process.session_id", span)) {
@@ -26005,6 +26018,10 @@ const Machine = struct {
             },
             .kill, .kill_group => {
                 const pid = s[args[0]].int;
+                if (inst.c == @intFromEnum(ir.ProcessCall.kill_group) and (pid <= 0 or pid > std.math.maxInt(std.posix.pid_t))) {
+                    self.store(&s[inst.a], try self.failureValue("process group id must be a positive process id", "pid-range", inst.span));
+                    return;
+                }
                 var signal: u8 = @intFromEnum(std.posix.SIG.TERM);
                 if (inst.d & ir.process_signal_given != 0) switch (try self.signalArgument(s, args[1], inst.span)) {
                     .signal => |parsed| signal = parsed.number,

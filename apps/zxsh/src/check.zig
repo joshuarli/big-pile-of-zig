@@ -8121,17 +8121,7 @@ const Checker = struct {
                 const message = if (kind == .pure) "pure functions cannot be called with command syntax" else "procs must be called with expression-call syntax";
                 return self.err(if (kind == .pure) "check.command-pure" else "check.proc-command-syntax", message, span, message);
             }
-            const print_command = std.mem.eql(u8, name, "echo") or std.mem.eql(u8, name, "printf");
-            const note = if (std.mem.eql(u8, name, "source"))
-                "XSH does not source shell scripts; import an XSH module with `use`, or run a shell script with `run sh FILE`"
-            else if (std.mem.eql(u8, name, "set") or std.mem.eql(u8, name, "unset") or std.mem.eql(u8, name, "declare") or std.mem.eql(u8, name, "typeset") or std.mem.eql(u8, name, "readonly") or std.mem.eql(u8, name, "local"))
-                "declare variables with `let` or `var`; set a child's environment with `env ({NAME: value}) { ... }`"
-            else if (print_command)
-                try self.diags.fmt("print text with `print`, or run the external program with `run {s} ...`", .{name})
-            else
-                try self.diags.fmt("XSH never looks up commands on PATH implicitly; run an external program with `run {s} ...`", .{name});
-            try self.diags.add(.{ .code = "check.unresolved-proc-command", .message = try self.diags.fmt("unresolved proc command `{s}`", .{name}), .span = span, .label = "unresolved proc command", .note = note, .help = if (print_command) "use `print` -> print" else null });
-            return;
+            return self.unresolvedCommand(name, span);
         }
         const saved = self.ctx.command_statement;
         defer self.ctx.command_statement = saved;
@@ -8149,6 +8139,19 @@ const Checker = struct {
         while (end < file.end and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
         if (end < file.end and self.source.text[end] == ';') span.end = end + 1;
         return span;
+    }
+
+    fn unresolvedCommand(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!void {
+        const print_command = std.mem.eql(u8, name, "echo") or std.mem.eql(u8, name, "printf");
+        const note = if (std.mem.eql(u8, name, "source"))
+            "XSH does not source shell scripts; import an XSH module with `use`, or run a shell script with `run sh FILE`"
+        else if (std.mem.eql(u8, name, "set") or std.mem.eql(u8, name, "unset") or std.mem.eql(u8, name, "declare") or std.mem.eql(u8, name, "typeset") or std.mem.eql(u8, name, "readonly") or std.mem.eql(u8, name, "local"))
+            "declare variables with `let` or `var`; set a child's environment with `env ({NAME: value}) { ... }`"
+        else if (print_command)
+            try self.diags.fmt("print text with `print`, or run the external program with `run {s} ...`", .{name})
+        else
+            try self.diags.fmt("XSH never looks up commands on PATH implicitly; run an external program with `run {s} ...`", .{name});
+        try self.diags.add(.{ .code = "check.unresolved-proc-command", .message = try self.diags.fmt("unresolved proc command `{s}`", .{name}), .span = span, .label = "unresolved proc command", .note = note, .help = if (print_command) "use `print` -> print" else null });
     }
 
     fn unitBindingCommand(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!bool {
@@ -8644,6 +8647,8 @@ const Checker = struct {
                     return self.err("check.type-mismatch", "type mismatch", keyword, label);
                 }
                 try self.noteInferredFailure(.ordinary, stmt.span);
+                if (value.kind == .variant_payload or value.kind == .variant)
+                    self.variant_expected = try self.facts.table.errorValue(self.arena);
                 try self.mismatch(value.span, .str, try self.checkExpr(value));
                 if (self.ctx.in_test and self.facts.outward_unit_result == null) self.facts.outward_unit_result = try self.facts.table.result(self.arena, .unit);
                 if (!self.ctx.in_test and self.facts.table.desc(self.ctx.ret) != .result and self.ctx.ret != .poison) {
@@ -13867,6 +13872,15 @@ const Checker = struct {
                     if (std.mem.eql(u8, name, "ARGV")) {
                         return self.argvMigration(e);
                     }
+                    if (self.ctx.origin_bare_tail == e.id) {
+                        try self.unresolvedCommand(name, e.span);
+                        if (self.ctx.inferred_pure and self.ctx.inferred_type == null) {
+                            const function = self.facts.funcs[self.ctx.func.?].decl;
+                            const diagnostic = try self.diags.fmt("pure `{s}` needs a return annotation: its return shape is underdetermined", .{function.name});
+                            try self.err("check.infer-return", diagnostic, function.span, diagnostic);
+                        }
+                        return .poison;
+                    }
                     const message = try self.diags.fmt("unresolved name `{s}`", .{name});
                     const literal: ?[]const u8 = if (std.mem.eql(u8, name, "None") or std.mem.eql(u8, name, "Null") or
                         std.mem.eql(u8, name, "NULL") or std.mem.eql(u8, name, "nil") or std.mem.eql(u8, name, "undefined"))
@@ -17859,7 +17873,8 @@ const Checker = struct {
                     return self.typedErrorConstructor(e, m, propagated, ty);
                 }
             }
-            const binding = self.lookup(m.receiver.kind.name) orelse {
+            const local = if (isErrorModuleCall(m.receiver.kind.name, m.name)) null else self.lookup(m.receiver.kind.name);
+            const binding = local orelse {
                 if (std.mem.eql(u8, m.receiver.kind.name, "ARGV") and self.forward_missing == null and
                     !self.module_funcs[self.module].contains("ARGV"))
                 {
@@ -20950,6 +20965,10 @@ const Checker = struct {
             null;
     }
 
+    fn isErrorModuleCall(module: []const u8, name: []const u8) bool {
+        return std.mem.eql(u8, module, "error") and (std.mem.eql(u8, name, "failure") or std.mem.eql(u8, name, "fail"));
+    }
+
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
         if (std.mem.eql(u8, module, "fs")) if (try self.removedFsRootCall(e, m, propagated, result_expected)) |ty| return ty;
@@ -21128,8 +21147,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = if (flush) .io_flush_stdout else if (bytes) .io_write_stdout_bytes else .io_write_stdout;
             return self.facts.table.result(self.arena, .unit);
         }
-        const failure_value = std.mem.eql(u8, m.name, "failure");
-        if (std.mem.eql(u8, module, "error") and (failure_value or std.mem.eql(u8, m.name, "fail"))) {
+        if (isErrorModuleCall(module, m.name)) {
             for (m.named, 0..) |arg, i| {
                 if (!std.mem.eql(u8, arg.name, "message")) {
                     const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
@@ -21152,7 +21170,7 @@ const Checker = struct {
             else
                 try self.checkArgAsAt(value, .str, m.named[0].span);
             self.facts.builtins[e.id] = .error_fail;
-            if (failure_value) return self.facts.table.errorValue(self.arena);
+            if (std.mem.eql(u8, m.name, "failure")) return self.facts.table.errorValue(self.arena);
             return self.facts.table.result(self.arena, .unit);
         }
         if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "open_root")) {
@@ -25772,7 +25790,11 @@ const Checker = struct {
             if (wanted_desc == .typed_result and !self.facts.table.assignable(failure, wanted_desc.typed_result.failure)) try self.mismatch(call.args[0].span, wanted_desc.typed_result.failure, failure);
             const cause = try self.checkExpr(call.named[0].value);
             const cause_desc = self.facts.table.desc(cause);
-            if (cause_desc != .failure and cause_desc != .error_family) return self.unsupportedTypeExpr(e, "this error cause");
+            if (cause_desc != .failure and cause_desc != .error_family) {
+                if (self.facts.table.isOpen(cause)) return self.unsupportedTypeExpr(e, "this error cause");
+                try self.mismatch(call.named[0].span, try self.facts.table.errorValue(self.arena), cause);
+                return .poison;
+            }
             self.facts.builtins[e.id] = .result_error;
             if (wanted_desc == .result or wanted_desc == .typed_result) return wanted;
             if (failure_desc == .failure or (self.ctx.inferred_proc and self.inferBroadFailure(failure))) return self.facts.table.result(self.arena, .unit);
