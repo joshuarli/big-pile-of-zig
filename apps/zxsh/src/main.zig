@@ -154,6 +154,11 @@ noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Envi
             try script_out.interface.flush();
             return 0;
         }
+        if (rest.len != 1) {
+            try err.interface.writeAll("xsh: --startup does not take arguments\n");
+            try err.interface.flush();
+            return 2;
+        }
     }
     const leading_separator = rest.len != 0 and std.mem.eql(u8, rest[0], "--");
     if (leading_separator) rest = rest[1..];

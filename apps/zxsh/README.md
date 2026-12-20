@@ -107,7 +107,8 @@ under directories and applies their nearest `[format]` settings.
 `zxsht help` and `zxsht grammar` use the command reference and grammar emitted
 by Rust XSH at `2c92eebef`. `zxsht highlight` uses the Zig lexer and emits JSON
 Lines. `zxsht grep` compares supported expression patterns against parsed
-source. `zxsht ast` reports parse errors. The Rust arena dump remains unsupported.
+source. `zxsht ast SCRIPT` reports parse errors or lists top-level declarations
+with byte ranges and source excerpts. Filtered and JSON queries remain unsupported.
 
 `zxsht trace FILE` runs the prepared script and reports preparation errors
 with exit 2. In the default text format a checker error includes the empty

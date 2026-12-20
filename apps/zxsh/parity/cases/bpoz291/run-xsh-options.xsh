@@ -3,7 +3,8 @@ test xsh_tool_options { |ctx|
   let explicit = test.run_xsh(ctx, source, xsh_args: ["--"], script_args: ["--", "one"])?
   assert explicit.stdout == "--,one\n"
   let startup = test.run_xsh(ctx, source, xsh_args: ["--startup"])?
-  assert startup.status == 0
+  assert startup.status == 2
+  assert startup.stderr == "xsh: --startup does not take arguments\n"
   assert startup.stdout == ""
   let invalid = test.run_xsh(ctx, source, xsh_args: ["--check"])?
   assert invalid.status == 2

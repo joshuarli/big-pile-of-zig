@@ -26,7 +26,7 @@
 {"code":"lint.lookup-fallback","summary":"Remove the fallback argument from lookup calls, which no longer accept one"}
 {"code":"lint.missing-effects","summary":"Flag a proc whose declared effects are incomplete and suggest the full effect list"}
 {"code":"lint.missing-f-prefix","summary":"Add the `f` prefix to a string whose `{name}` names a binding in scope"}
-{"code":"lint.needless-annotation","summary":"Remove a redundant binding annotation; preserve typed discard assertions"}
+{"code":"lint.needless-annotation","summary":"Remove a redundant binding annotation; preserve typed discards and indexed lowering of dynamic list locals"}
 {"code":"lint.organize-top-level-consts","summary":"Group safe immutable top-level constants after imports and before functions"}
 {"code":"lint.path-constructor","summary":"Prefer a `p` string literal or path interpolation over `Path(...)`"}
 {"code":"lint.path-display-equality","summary":"Compare a Path with a string literal directly instead of through `.display()`"}
@@ -119,6 +119,7 @@
 {"code":"lint.stream-options","summary":"Replace stream stage flags with ordinary named arguments"}
 {"code":"lint.stringly-typed-match","summary":"Suggest a tag union type for a match with three or more string-literal arms"}
 {"code":"lint.unsorted-imports","summary":"Sort a contiguous import block by module path and alias"}
+{"code":"lint.try-result-assertion","summary":"Explain nested Result data when an assertion tests the outer try result"}
 {"code":"lint.unused-callable","summary":"Flag an unexported callable not reachable from a bundle entry point"}
 {"code":"lint.unused-const","summary":"Flag a private constant that is never read"}
 {"code":"lint.unused-export","summary":"Flag an exported declaration no module references; note one only tests or its own module use"}

@@ -14236,7 +14236,8 @@ test "test script helper forwards xsh options on retained results" {
         \\test startup { |ctx|
         \\  let r = test.run_xsh(ctx, "print unexpected", xsh_args: ["--startup"])
         \\  let output = r?
-        \\  assert output.status == 0
+        \\  assert output.status == 2
+        \\  assert output.stderr == "xsh: --startup does not take arguments\n"
         \\  assert output.stdout == ""
         \\}
     , root, .fromSeconds(60), null, candidate);
