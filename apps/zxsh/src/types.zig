@@ -1508,7 +1508,6 @@ fn ViewFor(comptime Descriptor: type) type {
         if (self.nominal(to) != null) return false;
         const source = self.desc(from).record;
         const target = self.desc(to).record;
-        if (target.len == 0) return depth != 0;
         for (target) |field_value| {
             const index = self.field(from, field_value.name) orelse return false;
             if (!self.recordListItemFitsAt(source[index].ty, field_value.ty, depth + 1)) return false;

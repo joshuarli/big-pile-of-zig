@@ -17094,10 +17094,12 @@ const Checker = struct {
         }
         if (inference.empty.items.len != 0) {
             const aggregate = self.aggregate_initializer;
+            const shape = self.facts.table.desc(inferred);
+            const empty_record = shape == .record and shape.record.len == 0;
             for (inference.empty.items) |empty| {
                 const part = empty.expression;
                 const item = try self.solver.substitute(self.itemOf(self.facts.types[part.id]), &.{}, &.{});
-                if (self.erased_record_literal_depth != 0 and self.facts.table.desc(item) == .variable) {
+                if ((empty_record or self.erased_record_literal_depth != 0) and self.facts.table.desc(item) == .variable) {
                     try self.unifyTypes(item, .any, part.span);
                     continue;
                 }
