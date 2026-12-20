@@ -83,9 +83,25 @@ pub const Status = struct {
 
     pub fn wait(self: *Status, io: std.Io, timeout: std.Io.Timeout) WaitError!?Term {
         const deadline = timeout.toDeadline(io);
-        while (true) {
-            if (self.tryWait()) |term| return term;
+        if (self.tryWait()) |term| return term;
+        const pidfd: ?posix.fd_t = if (@import("builtin").os.tag == .linux) fd: {
+            const linux = std.os.linux;
+            const rc = linux.pidfd_open(self.pid, 0);
+            break :fd if (linux.errno(rc) == .SUCCESS) @intCast(rc) else null;
+        } else null;
+        defer if (pidfd) |fd| {
+            _ = c.close(fd);
+        };
+        while (true) : (if (self.tryWait()) |term| return term) {
             if (deadline == .deadline and std.Io.Clock.Timestamp.untilNow(deadline.deadline, io).raw.nanoseconds >= 0) return null;
+            if (pidfd) |fd| {
+                var ready = [1]posix.pollfd{.{ .fd = fd, .events = posix.POLL.IN, .revents = 0 }};
+                const rc = c.poll(&ready, ready.len, 2);
+                if (rc >= 0 or c.errno(rc) == .INTR) {
+                    try io.checkCancel();
+                    continue;
+                }
+            }
             try io.sleep(.fromMilliseconds(2), .awake);
         }
     }

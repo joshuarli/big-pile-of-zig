@@ -421,6 +421,26 @@ const TermOnce = struct {
     }
 };
 
+test "waiting across a deadline releases the exit notification descriptor" {
+    const io = testing.io;
+    const before = openFdCount();
+    {
+        var child = try process.Child.spawn(testing.allocator, io, .{
+            .argv = &.{ "/bin/sh", "-c", "exec sleep 30" },
+            .stdout = .ignore,
+            .stderr = .ignore,
+        });
+        defer child.deinit(io);
+        const running = openFdCount();
+        try testing.expect(try child.wait(io, timeout(1)) == null);
+        try testing.expectEqual(running, openFdCount());
+        var relay: TermOnce = .{};
+        const term = (try child.waitChecking(io, timeout(5000), relay.checkpoint())).?;
+        try testing.expectEqual(@as(u8, @intFromEnum(std.posix.SIG.TERM)), term.signal);
+    }
+    try testing.expectEqual(before, openFdCount());
+}
+
 test "a wait checkpoint can signal the child it awaits" {
     const io = testing.io;
     var child = try process.Child.spawn(testing.allocator, io, .{
