@@ -426,6 +426,7 @@ XSHT_OPTION_VALUES = frozenset({
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir(\.parent\(\))?\}/')
 TEST_BENCH = 'dev/tests/test-bench.xsh'
+TEST_ROUTE = 'bench/codemode/harness_xsh/tests/test-route.xsh'
 TEST_CHECK_INVENTORY = 'formal/tests/scripts/test-check-inventory.xsh'
 TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
 TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
@@ -435,6 +436,8 @@ TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 DEV_FIXTURES = {
+    TEST_ROUTE: ('bench/codemode/harness_xsh/tests/muse-reply.jsonl', 'bench/codemode/harness/fixtures.py',
+                 'bench/codemode/harness/service.mjs', 'bench/codemode/harness_xsh/fixture_host.py'),
     'dev/tests/test-aeneas-mutate.xsh': ('xsht-config.ini',),
     'dev/tests/test-device-numbers.xsh': ('xsht-config.ini',),
     'dev/tests/test-locale-metadata.xsh': ('src/modules/locale/data.json',),
@@ -604,6 +607,11 @@ class TargetTree:
             staged[path] = self.staged(path)
             if path.endswith('.xsh'):
                 staged.update(self.closure(path))
+        if entry == TEST_ROUTE:
+            staged.update((path, self.staged(path)) for path in self.paths
+                          if path.startswith(('bench/codemode/tasks/dev/', 'bench/codemode/tasks/held/'))
+                          or (posixpath.dirname(path) == 'bench/codemode/contexts' and path.endswith('.md'))
+                          or (posixpath.dirname(path) == 'bench/codemode/harness_xsh' and path.endswith('.xsh')))
         if entry == TEST_FROZEN_WITNESSES:
             corpus = self.read('dev/performance/corpus/frozen_witness_corpus.xsh') or b''
             commits = re.findall(rb'^export const CHECKPOINT = "([0-9a-f]{40})"$', corpus, re.M)
@@ -3381,6 +3389,8 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         ('dev/tests/test-performance-corpus-spans.xsh', 'test_apply_spans_erases_the_selected_sites_in_every_file_and_prints_nothing'),
         ('dev/tests/test-performance-corpus-tools.xsh', 'test_command_lines_refuse_as_argparse_does'),
         ('dev/tests/test-performance-corpus-erase-sites.xsh', 'test_an_erasure_that_breaks_the_check_is_reported_with_its_first_error'),
+        (TEST_ROUTE, 'a_muse_plan_records_its_route_and_rebuilds_from_it'),
+        (TEST_ROUTE, 'a_recorded_muse_run_reads_as_an_attested_reply'),
         (TEST_FROZEN_WITNESSES, 'test_nominal_and_membership_probe_pairs_only_erase_the_target_annotation'),
         (TEST_FROZEN_WITNESSES, 'test_frozen_tables_keep_the_accepted_denominators_and_effect_partition'),
         (TEST_BENCH, 'test_anchors_round_trip_byte_for_byte'),
