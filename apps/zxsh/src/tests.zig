@@ -18353,6 +18353,27 @@ test "error lint separates declarations and shorthand calls across imports" {
     try testing.expect(std.mem.indexOf(u8, main, "Err(.Missing(message))") != null);
 }
 
+test "lookup migration preserves precedence and refuses a mismatched fallback" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const before = "let values = [1]\nlet value = 2 * values.get(1, 9)\nlet unsafe = values.get(1, \"wrong\")\n";
+    const after = "let values = [1]\nlet value = 2 * (values.get(1) ?? 9)\nlet unsafe = values.get(1, \"wrong\")\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "lookup.xsh", .data = before });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    for ([_]u8{ 0, 1 }) |code| {
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "lint", "--only", "lint.lookup-fallback", "--fix", "lookup.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = code }, result.term);
+        if (code == 1) try testing.expect(std.mem.indexOf(u8, result.stderr, "note: no automatic fix:") != null);
+        try testing.expectEqualStrings(after, try tmp.dir.readFileAlloc(testing.io, "lookup.xsh", arena, .limited(1024)));
+    }
+}
+
 test "lint leaves inferred CLI parameter types alone" {
     var state = std.heap.ArenaAllocator.init(testing.allocator);
     defer state.deinit();

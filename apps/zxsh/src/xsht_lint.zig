@@ -1106,6 +1106,7 @@ pub const Findings = struct {
                         try self.fsRootReceiver(value, method);
                         try self.preferSlice(value);
                         try self.durationArithmetic(value, method);
+                        try self.lookupFallback(value, method, previous_expr != null);
                         if (std.mem.eql(u8, method.name, "lines")) try self.preferReadLines(value);
                         if (std.mem.eql(u8, method.name, "write")) try self.preferWriteLines(value, method);
                         try self.preferStringConcat(value, method);
@@ -2838,6 +2839,46 @@ pub const Findings = struct {
         const replacement = try std.fmt.allocPrint(self.arena, "{d} * {s}", .{ argument.kind.int, suffix });
         try self.add("lint.duration-arithmetic", "bounded numeric conversion can use Duration arithmetic", "multiply by a duration unit", value.span, .{ .span = value.span, .replacement = replacement });
         self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use checked Duration arithmetic -> {s}", .{replacement});
+    }
+
+    fn lookupFallback(self: *Findings, value: *const ast.Expr, method: @FieldType(ast.Expr.Kind, "method"), nested: bool) !void {
+        if (method.args.len + method.named.len != 2) return;
+        const facts = &self.analysis.facts;
+        const receiver = facts.types[method.receiver.id];
+        const expected: Type = if (std.mem.eql(u8, method.name, "get")) switch (facts.table.desc(receiver)) {
+            .list => |item| item,
+            .map => |map| map.value,
+            else => return,
+        } else if ((receiver == .str or receiver == .bytes) and std.mem.eql(u8, method.name, "byte_at")) .int else return;
+        try self.add("lint.lookup-fallback", "lookup fallback arguments have been removed", "use the ordinary fallback expression", value.span, null);
+        const finding = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        if (method.named.len != 0) {
+            finding.note = "no automatic fix: named argument evaluation order is not proven equivalent";
+            return;
+        }
+        const fallback = method.args[1];
+        const actual: Type = switch (fallback.kind) {
+            .int => .int,
+            .boolean => .bool,
+            .null => .null,
+            .string => .str,
+            .path => .path,
+            .bytes => .bytes,
+            .float => .float,
+            .duration => .duration,
+            .unary => |u| if (u.op == .neg and u.operand.kind == .int and u.operand.kind.int != std.math.minInt(i64)) .int else .poison,
+            .list => |items| if (items.len == 0 and facts.table.desc(expected) == .list) expected else .poison,
+            .name => |name| if (self.immutableName(name)) facts.types[fallback.id] else .poison,
+            else => .poison,
+        };
+        if (actual == .poison or expected == .poison or !facts.table.assignable(actual, expected) or std.mem.indexOfScalar(u8, self.expressionText(value), '#') != null) {
+            finding.note = "no automatic fix: eager fallback effects, failure, comments, or argument order are not proven equivalent";
+            return;
+        }
+        const call = self.source.text[value.span.start..method.args[0].span.end];
+        const replacement = try std.fmt.allocPrint(self.arena, "{s}{s}) ?? {s}{s}", .{ if (nested) "(" else "", call, self.expressionText(fallback), if (nested) ")" else "" });
+        finding.fix_edit = .{ .span = value.span, .replacement = replacement };
+        finding.help = try std.fmt.allocPrint(self.arena, "use a lazy inert fallback -> {s}", .{replacement});
     }
 
     fn lookupAbsence(self: *Findings, value: *const ast.Expr, binary: @FieldType(ast.Expr.Kind, "binary")) !void {
