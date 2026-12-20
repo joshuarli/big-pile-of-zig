@@ -4040,7 +4040,9 @@ const Checker = struct {
         const note: ?[]const u8 = if (view.isUnion(found) and view.within(expected, found)) blk: {
             const member = try self.typeName(expected);
             break :blk try self.diags.fmt("a union value is a {s} only after `value is {s}` or a `name is {s}` match arm proves it", .{ member, member, member });
-        } else null;
+        } else if (view.isList(expected) and view.isList(found) and view.isUnion(view.item(expected)) and view.within(view.item(found), view.item(expected)))
+            "a List is invariant in its element type; build the list with the union element type, for example `[item for item in items]` where the union list is expected"
+        else null;
         const help: ?[]const u8 = if (self.isResultType(expected)) null else if (self.resultItem(found)) |item|
             if (!self.facts.table.isOpen(found) and self.facts.table.assignable(expected, item)) try self.resultUnwrapHelp("", item) else null
         else null;
@@ -4200,7 +4202,10 @@ const Checker = struct {
         if (outcome) return tested;
         if (!view.isUnion(current)) return null;
         var rest: std.ArrayList(Type) = .empty;
-        for (view.desc(current).@"union") |m| if (m != tested) try rest.append(self.arena, m);
+        for (view.desc(current).@"union") |m| {
+            if (m == tested or (view.isUnion(tested) and std.mem.indexOfScalar(Type, view.desc(tested).@"union", m) != null)) continue;
+            try rest.append(self.arena, m);
+        }
         if (rest.items.len == 0) return null;
         if (rest.items.len == 1) return rest.items[0];
         const combined = try self.facts.table.@"union"(self.arena, rest.items);
@@ -4269,8 +4274,10 @@ const Checker = struct {
                     ((x.ty.args.len == 0 and std.mem.eql(u8, x.ty.name, "RelPath")) or
                         (x.ty.args.len == 1 and std.mem.eql(u8, x.ty.name, "NonEmpty")));
                 const schema = if (outcome and self.facts.schema_type_tests.contains(cond.id)) self.facts.tested[cond.id] else .poison;
-                const tested = scalarNamed(x.ty) orelse if (view.desc(schema) == .bounded or
-                    (current == .any and (view.isRecord(schema) or view.desc(schema) == .map)))
+                const tested = scalarNamed(x.ty) orelse if (view.isUnion(current) and self.facts.tested[cond.id] != .poison)
+                    self.facts.tested[cond.id]
+                else if (view.desc(schema) == .bounded or
+                    (current == .any and (view.isRecord(schema) or view.desc(schema) == .map or view.isUnion(schema))))
                     schema
                 else if (outcome and x.ty.module == null and !x.ty.optional and
                     (((current == .any and std.mem.eql(u8, x.ty.name, "List")) or (validated and (current == .any or view.desc(current) == .list or view.desc(current) == .nonempty or current == .path or current == .rel_path)))))
@@ -4281,7 +4288,24 @@ const Checker = struct {
                 try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(x.value), .mutable = place.mutable });
             },
             .scalar_match => |match| {
-                if (!outcome or !match.pattern_test or match.arms.len == 0) return;
+                if (!match.pattern_test or match.arms.len == 0) return;
+                if (self.facts.scalar_type_patterns.contains(&match.arms[0])) {
+                    if (match.arms.len < 2 or !match.arms[match.arms.len - 1].wildcard) return;
+                    var types_seen: std.ArrayList(Type) = .empty;
+                    for (match.arms[0 .. match.arms.len - 1]) |*arm| {
+                        if (arm.open_field != null) return;
+                        const ty = self.facts.scalar_type_patterns.get(arm) orelse return;
+                        if (std.mem.indexOfScalar(Type, types_seen.items, ty) == null) try types_seen.append(self.arena, ty);
+                    }
+                    const current = self.facts.types[match.subject.id];
+                    if (types_seen.items.len != 1 and !self.facts.table.view().isUnion(current)) return;
+                    const tested = if (types_seen.items.len == 1) types_seen.items[0] else try self.facts.table.@"union"(self.arena, types_seen.items);
+                    const place = (try self.projection(match.subject)) orelse return;
+                    const narrowed_to = (try self.narrowedTypeTest(current, tested, outcome)) orelse return;
+                    try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
+                    return;
+                }
+                if (!outcome) return;
                 const pattern = match.arms[0].pattern orelse return;
                 const ordinal = self.facts.scalar_error_variants.get(pattern) orelse return;
                 const family = self.facts.types[match.subject.id];
@@ -5607,7 +5631,12 @@ const Checker = struct {
 
     fn resolveUnion(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
         var members: std.ArrayList(Type) = .empty;
+        const stream_reason = "a member cannot be a stream: a type test cannot inspect the items of a stream";
         for (t.args) |arg| {
+            if (arg.module == null and std.mem.eql(u8, arg.name, "Stream") and arg.args.len == 1 and !arg.optional) {
+                try self.err("check.union-type", stream_reason, t.span, stream_reason);
+                return .poison;
+            }
             const member = try self.resolveType(arg);
             if (member == .poison) return .poison;
             if (std.mem.indexOfScalar(Type, members.items, member) != null) {
@@ -5624,6 +5653,26 @@ const Checker = struct {
         }
         for (members.items, 0..) |member, index| {
             const member_desc = self.facts.table.desc(member);
+            const reason: ?[]const u8 = if (member == .any)
+                "`Any` already accepts every value; use `Any` alone"
+            else if (member_desc == .@"union")
+                "a member cannot be another union; list its members here"
+            else if (member_desc == .stream)
+                stream_reason
+            else null;
+            if (reason) |message| {
+                try self.err("check.union-type", message, t.span, message);
+                return .poison;
+            }
+            for (members.items[index + 1 ..]) |other| {
+                const pair: [2]Type = if ((member == .int and other == .uint) or (member == .uint and other == .int) or
+                    (member_desc == .error_family and self.facts.table.desc(other) == .failure)) .{ member, other }
+                else if (member_desc == .failure and self.facts.table.desc(other) == .error_family) .{ other, member }
+                else continue;
+                const message = try self.diags.fmt("every `{s}` already fits the member `{s}`; list one of them", .{ try self.typeName(pair[0]), try self.typeName(pair[1]) });
+                try self.err("check.union-type", message, t.span, message);
+                return .poison;
+            }
             if (member_desc == .callable) {
                 const message = "a member cannot be a callable type";
                 try self.err("check.union-type", message, t.span, message);
@@ -5826,7 +5875,8 @@ const Checker = struct {
     fn genericSchema(self: *Checker, args: []const *ast.Expr, present: Type) bool {
         return switch (self.facts.table.desc(present)) {
             .map => true,
-            .set, .nonempty, .result, .typed_result, .@"union" => args.len == 1 and args[0].kind == .schema_type,
+            .@"union" => true,
+            .set, .nonempty, .result, .typed_result => args.len == 1 and args[0].kind == .schema_type,
             else => false,
         };
     }
@@ -10397,7 +10447,11 @@ const Checker = struct {
                 }
                 if (try self.rejectNominalPattern(subject, ty, pattern.span)) return .poison;
                 if (enum_desc == .@"union") {
-                    const index = std.mem.indexOfScalar(Type, enum_desc.@"union", ty) orelse return self.unsupportedTypeExpr(expression, "this match type pattern");
+                    const index = std.mem.indexOfScalar(Type, enum_desc.@"union", ty) orelse {
+                        const message = try self.diags.fmt("`{s}` is not a member of {s}", .{ try self.typeName(ty), try self.typeName(subject) });
+                        try self.err("check.pattern-type", message, pattern.span, message);
+                        return .poison;
+                    };
                     if (arm.guard == null) covered[index] = true;
                 } else {
                     const view = self.facts.table.view();
@@ -10619,7 +10673,31 @@ const Checker = struct {
             } else if (prior != actual) try self.mismatch(arm.value.span, prior, actual);
         }
         const value_type = expected orelse joined orelse .unit;
-        if (enum_desc == .@"union" and std.mem.indexOfScalar(bool, covered, false) == null) return if (statement) .unit else value_type;
+        if (statement and match.pattern_condition and !match.pattern_test and match.arms.len == 2 and
+            match.arms[0].value.kind == .block and diverges(match.arms[0].value.kind.block) and
+            match.arms[1].value.kind == .block and match.arms[1].value.kind.block.stmts.len == 0)
+        {
+            if (self.facts.scalar_type_patterns.get(&match.arms[0])) |tested| {
+                if (try self.projection(match.subject)) |place| if (try self.narrowedTypeTest(subject, tested, false)) |remaining| {
+                    try self.narrowings.append(self.arena, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = remaining }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
+                };
+            }
+        }
+        if (enum_desc == .@"union" and !has_else) {
+            var missing: std.ArrayList([]const u8) = .empty;
+            for (enum_desc.@"union", covered) |member, seen| if (!seen) try missing.append(self.arena, try self.typeName(member));
+            if (missing.items.len == 0) return if (statement) .unit else value_type;
+            const prefix = if (partial) "non-exhaustive match" else "value-producing match must be exhaustive";
+            const message = try self.diags.fmt("{s}: missing member(s) `{s}`", .{ prefix, try std.mem.join(self.arena, ", ", missing.items) });
+            try self.diags.add(.{
+                .code = if (partial) "check.non-exhaustive-match" else "check.match-value-exhaustive",
+                .message = message,
+                .span = self.valueMatchSpan(expression, match.subject.span),
+                .label = if (partial) try self.diags.fmt("not every member of {s} is handled", .{try self.typeName(subject)}) else message,
+                .note = if (partial) "handle each missing member, or end the match with `else =>` as the deliberate catch-all" else null,
+            });
+            return .poison;
+        }
         if (!has_else and self.isList(subject)) {
             if (list_coverage.saw_list) {
                 if (list_coverage.complete()) return if (statement) .unit else value_type;
@@ -11619,18 +11697,23 @@ const Checker = struct {
         return .poison;
     }
 
-    fn argvConversion(self: *Checker, span: Span, ty: Type, failure: []const u8) error{OutOfMemory}!void {
+    fn unionNarrow(self: *Checker, span: Span, ty: Type, use: []const u8) error{OutOfMemory}!void {
         const shown = try self.valueTypeName(ty);
-        if (self.facts.table.view().isUnion(ty)) {
-            const first = try self.typeName(self.facts.table.view().desc(ty).@"union"[0]);
-            return self.diags.add(.{
-                .code = "check.union-narrow",
-                .message = try self.diags.fmt("{s} must be narrowed to one member before this conversion", .{shown}),
-                .span = span,
-                .label = try self.diags.fmt("this value is {s}", .{shown}),
-                .note = try self.diags.fmt("test it (`if value is {s} {{ ... }}`) or match it with one `name is Member` arm per member", .{first}),
-            });
-        }
+        const view = self.facts.table.view();
+        const member = view.desc(ty).@"union"[0];
+        const first = if (view.isRecord(member) or self.isList(member)) "Member" else try self.typeName(member);
+        return self.diags.add(.{
+            .code = "check.union-narrow",
+            .message = try self.diags.fmt("{s} must be narrowed to one member before {s}", .{ shown, use }),
+            .span = span,
+            .label = try self.diags.fmt("this value is {s}", .{shown}),
+            .note = try self.diags.fmt("test it (`if value is {s} {{ ... }}`) or match it with one `name is Member` arm per member", .{first}),
+        });
+    }
+
+    fn argvConversion(self: *Checker, span: Span, ty: Type, failure: []const u8) error{OutOfMemory}!void {
+        if (self.facts.table.view().isUnion(ty)) return self.unionNarrow(span, ty, "this conversion");
+        const shown = try self.valueTypeName(ty);
         try self.diags.add(.{
             .code = "check.argv-conversion",
             .message = try self.diags.fmt("value of type `{s}` {s}", .{ shown, failure }),
@@ -11642,17 +11725,8 @@ const Checker = struct {
 
     fn displayConversion(self: *Checker, span: Span, ty: Type, place: []const u8) error{OutOfMemory}!void {
         if (self.dynamicDisplay(ty, place)) |use| return self.dynamicDisplayBoundary(span, use);
+        if (self.facts.table.view().isUnion(ty)) return self.unionNarrow(span, ty, "this conversion");
         const shown = try self.valueTypeName(ty);
-        if (self.facts.table.view().isUnion(ty)) {
-            const first = try self.typeName(self.facts.table.view().desc(ty).@"union"[0]);
-            return self.diags.add(.{
-                .code = "check.union-narrow",
-                .message = try self.diags.fmt("{s} must be narrowed to one member before this conversion", .{shown}),
-                .span = span,
-                .label = try self.diags.fmt("this value is {s}", .{shown}),
-                .note = try self.diags.fmt("test it (`if value is {s} {{ ... }}`) or match it with one `name is Member` arm per member", .{first}),
-            });
-        }
         try self.err(
             "check.display-conversion",
             try self.diags.fmt("value of type `{s}` cannot be displayed {s} {s}", .{ shown, if (std.mem.eql(u8, place, "print")) "by" else "in", place }),
@@ -14629,6 +14703,7 @@ const Checker = struct {
                 return .bool;
             },
             .is_type => |x| {
+                self.facts.tested[e.id] = .poison;
                 const checked = try self.checkExpr(x.value);
                 const value = if (x.error_variant == null and x.ty.module != null and self.facts.table.desc(checked) == .variable) try self.inferErrorVariantSubject(checked, x.ty.module.?, x.value.span) else checked;
                 const value_desc = self.facts.table.desc(value);
@@ -15043,6 +15118,10 @@ const Checker = struct {
                     try self.err("check.field-access", message, e.span, label);
                     return .poison;
                 }
+                if (view.isUnion(target)) {
+                    try self.unionNarrow(e.span, target, try self.diags.fmt("reading `.{s}`", .{f.name}));
+                    return .poison;
+                }
                 if (target == .path) return self.unknownFixedField(e.span, "Path", f.name);
                 const message = "field access requires a record-like value";
                 if (self.resultItem(target)) |item| {
@@ -15146,6 +15225,11 @@ const Checker = struct {
                 }
                 if (target == .poison) {
                     _ = try self.checkExpr(x.index);
+                    return .poison;
+                }
+                if (self.facts.table.view().isUnion(target)) {
+                    _ = try self.checkExpr(x.index);
+                    try self.unionNarrow(e.span, target, "indexing");
                     return .poison;
                 }
                 try self.checkArgAs(x.index, .int);
@@ -18640,6 +18724,10 @@ const Checker = struct {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
             if (receiver == .any) return self.rejectAnyUse(m.receiver.span, "a method receiver");
+            if (self.facts.table.view().isUnion(receiver)) {
+                try self.unionNarrow(e.span, receiver, try self.diags.fmt("calling `{s}`", .{m.name}));
+                return .poison;
+            }
             if (try self.rejectPercentDecodeReceiver(e, receiver)) return .poison;
             try self.unsupported(e.span, if ((self.isList(receiver) and std.mem.eql(u8, m.name, "get")) or (receiver == .path and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic")))) "named arguments to this method" else "this method");
             return .poison;
@@ -19412,6 +19500,10 @@ const Checker = struct {
                 }
             }
             if (receiver == .any) return self.rejectAnyUse(m.receiver.span, "a method receiver");
+            if (self.facts.table.view().isUnion(receiver)) {
+                try self.unionNarrow(e.span, receiver, try self.diags.fmt("calling `{s}`", .{m.name}));
+                return .poison;
+            }
             if (try self.rejectPercentDecodeReceiver(e, receiver)) return .poison;
             try self.unsupported(e.span, "this method");
         }
@@ -23496,7 +23588,7 @@ const Checker = struct {
                     },
                 };
                 if (self.facts.table.isOpen(subject)) {
-                    if (self.facts.table.desc(subject) == .variable and unparen(branch.value).kind == .name and branch.name != null) {
+                    if (self.facts.table.desc(subject) == .variable and branch.name != null and (unparen(branch.value).kind == .name or unparen(branch.value).kind == .field)) {
                         if (try self.inferProjection(subject, branch.value.span, .present_payload)) |payload| break :blk payload;
                     }
                     return self.unsupportedTypeExpr(branch.value, "this `if let` pattern");
@@ -24379,6 +24471,12 @@ const Checker = struct {
             }
         }
         if (b.op.isOrdering()) {
+            const operands = self.facts.table.view();
+            if (operands.isUnion(lhs) or operands.isUnion(rhs)) {
+                if (operands.isUnion(lhs)) try self.unionNarrow(b.lhs.span, lhs, "an ordering comparison");
+                if (operands.isUnion(rhs)) try self.unionNarrow(b.rhs.span, rhs, "an ordering comparison");
+                return .bool;
+            }
             if (orderingOperand(rhs)) lhs = try self.constrainListIndex(b.lhs, lhs, rhs);
             if (orderingOperand(lhs)) rhs = try self.constrainListIndex(b.rhs, rhs, lhs);
         }
@@ -25752,6 +25850,8 @@ const Checker = struct {
         };
         if (fallible_iterable) {
             try self.unsupported(iterable.span, "iterating a fallible iterable value");
+        } else if (self.facts.table.view().isUnion(ty)) {
+            try self.unionNarrow(iterable.span, ty, "iteration");
         } else if (self.facts.table.desc(ty) == .map or self.facts.table.desc(ty) == .set) {
             try self.unsupported(iterable.span, "iterating this value");
         } else if (stmt != null and stmt.?.kind.@"for".comprehension != null and ty != .poison and !self.facts.table.isOpen(ty)) {

@@ -13411,6 +13411,30 @@ test "fieldless error constructors refuse unsupported argument shapes" {
     }
 }
 
+test "union alternatives cover distinct members and guards leave gaps" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const header = "type Value = Union[Str, Int, Path]\n";
+    const result = try runCounted(arena, header ++
+        \\pure describe(item: Value) -> Str {
+        \\  match item {
+        \\    text is Str => text
+        \\    _ is Int | _ is Path => "other"
+        \\  }
+        \\}
+        \\print describe("word")
+        \\print describe(7)
+        \\print describe(p"x")
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("word\nother\nother\n", result.stdout);
+    try expectDiagnostic(arena, header ++ "pure bad(item: Value) -> Str { match item { text is Str => text, _ is Int => \"n\", p is Path if p.name() == \"x\" => \"x\" } }\n", "check.match-value-exhaustive");
+    try expectDiagnostic(arena, header ++ "pure bad(item: Value) -> Bool { item < 1 }\n", "check.union-narrow");
+    try expectDiagnostic(arena, "type Bad = Union[Str, Stream[Int]]\n", "check.union-type");
+}
+
 test "union patterns distinguish record shapes and maps" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -18527,8 +18551,19 @@ test "lint leaves interpolation manual and fixes statement exits and configured 
         \\
     ;
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "kinds.xsh", .data = "##! Kinds.\n\n## A file kind.\nexport enum Kind { File, Binary, Tree(Int) }\n" });
+    const mixed =
+        \\proc args(path: Path, flags: List[Str], unknown: List[Any]) {
+        \\  var known: List[Any] = [path, "-c"]
+        \\  known = [@known, @flags]
+        \\  var open: List[Any] = [path, "-c"]
+        \\  if flags.len() > 0 { open = unknown }
+        \\  print (known.len()) (open.len())
+        \\}
+        \\
+    ;
     const match_start = "use kinds as k\nlet kind: k.Kind = .Binary\nlet label = match kind {\n";
     const inputs = [_]struct { rules: []const u8, before: []const u8, after: []const u8, manual: usize = 0 }{
+        .{ .rules = "lint.list-any-union", .before = mixed, .after = mixed, .manual = 1 },
         .{ .rules = "lint.prefer-record-constructor", .before = spreads, .after = spreads, .manual = 1 },
         .{
             .rules = "lint.prefer-inferred-variant",

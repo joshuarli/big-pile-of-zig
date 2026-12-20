@@ -4193,7 +4193,8 @@ const Lowerer = struct {
         if (word.parts.len == 1 and word.parts[0] == .value) {
             const value = word.parts[0].value;
             const ty = self.typeOf(value);
-            if (ty == .path or self.facts.table.view().isList(ty)) return self.expr(value);
+            const view = self.facts.table.view();
+            if (view.isArgvWord(ty) or view.isList(ty)) return self.expr(value);
         }
         for (word.parts) |part| {
             if (part != .value or !self.nativePath(part.value)) continue;

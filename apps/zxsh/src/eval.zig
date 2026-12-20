@@ -25322,18 +25322,12 @@ const Machine = struct {
             },
             .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, mode, replacement),
             .@"union" => |members| {
-                if (mode != .lexical) {
+                if (mode != .lexical or value != .str or schemaAdmitsText(view, wanted)) {
                     for (members) |member| {
-                        if (!self.matchesMember(value, member)) continue;
-                        return self.checkSchema(value, member, path, depth + 1, mode, replacement);
-                    }
-                    return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
-                }
-                if (value != .str or schemaAdmitsText(view, wanted)) {
-                    for (members) |member| {
+                        if (mode != .lexical and view.isRecord(member) and !self.matchesMember(value, member)) continue;
                         var candidate: ?Slot = null;
                         defer if (candidate) |slot| self.release(slot);
-                        if (try self.checkSchema(value, member, path, depth + 1, if (value == .str) .require else mode, if (replacement != null) &candidate else null) != null) continue;
+                        if (try self.checkSchema(value, member, path, depth + 1, if (mode == .lexical and value == .str) .require else mode, if (replacement != null) &candidate else null) != null) continue;
                         if (replacement) |output| output.* = if (candidate) |slot| share(slot) else null;
                         return null;
                     }

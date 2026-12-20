@@ -1327,6 +1327,10 @@ fn ViewFor(comptime Descriptor: type) type {
             .map => for (members[0..index]) |previous| {
                 if (self.desc(previous) == .map) return false;
             },
+            .list => |element| {
+                if (!element.isScalar()) return false;
+                for (members[0..index]) |previous| if (self.isList(previous)) return false;
+            },
             else => return false,
         }
         return true;
