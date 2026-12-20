@@ -496,6 +496,7 @@ pub const Call = enum(u32) {
     unix_tty_mode,
     unix_set_tty_attrs,
     json_read,
+    json_declared_keys,
     json_encode,
     json_write,
     json_encode_lines,
@@ -616,6 +617,7 @@ pub const Arg = enum {
     uint_list,
     json_value,
     json_list,
+    declared_path,
     any_list,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
@@ -654,7 +656,7 @@ pub const Arg = enum {
             .uint => .uint,
             .digest => .digest,
             .json_value => .any,
-            .any_list, .json_list => null,
+            .any_list, .json_list, .declared_path => null,
         };
     }
 
@@ -682,6 +684,7 @@ pub const Arg = enum {
             .int_list => table.list(arena, .int),
             .uint_list => table.list(arena, .uint),
             .any_list, .json_list => table.list(arena, .any),
+            .declared_path => table.list(arena, try table.@"union"(arena, &.{ .str, .int })),
             .record => .erased_record,
             else => arg.scalar().?,
         };
@@ -692,6 +695,15 @@ pub const Arg = enum {
         return switch (arg) {
             .process_word => view.isArgvWord(ty),
             .str_list => view.isList(ty) and view.item(ty) == .str,
+            .declared_path => blk: {
+                if (!view.isList(ty)) break :blk false;
+                const item = view.item(ty);
+                if (item == .str or item == .int) break :blk true;
+                const step = view.desc(item);
+                if (step != .@"union") break :blk false;
+                for (step.@"union") |member| if (member != .str and member != .int) break :blk false;
+                break :blk true;
+            },
             .exec_environment => desc == .map and desc.map.key == .str and (desc.map.value == .str or desc.map.value == .bytes),
             .optional_str => ty == .null or view.present(ty) == .str,
             .optional_path => ty == .null or view.present(ty) == .path,
@@ -2259,6 +2271,10 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .linux_halt = .{ .owner = .module, .module = "linux", .name = "halt", .output = .unit, .effects = process, .params = &.{} },
     .linux_poweroff = .{ .owner = .module, .module = "linux", .name = "poweroff", .output = .unit, .effects = process, .params = &.{} },
     .linux_reboot = .{ .owner = .module, .module = "linux", .name = "reboot", .output = .unit, .effects = process, .params = &.{} },
+    .json_declared_keys = .{ .owner = .module, .module = "json", .name = "declared_keys", .output = .str_list, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "text", .arg = .str },
+        .{ .name = "path", .arg = .declared_path, .optional = true },
+    } },
     .json_read = .{ .owner = .module, .module = "json", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .json_encode = .{ .owner = .module, .module = "json", .name = "encode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "value", .arg = .json_value },

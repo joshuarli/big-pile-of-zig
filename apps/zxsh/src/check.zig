@@ -20213,7 +20213,10 @@ const Checker = struct {
         if (call == .unix_exec_env or (call == .process_which and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].signature == .active)) {
             try self.checkHostOverload(e, signature.params, params, wanted, args, named);
         } else {
-            _ = try self.bindNamedArguments(e, params, wanted, if (call == .json_write_lines) .runtime_json_lines else .runtime, args, named);
+            _ = try self.bindNamedArguments(e, params, wanted, switch (call) {
+                .json_write_lines, .json_declared_keys => .{ .runtime_list = signature.params[1].arg },
+                else => .runtime,
+            }, args, named);
             self.finishTextArguments(before, args, named, params);
             if (call == .root_write and self.diags.items.items.len == before)
                 try self.checkRootWriteData(e, args, named);
@@ -20395,13 +20398,13 @@ const Checker = struct {
         }
     }
 
-    fn checkJsonLinesList(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
+    fn checkHostList(self: *Checker, arg: *const ast.Expr, want: Type, domain: host.Arg) error{OutOfMemory}!void {
         switch (unparen(arg).kind) {
             .list, .collect => self.list_expected = want,
             else => {},
         }
         const actual = try self.checkExpr(arg);
-        if (!self.isList(actual)) try self.mismatch(arg.span, want, actual);
+        if (!self.isList(actual) or (domain == .declared_path and !domain.matches(self.facts.table.view(), actual))) try self.mismatch(arg.span, want, actual);
     }
 
     fn hostEnumeration(self: *Checker, found: host.Enumeration) error{OutOfMemory}!Type {
@@ -30217,7 +30220,7 @@ const Checker = struct {
         e: *const ast.Expr,
         params: []const ast.Param,
         types_wanted: []const Type,
-        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, runtime_json_lines, runtime_untyped, stream: FuncInfo },
+        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, runtime_list: host.Arg, runtime_untyped, stream: FuncInfo },
         args: []const *ast.Expr,
         named: []const ast.NamedArg,
     ) error{OutOfMemory}!enum { checked, invalid } {
@@ -30242,7 +30245,7 @@ const Checker = struct {
         while (pi < args.len or ni < named.len) {
             if (ni == named.len or (pi < args.len and args[pi].span.start < named[ni].span.start)) {
                 if (args[pi].kind == .named_spread) {
-                    if (defaults == .runtime or defaults == .runtime_json_lines) {
+                    if (defaults == .runtime or defaults == .runtime_list) {
                         try self.unsupported(args[pi].span, "a named spread in this call");
                         return .checked;
                     }
@@ -30311,9 +30314,9 @@ const Checker = struct {
                     pi += 1;
                     continue;
                 }
-                if (defaults == .runtime_json_lines and index == 1) {
-                    try self.checkJsonLinesList(args[pi], types_wanted[index]);
-                } else if (defaults == .runtime or defaults == .runtime_json_lines) {
+                if (defaults == .runtime_list and index == 1) {
+                    try self.checkHostList(args[pi], types_wanted[index], defaults.runtime_list);
+                } else if (defaults == .runtime or defaults == .runtime_list) {
                     try self.checkUintArgAs(args[pi], types_wanted[index]);
                 } else if (defaults != .runtime_untyped and !try self.checkBoundParameter(args[pi], types_wanted[index], inference, index, e.span)) {
                     return .invalid;
@@ -30353,9 +30356,9 @@ const Checker = struct {
                 continue;
             }
             const diagnostics_start = self.diags.items.items.len;
-            if (defaults == .runtime_json_lines and index == 1) {
-                try self.checkJsonLinesList(arg.value, types_wanted[index]);
-            } else if (defaults == .runtime or defaults == .runtime_json_lines) {
+            if (defaults == .runtime_list and index == 1) {
+                try self.checkHostList(arg.value, types_wanted[index], defaults.runtime_list);
+            } else if (defaults == .runtime or defaults == .runtime_list) {
                 try self.checkUintArgAs(arg.value, types_wanted[index]);
             } else if (defaults != .runtime_untyped) {
                 if (!try self.checkBoundParameter(arg.value, types_wanted[index], inference, index, e.span)) return .invalid;

@@ -5894,7 +5894,75 @@ const Machine = struct {
 
     const json_options: json_codec.Options = .{ .xsh_stream_diagnostics = true, .preserve_floats = true };
 
+    fn afterJsonValue(events: []const json_codec.Event) []const json_codec.Event {
+        var depth: usize = 0;
+        for (events, 0..) |event, i| {
+            switch (event) {
+                .array_begin, .object_begin => depth += 1,
+                .array_end, .object_end => depth -= 1,
+                else => {},
+            }
+            if (depth == 0) return events[i + 1 ..];
+        }
+        unreachable;
+    }
+
+    fn jsonKeys(self: *Machine, document: []const json_codec.Event, steps: []const Slot, span: u32) Error!Slot {
+        const context: CodecContext = .{ .format = "json" };
+        var path: std.Io.Writer.Allocating = .init(self.heap);
+        defer path.deinit();
+        var events = document;
+        var depth: usize = 0;
+        while (true) : (depth += 1) {
+            const index = depth < steps.len and steps[depth] == .int;
+            if (if (index) events[0] != .array_begin else events[0] != .object_begin) {
+                const expected = if (index) "an array" else "an object";
+                if (depth == 0) return self.contextualCodecError(.Schema, context, .{}, try std.fmt.allocPrint(self.arena, "JSON root is not {s}", .{expected}), span);
+                const previous = steps[depth - 1];
+                const message = if (previous == .int)
+                    try std.fmt.allocPrint(self.arena, "JSON array item at index {d} is not {s}", .{ previous.int, expected })
+                else
+                    try std.fmt.allocPrint(self.arena, "JSON key `{s}` is not {s}", .{ previous.str.bytes, expected });
+                return self.contextualCodecError(.Schema, context, .{ .value_path = path.written() }, message, span);
+            }
+            events = events[1..];
+            if (depth == steps.len) break;
+            const component = steps[depth];
+            if (index) {
+                try path.writer.print("[{d}]", .{component.int});
+                var position: i64 = 0;
+                while (events[0] != .array_end and position < component.int) : (position += 1) events = afterJsonValue(events);
+                if (component.int < 0 or events[0] == .array_end) {
+                    const message = try std.fmt.allocPrint(self.arena, "JSON array index {d} is out of bounds", .{component.int});
+                    return self.contextualCodecError(.Schema, context, .{ .value_path = path.written() }, message, span);
+                }
+            } else {
+                if (depth != 0) try path.writer.writeByte('.');
+                try path.writer.writeAll(component.str.bytes);
+                while (events[0] != .object_end and !std.mem.eql(u8, events[0].key, component.str.bytes)) events = afterJsonValue(events[1..]);
+                if (events[0] == .object_end) {
+                    const message = try std.fmt.allocPrint(self.arena, "JSON object has no key `{s}`", .{component.str.bytes});
+                    return self.contextualCodecError(.Schema, context, .{ .value_path = path.written() }, message, span);
+                }
+                events = events[1..];
+            }
+        }
+        const list = try self.newList(&.{}, 0);
+        {
+            errdefer self.release(.{ .list = list });
+            while (events[0] != .object_end) : (events = afterJsonValue(events[1..])) {
+                try list.items.ensureUnusedCapacity(self.heap, 1);
+                list.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, events[0].key)));
+            }
+        }
+        return self.successValue(.{ .list = list });
+    }
+
     fn decodeJson(self: *Machine, input: []const u8, context: CodecContext, span: u32) Error!Slot {
+        return self.readJson(input, context, span, null);
+    }
+
+    fn readJson(self: *Machine, input: []const u8, context: CodecContext, span: u32, key_path: ?[]const Slot) Error!Slot {
         const options = json_options;
         if (input.len > options.input_limit) return self.contextualCodecError(.Limit, context, .{}, "codec input exceeds 64 MiB", span);
         var diagnostic: json_codec.Diagnostics = .{};
@@ -5906,6 +5974,7 @@ const Machine = struct {
         defer document.deinit();
         var events: []const json_codec.Event = document.items.items;
         if (events.len == 0) return self.contextualCodecError(.Syntax, context, .{}, "unexpected end of file", span);
+        if (key_path) |steps| return self.jsonKeys(events, steps, span);
         return self.successValue(try self.jsonEventValue(&events));
     }
 
@@ -13999,6 +14068,7 @@ const Machine = struct {
                 return self.ownStr(try self.heap.dupe(u8, text));
             },
             .archive_create => return self.archiveCreate(scratch, args, result_type, span),
+            .json_declared_keys => return self.readJson(args.get(0).?.str.bytes, .{ .format = "json" }, span, if (args.get(1)) |path| path.list.items.items else &.{}),
             .json_read, .json_encode, .json_write, .json_encode_lines, .json_write_lines => return self.jsonHostCall(call, args, span),
             .elf_inspect => return self.elfInspect(scratch, args, result_type, span),
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
