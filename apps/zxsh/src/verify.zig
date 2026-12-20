@@ -1888,6 +1888,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (inst.op == .run_capture and s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const flags: ir.RunFlags = @bitCast(if (inst.op == .run) inst.b else inst.c);
             if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run flags";
+            if (flags.duplication == .invalid or (flags.duplication != .none and
+                (flags.stdin != .none or flags.stdout != .none or flags.stderr != .none))) return "bad run descriptor duplication";
             if (inst.op == .run_capture) {
                 const form = std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad run_capture form";
                 const result = s.table().desc(s.typeOf(inst.a) orelse return "bad run_capture result");
@@ -1926,7 +1928,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             var i: usize = 0;
             while (i < stages.len) : (i += 2) {
                 const flags: ir.RunFlags = @bitCast(stages[i]);
-                if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
+                if (flags.unused != 0 or flags.duplication != .none or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
                     (i != 0 and (flags.stdin != .none or flags.cpumax))) return "bad pipeline flags";
                 const len = stages[i + 1];
                 if (len > args.len) return "bad pipeline operands";
@@ -1952,7 +1954,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const item: ir.Type = if (inst.c == 1) .bytes else .str;
             if (descriptor != .stream or descriptor.stream != item or inst.span == ir.none) return "bad run_stream result";
             const flags: ir.RunFlags = @bitCast(inst.d);
-            if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
+            if (flags.unused != 0 or flags.duplication != .none or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len <= flags.trailing()) return "run has no argv";
             return verifyRunOperands(s, args, flags);
@@ -2251,7 +2253,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 if (args.len != 1 or !s.is(args[0], .command)) return "bad spawn plan";
             } else {
                 const flags: ir.RunFlags = @bitCast(inst.c);
-                if (flags.unused != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad spawn run flags";
+                if (flags.unused != 0 or flags.duplication != .none or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad spawn run flags";
                 var seen: std.EnumSet(ir.RunFlags.Stream) = .empty;
                 for (0..3) |index| {
                     const stream = flags.redirectStream(@intCast(index));

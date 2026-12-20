@@ -26853,9 +26853,13 @@ const Machine = struct {
             .failed => |message| return self.fail(.{ .process = .{ .kind = "cgroup", .message = message, .span = inst.span } }),
         };
         defer if (cpu_scope) |*quota| quota.deinit();
-        const stdin_file = if (stdin_path) |path| try self.openRunRedirection(path, .none, inst.span, null) orelse return else null;
+        const stdin_file = if (flags.duplication == .stdin_from_stdin)
+            try self.duplicateRunDescriptor(.stdin, inst.span)
+        else if (stdin_path) |path| try self.openRunRedirection(path, .none, inst.span, null) orelse return else null;
         defer if (stdin_file) |file| file.close(io);
-        const stdout_file = if (stdout_path) |path| try self.openRunRedirection(path, flags.stdout, inst.span, null) orelse return else null;
+        const stdout_file = if (flags.duplication == .stdout_from_stderr)
+            try self.duplicateRunDescriptor(.stderr, inst.span)
+        else if (stdout_path) |path| try self.openRunRedirection(path, flags.stdout, inst.span, null) orelse return else null;
         defer if (stdout_file) |file| file.close(io);
         const shared = stdout_path != null and stderr_path != null and flags.stdout == flags.stderr and std.mem.eql(u8, stdout_path.?, stderr_path.?);
         const stderr_file = if (stderr_path != null and !shared) try self.openRunRedirection(stderr_path.?, flags.stderr, inst.span, null) orelse return else null;
@@ -27139,6 +27143,17 @@ const Machine = struct {
     fn failedStatusMethod(self: *Machine, name: []const u8, span: u32) (Error || error{Failed}) {
         const message = try std.fmt.allocPrint(self.arena, "unknown method `{s}` on Result", .{name});
         return self.fail(.{ .runtime_error = .{ .kind = "unsupported-call", .message = message, .span = span } });
+    }
+
+    fn duplicateRunDescriptor(self: *Machine, source: enum(c_int) { stdin = 0, stderr = 2 }, span: u32) (Error || error{Failed})!std.Io.File {
+        // Startup reserves absent standard streams with /dev/null. Never duplicate the reservation.
+        const closed = if (source == .stdin) self.host.stdin_closed else self.host.stderr_closed;
+        const code: std.posix.E = if (closed) .BADF else failure: {
+            const fd = std.c.fcntl(@intFromEnum(source), std.c.F.DUPFD_CLOEXEC, @as(c_int, 3));
+            if (fd >= 0) return .{ .handle = fd, .flags = .{ .nonblocking = false } };
+            break :failure std.c.errno(fd);
+        };
+        return self.fail(.{ .process = .{ .kind = "redirection", .message = try osErrorMessage(self.arena, code), .span = span } });
     }
 
     fn openRunRedirection(self: *Machine, path: []const u8, mode: ir.RunFlags.Redirect, span: u32, result: ?*Slot) (Error || error{Failed})!?std.Io.File {

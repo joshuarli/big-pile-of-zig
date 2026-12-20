@@ -3983,6 +3983,11 @@ const Lowerer = struct {
 
     fn runFlags(self: *Lowerer, cmd: ast.Command) ir.RunFlags {
         var flags: ir.RunFlags = .{ .timeout = cmd.timeout != null, .accept = cmd.accept != null, .cpumax = cmd.cpumax != null, .overlays = @intCast(cmd.overlays.len) };
+        if (cmd.duplication) |dup| flags.duplication = switch (dup.kind) {
+            .stdin_from_stdin => .stdin_from_stdin,
+            .stdout_from_stderr => .stdout_from_stderr,
+            .unsupported => .invalid,
+        };
         for (cmd.redirects) |redirect| {
             const mode: ir.RunFlags.Redirect = if (redirect.append) .append else .file;
             switch (redirect.stream) {

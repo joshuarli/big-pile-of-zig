@@ -11688,6 +11688,15 @@ const Checker = struct {
             }
             if (cmd.cpumax) |limit| try self.checkCpumax(limit);
             for (cmd.overlays) |overlay| try self.checkRunWord(overlay.value, .env);
+            if (cmd.duplication) |dup| {
+                if (propagation == .status) try self.checkRunFailure(dup.span, "a status form's redirection requires the `error` effect", null);
+                if (dup.kind == .unsupported) {
+                    // A missing effect is diagnosed before considering the source descriptor.
+                    const denied = propagation == .status and !self.ctx.in_recovery and self.ctx.retry_attempt == null and self.ctx.kind == .proc and
+                        if (self.facts.funcs[self.ctx.func.?].declared) |effects| !allows(effects, .@"error") else false;
+                    if (!denied) try self.unsupported(dup.span, "this descriptor source");
+                }
+            }
             for (cmd.redirects) |redirect| {
                 if (propagation == .status) try self.checkRunFailure(redirect.span, "a status form's redirection requires the `error` effect", null);
                 const kind: RunWord = if (propagation == .pipeline_statement)
@@ -31402,7 +31411,7 @@ fn propagatingRunStatement(stmt: *const ast.Stmt) bool {
 }
 
 fn statusRunCanFail(command: ast.Command) bool {
-    return command.accept != null or command.timeout != null or command.redirects.len != 0;
+    return command.accept != null or command.timeout != null or command.redirects.len != 0 or command.duplication != null;
 }
 
 fn propagatingRunValue(expression: *const ast.Expr) bool {
