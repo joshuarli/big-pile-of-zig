@@ -435,7 +435,9 @@ workload with
 
 Pass the same `-Dzxsh-buildlib` option to `zxsh-parity` to include the
 workload on every qualification run. Both steps use the same ReleaseSafe
-artifacts. The Buildlib wrapper runs its unchanged `all` plan with
+artifacts. Both set `TMPDIR` to Buildlib's `.work/tmp` so native and
+Python installs inherit the same directory modes on setgid checkouts.
+The Buildlib wrapper runs its unchanged `all` plan with
 `--runtime zxsh`, prints the resolved local paths and SHA-256 digests,
 and fails the build on a workload failure. The default Rust mode still
 requires shipped product provenance.
