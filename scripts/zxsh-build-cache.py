@@ -40,18 +40,23 @@ def build(root: Path, cache: Path) -> Never:
     if any(cache.is_relative_to(root / name) for name in ('libs', 'vendor')):
         raise ValueError('cache must be outside libs and vendor')
     source = cache / 'source'
-    try:
-        source.mkdir(mode=0o700, parents=True)
-    except FileExistsError:
-        if not (source / '.zxsh-inputs').is_file():
-            raise ValueError(f'unrecognized source directory {source}') from None
-    else:
-        (source / '.zxsh-inputs').touch()
-    lock = os.open(source, os.O_DIRECTORY | os.O_NOFOLLOW)
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock = os.open(cache, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        os.fchdir(lock)
         with tempfile.TemporaryDirectory(dir=cache) as staging:
+            if not source.exists():
+                initial = Path(staging) / 'source'
+                initial.mkdir(mode=0o700)
+                (initial / '.zxsh-inputs').touch()
+                initial.rename(source)
+            directory = os.open(source, os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                if not (source / '.zxsh-inputs').is_file():
+                    raise ValueError(f'unrecognized source directory {source}')
+                os.fchdir(directory)
+            finally:
+                os.close(directory)
             for name in ('build.zig', 'build.zig.zon', 'build', 'apps', 'libs', 'vendor', 'tools', 'support'):
                 current = Path(name)
                 staged = Path(staging) / name

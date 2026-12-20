@@ -1,12 +1,42 @@
+import fcntl
+import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 class BuildCacheTest(unittest.TestCase):
+    def test_first_use_requires_cache_lock_and_publishes_marker_atomically(self) -> None:
+        build = runpy.run_path(str(Path(__file__).with_name('zxsh-build-cache.py')))['build']
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            cache = root / 'cache'
+            cache.mkdir()
+            source = cache / 'source'
+            lock = os.open(cache, os.O_DIRECTORY)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                with patch.object(Path, 'touch', side_effect=InterruptedError), self.assertRaises(BlockingIOError):
+                    build(root, cache)
+            finally:
+                os.close(lock)
+            self.assertFalse(source.exists())
+            with patch.object(Path, 'touch', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                build(root, cache)
+            self.assertFalse(source.exists())
+            source.mkdir()
+            (source / 'libs').mkdir()
+            (source / 'libs/input').write_text('foreign')
+            with self.assertRaises(ValueError):
+                build(root, cache)
+            self.assertEqual((source / 'libs/input').read_text(), 'foreign')
+            self.assertFalse((source / '.zxsh-inputs').exists())
+
     def test_refuse_redirected_source_directory(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             cache = Path(scratch)
