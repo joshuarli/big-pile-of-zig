@@ -8793,6 +8793,13 @@ const Checker = struct {
             break :alias source;
         };
         if (can_bind_stream and (l.value.kind == .call or l.value.kind == .method)) {
+            if (in_proc and !l.mutable and l.name != null and l.ty == null and l.value.kind == .call and self.builtinRange(l.value.kind.call.callee)) {
+                const cursor = try self.facts.table.stream(self.arena, .int);
+                if (try self.checkRangeBounds(l.value, l.value.kind.call)) |bounds| try self.facts.range_collections.put(self.arena, l.value.id, bounds);
+                self.facts.types[l.value.id] = cursor;
+                try self.facts.bindings.put(self.arena, stmt, try self.declare(l.name.?, cursor, false, l.name_span));
+                return;
+            }
             if (self.namedStreamProducer(l.value)) |_| {
                 const item = try self.forItemType(null, l.value.id, l.value);
                 if (item == .poison) {
@@ -24998,7 +25005,10 @@ const Checker = struct {
                     if (descriptor == .typed_result and descriptor.typed_result.item == .unit and
                         self.facts.table.desc(descriptor.typed_result.failure) == .error_family) continue;
                 }
-                if (expression.kind == .method and self.facts.builtins[expression.id] == .path_write and self.streamValueArgs(expression.kind.method.args, expression.kind.method.named, 0) and self.streamSimpleExpr(expression.kind.method.receiver, 0)) continue;
+                if (expression.kind == .method and
+                    (self.facts.builtins[expression.id] == .path_write or self.facts.builtins[expression.id] == .process_handle_cancel) and
+                    self.streamValueArgs(expression.kind.method.args, expression.kind.method.named, 0) and
+                    self.streamSimpleExpr(expression.kind.method.receiver, 0)) continue;
                 if (self.streamSimpleExpr(expression, 0)) continue;
                 try self.unsupported(part.span, "this stream producer body");
                 return false;

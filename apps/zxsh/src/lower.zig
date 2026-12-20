@@ -4466,7 +4466,8 @@ const Lowerer = struct {
             const end = try self.temp(.int);
             try self.copyInto(end, try self.expr(bounds.end));
             const dst = try self.temp(self.typeOf(e));
-            try self.emit(.{ .op = .list_range, .a = dst, .b = start, .c = end, .span = try self.span(if (e.kind == .method) e.kind.method.receiver.span else e.span) });
+            const stream = self.facts.table.desc(self.typeOf(e)) == .stream;
+            try self.emit(.{ .op = if (stream) .stream_range else .list_range, .a = dst, .b = start, .c = end, .span = try self.span(if (e.kind == .method) e.kind.method.receiver.span else e.span) });
             return dst;
         }
         if (self.facts.poly_calls.get(e.id)) |choice| {

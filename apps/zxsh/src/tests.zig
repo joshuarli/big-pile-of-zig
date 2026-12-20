@@ -5124,6 +5124,47 @@ test "the verifier rejects a path interpolation with a non-string operand" {
     try expectRejected(arena, m.program(), "bad path interpolation operand");
 }
 
+test "bound ranges share a single lazy cursor and validate their operands" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc check() [io, error] {
+        \\  let items = range(5, 2)
+        \\  let alias = items
+        \\  assert items.collect() == [5, 4, 3]
+        \\  print (alias.collect().len())
+        \\  let empty = range(0)
+        \\  print (empty.collect().len())
+        \\}
+        \\check()
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("0\n0\n", ran.stdout);
+    var m = try Mutable.init(arena, try prepared(arena, source));
+    const index = m.find(1, .stream_range);
+    const original = m.code[index];
+    m.code[index].a = original.b;
+    try expectRejected(arena, m.program(), "bad stream range operands");
+    m.code[index] = original;
+    m.code[index].c = original.a;
+    try expectRejected(arena, m.program(), "bad stream range operands");
+}
+
+test "stream producers can cancel a child after yielding" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    _ = try prepared(state.allocator(),
+        \\stream items() [process, error] -> Stream[Int] {
+        \\  let child = spawn run sleep 5 ?
+        \\  yield 1
+        \\  child.cancel(signal: "KILL", kill_after: 0ms)
+        \\}
+        \\for i in items() { print $i }
+    );
+}
+
 test "the verifier requires initialized Int range bounds and a source span" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

@@ -497,6 +497,7 @@ pub const Op = enum(u16) {
     batch_push,
     list_repeat,
     list_range,
+    stream_range,
     list_shuffle,
     record_view,
     path_is_dir,

@@ -1299,6 +1299,7 @@ const StreamCursor = struct {
         threads: *ThreadStream,
         directory: *DirectoryEntries,
         directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
+        range: struct { next: i64, end: i64 },
         queue: struct { entries: *ListObj, next: usize = 0, canceled: bool = false, work: ?*WorkList = null },
         archive: *ArchiveEntries,
         codec_sequence: *CodecSequence,
@@ -3265,7 +3266,7 @@ const Machine = struct {
                     entries.listing.deinit();
                     self.heap.destroy(entries);
                 },
-                .foreign => {},
+                .range, .foreign => {},
             }
             self.heap.destroy(stream);
         }
@@ -22709,6 +22710,14 @@ const Machine = struct {
                     const length = @abs(@as(i128, s[inst.b].int) - s[inst.c].int);
                     if (length > max_shape_items) return self.fail(.{ .shape_capacity = .{ .kind = .range, .span = inst.span } });
                 },
+                .stream_range => {
+                    const start = s[inst.b].int;
+                    const end = s[inst.c].int;
+                    if (@abs(@as(i128, start) - end) > max_shape_items) return self.fail(.{ .shape_capacity = .{ .kind = .range, .span = inst.span } });
+                    const cursor = try self.heap.create(StreamCursor);
+                    cursor.* = .{ .refs = 1, .origin = inst.span, .source = .{ .range = .{ .next = start, .end = end } } };
+                    self.store(&s[inst.a], .{ .stream = cursor });
+                },
                 .concat => {
                     try self.concatStr(&s[inst.a], &s[inst.b], s[inst.c].str);
                 },
@@ -23378,6 +23387,15 @@ const Machine = struct {
                             .process_lines => try self.nextProcessLine(cursor),
                             .threads => try self.nextThread(cursor),
                             .directory, .directory_snapshot => try self.nextDirectoryEntry(cursor, inst.span),
+                            .range => |*range| blk: {
+                                if (cursor.finished or cursor.remaining == 0 or range.next == range.end) {
+                                    cursor.finished = true;
+                                    break :blk .none;
+                                }
+                                const item = range.next;
+                                range.next += if (item < range.end) @as(i64, 1) else -1;
+                                break :blk Slot{ .int = item };
+                            },
                             .queue => |*queue| blk: {
                                 if (cursor.finished or cursor.remaining == 0 or queue.next == queue.entries.items.items.len) {
                                     cursor.finished = true;
