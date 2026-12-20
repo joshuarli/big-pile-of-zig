@@ -1292,6 +1292,16 @@ When several items fail independently, the earliest input index wins.
 An earlier reserved item can finish a straight-line arithmetic or indexing
 expression. Cancellation still takes effect before a new statement, a
 call, a loop or a host operation.
+
+On Linux musl, parallel workers can use `net.request`, `net.request_many`
+and atomic `net.download`. Each worker has its own pools. A worker waiting
+on a transfer cancels it on sibling failure or shutdown. Blocking filesystem
+operations can still delay cleanup. Workers refuse non-atomic downloads
+before opening the destination. With TLS verification enabled they refuse
+custom trust paths, including `SSL_CERT_FILE` and `SSL_CERT_DIR`, before
+reading them. These restrictions protect against blocking special files
+and prevent partial writes to a shared destination.
+
 A callback that returns its input directly accepts any positive worker count.
 The stage buffers its source before calling the callback, and later stages
 process its completed output. A callback cannot assign directly to a captured

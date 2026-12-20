@@ -11377,6 +11377,22 @@ test "workers verify record callbacks and guard hidden writes" {
     try testing.expect(std.mem.indexOf(u8, refused.stderr, "err[zxsh.unsupported]: external effects or nested workers") != null);
 }
 
+test "parallel downloads refuse direct writes before transfer" {
+    if (@import("builtin").os.tag != .linux or !@import("builtin").abi.isMusl()) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let rows = ["a", "b"] |> par-map(jobs: 2) { |item|
+        \\  let reply = net.download({url: f"http://127.0.0.1:1/{item}", dest: p"unused", atomic: false})?
+        \\  reply.bytes
+        \\} |> collect()
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 2), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: non-atomic parallel downloads") != null);
+    try testing.expectEqual(@as(usize, 0), ran.stats.live_bytes);
+}
+
 test "parallel requests refuse custom trust paths before opening them" {
     if (@import("builtin").os.tag != .linux or !@import("builtin").abi.isMusl()) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);

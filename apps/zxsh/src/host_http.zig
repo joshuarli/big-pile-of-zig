@@ -1108,7 +1108,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
     };
     switch (request.transfer) {
         .request => {},
-        .download => |download| switch (try prepareDestination(client, arena, download)) {
+        .download => |download| switch (try prepareDestination(client, arena, download, progress)) {
             .output => |prepared| output = prepared,
             .failure => |refused| return .{ .failure = refused },
         },
@@ -1194,6 +1194,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
             }
             const download = request.transfer.download;
             if (download.atomic) {
+                if (progress) |hook| if (!hook.run(.transfer)) return .{ .failure = refuse("net-write", "download canceled") };
                 if (try staged.publish(arena, download.dest, download.overwrite)) |refused| return .{ .failure = refused };
             } else staged.keep();
         } else {
@@ -1317,7 +1318,10 @@ const Output = struct {
         while (rest.len != 0) {
             const count = std.posix.system.write(self.fd.?, rest.ptr, rest.len);
             switch (std.posix.errno(count)) {
-                .SUCCESS => rest = rest[@intCast(count)..],
+                .SUCCESS => {
+                    if (count == 0) return refuse("net-write", "write made no progress");
+                    rest = rest[@intCast(count)..];
+                },
                 .INTR => {},
                 else => |code| return osRefusal(arena, "net-write", code),
             }
@@ -1396,7 +1400,7 @@ fn createDirAll(arena: Allocator, path: []const u8) Error!?std.posix.E {
     }
 }
 
-fn prepareDestination(client: *Client, arena: Allocator, download: Download) Error!union(enum) { output: Output, failure: Failure } {
+fn prepareDestination(client: *Client, arena: Allocator, download: Download, progress: ?Progress) Error!union(enum) { output: Output, failure: Failure } {
     const dest = try arena.dupeSentinel(u8, download.dest, 0);
     if (!download.overwrite and exists(dest)) return .{ .failure = refuse("net-dest", "destination exists") };
     if (std.fs.path.dirname(download.dest)) |parent| {
@@ -1406,6 +1410,7 @@ fn prepareDestination(client: *Client, arena: Allocator, download: Download) Err
     const name = std.fs.path.basename(download.dest);
     const directory = download.dest[0 .. download.dest.len - name.len];
     while (true) {
+        if (progress) |hook| if (!hook.run(.transfer)) return .{ .failure = refuse("net-write", "download canceled") };
         const path = try std.fmt.allocPrintSentinel(arena, "{s}{s}.tmp.{d}.{d}", .{ directory, if (name.len == 0) "download" else name, std.c.getpid(), client.next_download.fetchAdd(1, .monotonic) }, 0);
         const flags: std.posix.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true };
         const opened = std.posix.system.open(path, flags, @as(std.posix.mode_t, 0o666));

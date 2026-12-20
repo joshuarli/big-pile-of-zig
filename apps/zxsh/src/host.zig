@@ -2099,7 +2099,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .ssh_exec = .{ .owner = .module, .module = "ssh", .name = "exec", .output = .ssh_exec, .failure = .ssh, .impure = true, .effects = ssh_io, .worker_supported = true, .params = &.{ .{ .name = "session", .arg = .ssh_session }, .{ .name = "command", .arg = .str }, .{ .name = "options", .arg = .record } } },
     .ssh_certainty = .{ .owner = .module, .module = "ssh", .name = "certainty", .output = .ssh_certainty, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "error", .arg = .ssh_error }} },
     .net_request = .{ .owner = .module, .module = "net", .name = "request", .output = .net_response, .effects = net, .worker_supported = cancellable_lookup, .params = &.{.{ .name = "request", .arg = .record }} },
-    .net_download = .{ .owner = .module, .module = "net", .name = "download", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
+    .net_download = .{ .owner = .module, .module = "net", .name = "download", .output = .net_transfer, .effects = net, .worker_supported = cancellable_lookup, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_upload = .{ .owner = .module, .module = "net", .name = "upload", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .test_mock = .{ .owner = .module, .module = "test", .name = "mock", .output = .unit, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "ctx", .arg = .test_context },

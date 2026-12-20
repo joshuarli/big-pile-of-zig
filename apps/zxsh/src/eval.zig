@@ -9882,6 +9882,9 @@ const Machine = struct {
             .request => |request| request,
             .refused => |refused| return self.netFailure(refused, span),
         };
+        if (self.parallel_worker != null and request.transfer == .download and !request.transfer.download.atomic) {
+            return self.fail(.{ .dynamic_unsupported = .{ .message = "non-atomic parallel downloads are not supported by zxsh yet", .span = span } });
+        }
         const transport = try self.netTransport();
         const agent = switch (try host_http.prepare(&transport.client, scratch, options, host_net.rootBundleRejection)) {
             .agent => |agent| agent,
