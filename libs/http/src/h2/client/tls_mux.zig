@@ -541,21 +541,7 @@ pub const Mux = struct {
     // TLS shares a deadline between reads and writes. A read can consume its
     // whole poll slice before the next request or control frame needs a write.
     fn flush(self: *Mux) !void {
-        var earliest: time.OptionalTimestamp = .none;
-        self.mutex.lockUncancelable(self.io);
-        for (self.streams.items) |stream| {
-            if (stream.open_state != .opened or stream.user_done or stream.retired or stream.remote_end or stream.failed != null) continue;
-            // An expired request resets its own stream. Passing its expired
-            // deadline to TLS would fail the connection and every sibling.
-            stream.checkDeadlineLocked() catch {
-                self.cancelLocked(stream);
-                self.broadcast(stream);
-                continue;
-            };
-            earliest = transport.earlier(earliest, stream.deadline);
-        }
-        self.mutex.unlock(self.io);
-        try self.transport.setDeadline(transport.earlier(earliest, try self.pollDeadline()));
+        try self.transport.setDeadline(try self.pollDeadline());
         try self.driver.flush();
     }
 
@@ -592,7 +578,10 @@ pub const Mux = struct {
                     }
                     self.broadcast(stream);
                 },
-                .opened, .failed => {},
+                .opened => if (!stream.user_done and !stream.want_cancel and !stream.remote_end and stream.failed == null) {
+                    stream.checkDeadlineLocked() catch self.broadcast(stream);
+                },
+                .failed => continue,
             }
             if (stream.open_state != .opened) continue;
 
@@ -857,7 +846,7 @@ fn bodyWriterClose(ptr: *anyopaque) void {
     stream.closeRequestBody();
 }
 
-test "the h2 owner replaces an expired read deadline before writing within the stream deadline" {
+test "the h2 owner refreshes a shared write deadline independently of stream timeouts" {
     const Probe = struct {
         deadline: time.OptionalTimestamp = .fromNanosecondsComptime(0),
 
@@ -921,7 +910,11 @@ test "the h2 owner replaces an expired read deadline before writing within the s
     const active = try mux.submit(request, deadline);
     // One owner turn writes the request, then the empty reader signals EOF.
     try std.testing.expectError(error.EndOfStream, mux.step());
-    try std.testing.expectEqual(deadline, probe.deadline);
+    const after: time.Timestamp = try .fromStd(Io.Clock.now(.awake, mux.io));
+    const write = probe.deadline.get() orelse return error.MissingWriteDeadline;
+    try std.testing.expect(write.nanoseconds >= now.nanoseconds + mux.options.poll_interval);
+    try std.testing.expect(write.nanoseconds <= after.nanoseconds + mux.options.poll_interval);
+    try std.testing.expectEqual(deadline, active.deadline);
     try std.testing.expectEqual(@as(u31, 1), opened.id);
     try std.testing.expectError(error.TimedOut, opened.response());
     try std.testing.expectEqual(@as(u31, 3), active.id);
