@@ -28,8 +28,8 @@ dist arguments. `--xsh` still authenticates the verification binary against the
 selection receipt. Only the dist binary runs as the reference in this mode.
 Use a trusted build record with `xsh_commit`, `cargo_lock_sha256`, `rustc`,
 `target`, `profile`, `sha256`, `libc`, `cflags`, `rustflags` and the Cargo
-argument array `argv`. The runner
-checks for the locked `6aa5a740` x86_64 musl dist build, including its feature
+argument array `argv`. The runner checks for the locked `6aa5a740` Linux
+x86-64-v3 musl dist build, including its compiler flags and feature
 selection. Consumer release pins remain untouched.
 
 ```sh
@@ -51,6 +51,39 @@ the same number of fresh processes. Aggregate throughput divides 24 operations
 per interpreter by summed process CPU or elapsed time. Setup and harness work
 are excluded. The paired aggregate ratio uses summed CPU across the four
 operations at each repetition.
+
+### Repeated process baseline
+
+On 2026-12-20 runner `933058e1` used Stuff `3bc0b34c` and Buildlib `57aabfcf`.
+All 32 pairs agreed, including the eight setup pairs. All 24 measured Rust
+processes reported trusted hits. ZXSH wrote no prepared files.
+
+| Interpreter | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Rust dist `6aa5a740` | 31,893,720 | `ba0864278d8b3cf0c172eaa71455e6bb598548827221e74d14a691ec0bec1711` |
+| ZXSH ReleaseSafe `ac6f0b0a` | 69,594,464 | `7ad1354a0a934a1ac1d7f22ddfa30ab1eb0bbb1104d85b0ad84637f722872e65` |
+
+Median CPU and peak RSS are Rust / ZXSH. Ratios give paired ZXSH CPU divided
+by Rust CPU. The identical small RSS readings can reflect the Python launcher
+before exec and cannot establish equal interpreter memory use.
+
+| Operation | CPU ms | RSS MiB | Median ratio (range) | Rust cache bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Repomod workflow inventory | 85.52 / 828.86 | 23.89 / 472.78 | 9.71 (9.55–10.16) | 2,023,004 |
+| Repomod language tags | 113.52 / 840.36 | 41.14 / 473.28 | 7.39 (7.23–7.64) | 9,946,839 |
+| Buildlib path selection | 3.17 / 4.87 | 21.82 / 21.82 | 1.58 (1.31–1.66) | 117,577 |
+| Buildlib failed job | 3.50 / 4.92 | 21.82 / 21.82 | 1.47 (1.23–1.52) | 117,577 |
+
+ZXSH used **8.21× the CPU** across the four operations (paired range
+8.00–8.36). Rust completed 19.49 operations per CPU-second and ZXSH 2.37.
+Observed wall rates were 14.11 and 2.33 operations per second respectively.
+Host contention leaves absolute throughput undecided. The workload and Rust
+profile also differ from the cold baseline, so these runs cannot isolate the
+effect of caching alone.
+
+Local run `zxsh-fleet-rk9brq81` used selection `20261220T100605Z-selection-626859`.
+SHA-256 of its 64-row `samples.jsonl` was
+`b9865f1f9c734e70c02530243efb0b262a3147b31e6da01f0639a7a982bff0fd`.
 
 ## Cold process baseline
 
