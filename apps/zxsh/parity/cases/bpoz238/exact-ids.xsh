@@ -3,7 +3,7 @@ test selected {
 }
 
 proc verified() [error] -> Bool {
-  let _ = json.declared_keys("{}")?
+  let _ = yaml.compose("{}")?
   true
 }
 
