@@ -91,14 +91,24 @@ pub fn moduleType(table: *types.Table, arena: Allocator, module: []const u8, nam
     return value;
 }
 
-pub fn isNamedEnum(view: types.RuntimeView, ty: Type, name: []const u8) bool {
-    const desc = view.desc(ty);
-    return desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, name);
-}
-
 pub fn isErrorFamily(view: anytype, ty: Type) bool {
     const desc = view.desc(ty);
-    return desc == .error_family and desc.error_family.module == null and std.mem.eql(u8, desc.error_family.name, "ArchiveError");
+    if (desc != .error_family) return false;
+    const family = desc.error_family;
+    const kinds = comptime std.enums.values(ErrorKind);
+    if (family.module != null or !std.mem.eql(u8, family.name, "ArchiveError") or family.variants.len != kinds.len) return false;
+    for (family.variants, kinds) |variant, kind| {
+        const facets = kindFacets(kind);
+        if (variant.implicit_message or !std.mem.eql(u8, variant.name, @tagName(kind)) or variant.facets.len != facets.len) return false;
+        for (variant.facets, facets) |actual, expected| if (!std.mem.eql(u8, actual, expected)) return false;
+        const fields = variant.fields;
+        if (fields.len != 4 or fields[0].ty != .str) return false;
+        for (fields, [_][]const u8{ "message", "format", "entry", "offset" }) |field, name| if (!std.mem.eql(u8, field.name, name)) return false;
+        for (fields[1..]) |field| if (!view.isOptional(field.ty)) return false;
+        if (!types.matchesHostEnum(view.desc(view.present(fields[1].ty)), format_name, &format_variants) or
+            view.present(fields[2].ty) != .path or view.present(fields[3].ty) != .uint) return false;
+    }
+    return true;
 }
 
 /// A refused or failed conversion. With os set, the message is that host
@@ -230,7 +240,7 @@ pub fn decompressFile(io: std.Io, gpa: Allocator, source: []const u8, dest: []co
     };
     defer _ = std.c.close(fd);
     var input: FileInput = undefined;
-    input.init(fd, &.{}, canceled);
+    input.init(fd, &.{}, .{ .poll = canceled });
     const prefix = switch (input.prefix(13)) {
         .ok => |prefix| prefix,
         .failed => |failure| return .{ .failed = failure },
@@ -267,7 +277,7 @@ pub fn decompressBytes(gpa: Allocator, source: []const u8, compression: Compress
     };
     defer _ = std.c.close(fd);
     var input: FileInput = undefined;
-    input.init(fd, &.{}, canceled);
+    input.init(fd, &.{}, .{ .poll = canceled });
     const prefix = switch (input.prefix(13)) {
         .ok => |prefix| prefix,
         .failed => |failure| return .{ .failed = failure },
@@ -338,15 +348,27 @@ fn readSource(gpa: Allocator, path: []const u8, canceled: *const fn () bool) err
     return .{ .ok = try bytes.toOwnedSlice(gpa) };
 }
 
+pub const Cancellation = union(enum) {
+    poll: *const fn () bool,
+    scoped: struct { context: *anyopaque, check: *const fn (*anyopaque) bool },
+
+    pub fn requested(self: Cancellation) bool {
+        return switch (self) {
+            .poll => |poll| poll(),
+            .scoped => |scope| scope.check(scope.context),
+        };
+    }
+};
+
 pub const FileInput = struct {
     reader: std.Io.Reader,
     buffer: [16384]u8,
     fd: std.posix.fd_t,
-    canceled: *const fn () bool,
+    canceled: Cancellation,
     failure: ?Failure = null,
     errno: ?std.posix.E = null,
 
-    pub fn init(self: *FileInput, fd: std.posix.fd_t, prefetched: []const u8, canceled: *const fn () bool) void {
+    pub fn init(self: *FileInput, fd: std.posix.fd_t, prefetched: []const u8, canceled: Cancellation) void {
         self.* = .{
             .reader = .{ .vtable = &.{ .stream = stream, .readVec = readVec }, .buffer = &self.buffer, .seek = 0, .end = prefetched.len },
             .buffer = undefined,
@@ -365,7 +387,7 @@ pub const FileInput = struct {
     }
 
     fn readInto(self: *FileInput, out: []u8) std.Io.Reader.Error!usize {
-        while (!self.canceled()) {
+        while (!self.canceled.requested()) {
             const rc = std.c.read(self.fd, out.ptr, out.len);
             const code = std.posix.errno(rc);
             if (code == .INTR) continue;
@@ -798,9 +820,9 @@ pub const StreamDecoder = struct {
         self.* = undefined;
     }
 
-    pub fn read(self: *StreamDecoder, out: []u8, canceled: *const fn () bool) error{OutOfMemory}!Outcome(usize) {
+    pub fn read(self: *StreamDecoder, out: []u8, canceled: Cancellation) error{OutOfMemory}!Outcome(usize) {
         if (out.len == 0) return .{ .ok = 0 };
-        while (!canceled()) {
+        while (!canceled.requested()) {
             if (self.decoder == .bzip2) {
                 const count = self.decoder.bzip2.read(out) catch |err| return .{ .failed = switch (err) {
                     error.UnexpectedEof => decodeFailure(.Truncated, "decompression not finished but EOF reached"),
@@ -918,7 +940,7 @@ fn decodeTo(gpa: Allocator, codec: Codec, input: *std.Io.Reader, out: *std.Io.Wr
     var written: u64 = 0;
     while (true) {
         const wanted: usize = @intCast(@min(buffer.len, (limit - written) +| 1));
-        const count = switch (try decoder.read(buffer[0..wanted], canceled)) {
+        const count = switch (try decoder.read(buffer[0..wanted], .{ .poll = canceled })) {
             .ok => |count| count,
             .failed => |failure| return failure,
         };

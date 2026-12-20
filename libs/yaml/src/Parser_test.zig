@@ -30,6 +30,20 @@ fn expectEvents(input: []const u8, comptime expected: []const u8) !void {
     try testing.expectEqualStrings(expected ++ "\n", got);
 }
 
+test "scalar token starts after properties on both parser paths" {
+    for ([_]bool{ true, false }) |use_reader| {
+        var parser: Parser = .init(testing.allocator, "&a !!str 'true'");
+        defer parser.deinit();
+        parser.use_reader = use_reader;
+        _ = try parser.next();
+        _ = try parser.next();
+        const event = try parser.next();
+        try testing.expectEqual(0, event.start.column);
+        try testing.expectEqual(9, event.data.scalar.token_start.?.column);
+        try testing.expectEqualStrings("true", event.data.scalar.value);
+    }
+}
+
 test "empty stream" {
     try expectEvents("",
         \\+STR

@@ -178,8 +178,9 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     for (l.parallel_callbacks.items) |callback| {
         const parent = program.functions[callback.parent];
         const instruction = program.code[parent.code.start + callback.instruction];
-        if (!try @import("verify.zig").workerCode(arena, program, instruction.d)) {
-            try diags.add(.{ .code = "zxsh.unsupported", .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
+        if (try @import("verify.zig").workerRefusal(arena, program, instruction.d)) |refusal| {
+            const note = try diags.fmt("worker reaches `{s}` in `{s}`", .{ refusal.operation, refusal.function });
+            try diags.add(.{ .code = "zxsh.unsupported", .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = callback.span, .label = "unsupported", .note = note });
             return error.Reported;
         }
     }
@@ -312,6 +313,7 @@ const Lowerer = struct {
     facts: *const check.Facts,
     diags: *diag.List,
     default_depth: u32 = 0,
+    inline_defaults: [64]*const ast.Expr = undefined,
     default_frames: std.ArrayList(DefaultFrame) = .empty,
     closed_pure_instances: std.AutoArrayHashMapUnmanaged(u32, void) = .empty,
     functions: std.ArrayList(ir.Function) = .empty,
@@ -2428,10 +2430,11 @@ const Lowerer = struct {
             try self.default_frames.append(self.arena, .{ .parent = @intCast(self.functions.items.len), .instruction = instruction, .value = default, .ty = ty, .owner = owner });
             return result;
         }
-        if (self.default_depth == 64) {
+        if (self.default_depth == self.inline_defaults.len or std.mem.indexOfScalar(*const ast.Expr, self.inline_defaults[0..self.default_depth], default) != null) {
             try self.diags.add(.{ .code = "zxsh.unsupported", .message = "deeply nested parameter defaults are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
             return error.Reported;
         }
+        self.inline_defaults[self.default_depth] = default;
         self.default_depth += 1;
         defer self.default_depth -= 1;
         const saved_return = self.active_default_return;
@@ -5685,7 +5688,12 @@ const Lowerer = struct {
                 const guarded_receiver = self.facts.guarded_method_receivers.get(e.id);
                 const checked_receiver = if (guarded_receiver) |value| value else if (record_get) |get| get.optional_receiver orelse m.receiver else m.receiver;
                 const existing_slots = self.slots.items.len;
-                const receiver = try self.preserveRead(try self.expr(checked_receiver), existing_slots, !argumentsAssignmentFree(m.args, m.named));
+                const raw_receiver = try self.preserveRead(try self.expr(checked_receiver), existing_slots, !argumentsAssignmentFree(m.args, m.named));
+                const descriptor = self.facts.table.desc(self.slots.items[raw_receiver]);
+                const receiver = if (descriptor == .result and (self.facts.builtins[e.id] == .path_normalize or self.facts.builtins[e.id] == .regex_matches))
+                    try self.propagateResult(raw_receiver, descriptor.result, try self.spanPair(m.receiver.span, e.span), e.span)
+                else
+                    raw_receiver;
                 if (self.facts.builtins[e.id] == .any_require) {
                     return self.requireSchema(receiver, self.typeOf(e), ir.SchemaCheck.fromPolicy(ast.SchemaPolicy.fromMethod(m.name).?), e.span, e.span, true);
                 }

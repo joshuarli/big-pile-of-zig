@@ -3,7 +3,7 @@ test selected {
 }
 
 proc verified() [error] -> Bool {
-  let _ = yaml.compose("{}")?
+  let _ = syntax.inspect("", false)
   true
 }
 

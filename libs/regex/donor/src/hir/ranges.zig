@@ -72,11 +72,16 @@ pub fn Set(comptime T: type, comptime max: T) type {
         }
 
         pub fn contains(s: *const Self, value: T) bool {
+            return containsSorted(s.items(), value);
+        }
+
+        /// Search disjoint, sorted ranges borrowed for this call.
+        pub fn containsSorted(ranges: []const Range, value: T) bool {
             var low: usize = 0;
-            var high: usize = s.ranges.items.len;
+            var high: usize = ranges.len;
             while (low < high) {
                 const mid = low + (high - low) / 2;
-                const r = s.ranges.items[mid];
+                const r = ranges[mid];
                 if (value < r[0]) high = mid else if (value > r[1]) low = mid + 1 else return true;
             }
             return false;

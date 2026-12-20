@@ -95,6 +95,15 @@ pub const Field = struct {
     ty: Type,
 };
 
+pub fn matchesHostEnum(desc: anytype, name: []const u8, variants: []const []const u8) bool {
+    if (desc != .enumeration) return false;
+    const e = desc.enumeration;
+    if (e.module != std.math.maxInt(u32) or e.payloads != null or e.wire_values != null or
+        !std.mem.eql(u8, e.name, name) or e.variants.len != variants.len) return false;
+    for (e.variants, variants) |actual, expected| if (!std.mem.eql(u8, actual, expected)) return false;
+    return true;
+}
+
 pub const ErrorFamily = struct {
     module: ?u32,
     name: []const u8,
@@ -1349,6 +1358,12 @@ fn ViewFor(comptime Descriptor: type) type {
         if ((from == .uint and self.present(to) == .int) or self.fitsValidatedBase(from, to)) return true;
         if (to == .erased_record and self.isRecord(from)) return true;
         const structural_target = self.isRecord(self.present(to)) and self.nominal(self.present(to)) == null;
+        if (structural_records and structural_target and source == .optional and target == .optional and
+            self.desc(source.optional) == .record and self.nominal(source.optional) == null and
+            self.desc(target.optional) == .record and self.desc(source.optional).record.len == self.desc(target.optional).record.len)
+        {
+            return self.assignableAt(source.optional, target.optional, true);
+        }
         if (structural_records and structural_target and self.isRecord(from) and self.nominal(from) == null and self.desc(self.present(to)) == .record) {
             const source_fields = self.desc(from).record;
             var fits = true;
@@ -1493,7 +1508,6 @@ fn ViewFor(comptime Descriptor: type) type {
         if (self.nominal(to) != null) return false;
         const source = self.desc(from).record;
         const target = self.desc(to).record;
-        if (target.len == 0) return depth != 0;
         for (target) |field_value| {
             const index = self.field(from, field_value.name) orelse return false;
             if (!self.recordListItemFitsAt(source[index].ty, field_value.ty, depth + 1)) return false;

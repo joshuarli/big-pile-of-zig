@@ -4,6 +4,47 @@ const regex = @import("root.zig");
 const testing = std.testing;
 const Span = regex.Span;
 
+test "Python classes require explicit u, preserve ASCII folding and charge the NFA budget" {
+    const a = testing.allocator;
+    const opts: regex.Options = .{ .python_classes = true };
+    for ([_]struct { []const u8, []const u8, bool }{
+        .{ "\\w", "é", false },
+        .{ "(?u)^\\w+$", "é９𐐀²Ⅷ_", true },
+        .{ "(?u)\\w", "\u{301}", false },
+        .{ "(?u)\\w", "\u{16ea0}", false },
+        .{ "(?u)^[\\d]+$", "٣४", true },
+        .{ "(?u)\\d", "²", false },
+        .{ "(?u)^[^\\W\\d]+$", "é²", true },
+        .{ "(?u)^\\s+$", "\u{1c}\u{1f}\u{a0}\u{3000}", true },
+        .{ "(?u)\\s", "\u{200b}", false },
+        .{ "(?ui)k", "K", false },
+        .{ "(?u:\\w)\\w", "éé", false },
+        .{ "(?u)\\w(?-u)\\w", "éa", true },
+        .{ "(?u)eval\\b", "evalé", false },
+        .{ "(?u)eval\\B", "evalé", true },
+        .{ "(?u)eval\\b", "eval\u{301}", true },
+        .{ "(?u)\\b²\\b", " ² ", true },
+        .{ "(?u)\\bfoo\\b", " foo ", true },
+    }) |case| {
+        var re = try regex.Regex.compile(a, case[0], opts);
+        defer re.deinit();
+        var cache = try re.cache(a);
+        defer cache.deinit();
+        try testing.expectEqual(case[2], try re.isMatch(&cache, case[1]));
+        try testing.expectEqual(case[2], try re.find(&cache, case[1]) != null);
+    }
+    var small = opts;
+    small.limits.nfa = .literal("1KiB");
+    try testing.expectError(error.TooLarge, regex.Regex.compile(a, "(?u)\\w", small));
+}
+
+test "class assertions report the first regex-lite class error" {
+    const a = testing.allocator;
+    try testing.expectEqualStrings("non-empty character class has no closing bracket", (try regex.refusal(a, "(?ui)\\A(?:^[)\\z")).?);
+    try testing.expectEqualStrings("invalid escape sequence in character class", (try regex.refusal(a, "[\\z]")).?);
+    try testing.expectEqualStrings("character class ranges must start and end with a single character", (try regex.refusal(a, "[a-\\z]")).?);
+}
+
 test "one scalar backreference preserves captures and branch priority" {
     const a = testing.allocator;
     const options: regex.Options = .{ .finite_backreference = true };

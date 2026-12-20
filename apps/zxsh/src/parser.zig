@@ -2604,6 +2604,7 @@ const Parser = struct {
             } else null;
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
+            const conditional_arm = context == .statement and self.isIdent("if");
             const body = try self.parseMatchArm(context);
             try arms.append(self.arena, .{ .arm_span = constructor_start.join(body.span), .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .structural_pattern = structural_pattern, .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = body });
             for (alternative_arms.items) |*alternative| {
@@ -2611,7 +2612,13 @@ const Parser = struct {
                 alternative.value = arms.items[arms.items.len - 1].value;
                 try arms.append(self.arena, alternative.*);
             }
-            if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
+            if (self.tok.tag == .comma) {
+                self.advance();
+            } else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace and
+                !(conditional_arm and self.startsElseArm()))
+            {
+                return self.unsupported(self.tok.span, "this match arm separator");
+            }
             self.skipTerminators();
         }
         const close = (try self.expect(.rbrace, "`}`")).span;
@@ -3204,6 +3211,17 @@ const Parser = struct {
         return self.parseBlock();
     }
 
+    fn startsElseArm(self: *Parser) bool {
+        if (!self.isIdent("else")) return false;
+        var probe = self.lex;
+        return probe.next().tag == .fat_arrow;
+    }
+
+    // In a statement match, `if ... { ... } else =>` starts the fallback arm.
+    fn conditionalElse(self: *Parser) bool {
+        return self.isIdent("else") and !(self.endsMatchArmBody() and self.startsElseArm());
+    }
+
     fn parseIf(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
@@ -3217,7 +3235,7 @@ const Parser = struct {
         var end = then.span;
         var otherwise: ?ast.Else = null;
         const elif = self.isIdent("elif");
-        if (elif or self.isIdent("else")) {
+        if (elif or self.conditionalElse()) {
             if (elif) {
                 try self.diags.add(.{
                     .code = "parse.foreign-syntax",
@@ -3392,7 +3410,7 @@ const Parser = struct {
         var otherwise: ?*ast.Block = null;
         if (kind == .loop) {
             otherwise = try self.singleStatementBlock(try self.newStmt(start, .@"break"));
-        } else if (self.isIdent("else")) {
+        } else if (self.conditionalElse()) {
             const after_else = self.tok.span.end;
             self.advance();
             if (kind == .guard and self.isIdent("if")) return self.unsupported(self.tok.span, "an else-if branch of a pattern guard");
@@ -3493,7 +3511,7 @@ const Parser = struct {
         const subject = try self.parseExpr();
         self.field_before_block = saved;
         const matched = try self.parseBlock();
-        const fallback = if (kind == .loop) try self.singleStatementBlock(try self.newStmt(start, .@"break")) else if (self.isIdent("else")) blk: {
+        const fallback = if (kind == .loop) try self.singleStatementBlock(try self.newStmt(start, .@"break")) else if (self.conditionalElse()) blk: {
             self.advance();
             break :blk if (self.isIdent("if")) try self.patternElseIfBlock(kind == .value) else try self.parseBlock();
         } else blk: {

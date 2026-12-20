@@ -232,6 +232,11 @@ pub const Call = enum(u32) {
     str_words,
     str_repeat,
     str_trim_end,
+    str_nfc,
+    str_nfd,
+    str_nfkc,
+    str_nfkd,
+    str_remove_combining,
     str_ord,
     str_base64_decode,
     str_base32_decode,
@@ -524,6 +529,8 @@ pub const Call = enum(u32) {
     toml_encode,
     toml_read,
     toml_write,
+    yaml_compose,
+    yaml_source,
     yaml_decode,
     yaml_encode,
     yaml_read,
@@ -737,13 +744,10 @@ pub const Arg = enum {
             .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
             .uint => ty == .uint or ty == .int,
             .int => ty == .int or ty == .uint,
-            .fs_durability => {
-                if (desc != .enumeration or desc.enumeration.module != std.math.maxInt(u32) or desc.enumeration.payloads != null or
-                    !std.mem.eql(u8, desc.enumeration.name, fs_durability.name) or desc.enumeration.variants.len != fs_durability.variants.len) return false;
-                for (desc.enumeration.variants, fs_durability.variants) |actual, expected| if (!std.mem.eql(u8, actual, expected)) return false;
-                return true;
+            .fs_durability, .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => {
+                const expected = arg.enumeration().?;
+                return types.matchesHostEnum(desc, expected.name, expected.variants);
             },
-            .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, arg.enumeration().?.name),
             .archive_source => ty == .path or ty == .bytes or (desc == .stream and desc.stream == .bytes),
             .path_list => view.isList(ty) and view.item(ty) == .path,
             .record => ty == .erased_record or view.isRecord(ty),
@@ -808,7 +812,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -894,6 +898,12 @@ pub const Signature = struct {
     pub fn forbidsPure(signature: Signature) bool {
         return signature.impure or signature.effects.len != 0;
     }
+
+    pub fn readsCodec(signature: Signature) bool {
+        if (signature.owner != .module or !std.mem.eql(u8, signature.name, "read")) return false;
+        return std.mem.eql(u8, signature.module, "codec") or std.mem.eql(u8, signature.module, "toml") or
+            std.mem.eql(u8, signature.module, "csv") or std.mem.eql(u8, signature.module, "json");
+    }
 };
 
 pub fn codecSchemaCall(call: Call) bool {
@@ -904,6 +914,7 @@ const fs: []const ast.Effect = &.{.fs};
 const process: []const ast.Effect = &.{.process};
 const descriptor_io: []const ast.Effect = &.{ .process, .net };
 const net: []const ast.Effect = &.{.net};
+const cancellable_lookup = @import("builtin").os.tag == .linux and @import("builtin").abi.isMusl();
 const ssh_io: []const ast.Effect = &.{};
 
 const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
@@ -1056,7 +1067,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .fs_path_limits = .{ .owner = .module, .module = "fs", .name = "path_limits", .output = .path_limits, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .fs_tempdir_in = .{ .owner = .module, .module = "fs", .name = "tempdir_in", .output = .fs_root, .effects = fs, .params = &.{
+    .fs_tempdir_in = .{ .owner = .module, .module = "fs", .name = "tempdir_in", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "directory", .arg = .path },
     } },
     .fs_mknod = .{ .owner = .module, .module = "fs", .name = "mknod", .output = .unit, .effects = fs, .params = &.{
@@ -1322,7 +1333,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "extra_args", .arg = .str_list },
     } },
     .applet_sulogin_session = .{ .owner = .module, .module = "applet", .name = "sulogin_session", .output = .int, .effects = process, .params = &.{.{ .name = "user", .arg = .user_record }} },
-    .user_current = .{ .owner = .module, .module = "user", .name = "current", .output = .user_record, .effects = fs, .params = &.{} },
+    .user_current = .{ .owner = .module, .module = "user", .name = "current", .output = .user_record, .effects = fs, .worker_supported = true, .params = &.{} },
     .user_add = .{ .owner = .module, .module = "user", .name = "add", .output = .user_record, .effects = fs, .params = &.{
         .{ .name = "name", .arg = .str },
         .{ .name = "uid", .arg = .int, .optional = true },
@@ -1331,7 +1342,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "shell", .arg = .path, .optional = true },
         .{ .name = "gecos", .arg = .str, .optional = true },
     } },
-    .user_lookup = .{ .owner = .module, .module = "user", .name = "lookup", .output = .user_record, .effects = fs, .params = &.{.{ .name = "name", .arg = .str }} },
+    .user_lookup = .{ .owner = .module, .module = "user", .name = "lookup", .output = .user_record, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "name", .arg = .str }} },
     .user_by_uid = .{ .owner = .module, .module = "user", .name = "by_uid", .output = .user_record, .effects = fs, .params = &.{.{ .name = "uid", .arg = .int }} },
     .user_groups = .{ .owner = .module, .module = "user", .name = "groups", .output = .int_list, .effects = fs, .params = &.{
         .{ .name = "name", .arg = .str },
@@ -2046,7 +2057,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "level", .arg = .optional_int, .optional = true },
         .{ .name = "collision", .arg = .archive_collision, .optional = true },
     } },
-    .archive_extract = .{ .owner = .module, .module = "archive", .name = "extract", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+    .archive_extract = .{ .owner = .module, .module = "archive", .name = "extract", .output = .unit, .failure = .archive, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source", .arg = .archive_source },
         .{ .name = "dest", .arg = .path },
         .{ .name = "format", .arg = .archive_format },
@@ -2090,8 +2101,8 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .ssh_close = .{ .owner = .module, .module = "ssh", .name = "close", .output = .unit, .failure = .ssh, .impure = true, .effects = ssh_io, .worker_supported = true, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
     .ssh_exec = .{ .owner = .module, .module = "ssh", .name = "exec", .output = .ssh_exec, .failure = .ssh, .impure = true, .effects = ssh_io, .worker_supported = true, .params = &.{ .{ .name = "session", .arg = .ssh_session }, .{ .name = "command", .arg = .str }, .{ .name = "options", .arg = .record } } },
     .ssh_certainty = .{ .owner = .module, .module = "ssh", .name = "certainty", .output = .ssh_certainty, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "error", .arg = .ssh_error }} },
-    .net_request = .{ .owner = .module, .module = "net", .name = "request", .output = .net_response, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
-    .net_download = .{ .owner = .module, .module = "net", .name = "download", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
+    .net_request = .{ .owner = .module, .module = "net", .name = "request", .output = .net_response, .effects = net, .worker_supported = cancellable_lookup, .params = &.{.{ .name = "request", .arg = .record }} },
+    .net_download = .{ .owner = .module, .module = "net", .name = "download", .output = .net_transfer, .effects = net, .worker_supported = cancellable_lookup, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_upload = .{ .owner = .module, .module = "net", .name = "upload", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .test_mock = .{ .owner = .module, .module = "test", .name = "mock", .output = .unit, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "ctx", .arg = .test_context },
@@ -2128,7 +2139,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .net_start = .{ .owner = .module, .module = "net", .name = "start", .output = .net_job, .effects = net, .worker_supported = true, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_job_wait = .{ .owner = .net_job_method, .module = "NetJob", .name = "wait", .output = .net_response, .effects = net, .worker_supported = true, .params = &.{} },
     .net_job_cancel = .{ .owner = .net_job_method, .module = "NetJob", .name = "cancel", .output = .unit, .effects = net, .worker_supported = true, .params = &.{} },
-    .net_request_many = .{ .owner = .module, .module = "net", .name = "request_many", .output = .net_responses, .effects = net, .params = &.{.{ .name = "batch", .arg = .record }} },
+    .net_request_many = .{ .owner = .module, .module = "net", .name = "request_many", .output = .net_responses, .effects = net, .worker_supported = cancellable_lookup, .params = &.{.{ .name = "batch", .arg = .record }} },
     .net_download_many = .{ .owner = .module, .module = "net", .name = "download_many", .output = .net_transfers, .effects = net, .params = &.{.{ .name = "batch", .arg = .record }} },
     .net_pool = .{ .owner = .module, .module = "net", .name = "pool", .output = .net_pool, .effects = net, .params = &.{
         .{ .name = "name", .arg = .str, .optional = true },
@@ -2155,6 +2166,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .str_repeat = .{ .owner = .str_method, .module = "Str", .name = "repeat", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "count", .arg = .int }} },
     .str_trim_end = .{ .owner = .str_method, .module = "Str", .name = "trim_end", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .str_nfc = .{ .owner = .str_method, .module = "Str", .name = "nfc", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .str_nfd = .{ .owner = .str_method, .module = "Str", .name = "nfd", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .str_nfkc = .{ .owner = .str_method, .module = "Str", .name = "nfkc", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .str_nfkd = .{ .owner = .str_method, .module = "Str", .name = "nfkd", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .str_remove_combining = .{ .owner = .str_method, .module = "Str", .name = "remove_combining", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .str_ord = .{ .owner = .str_method, .module = "Str", .name = "ord", .output = .optional_int, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .str_base64_decode = .{ .owner = .str_method, .module = "Str", .name = "base64_decode", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{} },
@@ -2355,13 +2371,15 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .json_encode_lines = .{ .owner = .module, .module = "json", .name = "encode_lines", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "values", .arg = .any_list }} },
     .json_write_lines = .{ .owner = .module, .module = "json", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "values", .arg = .json_list } } },
     .toml_declared_keys = .{ .owner = .module, .module = "toml", .name = "declared_keys", .output = .str_list, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "path", .arg = .str_list, .optional = true } } },
-    .toml_decode = .{ .owner = .module, .module = "toml", .name = "decode", .output = .any, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
-    .toml_encode = .{ .owner = .module, .module = "toml", .name = "encode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{
+    .toml_decode = .{ .owner = .module, .module = "toml", .name = "decode", .output = .any, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
+    .toml_encode = .{ .owner = .module, .module = "toml", .name = "encode", .output = .str, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "value", .arg = .any },
         .{ .name = "source", .arg = .optional_str, .optional = true, .labeled = true },
     } },
     .toml_read = .{ .owner = .module, .module = "toml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .toml_write = .{ .owner = .module, .module = "toml", .name = "write", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "value", .arg = .any }, .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true } } },
+    .yaml_compose = .{ .owner = .module, .module = "yaml", .name = "compose", .output = .yaml_documents, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
+    .yaml_source = .{ .owner = .module, .module = "yaml", .name = "source", .output = .yaml_source_documents, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .yaml_decode = .{ .owner = .module, .module = "yaml", .name = "decode", .output = .any, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .yaml_encode = .{ .owner = .module, .module = "yaml", .name = "encode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "value", .arg = .any }} },
     .yaml_read = .{ .owner = .module, .module = "yaml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
@@ -2412,7 +2430,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .codec_encode_bytes = .{ .owner = .module, .module = "codec", .name = "encode_bytes", .output = .bytes, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
     .codec_encode_all = .{ .owner = .module, .module = "codec", .name = "encode_all", .output = .str, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
     .codec_encode_all_bytes = .{ .owner = .module, .module = "codec", .name = "encode_all_bytes", .output = .bytes, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
-    .codec_read = .{ .owner = .module, .module = "codec", .name = "read", .output = .any, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
+    .codec_read = .{ .owner = .module, .module = "codec", .name = "read", .output = .any, .effects = fs, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_write = .{ .owner = .module, .module = "codec", .name = "write", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "format", .arg = .str },
         .{ .name = "path", .arg = .path },
@@ -3575,6 +3593,28 @@ const elf_info_fields = [_]ShapeField{
     .{ .name = "type", .item = .str },
 };
 
+const yaml_node_fields = [_]ShapeField{
+    .{ .name = "column", .item = .int },
+    .{ .name = "end_column", .item = .int },
+    .{ .name = "end_line", .item = .int },
+    .{ .name = "entries", .wrap = .list, .shape = &.{
+        .{ .name = "key", .item = .int },
+        .{ .name = "value", .item = .int },
+    } },
+    .{ .name = "items", .item = .int, .wrap = .list },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "line", .item = .int },
+    .{ .name = "style", .item = .str },
+    .{ .name = "text", .item = .str },
+};
+
+const yaml_source_fields = [_]ShapeField{
+    .{ .name = "anchor", .item = .str, .wrap = .optional },
+} ++ yaml_node_fields[0..8].* ++ [_]ShapeField{
+    .{ .name = "tag", .item = .str, .wrap = .optional },
+    .{ .name = "target", .item = .int, .wrap = .optional },
+} ++ yaml_node_fields[8..].*;
+
 const diff_result_fields = [_]ShapeField{
     .{ .name = "files", .item = .int },
     .{ .name = "hunks", .item = .int },
@@ -3678,6 +3718,14 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
     }
     if (std.mem.eql(u8, name, "UnixPollEntry")) {
         const shape = try shapeType(&poll_fields, table, arena);
+        return shape;
+    }
+    if (std.mem.eql(u8, name, "YamlNode")) {
+        const shape = try shapeType(&yaml_node_fields, table, arena);
+        return shape;
+    }
+    if (std.mem.eql(u8, name, "YamlSourceNode")) {
+        const shape = try shapeType(&yaml_source_fields, table, arena);
         return shape;
     }
     if (std.mem.eql(u8, name, "DiffResult")) {
@@ -3852,6 +3900,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .elf_info => shapeType(&elf_info_fields, table, arena),
         .mime_info => table.optional(arena, try host_mime.infoType(table, arena)),
         .mime_parse => host_mime.parseType(table, arena),
+        .yaml_documents, .yaml_source_documents => table.list(arena, try table.list(arena, try shapeType(if (output == .yaml_documents) &yaml_node_fields else &yaml_source_fields, table, arena))),
         .diff_result => shapeType(&diff_result_fields, table, arena),
         .patch_result => shapeType(&patch_result_fields, table, arena),
         .record => .erased_record,
@@ -3864,9 +3913,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
 pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     const payload = try outputType(signature.output, table, arena);
     if (!signature.fallible) return payload;
-    if (signature.owner == .module and std.mem.eql(u8, signature.name, "read") and
-        (std.mem.eql(u8, signature.module, "codec") or std.mem.eql(u8, signature.module, "csv") or std.mem.eql(u8, signature.module, "json")))
-        _ = try codec_sequence.errorType(table, arena);
+    if (signature.readsCodec()) _ = try codec_sequence.errorType(table, arena);
     return signature.failure.resultType(payload, table, arena);
 }
 
@@ -3988,6 +4035,8 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .elf_info => matchesShape(&elf_info_fields, view, ty),
         .mime_info => view.isOptional(ty) and host_mime.matchesInfo(view, view.present(ty)),
         .mime_parse => host_mime.matchesParse(view, ty),
+        .yaml_documents, .yaml_source_documents => view.desc(ty) == .list and view.desc(view.item(ty)) == .list and
+            matchesShape(if (output == .yaml_documents) &yaml_node_fields else &yaml_source_fields, view, view.item(view.item(ty))),
         .diff_result => matchesShape(&diff_result_fields, view, ty),
         .patch_result => matchesShape(&patch_result_fields, view, ty),
         .record => ty == .erased_record,

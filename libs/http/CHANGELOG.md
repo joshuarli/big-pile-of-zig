@@ -142,6 +142,9 @@ All notable changes to http are recorded here. The format follows
 
 ### Fixed
 
+- With a progress hook, HTTP and HTTPS dials check cancellation and the
+  dial deadline while waiting for DNS. A blocked cleartext write checks
+  the transfer hook before polling and between poll slices.
 - `h3.engine.quic` and `h3.engine.quic_client` close a stream only after the
   session releases it. A request or response head that arrived blocked, or the
   frames behind one, used to be reset at the peer's FIN: the server dropped the

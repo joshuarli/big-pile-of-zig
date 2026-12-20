@@ -1,6 +1,7 @@
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const types = @import("types.zig");
+const host = @import("host.zig");
 const ir = zxsh.ir;
 const verify = zxsh.verify;
 const process = @import("process");
@@ -343,6 +344,49 @@ test "match widening a Result to Result[Any] preserves success and failure" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "parallel archive extraction selects gzip members and returns typed failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc unpack(data: Bytes, dest: Path) -> Result[Str] {
+        \\  archive.extract(data, dest, format: .Tar, compression: .Gzip, members: [p"APKINDEX"])?
+        \\  (dest / "APKINDEX").read_text()
+        \\}
+        \\proc collide(source: Path, dest: Path) -> Result[Unit, ArchiveError] {
+        \\  archive.extract(source, dest, .Tar)
+        \\}
+        \\tempdir dir {
+        \\  fp"{dir}/APKINDEX".write("pkg")
+        \\  fp"{dir}/extra".write("other")
+        \\  let location = fp"{dir}/items.tar.gz"
+        \\  archive.create(location, dir, [p"APKINDEX", p"extra"], .Tar, compression: .Gzip)?
+        \\  let data = location.read_bytes()?
+        \\  let values = [1, 2] |> par-map(jobs: 2) { |i|
+        \\    let dest = fp"{dir}/out-{i}"
+        \\    unpack(data, dest)?
+        \\  } |> collect()
+        \\  assert values == ["pkg", "pkg"]
+        \\  assert ! fp"{dir}/out-1/extra".exists()?
+        \\  let failures = [1, 2] |> par-map(jobs: 2) { |i| collide(location, fp"{dir}/out-{i}") } |> collect()
+        \\  assert failures[0] is Err(_)
+        \\  assert failures[1] is Err(_)
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "archive error creation has a single owner at each allocation failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\assert archive.extract(b"", p"unused", .Tar, members: [p"../escape"]) is Err(_)
+        \\assert archive.decompress_bytes(p"/dev/null/missing.gz") is Err(_)
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 test "archive pulls return truncated headers and invalid paths to the caller" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -505,6 +549,47 @@ test "inferred list literals widen to Any without weakening declared items" {
     try testing.expectEqualStrings("{\"value\":[true,{\"n\":7}]}\n[{\"n\":7},true]\n", ran.stdout);
     try expectDiagnostic(state.allocator(), "let report: Any = {n: 7}\nlet values: List[Bool] = [true, report]\n", "check.dynamic-boundary");
     try expectDiagnostic(state.allocator(), "let values = [true, 1]\n", "check.type-mismatch");
+}
+
+test "implicit method propagation requires effects and optional records only widen" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\assert regex.compile("abc").matches("abc")
+        \\let bad = try { regex.compile("(").matches("unused") }
+        \\assert bad is Err(_)
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectDiagnostic(arena, "proc bad() [] -> Bool { regex.compile(\"a\").matches(\"abc\") }\n", "check.effect-violation");
+    const schemas = "type Found = {kind: Str}\ntype Evidence = {kind: Str?}\ntype Other = {label: Str}\n";
+    try expectDiagnostic(arena, schemas ++ "pure narrow(value: Evidence?) -> Found? { value }\n", "check.type-mismatch");
+    try expectDiagnostic(arena, schemas ++ "pure required(value: Found?) -> Evidence { value }\n", "check.type-mismatch");
+    try expectDiagnostic(arena, schemas ++ "pure renamed(value: Other?) -> Evidence? { value }\n", "check.type-mismatch");
+}
+
+test "collection contexts reject unrelated optionals and unguarded grouping" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "pure parts(name: Str, opt: Int?) -> List[Str?] { let values = [name, opt]; values }\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "pure names(rows: List[Str]) -> List[Str] { return (rows |> sort |> collect()) }\n", "check.redundant-parens");
+    try expectDiagnostic(arena, "enum Mode { Single, Double }\nconst modes: List[Mode] = [.Single, \"bad\"]\n", "check.const");
+}
+
+test "schema arguments require square brackets and record comparisons check list items" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectFirstCode(arena, "let a: Any = []\nlet b = a.require(Map[Str, Int>)?\n", "parse.expected-token");
+    try expectDiagnostic(arena,
+        \\type Counts = {covered: List[Int], uncovered: List[Int]}
+        \\pure counts() -> Counts { {covered: [3, 4], uncovered: []} }
+        \\assert counts() == {covered: ["wrong"], uncovered: []}
+        \\
+    , "check.type-mismatch");
 }
 
 test "generic command arguments validate words and input at each call" {
@@ -2048,6 +2133,13 @@ test "filesystem adapters preserve host cancellation" {
 }
 
 test {
+    // Zig always includes unnamed tests, even when a filter matches no named test.
+    for (@import("builtin").test_functions) |entry| {
+        if (std.mem.indexOf(u8, entry.name, ".test.") != null) break;
+    } else return error.NoMatchingZxshTests;
+
+    // The linked C objects need the Zig shims even when no eval tests are selected.
+    _ = @import("posix-regex");
     _ = @import("archive_list.zig");
     _ = @import("host_bytes.zig");
     _ = @import("archive_create.zig");
@@ -2068,6 +2160,23 @@ test {
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
     _ = @import("compression.zig");
+    // Filtered-out test bodies cannot be relied on to discover these modules.
+    _ = @import("archive_codec.zig");
+    _ = @import("check.zig");
+    _ = @import("eval.zig");
+    _ = @import("host_csv.zig");
+    _ = @import("host_http.zig");
+    _ = @import("host_mime.zig");
+    _ = @import("host_net.zig");
+    _ = @import("host_process.zig");
+    _ = @import("host_process_control.zig");
+    _ = @import("host_shlex.zig");
+    _ = @import("loader.zig");
+    _ = @import("origin_layout.zig");
+    _ = @import("parser.zig");
+    _ = @import("regex_literal.zig");
+    _ = @import("xsht_format.zig");
+    _ = @import("zxsh.zig");
 }
 
 test "CLI stdout discards broken pipes but preserves other write failures" {
@@ -3277,6 +3386,23 @@ test "an operand is read before a right side that assigns its variable" {
     try testing.expectEqualStrings("6 3 10 ab 2 old\n", ran.stdout);
 }
 
+test "an inferred proc returns the capture record through propagated cd and env scopes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc capture(root: Path) [fs, process, env, error] {
+        \\  cd (root) {
+        \\    env ({LANG: "C"}) { run.capture --text /bin/echo paired }?
+        \\  }?
+        \\}
+        \\let observed = capture(fs.cwd()?)?
+    ;
+    const ran = try runCounted(state.allocator(), source ++ "\nprint $observed.stdout\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("paired\n\n", ran.stdout);
+    try expectFirstCode(state.allocator(), source ++ "\nprint $observed.missing\n", "check.unknown-field");
+}
+
 test "a Unit environment scope tail propagates a Result Unit expression" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -3301,6 +3427,55 @@ test "a map stage can call a qualified module function" {
         \\assert items == [b"scratch", b"other"]
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "a list fallback fixes the element type of a named empty initializer" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure names(x: Any, groups: Map[Str, List[Str]]) -> List[Str] {
+        \\  let empty = []
+        \\  let items = x.require(List[Any]) ?? empty
+        \\  let missing = []
+        \\  [@groups.get("key") ?? missing, @[i.require(Str) ?? "" for i in items if i is Str]]
+        \\}
+        \\let groups: Map[Str, List[Str]] = {}
+        \\assert names(3, groups).is_empty()
+        \\assert names(["ok"], groups) == ["ok"]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(state.allocator(),
+        \\pure conflict(x: Any) -> List[Str] {
+        \\  let empty = []
+        \\  let ints = x.require(List[Int]) ?? empty
+        \\  x.require(List[Str]) ?? empty
+        \\}
+    , "check.type-mismatch");
+}
+
+test "explicit fail inside a try initializer exits the CLI command" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\cli main(ok = false) [error, io] {
+        \\  let result = try {
+        \\    fail "oops" when ! ok
+        \\    3
+        \\  }
+        \\  if let Err(e) = result { exit 1 }
+        \\  Ok()
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "validation: oops") != null);
+    try expectFirstCode(state.allocator(),
+        \\proc plain(ok: Bool) -> Unit {
+        \\  let result = try {
+        \\    fail "oops" when ! ok
+        \\    3
+        \\  }
+        \\}
+    , "check.type-mismatch");
 }
 
 test "a fallback can supply a pipeline input" {
@@ -3586,6 +3761,58 @@ test "the verifier rejects invalid enum payload projections" {
     var mutated = try Mutable.init(arena, program);
     mutated.code[mutated.find(0, .enum_field)].d = 1;
     try expectRejected(arena, mutated.program(), "bad enum field");
+}
+
+test "match fallback follows a statement conditional without a separator" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try zxsh.prepare(arena, "t.xsh",
+        \\pure parse(perms: Str, enabled: Bool) -> Str {
+        \\  var result = ""
+        \\  for p in perms {
+        \\    match p {
+        \\      "a" => result = f"{result}a"
+        \\      "x" => if enabled { result = f"{result}x" } else => return f"bad {p}"
+        \\    }
+        \\  }
+        \\  result
+        \\}
+        \\assert parse("ax", true) == "ax"
+        \\assert parse("ax", false) == "a"
+        \\assert parse("az", true) == "bad z"
+        \\var count = 0
+        \\match 1 { 1 => if false { count = 1 } else { count = 2 } else => count = 3 }
+        \\assert count == 2
+        \\let item: Int? = 4
+        \\match 2 { 1 => if let n = item { count = n } else => count = 5 }
+        \\assert count == 5
+        \\match 1 { 1 => if let 5 = count { count = 6 } else => count = 7 }
+        \\assert count == 6
+        \\
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    var mutated = try Mutable.init(arena, program.program.ir);
+    mutated.code[mutated.find(0, .branch)].c = mutated.functions[0].code.len;
+    try expectRejected(arena, mutated.program(), "branch target out of bounds");
+}
+
+test "match fallback preserves required separators and conditional branches" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "var n = 0; match 1 { 1 => if true { n = 1 } else => n = 2, 2 => n = 3 }\n", "parse.match-else-arm");
+    const invalid = [_][]const u8{
+        "var n = 0; match 1 { 1 => n = 1 else => n = 2 }\n",
+        "let x = match 1 { 1 => 2 else => 3 }\n",
+        "let x = match 1 { 1 => if true { 2 } else => 3 }\n",
+        "if true { print \"x\" } else => print \"bad\"\n",
+    };
+    for (invalid) |source| switch (try zxsh.prepare(arena, "invalid.xsh", source, .run)) {
+        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+        .program => return error.TestUnexpectedResult,
+    };
 }
 
 test "the verifier requires a source span for unmatched statement matches" {
@@ -4385,6 +4612,48 @@ test "the verifier restricts retry origin policy to retry recovery" {
     try expectRejected(arena, invalid_ordinary.program(), "bad recovery policy");
 }
 
+test "recovery branches preserve explicit Unit and nested Result boundaries" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const prefix =
+        \\proc config() -> Path { p"settings" }
+        \\proc plain() -> Unit { print "plain" }
+        \\proc emit() { print (codec.encode("json", 1)?); Ok() }
+        \\cli main(path = config(), machine = false) [error, io] with { name: "sample" } {
+        \\  let result = try {
+        \\    if machine { emit() } else {
+        \\
+    ;
+    const suffix =
+        \\    }
+        \\  }
+        \\  if let Err(problem) = result { exit 2 }
+        \\  Ok()
+        \\}
+        \\
+    ;
+    try expectDiagnostic(state.allocator(), prefix ++ "plain()\n" ++ suffix, "check.type-mismatch");
+    try expectDiagnostic(state.allocator(), prefix ++ "print \"fallback\"\n" ++ suffix, "check.type-mismatch");
+    try expectDiagnostic(state.allocator(), prefix ++ "Ok(Ok())\n" ++ suffix, "check.type-mismatch");
+}
+
+test "string methods distinguish canonical and compatibility normalization" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let text = "e\u{301}\u{fb01}"
+        \\assert text.nfc() == "é\u{fb01}"
+        \\assert text.nfc().nfd() == text
+        \\assert text.nfkc() == "éfi"
+        \\assert text.nfkd() == "e\u{301}fi"
+        \\assert "à\u{301}".remove_combining() == "à"
+        \\assert "à\u{301}".nfd().remove_combining() == "a"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(usize, 0), ran.stats.live_bytes);
+}
+
 test "the verifier confines character counts to strings" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -4435,6 +4704,12 @@ test "empty parentheses are Unit in expressions, result payloads and match arms"
     try expectDiagnostic(arena, "let x: Unit = (())\n", "check.redundant-parens");
     try expectDiagnostic(arena, "let x: Int = ()\n", "check.type-mismatch");
     try expectDiagnostic(arena, "let x: Unit = (\n)\n", "parse.expected-expression");
+}
+
+test "a propagated scope without a postfix still rejects redundant grouping" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectDiagnostic(state.allocator(), "let overlay = {EXAMPLE: \"1\"}\nlet x = (env (overlay) { [1] }?)\n", "check.redundant-parens");
 }
 
 test "slash joins Path with Str or Path using literal interpolation semantics" {
@@ -9315,6 +9590,38 @@ fn expectDiagnostic(arena: std.mem.Allocator, source: []const u8, code: []const 
     return error.TestUnexpectedResult;
 }
 
+test "computed and labeled map entries use the declared map value type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\type Object = Map[Str, Any]
+        \\let app = {purl: "pkg"}
+        \\let results: Map[Str, Object] = {
+        \\  [app.purl]: {size: {bytes: 10, kind: "unpacked"}},
+        \\  spare: {size: {bytes: 4}},
+        \\}
+        \\assert "size" in results.get("pkg")?
+        \\assert "size" in results.get("spare")?
+        \\let counts: Map[Str, Map[Str, Int]] = {[app.purl]: {bytes: 10}}
+        \\assert counts.get("pkg")?.get("bytes")? == 10
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    const invalid = [_][]const u8{
+        "let m: Map[Str, Map[Str, Int]] = {[\"one\"]: {v: \"x\"}}\n",
+        "let m: Map[Str, Map[Int, Int]] = {[\"one\"]: {v: 2}}\n",
+        "let m: Map[Str, Map[Str, Int]] = {[1]: {v: 2}}\n",
+        "let row = {v: 2}\nlet m: Map[Str, Map[Str, Int]] = {[\"one\"]: row}\n",
+    };
+    for (invalid) |source| try expectDiagnostic(arena, source, "check.type-mismatch");
+    try expectDiagnostic(arena,
+        \\let value: Any = 7
+        \\let m: Map[Str, Map[Str, Int]] = {["one"]: {v: value}}
+    , "check.dynamic-boundary");
+}
+
 test "map comprehensions use the contextual value type without widening bound maps" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -9618,6 +9925,25 @@ test "callback loop control reports only the originating diagnostic" {
     };
 }
 
+
+test "regex explicit Unicode classes and invalid dynamic class diagnostics" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\for character in ["é", "９", "𐐀", "²", "Ⅷ", "_"] {
+        \\  assert ! rx"(?u)\$\(eval\b".matches("$(eval" + character + " x)")
+        \\}
+        \\assert rx"(?u)\$\(eval\b".matches("$(eval\u{301} x)")
+        \\assert rx"(?u)\s+".replace("test\u{1f}lint", with: " ") == "test lint"
+        \\assert rx"(?u)\w+".find("!é²")[0] == {start: 1, end: 5, text: "é²"}
+        \\let pkg = regex.compile(r"(?ui)\A(?:^clang-\d+$)\z")?
+        \\assert pkg.matches("CLANG-٣")
+        \\assert ! pkg.matches("CLANG-²")
+        \\assert regex.compile(r"(?ui)\A(?:^[)\z") is Err(_)
+        \\assert regex.compile(r"(?u)\A(?:^[)\z") is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
 
 test "regex lookaround agrees across literals, dynamic compilation and cached searches" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -11031,6 +11357,120 @@ test "workers evaluate supported pure host calls" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "workers remove independent temporary roots and transfer decoded records" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc read(parent: Path, n: Int) [fs, error] {
+        \\  let root = fs.tempdir_in(parent)?
+        \\  defer { root.close() }
+        \\  let path = root.host_path()?
+        \\  let file = path / "data.toml"
+        \\  file.write(f"n = {n}")?
+        \\  let data = codec.read("toml", file)?
+        \\  Ok({path, data})
+        \\}
+        \\tempdir parent {
+        \\  let rows = [1, 2] |> par-map(jobs: 2) { |n| read(parent, n)? }
+        \\  assert rows[0].path != rows[1].path
+        \\  for row in rows {
+        \\    assert row.path.parent() == parent
+        \\    assert !row.path.exists()?
+        \\  }
+        \\  assert json.encode(rows[0].data)? == "{\"n\":1}"
+        \\  assert json.encode(rows[1].data)? == "{\"n\":2}"
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "temporary root result allocation preserves the cleanup scope's ownership" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const parent = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source = try std.fmt.allocPrint(arena, "let root = fs.tempdir_in(p\"{s}\")?\nroot.close()?\n", .{parent});
+    const program = try zxsh.prepare(arena, "tempdir.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "workers preserve codec failures across a join" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\tempdir parent {
+        \\  let broken = parent / "broken.toml"
+        \\  broken.write("x = ]")?
+        \\  let rows = [broken, parent / "absent"] |> par-map(jobs: 2) { |path| codec.read("toml", path) }
+        \\  if let Err(CodecError.Syntax {format, input_path, ..}) = rows[0] {
+        \\    assert format == "toml"
+        \\    assert input_path == broken
+        \\  } else {
+        \\    assert false
+        \\  }
+        \\  assert rows[1] is Err(_)
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "worker codec reads refuse a FIFO without waiting for a writer" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\tempdir parent {
+        \\  let path = parent / "pipe"
+        \\  fs.mkfifo(path, 0o600)?
+        \\  let _ = [path, path] |> par-map(jobs: 2) { |file| codec.read("toml", file)? }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 2), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "requires a regular file") != null);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "codec read verification requires the runtime error family and payload layout" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "let _ = codec.read(\"toml\", p\"input\")\n",
+        "let _ = toml.read(p\"input\")\n",
+        "let _ = toml.decode(\"bad key\")\n",
+        "let _ = toml.encode({a: 1})\n",
+    }) |source| try checkCodecFamily(arena, source);
+}
+
+fn checkCodecFamily(arena: std.mem.Allocator, source: []const u8) !void {
+    var p = try prepared(arena, source);
+    const descriptors = try arena.dupe(ir.types.Desc, p.types);
+    p.types = descriptors;
+    for (descriptors) |*descriptor| {
+        if (descriptor.* != .error_family or !std.mem.eql(u8, descriptor.error_family.name, "CodecError")) continue;
+        var duplicate = p;
+        duplicate.types = try std.mem.concat(arena, ir.types.Desc, &.{ descriptors, &.{descriptor.*} });
+        try expectRejected(arena, duplicate, "duplicate CodecError family");
+        const variants = try arena.dupe(types.ErrorVariant, descriptor.error_family.variants);
+        variants[0].fields = variants[0].fields[0..1];
+        descriptor.error_family.variants = variants;
+        try expectRejected(arena, p, "invalid CodecError layout");
+        descriptor.error_family.name = "Other";
+        try expectRejected(arena, p, "missing CodecError for codec operation");
+        return;
+    }
+    return error.TestUnexpectedResult;
+}
+
 test "workers evaluate pure module and method host calls" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -11275,6 +11715,38 @@ test "workers verify record callbacks and guard hidden writes" {
     try testing.expect(std.mem.indexOf(u8, refused.stderr, "err[zxsh.unsupported]: external effects or nested workers") != null);
 }
 
+test "parallel downloads refuse direct writes before transfer" {
+    if (@import("builtin").os.tag != .linux or !@import("builtin").abi.isMusl()) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let rows = ["a", "b"] |> par-map(jobs: 2) { |item|
+        \\  let reply = net.download({url: f"http://127.0.0.1:1/{item}", dest: p"unused", atomic: false})?
+        \\  reply.bytes
+        \\} |> collect()
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 2), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: non-atomic parallel downloads") != null);
+    try testing.expectEqual(@as(usize, 0), ran.stats.live_bytes);
+}
+
+test "parallel requests refuse custom trust paths before opening them" {
+    if (@import("builtin").os.tag != .linux or !@import("builtin").abi.isMusl()) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let rows = ["a", "b"] |> par-map(jobs: 2) { |item|
+        \\  let reply = net.request({method: "GET", url: f"http://127.0.0.1:1/{item}"})?
+        \\  reply.body
+        \\} |> collect()
+        \\
+    , &.{.{ "SSL_CERT_FILE", "unavailable" }});
+    try testing.expectEqual(@as(u8, 2), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: custom trust paths") != null);
+    try testing.expectEqual(@as(usize, 0), ran.stats.live_bytes);
+}
+
 test "a worker refuses external effects reached through a proc" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -11289,6 +11761,7 @@ test "a worker refuses external effects reached through a proc" {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
             try testing.expectEqualStrings("external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", r.diagnostics[0].message);
+            try testing.expectEqualStrings("worker reaches `io_stdin_bytes` in `slurp`", r.diagnostics[0].note.?);
         },
     }
 }
@@ -12847,8 +13320,48 @@ test "builtin error families cannot be redeclared" {
     }
 }
 
+test "archive operands and failure descriptors require exact built-in layouts" {
+    const codec = @import("archive_codec.zig");
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var table = try types.Table.init(arena);
+    const family = try codec.errorType(&table, arena);
+    for ([_]host.Arg{ .archive_format, .archive_collision, .archive_compression, .archive_links, .archive_special, .archive_modes, .archive_ownership }) |arg| {
+        const spec = arg.enumeration().?;
+        const ty = try table.enumeration(arena, std.math.maxInt(u32), spec.name, spec.variants, null);
+        const desc = &table.descs.items[@intFromEnum(ty)].enumeration;
+        try testing.expect(arg.matches(table.view(), ty));
+        desc.module = 0;
+        try testing.expect(!arg.matches(table.view(), ty));
+        desc.module = std.math.maxInt(u32);
+        desc.wire_values = spec.variants;
+        try testing.expect(!arg.matches(table.view(), ty));
+        desc.wire_values = null;
+        desc.payloads = &.{};
+        try testing.expect(!arg.matches(table.view(), ty));
+        desc.payloads = null;
+        const variants = try arena.dupe([]const u8, spec.variants);
+        std.mem.swap([]const u8, &variants[0], &variants[1]);
+        desc.variants = variants;
+        try testing.expect(!arg.matches(table.view(), ty));
+        if (arg == .archive_format) try testing.expect(!codec.isErrorFamily(table.view(), family));
+        desc.variants = spec.variants;
+    }
+    try testing.expect(codec.isErrorFamily(table.view(), family));
+    const desc = &table.descs.items[@intFromEnum(family)].error_family;
+    const variants = try arena.dupe(types.ErrorVariant, desc.variants);
+    desc.variants = variants;
+    variants[0].fields = &.{};
+    try testing.expect(!codec.isErrorFamily(table.view(), family));
+    variants[0].fields = variants[1].fields;
+    variants[1].facets = &.{};
+    try testing.expect(!codec.isErrorFamily(table.view(), family));
+    desc.variants = &.{};
+    try testing.expect(!codec.isErrorFamily(table.view(), family));
+}
+
 test "every archive call fails with the one ArchiveError family" {
-    const host = @import("host.zig");
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -15160,6 +15673,58 @@ test "a value conditional whose branches both return early completes its functio
     try testing.expectEqualStrings("1 2\n", ran.stdout);
 }
 
+test "grounded self-call binds a trailing default on a fallible procedure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc owner(raw: Str, group_only = false) [error] -> Result[Str, Error] {
+        \\  if raw == "legacy" {
+        \\    if let Ok(parsed) = owner("modern") { return parsed }
+        \\  }
+        \\  if group_only { "group" } else { raw }
+        \\}
+        \\print ${owner("legacy", true)?} ${owner("modern", true)?}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("modern group\n", ran.stdout);
+}
+
+test "grounded self-call evaluates the default once per omission" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc count() [io] -> Int { print "default"; 9 }
+        \\proc descend(n: Int, x = count()) [io] -> Int {
+        \\  return x when n == 0
+        \\  descend(n - 1)
+        \\}
+        \\print ${descend(2, 8)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("default\ndefault\n9\n", ran.stdout);
+}
+
+test "grounded self-call still checks supplied arguments and refuses unresolved recursion" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const cases = [_]struct { source: []const u8, code: []const u8 }{
+        .{ .source = "pure descend(n: Int, label = false) -> Bool { descend(\"wrong\") }\n", .code = "check.type-mismatch" },
+        .{ .source = "pure descend(n, label = false) -> Bool { descend(n) }\n", .code = "zxsh.unsupported" },
+        .{ .source = "pure descend(n: Int, label = false) { descend(n) }\n", .code = "zxsh.unsupported" },
+        .{ .source = "pure recur(value = recur()) -> Int { value }\n", .code = "check.infer-param" },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(state.allocator(), "t.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| try testing.expectEqualStrings(case.code, r.diagnostics[0].code),
+        }
+    }
+}
+
 test "return inference refuses an unanchored result and named recursion" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -15701,6 +16266,17 @@ test "mutable local bindings in defaults are refused before lowering" {
 }
 
 test "recursive default graphs refuse instead of endlessly creating frames" {
+    var result: anyerror!void = {};
+    const worker = try std.Thread.spawn(.{ .stack_size = 8 * 1024 * 1024 }, struct {
+        fn run(out: *anyerror!void) void {
+            out.* = checkRecursiveDefaults();
+        }
+    }.run, .{&result});
+    worker.join();
+    try result;
+}
+
+fn checkRecursiveDefaults() !void {
     const cases = [_][]const u8{
         "pure recur(value: Int = recur()) -> Int { value }\nprint ${recur()}\n",
         "pure a(value: Int = b()) -> Int { value }\npure b(value: Int = a()) -> Int { value }\nprint ${a()}\n",
@@ -18994,6 +19570,26 @@ test "grouped map updates release intermediate maps and lists" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "nullable record arguments infer empty list fields from concrete parameters" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const body =
+        \\pure parsed(spec: Spec) -> Int { spec.needed.len() }
+        \\pure sample() -> Int {
+        \\  let tool = {interpreter: null, needed: [], soname: null}
+        \\  parsed(tool)
+        \\}
+        \\assert sample() == 0
+        \\
+    ;
+    const ran = try runCounted(arena, "type Spec = {interpreter: Str?, needed: List[Str], soname: Str?}\n" ++ body, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectDiagnostic(arena, "type Spec = {interpreter: Str, needed: List[Str], soname: Str?}\n" ++ body, "check.type-mismatch");
+    try expectDiagnostic(arena, "type Spec = {interpreter: Str?, needed: List[Str], soname: Str}\n" ++ body, "check.type-mismatch");
+}
+
 test "empty inferred record fields close from input and later uses" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -19764,6 +20360,29 @@ test "nested xsht tests defer argument handling to the child tool" {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
     };
+}
+
+test "YAML composition shares aliases while source retains occurrence marks" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let row = "[&x !!str 'true', *x, &x [a], *x]"
+        \\let nodes: List[YamlNode] = yaml.compose(text: row)?[0]
+        \\assert nodes[0].items == [1, 1, 2, 2]
+        \\let source: List[YamlSourceNode] = yaml.source(row)?[0]
+        \\assert source[0].items == [1, 2, 3, 5]
+        \\assert source[1].tag == "tag:yaml.org,2002:str"
+        \\assert source[1].anchor == "x" and source[1].column == 11
+        \\assert source[2].target == 1 and source[5].target == 3
+        \\assert row[source[2].column - 1..source[2].end_column - 1] == "*x"
+        \\let empty = yaml.source("a: &a # empty\nb: *a")?[0]
+        \\assert empty[2].line == 2 and empty[2].column == 1 and empty[3].line == 2
+        \\assert empty[4].target == 2 and empty[0].end_column == 6
+        \\test.error_kind(yaml.source("--- &a x\n--- *a"), "CodecError.Syntax")
+        \\test.error_kind(yaml.compose("&loop [*loop]"), "CodecError.Syntax")
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
 test "TOML calendar values decode as strings" {

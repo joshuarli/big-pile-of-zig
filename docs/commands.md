@@ -83,6 +83,19 @@ global cache. Use the ordinary build for debugging with absolute source
 paths, since the links follow the last checkout built. Tests and gates
 use their usual commands.
 
+For a focused ZXSH edit, select app tests by a case-sensitive name substring.
+Use the same target and native fixture settings as the full app test run.
+
+```sh
+./zig build --build-file apps/zxsh/build.zig -Dtarget=x86_64-linux-musl -Dnative-tests=true -j1 --summary all test-focused -Dtest-filter='a list fallback fixes'
+```
+
+`test-focused` rejects missing or empty filters and fails with
+`NoMatchingZxshTests` if no named test matches. The count includes one
+unnamed test that loads the test modules and checks for matches. A new
+filter creates a separate test binary in the local Zig cache. The ordinary
+`test` step always runs the full suite, even when passed `-Dtest-filter`.
+
 `test-unit-<module>` names the same package-owned lane that
 `test-unit -Dmodule=<module>` selects; `fuzz-http` likewise names the HTTP
 corpus lane selected by `fuzz -Dmodule=http`. They exist so one build
@@ -481,6 +494,42 @@ retired IDs against upstream changes. Historical files remain intact. Use this
 two-run procedure for a pin transition. Subsequent promotions write only a strict
 superset of the current Linux `passing.txt`. The command prints both receipt
 hashes for the commit. It cannot drop IDs, update the frontier or qualify a release.
+
+### Repomod fleet checks
+
+Use Stuff `3bc0b34cddd332c4b0ceaaaa334e0fff2b743068` and the retained
+Linux reference at `6aa5a740`. Export the complete Stuff tree with
+`git archive` into separate workspace scratch directories for Rust and Zig.
+Include Ruff, ast-grep 0.51.3 and workflow-lint on the fixture PATH.
+Set `SYNC_XSH_CACHE` to the prepared tools cache. Run from each export root
+as the unprivileged fixture user with `HOME=/home/compat` and `LC_ALL=C`.
+
+The reference passed all 1,396 IDs. The gate verifies the schema-1 event
+sequence, worker count, run identity, case outcomes and final counts. It
+checks the digest of the sorted, newline-terminated IDs against the full
+reference selection. Give each invocation a fresh absolute path for
+`events` outside the export. In each export set `runner` to the absolute
+path of the retained `xsht` or ReleaseSafe `zxsht`. Capture the status
+even when the runner fails.
+
+```sh
+status=0
+"$runner" test -j 2 --events-jsonl "$events" xsh/repomod/ || status=$?
+```
+
+From the repository root, pass the actual status and event file to the
+gate on a host with jaq and sha256sum. Exercise the negative controls
+with the successful reference log.
+
+```sh
+sh scripts/zxsh-repomod.sh "$status" <"$events"
+sh scripts/test-zxsh-repomod.sh "$reference_events"
+```
+
+For a failed run, compare finished IDs to the reference and report
+passes, failures, skips, timeouts and unscored IDs separately. Count
+file-level failures outside the ID totals. A truncated run cannot
+establish coverage.
 
 ### Buildlib fleet checks
 

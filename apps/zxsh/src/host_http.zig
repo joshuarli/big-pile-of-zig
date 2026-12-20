@@ -492,6 +492,30 @@ fn deadlineAt(ns: ?u64) Deadline {
     return .{ .nanoseconds = @min(value, std.math.maxInt(u64) - 1) };
 }
 
+/// Threaded installs process-wide SIGIO and SIGPIPE handlers. Overlapping
+/// clients must restore them only when the last transport has joined.
+const NetworkIo = struct {
+    const sync = Io.Threaded.global_single_threaded.io();
+    var mutex: Io.Mutex = .init;
+    var clients: usize = 0;
+    var threaded: Io.Threaded = undefined;
+
+    fn acquire() *Io.Threaded {
+        mutex.lockUncancelable(sync);
+        defer mutex.unlock(sync);
+        if (clients == 0) threaded = .init(std.heap.smp_allocator, .{});
+        clients += 1;
+        return &threaded;
+    }
+
+    fn release() void {
+        mutex.lockUncancelable(sync);
+        defer mutex.unlock(sync);
+        clients -= 1;
+        if (clients == 0) threaded.deinit();
+    }
+};
+
 /// The pools of one evaluator, one per agent: a pool name with its trust
 /// settings. Each keeps idle HTTP/1 connections per origin.
 pub const Client = struct {
@@ -505,10 +529,8 @@ pub const Client = struct {
     /// Numbers the staging files of this evaluator's downloads.
     next_download: std.atomic.Value(u64) = .init(0),
 
-    pub fn init(gpa: Allocator) Error!Client {
-        const threaded = try gpa.create(Io.Threaded);
-        threaded.* = .init(std.heap.smp_allocator, .{});
-        return .{ .gpa = gpa, .threaded = threaded };
+    pub fn init(gpa: Allocator) Client {
+        return .{ .gpa = gpa, .threaded = NetworkIo.acquire() };
     }
 
     pub fn deinit(self: *Client) void {
@@ -516,8 +538,7 @@ pub const Client = struct {
         self.agents.deinit(self.gpa);
         for (self.pools.items) |pool| self.gpa.free(pool.name);
         self.pools.deinit(self.gpa);
-        self.threaded.deinit();
-        self.gpa.destroy(self.threaded);
+        NetworkIo.release();
         self.* = undefined;
     }
 
@@ -1087,7 +1108,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
     };
     switch (request.transfer) {
         .request => {},
-        .download => |download| switch (try prepareDestination(client, arena, download)) {
+        .download => |download| switch (try prepareDestination(client, arena, download, progress)) {
             .output => |prepared| output = prepared,
             .failure => |refused| return .{ .failure = refused },
         },
@@ -1173,7 +1194,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
             }
             const download = request.transfer.download;
             if (download.atomic) {
-                if (try staged.publish(arena, download.dest, download.overwrite)) |refused| return .{ .failure = refused };
+                if (try staged.publish(arena, download.dest, download.overwrite, progress)) |refused| return .{ .failure = refused };
             } else staged.keep();
         } else {
             collected = switch (try collectBody(&exchange, &response, request.max_body_bytes, request.truncate_body)) {
@@ -1296,7 +1317,10 @@ const Output = struct {
         while (rest.len != 0) {
             const count = std.posix.system.write(self.fd.?, rest.ptr, rest.len);
             switch (std.posix.errno(count)) {
-                .SUCCESS => rest = rest[@intCast(count)..],
+                .SUCCESS => {
+                    if (count == 0) return refuse("net-write", "write made no progress");
+                    rest = rest[@intCast(count)..];
+                },
                 .INTR => {},
                 else => |code| return osRefusal(arena, "net-write", code),
             }
@@ -1304,9 +1328,10 @@ const Output = struct {
         return null;
     }
 
-    fn publish(self: *Output, arena: Allocator, dest: []const u8, overwrite: bool) Error!?Failure {
+    fn publish(self: *Output, arena: Allocator, dest: []const u8, overwrite: bool, progress: ?Progress) Error!?Failure {
         self.close();
         const target = try arena.dupeSentinel(u8, dest, 0);
+        if (progress) |hook| if (!hook.run(.transfer)) return refuse("net-write", "download canceled");
         if (overwrite) {
             if (std.posix.errno(std.c.rename(self.path, target)) != .SUCCESS) return osRefusal(arena, "net-rename", std.posix.errno(@as(c_int, -1)));
         } else {
@@ -1375,7 +1400,45 @@ fn createDirAll(arena: Allocator, path: []const u8) Error!?std.posix.E {
     }
 }
 
-fn prepareDestination(client: *Client, arena: Allocator, download: Download) Error!union(enum) { output: Output, failure: Failure } {
+test "cancellation prevents staging and publishing a completed download" {
+    const testing = std.testing;
+    var memory = std.heap.ArenaAllocator.init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.joinZ(arena, &.{ root, "artifact" });
+    const download: Download = .{ .dest = path, .atomic = true, .overwrite = true };
+    var client = Client.init(testing.allocator);
+    defer client.deinit();
+    const stopped: Progress = .{ .context = &client, .step = struct {
+        fn stop(_: *anyopaque, _: Phase) bool {
+            return false;
+        }
+    }.stop };
+    switch (try prepareDestination(&client, arena, download, stopped)) {
+        .failure => |failure| try testing.expectEqualStrings("net-write", failure.kind),
+        .output => |value| {
+            var unexpected = value;
+            unexpected.discard();
+            return error.TestUnexpectedResult;
+        },
+    }
+    try testing.expectEqual(@as(u64, 0), client.next_download.load(.monotonic));
+    var staged = (try prepareDestination(&client, arena, download, null)).output;
+    const temporary = staged.path;
+    {
+        defer staged.discard();
+        try testing.expect(exists(temporary));
+        const failure = (try staged.publish(arena, path, true, stopped)).?;
+        try testing.expectEqualStrings("net-write", failure.kind);
+        try testing.expect(!exists(path));
+    }
+    try testing.expect(!exists(temporary));
+}
+
+fn prepareDestination(client: *Client, arena: Allocator, download: Download, progress: ?Progress) Error!union(enum) { output: Output, failure: Failure } {
     const dest = try arena.dupeSentinel(u8, download.dest, 0);
     if (!download.overwrite and exists(dest)) return .{ .failure = refuse("net-dest", "destination exists") };
     if (std.fs.path.dirname(download.dest)) |parent| {
@@ -1385,6 +1448,7 @@ fn prepareDestination(client: *Client, arena: Allocator, download: Download) Err
     const name = std.fs.path.basename(download.dest);
     const directory = download.dest[0 .. download.dest.len - name.len];
     while (true) {
+        if (progress) |hook| if (!hook.run(.transfer)) return .{ .failure = refuse("net-write", "download canceled") };
         const path = try std.fmt.allocPrintSentinel(arena, "{s}{s}.tmp.{d}.{d}", .{ directory, if (name.len == 0) "download" else name, std.c.getpid(), client.next_download.fetchAdd(1, .monotonic) }, 0);
         const flags: std.posix.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true };
         const opened = std.posix.system.open(path, flags, @as(std.posix.mode_t, 0o666));

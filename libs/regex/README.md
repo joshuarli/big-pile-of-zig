@@ -31,7 +31,7 @@ is no scheduler, clock or I/O in this module.
   `$1`, `${name}` and `$$`.
 - Dot, literals, bracket ranges and negated bracket classes match Unicode
   scalars. Shorthands such as `\d`, `\w` and `\s`, word boundaries and
-  case folding use ASCII definitions. The `u` flag is accepted and has no effect.
+  case folding use ASCII definitions by default.
 - Offsets in `Span` are byte offsets into the UTF-8 haystack; unmatched groups
   are `null`.
 - Bracket classes support literal scalars, ranges and POSIX classes. Nested
@@ -43,6 +43,22 @@ is no scheduler, clock or I/O in this module.
 - `refusal(gpa, pattern)` returns regex-lite's message for a pattern it
   refuses, such as `found open group without closing ')'`, or null when the
   pattern compiles or the refusal is one of this module's resource limits.
+
+## Optional Python classes
+
+ZXSH sets `.python_classes = true` so an explicit `(?u)` selects Unicode
+shorthands and word boundaries. `(?-u)` restores ASCII. Folding stays ASCII
+in both modes. Other callers retain the default behavior where `u` has no
+effect.
+
+Word characters comprise Unicode 16 letters and numbers plus underscore.
+Digits use decimal numbers only. Space matches Unicode whitespace and
+U+001C through U+001F. The digit and word ranges in `donor/src/python_classes.zig`
+use the pinned XSH `unicode-general-category` 1.1.0 table. To regenerate them,
+coalesce adjacent General_Category intervals in Nd for digits and L or N
+plus U+005F for words. The [Unicode license](deps/xenoglyph/src/UNICODE-LICENSE.txt)
+covers the data. The same sorted ranges serve bounded class compilation and
+word boundary checks.
 
 ## Optional lookaround
 

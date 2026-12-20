@@ -340,6 +340,13 @@ and 8,192 items) and nothing is live at the end.
   outer decoder have been read to their ends: a new destination by one
   no-replace rename, an existing one by a conflict check and per-entry
   merge. A failure removes the stage and any parent directories it created.
+  Parallel workers accept Bytes and regular files. They open paths in
+  nonblocking mode and check the opened descriptor, so a FIFO without a
+  writer cannot stall the stage. Extraction polls for cancellation during
+  decoding, before publication and between merge entries. A canceled
+  merge leaves entries already published in the existing destination.
+  Allocation failure triggers best-effort cleanup without allocating
+  diagnostics.
   The outer decoder runs over the whole compressed input before the TAR or
   CPIO reader sees it; the reader sees the decoded bytes and then the
   decoder's failure, as it would reading a stream. `archive.list` uses the
@@ -439,6 +446,10 @@ and 8,192 items) and nothing is live at the end.
   with a byte offset in the decoded data.
   `Str.count_chars()` counts Unicode scalar values. `Str.upper()` applies
   full Unicode uppercase mappings, including expansions.
+  `Str.nfc()` and `Str.nfd()` normalize canonically. `Str.nfkc()` and
+  `Str.nfkd()` include compatibility mappings. `Str.remove_combining()`
+  removes scalars with nonzero canonical combining class. It leaves
+  precomposed accents intact unless the caller decomposes them first.
   `Str.split(separator, maxsplit)` accepts one or two positional arguments;
   an empty separator splits at Unicode scalar boundaries.
   `collect { ... }` runs its block once and returns a list. `yield value`
@@ -1145,6 +1156,17 @@ keys in the outer object. Use `ensure_ascii: true` for Unicode escapes and
 `spaced: true` for spaces after commas and colons. `pretty: true` takes
 precedence over `spaced` and uses two-space indentation. Unsupported
 dynamic values and non-finite floats return a codec error.
+
+`yaml.compose(text)?` yields a list of documents. Each document is a list
+of `YamlNode` records with the root at index zero. Sequences store child
+indexes in `items`, and mappings store ordered key and value indexes in
+`entries`, including duplicate keys. Aliases reuse the definition's index.
+`yaml.source(text)?` yields the same structure with `YamlSourceNode`
+records that include anchor, tag and target fields. Each alias has its
+own record pointing to its definition.
+Both calls use one-based lines and character columns with exclusive ends.
+Malformed input and resource limits produce typed `CodecError` failures.
+
 The `codec.decode_all`, `codec.decode_all_bytes`, and `codec.read_all`
 calls deliver JSON Lines, YAML documents, and CSV or TSV rows as streams.
 Each item is a `Result[Any, CodecError]`. Invalid JSON lines and CSV or
@@ -1277,6 +1299,16 @@ When several items fail independently, the earliest input index wins.
 An earlier reserved item can finish a straight-line arithmetic or indexing
 expression. Cancellation still takes effect before a new statement, a
 call, a loop or a host operation.
+
+On Linux musl, parallel workers can use `net.request`, `net.request_many`
+and atomic `net.download`. Each worker has its own pools. A worker waiting
+on a transfer cancels it on sibling failure or shutdown. Blocking filesystem
+operations can still delay cleanup. Workers refuse non-atomic downloads
+before opening the destination. With TLS verification enabled they refuse
+custom trust paths, including `SSL_CERT_FILE` and `SSL_CERT_DIR`, before
+reading them. These restrictions protect against blocking special files
+and prevent partial writes to a shared destination.
+
 A callback that returns its input directly accepts any positive worker count.
 The stage buffers its source before calling the callback, and later stages
 process its completed output. A callback cannot assign directly to a captured
@@ -1457,7 +1489,11 @@ and can supply simulated terminal attributes.
     a per-case environment. Each must produce its verdict within a bound.
   - The selection (`parity/selection.tsv`) holds unchanged XSH files at the
     target and authored witnesses under `parity/cases/`, with optional
-    arguments and environment. Every case must match. A witness that needs
+    arguments and environment. The fifth column can restrict an authored
+    witness to Darwin (`darwin-script`) or a static Linux x86-64 musl
+    candidate (`linux-musl-script`). A platform mismatch counts as needing
+    that environment. A missing witness remains invalid on every host.
+    Every case must match for full qualification. A witness that needs
     a symbolic link lists it in `parity/links.tsv` (path, then target
     relative to the link's directory); the runner stages it as a link.
   - The sweep runs every `.xsh` file at the target that is safe to run as a

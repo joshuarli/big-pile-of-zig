@@ -910,8 +910,13 @@ one byte of room. A read a deadline ends is `error.ReadFailed` with
 `error.TimedOut` latched as the cause, and `connection.cause()` turns that into
 `.local = .timed_out` on the body.
 
-Name resolution is not bounded: `std.Io` has no lookup timeout, so the deadline
-starts once the host is a list of addresses.
+With `RequestOptions.progress`, the HTTP and HTTPS connectors run DNS in a
+concurrent task and check the hook and dial deadline during the wait. A
+backend without concurrent tasks returns `error.ConcurrencyUnavailable`.
+The connector cancels and joins the task before returning. Zig's threaded
+Linux musl resolver supports cancellation during DNS I/O. On backends that
+call blocking `getaddrinfo`, cleanup can take until that call returns.
+Without a hook, DNS itself has no timeout.
 
 `RequestOptions.connect_deadline` bounds the dial and handshake on its own, so a
 watch with no exchange deadline still cannot hang on a black-holed connect.
@@ -934,8 +939,10 @@ a read waits at most a hundred milliseconds at a time, so returning false ends
 it as `error.ReadFailed` with `error.Canceled` latched, and `body.outcome()`
 reports `.local = .canceled`. That is how a watch loop stops a stream it is
 blocked on without a deadline and without shutting the socket down.
-`body.abort()` then finishes the connection. A write already blocked on a full
-socket is not interrupted.
+`body.abort()` then finishes the connection. A cleartext write blocked on a
+full socket checks the hook before polling and at intervals of at most
+250 ms. A stop reports `error.WriteFailed` with `error.Canceled` on
+`writeCause`. TLS socket writes remain blocking.
 
 The connection keeps the hook for its lifetime, so the value behind
 `Progress.context` must outlive the connection; change the flag it points at to

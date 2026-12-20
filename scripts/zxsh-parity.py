@@ -83,6 +83,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -110,8 +111,8 @@ PASSING = PROGRESS / 'passing.txt'
 CHECK_TIMEOUT = 60.0
 TEST_TIMEOUT = 60.0
 UNSUPPORTED_SUFFIX = ' is not supported by zxsh yet'
-REFUSED_CALL = 'yaml.compose("{}")'
-REFUSED_NAMED_CALL = 'yaml.compose(text: "{}")'
+REFUSED_CALL = 'syntax.inspect("", false)'
+REFUSED_NAMED_CALL = 'syntax.inspect(source: "", include_groups: false)'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
 # Per stream, enforced while the process runs.
@@ -183,7 +184,7 @@ class Case:
     source: str
     args: list[str]
     env: dict[str, str] = field(default_factory=dict)
-    mode: Literal['script', 'darwin-script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check',
+    mode: Literal['script', 'darwin-script', 'linux-musl-script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check',
                   'xsht-cli', 'xsh-test-helper'] = 'script'
 
 
@@ -331,7 +332,7 @@ def load_selection(path: Path) -> list[Case]:
             die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
         if len(fields) == 5:
             mode = fields[4]
-            if mode not in ('darwin-script', 'missing-module', *TOOL_MODES, 'xsh-test-helper') or (kind == 'xsh' and mode != 'xsht-test'):
+            if mode not in ('darwin-script', 'linux-musl-script', 'missing-module', *TOOL_MODES, 'xsh-test-helper') or (kind == 'xsh' and mode != 'xsht-test'):
                 die(f'{path}:{number}: expected an authored case mode or xsht-test for a pinned test')
         else:
             mode = 'script'
@@ -408,12 +409,14 @@ TEST_BENCH = 'dev/tests/test-bench.xsh'
 TEST_CHECK_INVENTORY = 'formal/tests/scripts/test-check-inventory.xsh'
 TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
 TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
+TEST_GATES = 'dev/tests/test-gates.xsh'
 TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 DEV_FIXTURES = {
     'dev/tests/test-aeneas-mutate.xsh': ('xsht-config.ini',),
     'dev/tests/test-device-numbers.xsh': ('xsht-config.ini',),
+    'dev/tests/test-locale-metadata.xsh': ('src/modules/locale/data.json',),
     'dev/tests/test-performance-corpus-erase-sites.xsh': ('dev/performance/corpus/erase_sites.xsh',),
     'dev/tests/test-performance-corpus-spans.xsh': (
         'dev/performance/corpus/apply_spans.xsh', 'dev/performance/corpus/append_probes.xsh'),
@@ -606,6 +609,19 @@ class TargetTree:
             script = 'dev/performance/core-cases.xsh'
             staged.update(self.closure(script))
             staged[script] = self.staged(script)
+        if entry == TEST_GATES:
+            lane = self.read('dev/gate_lane.xsh') or b''
+            inputs = {name.decode() for name in re.findall(rb'"([^"\s]+\.xsh)::', lane)}
+            for applet in re.findall(rb'"core/([^/"\s]+\.xsh)"', self.read(entry) or b''):
+                inputs.add('core/tests/test-' + applet.decode())
+            manifest = tomllib.loads((self.read('Cargo.toml') or b'').decode())
+            for member in ['', *manifest['workspace']['members']]:
+                inputs.add(posixpath.join(member, 'Cargo.toml'))
+                inputs.add(posixpath.join(member, 'src/lib.rs'))
+                tests = posixpath.join(member, 'tests')
+                inputs.update(path for path in self.directories.get(tests + '/', ())
+                              if posixpath.dirname(path) == tests and path.endswith('.rs'))
+            staged.update((path, self.staged(path)) for path in sorted(inputs & self.paths))
         if entry == TEST_HOST_TRACE:
             staged.update((path, self.staged(path)) for path in self.paths if path.startswith('formal/corpus/host/'))
         if entry == TEST_LIFECYCLE:
@@ -1276,6 +1292,13 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
         return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
     if case.mode == 'darwin-script' and platform.system() != 'Darwin':
         return Outcome('needs_environment', ['Needs environment: this witness must run on Darwin'])
+    if case.mode == 'linux-musl-script':
+        if platform.system() != 'Linux':
+            return Outcome('needs_environment', ['Needs environment: this witness requires Linux musl'])
+        try:
+            require_musl(candidate)
+        except ValueError as exc:
+            return Outcome('needs_environment', [f'Needs environment: {exc}'])
     operand, files = staging(case, target, script)
     if case.mode == 'xsht-test' and case.source.startswith('xsh:'):
         operand = case.source.removeprefix('xsh:')
@@ -2936,7 +2959,13 @@ def selection_controls(directory: Path) -> tuple[int, int]:
     print(f'{"ok  " if ok else "FAIL"} control darwin-script-on-linux: {outcome.verdict}')
     missing_ok = missing.verdict == 'invalid' and missing.differences[0].startswith('missing:')
     print(f'{"ok  " if missing_ok else "FAIL"} control missing-darwin-script-on-linux: {missing.verdict}')
-    return 3, failures + (not ok) + (not missing_ok)
+    selection.write_text('linux\tlocal:controls/missing-module.xsh\t[]\t{}\tlinux-musl-script\n', encoding='utf-8')
+    linux_case, = load_selection(selection)
+    with patch.object(platform, 'system', return_value='Darwin'):
+        linux = run_case(fixture, fixture, linux_case, '', base, DEFAULT_TIMEOUT, False)
+    linux_ok = linux.verdict == 'needs_environment' and not base.exists()
+    print(f'{"ok  " if linux_ok else "FAIL"} control linux-musl-script-on-darwin: {linux.verdict}')
+    return 4, failures + (not ok) + (not missing_ok) + (not linux_ok)
 
 
 def provenance_controls(directory: Path, target: str) -> tuple[int, int]:
@@ -3253,8 +3282,15 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         (TEST_CHECK_INVENTORY, 'dev/verify/aeneas/lean/lakefile.toml'),
         (TEST_CHECK_INVENTORY, 'src/runtime/eval/indexed/full.rs'),
         (TEST_CHECK_INVENTORY, 'crates/xsh-registry/src/stream_parameters.rs'),
+        (TEST_GATES, 'core/tests/test-lslocks.xsh'),
+        (TEST_GATES, 'core/tests/test-awk.xsh'),
+        (TEST_GATES, 'core/tests/test-chown.xsh'),
+        (TEST_GATES, 'crates/xsh-allocator/Cargo.toml'),
+        (TEST_GATES, 'crates/xsht/src/lib.rs'),
+        (TEST_GATES, 'crates/xsh-allocator/tests/allocator.rs'),
         (TEST_TOOLING_TEST, 'tests/xsh/basic.xsh'),
         (TEST_TOOLING_TEST, 'tests/xsh/stdlib/dns.xsh'),
+        ('dev/tests/test-locale-metadata.xsh', 'src/modules/locale/data.json'),
     ]
     failures = 0
     for source, fixture in cases:
@@ -3427,7 +3463,7 @@ def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple
     that zxsh refuses. REFUSED_CALL is that call, and both authored case files spell it as an escaped byte
     string. Rust checks it clean in a [net, error] proc, an [io, error] proc and an unannotated proc, so it
     needs no effect; every linux.* call, which Z6 owns, requires the process effect and fails the [net, error]
-    proc. When zxsh supports yaml.compose, change both call forms, the two case files and the
+    proc. When zxsh supports syntax.inspect, change both call forms, the two case files and the
     exact-id witness to another effect-free call that Rust can also execute successfully."""
     return native_case_controls(reference, tool, base, 'cases/bpoz202/check-preparation.xsh', {
         'refused_net': 'unsupported',
@@ -3474,7 +3510,7 @@ def preparation_output_control(reference: Path, tool: Path, base: Path) -> bool:
               b'  let status = run.status xsh invalid.xsh\n'
               b'  assert status.exited_with(2)\n'
               b'}\n',
-        'refused.xsh': f'proc refused() [net, error] {{\n  let _ = {REFUSED_CALL}?\n  let _ = {REFUSED_NAMED_CALL}?\n}}\n'.encode(),
+        'refused.xsh': f'proc refused() [net, error] {{\n  let _ = {REFUSED_CALL}\n  let _ = {REFUSED_NAMED_CALL}\n}}\n'.encode(),
         'invalid.xsh': b'let n: Int = "bad"\n',
     }
     events = base / 'events.jsonl'

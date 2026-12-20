@@ -34,7 +34,7 @@ fn parseTrusted(c: Context, pattern: []const u8) Error!Ast {
         if (c.diagnostic) |d| d.* = .{ .span = .{ .start = 0, .end = 0 }, .reason = .pattern_too_long };
         return error.TooLarge;
     }
-    if ((c.syntax.regex_lite_lookaround or c.syntax.regex_lite_finite_reference) and !c.syntax.regex_lite) return notInDialect(c);
+    if ((c.syntax.regex_lite_lookaround or c.syntax.regex_lite_finite_reference or c.syntax.regex_lite_python_classes) and !c.syntax.regex_lite) return notInDialect(c);
     switch (c.syntax.dialect) {
         .ecmascript => {
             if (c.syntax.ignore_whitespace or c.syntax.swap_greed or !c.syntax.utf8 or c.syntax.regex_lite) return notInDialect(c);
@@ -547,7 +547,6 @@ const Parser = struct {
                 return p.fail(start, p.at, .escape_unrecognized);
             },
         };
-        if (in_class and kind == .assertion) return p.fail(start, p.at, .assertion_in_class);
         return kind;
     }
 
@@ -679,12 +678,12 @@ const Parser = struct {
                 try p.openLevel(&levels);
                 continue;
             }
-            const first = try p.classAtom();
+            const first = try p.classAtom(level.start, ignore_whitespace, false);
             // `a-z`, unless the `-` ends the class or begins an operator.
             if (rangeEnd(first) != null and p.peek() == '-' and p.peekAt(1) != ']' and p.peekAt(1) != '-' and p.peekAt(1) != null) {
                 p.at += 1;
                 const end_at = p.at;
-                const last = try p.classAtom();
+                const last = try p.classAtom(level.start, ignore_whitespace, true);
                 const high = rangeEnd(last) orelse return p.fail(end_at, p.at, .class_range_bad_end);
                 const low = rangeEnd(first).?;
                 if (high < low) return p.fail(at, p.at, .class_range_out_of_order);
@@ -756,14 +755,22 @@ const Parser = struct {
     }
 
     /// One item of a class: a literal (escaped or not), a Perl or Unicode class.
-    fn classAtom(p: *Parser) Error!Ast.ClassItem {
+    fn classAtom(p: *Parser, open: u32, ignore_whitespace: bool, range_end: bool) Error!Ast.ClassItem {
         if (p.peek() == '\\') {
+            const start = p.at;
             return switch (try p.escape(true)) {
                 .literal => |cp| .{ .literal = cp },
                 .byte => |b| .{ .byte = b },
                 .perl => |perl| .{ .perl = perl },
                 .unicode => |unicode| .{ .unicode = unicode },
-                else => aegis.assert.never("in a class, escape gives a literal or a class"),
+                .assertion => {
+                    if (range_end) return p.fail(start, p.at, .class_range_bad_end);
+                    p.skipIgnored(ignore_whitespace);
+                    if (p.atEnd()) return p.fail(open, p.at, .unclosed_class);
+                    if (p.peek() == '-' and p.peekAt(1) != ']' and p.peekAt(1) != '-') return p.fail(start, p.at, .class_range_bad_end);
+                    return p.fail(start, p.at, .assertion_in_class);
+                },
+                else => aegis.assert.never("unexpected class escape"),
             };
         }
         return .{ .literal = try p.take() };

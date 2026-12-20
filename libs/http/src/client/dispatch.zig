@@ -81,7 +81,7 @@ pub const RequestOptions = struct {
     /// which body reads fall back to `deadline`. Only `Pool` honors it, and
     /// only on h1; `Client` and h2 exchanges are bounded by `deadline` alone.
     head_timeout: time.OptionalDuration = .none,
-    /// Runs during resolve and between connect poll slices.
+    /// Runs during DNS, connect, handshake, reads and blocked cleartext writes.
     progress: ?transport.Progress = null,
     /// Connect here instead of resolving the URL's host.
     address: ?Io.net.IpAddress = null,
@@ -295,10 +295,10 @@ pub const Client = struct {
     /// closed.
     ///
     /// A stop from `RequestOptions.progress` leaves this function as
-    /// `error.Stopped` from a cleartext dial, `error.Canceled` from a TLS dial,
-    /// or `error.ReadFailed` when it ended a read, with `error.Canceled` on
-    /// `readCause`. The connection is closed by then, so the causes are kept
-    /// for exactly this check.
+    /// `error.Stopped` during DNS or TCP connect, or `error.Canceled` during
+    /// TLS handshake. Interrupted reads and blocked cleartext writes report
+    /// `error.ReadFailed` or `error.WriteFailed` with `error.Canceled` on
+    /// `readCause` or `writeCause`, retained after the connection closes.
     pub fn send(self: *Client, url: Url, options: RequestOptions) !Response {
         var attempt = options;
         var current = url;

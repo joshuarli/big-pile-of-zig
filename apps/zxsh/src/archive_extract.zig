@@ -118,7 +118,7 @@ const Run = struct {
     leaf: [:0]const u8 = "",
     directory_mode: u32 = 0,
     created_anchor: posix.fd_t = no_fd,
-    created: std.ArrayList([]const u8) = .empty,
+    created: std.ArrayList([:0]const u8) = .empty,
     stage_name: ?[:0]const u8 = null,
     stage: posix.fd_t = no_fd,
     known_dirs: std.StringHashMapUnmanaged(void) = .empty,
@@ -186,7 +186,7 @@ const Run = struct {
         for (request.members, filters) |member, *filter| filter.* = try self.normalize(member);
         self.filters = filters;
         if (request.beneath) |root| try self.anchorBeneath(root, request.dest) else try self.anchorFor(request.dest);
-        try self.prepare();
+        errdefer self.abortOutOfMemory();
         self.stageAndPublish() catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             const primary = self.failure;
@@ -198,10 +198,17 @@ const Run = struct {
         };
     }
 
+    fn checkpoint(self: *Run) Error!void {
+        if (self.request.limits.canceled.requested()) return self.fail(.Canceled, null, "operation canceled", .{});
+    }
+
     fn stageAndPublish(self: *Run) Error!void {
+        try self.checkpoint();
+        try self.prepare();
         try self.openStage();
         self.buffer = try self.gpa.alloc(u8, 64 * 1024);
         while (self.listing.next() catch |err| return self.fromListing(err, null)) |meta| try self.apply(meta);
+        try self.checkpoint();
         try self.finishDirectories();
         try self.publish();
     }
@@ -310,31 +317,18 @@ const Run = struct {
             return;
         }
         self.created_anchor = try self.openStrict(self.anchor, parent[0..existing], .Open);
+        try self.created.ensureTotalCapacity(self.state(), parent.len - existing);
         for (existing..parent.len) |depth| {
+            try self.checkpoint();
             const path = parent[existing .. depth + 1];
             const at = try self.locate(self.created_anchor, path, .Open);
             defer at.close();
+            const name = try std.mem.joinZ(self.state(), "/", path);
             const code = posix.errno(c.mkdirat(at.dir, at.leaf, 0o777));
-            if (code != .SUCCESS) {
-                const failure = self.failOs(.Open, code, null, null);
-                try self.withRollback();
-                return failure;
-            }
-            try self.created.append(self.state(), try joinPath(self.state(), path));
+            if (code != .SUCCESS) return self.failOs(.Open, code, null, null);
+            self.created.appendAssumeCapacity(name);
         }
-        self.holder = self.openStrict(self.created_anchor, parent[existing..], .Open) catch |err| {
-            if (err == error.OutOfMemory) return error.OutOfMemory;
-            try self.withRollback();
-            return error.Failed;
-        };
-    }
-
-    fn withRollback(self: *Run) Error!void {
-        const primary = self.failure;
-        if (try self.rollback()) |cleanup| {
-            self.failure = primary;
-            self.failure.message = try std.fmt.allocPrint(self.arena, "{s}; cleanup failed: {s}", .{ primary.message, cleanup });
-        } else self.failure = primary;
+        self.holder = try self.openStrict(self.created_anchor, parent[existing..], .Open);
     }
 
     fn rollback(self: *Run) Error!?[]const u8 {
@@ -343,7 +337,7 @@ const Run = struct {
         while (index > 0) {
             index -= 1;
             const path = self.created.items[index];
-            const code = try self.removeDirAt(self.created_anchor, path);
+            const code = removeDirAt(self.created_anchor, path);
             if (code != .SUCCESS) {
                 if (failures.items.len != 0) try failures.appendSlice(self.arena, "; ");
                 try failures.print(self.arena, "removing {s}: {s}", .{ path, try osMessage(self.arena, code) });
@@ -386,6 +380,19 @@ const Run = struct {
         return self.fail(.Io, null, "could not create a unique staging directory", .{});
     }
 
+    fn abortOutOfMemory(self: *Run) void {
+        if (self.stage_name) |name| {
+            const dir: std.Io.Dir = .{ .handle = self.holder };
+            // ziglint-ignore: Z026 -- failed rollback can leave staging files, but must preserve OutOfMemory.
+            dir.deleteTreeMinStackSize(self.io, name) catch {};
+        }
+        var index = self.created.items.len;
+        while (index > 0) {
+            index -= 1;
+            _ = removeDirAt(self.created_anchor, self.created.items[index]);
+        }
+    }
+
     /// Removes the stage and any ancestors this extraction created; the
     /// text of what could not be removed, or null.
     fn abort(self: *Run) Error!?[]const u8 {
@@ -395,8 +402,8 @@ const Run = struct {
                 _ = c.close(self.stage);
                 self.stage = no_fd;
             }
-            self.stage_name = null;
             const code = try self.removeTree(self.holder, name, 0);
+            self.stage_name = null;
             if (code != .SUCCESS) try failures.print(self.arena, "removing the staging directory: {s}", .{try osMessage(self.arena, code)});
         }
         if (self.created.items.len != 0) {
@@ -415,6 +422,7 @@ const Run = struct {
     // Staging
 
     fn apply(self: *Run, meta: archive_list.Meta) Error!void {
+        try self.checkpoint();
         const full = try self.normalize(meta.name);
         if (!self.selected(full)) return;
         if (full.len <= self.request.strip_components) return;
@@ -443,6 +451,7 @@ const Run = struct {
     fn ensureParents(self: *Run, meta: archive_list.Meta, components: []const []const u8) Error!void {
         if (components.len < 2) return;
         for (1..components.len) |depth| {
+            try self.checkpoint();
             const prefix = components[0..depth];
             const key = try joinPath(self.state(), prefix);
             if (self.known_dirs.contains(key)) continue;
@@ -550,6 +559,7 @@ const Run = struct {
             if (count == 0) break;
             var written: usize = 0;
             while (written < count) {
+                try self.checkpoint();
                 const step = c.write(fd, buffer[written..count].ptr, count - written);
                 const code = posix.errno(step);
                 if (code == .INTR) continue;
@@ -660,6 +670,7 @@ const Run = struct {
             .Exact => 0,
         };
         for (modes.items) |entry| {
+            try self.checkpoint();
             if (self.target == .existing and try self.isDirectory(self.holder, entry.path)) continue;
             const code = try self.setMode(self.stage, entry.path, entry.mode | inherited);
             if (code != .SUCCESS) return self.failOs(.Io, code, null, "setting a directory mode");
@@ -691,6 +702,7 @@ const Run = struct {
     // Publication
 
     fn publish(self: *Run) Error!void {
+        try self.checkpoint();
         const stage_name = self.stage_name.?;
         switch (self.target) {
             .fresh => {
@@ -714,8 +726,8 @@ const Run = struct {
                 };
                 _ = c.close(self.stage);
                 self.stage = no_fd;
-                self.stage_name = null;
                 const code = try self.removeTree(self.holder, stage_name, 0);
+                self.stage_name = null;
                 if (code != .SUCCESS) return self.failOs(.Io, code, null, null);
             },
         }
@@ -751,6 +763,7 @@ const Run = struct {
         if (depth > max_depth) return self.failOs(.Io, .NAMETOOLONG, relative, null);
         const stage_path = try joinTwo(self.state(), self.stage_name.?, relative);
         for (try self.children(self.holder, stage_path)) |child| {
+            try self.checkpoint();
             const path = try joinTwo(self.state(), relative, child.name);
             switch (try self.metadataPath(self.holder, path)) {
                 .errno => |code| if (code != .NOENT) return self.failOs(.Io, code, null, null),
@@ -767,6 +780,7 @@ const Run = struct {
         if (depth > max_depth) return self.failOs(.Io, .NAMETOOLONG, relative, null);
         const stage_path = try joinTwo(self.state(), self.stage_name.?, relative);
         for (try self.children(self.holder, stage_path)) |child| {
+            try self.checkpoint();
             const path = try joinTwo(self.state(), relative, child.name);
             const from = try joinTwo(self.state(), self.stage_name.?, path);
             switch (try self.metadataPath(self.holder, path)) {
@@ -826,10 +840,15 @@ const Run = struct {
         return posix.errno(c.unlinkat(at.dir, at.leaf, c.AT.REMOVEDIR));
     }
 
-    fn removeDirAt(self: *Run, base: posix.fd_t, path: []const u8) Error!posix.E {
-        const at = self.atPath(base, path) catch |err| return if (err == error.OutOfMemory) error.OutOfMemory else self.failure.errno orelse .IO;
-        defer at.close();
-        return posix.errno(c.unlinkat(at.dir, at.leaf, c.AT.REMOVEDIR));
+    fn removeDirAt(base: posix.fd_t, path: [:0]const u8) posix.E {
+        const split = std.mem.lastIndexOfScalar(u8, path, '/') orelse return posix.errno(c.unlinkat(base, path, c.AT.REMOVEDIR));
+        const parent = switch (rootfs.confine.openObservation(base, path[0..split], .directory_no_symlinks)) {
+            .fd => |fd| fd,
+            .errno => |code| return code,
+            .invalid_path => return .INVAL,
+        };
+        defer _ = c.close(parent);
+        return posix.errno(c.unlinkat(parent, path[split + 1 ..], c.AT.REMOVEDIR));
     }
 
     // Handle-relative lookups: every directory on the way is opened without
@@ -1014,6 +1033,69 @@ fn testExtract(tar: []const u8, dest: []const u8, request: Request) !?Failure {
     full.dest = dest;
     const failure = try extract(std.testing.allocator, arena_state.allocator(), std.testing.io, full) orelse return null;
     return .{ .kind = failure.kind, .message = "", .entry = null };
+}
+
+test "archive extraction cancels before publication and rolls back each allocation failure" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    const tar = try testTar(gpa, &.{.{ "pkg/item", '0', "", "value" }});
+    defer gpa.free(tar);
+    const Case = struct {
+        count: usize = 0,
+        stop: ?usize = null,
+
+        fn poll(context: *anyopaque) bool {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            self.count += 1;
+            return self.stop == self.count;
+        }
+
+        fn exercise(heap: Allocator, data: []const u8, stop: ?usize) !usize {
+            var tmp = testing.tmpDir(.{});
+            defer tmp.cleanup();
+            var arena = std.heap.ArenaAllocator.init(heap);
+            defer arena.deinit();
+            var probe: @This() = .{ .stop = stop };
+            const failure = extract(heap, arena.allocator(), testing.io, .{
+                .source = .{ .bytes = data }, .format = .tar, .dest = "parent/new/out", .beneath = tmp.dir.handle,
+                .limits = .{ .canceled = .{ .scoped = .{ .context = &probe, .check = poll } } },
+            }) catch |err| {
+                try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, "parent").errno);
+                return err;
+            };
+            if (stop != null) {
+                try testing.expectEqual(archive_codec.ErrorKind.Canceled, failure.?.kind);
+                try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, "parent").errno);
+            } else {
+                try testing.expect(failure == null);
+                try testing.expect(lstat(tmp.dir.handle, "parent/new/out/pkg/item") == .stat);
+            }
+            return probe.count;
+        }
+
+        fn allocation(heap: Allocator, data: []const u8) !void {
+            _ = try exercise(heap, data, null);
+        }
+    };
+    const last = try Case.exercise(gpa, tar, null);
+    try testing.expect(last > 2);
+    _ = try Case.exercise(gpa, tar, last);
+    try testing.checkAllAllocationFailures(gpa, Case.allocation, .{tar});
+}
+
+test "parallel archive input rejects a FIFO without waiting for a writer" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectEqual(@as(c_int, 0), mkfifoat(tmp.dir.handle, "pipe", 0o600));
+    const pipe = try std.fmt.allocPrintSentinel(arena.allocator(), ".zig-cache/tmp/{s}/pipe", .{tmp.sub_path}, 0);
+    const failure = try extract(std.testing.allocator, arena.allocator(), std.testing.io, .{
+        .source = .{ .path = pipe }, .format = .tar, .dest = "out", .beneath = tmp.dir.handle,
+        .limits = .{ .regular_file_only = true },
+    });
+    try std.testing.expectEqual(archive_codec.ErrorKind.Unsupported, failure.?.kind);
+    try std.testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, "out").errno);
 }
 
 test "archive extract preserves the inherited set-group-ID bit" {

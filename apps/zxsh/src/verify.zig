@@ -191,6 +191,13 @@ fn verifyCallEntrypoints(p: ir.Program, view: ir.types.View, function: ir.Functi
 /// Checks the direct call graph. Workers must also check each resolved
 /// closed_call and proc_call target with workerCode before entering it.
 pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfMemory}!bool {
+    return try workerRefusal(gpa, p, root) == null;
+}
+
+const WorkerRefusal = struct { function: []const u8, operation: []const u8 };
+
+/// The function name borrows the program's storage. The operation is a static tag name.
+pub fn workerRefusal(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfMemory}!?WorkerRefusal {
     var seen = try std.DynamicBitSetUnmanaged.initEmpty(gpa, p.functions.len);
     defer seen.deinit(gpa);
     var pending: std.ArrayList(u32) = .empty;
@@ -207,19 +214,19 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 }
             },
             .host_call => {
-                const call = std.enums.fromInt(host.Call, inst.c) orelse return false;
-                if (!call.signature().worker_supported) return false;
+                const call = std.enums.fromInt(host.Call, inst.c) orelse return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) };
+                if (!call.signature().worker_supported) return .{ .function = p.functions[index].name, .operation = @tagName(call) };
             },
-            .process_call => if (std.enums.fromInt(ir.ProcessCall, inst.c) == null) return false,
-            .io_stdin_bytes, .fs_cwd, .process_script_path, .path_stream, .path_lines_open,
+            .process_call => if (std.enums.fromInt(ir.ProcessCall, inst.c) == null) return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
+            .io_stdin_bytes, .process_script_path, .path_stream, .path_lines_open,
             .test_stop, .test_timeout, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .main_arity,
-            .pure_call, .run_stream, .tempdir_enter => return false,
+            .pure_call, .run_stream, .tempdir_enter => return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
             else => {},
         };
     }
-    return true;
+    return null;
 }
 
 fn streamHeight(p: ir.Program, index: u32, active: []bool, heights: []u8, depth: usize) ?u8 {
@@ -505,6 +512,22 @@ fn fits(r: ir.Range, len: usize) bool {
 fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
     const table: ir.types.View = .{ .descs = p.types };
     if (table.malformed()) |reason| return .{ .function = 0, .inst = ir.none, .reason = reason };
+    for (p.code) |inst| {
+        if (inst.op != .host_call) continue;
+        const call = std.enums.fromInt(host.Call, inst.c) orelse continue;
+        const signature = call.signature();
+        if (signature.failure != .codec and !signature.readsCodec()) continue;
+        const codec = @import("host_codec_sequence.zig");
+        var found = false;
+        for (p.types, 0..) |desc, index| {
+            if (!codec.isErrorFamily(table, @enumFromInt(index))) continue;
+            if (found) return .{ .function = 0, .inst = ir.none, .reason = "duplicate CodecError family" };
+            if (!codec.validErrorLayout(table, desc.error_family)) return .{ .function = 0, .inst = ir.none, .reason = "invalid CodecError layout" };
+            found = true;
+        }
+        if (!found) return .{ .function = 0, .inst = ir.none, .reason = "missing CodecError for codec operation" };
+        break;
+    }
     if (p.cli == null and p.cli_entries.len != 0) return .{ .function = 0, .inst = ir.none, .reason = "cli entries without parameters" };
     if (p.cli != null and p.cli_entries.len == 0) return .{ .function = 0, .inst = ir.none, .reason = "cli parameters without entries" };
     var next_cli_param: usize = 0;

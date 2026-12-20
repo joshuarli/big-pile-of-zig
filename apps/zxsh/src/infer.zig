@@ -143,7 +143,23 @@ pub const Solver = struct {
             if (bound != .ok) return bound;
             return self.conflict(expected, actual, span);
         };
+        const view = self.table.view();
+        if (!self.table.isOpen(expected) and self.table.isOpen(actual) and view.rawDesc(expected) == .record and view.rawDesc(actual) == .record)
+            return self.unifyRecord(expected, actual, span, 0, true);
         return self.unify(left, right, span);
+    }
+
+    fn unifyRecord(self: *Solver, left: Type, right: Type, span: Span, depth: usize, parameter: bool) error{OutOfMemory}!Outcome {
+        const expected = self.table.desc(self.resolve(left)).record;
+        const actual = self.table.desc(self.resolve(right)).record;
+        if (expected.len != actual.len) return self.conflict(left, right, span);
+        for (expected, actual) |x, y| {
+            if (!std.mem.eql(u8, x.name, y.name)) return self.conflict(left, right, span);
+            if (parameter and y.ty == .null and self.table.view().isOptional(x.ty)) continue;
+            const result = try self.unifyAt(x.ty, y.ty, span, depth + 1);
+            if (result != .ok) return result;
+        }
+        return .ok;
     }
 
     fn unifyAt(self: *Solver, left: Type, right: Type, span: Span, depth: usize) error{OutOfMemory}!Outcome {
@@ -181,16 +197,7 @@ pub const Solver = struct {
                     if (first != .ok) return first;
                     return self.unifyAt(m.value, bd.map.value, span, depth + 1);
                 },
-                .record => |fields| {
-                    if (fields.len == bd.record.len) {
-                        for (fields, bd.record) |x, y| {
-                            if (!std.mem.eql(u8, x.name, y.name)) return self.conflict(left, right, span);
-                            const result = try self.unifyAt(x.ty, y.ty, span, depth + 1);
-                            if (result != .ok) return result;
-                        }
-                        return .ok;
-                    }
-                },
+                .record => return self.unifyRecord(left, right, span, depth, false),
                 else => {},
             }
         }

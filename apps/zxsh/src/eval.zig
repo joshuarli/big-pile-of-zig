@@ -299,6 +299,7 @@ pub const Host = struct {
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
     trace: ?*RuntimeTrace = null,
+    test_coverage: ?TestCoverage = null,
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
     /// the test runner installs one.
     scripts: ?ScriptHost = null,
@@ -384,6 +385,23 @@ pub fn writeInvocationRecords(arena: std.mem.Allocator, io: std.Io, root: []cons
         else => return err,
     };
 }
+
+/// One bit per instruction in the test program. The supervisor reads the
+/// bitmap only after joining the evaluator and its workers.
+pub const TestCoverage = struct {
+    code: []const ir.Inst,
+    bits: []u8,
+
+    pub fn size(code: []const ir.Inst) usize {
+        return (code.len + 7) / 8;
+    }
+
+    fn mark(self: TestCoverage, code: []const ir.Inst, pc: usize) void {
+        if (code.ptr != self.code.ptr) return;
+        const mask = @as(u8, 1) << @as(u3, @truncate(pc));
+        _ = @atomicRmw(u8, &self.bits[pc / 8], .Or, mask, .monotonic);
+    }
+};
 
 pub const ScriptHost = struct {
     records: ?*std.ArrayList(InvocationRecord) = null,
@@ -2445,6 +2463,39 @@ test "a claimed worker delayed past another failure stops at the first interrupt
         }
         try testing.expectEqual(@as(usize, 0), stage.stop.cutoff.load(.acquire));
     }
+}
+
+test "archive checkpoints retain worker stop and inherited deadline through cleanup" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const memory = arena.allocator();
+    const env = std.process.Environ.Map.init(memory);
+    var output = std.Io.Writer.Allocating.init(memory);
+    const machine: Machine = .{
+        .arena = memory, .heap = memory, .p = undefined,
+        .host = .{
+            .io = testing.io, .gpa = memory, .env = &env, .out = &output.writer, .err = &output.writer,
+            .source = try Source.init(memory, "archive.xsh", ""), .args = &.{}, .executable = "zxsh",
+        },
+    };
+    var stage: ParallelStage = .{ .parent = &machine, .slots = &.{}, .input = &.{}, .output = &.{}, .function = 0, .span = 0 };
+    var worker: ParallelWorker = .{ .stage = &stage, .machine = machine, .arena = .init(memory), .environment = .{ .base = &env } };
+    defer worker.arena.deinit();
+    worker.machine.parallel_worker = &worker;
+    try worker.machine.frames.append(memory, .{ .func = 0, .base = 0, .pc = 0, .ret_slot = 0, .call_span = 0, .cleanup_base = 0 });
+    var probe: Machine.ArchiveCheckpoint = .{ .machine = &worker.machine, .span = 0 };
+    try testing.expect(!Machine.ArchiveCheckpoint.canceled(&probe));
+    worker.machine.inherited_deadline = Machine.timeoutDeadline(testing.io, 0);
+    try testing.expect(Machine.ArchiveCheckpoint.canceled(&probe));
+    try testing.expect(probe.cause.? == error.WithinExpired);
+    worker.machine.inherited_deadline = null;
+    try testing.expect(Machine.ArchiveCheckpoint.canceled(&probe));
+    probe.cause = null;
+    stage.stop.report(0, .failure);
+    try testing.expect(Machine.ArchiveCheckpoint.canceled(&probe));
+    try testing.expect(probe.cause.? == error.Failed);
+    try testing.expect(worker.canceled);
 }
 
 test "worker interruption points precede new statements, calls, loops, effects and cleanup" {
@@ -4570,15 +4621,16 @@ const Machine = struct {
 
     fn tomlCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         switch (call) {
-            .toml_decode => return self.tomlDecode(scratch, args.get(0).?.str.bytes, span),
+            .toml_decode => return self.tomlDecode(scratch, args.get(0).?.str.bytes, .{ .format = "toml" }, span),
             .toml_encode => return self.tomlEncode(scratch, args.get(0).?, tomlSource(args.get(1)), span),
             .toml_declared_keys => return self.tomlKeys(scratch, args.get(0).?.str.bytes, args.get(1), span),
             .toml_read => {
-                const text = switch (try self.readCodecText(scratch, args.path(0), span)) {
+                const context: CodecContext = .{ .format = "toml", .path = args.get(0).? };
+                const text = switch (try self.readCodecTextWithContext(scratch, args.path(0), context, span)) {
                     .text => |text| text,
-                    .failed => |failed| return failed,
+                    .failed => |failed| return self.contextualCodecResult(failed, context, span),
                 };
-                return self.tomlDecode(scratch, text, span);
+                return self.tomlDecode(scratch, text, context, span);
             },
             .toml_write => {
                 const encoded = try self.tomlEncode(scratch, args.get(1).?, null, span);
@@ -4594,32 +4646,32 @@ const Machine = struct {
         }
     }
 
-    fn tomlFailure(self: *Machine, diagnostic: *const toml_lib.Diagnostics, span: u32) Error!Slot {
-        const kind: []const u8 = switch (diagnostic.kind) {
-            .syntax => "CodecError.Syntax",
-            .duplicate_key => "CodecError.DuplicateKey",
-            .overflow => "CodecError.Overflow",
-            .limit => "CodecError.Limit",
-            .unsupported_value => "CodecError.UnsupportedValue",
+    fn tomlFailure(self: *Machine, diagnostic: *const toml_lib.Diagnostics, context: CodecContext, span: u32) Error!Slot {
+        const kind: codec_sequence.Kind = switch (diagnostic.kind) {
+            .syntax => .Syntax,
+            .duplicate_key => .DuplicateKey,
+            .overflow => .Overflow,
+            .limit => .Limit,
+            .unsupported_value => .UnsupportedValue,
         };
-        return self.failureValue(diagnostic.message(), kind, span);
+        return self.contextualCodecError(kind, context, .{ .line = diagnostic.line, .column = diagnostic.column, .offset = diagnostic.span.start }, diagnostic.message(), span);
     }
 
     const TomlDocument = union(enum) { document: toml_lib.Document, failed: Slot };
 
-    fn tomlDocument(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!TomlDocument {
+    fn tomlDocument(self: *Machine, scratch: std.mem.Allocator, text: []const u8, context: CodecContext, span: u32) Error!TomlDocument {
         var diagnostic: toml_lib.Diagnostics = .empty;
         var events = toml_lib.parseToEvents(scratch, text, .{}, &diagnostic) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
-            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+            return .{ .failed = try self.tomlFailure(&diagnostic, context, span) };
         };
         defer events.deinit();
         for (events.items.items) |event| if (event == .float and !std.math.isFinite(event.float)) {
-            return .{ .failed = try self.failureValue("non-finite floats are not representable", "CodecError.Overflow", span) };
+            return .{ .failed = try self.contextualCodecError(.Overflow, context, .{}, "non-finite floats are not representable", span) };
         };
         const document = toml_lib.parseFromSliceLeaky(scratch, text, .{ .diagnostics = &diagnostic, .preserve_numeric_utc = true }) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
-            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+            return .{ .failed = try self.tomlFailure(&diagnostic, context, span) };
         };
         return .{ .document = document };
     }
@@ -4657,8 +4709,8 @@ const Machine = struct {
         };
     }
 
-    fn tomlDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!Slot {
-        const document = switch (try self.tomlDocument(scratch, text, span)) {
+    fn tomlDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, context: CodecContext, span: u32) Error!Slot {
+        const document = switch (try self.tomlDocument(scratch, text, context, span)) {
             .document => |document| document,
             .failed => |failed| return failed,
         };
@@ -4666,7 +4718,7 @@ const Machine = struct {
     }
 
     fn tomlKeys(self: *Machine, scratch: std.mem.Allocator, text: []const u8, path: ?Slot, span: u32) Error!Slot {
-        const document = switch (try self.tomlDocument(scratch, text, span)) {
+        const document = switch (try self.tomlDocument(scratch, text, .{ .format = "toml" }, span)) {
             .document => |document| document,
             .failed => |failed| return failed,
         };
@@ -4739,7 +4791,8 @@ const Machine = struct {
     }
 
     fn tomlEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, source: ?[]const u8, span: u32) Error!Slot {
-        if (source) |text| switch (try self.tomlDocument(scratch, text, span)) {
+        const context: CodecContext = .{ .format = "toml" };
+        if (source) |text| switch (try self.tomlDocument(scratch, text, context, span)) {
             .failed => |failed| return failed,
             .document => {},
         };
@@ -4758,19 +4811,231 @@ const Machine = struct {
             error.NestingTooDeep => return self.failureValue("codec nesting exceeds 127", "CodecError.Limit", span),
         };
         if (source) |text| {
-            const desired = switch (try self.tomlDocument(scratch, output.written(), span)) {
+            const desired = switch (try self.tomlDocument(scratch, output.written(), context, span)) {
                 .document => |document| document,
                 .failed => |failed| return failed,
             };
             var diagnostic: toml_lib.Diagnostics = .empty;
             const edited = toml_lib.encodeWithSource(scratch, text, desired.root, &diagnostic) catch |err| switch (err) {
                 error.OutOfMemory, error.WriteFailed => return error.OutOfMemory,
-                error.SyntaxError => return self.tomlFailure(&diagnostic, span),
+                error.SyntaxError => return self.tomlFailure(&diagnostic, context, span),
                 error.CannotRepresent => return self.failureValue("source-preserving encoding could not represent the requested edits", "CodecError.Schema", span),
             };
             return self.successValue(try self.ownStr(try self.heap.dupe(u8, edited)));
         }
         return self.successValue(try self.ownStr(try self.heap.dupe(u8, output.written())));
+    }
+
+    const YamlParser = @import("yaml").Parser;
+    const YamlCost = struct { events: usize = 0, bytes: usize = 0 };
+    const YamlNode = struct {
+        event: YamlParser.Event,
+        index: usize,
+        children: std.ArrayList(usize) = .empty,
+        before: YamlCost,
+        target: ?usize = null,
+    };
+
+    fn yamlProblem(self: *Machine, kind: codec_sequence.Kind, mark: YamlParser.Mark, message: []const u8, span: u32) Error!Slot {
+        return self.contextualCodecError(kind, .{ .format = "yaml" }, .{
+            .line = mark.line + 1, .column = mark.column + 1, .offset = mark.offset,
+        }, message, span);
+    }
+
+    fn yamlCompose(self: *Machine, scratch: std.mem.Allocator, text: []const u8, source: bool, result_type: ir.Type, span: u32) Error!Slot {
+        if (text.len > codec_sequence.input_limit) return self.contextualCodecError(.Limit, .{ .format = "yaml" }, .{}, "codec input exceeds 64 MiB", span);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.item(view.item(view.desc(result_type).typed_result.item))).record;
+        var parser = YamlParser.init(scratch, text);
+        defer parser.deinit();
+        parser.scanner.max_depth = 128;
+        const docs = try self.newList(&.{}, 0);
+        defer self.release(.{ .list = docs });
+        var stack: std.ArrayList(YamlNode) = .empty;
+        var anchors: std.StringHashMapUnmanaged(usize) = .empty;
+        var costs: std.ArrayList(YamlCost) = .empty;
+        var total: YamlCost = .{};
+        var last_end: YamlParser.Mark = .{};
+        var replayed: usize = 0;
+        var output: usize = 9;
+        while (true) {
+            const event = parser.next() catch |err| {
+                if (err == error.OutOfMemory) return error.OutOfMemory;
+                const mark = parser.diagnostic.mark;
+                const message = if (mark.offset < text.len and (text[mark.offset] == ']' or text[mark.offset] == '}') and
+                    (stack.items.len == 0 or !yamlFlow(stack.items[stack.items.len - 1].event)))
+                    "unexpected end of flow collection" else parser.diagnostic.message;
+                return self.yamlProblem(if (err == error.DepthLimit) .Limit else .Syntax, mark, message, span);
+            };
+            var end = event.end;
+            var node: YamlNode = .{ .event = event, .before = total, .index = costs.items.len };
+            switch (event.data) {
+                .stream_start => continue,
+                .stream_end => return self.successValue(share(.{ .list = docs })),
+                .document_start => |doc| {
+                    if (doc.version) |v| {
+                        if (v.major != 1 or v.minor != 2) return self.yamlProblem(.Syntax, event.start, "expected YAML version 1.2", span);
+                    }
+                    if (docs.items.items.len >= codec_sequence.item_limit) return self.yamlProblem(.Limit, event.start, "too many YAML documents", span);
+                    try docs.items.ensureUnusedCapacity(self.heap, 1);
+                    docs.items.appendAssumeCapacity(.{ .list = try self.newList(&.{}, 0) });
+                    output += 9;
+                    continue;
+                },
+                .document_end => {
+                    anchors.clearRetainingCapacity();
+                    costs.clearRetainingCapacity();
+                    continue;
+                },
+                .mapping_end, .sequence_end => {
+                    node = stack.pop().?;
+                    if (!yamlFlow(node.event)) end = last_end;
+                    total.events += 1;
+                },
+                .alias => |name| {
+                    const target = anchors.get(name) orelse return self.yamlProblem(.Syntax, event.start, try std.fmt.allocPrint(scratch, "found undefined alias '{s}'", .{name}), span);
+                    const cost = costs.items[target];
+                    if (cost.events == 0) return self.yamlProblem(.Syntax, event.start, try std.fmt.allocPrint(scratch, "recursive alias '{s}'", .{name}), span);
+                    replayed += cost.events;
+                    total.events += cost.events;
+                    total.bytes += cost.bytes;
+                    if (replayed > 10_000 or total.bytes > codec_sequence.output_limit) return self.yamlProblem(.Limit, event.start, "YAML alias replay limit exceeded", span);
+                    if (!source) {
+                        last_end = end;
+                        try stack.items[stack.items.len - 1].children.append(scratch, target);
+                        continue;
+                    }
+                    node.target = target;
+                },
+                .scalar, .mapping_start, .sequence_start => {
+                    if (yamlProperties(event).anchor) |name| try anchors.put(scratch, name, node.index);
+                    total.events += 1;
+                    if (event.data == .scalar) {
+                        const scalar = event.data.scalar;
+                        if (scalar.token_start == null and (scalar.properties.anchor != null or scalar.properties.tag != null)) {
+                            end = yamlEmptyPosition(scratch, text, end);
+                        }
+                        node.event.start = scalar.token_start orelse end;
+                        const len = event.data.scalar.value.len;
+                        total.bytes += len;
+                        if (len > 16 * 1024 * 1024 or total.bytes > codec_sequence.output_limit) return self.yamlProblem(.Limit, event.start, "YAML scalar byte limit exceeded", span);
+                    }
+                },
+            }
+            const nodes = docs.items.items[docs.items.items.len - 1].list;
+            if (node.index == costs.items.len) {
+                if (stack.items.len != 0) try stack.items[stack.items.len - 1].children.append(scratch, node.index);
+                try costs.append(scratch, .{});
+                try nodes.items.append(self.heap, .none);
+                if (event.data == .mapping_start or event.data == .sequence_start) {
+                    try stack.append(scratch, node);
+                    continue;
+                }
+            }
+            costs.items[node.index] = .{ .events = total.events - node.before.events, .bytes = total.bytes - node.before.bytes };
+            last_end = end;
+            const value = try self.yamlNodeRecord(fields, node, end);
+            nodes.items.items[node.index] = value;
+            output += codecItemCost(value);
+            if (output > codec_sequence.output_limit) return self.yamlProblem(.Limit, event.start, "YAML composition exceeds output limit", span);
+        }
+    }
+
+    fn yamlEmptyPosition(scratch: std.mem.Allocator, text: []const u8, after_properties: YamlParser.Mark) YamlParser.Mark {
+        var scanner = @import("yaml").Scanner.init(scratch, text);
+        defer scanner.deinit();
+        scanner.mark = after_properties;
+        while (scanner.mark.offset < text.len) {
+            switch (scanner.ch(0)) {
+                ' ', '\t' => scanner.skip(),
+                '\r', '\n' => scanner.skipBreak(),
+                '#' => while (scanner.mark.offset < text.len and scanner.ch(0) != '\r' and scanner.ch(0) != '\n') scanner.skip(),
+                else => break,
+            }
+        }
+        return scanner.mark;
+    }
+
+    fn yamlProperties(event: YamlParser.Event) YamlParser.Event.Properties {
+        return switch (event.data) {
+            .mapping_start, .sequence_start => |collection| collection.properties,
+            .scalar => |scalar| scalar.properties,
+            .alias => .{},
+            else => unreachable,
+        };
+    }
+
+    fn yamlFlow(event: YamlParser.Event) bool {
+        return switch (event.data) {
+            .mapping_start, .sequence_start => |collection| collection.flow,
+            else => unreachable,
+        };
+    }
+
+    fn yamlNodeRecord(self: *Machine, fields: []const ir.types.Field, node: YamlNode, end: YamlParser.Mark) Error!Slot {
+        const start = node.event.start;
+        const props = yamlProperties(node.event);
+        const data = node.event.data;
+        const children = node.children.items;
+        const style: []const u8 = switch (data) {
+            .mapping_start, .sequence_start => if (yamlFlow(node.event)) "flow" else "block",
+            .scalar => |s| switch (s.style) {
+                .single_quoted => "single",
+                .double_quoted => "double",
+                else => @tagName(s.style),
+            },
+            .alias => "",
+            else => unreachable,
+        };
+        const kind: []const u8 = switch (data) {
+            .mapping_start => "mapping",
+            .sequence_start => "sequence",
+            .scalar => "scalar",
+            .alias => "alias",
+            else => unreachable,
+        };
+        const text = switch (data) {
+            .scalar => |s| s.value,
+            .alias => |name| name,
+            else => "",
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        var values: [12]Slot = @splat(.none);
+        defer for (values) |value| self.release(value);
+        for (fields, values[0..fields.len]) |field, *value| {
+            const Field = enum { anchor, column, end_column, end_line, entries, items, kind, line, style, tag, target, text };
+            switch (std.meta.stringToEnum(Field, field.name).?) {
+                .column => value.* = .{ .int = start.column + 1 },
+                .line => value.* = .{ .int = start.line + 1 },
+                .end_column => value.* = .{ .int = end.column + 1 },
+                .end_line => value.* = .{ .int = end.line + 1 },
+                .entries => {
+                    const entries = try self.newList(&.{}, if (data == .mapping_start) children.len / 2 else 0);
+                    value.* = .{ .list = entries };
+                    if (data == .mapping_start) {
+                        const pair = view.desc(view.item(field.ty)).record;
+                        var i: usize = 0;
+                        while (i < children.len) : (i += 2) {
+                            entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(pair, &.{
+                                .{ .int = @intCast(children[i]) }, .{ .int = @intCast(children[i + 1]) },
+                            }) });
+                        }
+                    }
+                },
+                .items => {
+                    const items = try self.newList(&.{}, if (data == .sequence_start) children.len else 0);
+                    value.* = .{ .list = items };
+                    if (data == .sequence_start) for (children) |index| items.items.appendAssumeCapacity(.{ .int = @intCast(index) });
+                },
+                .kind => value.* = try self.ownStr(try self.heap.dupe(u8, kind)),
+                .text => value.* = try self.ownStr(try self.heap.dupe(u8, text)),
+                .style => value.* = try self.ownStr(try self.heap.dupe(u8, style)),
+                .anchor => if (props.anchor) |name| { value.* = try self.ownStr(try self.heap.dupe(u8, name)); },
+                .tag => if (props.tag) |tag| { value.* = try self.ownStr(try self.heap.dupe(u8, tag)); },
+                .target => if (node.target) |target| { value.* = .{ .int = @intCast(target) }; },
+            }
+        }
+        return .{ .record = try self.newRecord(fields, values[0..fields.len]) };
     }
 
     fn yamlCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
@@ -5367,7 +5632,11 @@ const Machine = struct {
                 return self.codecDecode(scratch, format, bytes, context, span);
             },
             .codec_read => {
-                const text = switch (try self.readCodecTextWithContext(scratch, args.path(1), context, span)) {
+                const input = if (self.parallel_worker != null)
+                    try self.workerCodecText(scratch, args.path(1), context, span)
+                else
+                    try self.readCodecTextWithContext(scratch, args.path(1), context, span);
+                const text = switch (input) {
                     .text => |text| text,
                     .failed => |failed| return failed,
                 };
@@ -5426,7 +5695,7 @@ const Machine = struct {
             .csv => self.tableDecode(scratch, text, .csv, ',', true, span),
             .tsv => self.tableDecode(scratch, text, .tsv, '\t', true, span),
             .yaml => self.yamlDecode(scratch, text, span),
-            .toml => self.tomlDecode(scratch, text, span),
+            .toml => self.tomlDecode(scratch, text, context, span),
         };
     }
 
@@ -5448,6 +5717,43 @@ const Machine = struct {
 
     const CodecText = union(enum) { text: []const u8, failed: Slot };
 
+    fn workerCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: CodecContext, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!CodecText {
+        try self.checkInputWait();
+        const name = try self.hostPath(scratch, path);
+        const fd = switch (hostOpen(name, .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true }, 0)) {
+            .fd => |fd| fd,
+            .errno => |code| return .{ .failed = try self.pathErrnoFailure("fs-read", code, path, span) },
+        };
+        defer _ = std.c.close(fd);
+        const stat = switch (hostStat(fd, null, false)) {
+            .stat => |stat| stat,
+            .errno => |code| return .{ .failed = try self.pathErrnoFailure("fs-read", code, path, span) },
+        };
+        const kind = stat.mode & std.posix.S.IFMT;
+        if (kind == std.posix.S.IFDIR) return .{ .failed = try self.pathErrnoFailure("fs-read", .ISDIR, path, span) };
+        if (kind != std.posix.S.IFREG) return self.fail(.{ .dynamic_unsupported = .{
+            .message = "codec.read in a parallel worker requires a regular file", .span = span,
+        } });
+        const limit = (json_codec.Options{}).input_limit;
+        var bytes: std.ArrayList(u8) = .empty;
+        if (stat.size > 0 and stat.size <= limit) try bytes.ensureTotalCapacityPrecise(scratch, @intCast(stat.size));
+        var buffer: [16384]u8 = undefined;
+        while (true) {
+            try self.checkInputWait();
+            const count = std.c.read(fd, &buffer, buffer.len);
+            switch (std.posix.errno(count)) {
+                .SUCCESS => {},
+                .INTR => continue,
+                else => |code| return .{ .failed = try self.pathErrnoFailure("fs-read", code, path, span) },
+            }
+            if (count == 0) break;
+            const n: usize = @intCast(count);
+            if (n > limit - bytes.items.len) return .{ .failed = try self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span) };
+            try bytes.appendSlice(scratch, buffer[0..n]);
+        }
+        return self.validateCodecText(bytes.items, context, span);
+    }
+
     fn readCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, span: u32) Error!CodecText {
         return self.readCodecTextWithContext(scratch, path, null, span);
     }
@@ -5461,6 +5767,10 @@ const Machine = struct {
             error.StreamTooLong => return .{ .failed = try self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span) },
             else => return .{ .failed = try self.pathFailure("fs-read", err, path, span) },
         };
+        return self.validateCodecText(bytes, context, span);
+    }
+
+    fn validateCodecText(self: *Machine, bytes: []const u8, context: ?CodecContext, span: u32) Error!CodecText {
         if (!std.unicode.utf8ValidateSlice(bytes)) return .{ .failed = if (context) |source|
             try self.contextualCodecError(.Encoding, source, .{ .offset = source_mod.invalidUtf8Offset(bytes) }, "invalid UTF-8", span)
         else
@@ -5794,18 +6104,12 @@ const Machine = struct {
     }
 
     fn regexReplace(self: *Machine, pattern: []const u8, text: []const u8, replacement: []const u8, span: u32) (Error || error{Failed})!Slot {
-        var compiled = @import("regex_literal.zig").compile(self.heap, pattern) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
-        };
-        defer compiled.deinit();
-        var cache = try compiled.cache(self.heap);
-        defer cache.deinit();
-        const groups = try self.heap.alloc(?regex.Span, compiled.captureCount());
+        const search = try self.cachedRegexSearch(pattern, span);
+        const groups = try self.heap.alloc(?regex.Span, search.compiled.captureCount());
         defer self.heap.free(groups);
         var output: std.Io.Writer.Allocating = .init(self.heap);
         defer output.deinit();
-        _ = compiled.replace(&cache, &output.writer, text, replacement, groups, null) catch |err| switch (err) {
+        _ = search.compiled.replace(&search.cache, &output.writer, text, replacement, groups, null) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
             else => return self.propagate("RegexError", "regular expression input is too large", span),
         };
@@ -8490,7 +8794,7 @@ const Machine = struct {
             .force = args.flag(6, false),
         }, &attempts, &replaced) catch |err| switch (err) {
             error.ShutdownPending => {
-                if (self.pendingHook() != null or self.hook_frame != null) return err;
+                if (self.pendingHook() != null or self.hook_frame != null or self.shutdown_handled) return err;
                 const message = try std.fmt.allocPrint(scratch, "fs.copy_file was canceled by signal {d}", .{shutdown.primary.load(.acquire)});
                 const failure = try self.failureValue(message, "canceled", span);
                 failure.result_fail.plan_shutdown = true;
@@ -8541,10 +8845,12 @@ const Machine = struct {
             .errno => |code| return refuse.errno(code),
         };
         if (!copyableKind(source_stat.mode)) return refuse.message("source is not a regular file, FIFO, or device");
+        var destination_fifo: ?HostStat = null;
         var existed = switch (hostStat(-1, dest, true)) {
             .stat => |existing| existed: {
                 if (existing.dev == source_stat.dev and existing.ino == source_stat.ino) return refuse.message("source and destination are the same file");
                 if (!copyableKind(existing.mode)) return refuse.message("destination is not a regular file, FIFO, or device");
+                if (builtin.os.tag == .linux and existing.mode & std.posix.S.IFMT == std.posix.S.IFIFO) destination_fifo = existing;
                 break :existed true;
             },
             .errno => |code| switch (code) {
@@ -8559,7 +8865,8 @@ const Machine = struct {
                 else => return refuse.errno(code),
             },
         };
-        const nonblocking = options.reflink == .always;
+        const clone_only = options.reflink == .always;
+        const nonblocking = builtin.os.tag == .linux or clone_only;
         const input = std.c.open(source, .{ .ACCMODE = .RDONLY, .NONBLOCK = nonblocking, .CLOEXEC = true });
         if (input < 0) return refuse.errno(std.posix.errno(input));
         defer _ = std.c.close(input);
@@ -8568,11 +8875,36 @@ const Machine = struct {
             .errno => |code| return refuse.errno(code),
         };
         if (!copyableKind(opened.mode)) return refuse.message("source is not a regular file, FIFO, or device");
+        if (builtin.os.tag == .linux and !clone_only and opened.mode & std.posix.S.IFMT == std.posix.S.IFIFO) {
+            if (try self.waitCopyWriter(input)) |code| return refuse.errno(code);
+        }
+        if (builtin.os.tag == .linux and !clone_only) {
+            if (restoreCopyDevice(input, opened)) |code| return refuse.errno(code);
+        }
         const mode: std.c.mode_t = @intCast(options.mode orelse (opened.mode & 0o777));
         const output_flags: std.c.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = !options.overwrite, .NONBLOCK = nonblocking, .CLOEXEC = true };
-        var output = std.c.open(dest, output_flags, mode);
+        var output = if (destination_fifo != null and options.overwrite and !clone_only)
+            std.c.open(dest, .{ .ACCMODE = .WRONLY, .NONBLOCK = true, .CLOEXEC = true })
+        else
+            std.c.open(dest, output_flags, mode);
+        if (destination_fifo) |original| {
+            while (output < 0 and !clone_only and std.posix.errno(output) == .NXIO) {
+                try self.checkInputWait();
+                var delay: [0]std.posix.pollfd = .{};
+                const result = std.c.poll(&delay, 0, 10);
+                if (result < 0 and std.posix.errno(result) != .INTR) return refuse.errno(std.posix.errno(result));
+                try self.checkInputWait();
+                switch (hostStat(-1, dest, true)) {
+                    .stat => |current| if (!sameFifo(original, current)) return refuse.message("destination FIFO changed while waiting"),
+                    .errno => |code| return refuse.errno(code),
+                }
+                output = std.c.open(dest, .{ .ACCMODE = .WRONLY, .NONBLOCK = true, .CLOEXEC = true });
+                if (output < 0 and std.posix.errno(output) != .NXIO) return refuse.errno(std.posix.errno(output));
+            }
+        }
         if (output < 0) {
             const code = std.posix.errno(output);
+            if (builtin.os.tag == .linux and !clone_only and code == .NXIO) return refuse.errno(code);
             if (!(options.force and options.overwrite and existed)) return refuse.errno(code);
             switch (hostStat(-1, dest, true)) {
                 .stat => |existing| if (existing.dev == opened.dev and existing.ino == opened.ino) return refuse.message("source and destination are the same file"),
@@ -8598,6 +8930,13 @@ const Machine = struct {
             .errno => |code| return refuse.errno(code),
         };
         if (written.dev == opened.dev and written.ino == opened.ino) return refuse.message("source and destination are the same file");
+        if (builtin.os.tag == .linux and !clone_only) {
+            if (written.mode & std.posix.S.IFMT == std.posix.S.IFIFO) {
+                const original = destination_fifo orelse return refuse.message("destination FIFO changed while waiting");
+                if (!sameFifo(original, written)) return refuse.message("destination FIFO changed while waiting");
+            } else if (destination_fifo != null and !replaced.*) return refuse.message("destination FIFO changed while waiting");
+            if (restoreCopyDevice(output, written)) |code| return refuse.errno(code);
+        }
         if (!copyableKind(written.mode)) return refuse.message("destination is not a regular file, FIFO, or device");
         const outcome: CopyStep = if (written.mode & std.posix.S.IFMT == std.posix.S.IFREG) regular: {
             const truncated = std.posix.errno(std.c.ftruncate(output, 0));
@@ -8606,7 +8945,7 @@ const Machine = struct {
                 _ = std.c.unlink(dest);
             };
             break :regular try self.copyTransfer(scratch, input, output, opened, options, attempts);
-        } else if (options.reflink == .always) cloneAlways(input, output, opened.size) else copySpecial(input, output);
+        } else if (options.reflink == .always) cloneAlways(input, output, opened.size) else try self.copySpecial(input, output);
         switch (outcome) {
             .done => |done| return .{ .done = done },
             .errno => |code| {
@@ -8626,25 +8965,85 @@ const Machine = struct {
         return .{ .errno = .OPNOTSUPP };
     }
 
-    fn copySpecial(input: std.posix.fd_t, output: std.posix.fd_t) CopyStep {
+    fn restoreCopyDevice(fd: std.posix.fd_t, stat: HostStat) ?std.posix.E {
+        const kind = stat.mode & std.posix.S.IFMT;
+        if (kind != std.posix.S.IFCHR and kind != std.posix.S.IFBLK) return null;
+        const flags = std.c.fcntl(fd, std.c.F.GETFL);
+        if (flags < 0) return std.posix.errno(flags);
+        const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
+        const result = std.c.fcntl(fd, std.c.F.SETFL, flags & ~nonblocking);
+        if (result < 0) return std.posix.errno(result);
+        return null;
+    }
+
+    fn sameFifo(original: HostStat, current: HostStat) bool {
+        return current.mode & std.posix.S.IFMT == std.posix.S.IFIFO and current.dev == original.dev and current.ino == original.ino;
+    }
+
+    fn waitCopyWriter(self: *Machine, input: std.posix.fd_t) CopyError!?std.posix.E {
+        const linux = std.os.linux;
+        var probe: [2]std.posix.fd_t = undefined;
+        const created = linux.errno(linux.pipe2(&probe, .{ .CLOEXEC = true }));
+        if (created != .SUCCESS) return created;
+        defer {
+            for (probe) |fd| _ = std.c.close(fd);
+        }
+        // Linux tee distinguishes an idle writer (EAGAIN) from no writer
+        // without consuming a byte. POLLHUP also admits an empty closed stream.
+        const splice_f_nonblock = 2;
+        while (true) {
+            try self.checkInputWait();
+            const count = linux.tee(input, probe[1], 1, splice_f_nonblock);
+            switch (linux.errno(count)) {
+                .INTR => continue,
+                .AGAIN => return null,
+                .SUCCESS => if (count != 0) return null,
+                else => |code| return code,
+            }
+            var fd: std.posix.pollfd = .{ .fd = input, .events = std.posix.POLL.IN, .revents = 0 };
+            const ready = std.c.poll(@ptrCast(&fd), 1, 10);
+            if (ready > 0) return null;
+            if (ready < 0 and std.posix.errno(ready) != .INTR) return std.posix.errno(ready);
+        }
+    }
+
+    fn copyPoll(fd: std.posix.fd_t, events: i16) ?std.posix.E {
+        var descriptor: std.posix.pollfd = .{ .fd = fd, .events = events, .revents = 0 };
+        const result = std.c.poll(@ptrCast(&descriptor), 1, 10);
+        if (result < 0 and std.posix.errno(result) != .INTR) return std.posix.errno(result);
+        return null;
+    }
+
+    fn copySpecial(self: *Machine, input: std.posix.fd_t, output: std.posix.fd_t) CopyError!CopyStep {
         var buffer: [1 << 16]u8 = undefined;
         var copied: i64 = 0;
         while (true) {
+            try self.checkInputWait();
             const read = std.c.read(input, &buffer, buffer.len);
             if (read < 0) {
                 const code = std.posix.errno(read);
                 if (code == .INTR) continue;
+                if (code == .AGAIN) {
+                    if (copyPoll(input, std.posix.POLL.IN)) |failure| return .{ .errno = failure };
+                    continue;
+                }
                 return .{ .errno = code };
             }
             if (read == 0) return .{ .done = .{ .method = .read_write, .bytes = copied, .holes = 0 } };
             var rest = buffer[0..@intCast(read)];
             while (rest.len > 0) {
+                try self.checkInputWait();
                 const count = std.c.write(output, rest.ptr, rest.len);
                 if (count < 0) {
                     const code = std.posix.errno(count);
                     if (code == .INTR) continue;
+                    if (code == .AGAIN) {
+                        if (copyPoll(output, std.posix.POLL.OUT)) |failure| return .{ .errno = failure };
+                        continue;
+                    }
                     return .{ .errno = code };
                 }
+                if (count == 0) return .{ .errno = .IO };
                 rest = rest[@intCast(count)..];
             }
             copied += read;
@@ -9670,6 +10069,9 @@ const Machine = struct {
             .request => |request| request,
             .refused => |refused| return self.netFailure(refused, span),
         };
+        if (self.parallel_worker != null and request.transfer == .download and !request.transfer.download.atomic) {
+            return self.fail(.{ .dynamic_unsupported = .{ .message = "non-atomic parallel downloads are not supported by zxsh yet", .span = span } });
+        }
         const transport = try self.netTransport();
         const agent = switch (try host_http.prepare(&transport.client, scratch, options, host_net.rootBundleRejection)) {
             .agent => |agent| agent,
@@ -9692,11 +10094,19 @@ const Machine = struct {
     fn netAwait(self: *Machine, operation: *net_transport.Operation) error{ Failed, WithinExpired, ShutdownPending }!void {
         const transport = self.net_runtime.?;
         while (transport.poll(&.{operation}) == null) {
-            self.checkInputWait() catch |err| {
+            self.checkNetWait(operation.span) catch |err| {
                 transport.release(operation);
                 return err;
             };
         }
+    }
+
+    fn checkNetWait(self: *Machine, span: u32) error{ Failed, WithinExpired, ShutdownPending }!void {
+        if (self.parallel_worker != null and shutdown.requested() and !self.shutdown_handled and !self.inCleanup() and !self.unwindingDeadline()) {
+            self.shutdown_handled = true;
+            return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "network work was canceled by a signal", .span = span } });
+        }
+        try self.checkInputWait();
     }
 
     /// A finished transfer's response or failure; a program that never reads
@@ -9783,7 +10193,7 @@ const Machine = struct {
             for (active.items) |entry| try waiting.append(scratch, entry.operation);
             const finished = while (true) {
                 if (transport.poll(waiting.items)) |index| break index;
-                try self.checkInputWait();
+                try self.checkNetWait(span);
             };
             const entry = active.swapRemove(finished);
             defer transport.release(entry.operation);
@@ -9836,6 +10246,9 @@ const Machine = struct {
         if (netField(record, "ca_certificate")) |value| options.ca_certificate = try self.netPath(scratch, value, "ca_certificate", span);
         options.cert_file = self.activeEnv().get("SSL_CERT_FILE");
         options.cert_dir = self.activeEnv().get("SSL_CERT_DIR");
+        if (self.parallel_worker != null and options.tls_verify and (options.ca_certificate != null or options.cert_file != null or options.cert_dir != null)) {
+            return self.fail(.{ .dynamic_unsupported = .{ .message = "custom trust paths in a parallel network request are not supported by zxsh yet", .span = span } });
+        }
         return options;
     }
 
@@ -14180,15 +14593,18 @@ const Machine = struct {
         defer buffer.deinit();
         const detail = if (failure.os) |err| try fileErrorDetail(buffer.allocator(), err) else null;
         const raw = if (detail) |host_error| host_error.message else failure.message;
-        const shown = try self.ownStr(try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ @tagName(failure.kind), raw }));
-        errdefer self.release(shown);
-        const message = try self.ownStr(try self.heap.dupe(u8, raw));
-        errdefer self.release(message);
-        const view: ir.types.View = .{ .descs = self.p.types };
-        const fields = try self.heap.dupe(Slot, &.{ message, .none, .none, .none });
-        errdefer self.heap.free(fields);
-        const typed = try self.heap.create(TypedError);
-        typed.* = .{ .refs = 1, .family = view.desc(result_type).typed_result.failure, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = shown.str };
+        const typed = build: {
+            const shown = try self.ownStr(try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ @tagName(failure.kind), raw }));
+            errdefer self.release(shown);
+            const message = try self.ownStr(try self.heap.dupe(u8, raw));
+            errdefer self.release(message);
+            const view: ir.types.View = .{ .descs = self.p.types };
+            const fields = try self.heap.dupe(Slot, &.{ message, .none, .none, .none });
+            errdefer self.heap.free(fields);
+            const value = try self.heap.create(TypedError);
+            value.* = .{ .refs = 1, .family = view.desc(result_type).typed_result.failure, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = shown.str };
+            break :build value;
+        };
         defer self.release(.{ .typed_error = typed });
         const result = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(result);
@@ -14269,8 +14685,9 @@ const Machine = struct {
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
             .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
-            .toml_declared_keys => return self.contextualCodecResult(try self.tomlCall(call, scratch, args, span), .{ .format = "toml" }, span),
-            .toml_decode, .toml_encode, .toml_read, .toml_write => return self.tomlCall(call, scratch, args, span),
+            .toml_encode => return self.contextualCodecResult(try self.tomlCall(call, scratch, args, span), .{ .format = "toml" }, span),
+            .toml_declared_keys, .toml_decode, .toml_read, .toml_write => return self.tomlCall(call, scratch, args, span),
+            .yaml_compose, .yaml_source => return self.yamlCompose(scratch, args.get(0).?.str.bytes, call == .yaml_source, result_type, span),
             .yaml_decode, .yaml_encode, .yaml_read, .yaml_write => return self.yamlCall(call, scratch, args, span),
             .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
             .csv_decode, .csv_encode, .csv_read, .csv_write => return self.csvCall(call, scratch, args, span),
@@ -15334,6 +15751,36 @@ const Machine = struct {
                     if (!isWhiteSpace(c)) end = it.i;
                 }
                 return self.ownStr(try self.heap.dupe(u8, text[0..end]));
+            },
+            .str_nfc, .str_nfd, .str_nfkc, .str_nfkd, .str_remove_combining => {
+                const text = args.get(0).?.str.bytes;
+                const normalization = unicode_text.normalize;
+                var input = std.unicode.Utf8View.initUnchecked(text).iterator();
+                var output: std.ArrayList(u8) = .empty;
+                defer output.deinit(self.heap);
+                if (call == .str_remove_combining) {
+                    while (input.nextCodepointSlice()) |part| {
+                        const scalar = std.unicode.utf8Decode(part) catch unreachable;
+                        if (normalization.combiningClass(scalar) == 0) try output.appendSlice(self.heap, part);
+                    }
+                } else {
+                    const form: normalization.Form = switch (call) {
+                        .str_nfc => .nfc,
+                        .str_nfd => .nfd,
+                        .str_nfkc => .nfkc,
+                        .str_nfkd => .nfkd,
+                        else => unreachable,
+                    };
+                    const points = try scratch.alloc(u21, std.unicode.utf8CountCodepoints(text) catch unreachable);
+                    for (points) |*point| point.* = input.nextCodepoint().?;
+                    const normalized = try normalization.normalize(scratch, form, points);
+                    for (normalized) |point| {
+                        var bytes: [4]u8 = undefined;
+                        const n = std.unicode.utf8Encode(point, &bytes) catch unreachable;
+                        try output.appendSlice(self.heap, bytes[0..n]);
+                    }
+                }
+                return self.ownStr(try output.toOwnedSlice(self.heap));
             },
             .str_ord => {
                 var it = std.unicode.Utf8View.initUnchecked(args.get(0).?.str.bytes).iterator();
@@ -18345,7 +18792,7 @@ const Machine = struct {
         if (self.hook_frame != null) {
             self.forwardOverdueHook();
             if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) return error.ShutdownPending;
-        }
+        } else if (self.shutdown_handled and !self.hook_escalated and shutdown.escalated() and self.activeAction() != null) return error.ShutdownPending;
         try self.checkWorkerStop();
         try self.checkWithin();
         try self.checkTestDeadline();
@@ -18659,8 +19106,10 @@ const Machine = struct {
         transferred = true;
         owns_root = false;
         const value: Slot = .{ .fs_root = resource };
-        errdefer self.release(value);
-        try self.ownHost(value);
+        self.ownHost(value) catch |err| {
+            self.release(value);
+            return err;
+        };
         return self.successValue(value);
     }
 
@@ -19533,7 +19982,7 @@ const Machine = struct {
             for (names, list.list.items.items) |*name, item| name.* = item.path.bytes;
             break :members names;
         } else &.{};
-        var limits: archive_list.Limits = .{ .canceled = archiveCanceled };
+        var limits: archive_list.Limits = .{ .canceled = .{ .poll = archiveCanceled } };
         inline for (.{ "total_output", "entry_output", "entries" }, 4..) |field, index| {
             if (try self.archiveCount(args.get(index), "archive.list", span)) |count| @field(limits, field) = count;
         }
@@ -19579,10 +20028,38 @@ const Machine = struct {
         return self.successValue(.{ .stream = cursor });
     }
 
+    const ArchiveCheckpoint = struct {
+        const Stop = error{ Failed, WithinExpired, ShutdownPending };
+        machine: *Machine,
+        span: u32,
+        cause: ?Stop = null,
+
+        fn check(self: *ArchiveCheckpoint) Stop!void {
+            const machine = self.machine;
+            if (machine.parallel_worker != null and shutdown.requested() and !machine.shutdown_handled and !machine.inCleanup() and !machine.unwindingDeadline()) {
+                machine.shutdown_handled = true;
+                return machine.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "archive extraction was canceled by a signal", .span = self.span } });
+            }
+            try machine.checkInputWait();
+        }
+
+        fn canceled(context: *anyopaque) bool {
+            const self: *ArchiveCheckpoint = @ptrCast(@alignCast(context));
+            if (self.cause == null) self.check() catch |err| {
+                self.cause = err;
+            };
+            return self.cause != null;
+        }
+    };
+
     fn archiveExtract(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, beneath: ?Root, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const operation = if (beneath == null) "archive.extract" else "FsRoot.extract";
         const view: ir.types.View = .{ .descs = self.p.types };
         const o: usize = @intFromBool(beneath != null);
+        const worker = self.parallel_worker != null;
+        if (worker and args.get(o).? == .stream) return self.fail(.{ .dynamic_unsupported = .{ .message = "parallel archive extraction from a process stream is not supported by zxsh yet", .span = span } });
+        var checkpoint: ArchiveCheckpoint = .{ .machine = self, .span = span };
+        try checkpoint.check();
         const format: archive_list.Format = @enumFromInt(args.get(o + 2).?.tag.ordinal);
         var process_input: ?ArchiveProcessInput = null;
         defer if (process_input) |*input| input.deinit();
@@ -19591,7 +20068,10 @@ const Machine = struct {
             .dest = if (beneath == null) try self.hostPath(scratch, args.path(o + 1)) else args.path(o + 1),
             .beneath = if (beneath) |root| root.fd else null,
             .format = format,
-            .limits = .{ .canceled = archiveCanceled },
+            .limits = .{
+                .canceled = .{ .scoped = .{ .context = &checkpoint, .check = ArchiveCheckpoint.canceled } },
+                .regular_file_only = worker,
+            },
         };
         if (args.get(o + 3)) |value| request.compression = @enumFromInt(value.tag.ordinal);
         if (args.get(o + 4)) |list| {
@@ -19608,9 +20088,16 @@ const Machine = struct {
         inline for (.{ "total_output", "entry_output", "entries" }, 11..) |field, index| {
             if (try self.archiveCount(args.get(o + index), operation, span)) |count| @field(request.limits, field) = count;
         }
+        const success = try self.successValue(.unit);
+        var published = false;
+        defer if (!published) self.release(success);
         const extracted = try archive_extract.extract(self.heap, scratch, self.host.io, request);
+        if (checkpoint.cause) |cause| return cause;
         if (process_input) |*input| if (try input.takeFailure()) |failure| return failure;
-        const failure = extracted orelse return self.successValue(.unit);
+        const failure = extracted orelse {
+            published = true;
+            return success;
+        };
         return self.archiveError(.{ .kind = failure.kind, .message = failure.message, .errno = failure.errno, .entry = failure.entry, .offset = failure.offset }, view.desc(result_type).typed_result.failure, format);
     }
 
@@ -19640,17 +20127,20 @@ const Machine = struct {
             defer self.heap.free(shown);
             break :with_offset try std.fmt.allocPrint(self.heap, "{s} (offset {d})", .{ shown, offset });
         } else shown;
-        const contextual = try self.ownStr(display);
-        errdefer self.release(contextual);
-        const text = try self.ownStr(try self.heap.dupe(u8, failure.message));
-        errdefer self.release(text);
-        const format_type = view.present(family.variants[0].fields[1].ty);
-        const entry: Slot = if (failure.entry) |bytes| .{ .path = (try self.ownStr(try self.heap.dupe(u8, bytes))).str } else .none;
-        errdefer self.release(entry);
-        const fields = try self.heap.dupe(Slot, &.{ text, .{ .tag = .{ .declaration = format_type, .ordinal = @intFromEnum(format) } }, entry, if (failure.offset) |offset| .{ .int = @intCast(offset) } else .none });
-        errdefer self.heap.free(fields);
-        const value = try self.heap.create(TypedError);
-        value.* = .{ .refs = 1, .family = family_type, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = contextual.str };
+        const value = build: {
+            const contextual = try self.ownStr(display);
+            errdefer self.release(contextual);
+            const text = try self.ownStr(try self.heap.dupe(u8, failure.message));
+            errdefer self.release(text);
+            const format_type = view.present(family.variants[0].fields[1].ty);
+            const entry: Slot = if (failure.entry) |bytes| .{ .path = (try self.ownStr(try self.heap.dupe(u8, bytes))).str } else .none;
+            errdefer self.release(entry);
+            const fields = try self.heap.dupe(Slot, &.{ text, .{ .tag = .{ .declaration = format_type, .ordinal = @intFromEnum(format) } }, entry, if (failure.offset) |offset| .{ .int = @intCast(offset) } else .none });
+            errdefer self.heap.free(fields);
+            const typed = try self.heap.create(TypedError);
+            typed.* = .{ .refs = 1, .family = family_type, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = contextual.str };
+            break :build typed;
+        };
         defer self.release(.{ .typed_error = value });
         const result = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(result);
@@ -21155,6 +21645,9 @@ const Machine = struct {
             try self.checkWorkerStopAt(frame.pc);
             const f = self.p.functions[frame.func];
             const inst = self.p.code[f.code.start + frame.pc];
+            if (self.host.test_coverage) |hits| {
+                if (inst.checkpoint or frame.pc == 0) hits.mark(self.p.code, f.code.start + frame.pc);
+            }
             if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
             if (inst.checkpoint or inst.op == .scope_enter or inst.op == .stream_next or (inst.op == .jump and inst.a <= frame.pc)) try self.checkWithin();
             frame.pc += 1;
@@ -27144,7 +27637,6 @@ const Machine = struct {
 
     fn commandCanceled(self: *Machine, signal: u8, span: u32) (Error || error{Failed})!void {
         if (self.pendingHook() != null) return;
-        self.shutdown_handled = true;
         return self.fail(.{ .process = .{ .kind = "canceled", .message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{signal}), .span = span } });
     }
 

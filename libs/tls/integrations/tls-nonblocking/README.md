@@ -46,9 +46,9 @@ connection is deinitialized, and `.none` needs `insecure_no_chain_anchor`.
 protocols to accept.
 
 `Options.deadline_ns` and `setDeadline` use absolute monotonic nanoseconds for
-read waits, including the eager handshake. They do not bound writes. `TimedOut`
-sets `expired`; cancellation does not. An Io implementation that cannot wait for
-a socket read concurrently returns `error.ConcurrencyUnavailable`.
+reads and writes, including the eager handshake. Socket waits honor the
+cancellation hook. Only `TimedOut` sets `expired`. An Io implementation that
+cannot wait for a socket read concurrently returns `error.ConcurrencyUnavailable`.
 `readError` and `writeError` recover the cause collapsed by the std
 interfaces. `peerAlert` retains the peer's exact alert after
 `error.PeerAlert`. Bare transport EOF is `UnexpectedEof`. An authenticated
