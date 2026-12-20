@@ -22014,6 +22014,8 @@ const Machine = struct {
                         const returns_text = returns_result and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .typed_result;
                         const call: ?ResultCall = if (returns_result and !returns_text and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(prior, inst.span, call);
+                        if (inst.op == .result_unwrap and inst.d == ir.fatal_propagation and failure.payload_span == null)
+                            failure.payload_span = inst.span + 1;
                         self.tracePropagation(failure, inst.span, if (frame.recovery) |recovery| recovery.cleanup_base else frame.cleanup_base) catch |err| {
                             self.release(.{ .result_fail = failure });
                             return err;

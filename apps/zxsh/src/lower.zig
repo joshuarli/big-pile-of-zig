@@ -376,6 +376,7 @@ const Lowerer = struct {
     };
 
     const Recovery = struct {
+        exits: std.ArrayList(struct { jump: u32, value: u32, span: u32, propagate: bool }) = .empty,
         result: u32,
         outer: ?*Recovery,
         retry: bool = false,
@@ -3593,9 +3594,7 @@ const Lowerer = struct {
                 }) {
                     const implicit_main = self.instance != null and self.facts.main != null and self.instance.?.func == self.facts.main.?.func;
                     const origin: Span = if (implicit_main) .{ .start = 0, .end = 0 } else value.?.span;
-                    try self.emit(.{ .op = .result_propagate, .a = slot, .span = try self.spanPair(origin, origin) });
-                    try self.emit(.{ .op = .ret, .a = ir.none });
-                    return;
+                    return self.returnFromScope(slot, try self.spanPair(origin, origin), true, s.span);
                 }
                 if (value) |v| slot = try self.returnedSuccess(slot, self.current_return, v.span);
                 if ((self.facts.table.desc(self.current_return) == .result or self.facts.table.desc(self.current_return) == .typed_result) and !self.canReturnAs(slot, self.current_return)) {
@@ -3617,7 +3616,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .jump });
                     return;
                 };
-                try self.emit(.{ .op = .ret, .a = slot, .span = completion_span });
+                try self.returnFromScope(slot, completion_span, false, s.span);
             },
             .yield => |item| {
                 if (self.instance) |instance| if (self.facts.funcs[instance.func].decl.kind == .stream) {
@@ -3704,15 +3703,13 @@ const Lowerer = struct {
                 if (self.current_return == .unit and self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .@"test") {
                     const result = try self.temp(self.facts.outward_unit_result.?);
                     try self.emit(.{ .op = .result_fail, .a = result, .b = message });
-                    try self.emit(.{ .op = .result_propagate, .a = result, .span = try self.spanPair(s.span, s.span) });
-                    try self.emit(.{ .op = .ret, .a = ir.none });
-                    return;
+                    return self.returnFromScope(result, try self.spanPair(s.span, s.span), true, s.span);
                 }
                 const result = try self.temp(self.current_return);
                 const typed = self.facts.table.desc(self.current_return) == .typed_result;
                 try self.emit(.{ .op = if (typed) .result_error else .result_fail, .a = result, .b = message });
                 const test_failure = self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .@"test";
-                try self.emit(.{ .op = .ret, .a = result, .span = if (test_failure) try self.spanPair(s.span, s.span) else ir.none });
+                try self.returnFromScope(result, if (test_failure) try self.spanPair(s.span, s.span) else ir.none, false, s.span);
             },
             .assert => |a| try self.assertStmt(a.cond, a.message),
             .exit => |e| {
@@ -3763,16 +3760,37 @@ const Lowerer = struct {
         }
     }
 
+    fn emitReturn(self: *Lowerer, value: u32, span_index: u32, propagate: bool) Error!void {
+        if (propagate) {
+            try self.emit(.{ .op = .result_propagate, .a = value, .span = span_index });
+            try self.emit(.{ .op = .ret, .a = ir.none });
+        } else try self.emit(.{ .op = .ret, .a = value, .span = span_index });
+    }
+
+    fn returnFromScope(self: *Lowerer, value: u32, span_index: u32, propagate: bool, at: Span) Error!void {
+        var outer = self.recovery orelse return self.emitReturn(value, span_index, propagate);
+        while (outer.outer) |parent| outer = parent;
+        const snapshot = if (value == ir.none) ir.none else try self.temp(self.slots.items[value]);
+        if (value != ir.none) try self.copyInto(snapshot, value);
+        try self.leaveForTransfer(null, outer.cleanup_depth, at);
+        try outer.exits.append(self.arena, .{ .jump = self.here(), .value = snapshot, .span = span_index, .propagate = propagate });
+        try self.emit(.{ .op = .jump });
+    }
+
     fn leaveForLoopTransfer(self: *Lowerer, loop: *const Loop, at: Span) Error!void {
+        try self.leaveForTransfer(loop.recovery, loop.cleanup_depth, at);
+    }
+
+    fn leaveForTransfer(self: *Lowerer, target: ?*Recovery, cleanup_depth: u32, at: Span) Error!void {
         var depth = self.cleanup_depth;
         var scope = self.recovery;
-        while (scope != loop.recovery) {
+        while (scope != target) {
             const recovery = scope.?;
             while (depth > recovery.cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(at) });
             try self.emit(.{ .op = .recovery_end, .d = ir.recovery_exit });
             scope = recovery.outer;
         }
-        while (depth > loop.cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(at) });
+        while (depth > cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(at) });
     }
 
     fn foldedNullGuard(self: *Lowerer, condition: *const ast.Expr) ?bool {
@@ -6291,7 +6309,13 @@ const Lowerer = struct {
                 try self.leaveWithValue(dst, where);
                 return dst;
             },
-            .retry_delays => |retry| return self.retryDelays(e, retry.delays, null, null, null, retry.body),
+            .retry_delays => |retry| {
+                if (check.withExpressionDiverges(e)) {
+                    try self.stmt(retry.body.stmts[0]);
+                    return self.temp(self.typeOf(e));
+                }
+                return self.retryDelays(e, retry.delays, null, null, null, retry.body);
+            },
             .retry_backoff => |retry| return self.retryDelays(e, null, retry.first, retry.cap, retry.limit, retry.body),
             .recovery => |b| {
                 if (self.facts.string_recoveries.get(e.id)) |call| {
@@ -6309,6 +6333,10 @@ const Lowerer = struct {
                     return result;
                 }
                 const result = try self.temp(self.typeOf(e));
+                if (check.immediateReturn(b)) {
+                    try self.stmt(b.stmts[0]);
+                    return result;
+                }
                 var recovery: Recovery = .{ .result = result, .outer = self.recovery, .cleanup_depth = self.cleanup_depth };
                 const outer = self.recovery;
                 self.recovery = &recovery;
@@ -6321,6 +6349,9 @@ const Lowerer = struct {
                     const field = selection.kind.field;
                     const item = if (result_type == .typed_result) result_type.typed_result.item else result_type.result;
                     break :value try self.guardedField(try self.expr(field.target), field.name, item, field.target.span, selection.span);
+                } else if (blockReturns(b)) blk: {
+                    try self.block(b);
+                    break :blk ir.none;
                 } else try self.blockValue(b);
                 var only_operand = if (b.stmts.len == 1 and b.stmts[0].kind == .expr) b.stmts[0].kind.expr else null;
                 while (only_operand) |operand| {
@@ -6341,10 +6372,19 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.span(e.span) });
                     value = converted;
                 }
-                try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+                if (!blockReturns(b)) try self.emit(.{ .op = .result_ok, .a = result, .b = value });
                 const end = self.here();
                 self.body.items[recovery_start].b = end;
                 try self.emit(.{ .op = .recovery_end });
+                if (recovery.exits.items.len != 0) {
+                    const resume_jump = self.here();
+                    try self.emit(.{ .op = .jump });
+                    for (recovery.exits.items) |exit| {
+                        self.patchTarget(exit.jump, self.here());
+                        try self.emitReturn(exit.value, exit.span, exit.propagate);
+                    }
+                    self.patchTarget(resume_jump, self.here());
+                }
                 return result;
             },
             .pipeline => |pipeline| {
