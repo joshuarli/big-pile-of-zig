@@ -15034,7 +15034,7 @@ const Machine = struct {
                 const bytes = if (value == .str) value.str.bytes else value.bytes.bytes;
                 const file = std.Io.Dir.cwd().createFile(self.host.io, target, .{ .exclusive = true }) catch |err| return self.pathFailure("fs-write", err, path, span);
                 defer file.close(self.host.io);
-                file.writeStreamingAll(self.host.io, bytes) catch |err| return self.pathFailure("fs-write", err, path, span);
+                file.writeStreamingAll(self.host.io, bytes) catch |err| return self.pathWriteFailure(err, path, span);
                 return self.successValue(.unit);
             },
             .path_metadata, .path_is_file, .path_is_symlink => {
@@ -19468,6 +19468,11 @@ const Machine = struct {
         return failure;
     }
 
+    fn pathWriteFailure(self: *Machine, err: std.Io.Dir.WriteFileError, path: []const u8, span: u32) Error!Slot {
+        if (err == error.FileTooBig) return self.pathCodeFailure(.FBIG, path, span);
+        return self.pathFailure("fs-write", err, path, span);
+    }
+
     fn writePath(self: *Machine, path: []const u8, data: []const u8, mode: ?i64, atomic: bool, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const io = self.host.io;
         const host = try self.scopedPath(path);
@@ -19486,7 +19491,7 @@ const Machine = struct {
             defer file.close(io);
             file.setPermissions(io, .fromMode(permissions)) catch |err| return self.pathFailure("fs-chmod", err, path, span);
             file.setLength(io, 0) catch |err| return self.pathFailure("fs-write", err, path, span);
-            file.writeStreamingAll(io, data) catch |err| return self.pathFailure("fs-write", err, path, span);
+            file.writeStreamingAll(io, data) catch |err| return self.pathWriteFailure(err, path, span);
             if (permissions & 0o6000 != 0) file.setPermissions(io, .fromMode(permissions)) catch |err| return self.pathFailure("fs-chmod", err, path, span);
             return self.successValue(.unit);
         }
@@ -19494,10 +19499,10 @@ const Machine = struct {
             if (try self.awaitFifoReader(host.bytes, span)) |fd| {
                 const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
                 defer file.close(io);
-                file.writeStreamingAll(io, data) catch |err| return self.pathFailure("fs-write", err, path, span);
+                file.writeStreamingAll(io, data) catch |err| return self.pathWriteFailure(err, path, span);
                 return self.successValue(.unit);
             }
-            std.Io.Dir.cwd().writeFile(io, .{ .sub_path = host.bytes, .data = data }) catch |err| return self.pathFailure("fs-write", err, path, span);
+            std.Io.Dir.cwd().writeFile(io, .{ .sub_path = host.bytes, .data = data }) catch |err| return self.pathWriteFailure(err, path, span);
             return self.successValue(.unit);
         }
         const path_z = try self.heap.dupeSentinel(u8, host.bytes, 0);
