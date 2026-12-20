@@ -2,16 +2,54 @@
 
 ## Status
 
-Updated 2026-12-20. Resume with [Upstream convergence](#upstream-convergence-2026-12-19), its [handoff](#handoff-2026-12-19) and [Working the campaign](#working-the-campaign).
+Paused 2026-12-20. Resume with [Upstream convergence](#upstream-convergence-2026-12-19) and [Working the campaign](#working-the-campaign). ZXSH targets `6aa5a740` on native Linux x86-64 musl first. Z5–Z7 remain open. The Zig ownership consumer lane stays paused. BPOZ-328 tracks the remaining reference sandbox failure.
 
-ZXSH targets `6aa5a740` on native Linux x86-64 musl first. Z5–Z7 remain open. The Zig ownership consumer lane stays paused. Restore the [retained Linux reference](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-reference-b4a902f29a5e1e1765db3145129265ef6ba3afd6872ddc642559deb1152a1f33) with `python3 -I scripts/zxsh-inventory.py --restore-linux-reference` before following the [fixture instructions](commands.md). The receipt digest selects the release. Independently rebuilt binaries have different hashes. BPOZ-328 tracks the remaining reference sandbox failure.
+**Next slice.** Fix the regressions on `lane/zx-typed-batch` @ `55abcf6f`, then merge it. It holds `main` at `56b6754b`, nine commits on typed callables, data shapes and unions, and fixture staging for six dev workloads. Check, lint and the app suite pass. One native run on 2026-12-20 matched 16,418 of 17,829 outcomes, 481 more than the baseline, with 1,406 unsupported. One frontier run had 1,179 check-clean files and 636 gaps. These failures block the merge:
+
+- Lost protected ID `tests/xsh/host-trace-corpus.xsh::test_host_trace_corpus_matches_the_runtime`.
+- Four other native differences: `checker-control-flow.xsh::test_expression_order_and_checked_exits`, `full-inference-ground-producers.xsh::test_forwarded_nullable_field_keeps_its_physical_type`, and `test_static_value_callable_entries_agree_with_require` and `test_value_callable_export_takes_the_rule_of_a_callable_export` in `module-contract-parameters.xsh`.
+- Paired `local/bpoz252-splice-empty-command` and `local/bpoz291-repair-run-frame-order` lack the `err[runtime.error]` block for an empty spliced command. `4d63bcff` changed that path.
+- Paired `local/bpoz323/check-spread-field-reject` accepts `{...base(), routers: []}`, which Rust rejects with `check.local-inference`.
+
+**Parked branches** (on origin, no checkouts).
+
+- `lane/zx-guarded254` @ `603743a2` adds guarded map lookups and exiting index operands to the same nine commits. Its tip is untested and targets the checked-exits difference above. Finish it on top of the batch.
+- `lane/base-decoders` @ `34c9a667` (string base decoding) and `lane/builtin-registration-metadata` @ `7230eaf1` (worker host-call admission) need a rebase onto `main` and a new verification.
+- `lane/zxsh-type-corpus` @ `ac65cbbb` is an unfinished type-corpus harness. Retry only if wanted again.
+- `recovery/devin-925c6b1f-z5core` @ `4832b0da` holds recovered timeout fragments. Salvage only, never merge wholesale.
+
+`archive/zxsh-campaign-scratch` @ `db5be8ad` holds the old probes, helper scripts, patches and drafts. No build step reads it.
+
+**Rebuild before the first gate.** `.work/` held only rebuildable inputs. Promotion needs two new qualifying runs because old receipts and candidate binaries were not kept. External inputs are Docker, `gh`, `uv` or another way to activate Buildlib's test environment, a full `laputa-systems/xsh` checkout at `$XSH_REPO`, Stuff at `3bc0b34c`, Buildlib, `~/usr`, and `ast-grep` 0.51.3 in `~/.local/bin`. From the repository root:
+
+```sh
+mkdir -p .work/tmp && export TMPDIR="$PWD/.work/tmp"
+export XSH_REPO="$HOME/repos/laputa-systems/xsh"
+python3 -I scripts/zxsh-inventory.py --restore-linux-reference
+```
+
+Create the `bpoz-linux-fixtures` container with the [fixture commands](commands.md). Then prepare the Repomod tools, which the gate takes as `REPOMOD_TOOLS`:
+
+```sh
+export REPOMOD_TOOLS="$PWD/.work/tmp/repomod-tools"
+mkdir -p "$REPOMOD_TOOLS/usr" "$REPOMOD_TOOLS/cache" && chmod 700 "$REPOMOD_TOOLS/cache"
+git -C ~/usr archive 26dc02d8^ bootstrap dotfiles/base/.local/bin/workflow-lint tools/workflow-lint | tar -x -C "$REPOMOD_TOOLS/usr"
+ln -s usr/dotfiles/base/.local/bin/workflow-lint "$REPOMOD_TOOLS/workflow-lint"
+cp -L ~/.local/bin/ast-grep "$REPOMOD_TOOLS/ast-grep"
+curl -fsSL -o "$TMPDIR/ruff.whl" https://files.pythonhosted.org/packages/8b/b8/0796468423413ea4df1a6e2442ae26cf49b8f7dda0eecf246e0d5d0dde54/ruff-0.17.4-py3-none-musllinux_1_2_x86_64.whl
+echo "6007e7f3a0e55b0fbdb947af69cf24c21b4928df6be8ef3e767c69b5ccccf496  $TMPDIR/ruff.whl" | sha256sum -c -
+unzip -q -j "$TMPDIR/ruff.whl" '*/scripts/ruff' -d "$REPOMOD_TOOLS"
+SYNC_XSH_CACHE="$REPOMOD_TOOLS/cache" "$REPOMOD_TOOLS/workflow-lint" --help >/dev/null
+```
+
+Then run the [integration gate](commands.md). The reference restore fails closed if a cleanup tool deletes its `target/` directory. Rerun the restore command in that case.
 
 ### Experimental Linux delivery
 
 The [opt-in Linux prerelease](zxsh-experimental.md) at `9a0a858d` keeps
 Rust as the production default. See the [production comparison](zxsh-fleet.md)
-for cold and warm results. The Linux baseline protects 15,625 of 17,829
-outcomes. There are 2,204 unsupported outcomes and 787 frontier gaps.
+for cold and warm results. The Linux baseline on `main` protects 15,938 of
+17,829 outcomes. There are 1,891 unsupported outcomes and 750 frontier gaps.
 
 Prioritize the 83 files blocked during checking (1,220 unsupported IDs).
 Files reporting match typing cover 352 IDs, Result or error-field typing
@@ -38,8 +76,6 @@ The standalone sweep with the same binaries had zero differences and zero invali
 Use `./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-buildlib="$BUILDLIB_REPO"` in the configured fixture with the [Buildlib environment](commands.md#buildlib-fleet-checks) active. When the native gate blocks the frontier or sweep, run `./zig build zxsh-frontier -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe` and `sh scripts/zxsh-parity-gate.sh --sweep --candidate PATH/TO/zxsh --trace-tool PATH/TO/zxsht`. Verify all three candidate hashes against the qualifying receipts. Supplied binaries give exploratory receipts.
 
 Two standalone frontier runs with those binaries agreed on 869 gaps, 1,086 check-clean files and 844 files passing all tests across 1,170 files. No check-clean file regressed. `415fb9cf` records the results. Six files exposed more test gaps, including dynamic module and stream operations.
-
-Parked branches (on origin, unmerged, worktrees removed): `lane/base-decoders` @ `34c9a667` (string base decoding; rebase onto `main` and re-verify before merging), `lane/builtin-registration-metadata` @ `7230eaf1` (worker host-call admission refactor; rebase and re-verify), `lane/zxsh-type-corpus` @ `ac65cbbb` (WIP type-corpus harness; retry only if wanted again), `recovery/devin-925c6b1f-z5core` @ `4832b0da` (recovered timeout-lane fragments; salvage only, never merge wholesale).
 
 Keep broad runtime optimization deferred.
 
