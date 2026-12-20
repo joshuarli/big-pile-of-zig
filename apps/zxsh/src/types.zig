@@ -63,6 +63,12 @@ pub const Type = enum(u32) {
     }
 };
 
+pub fn sameFieldNames(left: []const Field, right: []const Field) bool {
+    if (left.len != right.len) return false;
+    for (left, right) |a, b| if (!std.mem.eql(u8, a.name, b.name)) return false;
+    return true;
+}
+
 pub fn isFilesystemAuthorityUnion(members: []const Type) bool {
     if (members.len != 2) return false;
     return std.mem.indexOfScalar(Type, members, .path) != null and
@@ -309,7 +315,7 @@ pub const RuntimeDesc = union(enum) {
     result: Type,
     typed_result: TypedResult,
     error_family: ErrorFamily,
-    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null, payloads: ?[]const []const Type = null },
+    enumeration: struct { module: u32, origin: ?[]const u8 = null, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null, payloads: ?[]const []const Type = null },
     optional: Type,
     nominal_record: NominalRecord,
     record: []const Field,
@@ -711,7 +717,7 @@ pub const Table = struct {
     }
 };
 
-const ModuleCallType = enum { int, str, bool, path, int_list, any, text_result, path_result, int_result, unit_result, text_list_result };
+const ModuleCallType = enum { data, any, root, data_result, unit_result };
 
 /// Type queries over a table's descriptors, which the indexed program
 /// carries. A view borrows the descriptors: results that are slices, such as
@@ -764,8 +770,20 @@ fn ViewFor(comptime Descriptor: type) type {
         return switch (self.desc(ty)) {
             .error_family => |family| isProcessErrorFamily(family),
             .enumeration => true,
-            .optional => |inner| inner.isScalar() or inner == .process_status or self.desc(inner) == .enumeration,
-            .list => |element| element == .uint,
+            .optional => |inner| inner == .process_status or self.desc(inner) == .enumeration or self.isErrorData(inner),
+            .record, .list, .nonempty => self.isErrorData(ty),
+            .map => |map| map.key == .str and (map.value == .any or self.isErrorData(map.value)),
+            else => false,
+        };
+    }
+
+    pub fn isErrorData(self: Self, ty: Type) bool {
+        if (self.integerBase(ty).isScalar()) return true;
+        return switch (self.desc(ty)) {
+            .optional, .list, .nonempty => |inner| self.isErrorData(inner),
+            .record => |fields| for (fields) |part| {
+                if (!self.isErrorData(part.ty)) break false;
+            } else true,
             else => false,
         };
     }
@@ -860,12 +878,13 @@ fn ViewFor(comptime Descriptor: type) type {
                     if (!earlier(r.item, i) or !earlier(r.failure, i)) return "a typed result of invalid types";
                     const failure = self.desc(r.failure);
                     const supported_failure = switch (failure) {
-                        .error_family, .result, .typed_result => true,
+                        .error_family, .result, .typed_result, .callable => true,
+                        .record => self.isErrorData(r.failure),
                         .optional => |inner| inner == .str,
                         else => r.failure == .str or r.failure == .null,
                     };
                     if (!supported_failure) return "a typed result of invalid types";
-                    if (self.isOpaqueReference(r.item)) return "a typed result of invalid types";
+                    if (self.isOpaqueReference(r.item) and self.desc(r.item) != .callable) return "a typed result of invalid types";
                 },
                 .error_family => |family| {
                     if (family.name.len == 0 or family.variants.len == 0) return "an unnamed error family or empty variant set";
@@ -895,7 +914,13 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .failure => {},
-                .list, .nonempty => |t| if (!earlier(t, i) or (self.isOpaqueReference(t) and self.desc(t) != .callable)) return "a list of an invalid item type",
+                .list, .nonempty => |t| {
+                    if (!earlier(t, i)) return "a list of an invalid item type";
+                    switch (self.desc(t)) {
+                        .callable, .list, .nonempty => {},
+                        else => if (self.isOpaqueReference(t)) return "a list of an invalid item type",
+                    }
+                },
                 .set => |t| if (!t.isSetItem() or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or
@@ -916,18 +941,18 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .record => |fields| for (fields, 0..) |f, fi| {
-                    if (!earlier(f.ty, i) or f.ty == .unit or (self.isOpaqueReference(f.ty) and self.desc(f.ty) != .function_ref and self.desc(f.ty) != .callable)) return "a record field of an invalid type";
+                    if (!earlier(f.ty, i) or f.ty == .unit) return "a record field of an invalid type";
+                    switch (self.desc(f.ty)) {
+                        .function_ref, .callable, .list, .nonempty => {},
+                        else => if (self.isOpaqueReference(f.ty)) return "a record field of an invalid type",
+                    }
                     if (fi != 0 and std.mem.order(u8, fields[fi - 1].name, f.name) != .lt) return "record fields are not sorted and unique";
                 },
                 .@"union" => |members| {
                     if (members.len < 2) return "a union of fewer than two members";
-                    var has_record = false;
                     for (members, 0..) |m, mi| {
                         if (!earlier(m, i)) return "invalid union member";
-                        if (!self.integerBase(m).isScalar() and !isFilesystemAuthorityUnion(members)) {
-                            if (has_record or (self.nominal(m) == null and self.desc(m) != .enumeration)) return "invalid non-scalar union member";
-                            has_record = true;
-                        }
+                        if (!self.supportsUnionMember(members, mi)) return "invalid non-scalar union member";
                         if (std.mem.indexOfScalar(Type, members[0..mi], m) != null) return "a union lists a member twice";
                     }
                 },
@@ -1158,32 +1183,71 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    fn moduleData(self: Self, t: Type) bool {
+        if (t.isScalar() or t == .erased_record) return true;
+        return switch (self.desc(t)) {
+            .optional, .list => |inner| self.moduleData(inner),
+            .enumeration => |e| e.wire_values != null,
+            .record => |fields| for (fields) |member| {
+                if (!self.moduleData(member.ty)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
     pub fn moduleCallType(self: Self, t: Type, position: enum { parameter, result }) ?ModuleCallType {
         if (!self.valid(t)) return null;
-        return switch (t) {
-            .int => .int,
-            .str => .str,
-            .bool => .bool,
-            .any => .any,
-            .path => if (position == .parameter) .path else null,
-            else => switch (self.rawDesc(t)) {
-                .list => |element| if (element == .int) .int_list else null,
-                .result => |success| if (position != .result) null else switch (success) {
-                    .str => .text_result,
-                    .path => .path_result,
-                    .int => .int_result,
-                    .unit => .unit_result,
-                    else => if (self.valid(success) and self.rawDesc(success) == .list and self.rawDesc(success).list == .str) .text_list_result else null,
-                },
-                else => null,
+        if (t == .any) return .any;
+        if (t == .fs_root and position == .parameter) return .root;
+        if (position == .result and self.rawDesc(t) == .result) {
+            const inner = self.rawDesc(t).result;
+            if (inner == .unit) return .unit_result;
+            return if (self.moduleData(inner)) .data_result else null;
+        }
+        return if (self.moduleData(t)) .data else null;
+    }
+
+    pub fn moduleTypeFits(self: Self, wanted: Type, child: Self, got: Type) bool {
+        if (@intFromEnum(wanted) < Type.builtin_count or @intFromEnum(got) < Type.builtin_count) return wanted == got;
+        const left = self.desc(wanted);
+        const right = child.desc(got);
+        return switch (left) {
+            .optional => |inner| right == .optional and self.moduleTypeFits(inner, child, right.optional),
+            .list => |inner| right == .list and self.moduleTypeFits(inner, child, right.list),
+            .result => |inner| right == .result and self.moduleTypeFits(inner, child, right.result),
+            .enumeration => |a| blk: {
+                if (right != .enumeration or a.wire_values == null) break :blk false;
+                const b = right.enumeration;
+                if (b.wire_values == null or a.variants.len != b.variants.len or !std.mem.eql(u8, a.name, b.name)) break :blk false;
+                if (Descriptor == RuntimeDesc) {
+                    if (!std.mem.eql(u8, a.origin orelse break :blk false, b.origin orelse break :blk false)) break :blk false;
+                } else if (a.module != b.module) break :blk false;
+                for (a.variants, b.variants, a.wire_values.?, b.wire_values.?) |x, y, u, v| {
+                    if (!std.mem.eql(u8, x, y) or !std.mem.eql(u8, u, v)) break :blk false;
+                }
+                break :blk true;
             },
+            .record => |fields| right == .record and for (fields) |part| {
+                const index = child.field(got, part.name) orelse break false;
+                if (!self.moduleTypeFits(part.ty, child, right.record[index].ty)) break false;
+            } else true,
+            else => false,
         };
     }
 
     pub fn moduleParameterFits(self: Self, wanted: Type, child: Self, got: Type) bool {
+        if (!self.valid(wanted) or !child.valid(got)) return false;
+        if (child.desc(got) == .optional and !self.isOptional(wanted)) return self.moduleParameterFits(wanted, child, child.desc(got).optional);
+        if (child.desc(got) == .@"union") {
+            for (child.desc(got).@"union") |member| if (self.moduleParameterFits(wanted, child, member)) return true;
+            return false;
+        }
         const left = self.moduleCallType(wanted, .parameter);
         const right = child.moduleCallType(got, .parameter);
-        if (left != null and right != null) return left == right or left == .any or right == .any;
+        if (left != null and right != null) {
+            if (left == .root or right == .root) return left == right;
+            return left == .any or right == .any or child.moduleTypeFits(got, self, wanted);
+        }
         // Only compare descriptors whose children are builtins. Other type
         // indices are local to each module, even when the numbers agree.
         return self.comparableModuleParameter(wanted) and child.comparableModuleParameter(got) and
@@ -1252,6 +1316,26 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    pub fn supportsUnionMember(self: Self, members: []const Type, index: usize) bool {
+        const member = members[index];
+        if (self.integerBase(member).isScalar() or isFilesystemAuthorityUnion(members)) return true;
+        switch (self.desc(member)) {
+            .enumeration => return true,
+            .record => |fields| for (members[0..index]) |previous| {
+                if (self.isRecord(previous) and sameFieldNames(fields, self.desc(previous).record)) return false;
+            },
+            .map => for (members[0..index]) |previous| {
+                if (self.desc(previous) == .map) return false;
+            },
+            .list, .nonempty => |element| {
+                if (!element.isScalar()) return false;
+                for (members[0..index]) |previous| if (self.isList(previous)) return false;
+            },
+            else => return false,
+        }
+        return true;
+    }
+
     pub fn isUnion(self: Self, t: Type) bool {
         return self.desc(t) == .@"union";
     }
@@ -1276,7 +1360,25 @@ fn ViewFor(comptime Descriptor: type) type {
             return true;
         }
         if (!self.isUnion(u)) return false;
+        if (t == .uint and std.mem.indexOfScalar(Type, self.desc(u).@"union", .int) != null) return true;
         return std.mem.indexOfScalar(Type, self.desc(u).@"union", t) != null;
+    }
+
+    pub fn callableReturnFits(self: Self, from: Type, to: Type) bool {
+        const source = self.desc(from);
+        const target = self.desc(to);
+        if (source == .typed_result and target == .result and self.desc(source.typed_result.failure) == .error_family)
+            return self.fitsValidatedBase(source.typed_result.item, target.result);
+        return self.fitsValidatedBase(from, to);
+    }
+
+    fn callableFits(self: Self, actual: Callable, expected: Callable) bool {
+        if (actual.pure != expected.pure or actual.params.len != expected.params.len) return false;
+        if (expected.effects) |allowed| if (actual.effects == null or uncoveredEffects(actual.effects.?, allowed) != 0) return false;
+        for (actual.params, expected.params) |left, right| {
+            if (left.ty != right.ty or !std.mem.eql(u8, left.name, right.name)) return false;
+        }
+        return self.callableReturnFits(actual.ret, expected.ret);
     }
 
     fn fitsValidatedBase(self: Self, from: Type, to: Type) bool {
@@ -1286,6 +1388,7 @@ fn ViewFor(comptime Descriptor: type) type {
         const target = self.desc(to);
         return switch (source) {
             .bounded => |r| r.base == to or (r.base == .uint and to == .int),
+            .callable => |signature| target == .callable and self.callableFits(signature, target.callable),
             .list => |element| target == .list and self.fitsValidatedBase(element, target.list),
             .nonempty => |element| switch (target) {
                 .list, .nonempty => |base| self.fitsValidatedBase(element, base),
@@ -1369,16 +1472,8 @@ fn ViewFor(comptime Descriptor: type) type {
             self.desc(target.typed_result.item) == .optional and self.desc(target.typed_result.item).optional == source.typed_result.item) return true;
         if (source == .callable and self.present(to) == .pure_handle) return self.supportsPureErasure(source.callable);
         if (source == .callable and self.present(to) == .proc_handle) return self.supportsProcErasure(source.callable);
-        if (source == .callable and wanted == .callable) {
-            const actual = source.callable;
-            const expected = wanted.callable;
-            if (actual.pure != expected.pure or actual.ret != expected.ret or actual.params.len != expected.params.len) return false;
-            if (expected.effects) |allowed| if (actual.effects == null or actual.effects.? & ~allowed != 0) return false;
-            for (actual.params, expected.params) |left, right| {
-                if (left.ty != right.ty or !std.mem.eql(u8, left.name, right.name)) return false;
-            }
-            return true;
-        }
+        if (source == .callable and wanted == .callable) return self.callableFits(source.callable, wanted.callable);
+        if ((source == .list or source == .nonempty) and (target == .list or target == .nonempty) and self.fitsValidatedBase(from, to)) return true;
         if (source == .error_family and wanted == .failure) return true;
         if (source == .failure and target == .optional and wanted == .failure) return true;
         if (to == .any and self.desc(from) == .loaded_module) return true;
@@ -1763,6 +1858,14 @@ fn ViewFor(comptime Descriptor: type) type {
         return out.written();
     }
     };
+}
+
+pub fn uncoveredEffects(required: u8, allowed: u8) u8 {
+    var covered = allowed;
+    if (allowed & (@as(u8, 1) << @intFromEnum(Effect.io)) != 0) {
+        for ([_]Effect{ .fs, .net, .process, .env }) |effect| covered |= @as(u8, 1) << @intFromEnum(effect);
+    }
+    return required & ~covered;
 }
 
 /// XSH's spelling of a callable effect set, such as `[env, time]`.

@@ -721,6 +721,8 @@ pub const Function = struct {
 /// Public entry-module exports used when this verified program is loaded as a
 /// child module. Function types refer to this program's own type table.
 pub const ModuleExport = struct {
+    schemas: []const ModuleSchema = &.{},
+    field_defaults: []const ModuleFieldDefault = &.{},
     name: []const u8,
     kind: enum { value, callable, unsupported },
     function: ?u32,
@@ -748,6 +750,8 @@ pub const ModuleValue = struct {
 };
 
 pub const ModuleMethod = struct {
+    schemas: []const ModuleSchema = &.{},
+    field_defaults: []const ModuleFieldDefault = &.{},
     name: []const u8,
     kind: FuncKind,
     params: []const Type,
@@ -757,6 +761,51 @@ pub const ModuleMethod = struct {
     ret: Type,
     effects: ?u8,
     let_type: ?Type = null,
+};
+
+pub const ModuleSchema = struct {
+    parameter: ?u32,
+    origin: []const u8,
+    name: []const u8,
+    arguments: []const Type,
+
+    pub fn matches(left: []const ModuleSchema, right: []const ModuleSchema) bool {
+        if (left.len != right.len) return false;
+        for (left, right) |a, b| {
+            if (a.parameter != b.parameter or !std.mem.eql(u8, a.origin, b.origin) or
+                !std.mem.eql(u8, a.name, b.name) or !std.mem.eql(Type, a.arguments, b.arguments)) return false;
+        }
+        return true;
+    }
+
+    pub fn valid(schemas: []const ModuleSchema, count: usize) bool {
+        for (schemas) |schema| {
+            if (schema.parameter) |index| if (index >= count) return false;
+            if (schema.origin.len == 0 or schema.name.len == 0 or schema.arguments.len == 0) return false;
+            for (schema.arguments) |arg| if (!arg.isScalar()) return false;
+        }
+        return true;
+    }
+};
+
+pub const ModuleFieldDefault = struct {
+    parameter: ?u32,
+    name: []const u8,
+
+    pub fn contains(fields: []const ModuleFieldDefault, wanted: ModuleFieldDefault) bool {
+        for (fields) |item| {
+            if (item.parameter == wanted.parameter and std.mem.eql(u8, item.name, wanted.name)) return true;
+        }
+        return false;
+    }
+
+    pub fn valid(fields: []const ModuleFieldDefault, table: types.View, params: []const Type, ret: Type) bool {
+        for (fields, 0..) |item, i| {
+            const ty = if (item.parameter) |index| if (index < params.len) params[index] else return false else ret;
+            if (!table.valid(ty) or !table.isRecord(ty) or table.field(ty, item.name) == null or contains(fields[0..i], item)) return false;
+        }
+        return true;
+    }
 };
 
 pub const Assertion = struct {

@@ -67,7 +67,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
         .record => |fields| .{ .record = fields },
         .@"union" => |members| .{ .@"union" = members },
-        .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants, .wire_values = e.wire_values, .payloads = e.payloads } },
+        .enumeration => |e| .{ .enumeration = .{ .module = e.module, .origin = if (e.module < modules.len) modules[e.module].file.absolute else null, .name = e.name, .variants = e.variants, .wire_values = e.wire_values, .payloads = e.payloads } },
     };
     const globals = try arena.alloc(ir.Type, facts.globals.items.len);
     for (facts.globals.items, globals) |t, *g| g.* = irType(t);
@@ -90,6 +90,8 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
                 effects = bits;
             }
             result.* = .{ .name = method.syntax.name, .kind = if (method.syntax.kind == .pure) .pure else .proc, .params = method.params, .parameter_names = names, .parameter_defaults = defaults, .parameter_rest = rests, .ret = method.ret, .effects = effects, .let_type = if (method.let_type) |ty| irType(ty) else null };
+            result.field_defaults = method.field_defaults;
+            result.schemas = method.schemas;
         }
         const values = try arena.alloc(ir.ModuleValue, contract.values.len);
         for (contract.values, values) |value, *result| result.* = .{
@@ -768,13 +770,13 @@ const Lowerer = struct {
             } else ir.none;
             rest.* = param.rest;
         }
-        var effects: ?u8 = null;
+        var effects = info.inferred_callable_effects;
         if (info.decl.effects) |declared| {
             var bits: u8 = 0;
             for (declared) |effect| bits |= @as(u8, 1) << @intCast(@intFromEnum(effect));
             effects = bits;
         }
-        return .{ .name = name, .kind = .callable, .function = self.facts.function_instances[index] + 1, .parameter_names = names, .parameter_defaults = defaults, .parameter_thunks = thunks, .parameter_rest = rests, .effects = effects };
+        return .{ .name = name, .kind = .callable, .function = self.facts.function_instances[index] + 1, .parameter_names = names, .parameter_defaults = defaults, .parameter_thunks = thunks, .parameter_rest = rests, .effects = effects, .field_defaults = info.field_defaults, .schemas = info.schemas };
     }
 
     fn lowerDefault(self: *Lowerer, info: check.FuncInfo, value: *const ast.Expr, ty: check.Type) Error!u32 {
@@ -906,6 +908,10 @@ const Lowerer = struct {
                 break;
             };
             if (last and self.current_return != .unit and s.kind == .expr) {
+                if (return_item == .unit and s.kind.expr.kind == .run_capture) {
+                    try self.stmt(s);
+                    break;
+                }
                 if (check.withExpressionDiverges(s.kind.expr)) {
                     _ = try self.expr(s.kind.expr);
                     break;
@@ -1006,6 +1012,7 @@ const Lowerer = struct {
             break;
         };
         function.callable_names = names;
+        function.callable_effects = info.inferred_callable_effects;
         if (info.decl.kind == .pure or info.decl.effects != null) {
             var effects: u8 = 0;
             if (info.decl.effects) |items| for (items) |item| {
@@ -2609,7 +2616,9 @@ const Lowerer = struct {
             for (parameters, 0..) |parameter, position| {
                 if (std.mem.eql(u8, parameter.name, call.named[0].name)) plan[position] = .{ .named = 0 };
             }
-        } else if (call.args.len == 1) plan[0] = .{ .positional = 0 };
+        } else {
+            for (plan[0..call.args.len], 0..) |*source, position| source.* = .{ .positional = @intCast(position) };
+        }
         return plan;
     }
 
@@ -4184,7 +4193,8 @@ const Lowerer = struct {
         if (word.parts.len == 1 and word.parts[0] == .value) {
             const value = word.parts[0].value;
             const ty = self.typeOf(value);
-            if (ty == .path or self.facts.table.view().isList(ty)) return self.expr(value);
+            const view = self.facts.table.view();
+            if (view.isArgvWord(ty) or view.isList(ty)) return self.expr(value);
         }
         for (word.parts) |part| {
             if (part != .value or !self.nativePath(part.value)) continue;
@@ -4452,7 +4462,7 @@ const Lowerer = struct {
         return self.facts.eager_result_uses.contains(operand.id);
     }
 
-    fn closedCall(self: *Lowerer, e: *const ast.Expr, receiver_ref: check.Ref, plan: []const check.ArgSource) Error!u32 {
+    fn closedCall(self: *Lowerer, e: *const ast.Expr, receiver_ref: check.Ref, plan: ?[]const check.ArgSource) Error!u32 {
         const receiver = try self.read(receiver_ref, e.span);
         const narrowed_type = self.facts.table.view().present(self.slots.items[receiver]);
         const value = if (narrowed_type != self.slots.items[receiver]) narrowed: {
@@ -4464,7 +4474,8 @@ const Lowerer = struct {
             try self.copyInto(slot, receiver);
             break :snapshot slot;
         };
-        const args = try self.arguments(e.kind.call.args, e.kind.call.named, plan);
+        const call = e.patternArguments().?;
+        const args = try self.arguments(call.args, call.named, plan);
         var operands: std.ArrayList(u32) = .empty;
         try operands.append(self.arena, value);
         try operands.appendSlice(self.arena, args);
@@ -4527,11 +4538,7 @@ const Lowerer = struct {
         if (self.facts.closed_calls.get(e.id)) |receiver_ref| return self.closedCall(e, receiver_ref, self.facts.call_plans.get(e.id).?);
         if (self.facts.callback_receivers.get(e.id)) |receiver_ref| {
             const specialized = if (self.instance) |instance| instance.calls.contains(e.id) else false;
-            if (!specialized) {
-                const call = e.kind.call;
-                const plan: []const check.ArgSource = if (call.named.len == 1) &.{.{ .named = 0 }} else if (call.args.len == 1) &.{.{ .positional = 0 }} else &.{};
-                return self.closedCall(e, receiver_ref, plan);
-            }
+            if (!specialized) return self.closedCall(e, receiver_ref, self.facts.call_plans.get(e.id));
         }
         if (self.facts.dynamic_projections.get(e.id)) |module| {
             const receiver = try self.read(module, e.span);
@@ -5942,9 +5949,12 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (method_builtin == .map_keys) {
-                    const dst = try self.temp(self.typeOf(e));
-                    const op: ir.Op = if (self.facts.table.desc(self.slots.items[receiver]) == .map) .map_keys else .record_keys;
-                    try self.emit(.{ .op = op, .a = dst, .b = receiver });
+                    const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                    const source = if (guard) |selection| selection.present else receiver;
+                    const dst = try self.temp(self.facts.table.view().present(self.typeOf(e)));
+                    const op: ir.Op = if (self.facts.table.desc(self.slots.items[source]) == .map) .map_keys else .record_keys;
+                    try self.emit(.{ .op = op, .a = dst, .b = source });
+                    if (guard) |selection| return self.finishGuardedSelection(selection, dst);
                     return dst;
                 }
                 if (method_builtin == .map_values) {
@@ -6208,7 +6218,7 @@ const Lowerer = struct {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
-                if (self.facts.builtins[inner.id] == .process_run or self.facts.builtins[inner.id] == .result_context) {
+                if (self.facts.builtins[inner.id] == .process_run or self.facts.builtins[inner.id] == .result_context or self.facts.closed_calls.contains(inner.id)) {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }

@@ -1240,7 +1240,7 @@ const ResultFailure = struct {
     annotations: ?*FailureAnnotations = null,
     typed_string: bool = false,
     typed_null: bool = false,
-    nested_result: ?Slot = null,
+    typed_payload: ?Slot = null,
     recovered_variant: ?ErrorVariantIdentity = null,
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
     cli_stop: ?CliExit = null,
@@ -1643,7 +1643,7 @@ fn carriesResource(value: Slot) bool {
         .stream, .process_handle, .net_job, .tcp_listener, .tcp_connection => return true,
         .result_ok => |ok| return if (ok) |payload| carriesResource(payload.value) else false,
         .result_fail => |failure| {
-            if (failure.nested_result) |nested| if (carriesResource(nested)) return true;
+            if (failure.typed_payload) |nested| if (carriesResource(nested)) return true;
             return errorCarriesResource(failure.typed, failure.annotations);
         },
         .typed_error => |typed| typed.fields,
@@ -3201,7 +3201,7 @@ const Machine = struct {
                 },
                 .result_ok => |ok| if (ok) |box| .{ @as(*const [1]Slot, &box.value), @intFromPtr(box) } else .{ &.{}, 0 },
                 .result_fail => |failure| result: {
-                    if (failure.nested_result) |nested| try remaining.append(self.heap, nested);
+                    if (failure.typed_payload) |nested| try remaining.append(self.heap, nested);
                     if (failure.typed) |typed| try remaining.append(self.heap, .{ .typed_error = typed });
                     if (failure.annotations) |notes| if (notes.cause) |*cause| break :result .{ @as(*const [1]Slot, cause), @intFromPtr(failure) };
                     break :result .{ &.{}, 0 };
@@ -3480,7 +3480,7 @@ const Machine = struct {
                 failure.refs -= 1;
                 if (failure.refs == 0) {
                     if (failure.typed) |value| self.release(.{ .typed_error = value });
-                    if (failure.nested_result) |value| self.release(value);
+                    if (failure.typed_payload) |value| self.release(value);
                     if (failure.annotations) |annotations| self.releaseAnnotations(annotations);
                     if (failure.detail == .text) self.release(.{ .str = failure.detail.text });
                     if (failure.owned_module_path) |path| self.release(.{ .str = path });
@@ -3726,7 +3726,7 @@ const Machine = struct {
         if (annotations) |value| value.refs += 1;
         const path = if (prior.owned_module_path) |value| share(.{ .str = value }).str else null;
         const context = if (prior.owned_module_context) |value| share(.{ .str = value }).str else null;
-        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .nested_result = if (prior.nested_result) |value| share(value) else null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .payload_span = prior.payload_span, .calls = calls, .traced_completion = prior.traced_completion, .rendered_trace = prior.rendered_trace, .refs = 1 };
+        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .typed_payload = if (prior.typed_payload) |value| share(value) else null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .payload_span = prior.payload_span, .calls = calls, .traced_completion = prior.traced_completion, .rendered_trace = prior.rendered_trace, .refs = 1 };
         failure.plan_shutdown = prior.plan_shutdown;
         failure.test_kind = prior.test_kind;
         return failure;
@@ -4100,11 +4100,11 @@ const Machine = struct {
                 const traced = if (failure.rendered_trace) |rendered| try self.arena.dupe(u8, rendered) else null;
                 const typed = if (failure.typed) |typed| (try self.transferSlot(.{ .typed_error = typed }, span)).typed_error else null;
                 errdefer if (typed) |payload| self.release(.{ .typed_error = payload });
-                const nested_result = if (failure.nested_result) |nested| try self.transferSlot(nested, span) else null;
-                errdefer if (nested_result) |nested| self.release(nested);
+                const typed_payload = if (failure.typed_payload) |nested| try self.transferSlot(nested, span) else null;
+                errdefer if (typed_payload) |nested| self.release(nested);
                 const annotations = if (failure.annotations) |metadata| try self.transferAnnotations(metadata, span) else null;
                 copy.* = failure.*;
-                copy.nested_result = nested_result;
+                copy.typed_payload = typed_payload;
                 copy.refs = 1;
                 copy.detail = detail;
                 copy.owned_module_path = path;
@@ -17888,7 +17888,8 @@ const Machine = struct {
             .rejected => |rejected| {
                 for (rejected.diagnostics) |entry| {
                     if (std.mem.eql(u8, entry.code, "zxsh.unsupported")) {
-                        return self.fail(.{ .dynamic_unsupported = .{ .message = "a rejected dynamically loaded module is not supported by zxsh yet", .span = span } });
+                        const reason = try std.fmt.allocPrint(self.arena, "in loaded module {s}: {s}", .{ rejected.source.pathAt(entry.span.start), entry.message });
+                        return self.fail(.{ .dynamic_unsupported = .{ .message = reason, .span = span } });
                     }
                 }
                 return .{ .failure = try self.modulePreparationFailure(image.path, rejected.source, rejected.diagnostics) };
@@ -17920,7 +17921,7 @@ const Machine = struct {
                 if (!initialized.initialized[i]) continue;
                 child.machine.globals[i] = switch (value) {
                     .module_handle => share(value),
-                    else => try self.copyModuleData(value, span, 0),
+                    else => try self.copyModuleData(initialized, child.machine, value, span, 0),
                 };
                 child.machine.initialized[i] = true;
             }
@@ -18124,12 +18125,15 @@ const Machine = struct {
                 }
                 // A concrete export can satisfy an Any return, never the reverse.
                 if (difference == null and method.ret != .any and !completesModuleUnit(function, caller_types, method.ret) and
-                    child_types.moduleCallType(function.ret, .result) != caller_types.moduleCallType(method.ret, .result))
+                    (child_types.moduleCallType(function.ret, .result) == null or !caller_types.moduleTypeFits(method.ret, child_types, function.ret)))
                 {
                     const got_name = try (ir.types.View{ .descs = program.types }).name(arena, function.ret);
                     const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, method.ret);
                     difference = try std.fmt.allocPrint(arena, "the return type is {s}, the contract declares {s}", .{ got_name, want_name });
                 }
+                if (difference == null and (!ir.ModuleSchema.matches(method.schemas, found.schemas) or method.field_defaults.len != found.field_defaults.len or for (method.field_defaults) |item| {
+                    if (!ir.ModuleFieldDefault.contains(found.field_defaults, item)) break true;
+                } else false)) difference = "the export does not satisfy the contract's schema declarations";
             }
             if (difference) |detail| try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `{s}` ({s})", .{ method.name, expected, signature, detail });
         }
@@ -20917,7 +20921,7 @@ const Machine = struct {
                 if (arg != ir.none) {
                     const method = self.p.module_contracts[args[0]].methods[args[1]];
                     const dynamic = method.params[i] == .any;
-                    call.resolved[i] = if (dynamic) try self.copyModuleData(slots[arg], inst.span, 0) else share(slots[arg]);
+                    call.resolved[i] = if (method.params[i] == .fs_root) share(slots[arg]) else try self.copyModuleData(self, owner, slots[arg], inst.span, 0);
                     const actual = owner.p.slot_types[owner.p.functions[target].slots.start + i];
                     if (dynamic and actual != .any) {
                         var path: SchemaPath = .{};
@@ -21818,7 +21822,7 @@ const Machine = struct {
                     break :blk typed.fields;
                 },
                 .result_fail => |failure| {
-                    if (failure.nested_result) |nested| try self.include(nested, level + 1);
+                    if (failure.typed_payload) |nested| try self.include(nested, level + 1);
                     if (failure.typed) |typed| try self.include(.{ .typed_error = typed }, level + 1);
                     if (failure.annotations) |notes| if (notes.cause) |cause| try self.include(cause, level + 1);
                     return;
@@ -23124,7 +23128,7 @@ const Machine = struct {
                     failure.* = switch (s[inst.b]) {
                         .none => .{ .detail = .{ .text = .{ .bytes = "", .obj = null } }, .typed_string = true, .typed_null = true, .refs = 1 },
                         .str => .{ .detail = .{ .text = share(s[inst.b]).str }, .typed_string = true, .refs = 1 },
-                        .result_ok, .result_fail => .{ .detail = FailureDetail.fromText(""), .nested_result = share(s[inst.b]), .refs = 1 },
+                        .result_ok, .result_fail, .pure_handle, .proc_handle, .record => .{ .detail = FailureDetail.fromText(""), .typed_payload = share(s[inst.b]), .refs = 1 },
                         .typed_error => |value| try self.typedErrorFailure(value),
                         else => unreachable,
                     };
@@ -23144,7 +23148,7 @@ const Machine = struct {
                     const view: ir.types.View = .{ .descs = self.p.types };
                     const value: Slot = if (ty == .null and failure.typed_null)
                         .none
-                    else if (failure.nested_result) |nested|
+                    else if (failure.typed_payload) |nested|
                         nested
                     else if (view.present(ty) == .str)
                         if (failure.typed_null) .none else .{ .str = failure.detail.text }
@@ -23355,7 +23359,7 @@ const Machine = struct {
                     s[inst.a] = .{ .boolean = if (contract) |index|
                         s[inst.b] == .module_handle and try self.checkChildContract(s[inst.b].module_handle, index, inst.span) == null
                     else
-                        self.holds(s[inst.b], tested) };
+                        self.matchesMember(s[inst.b], tested) };
                 },
                 .test_timeout => if (self.host.scripts) |scripts| if (scripts.clock) |clock| {
                     if (clock.enabled and !clock.expired.load(.acquire)) clock.limit_ms.store(s[inst.b].duration, .release);
@@ -24689,9 +24693,17 @@ const Machine = struct {
         if (arguments.len < required or arguments.len > function.params) return self.fail(.{
             .call_arity = .{ .span = inst.span, .required = required, .fixed = function.params, .rest = false, .found = arguments.len },
         });
+        const converted = if (foreign != null) try scratch.alloc(Slot, arguments.len) else null;
+        var filled: usize = 0;
+        defer if (converted) |items| for (items[0..filled]) |item| self.release(item);
         for (arguments, owner.p.slot_types[function.slots.start..][0..arguments.len]) |argument, ty| {
+            const checked = if (converted) |items| blk: {
+                items[filled] = try self.copyModuleData(self, owner, argument, inst.span, 0);
+                filled += 1;
+                break :blk items[filled - 1];
+            } else argument;
             var path: SchemaPath = .{};
-            if (try owner.checkSchema(argument, ty, &path, 0, .require, null) != null) return self.fail(.{ .call_argument_type = .{
+            if (try owner.checkSchema(checked, ty, &path, 0, .require, null) != null) return self.fail(.{ .call_argument_type = .{
                 .span = inst.span, .found = slotTypeName(argument), .expected = if (foreign == null) ty else null,
             } });
         }
@@ -24701,7 +24713,7 @@ const Machine = struct {
         }
         const owned_key = try self.arena.dupe(u8, key.written());
         if (foreign) |child| {
-            return self.startModuleCall(child, callback.module_callable.export_index, inst, owned_key, arguments);
+            return self.startModuleCall(child, callback.module_callable.export_index, inst, owned_key, converted.?);
         }
         const call_target = if (function.call_entrypoints) |entries| self.p.extra[entries.start + arguments.len - required] else target;
         try self.checkCallTarget(call_target, inst.span);
@@ -24742,16 +24754,17 @@ const Machine = struct {
         // Detach data (including record keys) before the child image can be
         // replaced, and never expose child-local handles through the cache.
         const types: ir.types.View = .{ .descs = owner.p.types };
-        if (!completes_unit and (ret == .any or types.moduleCallType(ret, .result) == null)) {
+        const transport = types.moduleCallType(ret, .result);
+        if (!completes_unit and (ret == .any or transport == null or transport == .data)) {
             defer owner.release(value);
-            return self.copyModuleData(value, span, 0);
+            return self.copyModuleData(owner, self, value, span, 0);
         }
-        if (cached) return value;
+        if (cached and value != .result_ok) return value;
         switch (value) {
             .str => |part| if (part.obj == null) return self.ownStr(try self.heap.dupe(u8, part.bytes)),
             .result_ok => |ok| if (ok) |result| {
                 defer owner.release(value);
-                return self.successValue(try self.copyModuleData(result.value, span, 0));
+                return self.successValue(try self.copyModuleData(owner, self, result.value, span, 0));
             },
             .result_fail => |failure| {
                 defer owner.release(value);
@@ -24774,16 +24787,25 @@ const Machine = struct {
         } });
     }
 
-    fn copyModuleData(self: *Machine, value: Slot, span: u32, depth: usize) (Error || error{Failed})!Slot {
+    fn copyModuleData(self: *Machine, source: *const Machine, target: *const Machine, value: Slot, span: u32, depth: usize) (Error || error{Failed})!Slot {
         if (depth > @import("types.zig").max_type_depth) return self.unsupportedModuleData(span);
         return switch (value) {
             .none, .unit, .int, .boolean, .float, .duration => value,
+            .tag => |tag| blk: {
+                const from: ir.types.View = .{ .descs = source.p.types };
+                const to: ir.types.View = .{ .descs = target.p.types };
+                if (tag.payload == null) for (target.p.types, 0..) |candidate, index| {
+                    if (candidate != .enumeration or !from.moduleTypeFits(tag.declaration, to, @enumFromInt(index))) continue;
+                    break :blk .{ .tag = .{ .declaration = @enumFromInt(index), .ordinal = tag.ordinal } };
+                };
+                return self.unsupportedModuleData(span);
+            },
             .process_status => self.transferSlot(value, span),
             .str, .bytes, .path, .regex, .digest => self.transferSlot(value, span),
             .list, .map, .set => |list| blk: {
                 const copy = try self.newList(&.{}, list.items.items.len);
                 errdefer self.release(.{ .list = copy });
-                for (list.items.items) |item| copy.items.appendAssumeCapacity(try self.copyModuleData(item, span, depth + 1));
+                for (list.items.items) |item| copy.items.appendAssumeCapacity(try self.copyModuleData(source, target, item, span, depth + 1));
                 break :blk switch (value) {
                     .list => .{ .list = copy },
                     .map => .{ .map = copy },
@@ -24797,7 +24819,7 @@ const Machine = struct {
                 var filled: usize = 0;
                 defer for (entries[0..filled]) |entry| self.release(entry.value);
                 for (entries, record.names, record.values) |*entry, field, item| {
-                    entry.* = .{ .name = field.name, .value = try self.copyModuleData(item, span, depth + 1) };
+                    entry.* = .{ .name = field.name, .value = try self.copyModuleData(source, target, item, span, depth + 1) };
                     filled += 1;
                 }
                 const copy = try self.newJsonRecord(entries);
@@ -24903,6 +24925,12 @@ const Machine = struct {
         }
     }
 
+    fn matchesMember(self: *Machine, value: Slot, ty: ir.Type) bool {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        if (view.desc(ty) == .record) return value == .record and @import("types.zig").sameFieldNames(view.desc(ty).record, value.record.names);
+        return self.holds(value, ty);
+    }
+
     fn holds(self: *Machine, v: Slot, t: ir.Type) bool {
         const view: ir.types.View = .{ .descs = self.p.types };
         return switch (t) {
@@ -24941,7 +24969,7 @@ const Machine = struct {
                 .function_ref => v == .function_ref,
                 .callable => |signature| if (signature.pure) v == .pure_handle else v == .proc_handle,
                 .@"union" => |members| for (members) |m| {
-                    if (self.holds(v, m)) break true;
+                    if (self.matchesMember(v, m)) break true;
                 } else false,
                 .enumeration => v == .tag and v.tag.declaration == t,
                 .result => |item| switch (v) {
@@ -24954,7 +24982,7 @@ const Machine = struct {
                     .result_ok => |success| if (success) |value| self.holds(value.value, result.item) else self.holds(.unit, result.item),
                     .result_fail => |failure| if (result.failure == .null)
                         failure.typed_null
-                    else if (failure.nested_result) |nested|
+                    else if (failure.typed_payload) |nested|
                         self.holds(nested, result.failure)
                     else if (view.present(result.failure) == .str)
                         failure.typed_string and (!failure.typed_null or view.isOptional(result.failure))
@@ -25134,6 +25162,21 @@ const Machine = struct {
         };
         switch (view.desc(wanted)) {
             .record => |fields| {
+                if (value == .map and mode != .type_pattern and replacement != null) {
+                    const items = value.map.items.items;
+                    const entries = try self.heap.alloc(JsonEntry, items.len / 2);
+                    defer self.heap.free(entries);
+                    for (entries, 0..) |*entry, i| {
+                        const key = items[2 * i];
+                        if (key != .str) return .{ .path = try path.format(self.arena), .ty = wanted, .detail = "expected string keys for Record, found non-string map key" };
+                        entry.* = .{ .name = key.str.bytes, .value = items[2 * i + 1] };
+                    }
+                    const record: Slot = .{ .record = try self.newJsonRecord(entries) };
+                    defer self.release(record);
+                    if (try self.checkSchema(record, wanted, path, depth, mode, replacement)) |failure| return failure;
+                    if (replacement.?.* == null) replacement.?.* = share(record);
+                    return null;
+                }
                 if (value != .record) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
                 for (fields) |field| {
                     const index = for (value.record.names, 0..) |actual, i| {
@@ -25294,15 +25337,12 @@ const Machine = struct {
             },
             .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, mode, replacement),
             .@"union" => |members| {
-                if (mode != .lexical) {
-                    if (self.holds(value, wanted)) return null;
-                    return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
-                }
-                if (value != .str or schemaAdmitsText(view, wanted)) {
+                if (mode != .lexical or value != .str or schemaAdmitsText(view, wanted)) {
                     for (members) |member| {
+                        if (mode != .lexical and path.policy == .preserve and view.isRecord(member) and !self.matchesMember(value, member)) continue;
                         var candidate: ?Slot = null;
                         defer if (candidate) |slot| self.release(slot);
-                        if (try self.checkSchema(value, member, path, depth + 1, if (value == .str) .require else mode, if (replacement != null) &candidate else null) != null) continue;
+                        if (try self.checkSchema(value, member, path, depth + 1, if (mode == .lexical and value == .str) .require else mode, if (replacement != null) &candidate else null) != null) continue;
                         if (replacement) |output| output.* = if (candidate) |slot| share(slot) else null;
                         return null;
                     }
@@ -25462,7 +25502,7 @@ const Machine = struct {
             .argv_splice, .command_splice => {
                 const items = value.list.items.items;
                 if (check == .command_splice and items.len == 0) {
-                    return self.fail(.{ .runtime_error = .{ .kind = "empty-command", .message = "spliced command is empty: its first element names the program to run", .span = span } });
+                    return self.fail(.{ .process = .{ .kind = "empty-command", .message = "spliced command is empty: its first element names the program to run", .span = span } });
                 }
                 for (items) |item| {
                     const bytes = switch (item) {
@@ -25495,7 +25535,7 @@ const Machine = struct {
             .list => |list| for (list.items.items) |item| try argv.append(allocator, try argvItemBytes(allocator, item)),
             else => try argv.append(allocator, commandWordBytes(s[slot])),
         };
-        if (argv.items.len == 0) return self.fail(.{ .runtime_error = .{ .kind = "empty-command", .message = "spliced command is empty: its first element names the program to run", .span = inst.span } });
+        if (argv.items.len == 0) return self.fail(.{ .process = .{ .kind = "empty-command", .message = "spliced command is empty: its first element names the program to run", .span = inst.span } });
         const target = argv.items[0];
         const timeout = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
         const accept: ?SpawnAccept = if (flags.accept) accept: {
@@ -25765,6 +25805,7 @@ const Machine = struct {
         const io = self.host.io;
         var child = handle.child orelse return;
         handle.child = null;
+        defer child.deinit(io);
         self.clearSpawnInput(handle);
         handle.unlink();
         defer self.settleObservation(handle);
@@ -25775,9 +25816,13 @@ const Machine = struct {
         if (child.tryWait() == null) {
             const grace: std.Io.Timeout = .{ .deadline = timeoutDeadline(io, grace_ms).? };
             const finished = child.waitChecking(io, grace, handle.relay.checkpoint()) catch null;
-            if (finished == null) _ = child.killGroup(io) catch null;
+            if (finished == null) {
+                _ = child.killGroup(io) catch null;
+                return;
+            }
         }
-        child.deinit(io);
+        // Background jobs may ignore SIGINT even after their group leader exits.
+        if (child.status.pgid != null and (handle.relay.signal != 0 or self.shutdown_handled)) child.status.sendGroupKill();
     }
 
     fn stopLiveHandles(self: *Machine) void {
@@ -29211,9 +29256,9 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .pure_handle => |target| target == b.pure_handle,
         .proc_handle => |target| target == b.proc_handle,
         .result_ok => |v| valuesEqual(if (v) |value| value.value else .unit, if (b.result_ok) |other| other.value else .unit),
-        .result_fail => |v| if (v.nested_result) |nested|
-            if (b.result_fail.nested_result) |other| valuesEqual(nested, other) and annotationsEqual(v.annotations, b.result_fail.annotations) else false
-        else if (b.result_fail.nested_result != null)
+        .result_fail => |v| if (v.typed_payload) |nested|
+            if (b.result_fail.typed_payload) |other| valuesEqual(nested, other) and annotationsEqual(v.annotations, b.result_fail.annotations) else false
+        else if (b.result_fail.typed_payload != null)
             false
         else
             v.typed_null == b.result_fail.typed_null and annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),

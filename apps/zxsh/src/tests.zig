@@ -2914,6 +2914,7 @@ test "dynamic module initializers admit literal text reads and checked nested lo
         \\##! Outer module.
         \\pure answer() -> Int { 42 }
         \\let calculated = answer()
+        \\let data = [{items: ["first", "second"]}]
         \\let label = p"label.txt".read_text()?
         \\type Inner = module { export let version: Int }
         \\## Loads the version.
@@ -2927,6 +2928,7 @@ test "dynamic module initializers admit literal text reads and checked nested lo
         .{ .source = "proc read() -> Int { 1 }\nlet value = read()\n", .code = "zxsh.unsupported" },
         .{ .source = "pure read(n: Int) -> Int { n }\nlet value = read(1)\n", .code = "zxsh.unsupported" },
         .{ .source = "let text = path_fn().read_text()?\n", .code = "zxsh.unsupported" },
+        .{ .source = "let nested = [{item: path_fn()}]\n", .code = "zxsh.unsupported" },
         .{ .source = "let nested = module.load(p\"inner.xsh\")?.require(Api)?.run()\n", .code = "zxsh.unsupported" },
     }) |case| {
         const invalid = try zxsh.loader.alone(arena, "outer.xsh", case.source);
@@ -4422,6 +4424,25 @@ test "mutable NonEmpty values are refused at inferred calls" {
             try testing.expect(refused);
         },
     }
+}
+
+test "NonEmpty accepts empty suffixes but requires proof for replacements" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const result = try runCounted(arena,
+        \\var words: NonEmpty[Str] = ["one"]
+        \\words += []
+        \\let upper: NonEmpty[Str] = [word.upper() for word in words]
+        \\let value: Union[Int, NonEmpty[Str]] = upper.extend([])
+        \\if value is NonEmpty[Str] { print value.first() }
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("ONE\n", result.stdout);
+    try expectDiagnostic(arena, "type Defaults = {words: NonEmpty[Str] = []}\nlet x = Defaults()\n", "check.validated-literal");
+    try expectDiagnostic(arena, "var words: NonEmpty[Str] = [\"one\"]\nwords = []\n", "check.validated-literal");
+    try expectDiagnostic(arena, "let words: NonEmpty[Str] = [\"one\"]\nlet filtered: NonEmpty[Str] = [w for w in words if w != \"one\"]\n", "check.type-mismatch");
 }
 
 test "the verifier rejects an empty NonEmpty list" {
@@ -6092,7 +6113,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "export pure choose(value: Int = if true { return 7 } else { 4 }) -> Int { value }\n",
         "proc choose(value = if true { fail \"failed\" } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "pure f(a: Int) -> Int { a }\nlet values = 1\nprint ${f(...values)}\n",
-        "let row: Record? = {a: 1}\nlet fields = row?.keys()\n",
         "match 1 {\n}\n",
         "run printf @g\"*.txt\"\n",
         "let args = [\"printf\", \"ready\"]\nlet rows = run.stream @args\n",
@@ -12918,6 +12938,49 @@ test "module identity keeps initialized handles across reentry and reloads chang
     try runDynamicModuleUnderAllocator(testing.allocator, p, root, "1\n1\n2\n1\n");
 }
 
+test "dynamic modules match nested data by shape and wire enums by declaration" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\##! Rows.
+        \\type Row = {names: List[Str], count: Int?}
+        \\type Settings = {name: Str, level: Int = 1}
+        \\## Keep field defaults.
+        \\export pure tune(s: Settings) -> Settings { s }
+        \\enum State: Str { Ready = "ready", Absent = "absent" }
+        \\## Report the current state.
+        \\export pure current() -> State { Ready }
+        \\## Echo the rows.
+        \\export pure echo(rows: List[Row]) -> Result[List[Row], Error] { Ok(rows) }
+    });
+    const file = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Row = {count: Int?, names: List[Str]}
+        \\type Wrong = {count: Int?, names: List[Int]}
+        \\type Narrow = {names: List[Str]}
+        \\type Partial = module { export pure echo(rows: List[Row]) -> Result[List[Narrow], Error] }
+        \\type Bare = {name: Str, level: Int}
+        \\type Tune = module { export pure tune(s: Bare) -> Bare }
+        \\enum State: Str { Ready = "ready", Absent = "absent" }
+        \\type Echo = module { export pure echo(rows: List[Row]) -> Result[List[Row], Error] }
+        \\type Invalid = module { export pure echo(rows: List[Row]) -> Result[List[Wrong], Error] }
+        \\type Foreign = module { export pure current() -> State }
+        \\let child = module.load(Path(args[0]))?
+        \\assert child.require(Invalid) is Err(_)
+        \\assert child.require(Foreign) is Err(_)
+        \\assert child.require(Tune) is Err(_)
+        \\assert child.require(Partial) is Ok(_)
+        \\let api = child.require(Echo)?
+        \\let rows: List[Row] = [{names: ["a", "b"], count: null}]
+        \\assert api.echo(rows)? == rows
+    , .run);
+    try testing.expect(p == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, p, file, "");
+}
+
 test "dynamic module Any returns own nested fields across reload and cache hits" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -13365,6 +13428,192 @@ test "fieldless error constructors refuse unsupported argument shapes" {
             .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
         }
     }
+}
+
+test "union alternatives cover distinct members and guards leave gaps" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const header = "type Value = Union[Str, Int, Path]\n";
+    const result = try runCounted(arena, header ++
+        \\pure describe(item: Value) -> Str {
+        \\  match item {
+        \\    text is Str => text
+        \\    _ is Int | _ is Path => "other"
+        \\  }
+        \\}
+        \\print describe("word")
+        \\print describe(7)
+        \\print describe(p"x")
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("word\nother\nother\n", result.stdout);
+    try expectDiagnostic(arena, header ++ "pure bad(item: Value) -> Str { match item { text is Str => text, _ is Int => \"n\", p is Path if p.name() == \"x\" => \"x\" } }\n", "check.match-value-exhaustive");
+    try expectDiagnostic(arena, header ++ "pure bad(item: Value) -> Bool { item < 1 }\n", "check.union-narrow");
+    try expectDiagnostic(arena, "type Bad = Union[Str, Stream[Int]]\n", "check.union-type");
+}
+
+test "union patterns distinguish record shapes and maps" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\type Reason = {message: Str}
+        \\type Location = {path: Path}
+        \\type Located = Union[Location, Reason]
+        \\type Metrics = Union[Map[Int], Reason]
+        \\pure describe(item: Located) -> Str {
+        \\  match item {
+        \\    found is Location => found.path.display(),
+        \\    error_value is Reason => error_value.message,
+        \\  }
+        \\}
+        \\pure count(item: Metrics) -> Int {
+        \\  match item {
+        \\    values is Map[Int] => values["x"],
+        \\    problem is Reason => 0,
+        \\  }
+        \\}
+        \\print describe(Reason("absent"))
+        \\print describe(Location(p"present"))
+        \\print count(Reason("missing"))
+        \\let values: Map[Int] = {x: 7}
+        \\print count(values)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("absent\npresent\n0\n7\n", result.stdout);
+    try testing.expectEqual(@as(u8, 0), result.status);
+}
+
+test "guarded keys preserve absence through list emptiness" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\let text: Str? = ""
+        \\assert text?.is_empty() ?? false
+        \\let row: Record? = {a: 1}
+        \\let fields = row?.keys()
+        \\assert fields == ["a"]
+        \\pure empty(value: Map[Any]?) -> Bool {
+        \\  value?.keys()?.is_empty() ?? false
+        \\}
+        \\let blank: Map[Any] = {}
+        \\assert empty(blank)
+        \\assert !empty(null)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(@as(u8, 0), result.status);
+}
+
+test "io callable bounds cover network effects but not time" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\type Task = proc(n: Int) [io] -> Int
+        \\proc network(n: Int) [net] -> Int { n }
+        \\proc clock(n: Int) [time] -> Int { n }
+        \\let task: Task = network
+        \\assert task(2) == 2
+        \\
+    ;
+    const result = try runCounted(arena, source, &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(@as(u8, 0), result.status);
+    try expectFirstCode(arena, source ++ "let other: Task = clock\n", "check.callable-mismatch");
+}
+
+test "implicit proc completion discards captured output and preserves command failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\proc capture() [process, error] { run.capture --text /bin/sh -c "exit 4" }
+        \\proc checked() [process, error] { run.text /bin/sh -c "exit 4" }
+        \\capture()
+        \\assert checked() is Err(_)
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("done\n", result.stdout);
+    try testing.expectEqual(@as(u8, 0), result.status);
+}
+
+test "fallback arms return errors from procedures without explicit return types" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\error Trouble = Bad(message: Str)
+        \\proc work(ok: Bool) [error] -> Result[Unit, Trouble] {
+        \\  fail .Bad("failed") when !ok
+        \\}
+        \\proc forward(ok: Bool) [error] {
+        \\  work(ok) ?? { |failure|
+        \\    return Err(failure)
+        \\  }
+        \\}
+        \\assert forward(true) is Ok(_)
+        \\assert forward(false) is Err(_)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(@as(u8, 0), result.status);
+}
+
+test "record failures retain fields independently from the success type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\type Refusal = {status: Int, text: Str}
+        \\pure parse(ok: Bool) -> Result[Str, Refusal] {
+        \\  if ok { Ok("done") } else { Err(Refusal(2, "invalid")) }
+        \\}
+        \\pure describe(ok: Bool) -> Str {
+        \\  match parse(ok) {
+        \\    Ok(value) => value,
+        \\    Err(reason) => f"{reason.status}: {reason.text}",
+        \\  }
+        \\}
+        \\print describe(true)
+        \\print describe(false)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("done\n2: invalid\n", result.stdout);
+    try testing.expectEqual(@as(u8, 0), result.status);
+}
+
+test "typed errors keep nested data through propagation and projection" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\type Attempt = {detail: Bytes?, commands: List[Str]}
+        \\type Cleanup = {resolved: Bool, attempts: List[Attempt]}
+        \\error Fault = Failed(message: Str, notes: List[Str], cleanup: Cleanup?)
+        \\proc issue() [error] -> Result[Int, Fault] {
+        \\  let attempt = Attempt(detail: b"output", commands: ["stop", "remove"])
+        \\  let cleanup = Cleanup(resolved: true, attempts: [attempt])
+        \\  Err(Fault.Failed("failed", ["urgent"], cleanup))
+        \\}
+        \\proc forward() [error] -> Result[Int, Fault] { return issue()? }
+        \\match forward() {
+        \\  Ok(value) => print $value
+        \\  Err(Fault.Failed {notes, cleanup, ..}) => {
+        \\    assert notes == ["urgent"]
+        \\    if cleanup != null {
+        \\      assert cleanup.attempts[0].detail == b"output"
+        \\      print cleanup.attempts[0].commands[1]
+        \\    }
+        \\  }
+        \\}
+        \\
+    ;
+    const result = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("remove\n", result.stdout);
+    try testing.expectEqual(@as(u8, 0), result.status);
 }
 
 test "typed error payload ownership survives allocation failures" {
@@ -14201,6 +14450,104 @@ test "typed error projection failure is controlled when the runtime variant is w
     const status, const stderr = try execute(arena, m.program());
     try testing.expectEqual(@as(u8, 3), status);
     try testing.expect(std.mem.indexOf(u8, stderr, "typed error field projection used the wrong variant") != null);
+}
+
+test "a callable bound checks inferred effects through helper calls" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc exists(path: Path) -> Result[Bool] { path.exists() }
+        \\proc wrapped(path: Path) -> Result[Bool] { exists(path) }
+        \\
+    ;
+    try expectFirstCode(arena, source ++ "let f: proc(path: Path) [error] -> Result[Bool] = wrapped\n", "check.effect-violation");
+    const ran = try runCounted(arena, source ++ "let f: proc(path: Path) [fs, error] -> Result[Bool] = wrapped\nassert f(p\".\")?\n", &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "generic callbacks validate arithmetic after substitution" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\pure inc(value) -> Int { value + 1 }
+        \\pure apply(callback, value) { callback(value) }
+        \\
+    ;
+    const ran = try runCounted(arena, source ++ "assert apply(inc, 2) == 3\n", &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(arena, source ++ "let result = apply(inc, false)\n", "check.operator-type");
+    const pair =
+        \\pure choose(label: Str, value) { value }
+        \\pure invoke(callback, label, value) { callback(label, value) }
+        \\
+    ;
+    const selected = try runCounted(arena, pair ++ "assert invoke(choose, \"id\", 8) == 8\n", &.{});
+    try testing.expectEqualStrings("", selected.stderr);
+    try testing.expectEqual(@as(u8, 0), selected.status);
+    try expectFirstCode(arena, pair ++ "let result = invoke(choose, false, 8)\n", "check.callable-mismatch");
+}
+
+test "callable fields retain argument and failure contracts through narrowing" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\error Missing = Empty(name: Str)
+        \\type Stage = proc(name: Str) [error] -> Result[Str]
+        \\type Strict = proc(name: Str) [error] -> Result[Str, Missing]
+        \\type Holder = {stage: Stage}
+        \\proc validate(name: Str) [error] -> Result[Str, Missing] {
+        \\  fail .Empty(name) when name == ""
+        \\  Ok(name)
+        \\}
+        \\proc read(holder: Holder?, name: Str) [error] -> Result[Str] {
+        \\  if holder == null { Ok("none") } else { holder.stage(name) }
+        \\}
+        \\let strict: Strict = validate
+        \\let stage: Stage = strict
+        \\assert read(Holder(stage), "value")? == "value"
+        \\assert read(Holder(stage), "") is Err(_)
+        \\assert read(null, "")? == "none"
+        \\
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(arena, source ++ "let narrow: Strict = stage\n", "check.type-mismatch");
+}
+
+test "typed Result keeps distinct callable signatures in both arms" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\type Scale = pure(n: Int) -> Int
+        \\type Count = pure(text: Str) -> Int
+        \\pure twice(n: Int) -> Int { n * 2 }
+        \\pure size(text: Str) -> Int { text.byte_len() }
+        \\pure apply(value: Result[Count, Scale]) -> Int {
+        \\  guard let count = value else { |scale| return scale(3) }
+        \\  count("abc")
+        \\}
+        \\assert apply(Ok(size)) == 3
+        \\assert apply(Err(twice)) == 6
+        \\
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    var m = try Mutable.init(arena, try prepared(arena, source));
+    for (m.code) |*inst| {
+        if (inst.op != .result_error) continue;
+        inst.op = .result_ok;
+        try expectRejected(arena, m.program(), "bad result success");
+        return;
+    }
+    return error.TestUnexpectedResult;
 }
 
 test "the verifier confines typed failure propagation outside entry" {
@@ -18223,8 +18570,19 @@ test "lint leaves interpolation manual and fixes statement exits and configured 
         \\
     ;
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "kinds.xsh", .data = "##! Kinds.\n\n## A file kind.\nexport enum Kind { File, Binary, Tree(Int) }\n" });
+    const mixed =
+        \\proc args(path: Path, flags: List[Str], unknown: List[Any]) {
+        \\  var known: List[Any] = [path, "-c"]
+        \\  known = [@known, @flags]
+        \\  var open: List[Any] = [path, "-c"]
+        \\  if flags.len() > 0 { open = unknown }
+        \\  print (known.len()) (open.len())
+        \\}
+        \\
+    ;
     const match_start = "use kinds as k\nlet kind: k.Kind = .Binary\nlet label = match kind {\n";
     const inputs = [_]struct { rules: []const u8, before: []const u8, after: []const u8, manual: usize = 0 }{
+        .{ .rules = "lint.list-any-union", .before = mixed, .after = mixed, .manual = 1 },
         .{ .rules = "lint.prefer-record-constructor", .before = spreads, .after = spreads, .manual = 1 },
         .{
             .rules = "lint.prefer-inferred-variant",
@@ -20202,7 +20560,7 @@ test "closed callable map rejects wrong entries and forged Any schemas" {
         \\type Callback = pure(value: Int) -> Int
         \\let input: Any = [1]
         \\let callbacks = input.require(Map[Callback])?
-    , "zxsh.unsupported");
+    , "check.callable-type");
 }
 
 test "Any cannot forge a callable list signature" {
@@ -20216,7 +20574,7 @@ test "Any cannot forge a callable list signature" {
     , .run);
     try testing.expect(result == .rejected);
     for (result.rejected.diagnostics) |diagnostic| {
-        if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported") and std.mem.indexOf(u8, diagnostic.message, "schema containing callable values") != null) return;
+        if (std.mem.eql(u8, diagnostic.code, "check.callable-type") and std.mem.indexOf(u8, diagnostic.message, "a callable value does not carry its signature") != null) return;
     }
     return error.TestUnexpectedResult;
 }
@@ -20229,6 +20587,7 @@ test "verifier rejects a forged callable list schema" {
         \\type Callback = pure(value: Int) -> Int
         \\pure add(value: Int) -> Int { value + 1 }
         \\let callbacks: List[Callback] = [add]
+        \\let holder = {values: callbacks}
         \\let input: Any = [1]
         \\let checked = input.require(List[Int])?
         \\print ${callbacks[0](checked[0])}
@@ -20236,6 +20595,8 @@ test "verifier rejects a forged callable list schema" {
     var changed = try Mutable.init(arena, program);
     const list = changed.code[changed.find(0, .list_new)].a;
     changed.code[changed.find(0, .any_require)].a = list;
+    try expectRejected(arena, changed.program(), "bad Any requirement");
+    changed.code[changed.find(0, .any_require)].a = changed.code[changed.find(0, .record_new)].a;
     try expectRejected(arena, changed.program(), "bad Any requirement");
 }
 
@@ -21173,6 +21534,25 @@ test "Any schema validation checks optional and map nominal payloads" {
     const mixed_status, const mixed_error = try execute(arena, program);
     try testing.expectEqual(@as(u8, 3), mixed_status);
     try testing.expect(std.mem.indexOf(u8, mixed_error, "expected Str key") != null);
+}
+
+test "record validation converts map fields without mutating the source" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\type Item = {name: Str}
+        \\type Envelope = {item: Item}
+        \\let raw: Any = {item: {["name"]: "abc", ["extra"]: "kept"}}
+        \\let checked = raw.require_stripped(Envelope)?
+        \\assert checked.item.name == "abc"
+        \\assert raw.require_exact(Envelope) is Err(_)
+        \\let numeric: Any = {[1]: "abc"}
+        \\assert numeric.require_stripped(Item) is Err(_)
+        \\
+    ;
+    const program = try zxsh.prepare(state.allocator(), "map-record.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
 test "allocation failures release nominal map schema validation" {
@@ -23850,6 +24230,33 @@ test "shutdown during time.measure unwinds through try and temporary cleanup" {
     try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
     try testing.expectEqualStrings("", ran.stdout);
     try testing.expectEqualStrings("cleanup\n", ran.stderr);
+}
+
+test "interrupt cleanup stops background jobs after their group leader exits" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "hook.xsh", .data =
+        \\on SIGINT [process] { exit 42 }
+        \\let script = r"""trap 'exit 0' INT
+        \\(sleep 1; echo escaped) &
+        \\kill -INT "$PPID"
+        \\wait
+        \\"""
+        \\let child = spawn process.command_argv("sh", ["sh", "-c", script])?
+        \\let _ = wait child?
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const ran = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "hook.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 42 }, ran.term);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
 }
 
 test "a failed signal hook interrupting a command exits through error cleanup" {
