@@ -207,6 +207,8 @@ class Observation:
     wall_seconds: float = 0.0
     watchdog_only: bool = False
 
+    runner_pid: int | None = None
+
     def exited(self, status: int) -> bool:
         return self.termination == Termination('exit', status)
 
@@ -1600,13 +1602,15 @@ def primary_diagnostics(stderr: bytes, root: Path) -> set[tuple[str, str, int, i
     return found
 
 
-def completed_captures(roots: Path, finished: list[dict]) -> list[tuple[Path, dict]] | None:
+def completed_captures(roots: Path, finished: list[dict], runner_pid: int) -> list[tuple[Path, dict]] | None:
     captures = []
     for root in sorted(roots.iterdir()):
-        match = re.fullmatch(r'xsh-test-\d+-\d+-(\d+)-(.+)', root.name)
+        match = re.fullmatch(r'xsh-test-(\d+)-\d+-(\d+)-(.+)', root.name)
         if not match:
             raise ValueError(f'cannot map captured test root {root}')
-        index = int(match.group(1))
+        if int(match.group(1)) != runner_pid:
+            continue
+        index = int(match.group(2))
         if index >= len(finished):
             return None
         if finished[index]['outcome'] != 'timed_out':
@@ -1980,7 +1984,9 @@ def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], b
     incomplete = exact and observation.exited(2) and any(item['outcome'] == 'skipped' for item in finished)
     if rejection is not None or not (observation.exited(0) or observation.exited(1) or incomplete):
         return dict.fromkeys(expected, 'unsupported' if rejection == 'unsupported' else 'rejected'), {}, 0.0
-    captures = completed_captures(base / 'work' / 'tmp', finished)
+    if observation.runner_pid is None:
+        raise ValueError(f'{path}: missing native runner pid')
+    captures = completed_captures(base / 'work' / 'tmp', finished, observation.runner_pid)
     if captures is None:
         observation.problems.append('zxsht left a test root without a case_finished event')
         return dict.fromkeys(expected, 'rejected'), {}, 0.0
@@ -2728,7 +2734,7 @@ def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, Sta
         termination = Termination('signal', -output.status) if output.status < 0 else Termination('exit', output.status)
         if termination.kind == 'signal':
             problems.append(f'killed by signal {termination.value}')
-    return Observation(termination, output.stdout, output.stderr, {}, problems, output.wall_seconds, watchdog_only)
+    return Observation(termination, output.stdout, output.stderr, {}, problems, output.wall_seconds, watchdog_only, child.pid)
 
 
 def sweep_paths(target: str) -> list[str]:
@@ -3023,7 +3029,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     for label, termination, problems in [('signal', Termination('signal', 9), ['killed by signal 9']),
                                          ('timeout', None, ['timed out after 120s']),
                                          ('early-exit', Termination('exit', 1), [])]:
-        observation = Observation(termination, b'', b'', {}, problems)
+        observation = Observation(termination, b'', b'', {}, problems, runner_pid=123)
         verdicts, _, _ = native_file_verdicts(reference, path, expected, interrupted, observation)
         ok = verdicts == {f'{path}::test': 'rejected'}
         print(f'{"ok  " if ok else "FAIL"} control native-interrupted-{label}: {verdicts}')
@@ -3031,11 +3037,18 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     (interrupted / 'events.jsonl').write_text(json.dumps({'event': 'case_finished', 'case_id': f'{path}::test',
                                                          'outcome': 'timed_out'}), encoding='utf-8')
     verdicts, _, _ = native_file_verdicts(reference, path, expected, interrupted,
-                                          Observation(Termination('exit', 1), b'', b'', {}, []))
+                                          Observation(Termination('exit', 1), b'', b'', {}, [], runner_pid=123))
     ok = verdicts == {f'{path}::test': 'differ'}
     print(f'{"ok  " if ok else "FAIL"} control native-case-timeout: {verdicts}')
     failures += not ok
-    return len(cases) + 5 + len(preparation_cases) + len(binary_detail_cases) + len(text_detail_cases), failures
+    roots = interrupted / 'work/tmp'
+    (roots / 'xsh-test-124-999-0-nested').mkdir()
+    finished = [{'case_id': 'control::test', 'outcome': 'passed'}]
+    captures = completed_captures(roots, finished, 123)
+    ok = captures == [(roots / 'xsh-test-123-456-0-test', finished[0])]
+    print(f'{"ok  " if ok else "FAIL"} control native-nested-runner: {captures}')
+    failures += not ok
+    return len(cases) + 6 + len(preparation_cases) + len(binary_detail_cases) + len(text_detail_cases), failures
 
 
 def native_watchdog_controls(directory: Path) -> tuple[int, int]:
