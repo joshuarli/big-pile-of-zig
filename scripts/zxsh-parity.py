@@ -84,6 +84,7 @@ import sys
 import tempfile
 import time
 import tomllib
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -2773,6 +2774,52 @@ def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], m
     return complete
 
 
+GENERIC_TEST_GAP = 'test: FAIL without a diagnostic'
+
+
+class FrontierFailure(StrEnum):
+    UNSUPPORTED = 'unsupported'
+    NESTED_REFUSAL = 'nested-refusal'
+    MISSING_EXECUTABLE = 'missing-executable'
+    MISSING_FILE = 'missing-file'
+    STATUS_KIND = 'status-kind'
+    VALIDATION = 'validation'
+    EXPECT_STATUS = 'test.expect-status'
+    EXPECT_OUTPUT = 'test.expect-output'
+    ASSERTION = 'assertion'
+    TIMEOUT = 'timeout'
+    UNKNOWN = 'unclassified'
+
+
+def frontier_failure(event: dict[str, object] | None) -> FrontierFailure:
+    """Only the terminal event for this ID can classify a failed test."""
+    if not event or event.get('schema') != 1:
+        return FrontierFailure.UNKNOWN
+    if event.get('outcome') == 'timed_out':
+        return FrontierFailure.TIMEOUT
+    reason = event.get('reason')
+    if event.get('outcome') != 'failed' or not isinstance(reason, dict) or reason.get('kind') != 'test_failure':
+        return FrontierFailure.UNKNOWN
+    kind = reason.get('failure_kind')
+    if isinstance(kind, str) and kind != FrontierFailure.TIMEOUT:
+        with contextlib.suppress(ValueError):
+            return FrontierFailure(kind)
+    return FrontierFailure.UNKNOWN
+
+
+def generic_failure_counts(labels: dict[str, list[str]],
+                           cases: Iterable[tuple[str, FrontierFailure]]) -> dict[str, Counter[FrontierFailure]]:
+    """Keep the single historical gap per file, even for mixed failure kinds."""
+    counts: dict[str, Counter[FrontierFailure]] = {
+        path: Counter() for path in sorted(labels) if GENERIC_TEST_GAP in labels[path]
+    }
+    for case_id, kind in cases:
+        path = case_id.partition('::')[0]
+        if path in counts:
+            counts[path][kind] += 1
+    return counts
+
+
 def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_tool: Path | None = None,
          test_timeout: float = TEST_TIMEOUT, reference_timeout: float = NATIVE_REFERENCE_TIMEOUT,
          receipt: Receipt | None = None) -> tuple[list[str], list[str], bool]:
@@ -2820,8 +2867,22 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
         found: list[str] = []
         return collect(child, limit, found), found
 
-    candidate_options = ['--stop-on-unsupported']
-    output, problems = run_tests(tool, test_timeout, candidate_options, env)
+    def candidate_tests(limit: float, environ: dict[str, str]) -> tuple[ProcessOutput, list[str], dict[str, FrontierFailure]]:
+        options = ['--stop-on-unsupported']
+        if receipt is None:
+            return (*run_tests(tool, limit, options, environ), {})
+        with tempfile.TemporaryDirectory(dir=workdir.parent) as directory:
+            events = Path(directory).resolve() / 'events.jsonl'
+            options.extend(['--events-jsonl', str(events)])
+            output, problems = run_tests(tool, limit, options, environ | {'ZXSH_FRONTIER_FAILURES': '1'})
+            try:
+                cases = {case_id: frontier_failure(event) for case_id, event in finished_cases(events).items()}
+            except (OSError, ValueError, KeyError, TypeError):
+                # An interrupted stream cannot supply reliable annotations.
+                cases = {}
+            return output, problems, cases
+
+    output, problems, failure_kinds = candidate_tests(test_timeout, env)
     if output.watchdog_only and reference_tool is not None:
         discard(workdir)
         stage(workdir, tree.native_files(path))
@@ -2833,7 +2894,7 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
                   f'tests rerun with a {limit:.2f}s limit')
             discard(workdir)
             stage(workdir, tree.native_files(path))
-            output, problems = run_tests(tool, limit, candidate_options, environment(tool, tool.with_name('zxsh')))
+            output, problems, failure_kinds = candidate_tests(limit, environment(tool, tool.with_name('zxsh')))
     status, stdout = output.status, output.stdout
     if receipt is not None:
         sections: dict[str, bytearray] = {}
@@ -2854,7 +2915,8 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
         termination = None if status is None else Termination('signal' if status < 0 else 'exit', abs(status))
         for test_id, section in sections.items():
             observation = Observation(termination, bytes(section), output.stderr, {}, problems, output.wall_seconds, output.watchdog_only)
-            receipt.record(test_id, Outcome('differ', ['frontier test failed'], candidate=observation))
+            entry = receipt.record(test_id, Outcome('differ', ['frontier test failed'], candidate=observation))
+            entry['failure_kind'] = failure_kinds.get(test_id, FrontierFailure.UNKNOWN)
     if problems:
         return [], [f'CRASH {problems[0]}'], False
     if status is None:
@@ -2870,13 +2932,13 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
     for line in result.stdout.decode('utf-8', 'replace').splitlines():
         if line.startswith(path + '::') and re.search(r' \.\.\. (?:FAILED|ok|skipped:.*)$', line):
             if failed and not diagnostic:
-                test_kinds.add('test: FAIL without a diagnostic')
+                test_kinds.add(GENERIC_TEST_GAP)
             failed = line.endswith(' ... FAILED')
             failures += int(failed)
             diagnostic = False
         elif line.startswith('test result: '):
             if failed and not diagnostic:
-                test_kinds.add('test: FAIL without a diagnostic')
+                test_kinds.add(GENERIC_TEST_GAP)
             failed = False
             summary = re.fullmatch(r'test result: ok\. (\d+) passed; 0 failed; 0 skipped', line)
             passed = result.returncode == 0 and summary is not None and int(summary.group(1)) > 0
@@ -2893,10 +2955,10 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
                 test_kinds.add(f'test: {label}')
                 diagnostic = True
     if failed and not diagnostic:
-        test_kinds.add('test: FAIL without a diagnostic')
+        test_kinds.add(GENERIC_TEST_GAP)
     if result.returncode != (1 if failures else 0):
         test_kinds.add(f'CRASH unexpected exit {result.returncode}')
-    if missing and any(kind == 'test: FAIL without a diagnostic' or kind.startswith(('test: ERR ', 'CRASH'))
+    if missing and any(kind == GENERIC_TEST_GAP or kind.startswith(('test: ERR ', 'CRASH'))
                        for kind in test_kinds):
         die(f'frontier: {fixture_tool_failure(path, missing)}')
     return [], sorted(test_kinds), passed
@@ -2945,6 +3007,8 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
           f'{len(shrank)} files fewer, {len(grew)} files more')
     print(f'zxsh-parity: frontier: {sum(result[2] for result in results.values())} files with all tests passed')
     if receipt is not None:
+        failures = ((case['id'], case['failure_kind']) for case in receipt.data['cases'])
+        receipt.data['generic_failure_counts'] = generic_failure_counts(now, failures)
         receipt.write({'files': len(paths), 'gaps': sum(len(k) for k in now.values()),
                        'failed_tests': len(receipt.data['cases'])})
     blocked = sorted(path for path in regressed_clean if not (update and allowed_clean_regressions and path in allowed_clean_regressions))
@@ -3538,30 +3602,64 @@ def frontier_evidence_controls(directory: Path, target: str) -> tuple[int, int]:
 
     candidate = fake(directory, 'zxsht',
                      'if [ "$1" = check ]; then exit 0; fi\n'
+                     '[ "$ZXSH_FRONTIER_FAILURES" = 1 ] && [ "$4" = --events-jsonl ] || exit 42\n'
+                     'cat >"$5" <<EOF\n'
+                     '{"schema":1,"event":"case_finished","case_id":"$2::other","outcome":"failed",'
+                     '"reason":{"kind":"test_failure","failure_kind":"unsupported"}}\n'
+                     '{"schema":1,"event":"case_finished","case_id":"$2::broken","outcome":"failed",'
+                     '"reason":{"kind":"test_failure","failure_kind":"test.expect-status"}}\n'
+                     '{"schema":1,"event":"case_finished","case_id":"$2::slow","outcome":"timed_out"}\n'
+                     'EOF\n'
                      'echo "$2::broken ... FAILED"\n'
+                     'echo "$2::unmatched ... FAILED"\n'
                      'echo "$2::slow ... TIMEOUT 2s"\n'
-                     'echo "$2::other ... ok"\n'
                      'echo "failures:"\n'
                      'echo "---- $2::broken ----"\n'
-                     'echo "assertion detail"\n'
+                     'echo "err[zxsh.unsupported]: nested detail"\n'
+                     'echo "---- $2::unmatched ----"\n'
+                     'echo "AssertionError.Failed: assertion failed: nested assertion"\n'
                      'echo "---- $2::slow ----"\n'
                      'echo "timeout detail"\n'
-                     'echo "test result: FAILED. 1 passed; 2 failed; 0 skipped"\n'
-                     'echo "stderr detail" >&2\nexit 1\n')
-    receipt = Receipt('frontier-control', target, candidate, None, candidate, 'control', 'supplied')
-    _, labels, _ = gaps(candidate, Tree(), path, directory / 'work', receipt=receipt)
-    entry = receipt.data['cases'][0]
+                     'echo "test result: FAILED. 0 passed; 3 failed; 0 skipped"\n'
+                     'echo "err[zxsh.unsupported]: stderr detail" >&2\nexit 1\n')
+    baseline = directory / 'frontier.tsv'
+    baseline.write_text(f'{path}\t1\ttest: FAIL without a diagnostic\n', encoding='utf-8')
+    with patch.dict(globals(), SCRATCH=directory), patch.object(TargetTree, 'at', return_value=Tree()):
+        receipt = Receipt('frontier-control', target, candidate, None, candidate, 'control', 'supplied')
+        result = frontier(candidate, target, directory, False, [path], baseline, receipt=receipt)
+        data = json.loads((directory / 'receipts' / f'{receipt.run_id}.json').read_text(encoding='utf-8'))
+    entry, unmatched, timeout_entry = data['cases']
     evidence = Path(entry['evidence'])
-    timeout_entry = receipt.data['cases'][1]
-    ok = (labels == ['test: FAIL without a diagnostic']
+    ok = (result == 0 and data['counts'] == {'files': 1, 'gaps': 1, 'failed_tests': 3}
+          and data['generic_failure_counts'] == {path: {'test.expect-status': 1, 'unclassified': 1, 'timeout': 1}}
           and entry['id'] == f'{path}::broken'
-          and timeout_entry['id'] == f'{path}::slow'
-          and b'assertion detail' in (evidence / 'candidate.stdout').read_bytes()
+          and entry['verdict'] == unmatched['verdict'] == timeout_entry['verdict'] == 'differ'
+          and entry['failure_kind'] == 'test.expect-status'
+          and unmatched['id'] == f'{path}::unmatched' and unmatched['failure_kind'] == 'unclassified'
+          and timeout_entry['id'] == f'{path}::slow' and timeout_entry['failure_kind'] == 'timeout'
+          and b'nested detail' in (evidence / 'candidate.stdout').read_bytes()
           and b'stderr detail' in (evidence / 'candidate.stderr').read_bytes()
           and b'timeout detail' in (Path(timeout_entry['evidence']) / 'candidate.stdout').read_bytes())
     print(f'{"ok  " if ok else "FAIL"} control frontier-failure-evidence')
-    discard(receipt.evidence)
-    return 1, int(not ok)
+    failures = int(not ok)
+    failed = {'schema': 1, 'outcome': 'failed'}
+    reason = {'kind': 'test_failure', 'failure_kind': 'unsupported'}
+    controls = {
+        'refused': (failed | {'reason': reason}, 'unsupported'),
+        'legacy': (failed | {'reason': {'kind': 'test_failure', 'detail': 'err[zxsh.unsupported]: quoted'}}, 'unclassified'),
+        'unknown': (failed | {'reason': reason | {'failure_kind': 'new_kind'}}, 'unclassified'),
+        'malformed': (failed | {'reason': reason | {'failure_kind': []}}, 'unclassified'),
+        'wrong-reason': (failed | {'reason': reason | {'kind': 'test_skip'}}, 'unclassified'),
+        'wrong-outcome': (failed | {'reason': reason, 'outcome': 'passed'}, 'unclassified'),
+        'wrong-schema': (failed | {'reason': reason, 'schema': 2}, 'unclassified'),
+        'timeout-tag': (failed | {'reason': reason | {'failure_kind': 'timeout'}}, 'unclassified'),
+        'missing': (None, 'unclassified'),
+    }
+    for name, (event, expected) in controls.items():
+        actual = frontier_failure(event)
+        print(f'{"ok  " if actual == expected else "FAIL"} control frontier-failure-{name}: {actual}')
+        failures += actual != expected
+    return 1 + len(controls), failures
 
 
 def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int, int]:
