@@ -22859,7 +22859,8 @@ const Checker = struct {
         const constructor = contextualResultConstructor(expression);
         const actual = if (site == .grouped_block_tail)
             try self.checkOperand(expression)
-        else if (constructor or (value.kind == .if_expr and exprUsesResultContext(value)))
+        else if (constructor or (value.kind == .if_expr and exprUsesResultContext(value)) or
+            (value.kind == .method and ast.SchemaPolicy.fromMethod(value.kind.method.name) != null))
             try self.checkExprExpected(expression, result)
         else switch (expression.kind) {
             .list, .record, .map, .variant, .variant_payload => try self.checkArgType(expression, item, .result_constructor),
