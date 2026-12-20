@@ -254,6 +254,15 @@ const Parser = struct {
     fn expandReference(p: *Parser, frame: *Frame, number: u32) Error!void {
         const unsupported = Reason.unsupported_backreference;
         if (frame.alternatives.items.len != 0) return p.fail(0, p.at, unsupported);
+        for (p.nodes.items) |node| {
+            if (node.kind != .repetition) continue;
+            const repeat = node.kind.repetition;
+            if (repeat.max == 1) continue;
+            switch (p.nodes.items[@backingInt(repeat.sub)].kind) {
+                .literal, .byte, .dot, .perl, .unicode, .bracketed => {},
+                else => return p.fail(0, p.at, unsupported),
+            }
+        }
         const items = frame.items.items;
         var first: ?usize = null;
         var last: ?usize = null;

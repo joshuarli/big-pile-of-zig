@@ -5995,5 +5995,11 @@ local/bpoz330/check-top-defer-primary	local:cases/bpoz330/top-defer-primary.xsh	
 local/bpoz329/retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]
 local/bpoz329/check-retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]	{}	xsht-check
 local/tree-test	local:cases/tree-test.xsh	[]
+local/type-declarations	local:cases/type-declarations.xsh	[]
+local/plain-result-nested	local:cases/plain-result-nested.xsh	[]
+local/process-env-clear	local:cases/process-env-clear.xsh	[]
 local/process-outcome	local:cases/process-outcome.xsh	[]
 local/process-segments	local:cases/process-segments.xsh	[]
+local/tcp-listen	local:cases/tcp-listen.xsh	[]
+local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.xsh::test_curl_tls_verification","--exact-id","core/tests/test-curl.xsh::test_curl_https_with_an_empty_trust_store_fails_unless_told_otherwise"]	{}	xsht-test
+local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test

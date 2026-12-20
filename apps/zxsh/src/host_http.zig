@@ -125,12 +125,13 @@ pub fn variantName(kind: []const u8) []const u8 {
         .{ "Hardware", &.{"net-hardware"} },
         .{ "Certificate", &.{"net-certificate"} },
         .{ "TrustStore", &.{"net-ca-certificate"} },
+        .{ "Credentials", &.{"net-credentials"} },
         .{ "EmptyReply", &.{"net-empty-reply"} },
         .{ "Status", &.{"net-status"} },
         .{ "Redirect", &.{"net-redirect"} },
         .{ "Unsupported", &.{ "net-scheme", "net-method" } },
         .{ "Write", &.{ "net-write", "net-dest", "net-rename" } },
-        .{ "Io", &.{"net-io"} },
+        .{ "Io", &.{ "net-io", "net-closed" } },
     };
     for (table) |entry| for (entry[1]) |name| if (std.mem.eql(u8, name, kind)) return entry[0];
     return "Other";

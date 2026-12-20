@@ -197,7 +197,7 @@ pub const phase_entry = 5;
 
 /// Where a parameter's or field's value comes from at a call.
 /// Rust XSH's `process.command_argv` parameters in positional order.
-pub const command_argv_slots = [_][]const u8{ "target", "argv", "cwd", "env", "stdin", "stdout", "stderr", "stdout_append", "stderr_append", "timeout", "detach", "new_session", "ignore_hup", "cpu_max", "accept", "same_group" };
+pub const command_argv_slots = [_][]const u8{ "target", "argv", "cwd", "env", "stdin", "stdout", "stderr", "stdout_append", "stderr_append", "timeout", "detach", "new_session", "ignore_hup", "cpu_max", "accept", "same_group", "env_clear" };
 
 pub const ArgSource = union(enum) {
     positional: u32,
@@ -6014,7 +6014,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, sqlite_adapter.family_name) and t.args.len == 0) return sqlite_adapter.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -7716,7 +7716,7 @@ const Checker = struct {
                     if (self.closedReturnItem(stmt.kind.expr, ret)) |item| break :blk try self.checkExprExpected(stmt.kind.expr, item);
                     break :blk try self.checkExprExpected(stmt.kind.expr, if (ret == .pure_handle or contextual) ret else null);
                 };
-                if (self.facts.table.desc(ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != ret and ty != .poison) {
+                if (self.facts.table.desc(ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != ret and ty != .poison and !(self.facts.table.desc(ty) == .typed_result and self.facts.table.assignable(ty, ret))) {
                     try self.unsupported(stmt.kind.expr.span, "an inferred non-Unit Result return type");
                     continue;
                 }
@@ -8547,7 +8547,7 @@ const Checker = struct {
                         if (self.ctx.in_recovery and self.ctx.ret == .unit and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) return;
                         return self.ctx.inferred_returns.append(self.arena, .{ .ty = ty, .span = stmt.span, .explicit_return = true });
                     }
-                    if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
+                    if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison and !(self.facts.table.desc(ty) == .typed_result and self.facts.table.assignable(ty, self.ctx.ret))) return self.unsupported(v.span, "an inferred non-Unit Result return type");
                     const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and !self.isResultType(ty)) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const actual = try self.pathLiteralAs(v, ty, candidate);
                     const expected = if (candidate != self.ctx.ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate) and !self.facts.table.view().recordUintConvertible(actual, candidate)) self.ctx.ret else candidate;
@@ -9511,9 +9511,21 @@ const Checker = struct {
         return self.resultPatternType(expression, try self.checkExpr(expression));
     }
 
+    fn shadowsResultConstructor(self: *Checker, name: []const u8) bool {
+        if (self.module_types[self.module].contains(name)) return true;
+        var declarations = self.module_types[self.module].iterator();
+        while (declarations.next()) |entry| {
+            const decl = self.type_decls.items[entry.value_ptr.*];
+            const variants = decl.stmt.kind.type_decl.value.variants orelse continue;
+            for (variants) |variant| if (std.mem.eql(u8, variant, name)) return true;
+        }
+        return false;
+    }
+
     fn resultPatternType(self: *Checker, expression: *const ast.Expr, ty: Type) error{OutOfMemory}!Type {
         if (ty == .unit) if (try self.liftUnitResult(expression)) |result| return result;
         if (!self.plainPostfixOperand(ty)) return ty;
+        if (self.facts.table.desc(self.solver.resolve(ty)) == .stream) return self.unsupportedTypeExpr(expression, "observing a plain stream as a Result");
         const result = try self.facts.table.result(self.arena, self.solver.resolve(ty));
         try self.facts.plain_result_subjects.put(self.arena, expression.id, result);
         return result;
@@ -9734,6 +9746,7 @@ const Checker = struct {
                 .fs_root, .fs_lock => try self.requireEffect(.fs, stmt.span, "a `with` resource scope requires the `fs` effect"),
                 .sqlite_db => {},
                 .ssh_session => try self.requireEffect(.fs, stmt.span, "`with` requires the `fs` effect"),
+                .tcp_listener, .tcp_connection => try self.requireEffect(.net, stmt.span, "`with` requires the `net` effect"),
                 .poison => return .poison,
                 else => {
                     const message = try self.diags.fmt("`with` without `else` binds a resource it releases when the block ends, and `{s}` is not one; the resource types are `FsRoot` and `FsLock` and `SshSession` and `SqliteDb`", .{try self.typeName(ty)});
@@ -10082,6 +10095,13 @@ const Checker = struct {
                 try self.unifyTypes(subject, if (plain_error) try self.facts.table.errorValue(self.arena) else inferred_family.?, match.subject.span);
                 subject = self.solver.resolve(subject);
             }
+        }
+        if (hasConstructorArm(match.arms) and self.plainPostfixOperand(subject)) {
+            for (match.arms) |arm| if (arm.constructor) |constructor| {
+                if (self.shadowsResultConstructor(if (constructor.side == .ok) "Ok" else "Err"))
+                    return self.unsupportedTypeExpr(expression, "a shadowed Result constructor match");
+            };
+            subject = try self.resultPatternType(match.subject, subject);
         }
         const erased_result = subject == .any and hasConstructorArm(match.arms);
         if (erased_result) {
@@ -14261,15 +14281,7 @@ const Checker = struct {
                     return .bool;
                 }
                 const name = if (x.payload == .ok) "Ok" else "Err";
-                if (self.module_types[self.module].contains(name)) return self.unsupportedTypeExpr(e, "a shadowed Result constructor test");
-                var declarations = self.module_types[self.module].iterator();
-                while (declarations.next()) |entry| {
-                    const decl = self.type_decls.items[entry.value_ptr.*];
-                    const variants = decl.stmt.kind.type_decl.value.variants orelse continue;
-                    for (variants) |variant| {
-                        if (std.mem.eql(u8, variant, name)) return self.unsupportedTypeExpr(e, "a shadowed Result constructor test");
-                    }
-                }
+                if (self.shadowsResultConstructor(name)) return self.unsupportedTypeExpr(e, "a shadowed Result constructor test");
                 if (value == .any or self.facts.table.isOpen(value)) return self.unsupportedTypeExpr(e, "a Result constructor test on a dynamic or inferred value");
                 const ty = self.facts.table.desc(value);
                 if (ty != .result and ty != .typed_result) {
@@ -14652,6 +14664,11 @@ const Checker = struct {
                     return self.unsupportedTypeExpr(e, "this Error field");
                 }
                 if (target == .erased_record) return .any;
+                if (target == .tcp_listener and std.mem.eql(u8, f.name, "port")) {
+                    self.facts.builtins[e.id] = .host_call;
+                    try self.facts.host_calls.put(self.arena, e.id, .tcp_port);
+                    return .int;
+                }
                 if (target == .process_handle) {
                     if (try self.processHandleField(e.id, f.name)) |ty| return ty;
                     return self.unknownFixedField(e.span, "ProcessHandle", f.name);
@@ -16403,6 +16420,7 @@ const Checker = struct {
             .fs_root => "`FsRoot` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from a filesystem root factory",
             .sqlite_db => "`SqliteDb` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `sqlite.open` or `sqlite.memory`",
             .ssh_session => "`SshSession` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `ssh.connect`",
+            .tcp_listener, .tcp_connection => "TCP handles cannot be constructed with a record literal",
             .net_job => "`NetJob` is a runtime-only type and cannot be constructed with a record literal; obtain it from `net.start`",
             else => null,
         };
@@ -18015,6 +18033,7 @@ const Checker = struct {
             const receiver_type = try self.checkExprAt(m.receiver, null, .postfix);
             const receiver = self.facts.table.view().methodReceiver(receiver_type);
             if (try self.byteLengthMigration(m, receiver)) |ret| return ret;
+            if (tcpMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
             if (pathHostMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
@@ -18554,6 +18573,7 @@ const Checker = struct {
         }
         if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
         if (receiver == .process_status) if (host.find(.status_method, "ProcessStatus", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        if (tcpMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .net_job) {
             if (host.find(.net_job_method, "NetJob", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on NetJob", .{m.name}), e.span, try self.diags.fmt("`{s}` is not defined for NetJob", .{m.name}));
@@ -20168,6 +20188,17 @@ const Checker = struct {
         return null;
     }
 
+    fn tcpMethod(receiver: Type, name: []const u8) ?host.Call {
+        if (receiver == .tcp_listener and std.mem.eql(u8, name, "accept")) return .tcp_accept;
+        if (receiver == .tcp_connection) return host.find(.tcp_connection_method, "TcpConnection", name);
+        return null;
+    }
+
+    fn isNetworkResult(self: *Checker, ty: Type) bool {
+        const failure = self.facts.table.desc(self.facts.table.desc(ty).typed_result.failure);
+        return failure == .error_family and host_net.isFamily(failure.error_family);
+    }
+
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const signature = call.signature();
         const result = try host.resultType(signature, &self.facts.table, self.arena);
@@ -20614,7 +20645,7 @@ const Checker = struct {
                 try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .conversion = .{ .kind = .command_input, .value = ty, .span = input.span } });
             } else if (ty != .bytes and ty != .path and ty != .poison) try self.err("check.type-mismatch", "expected Bytes or Path", input.span, "expected Bytes or Path");
         }
-        const expected = [_]struct { usize, Type }{ .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool } };
+        const expected = [_]struct { usize, Type }{ .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool }, .{ 16, .bool } };
         for (expected) |entry| if (slots[entry[0]]) |slot| try self.checkArgAsAt(slot.value, entry[1], slot.span);
         if (slots[13]) |option| {
             if (runIntLiteral(option.value)) |value| {
@@ -22501,7 +22532,7 @@ const Checker = struct {
         }
         if (self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.failure == try @import("archive_list.zig").errorType(&self.facts.table, self.arena))
             return self.checkPropagationType(ty, e.span);
-        if (self.facts.table.desc(ty) == .typed_result and host.isSshError(self.facts.table.view(), self.facts.table.desc(ty).typed_result.failure)) {
+        if (self.facts.table.desc(ty) == .typed_result and (host.isSshError(self.facts.table.view(), self.facts.table.desc(ty).typed_result.failure) or self.isNetworkResult(ty))) {
             return self.checkPropagationType(ty, e.span);
         }
         if (sqlite_adapter.resultItem(self.facts.table.view(), ty) != null) {
@@ -23723,6 +23754,10 @@ const Checker = struct {
             };
             if (b.op == .@"and") try self.assume(b.lhs, true);
             if (b.op == .@"or") try self.assume(b.lhs, false);
+            if (equality and right_first == null and b.rhs.kind == .record and self.facts.table.view().isRecord(lhs)) {
+                try self.checkArgAs(b.rhs, lhs);
+                break :rhs self.facts.types[b.rhs.id];
+            }
             if (b.op == .fallback and (b.rhs.kind == .list or b.rhs.kind == .record)) {
                 const view = self.facts.table.view();
                 const expected = view.fallbackPayload(lhs) orelse lhs;
@@ -24143,7 +24178,8 @@ const Checker = struct {
             (try self.reportResultOperand(lhs, rhs, lhs_span) or try self.reportResultOperand(rhs, lhs, rhs_span))) return .bool;
         const fallback_payload = view.fallbackPayload(lhs);
         if (b.op == .fallback) rhs = try self.pathLiteralAs(b.rhs, rhs, if (proven_fallback) lhs else fallback_payload orelse .poison);
-        const typed_fallback = b.op == .fallback and (proven_fallback or fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
+        const typed_fallback = b.op == .fallback and (proven_fallback or fallback_payload == rhs or (fallback_payload == .uint and rhs == .int) or
+            (fallback_payload == .any and !view.containsTypedError(rhs) and view.assignable(rhs, .any)));
         const typed_map_membership = b.op.isMembership() and view.desc(rhs) == .map and !view.containsTypedError(lhs);
         const optional_typed_result_null_test = b.op.isEquality() and
             ((lhs == .null and view.isOptional(rhs)) or

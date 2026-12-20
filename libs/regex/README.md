@@ -58,8 +58,11 @@ a positive class of up to 16 literal scalars, optionally followed by a
 greedy `?` inside the group. The reference may itself be captured.
 For example, `^(['"]?)([0-9]+)(\1)$` accepts matching quotes or no quotes.
 The parser expands the choices into ordered alternatives with the same
-capture numbers. Matching stays linear in the input length. Named references,
-top-level flag changes and unbounded captures remain unsupported. Expansion
+capture numbers. A single search stays linear in the input length. Repeated
+searches can rescan suffixes. With a backreference, quantifiers allowing
+multiple iterations require a single consuming atom. Repeated groups can
+change capture results or bypass the reference engine's backtracking limit.
+Named references, top-level flag changes and unbounded captures remain unsupported. Expansion
 requires case-sensitive matching and the default greedy repetition order.
 
 Use `refusalWithOptions(gpa, pattern, options)` for the same dialect as

@@ -257,6 +257,7 @@ pub const aead = struct {
 };
 
 pub const sign = struct {
+    pub const RsaPssSha256 = backend_native.RsaPssSha256;
     pub const Error = Impl.SignatureError;
     /// A private key loaded from a file or from raw scalar bytes, minus what
     /// only one backend can name (#218). `signature.PrivateKey.fromPemAuto`

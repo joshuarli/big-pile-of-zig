@@ -71,6 +71,7 @@ const ssh_exec = @import("ssh_exec.zig");
 const host_net = @import("host_net.zig");
 const host_http = @import("host_http.zig");
 const net_job = @import("net_job.zig");
+const Tcp = @import("Tcp.zig");
 const net_transport = @import("net_transport.zig");
 const NetJobs = net_job.Jobs(Slot, *net_transport.Operation);
 const unicode_text = @import("text");
@@ -1485,6 +1486,14 @@ test "result call chains release shared suffixes after branches" {
 }
 
 const ProcessStatus = union(enum) { exited: u32, signal: u32, exec };
+const SegmentHistory = union(enum) {
+    available: *ListObj,
+    namespaced,
+    daemon,
+    waited,
+    failure,
+    launch,
+};
 
 test "error annotations release on allocation failure and transfer" {
     const check = struct {
@@ -1536,7 +1545,7 @@ test "command and status retain their runtime identities" {
     try testing.expect(machine.holds(transferred, .command));
     machine.release(copied);
     machine.release(transferred);
-    const status: Slot = .{ .process_status = .{ .term = .{ .exited = 0 } } };
+    const status: Slot = .{ .process_status = .{ .segments = .waited, .term = .{ .exited = 0 } } };
     try testing.expect(machine.holds(status, .process_status));
     try testing.expect(!machine.holds(status, .int));
     const moved = try machine.transferSlot(status, 0);
@@ -1551,9 +1560,9 @@ const Slot = union(enum) {
     typed_error: *TypedError,
     stream: *StreamCursor,
     int: i64,
-    process_status: struct { term: ProcessStatus, segments: ?*ListObj = null },
+    process_status: struct { term: ProcessStatus, segments: SegmentHistory },
     command: *ListObj,
-    tag: struct { declaration: ir.Type, recursive_depth: u16 = 0, ordinal: i64, payload: ?*ListObj = null },
+    tag: struct { declaration: ir.Type, recursive_depth: u16 = 0, expanded_items: u32 = 1, ordinal: i64, payload: ?*ListObj = null },
     float: f64,
     duration: u64,
     boolean: bool,
@@ -1565,6 +1574,8 @@ const Slot = union(enum) {
     database: *Database,
     ssh_session: *SshSession,
     net_job: *NetJobs.Job,
+    tcp_listener: *Tcp,
+    tcp_connection: *Tcp,
     fs_root: *FsRoot,
     process_handle: *ProcessHandle,
     fs_lock: FsLock,
@@ -1601,7 +1612,7 @@ fn errorCarriesResource(typed: ?*TypedError, annotations: ?*FailureAnnotations) 
 
 fn carriesResource(value: Slot) bool {
     const children = switch (value) {
-        .stream, .process_handle, .net_job => return true,
+        .stream, .process_handle, .net_job, .tcp_listener, .tcp_connection => return true,
         .result_ok => |ok| return if (ok) |payload| carriesResource(payload.value) else false,
         .result_fail => |failure| {
             if (failure.nested_result) |nested| if (carriesResource(nested)) return true;
@@ -1733,7 +1744,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -2885,6 +2896,7 @@ const Machine = struct {
             .database => |db| db.refs += 1,
             .ssh_session => |session| _ = session.refs.fetchAdd(1, .monotonic),
             .net_job => |job| job.refs += 1,
+            .tcp_listener, .tcp_connection => |socket| socket.refs += 1,
             .fs_root => |root| root.refs += 1,
             .process_handle => |handle| handle.refs += 1,
             .fs_lock => |lock| if (lock.path.obj) |path| { path.refs += 1; },
@@ -2895,7 +2907,7 @@ const Machine = struct {
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
-            .process_status => |status| if (status.segments) |list| { list.refs += 1; },
+            .process_status => |status| if (status.segments == .available) { status.segments.available.refs += 1; },
         }
         return v;
     }
@@ -2941,6 +2953,7 @@ const Machine = struct {
                     self.stopHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), 150);
                 },
                 .net_job => |job| self.dropNetJob(job),
+                .tcp_listener, .tcp_connection => |socket| if (builtin.os.tag == .linux) socket.close(self.heap),
                 .fs_lock, .fs_root => {
                     link = &node.next;
                     continue;
@@ -2958,6 +2971,8 @@ const Machine = struct {
             .process_handle => |handle| owned == .process_handle and handle == owned.process_handle,
             .stream => |stream| owned == .stream and stream == owned.stream,
             .net_job => |job| owned == .net_job and job == owned.net_job,
+            .tcp_listener => |socket| owned == .tcp_listener and socket == owned.tcp_listener,
+            .tcp_connection => |socket| owned == .tcp_connection and socket == owned.tcp_connection,
             .fs_root => |root| owned == .fs_root and root == owned.fs_root,
             else => false,
         };
@@ -3001,7 +3016,7 @@ const Machine = struct {
         var current = value;
         while (true) {
             const children: []const Slot, const identity: usize = switch (current) {
-                .fs_lock, .fs_root, .process_handle, .stream, .net_job => leaf: {
+                .fs_lock, .fs_root, .process_handle, .stream, .net_job, .tcp_listener, .tcp_connection => leaf: {
                     if (current == .stream and current.stream.source == .producer) break :leaf .{ current.stream.source.producer.slots, @intFromPtr(current.stream) };
                     if (takeOwnedResource(sources, current)) |node| {
                         node.next = destination.hosts;
@@ -3194,6 +3209,13 @@ const Machine = struct {
                     self.heap.destroy(session);
                 }
             },
+            .tcp_listener, .tcp_connection => |socket| {
+                socket.refs -= 1;
+                if (socket.refs == 0) {
+                    if (builtin.os.tag == .linux) socket.close(self.heap);
+                    self.heap.destroy(socket);
+                }
+            },
             .net_job => |job| {
                 job.refs -= 1;
                 if (job.refs == 0) {
@@ -3289,7 +3311,7 @@ const Machine = struct {
                 }
             },
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
-            .process_status => |status| if (status.segments) |list| self.release(.{ .list = list }),
+            .process_status => |status| if (status.segments == .available) self.release(.{ .list = status.segments.available }),
         }
     }
 
@@ -3792,13 +3814,16 @@ const Machine = struct {
     fn transferSlot(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
         return switch (value) {
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => value,
-            .process_status => |status| if (status.segments) |list| blk: {
+            .process_status => |status| if (status.segments == .available) blk: {
+                const list = status.segments.available;
                 const copy = (try self.transferSlot(.{ .list = list }, span)).list;
-                break :blk .{ .process_status = .{ .term = status.term, .segments = copy } };
+                break :blk .{ .process_status = .{ .term = status.term, .segments = .{ .available = copy } } };
             } else value,
             .tag => |tag| if (tag.payload) |payload| blk: {
                 const copy = (try self.transferSlot(.{ .list = payload }, span)).list;
-                break :blk .{ .tag = .{ .declaration = tag.declaration, .recursive_depth = tag.recursive_depth, .ordinal = tag.ordinal, .payload = copy } };
+                var copied = tag;
+                copied.payload = copy;
+                break :blk .{ .tag = copied };
             } else value,
             .str, .bytes, .path, .regex, .digest => |text| blk: {
                 const owned = try self.ownStr(try self.heap.dupe(u8, text.bytes));
@@ -3945,6 +3970,7 @@ const Machine = struct {
                 copy.* = .{ .root = null, .temporary_path = null };
                 break :blk .{ .fs_root = copy };
             },
+            .tcp_listener, .tcp_connection => if (self.shares_resources) share(value) else self.unsupportedModuleData(span),
             .net_job => |job| blk: {
                 if (self.shares_resources) break :blk share(value);
                 if (self.exporting) return self.fail(.{ .dynamic_unsupported = .{
@@ -6673,6 +6699,11 @@ const Machine = struct {
                     connection.close() catch |err| break :blk self.sqliteFailure("close", .sqlite_closed, @errorName(err));
                     db.connection = null;
                 }
+                break :blk .{ .result_ok = null };
+            },
+            .tcp_listener, .tcp_connection => |socket| blk: {
+                if (builtin.os.tag == .linux) socket.close(self.heap);
+                self.forgetResource(value);
                 break :blk .{ .result_ok = null };
             },
             .ssh_session => |session| blk: {
@@ -9468,6 +9499,99 @@ const Machine = struct {
 
     /// A transfer failure as XSH reports it: a `NetError` variant when the
     /// program names the family, and an untyped failure of its kind otherwise.
+    fn tcpFailure(self: *Machine, call: host_api.Call, err: Tcp.Error, cause: Tcp.Failure, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
+        if (err == error.Timeout) {
+            try self.checkWithin();
+            try self.checkTestDeadline();
+        }
+        const failure: host_http.Failure = switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = "this TCP address is not supported by zxsh yet", .span = span } }),
+            error.Timeout => .{ .kind = "net-timeout", .message = "TCP operation timed out" },
+            error.Closed => .{ .kind = "net-closed", .message = "TCP socket is closed" },
+            error.Credentials => .{ .kind = "net-credentials", .message = if (cause.credential) |key_error| try std.fmt.allocPrint(self.arena, "tls_accept: invalid server credentials ({s})", .{@errorName(key_error)}) else "invalid TLS server credentials" },
+            error.Tls => .{ .kind = "net-tls", .message = "TLS operation failed" },
+            error.Interrupted => if (self.shutdownRequested()) return error.ShutdownPending else .{ .kind = "net-io", .message = "TCP operation interrupted" },
+            error.IoFailure => .{ .kind = "net-io", .message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{
+                if (call == .net_listen) "net.listen" else call.signature().name,
+                if (cause.errno) |code| try osErrorMessage(self.arena, code) else "invalid socket address",
+            }) },
+        };
+        return self.netFailure(failure, span);
+    }
+
+    fn tcpOwned(self: *Machine, opened: Tcp, comptime tag: std.meta.Tag(Slot)) Error!Slot {
+        const socket = self.heap.create(Tcp) catch |err| {
+            var lost = opened;
+            lost.close(self.heap);
+            return err;
+        };
+        socket.* = opened;
+        const value = @unionInit(Slot, @tagName(tag), socket);
+        self.ownHost(value) catch |err| {
+            self.release(value);
+            return err;
+        };
+        return self.successValue(value);
+    }
+
+    fn tcpCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
+        if (builtin.os.tag != .linux) return self.fail(.{ .dynamic_unsupported = .{ .message = "TCP server operations require Linux", .span = span } });
+        var cause: Tcp.Failure = .{};
+        switch (call) {
+            .net_listen => {
+                const port = std.math.cast(u16, args.int(1)) orelse return self.propagate("invalid-argument", try std.fmt.allocPrint(self.arena, "net.listen port {d} is not between 0 and 65535", .{args.int(1)}), span);
+                const opened = Tcp.listen(args.get(0).?.str.bytes, port, &cause) catch |err| return self.tcpFailure(call, err, cause, span);
+                return self.tcpOwned(opened, .tcp_listener);
+            },
+            .tcp_port => return .{ .int = args.get(0).?.tcp_listener.port },
+            else => {},
+        }
+        const timeout = args.get(args.indexes.len - 1);
+        const io = self.host.io;
+        const limit = if (self.host.scripts) |host| if (host.clock) |clock| clock.deadline() else host.deadline else .none;
+        const scoped = earlierDeadline(io, if (self.nearestWithin()) |scope| scope.when else null, limit);
+        const wake = earlierDeadline(io, timeoutDeadline(io, if (timeout) |t| t.duration else null), scoped);
+        const deadline: Tcp.Deadline = .{
+            .failure = &cause,
+            .io = io,
+            .end = if (wake == .deadline) wake.deadline else null,
+            .cancelled = if (shutdown.requested()) shutdown.escalated else shutdown.requested,
+        };
+        if (call == .tcp_accept) {
+            const opened = args.get(0).?.tcp_listener.accept(deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+            return self.tcpOwned(opened, .tcp_connection);
+        }
+        const peer = args.get(0).?.tcp_connection;
+        switch (call) {
+            .tcp_tls_accept => {
+                var files: [2][]u8 = undefined;
+                for (&files, 1..) |*file, index| {
+                    const path = try self.hostPath(scratch, args.path(index));
+                    file.* = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, scratch, .limited(1024 * 1024)) catch |err| switch (err) {
+                        error.OutOfMemory => return error.OutOfMemory,
+                        else => return self.netFailure(.{
+                            .kind = "net-credentials",
+                            .message = try std.fmt.allocPrint(scratch, "tls_accept: {s}: {s}", .{ path, (try fileErrorDetail(scratch, err)).message }),
+                        }, span),
+                    };
+                }
+                defer std.crypto.secureZero(u8, files[1]);
+                peer.upgrade(self.heap, scratch, files[0], files[1], deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+            },
+            .tcp_recv => {
+                if (args.int(1) <= 0) return self.propagate("invalid-argument", "recv max_bytes must be positive", span);
+                const len: usize = @intCast(@min(args.int(1), 1 << 20));
+                const buffer = try scratch.alloc(u8, len);
+                const n = peer.recv(buffer, deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+                return self.hostBytes(buffer[0..n]);
+            },
+            .tcp_send => peer.send(args.get(1).?.bytes.bytes, deadline) catch |err| return self.tcpFailure(call, err, cause, span),
+            else => unreachable,
+        }
+        return .{ .result_ok = null };
+    }
+
     fn netFailure(self: *Machine, failure: host_http.Failure, span: u32) Error!Slot {
         for (self.p.types, 0..) |desc, family| {
             if (desc != .error_family or !host_net.isFamily(desc.error_family)) continue;
@@ -12891,7 +13015,7 @@ const Machine = struct {
         var argv = try scratch.alloc([]const u8, words.len);
         for (words, 0..) |word, idx| argv[idx] = commandWordBytes(word);
 
-        var environment = try self.activeEnv().clone(self.heap);
+        var environment = try self.commandBaseEnvironment(self.heap, values);
         defer environment.deinit();
         if (values[3] == .record) for (values[3].record.names, values[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) {
@@ -12916,10 +13040,11 @@ const Machine = struct {
             try environment.put(field.name, text);
         };
 
+        try self.finishCommandEnvironment(&environment, values, span, null);
         const plan_cwd = if (values[2] == .path) try self.hostPath(scratch, values[2].path.bytes) else self.childCwd();
         const resolution = try self.resolveExec(scratch, plan_cwd orelse self.cwd, target, environment.get("PATH"));
         if (resolution != .path) {
-            return self.successValue(.{ .process_status = .{ .term = .exec } });
+            return self.successValue(.{ .process_status = .{ .segments = .namespaced, .term = .exec } });
         }
 
         var join_paths: std.ArrayList([]const u8) = .empty;
@@ -13003,9 +13128,9 @@ const Machine = struct {
             else => {},
         };
         switch (outcome) {
-            .exited => |code| return self.successValue(.{ .process_status = .{ .term = .{ .exited = code } } }),
-            .signaled => |sig| return self.successValue(.{ .process_status = .{ .term = .{ .signal = sig } } }),
-            .exec_failed => return self.successValue(.{ .process_status = .{ .term = .exec } }),
+            .exited => |code| return self.successValue(.{ .process_status = .{ .segments = .namespaced, .term = .{ .exited = code } } }),
+            .signaled => |sig| return self.successValue(.{ .process_status = .{ .segments = .namespaced, .term = .{ .signal = sig } } }),
+            .exec_failed => return self.successValue(.{ .process_status = .{ .segments = .namespaced, .term = .exec } }),
             .open_failed => |info| {
                 const msg = try host_namespace.formatOpenMessage(scratch, info.path, info.errno);
                 return self.processErrorValue(msg, "spawn", span);
@@ -13140,7 +13265,7 @@ const Machine = struct {
             if (child.tryWait()) |term| {
                 _ = child.releasePid(io);
                 owned = false;
-                return self.successValue(.{ .process_status = .{ .term = switch (term) {
+                return self.successValue(.{ .process_status = .{ .segments = .daemon, .term = switch (term) {
                     .exited => |value| .{ .exited = @intCast(value) },
                     .signal => |value| .{ .signal = value },
                     .stopped => unreachable,
@@ -15128,6 +15253,7 @@ const Machine = struct {
             .net_pool => return self.netPool(args, result_type, span),
             .net_close_pool => return self.netClosePool(args),
             .net_close_all_pools => return self.netCloseAllPools(),
+            .net_listen, .tcp_port, .tcp_accept, .tcp_tls_accept, .tcp_recv, .tcp_send => return self.tcpCall(scratch, call, args, span),
             .net_job_wait, .net_job_cancel => return self.netJobFinish(call, args, span),
             .process_signal_action, .process_set_signal_action => {
                 const signal = host_process.parseSignal(args.get(0).?.str.bytes) catch |err|
@@ -15941,14 +16067,42 @@ const Machine = struct {
         return self.successValue(share(list));
     }
 
+    fn finishCommandEnvironment(self: *Machine, environment: *std.process.Environ.Map, values: []const Slot, span: u32, trace: ?*std.ArrayList(RuntimeTrace.Environment)) (Error || error{Failed})!void {
+        if (values[3] == .map) {
+            const entries = values[3].map.items.items;
+            var index: usize = 0;
+            while (index < entries.len) : (index += 2) {
+                if (entries[index] != .str) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "process.command_argv env expected string keys", .span = span } });
+                if (entries[index + 1] != .bytes) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "process.command_argv env expected byte values", .span = span } });
+                const name = entries[index].str.bytes;
+                if (name.len == 0 or std.mem.indexOfAny(u8, name, "=\x00") != null) {
+                    return self.fail(.{ .runtime_error = .{ .kind = "env-name", .message = "environment names cannot be empty or contain NUL or `=`", .span = span } });
+                }
+                const bytes = entries[index + 1].bytes.bytes;
+                if (std.mem.indexOfScalar(u8, bytes, 0) != null) {
+                    return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values cannot contain NUL", .span = span } });
+                }
+                try environment.put(name, bytes);
+                if (trace) |entries_trace| try entries_trace.append(self.heap, .{ .name = name, .value = bytes });
+            }
+        }
+        if (clearsEnvironment(values)) orderCommandEnvironment(environment);
+    }
+
+    fn commandBaseEnvironment(self: *Machine, allocator: std.mem.Allocator, plan: []const Slot) error{OutOfMemory}!std.process.Environ.Map {
+        if (clearsEnvironment(plan)) return std.process.Environ.Map.init(allocator);
+        return self.activeEnv().clone(allocator);
+    }
+
     fn commandEnvironment(self: *Machine, scratch: std.mem.Allocator, plan: []const Slot, span: u32) (Error || error{Failed})!std.process.Environ.Map {
-        var env = try self.activeEnv().clone(scratch);
+        var env = try self.commandBaseEnvironment(scratch, plan);
         if (plan[3] == .record) for (plan[3].record.names, plan[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
             var joined: std.ArrayList(u8) = .empty;
             defer joined.deinit(self.heap);
             try env.put(field.name, try self.environmentBytes(value, field.ty, &joined, span, .overlay));
         };
+        try self.finishCommandEnvironment(&env, plan, span, null);
         return env;
     }
 
@@ -16174,23 +16328,26 @@ const Machine = struct {
         return message.written();
     }
 
-    const ExecFailure = struct { kind: []const u8, message: []const u8 };
+    const ExecFailure = struct {
+        kind: enum { @"not-found", @"not-executable", @"permission-denied", spawn },
+        message: []const u8,
+    };
 
     fn execResolutionError(scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8) Error!ExecFailure {
         return switch (resolution) {
             .path => unreachable,
-            .not_found => .{ .kind = "not-found", .message = try executableNotFound(scratch, target) },
-            .not_executable => |reason| .{ .kind = "not-executable", .message = reason.message() },
+            .not_found => .{ .kind = .@"not-found", .message = try executableNotFound(scratch, target) },
+            .not_executable => |reason| .{ .kind = .@"not-executable", .message = reason.message() },
             .errno => |code| switch (code) {
-                .ACCES, .PERM => .{ .kind = "permission-denied", .message = "permission denied resolving executable" },
-                else => .{ .kind = "spawn", .message = try osErrorMessage(scratch, code) },
+                .ACCES, .PERM => .{ .kind = .@"permission-denied", .message = "permission denied resolving executable" },
+                else => .{ .kind = .spawn, .message = try osErrorMessage(scratch, code) },
             },
         };
     }
 
     fn execResolutionFailure(self: *Machine, scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8, span: u32) Error!Slot {
         const failure = try execResolutionError(scratch, resolution, target);
-        return self.failureValue(failure.message, failure.kind, span);
+        return self.failureValue(failure.message, @tagName(failure.kind), span);
     }
 
     fn resolveExec(self: *Machine, scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
@@ -16205,7 +16362,7 @@ const Machine = struct {
             };
         }
         // Rust XSH keys successful PATH lookups by PATH and target and reuses them without validating the file again.
-        const key = try std.mem.concat(scratch, u8, &.{ path orelse "", "\x00", target });
+        const key = try std.mem.concat(scratch, u8, &.{ path orelse return .not_found, "\x00", target });
         if (self.executable_cache.get(key)) |executable| return .{ .path = executable };
         var found_unusable = false;
         if (path) |value| {
@@ -17808,7 +17965,7 @@ const Machine = struct {
             payload.process_span = captured.payload_span;
             if (captured.process_exit) |code| {
                 for (family.variants[variant.variant].fields, payload.fields) |field, *value| {
-                    if (std.mem.eql(u8, field.name, "status")) value.* = .{ .process_status = .{ .term = .{ .exited = code } } };
+                    if (std.mem.eql(u8, field.name, "status")) value.* = .{ .process_status = .{ .segments = .failure, .term = .{ .exited = code } } };
                 }
             }
             break :process_error payload;
@@ -20910,13 +21067,36 @@ const Machine = struct {
         return .{ .exit = .{ .status = status, .span = frame.call_span, .hook_return = true } };
     }
 
-    fn recursivePayloadDepth(value: Slot, remaining: u16) ?u16 {
-        if (value == .tag) return if (value.tag.recursive_depth <= remaining) value.tag.recursive_depth else null;
-        if (remaining == 0) return null;
-        var deepest: u16 = 0;
-        for (value.list.items.items) |item| deepest = @max(deepest, recursivePayloadDepth(item, remaining - 1) orelse return null);
-        return deepest + 1;
-    }
+    const EnumBudget = struct {
+        depth: u16 = 0,
+        items: u32 = 1,
+
+        // Equality and worker transfer visit shared payloads once per occurrence.
+        fn include(self: *EnumBudget, value: Slot, level: u16) error{ Depth, Size }!void {
+            const depth = level + if (value == .tag) value.tag.recursive_depth else 0;
+            if (depth > @import("types.zig").max_type_depth) return error.Depth;
+            self.depth = @max(self.depth, depth);
+            self.items += if (value == .tag) value.tag.expanded_items else 1;
+            if (self.items > 1_000_000) return error.Size;
+            const children: []const Slot = switch (value) {
+                .list, .map, .set, .command => |list| list.items.items,
+                .record => |record| record.values,
+                .result_ok => |ok| if (ok) |box| @as(*const [1]Slot, &box.value) else return,
+                .typed_error => |typed| blk: {
+                    if (typed.annotations) |notes| if (notes.cause) |cause| try self.include(cause, level + 1);
+                    break :blk typed.fields;
+                },
+                .result_fail => |failure| {
+                    if (failure.nested_result) |nested| try self.include(nested, level + 1);
+                    if (failure.typed) |typed| try self.include(.{ .typed_error = typed }, level + 1);
+                    if (failure.annotations) |notes| if (notes.cause) |cause| try self.include(cause, level + 1);
+                    return;
+                },
+                else => return,
+            };
+            for (children) |child| try self.include(child, level + 1);
+        }
+    };
 
     fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         while (true) {
@@ -21063,19 +21243,17 @@ const Machine = struct {
                 .enum_new => {
                     const sources = self.operands(inst.c);
                     const declaration = self.p.slot_types[f.slots.start + inst.a];
-                    const fields = self.p.types[@intFromEnum(declaration)].enumeration.payloads.?[inst.b];
-                    var depth: u16 = 0;
-                    for (sources, fields) |operand, field| {
-                        if (@intFromEnum(field) < @intFromEnum(declaration)) continue;
-                        const child = recursivePayloadDepth(s[operand], @import("types.zig").max_type_depth - 1) orelse return self.fail(.{ .dynamic_unsupported = .{
-                            .message = "recursive enum value exceeds the supported depth",
-                            .span = inst.span,
-                        } });
-                        depth = @max(depth, child + 1);
-                    }
+                    var budget: EnumBudget = .{};
+                    for (sources) |operand| budget.include(s[operand], 2) catch |err| return self.fail(.{ .dynamic_unsupported = .{
+                        .message = switch (err) {
+                            error.Depth => "recursive enum value exceeds the supported depth",
+                            error.Size => "expanded enum value exceeds 1000000 items",
+                        },
+                        .span = inst.span,
+                    } });
                     const payload = try self.newList(&.{}, sources.len);
                     for (sources) |operand| payload.items.appendAssumeCapacity(share(s[operand]));
-                    self.store(&s[inst.a], .{ .tag = .{ .declaration = declaration, .recursive_depth = depth, .ordinal = @intCast(inst.b), .payload = payload } });
+                    self.store(&s[inst.a], .{ .tag = .{ .declaration = declaration, .recursive_depth = budget.depth, .expanded_items = budget.items, .ordinal = @intCast(inst.b), .payload = payload } });
                 },
                 .enum_is => self.store(&s[inst.a], .{ .boolean = s[inst.b].tag.ordinal == inst.c }),
                 .enum_field => {
@@ -21985,7 +22163,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -22758,10 +22936,13 @@ const Machine = struct {
                 },
                 .status_segments => {
                     if (s[inst.b] == .result_fail) return self.fail(.{ .missing_field = .{ .name = "segments", .span = inst.span } });
-                    const segments = s[inst.b].process_status.segments orelse return self.fail(.{ .dynamic_unsupported = .{
-                        .message = "segments for this process status are not supported by zxsh yet",
-                        .span = inst.span,
-                    } });
+                    const segments = switch (s[inst.b].process_status.segments) {
+                        .available => |list| list,
+                        inline else => |_, origin| return self.fail(.{ .dynamic_unsupported = .{
+                            .message = "segments for " ++ @tagName(origin) ++ " process status are not supported by zxsh yet",
+                            .span = inst.span,
+                        } }),
+                    };
                     self.store(&s[inst.a], share(.{ .list = segments }));
                 },
                 .status_kind => {
@@ -23966,6 +24147,8 @@ const Machine = struct {
             .sqlite_db => v == .database,
             .ssh_session => v == .ssh_session,
             .net_job => v == .net_job,
+            .tcp_listener => v == .tcp_listener,
+            .tcp_connection => v == .tcp_connection,
             .fs_root => v == .fs_root,
             .process_handle => v == .process_handle,
             .fs_lock => v == .fs_lock,
@@ -24848,7 +25031,7 @@ const Machine = struct {
         const success = term == .exited and term.exited == 0;
         const record = try self.newRecord(fields, &.{
             switch (term) { .exited, .signal => |code| .{ .int = code }, .exec => .none },
-            if (failure) |err| staticText(err.kind) else .none,
+            if (failure) |err| staticText(@tagName(err.kind)) else .none,
             message,
             .{ .int = @intCast(list.items.items.len) },
             staticText(switch (term) { .exited => "exit", .signal => "signal", .exec => "exec" }),
@@ -24863,7 +25046,7 @@ const Machine = struct {
         const list = try self.newList(&.{}, 1);
         errdefer self.release(.{ .list = list });
         try self.appendSegment(list, target, term, failure);
-        return .{ .process_status = .{ .term = term, .segments = list } };
+        return .{ .process_status = .{ .term = term, .segments = .{ .available = list } } };
     }
 
     fn execStatus(self: *Machine, scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8) Error!Slot {
@@ -24871,7 +25054,7 @@ const Machine = struct {
     }
 
     fn statusSlot(term: process.Term) Slot {
-        return .{ .process_status = .{ .term = switch (term) {
+        return .{ .process_status = .{ .segments = .waited, .term = switch (term) {
             .exited => |code| .{ .exited = code },
             .signal, .stopped => |signal| .{ .signal = signal },
         } } };
@@ -24960,14 +25143,14 @@ const Machine = struct {
                 const failure = try self.processErrorValue(message, "unexpected-exit", span);
                 if (failure.result_fail.typed) |typed| {
                     typed.process_exit = code;
-                    typed.fields[1] = .{ .process_status = .{ .term = status } };
+                    typed.fields[1] = .{ .process_status = .{ .segments = .failure, .term = status } };
                 }
                 return failure;
             },
             .signal => |signal| {
                 const message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ policy.target.bytes, signal });
                 const failure = try self.processErrorValue(message, "signal", span);
-                if (failure.result_fail.typed) |typed| typed.fields[1] = .{ .process_status = .{ .term = status } };
+                if (failure.result_fail.typed) |typed| typed.fields[1] = .{ .process_status = .{ .segments = .failure, .term = status } };
                 return failure;
             },
             .exec => unreachable,
@@ -25245,7 +25428,7 @@ const Machine = struct {
         for (words) |word| try argv.append(self.heap, commandWordBytes(word));
         var trace_env: std.ArrayList(RuntimeTrace.Environment) = .empty;
         defer trace_env.deinit(self.heap);
-        var environment = try self.activeEnv().clone(self.heap);
+        var environment = try self.commandBaseEnvironment(self.heap, values);
         defer environment.deinit();
         if (values[3] == .record) for (values[3].record.names, values[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) {
@@ -25277,24 +25460,7 @@ const Machine = struct {
             try environment.put(field.name, text);
             if (self.host.trace != null) try trace_env.append(self.heap, .{ .name = field.name, .value = environment.get(field.name).? });
         };
-        if (values[3] == .map) {
-            const entries = values[3].map.items.items;
-            var index: usize = 0;
-            while (index < entries.len) : (index += 2) {
-                if (entries[index] != .str) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "process.command_argv env expected string keys", .span = inst.span } });
-                if (entries[index + 1] != .bytes) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "process.command_argv env expected byte values", .span = inst.span } });
-                const name = entries[index].str.bytes;
-                if (name.len == 0 or std.mem.indexOfAny(u8, name, "=\x00") != null) {
-                    return self.fail(.{ .runtime_error = .{ .kind = "env-name", .message = "environment names cannot be empty or contain NUL or `=`", .span = inst.span } });
-                }
-                const bytes = entries[index + 1].bytes.bytes;
-                if (std.mem.indexOfScalar(u8, bytes, 0) != null) {
-                    return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values cannot contain NUL", .span = inst.span } });
-                }
-                try environment.put(name, bytes);
-                if (self.host.trace != null) try trace_env.append(self.heap, .{ .name = name, .value = bytes });
-            }
-        }
+        try self.finishCommandEnvironment(&environment, values, inst.span, if (self.host.trace != null) &trace_env else null);
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
@@ -25424,7 +25590,7 @@ const Machine = struct {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             switch (err) {
                 error.CgroupJoinFailed => self.store(&s[inst.a], try self.failureValue(try cpu_scope.?.joinMessage(self.arena), "cgroup", inst.span)),
-                error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .{ .term = .exec } })),
+                error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .{ .segments = .launch, .term = .exec } })),
                 else => self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-spawn", inst.span)),
             }
             return;
@@ -25978,7 +26144,7 @@ const Machine = struct {
             const executable = try self.resolveExec(allocator, self.cwd, target, env.get("PATH"));
             if (executable != .path) {
                 const failure = try execResolutionError(self.arena, executable, target);
-                return self.fail(.{ .process = .{ .kind = failure.kind, .message = failure.message, .span = inst.span } });
+                return self.fail(.{ .process = .{ .kind = @tagName(failure.kind), .message = failure.message, .span = inst.span } });
             }
             const previous = if (i != 0) stages[i - 1].child.takeStdout() else null;
             defer if (previous) |file| file.close(io);
@@ -26103,7 +26269,7 @@ const Machine = struct {
         const list = try self.newList(&.{}, stages.len);
         defer self.release(.{ .list = list });
         for (stages) |stage| try self.appendSegment(list, stage.argv[0], statusSlot(stage.term).process_status.term, null);
-        return self.storeRunCapture(&s[inst.a], kind, result_type, .{ .process_status = .{ .term = status, .segments = list } }, &captured, inst.span);
+        return self.storeRunCapture(&s[inst.a], kind, result_type, .{ .process_status = .{ .term = status, .segments = .{ .available = list } } }, &captured, inst.span);
     }
 
     fn traceCancellation(self: *Machine, start: RuntimeTrace.Start, target: []const u8, span: u32, signal: u8) Error!void {
@@ -26187,7 +26353,7 @@ const Machine = struct {
                 else => {},
             };
             const failure = try execResolutionError(self.arena, executable, target);
-            return self.fail(.{ .process = .{ .kind = failure.kind, .message = failure.message, .span = inst.span } });
+            return self.fail(.{ .process = .{ .kind = @tagName(failure.kind), .message = failure.message, .span = inst.span } });
         }
         var cpu_scope = switch (try self.prepareCpuScope(if (cpu_max) |quota| quota.int else null, if (form == null or form == .status) .spawn else .run)) {
             .ready => |quota| quota,
@@ -26506,7 +26672,7 @@ const Machine = struct {
         }, argv, inst.span);
         if (kind == .status) switch (err) {
             error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => {
-                self.store(&s[inst.a], .{ .process_status = .{ .term = .exec } });
+                self.store(&s[inst.a], .{ .process_status = .{ .segments = .launch, .term = .exec } });
                 return;
             },
             else => {},
@@ -27654,7 +27820,7 @@ const DebugStyle = enum { debug, assertion };
 fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize, style: DebugStyle) std.Io.Writer.Error!void {
     if (depth == debug_depth_limit) return w.writeAll(slotTypeName(v));
     switch (v) {
-        .typed_error, .database, .ssh_session, .net_job, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
+        .typed_error, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .digest => try w.writeAll("Digest"),
@@ -28013,6 +28179,21 @@ fn commandEnvValueEqual(left: Slot, right: Slot) bool {
 }
 
 fn commandEnvEqual(left: Slot, right: Slot) bool {
+    if (left == .map or right == .map) {
+        if (left == .map and right == .map) return valuesEqual(left, right);
+        const entries = if (left == .map) left.map.items.items else right.map.items.items;
+        const other = if (left == .map) right else left;
+        if (other != .record) return entries.len == 0;
+        if (other.record.names.len != entries.len / 2) return false;
+        var i: usize = 0;
+        while (i < entries.len) : (i += 2) {
+            const value = for (other.record.names, other.record.values) |field, item| {
+                if (std.mem.eql(u8, field.name, entries[i].str.bytes)) break item;
+            } else return false;
+            if (!commandEnvValueEqual(value, .{ .str = entries[i + 1].bytes })) return false;
+        }
+        return true;
+    }
     const left_count = if (left == .record) left.record.names.len else 0;
     const right_count = if (right == .record) right.record.names.len else 0;
     if (left_count != right_count) return false;
@@ -28026,7 +28207,23 @@ fn commandEnvEqual(left: Slot, right: Slot) bool {
     return true;
 }
 
+fn orderCommandEnvironment(env: *std.process.Environ.Map) void {
+    const Order = struct {
+        keys: []const []const u8,
+
+        pub fn lessThan(self: @This(), a: usize, b: usize) bool {
+            return std.mem.lessThan(u8, self.keys[a], self.keys[b]);
+        }
+    };
+    env.array_hash_map.sortUnstable(Order{ .keys = env.keys() });
+}
+
+fn clearsEnvironment(plan: []const Slot) bool {
+    return plan[16] == .boolean and plan[16].boolean;
+}
+
 fn commandsEqual(left: []const Slot, right: []const Slot) bool {
+    if (clearsEnvironment(left) != clearsEnvironment(right)) return false;
     if (!std.mem.eql(u8, commandWordBytes(left[0]), commandWordBytes(right[0]))) return false;
     const left_args = left[1].list.items.items;
     const right_args = right[1].list.items.items;
@@ -28079,6 +28276,8 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .database => |db| db == b.database,
         .ssh_session => |session| session == b.ssh_session,
         .net_job => |job| job == b.net_job,
+        .tcp_listener => |socket| socket == b.tcp_listener,
+        .tcp_connection => |socket| socket == b.tcp_connection,
         .fs_root => |root| root == b.fs_root,
         .process_handle => |handle| handle == b.process_handle,
         .fs_lock => |lock| lock.owner == b.fs_lock.owner and lock.id == b.fs_lock.id,

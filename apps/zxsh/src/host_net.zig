@@ -17,6 +17,7 @@ const variants = [_]Variant{
     .{ .name = "Tls" },
     .{ .name = "Certificate" },
     .{ .name = "TrustStore" },
+    .{ .name = "Credentials" },
     .{ .name = "EmptyReply" },
     .{ .name = "Status" },
     .{ .name = "Redirect" },
@@ -39,6 +40,32 @@ pub fn family(table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!
 
 pub fn isFamily(candidate: types.ErrorFamily) bool {
     return candidate.module == null and std.mem.eql(u8, candidate.name, family_name);
+}
+
+pub fn matchesFamily(view: anytype, candidate: types.ErrorFamily) bool {
+    if (!isFamily(candidate) or candidate.variants.len != variants.len) return false;
+    for (candidate.variants, variants) |actual, expected| {
+        if (!std.mem.eql(u8, actual.name, expected.name) or actual.implicit_message or actual.facets.len != expected.facets.len) return false;
+        for (actual.facets, expected.facets) |a, b| if (!std.mem.eql(u8, a, b)) return false;
+        const fields = actual.fields;
+        if (fields.len != 2 or !std.mem.eql(u8, fields[0].name, "message") or fields[0].ty != .str or !std.mem.eql(u8, fields[1].name, "status")) return false;
+        const status = view.desc(fields[1].ty);
+        if (status != .optional or status.optional != .int) return false;
+    }
+    return true;
+}
+
+test "network host results require the complete NetError payload" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var table = try types.Table.init(arena.allocator());
+    const ty = try family(&table, arena.allocator());
+    var candidate = table.desc(ty).error_family;
+    try std.testing.expect(matchesFamily(table.view(), candidate));
+    const changed = try arena.allocator().dupe(types.ErrorVariant, candidate.variants);
+    changed[variantIndex("Io")].fields = &.{.{ .name = "message", .ty = .str }};
+    candidate.variants = changed;
+    try std.testing.expect(!matchesFamily(table.view(), candidate));
 }
 
 pub fn variantIndex(comptime name: []const u8) u32 {

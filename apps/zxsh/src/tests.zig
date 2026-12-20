@@ -25,6 +25,43 @@ test "loop constructed recursive enum values stop before cleanup exceeds the dep
     try testing.expect(std.mem.indexOf(u8, ran.stderr, "recursive enum value exceeds") != null);
 }
 
+test "recursive enum budgets span declarations and count shared branches" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const wrapped = try runCounted(state.allocator(),
+        \\enum A { Leaf(Int), GrowA(List[A]) }
+        \\enum B { Wrap(A), GrowB(List[B]) }
+        \\var x = Leaf(0)
+        \\for _ in range(80) { x = GrowA([x]) }
+        \\var y = Wrap(x)
+        \\for _ in range(80) { y = GrowB([y]) }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 2), wrapped.status);
+    try testing.expect(std.mem.indexOf(u8, wrapped.stderr, "recursive enum value exceeds") != null);
+    const shared = try runCounted(state.allocator(),
+        \\enum Tree { Leaf(Int), Branch(List[Tree]) }
+        \\var x = Leaf(0)
+        \\for _ in range(40) { x = Branch([x, x]) }
+        \\assert x == x
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 2), shared.status);
+    try testing.expect(std.mem.indexOf(u8, shared.stderr, "expanded enum value exceeds") != null);
+}
+
+test "plain stream observation stops before result ownership transfer" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    try expectFirstCode(arena.allocator(),
+        \\stream input() [] -> Stream[Int] { yield 1 }
+        \\proc source() [error] -> Result[Stream[Int]] { Ok(input()) }
+        \\let yes = source()? is Ok(_)
+        \\assert yes
+        \\
+    , "zxsh.unsupported");
+}
+
 test "enum forward payloads may only be lists of the declaring enum" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -9610,7 +9647,7 @@ test "regex lookaround agrees across literals, dynamic compilation and cached se
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try expectFirstCode(arena, "let invalid = rx\"(?<=a+)b\"\n", "check.regex-literal");
-    for ([_][]const u8{ "(?=(x))x", "(?!(z))(a)", "(a+)\\1", "(?P<n>x)(?P=n)" }) |pattern| {
+    for ([_][]const u8{ "(?=(x))x", "(?!(z))(a)", "(a+)\\1", "^(a)(a+)+\\1b$", "^(a)(b?)*\\1$", "(?P<n>x)(?P=n)" }) |pattern| {
         const literal = try std.fmt.allocPrint(arena, "let r = rx\"{s}\"\n", .{pattern});
         try expectFirstCode(arena, literal, "zxsh.unsupported");
         const dynamic = try runCounted(arena, try std.fmt.allocPrint(arena, "let r = regex.compile(r\"{s}\")\nprint reached\n", .{pattern}), &.{});
@@ -10565,6 +10602,18 @@ test "process.run rejects unguarded status and incompatible propagation" {
         \\  Ok(status)
         \\}
     , "check.try-error");
+}
+
+test "command plans reject a non-boolean env_clear at both boundaries" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectFirstCode(arena, "let _ = process.command_argv(\"env\", [\"env\"], env_clear: 1)\n", "check.type-mismatch");
+    const p = try prepared(arena, "let _ = process.command_argv(\"env\", [\"env\"], env_clear: true)\n");
+    var m = try Mutable.init(arena, p);
+    const args = m.code[m.find(0, .process_command)].b + 1;
+    m.extra[args + 16] = m.extra[args];
+    try expectRejected(arena, m.program(), "bad process plan arguments");
 }
 
 test "the verifier requires process.run to produce the checked ProcessError layout" {

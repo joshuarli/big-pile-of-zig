@@ -109,6 +109,33 @@ pub const LoadError = ExplicitLoadError || error{UnsupportedKeyScheme};
 /// not parseable X.509 (`InvalidCertificate`).
 pub const PairError = error{ CertificateKeyMismatch, InvalidCertificate };
 
+/// Native TLS server signer for RSA encryption certificates. Keep this
+/// storage alive through the handshake and deinit it after use.
+pub const RsaServerKey = struct {
+    key: backend.sign.RsaPssSha256,
+
+    pub fn init(self: *RsaServerKey, pem: []const u8, leaf: []const u8) (backend.sign.LoadError || error{InvalidEncoding})!void {
+        const cert = CertificateParser.parse(.{ .buffer = leaf, .index = 0 }) catch return error.InvalidEncoding;
+        if (cert.pub_key_algo != .rsaEncryption) return error.InvalidEncoding;
+        const public = CertificateParser.rsa.PublicKey.parseDer(cert.pubKey()) catch return error.InvalidEncoding;
+        try self.key.init(pem, public.modulus, public.exponent);
+    }
+
+    pub fn deinit(self: *RsaServerKey) void {
+        self.key.deinit();
+        self.* = undefined;
+    }
+
+    pub fn signer(self: *RsaServerKey) Signer {
+        return .{ .scheme = .rsa_pss_rsae_sha256, .context = self, .sign = sign };
+    }
+
+    fn sign(context: *anyopaque, msg: []const u8, out: []u8) SignError![]const u8 {
+        const self: *RsaServerKey = @ptrCast(@alignCast(context));
+        return self.key.sign(msg, out);
+    }
+};
+
 pub const Signer = struct {
     scheme: SignatureScheme,
     context: *anyopaque,
@@ -763,6 +790,31 @@ test "PrivateKey.fromPem: ML-DSA set pin rejects another set" {
 
 // RFC 8446 §4.2.3 — RSA-PSS CertificateVerify uses the scheme hash for both
 // the signature digest and MGF1, with salt length equal to the digest length.
+test "native server RSA signatures match the leaf and TLS PSS parameters" {
+    if (backend.active != .native) return error.SkipZigTest;
+    const fixtures = @import("fixtures");
+    const der_bytes = &fixtures.rsa_pss_cert_der;
+    const leaf = try CertificateParser.parse(.{ .buffer = der_bytes, .index = 0 });
+    const Hash = std.crypto.hash.sha2.Sha256;
+    for ([_][]const u8{ fixtures.rsa_pss_key_pem, fixtures.rsa_pkcs1_key_pem }) |pem| {
+        var key: RsaServerKey = undefined;
+        try key.init(pem, der_bytes);
+        defer key.deinit();
+        var out: [512]u8 = undefined;
+        const signer = key.signer();
+        try testing.expectError(error.BufferTooShort, signer.sign(signer.context, "server", out[0..1]));
+        const sig = try signer.sign(signer.context, "server", &out);
+        try CertificateParser.rsa.PSSSignature.verifyDer(Hash, "server", sig, leaf.pubKey(), 2048, .forTls(Hash));
+        try testing.expectError(error.CertificateSignatureInvalid, CertificateParser.rsa.PSSSignature.verifyDer(Hash, "other", sig, leaf.pubKey(), 2048, .forTls(Hash)));
+    }
+    var bad: RsaServerKey = undefined;
+    try testing.expectError(error.EncryptedPrivateKeyUnsupported, bad.init(fixtures.rsa_pss_key_encrypted_pkcs8_pem, der_bytes));
+    var changed = fixtures.rsa_pss_cert_der;
+    const pos = mem.find(u8, &changed, leaf.pubKey()).?;
+    changed[pos + 16] ^= 1;
+    try testing.expectError(error.PublicKeyMismatch, bad.init(fixtures.rsa_pss_key_pem, &changed));
+}
+
 test "PrivateKey.sign: RSA-PSS SHA-256 uses TLS parameters" {
     const rsa_pss_key_pem = @import("fixtures").rsa_pss_key_pem;
     if (comptime backend.active == .native) {

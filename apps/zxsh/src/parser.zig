@@ -1103,7 +1103,7 @@ const Parser = struct {
             const fields = (try self.parseBindingFields(null)).fields;
             const ty = if (self.tok.tag == .colon) blk: {
                 self.advance();
-                break :blk try self.parseType();
+                break :blk try self.parseDeclaredType();
             } else null;
             _ = try self.expect(.eq, "`=` in binding");
             const value = try self.parseExpr();
@@ -1131,7 +1131,7 @@ const Parser = struct {
         var ty: ?*ast.TypeExpr = null;
         if (self.tok.tag == .colon) {
             self.advance();
-            ty = try self.parseType();
+            ty = try self.parseDeclaredType();
         }
         _ = try self.expect(.eq, "`=` in binding");
         const value = try self.parseExpr();
@@ -1215,6 +1215,14 @@ const Parser = struct {
     }
 
     fn parseType(self: *Parser) Error!*ast.TypeExpr {
+        return self.parseTypeArguments(false);
+    }
+
+    fn parseDeclaredType(self: *Parser) Error!*ast.TypeExpr {
+        return self.parseTypeArguments(true);
+    }
+
+    fn parseTypeArguments(self: *Parser, declared: bool) Error!*ast.TypeExpr {
         if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected type name", self.tok.span, "expected type name");
         const span = self.tok.span;
         if (eqlAny(self.text(span), &.{ "proc", "pure" })) return self.parseCallableType();
@@ -1234,14 +1242,18 @@ const Parser = struct {
         if (self.tok.tag == .lbracket) {
             self.advance();
             while (true) {
-                try args.append(self.arena, try self.parseType());
+                try args.append(self.arena, try self.parseTypeArguments(declared));
                 if (self.tok.tag == .comma) {
                     self.advance();
                     continue;
                 }
                 break;
             }
-            end = (try self.expect(.rbracket, "`]`")).span;
+            end = if (declared and self.tok.tag == .gt) blk: {
+                const close = self.tok.span;
+                self.advance();
+                break :blk close;
+            } else (try self.expect(.rbracket, "`]`")).span;
         }
         var optional = false;
         if (self.tok.tag == .qq and self.tok.span.start == end.end) return self.unsupported(self.tok.span, "a repeated `?` in a type");
@@ -1611,7 +1623,7 @@ const Parser = struct {
                     if (self.tok.tag == .rparen) return self.expectedExpression();
                     return error.Reported;
                 }
-                ty = try self.parseType();
+                ty = try self.parseDeclaredType();
             } else if (!std.mem.eql(u8, word, "cli") and !std.mem.eql(u8, word, "pure") and !std.mem.eql(u8, word, "proc") and !std.mem.eql(u8, word, "stream")) {
                 return self.unsupported(pspan, "an untyped parameter");
             }
@@ -1660,7 +1672,7 @@ const Parser = struct {
         var ret: ?*ast.TypeExpr = null;
         if (self.tok.tag == .arrow) {
             self.advance();
-            ret = try self.parseType();
+            ret = try self.parseDeclaredType();
         }
         const cli_metadata = if (std.mem.eql(u8, word, "cli") and self.isIdent("with")) blk: {
             self.advance();
@@ -1926,7 +1938,7 @@ const Parser = struct {
         const declaration = self.export_start orelse start;
         self.export_start = null;
         try self.legacyEnum(declaration, start, eq);
-        const value = if (self.isIdent("module") or self.isIdent("exact")) try self.parseModuleContract() else if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseType();
+        const value = if (self.isIdent("module") or self.isIdent("exact")) try self.parseModuleContract() else if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseDeclaredType();
         if (self.tok.tag == .pipe and value.module == null and value.args.len == 0 and !value.optional) {
             var end = value.span;
             var alternatives: usize = 0;
