@@ -120,6 +120,8 @@ pub const OpenOptions = struct {
     /// Accept double-quoted string literals in DML and DDL, as SQLite's
     /// default build does. The engine refuses them otherwise.
     double_quoted_strings: bool = false,
+    /// Both policies leave extension loading compiled out.
+    load_extension_error: enum { missing_function, not_authorized } = .missing_function,
     limits: Limits = .{},
     /// Receives the failure of an open that returns an error.
     diagnostic: ?*Diagnostic = null,
@@ -205,12 +207,22 @@ pub const Connection = struct {
             const rc_config = c.sqlite3_db_config(db, op, @as(c_int, 1), @as(?*c_int, null));
             if (rc_config != c.OK) return connection.fail(rc_config, options.diagnostic);
         };
+        if (options.load_extension_error == .not_authorized) {
+            for ([_]c_int{ 1, 2 }) |arity| {
+                const registered = c.sqlite3_create_function(db, "load_extension", arity, c.UTF8 | c.DIRECTONLY, null, denyExtension, null, null);
+                if (registered != c.OK) return connection.fail(registered, options.diagnostic);
+            }
+        }
         applyLimits(db, options.limits);
         if (options.journal == .wal) connection.enableWal() catch |err| {
             if (options.diagnostic) |out| out.* = connection.diagnostic;
             return err;
         };
         return connection;
+    }
+
+    fn denyExtension(ctx: *c.Context, _: c_int, _: [*c]?*c.Value) callconv(.c) void {
+        c.sqlite3_result_error(ctx, "not authorized", -1);
     }
 
     fn fail(self: *Connection, rc: c_int, out: ?*Diagnostic) Error {

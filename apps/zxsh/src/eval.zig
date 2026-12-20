@@ -1109,7 +1109,7 @@ test "discarded sqlite failures retain bounded runtime storage" {
     var capacity: usize = 0;
     var live_bytes: u64 = 0;
     for (0..10000) |i| {
-        const detail = try machine.sqliteErrorDetail(sqlite.c.ERROR);
+        const detail = try machine.sqliteErrorDetail(sqlite.c.ERROR, "", null);
         const result = try machine.databaseFailure("query", .sqlite_engine, detail);
         machine.heap.free(detail);
         const alias = Machine.share(result);
@@ -16133,7 +16133,7 @@ const Machine = struct {
         const host = if (inst.b == ir.none) null else try self.scopedPath(slots[inst.b].path.bytes);
         defer if (host) |path| path.deinit(self.heap);
         var connection = (if (host) |path| sqlite.Connection.open(path.bytes, options) else sqlite.Connection.openMemory(options)) catch |err| {
-            const owned_detail = if (diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(diagnostic.code) else null;
+            const owned_detail = if (diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(diagnostic.code, diagnostic.message(), if (host) |path| path.bytes else null) else null;
             defer if (owned_detail) |detail| self.heap.free(detail);
             const detail = owned_detail orelse @errorName(err);
             self.store(&slots[inst.a], try self.sqliteCodedFailure(operation, sqliteFailureKind(err), detail, if (diagnostic.code != sqlite.c.OK) diagnostic.code else null));
@@ -16199,9 +16199,10 @@ const Machine = struct {
             error.BindingCountMismatch => "parameter count does not match statement",
             error.ParameterIndex => "SQLite wrapper error",
             else => {
-                const owned_detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else null;
+                const code = connection.diagnostic.code;
+                const owned_detail = if (code != sqlite.c.OK) try self.sqliteErrorDetail(code, std.mem.span(sqlite.c.sqlite3_errmsg(connection.db)), null) else null;
                 defer if (owned_detail) |message| self.heap.free(message);
-                const failure = try self.sqliteCodedFailure(operation, kind, owned_detail orelse @errorName(err), if (connection.diagnostic.code != sqlite.c.OK) connection.diagnostic.code else null);
+                const failure = try self.sqliteCodedFailure(operation, kind, owned_detail orelse @errorName(err), if (code != sqlite.c.OK) code else null);
                 failure.result_fail.plan_shutdown = err == error.Canceled and self.shutdownRequested() and self.pendingHook() == null and self.live_handles.first == null and self.live_process_lines.first == null;
                 return failure;
             },
@@ -16209,9 +16210,16 @@ const Machine = struct {
         return self.sqliteFailure(operation, kind, detail);
     }
 
-    fn sqliteErrorDetail(self: *Machine, code: c_int) Error![]u8 {
+    fn sqliteErrorDetail(self: *Machine, code: c_int, message: []const u8, path: ?[]const u8) Error![]u8 {
         const primary = code & 255;
-        return std.fmt.allocPrint(self.heap, "Error code {d}: {s}", .{ code, std.mem.span(sqlite.c.sqlite3_errstr(primary)) });
+        const file = if (primary == sqlite.c.CANTOPEN) path else null;
+        const joined = if (file != null and !std.fs.path.isAbsolute(file.?)) try joinCwd(self.heap, self.cwd, file.?) else null;
+        defer if (joined) |name| self.heap.free(name);
+        return std.fmt.allocPrint(self.heap, "Error code {d}: {s}{s}{s}{s}{s}", .{
+            code, std.mem.span(sqlite.c.sqlite3_errstr(primary)),
+            if (message.len != 0) ": " else "", message,
+            if (file != null) ": " else "", joined orelse file orelse "",
+        });
     }
 
     fn emptyStreamResult(self: *Machine) Error!Slot {

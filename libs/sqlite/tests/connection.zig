@@ -81,6 +81,18 @@ test "the engine's SQL surface matches XSH's bundled build" {
         try testing.expectEqual(@as(i64, 1), (try (try statement.step()).?.column(0)).integer);
     }
     try testing.expectError(error.Sql, db.exec("SELECT load_extension('absent')"));
+    try testing.expectEqualStrings("no such function: load_extension", db.diagnostic.message());
+}
+
+test "the XSH policy denies both extension arities at execution" {
+    var db = try sqlite.Connection.openMemory(.{ .load_extension_error = .not_authorized });
+    defer db.close() catch unreachable;
+    for ([_][]const u8{ "SELECT load_extension('absent')", "SELECT LOAD_EXTENSION('absent', 'entry')" }) |sql| {
+        var statement = try db.prepare(sql);
+        defer statement.finalize();
+        try testing.expectError(error.Sql, statement.step());
+        try testing.expectEqualStrings("not authorized", db.diagnostic.message());
+    }
 }
 
 test "a database persists across close and reopen, and read-only opens refuse writes" {
