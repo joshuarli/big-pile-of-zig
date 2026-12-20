@@ -5592,6 +5592,8 @@ local/bpoz290/test-result-values	local:cases/bpoz290/test-result-values.xsh	["te
 local/bpoz290/infer-erased-record-list	local:cases/bpoz290/infer-erased-record-list.xsh	[]
 local/bpoz290/else-if-let-variant	local:cases/bpoz290/else-if-let-variant.xsh	[]
 local/bpoz290/fail-variant-in-fallback	local:cases/bpoz290/fail-variant-in-fallback.xsh	[]
+local/fallback-enum-argument	local:cases/fallback-enum-argument.xsh	[]
+local/fallback-bare-item	local:cases/fallback-bare-item.xsh	[]
 local/bpoz290/env-scope-migration	local:cases/bpoz290/env-scope-migration.xsh	[]
 local/bpoz290/legacy-fs-root-mkdir	local:cases/bpoz290/legacy-fs-root-mkdir.xsh	[]
 local/bpoz290/raw-quoted-field-label	local:cases/bpoz290/raw-quoted-field-label.xsh	[]
