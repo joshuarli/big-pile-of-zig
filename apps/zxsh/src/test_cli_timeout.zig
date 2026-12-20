@@ -206,6 +206,37 @@ test "zxsht runs a file's tests at once and reports them in declaration order" {
     });
 }
 
+test "zxsht admits another file within the worker budget and reports in selection order" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{ "1", "2" }) |jobs| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const parallel = jobs[0] == '2';
+        const first = if (parallel)
+            "test first { wait until p\"ready\".exists()? within 5s every 10ms }\n"
+        else
+            "test first { p\"ready\".write(\"\")? }\n";
+        const second = if (parallel)
+            "test second { p\"ready\".write(\"\")? }\n"
+        else
+            "test second { assert p\"ready\".exists()? }\n";
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "other.xsh", .data = second });
+        const output = try runFixture(arena, tmp.dir, first, .{
+            .selection = &.{ "fixture.xsh", "other.xsh" },
+            .watchdog = .fromSeconds(10),
+            .jobs = jobs,
+            .status = 0,
+        });
+        try testing.expectEqualStrings("fixture.xsh::first ... ok\nother.xsh::second ... ok\ntest result: ok. 2 passed; 0 failed; 0 skipped\n", output.stdout);
+        try expectOutcomes(arena, tmp.dir, &.{
+            .{ .case_id = "fixture.xsh::first", .outcome = "passed" },
+            .{ .case_id = "other.xsh::second", .outcome = "passed" },
+        });
+    }
+}
+
 test "discovery progress preserves explicit file stdout and lifecycle outcomes" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
