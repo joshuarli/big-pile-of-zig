@@ -364,7 +364,11 @@ upstream moved.
 
 For Linux x86-64, restore the qualified Rust binaries on the executor before
 starting the fixture. Set `XSH_REPO` to the absolute path of the mounted XSH
-clone. The first restore uses GitHub CLI (`gh`) and a detached worktree.
+clone. For the frozen-witness tests this clone must also contain the
+checkpoint named by `CHECKPOINT` in the pinned
+`dev/performance/corpus/frozen_witness_corpus.xsh` (tag `typing-inference-1040`).
+The runner copies that commit locally into a shallow repository for those
+tests alone. The first restore uses GitHub CLI (`gh`) and a detached worktree.
 Subsequent restores verify the local files offline. The release tag includes
 the SHA-256 of the committed receipt, which also authenticates the inventory
 and all three binaries. The restore refuses to replace conflicting files.

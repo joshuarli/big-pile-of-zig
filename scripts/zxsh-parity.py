@@ -358,7 +358,25 @@ class Executable:
     data: bytes
 
 
-Staged = bytes | Link | Directory | Executable
+@dataclass(frozen=True)
+class GitCheckpoint:
+    """A shallow object store for the frozen corpus, with no host alternates or remotes."""
+    commit: str
+
+    def stage(self, path: Path) -> None:
+        path.mkdir()
+        env = {'PATH': SYSTEM_PATH, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull,
+               'GIT_ALLOW_PROTOCOL': 'file', 'GIT_NO_REPLACE_OBJECTS': '1'}
+        for args in (['init', '--quiet', '--template='],
+                     ['fetch', '--quiet', '--depth=1', '--no-tags', '--no-write-fetch-head',
+                      str(XSH_REPO.resolve()), self.commit],
+                     ['cat-file', '-e', self.commit + '^{commit}']):
+            result = subprocess.run(['git', *args], cwd=path.parent, env=env, capture_output=True)
+            if result.returncode:
+                die(f'cannot stage XSH checkpoint {self.commit}: git {args[0]}: {result.stderr.decode(errors="replace")}')
+
+
+Staged = bytes | Link | Directory | Executable | GitCheckpoint
 
 
 def stage(workdir: Path, files: dict[str, Staged]) -> None:
@@ -367,6 +385,8 @@ def stage(workdir: Path, files: dict[str, Staged]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         if isinstance(data, Link):
             path.symlink_to(data.target)
+        elif isinstance(data, GitCheckpoint):
+            data.stage(path)
         elif isinstance(data, Directory):
             path.mkdir(exist_ok=True)
         elif isinstance(data, Executable):
@@ -409,6 +429,7 @@ TEST_BENCH = 'dev/tests/test-bench.xsh'
 TEST_CHECK_INVENTORY = 'formal/tests/scripts/test-check-inventory.xsh'
 TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
 TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
+TEST_FROZEN_WITNESSES = 'dev/tests/test-performance-corpus-frozen-witnesses.xsh'
 TEST_GATES = 'dev/tests/test-gates.xsh'
 TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
@@ -426,7 +447,9 @@ DEV_FIXTURES = {
     'dev/tests/test-performance-corpus-tools.xsh': (
         'dev/performance/corpus/compare_tree.xsh', 'dev/performance/corpus/typing/cohort.xsh',
         'dev/performance/corpus/typing/validate.xsh', 'dev/performance/corpus/typing/view_digest.xsh'),
-    'dev/tests/test-performance-corpus-frozen-witnesses.xsh': ('dev/performance/corpus/frozen_witnesses.xsh',),
+    TEST_FROZEN_WITNESSES: (
+        'dev/performance/corpus/frozen_witnesses.xsh', 'dev/performance/corpus/effect-facts-targets.tsv',
+        'dev/performance/corpus/effect-facts-r6.tsv'),
     'dev/tests/test-performance-worker-dag.xsh': (
         'dev/performance/worker_dag/driver.xsh', 'dev/performance/worker_dag/worker.xsh'),
     'dev/tests/test-performance-pinned-launch.xsh': ('dev/performance/pinned_launch/launch.sh',),
@@ -581,7 +604,12 @@ class TargetTree:
             staged[path] = self.staged(path)
             if path.endswith('.xsh'):
                 staged.update(self.closure(path))
-        if entry == 'dev/tests/test-performance-corpus-frozen-witnesses.xsh':
+        if entry == TEST_FROZEN_WITNESSES:
+            corpus = self.read('dev/performance/corpus/frozen_witness_corpus.xsh') or b''
+            commits = re.findall(rb'^export const CHECKPOINT = "([0-9a-f]{40})"$', corpus, re.M)
+            if len(commits) != 1:
+                die(f'expected one frozen corpus checkpoint at {self.target}')
+            staged['.git'] = GitCheckpoint(commits[0].decode())
             staged.update((path, self.staged(path)) for path in self.directories['dev/performance/corpus/witnesses/'])
         if entry == 'dev/tests/test-performance-matrix.xsh':
             matrix = self.read('dev/performance/matrix.xsh') or b''
@@ -3333,7 +3361,8 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         ('dev/tests/test-performance-corpus-spans.xsh', 'test_apply_spans_erases_the_selected_sites_in_every_file_and_prints_nothing'),
         ('dev/tests/test-performance-corpus-tools.xsh', 'test_command_lines_refuse_as_argparse_does'),
         ('dev/tests/test-performance-corpus-erase-sites.xsh', 'test_an_erasure_that_breaks_the_check_is_reported_with_its_first_error'),
-        ('dev/tests/test-performance-corpus-frozen-witnesses.xsh', 'test_nominal_and_membership_probe_pairs_only_erase_the_target_annotation'),
+        (TEST_FROZEN_WITNESSES, 'test_nominal_and_membership_probe_pairs_only_erase_the_target_annotation'),
+        (TEST_FROZEN_WITNESSES, 'test_frozen_tables_keep_the_accepted_denominators_and_effect_partition'),
         (TEST_BENCH, 'test_anchors_round_trip_byte_for_byte'),
         ('dev/tests/test-performance-matrix.xsh', 'test_matrix_references_and_family_coverage'),
         ('dev/tests/test-performance-matrix.xsh', 'test_laputa_provenance_matches_a_faithful_checkout'),
@@ -3894,6 +3923,7 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
         'fixture-directory-index': (tree.directories['core/tests/data/checksum/'],
                                     [path for path in tree.paths if path.startswith('core/tests/data/checksum/')]),
         'fixture-core-dir-parent': ('xsht-config.ini' in archive and archive['xsht-config.ini'] == tree.read('xsht-config.ini'), True),
+        'fixture-checkpoint-isolated': ('.git' in tree.native_files(TEST_BENCH), False),
         'fixture-imported-launcher': ({'core/basename.xsh', 'core/aliases.json', 'core/tests/support/uu-launch.xsh'} <= basename.keys(), True),
         'fixture-imported-directory': ('core/tests/data/uutils/cp/hello_dir/hello.txt' in tree.native_files('core/tests/test-uu-cp-4.xsh'), True),
         'fixture-scene-core-dir': ('core/tests/data/busybox/bunzip2/foo.bz2' in tree.native_files('core/tests/test-bb-bunzip2.xsh'), True),
