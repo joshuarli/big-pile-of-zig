@@ -313,6 +313,7 @@ const Lowerer = struct {
     facts: *const check.Facts,
     diags: *diag.List,
     default_depth: u32 = 0,
+    inline_defaults: [64]*const ast.Expr = undefined,
     default_frames: std.ArrayList(DefaultFrame) = .empty,
     closed_pure_instances: std.AutoArrayHashMapUnmanaged(u32, void) = .empty,
     functions: std.ArrayList(ir.Function) = .empty,
@@ -2429,10 +2430,11 @@ const Lowerer = struct {
             try self.default_frames.append(self.arena, .{ .parent = @intCast(self.functions.items.len), .instruction = instruction, .value = default, .ty = ty, .owner = owner });
             return result;
         }
-        if (self.default_depth == 64) {
+        if (self.default_depth == self.inline_defaults.len or std.mem.indexOfScalar(*const ast.Expr, self.inline_defaults[0..self.default_depth], default) != null) {
             try self.diags.add(.{ .code = "zxsh.unsupported", .message = "deeply nested parameter defaults are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
             return error.Reported;
         }
+        self.inline_defaults[self.default_depth] = default;
         self.default_depth += 1;
         defer self.default_depth -= 1;
         const saved_return = self.active_default_return;

@@ -16266,6 +16266,17 @@ test "mutable local bindings in defaults are refused before lowering" {
 }
 
 test "recursive default graphs refuse instead of endlessly creating frames" {
+    var result: anyerror!void = {};
+    const worker = try std.Thread.spawn(.{ .stack_size = 8 * 1024 * 1024 }, struct {
+        fn run(out: *anyerror!void) void {
+            out.* = checkRecursiveDefaults();
+        }
+    }.run, .{&result});
+    worker.join();
+    try result;
+}
+
+fn checkRecursiveDefaults() !void {
     const cases = [_][]const u8{
         "pure recur(value: Int = recur()) -> Int { value }\nprint ${recur()}\n",
         "pure a(value: Int = b()) -> Int { value }\npure b(value: Int = a()) -> Int { value }\nprint ${a()}\n",
