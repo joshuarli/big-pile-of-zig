@@ -65,6 +65,9 @@ if [ -n "$brand" ]; then
     exit 1
 fi
 
+python3 -I ./scripts/test-zxsh-build-cache.py
+python3 -I ./scripts/test-zxsh-drift.py
+
 set +e
 donor_lines=$(python3 ./scripts/check-donors.py 2>&1)
 code=$?

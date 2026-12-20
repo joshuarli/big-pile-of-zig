@@ -60,6 +60,29 @@ QUALIFY_OPTIMIZE=ReleaseFast ./zig build qualification-handshake
 ./zig build qualification-all
 ```
 
+For serial native Debug builds of ZXSH on Linux, use the same private
+scratch directory from each trusted worktree on the same host. Set
+`cache` once in the first checkout and keep its absolute value when
+changing directories.
+
+```sh
+cache="$PWD/.work/tmp/zxsh-dev"
+ZIG_GLOBAL_CACHE_DIR="$PWD/.work/zig-global" python3 -I scripts/zxsh-build-cache.py "$cache"
+```
+
+The wrapper runs the current checkout's `./zig build zxsh-build -j1` and
+installs into that checkout's `zig-out/bin`. The wrapper uses stable paths
+for the build and keeps private copies of the C source and header trees.
+It compares their bytes on each invocation so unchanged files keep their
+inodes. It rejects symlinks within those trees and links other inputs
+directly to the invoking checkout. Zig still checks the staged inputs,
+including uncommitted changes. A second invocation using the same scratch
+directory fails while the first holds its lock.
+Keep the sources fixed during a build and give each worktree its own
+global cache. Use the ordinary build for debugging with absolute source
+paths, since the links follow the last checkout built. Tests and gates
+use their usual commands.
+
 `test-unit-<module>` names the same package-owned lane that
 `test-unit -Dmodule=<module>` selects; `fuzz-http` likewise names the HTTP
 corpus lane selected by `fuzz -Dmodule=http`. They exist so one build
@@ -295,6 +318,25 @@ receipt, and evidence for every case that did not match, under
 `.work/tmp/zxsh-parity/`; `apps/zxsh/README.md` describes the verdicts.
 It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
+
+Check XSH distance weekly and before each ZXSH integration batch.
+Refresh the tracking ref first. The distance check reads local Git history
+and needs no compiled oracle.
+
+```sh
+export XSH_REPO="$HOME/repos/laputa-systems/xsh"
+git -C "$XSH_REPO" fetch --no-tags origin refs/heads/master:refs/remotes/origin/master &&
+  python3 -I scripts/zxsh-drift.py --check-distance
+```
+
+At 250 new commits the check exits 1. Prioritize the full comparison below
+and select a candidate before starting another feature batch. If history
+diverged, reconcile the refs first. Stage the candidate separately, obtain
+pin approval, replay unchanged Buildlib and Repomod and qualify Linux twice.
+Compare protected IDs, changed contracts and both frontier runs before
+integration. Keep earlier inventories and ratchets. A shorter distance
+still warrants comparison when a fleet workload adopts new XSH behavior.
+Run `python3 -I scripts/test-zxsh-drift.py` to test the review threshold.
 
 `python3 -I scripts/zxsh-drift.py` compares the pinned target with a later
 XSH revision without moving the pin. It is read-only and needs an exact

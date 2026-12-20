@@ -83,6 +83,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -408,6 +409,7 @@ TEST_BENCH = 'dev/tests/test-bench.xsh'
 TEST_CHECK_INVENTORY = 'formal/tests/scripts/test-check-inventory.xsh'
 TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
 TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
+TEST_GATES = 'dev/tests/test-gates.xsh'
 TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
@@ -607,6 +609,19 @@ class TargetTree:
             script = 'dev/performance/core-cases.xsh'
             staged.update(self.closure(script))
             staged[script] = self.staged(script)
+        if entry == TEST_GATES:
+            lane = self.read('dev/gate_lane.xsh') or b''
+            inputs = {name.decode() for name in re.findall(rb'"([^"\s]+\.xsh)::', lane)}
+            for applet in re.findall(rb'"core/([^/"\s]+\.xsh)"', self.read(entry) or b''):
+                inputs.add('core/tests/test-' + applet.decode())
+            manifest = tomllib.loads((self.read('Cargo.toml') or b'').decode())
+            for member in ['', *manifest['workspace']['members']]:
+                inputs.add(posixpath.join(member, 'Cargo.toml'))
+                inputs.add(posixpath.join(member, 'src/lib.rs'))
+                tests = posixpath.join(member, 'tests')
+                inputs.update(path for path in self.directories.get(tests + '/', ())
+                              if posixpath.dirname(path) == tests and path.endswith('.rs'))
+            staged.update((path, self.staged(path)) for path in sorted(inputs & self.paths))
         if entry == TEST_HOST_TRACE:
             staged.update((path, self.staged(path)) for path in self.paths if path.startswith('formal/corpus/host/'))
         if entry == TEST_LIFECYCLE:
@@ -3267,6 +3282,12 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         (TEST_CHECK_INVENTORY, 'dev/verify/aeneas/lean/lakefile.toml'),
         (TEST_CHECK_INVENTORY, 'src/runtime/eval/indexed/full.rs'),
         (TEST_CHECK_INVENTORY, 'crates/xsh-registry/src/stream_parameters.rs'),
+        (TEST_GATES, 'core/tests/test-lslocks.xsh'),
+        (TEST_GATES, 'core/tests/test-awk.xsh'),
+        (TEST_GATES, 'core/tests/test-chown.xsh'),
+        (TEST_GATES, 'crates/xsh-allocator/Cargo.toml'),
+        (TEST_GATES, 'crates/xsht/src/lib.rs'),
+        (TEST_GATES, 'crates/xsh-allocator/tests/allocator.rs'),
         (TEST_TOOLING_TEST, 'tests/xsh/basic.xsh'),
         (TEST_TOOLING_TEST, 'tests/xsh/stdlib/dns.xsh'),
         ('dev/tests/test-locale-metadata.xsh', 'src/modules/locale/data.json'),
