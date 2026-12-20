@@ -177,6 +177,7 @@ TAR_PARENT = (b'tar: ', b"Removing leading `/' from member names", b'\n',
               b'tar: ', b'/var/lib/app: Cannot stat', b': No such file or directory', b'\n')
 TAR_CHILD = (b'tar (child): ', b'/backups/app.tgz: Cannot open', b': No such file or directory', b'\n',
              b'tar (child): ', b'Error is not recoverable: exiting now', b'\n')
+TAR_BROKEN_PIPE = b'tar: /backups/app.tgz: Cannot write: Broken pipe\n'
 
 
 def backup_stderr(data: bytes) -> bytes:
@@ -191,6 +192,8 @@ def backup_stderr(data: bytes) -> bytes:
                 following.add((parent, child + 1, pos + len(TAR_CHILD[child])))
         offsets = following
     for _, _, pos in offsets:
+        if data.startswith(TAR_BROKEN_PIPE, pos):
+            pos += len(TAR_BROKEN_PIPE)
         if data.startswith(b'tar: Child returned status 2\n', pos):
             return b''.join(TAR_PARENT + TAR_CHILD) + data[pos:]
     return data
@@ -4088,8 +4091,14 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     suffix = b'tar: Child returned status 2\nerr: `tar` exited 2\n'
     canonical = b''.join(TAR_PARENT + TAR_CHILD) + suffix
     interleaved = b''.join(TAR_PARENT[:1] + TAR_CHILD + TAR_PARENT[1:]) + suffix
+    pipe = interleaved.removesuffix(suffix) + TAR_BROKEN_PIPE + suffix
     for name, data, match in (
         ('interleaved', interleaved, True),
+        ('broken-pipe', pipe, True),
+        ('duplicate-pipe', pipe.replace(TAR_BROKEN_PIPE, TAR_BROKEN_PIPE * 2), False),
+        ('early-pipe', TAR_BROKEN_PIPE + interleaved, False),
+        ('wrong-destination', pipe.replace(b'app.tgz: Cannot write', b'other: Cannot write'), False),
+        ('wrong-status', pipe.replace(b'status 2', b'status 1'), False),
         ('lost', interleaved[1:], False),
         ('reordered', b''.join(TAR_CHILD[::-1] + TAR_PARENT) + suffix, False),
         ('shell', interleaved.replace(b'exited 2', b'exited 3'), False),
