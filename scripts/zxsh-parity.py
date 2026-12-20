@@ -183,7 +183,7 @@ class Case:
     source: str
     args: list[str]
     env: dict[str, str] = field(default_factory=dict)
-    mode: Literal['script', 'darwin-script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check',
+    mode: Literal['script', 'darwin-script', 'linux-musl-script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check',
                   'xsht-cli', 'xsh-test-helper'] = 'script'
 
 
@@ -331,7 +331,7 @@ def load_selection(path: Path) -> list[Case]:
             die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
         if len(fields) == 5:
             mode = fields[4]
-            if mode not in ('darwin-script', 'missing-module', *TOOL_MODES, 'xsh-test-helper') or (kind == 'xsh' and mode != 'xsht-test'):
+            if mode not in ('darwin-script', 'linux-musl-script', 'missing-module', *TOOL_MODES, 'xsh-test-helper') or (kind == 'xsh' and mode != 'xsht-test'):
                 die(f'{path}:{number}: expected an authored case mode or xsht-test for a pinned test')
         else:
             mode = 'script'
@@ -1276,6 +1276,13 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
         return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
     if case.mode == 'darwin-script' and platform.system() != 'Darwin':
         return Outcome('needs_environment', ['Needs environment: this witness must run on Darwin'])
+    if case.mode == 'linux-musl-script':
+        if platform.system() != 'Linux':
+            return Outcome('needs_environment', ['Needs environment: this witness requires Linux musl'])
+        try:
+            require_musl(candidate)
+        except ValueError as exc:
+            return Outcome('needs_environment', [f'Needs environment: {exc}'])
     operand, files = staging(case, target, script)
     if case.mode == 'xsht-test' and case.source.startswith('xsh:'):
         operand = case.source.removeprefix('xsh:')
@@ -2936,7 +2943,13 @@ def selection_controls(directory: Path) -> tuple[int, int]:
     print(f'{"ok  " if ok else "FAIL"} control darwin-script-on-linux: {outcome.verdict}')
     missing_ok = missing.verdict == 'invalid' and missing.differences[0].startswith('missing:')
     print(f'{"ok  " if missing_ok else "FAIL"} control missing-darwin-script-on-linux: {missing.verdict}')
-    return 3, failures + (not ok) + (not missing_ok)
+    selection.write_text('linux\tlocal:controls/missing-module.xsh\t[]\t{}\tlinux-musl-script\n', encoding='utf-8')
+    linux_case, = load_selection(selection)
+    with patch.object(platform, 'system', return_value='Darwin'):
+        linux = run_case(fixture, fixture, linux_case, '', base, DEFAULT_TIMEOUT, False)
+    linux_ok = linux.verdict == 'needs_environment' and not base.exists()
+    print(f'{"ok  " if linux_ok else "FAIL"} control linux-musl-script-on-darwin: {linux.verdict}')
+    return 4, failures + (not ok) + (not missing_ok) + (not linux_ok)
 
 
 def provenance_controls(directory: Path, target: str) -> tuple[int, int]:

@@ -196,6 +196,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
 
 const WorkerRefusal = struct { function: []const u8, operation: []const u8 };
 
+/// The function name borrows the program's storage. The operation is a static tag name.
 pub fn workerRefusal(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfMemory}!?WorkerRefusal {
     var seen = try std.DynamicBitSetUnmanaged.initEmpty(gpa, p.functions.len);
     defer seen.deinit(gpa);

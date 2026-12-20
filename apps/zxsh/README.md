@@ -1482,7 +1482,11 @@ and can supply simulated terminal attributes.
     a per-case environment. Each must produce its verdict within a bound.
   - The selection (`parity/selection.tsv`) holds unchanged XSH files at the
     target and authored witnesses under `parity/cases/`, with optional
-    arguments and environment. Every case must match. A witness that needs
+    arguments and environment. The fifth column can restrict an authored
+    witness to Darwin (`darwin-script`) or a static Linux x86-64 musl
+    candidate (`linux-musl-script`). A platform mismatch counts as needing
+    that environment. A missing witness remains invalid on every host.
+    Every case must match for full qualification. A witness that needs
     a symbolic link lists it in `parity/links.tsv` (path, then target
     relative to the link's directory); the runner stages it as a link.
   - The sweep runs every `.xsh` file at the target that is safe to run as a

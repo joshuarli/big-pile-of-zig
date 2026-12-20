@@ -5995,9 +5995,9 @@ local/bpoz330/check-top-defer-primary	local:cases/bpoz330/top-defer-primary.xsh	
 local/bpoz329/retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]
 local/bpoz329/check-retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]	{}	xsht-check
 local/tree-test	local:cases/tree-test.xsh	[]
-local/parallel-download	local:cases/parallel-download.xsh	[]
+local/parallel-download	local:cases/parallel-download.xsh	[]	{}	linux-musl-script
 local/parallel-net-interrupt	local:cases/parallel-net-interrupt.xsh	[]
-local/parallel-net-jobs	local:cases/parallel-net-jobs.xsh	[]
+local/parallel-net-jobs	local:cases/parallel-net-jobs.xsh	[]	{}	linux-musl-script
 local/computed-cli	local:cases/computed-cli.xsh	[]
 local/erased-list-fields	local:cases/erased-list-fields.xsh	[]
 local/assigned-set-relpath	local:cases/assigned-set-relpath.xsh	[]
