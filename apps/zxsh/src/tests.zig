@@ -14469,6 +14469,12 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
         \\  assert test.expect(ctx, "exit 1", status: 0) is Err(_)
         \\  assert false
         \\}
+        \\error Broken = Bad(kind: Str, message: Str)
+        \\proc reject(kind: Str) -> Result[Unit, Broken] { Err(Broken.Bad(kind: kind, message: "user-defined")) }
+        \\test t_custom_process { reject("not-found")? }
+        \\test t_custom_validation { reject("validation")? }
+        \\test t_custom_assertion { reject("AssertionError.Failed")? }
+        \\test t_custom_status { reject("status-kind")? }
         \\
     ;
     const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
@@ -14503,8 +14509,9 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
     try testing.expectEqualSlices(zxsh.eval.TestFailureKind, &.{
         .unclassified, .assertion, .unclassified, .unclassified, .assertion,
         .@"test.expect-status", .@"test.expect-output", .assertion,
+        .unclassified, .unclassified, .unclassified, .unclassified,
     }, kinds.items);
-    try testing.expectEqual(@as(usize, 8), outcomes.items.len);
+    try testing.expectEqual(@as(usize, 12), outcomes.items.len);
     try testing.expect(outcomes.items[0] == .passed);
     try testing.expect(outcomes.items[1] == .failed);
     try testing.expectEqualStrings("not here", outcomes.items[2].skipped);
