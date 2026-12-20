@@ -64,6 +64,15 @@ def main() -> int:
             failed = True
         else:
             print(f'echo-{output}: matched')
+    expected = (1, b'', b'xsh: failed to write stdout: Broken pipe (os error 32)\n')
+    for flag in ('--help', '-h', '--version', '-V'):
+        reference = run(args.reference, flag, 'pipe')
+        candidate = run(args.candidate, flag, 'pipe')
+        if reference != expected or candidate != reference:
+            print(f'{flag} broken pipe: reference {reference!r}, candidate {candidate!r}')
+            failed = True
+        else:
+            print(f'{flag} broken pipe: matched')
     return int(failed)
 
 
