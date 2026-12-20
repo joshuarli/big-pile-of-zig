@@ -22215,6 +22215,24 @@ test "a Path write result survives an if-expression branch tail" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "rooted enumeration reports EXDEV without listing an absolute symlink" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\tempdir dir {
+        \\  let root = fs.open_root(fp"{dir}")?
+        \\  root.symlink(target: p"/", path: p"link")?
+        \\  let listing = root.children(p"link")?
+        \\  assert listing.errno == 18
+        \\  assert listing.children.is_empty()
+        \\}?
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "FsRoot tempdir and rooted install round-trip through a parent rename" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

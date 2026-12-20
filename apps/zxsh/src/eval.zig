@@ -7885,14 +7885,18 @@ const Machine = struct {
         }
         var truncated = false;
         const failure: ?RootObservationError = scan: {
-            const fd = rootfs.confine.open(root.fd, path, .dir, 0, false) catch |err| reopen: {
-                if (builtin.os.tag != .linux or err != error.AccessDenied or !std.mem.eql(u8, path, ".")) break :scan try self.rootOpenFailure(err);
-                // Searching "." requires execute permission. Reopen only the held root descriptor for reading.
-                var buffer: [48]u8 = undefined;
-                const name = std.fmt.bufPrintSentinel(&buffer, "/proc/self/fd/{d}", .{root.fd}, 0) catch unreachable;
-                const readable = std.c.open(name, .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .CLOEXEC = true });
-                if (readable < 0) break :scan .{ .errno = std.posix.errno(-1) };
-                break :reopen readable;
+            const fd = switch (rootfs.confine.openObservation(root.fd, path, .list_directory)) {
+                .fd => |fd| fd,
+                .invalid_path => break :scan .invalid_path,
+                .errno => |code| reopen: {
+                    if (builtin.os.tag != .linux or code != .ACCES or !std.mem.eql(u8, path, ".")) break :scan .{ .errno = code };
+                    // Searching "." requires execute permission. Reopen only the held root descriptor for reading.
+                    var buffer: [48]u8 = undefined;
+                    const name = std.fmt.bufPrintSentinel(&buffer, "/proc/self/fd/{d}", .{root.fd}, 0) catch unreachable;
+                    const readable = std.c.open(name, .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .CLOEXEC = true });
+                    if (readable < 0) break :scan .{ .errno = std.posix.errno(-1) };
+                    break :reopen readable;
+                },
             };
             const handle = std.c.fdopendir(fd) orelse {
                 const code: std.posix.E = @enumFromInt(std.c._errno().*);
