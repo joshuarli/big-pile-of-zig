@@ -8198,15 +8198,15 @@ const Parser = struct {
         for ([_][]const u8{ "format", input }, args[0..2]) |label, *arg| {
             self.skipNewlines();
             if (self.tok.tag == .at or self.tok.tag == .dot or self.tok.tag == .dotdot)
-                return self.fail("parse.codec-schema-argument", "typed codec schema calls do not accept argument spreads", self.tok.span, "supply format, input, and an explicit schema");
+                return self.fail("", "typed codec schema calls do not accept argument spreads", self.tok.span, "supply format, input, and an explicit schema");
             var probe = self.lex;
             if (self.tok.tag == .ident and probe.next().tag == .colon) {
                 const span = self.tok.span;
                 const name = self.text(span);
                 if (!eqlAny(name, &.{ "format", input }))
-                    return self.fail("parse.codec-schema-argument", "unknown typed codec value argument", span, "expected format or input argument");
+                    return self.fail("", "unknown typed codec value argument", span, "expected format or input argument");
                 if (!std.mem.eql(u8, name, label))
-                    return self.fail("parse.codec-schema-argument", "typed codec schema calls require value operands in declared order", span, "supply format before input, then the schema");
+                    return self.fail("", "typed codec schema calls require value operands in declared order", span, "supply format before input, then the schema");
                 self.advance();
                 self.advance();
                 self.skipNewlines();

@@ -72,7 +72,9 @@ pub const List = struct {
 };
 
 pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Error!void {
-    try w.print("{s}[{s}]: {s}\n", .{ @tagName(d.severity), d.code, d.message });
+    try w.writeAll(@tagName(d.severity));
+    if (d.code.len != 0) try w.print("[{s}]", .{d.code});
+    try w.print(": {s}\n", .{d.message});
     if (d.secondary.len == 0) {
         try excerptWithMarker(w, source, d.span, d.label, d.primary_marker orelse if (d.severity == .warn) '-' else '^');
     } else {
@@ -95,7 +97,7 @@ pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Er
 pub fn renderJson(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Error!void {
     var json: std.json.Stringify = .{ .writer = w };
     try json.beginObject();
-    try jsonField(&json, "code", d.code);
+    try jsonField(&json, "code", if (d.code.len == 0) null else d.code);
     try jsonField(&json, "severity", switch (d.severity) {
         .err => "error",
         .warn => "warning",

@@ -21755,9 +21755,32 @@ test "codec encode source preserves TOML spelling and supports edits" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "misordered typed codec arguments have an uncoded diagnostic" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "codec.xsh", .data = "let value = codec.decode_as(text: \"port=1\", format: \"ini\", Int)\n" });
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "check", "--format", "json", "codec.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    const diagnostic = try std.json.parseFromSliceLeaky(std.json.Value, arena, result.stdout, .{});
+    try testing.expect(diagnostic.object.get("code").? == .null);
+    try testing.expectEqualStrings("typed codec schema calls require value operands in declared order", diagnostic.object.get("message").?.string);
+}
+
 test "typed lexical codecs convert only schema-selected leaves" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
+    try expectDiagnostic(state.allocator(),
+        \\type Low = Int range 1..=5
+        \\type High = Int range 6..=10
+        \\let bounded = codec.decode_as("ini", "port=7", Map[Str, Union[Low, High]])?
+        \\assert bounded["port"] == 7
+    , "check.type-mismatch");
     const result = try runCounted(state.allocator(),
         \\type Service = {name: Str, port: UInt, active: Bool, ratio: Float, label: Str?}
         \\type Row = {port: Int, name: Str}
@@ -21774,6 +21797,11 @@ test "typed lexical codecs convert only schema-selected leaves" {
         \\assert rows[0].name == "001"
         \\let exact = codec.decode_as("ini", "port=007", Map[Str, Union[Int, Str]])?
         \\assert exact["port"] is Str
+        \\type Low = Int range 1..=5
+        \\type High = Int range 6..=10
+        \\let bounded = codec.decode_as("ini", "port=7", Map[Str, Union[Low, High]])?
+        \\assert json.get(bounded, ["port"])? == 7
+        \\test.error_kind(codec.decode_as("ini", "port=11", Map[Str, Union[Low, High]]), "CodecError.Schema")?
         \\test.error_kind(codec.decode_as("ini", "port=7", Map[Str, Union[Int, Float]]), "CodecError.Schema")?
         \\test.error_kind(codec.decode_as("ini", "port=no", Port), "CodecError.Schema")?
         \\test.error_kind(codec.decode_as("json", "17", Int), "CodecError.UnsupportedFormat")?

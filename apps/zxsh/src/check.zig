@@ -14696,6 +14696,13 @@ const Checker = struct {
                 }
                 if (self.envTypedNamespace(e)) |namespace| return self.checkEnvTypedRead(e, namespace);
                 if (f.target.kind == .name) {
+                    if (f.access == .direct and std.mem.eql(u8, f.target.kind.name, "codec") and self.lookup("codec") == null and
+                        (std.mem.eql(u8, f.name, "decode_as") or std.mem.eql(u8, f.name, "read_as")))
+                    {
+                        const message = try self.diags.fmt("standard module function `codec.{s}` must be called", .{f.name});
+                        try self.err("check.module-member", message, e.span, "standard module members are functions, not values");
+                        return .poison;
+                    }
                     if (self.unknownModuleNamespace(f)) {
                         const message = try self.diags.fmt("standard module `{s}` has no function `{s}`", .{ f.target.kind.name, f.name });
                         try self.err("check.module-member", message, e.span, "standard module members are functions, not values");
@@ -24452,8 +24459,8 @@ const Checker = struct {
             return .poison;
         }
         if (b.op.isEquality()) {
-            lhs = try self.pathLiteralAs(b.lhs, lhs, if (rhs == .rel_path) .path else rhs);
-            rhs = try self.pathLiteralAs(b.rhs, rhs, if (lhs == .rel_path) .path else lhs);
+            if (lhs != .int and lhs != .uint) lhs = try self.pathLiteralAs(b.lhs, lhs, if (rhs == .rel_path) .path else rhs);
+            if (rhs != .int and rhs != .uint) rhs = try self.pathLiteralAs(b.rhs, rhs, if (lhs == .rel_path) .path else lhs);
         }
         if (b.op == .fallback and lhs == .poison and self.unknown_expressions.contains(unparen(b.lhs).id)) {
             const message = "`??` requires a Result or Optional value";

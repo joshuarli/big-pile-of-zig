@@ -25064,6 +25064,7 @@ const Machine = struct {
     };
 
     fn lexicalAtom(view: ir.types.View, wanted: ir.Type, text: []const u8) ?Slot {
+        if (view.desc(wanted) == .bounded) return lexicalAtom(view, view.integerBase(wanted), text);
         if (view.desc(wanted) == .optional) {
             if (text.len == 0) return .none;
             return lexicalAtom(view, view.desc(wanted).optional, text);
