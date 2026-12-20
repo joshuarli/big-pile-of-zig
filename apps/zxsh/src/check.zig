@@ -31071,6 +31071,10 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         (inner.kind == .@"try" and inner.kind.@"try".kind == .method and inner.kind.@"try".kind.method.conversion);
     if (conversion) return position == .unary or position == .postfix;
     if (inner.kind == .@"try" and position == .postfix) return true;
+    if (inner.kind == .scope and position == .postfix) {
+        const scope = inner.kind.scope.kind;
+        return scope == .env_scope and scope.env_scope.propagated;
+    }
     if (inner.kind == .unary and position == .postfix) return true;
     if (inner.kind == .paren) return false;
     // `is` binds like equality.

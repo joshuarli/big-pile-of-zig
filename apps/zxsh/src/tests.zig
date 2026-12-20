@@ -4564,6 +4564,12 @@ test "empty parentheses are Unit in expressions, result payloads and match arms"
     try expectDiagnostic(arena, "let x: Unit = (\n)\n", "parse.expected-expression");
 }
 
+test "a propagated scope without a postfix still rejects redundant grouping" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectDiagnostic(state.allocator(), "let overlay = {EXAMPLE: \"1\"}\nlet x = (env (overlay) { [1] }?)\n", "check.redundant-parens");
+}
+
 test "slash joins Path with Str or Path using literal interpolation semantics" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
