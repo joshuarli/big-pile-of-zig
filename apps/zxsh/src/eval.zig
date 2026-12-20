@@ -5579,7 +5579,11 @@ const Machine = struct {
                 return self.codecDecode(scratch, format, bytes, context, span);
             },
             .codec_read => {
-                const text = switch (try self.readCodecTextWithContext(scratch, args.path(1), context, span)) {
+                const input = if (self.parallel_worker != null)
+                    try self.workerCodecText(scratch, args.path(1), context, span)
+                else
+                    try self.readCodecTextWithContext(scratch, args.path(1), context, span);
+                const text = switch (input) {
                     .text => |text| text,
                     .failed => |failed| return failed,
                 };
@@ -5660,6 +5664,43 @@ const Machine = struct {
 
     const CodecText = union(enum) { text: []const u8, failed: Slot };
 
+    fn workerCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: CodecContext, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!CodecText {
+        try self.checkInputWait();
+        const name = try self.hostPath(scratch, path);
+        const fd = switch (hostOpen(name, .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true }, 0)) {
+            .fd => |fd| fd,
+            .errno => |code| return .{ .failed = try self.pathErrnoFailure("fs-read", code, path, span) },
+        };
+        defer _ = std.c.close(fd);
+        const stat = switch (hostStat(fd, null, false)) {
+            .stat => |stat| stat,
+            .errno => |code| return .{ .failed = try self.pathErrnoFailure("fs-read", code, path, span) },
+        };
+        const kind = stat.mode & std.posix.S.IFMT;
+        if (kind == std.posix.S.IFDIR) return .{ .failed = try self.pathErrnoFailure("fs-read", .ISDIR, path, span) };
+        if (kind != std.posix.S.IFREG) return self.fail(.{ .dynamic_unsupported = .{
+            .message = "codec.read in a parallel worker requires a regular file", .span = span,
+        } });
+        const limit = (json_codec.Options{}).input_limit;
+        var bytes: std.ArrayList(u8) = .empty;
+        if (stat.size > 0 and stat.size <= limit) try bytes.ensureTotalCapacityPrecise(scratch, @intCast(stat.size));
+        var buffer: [16384]u8 = undefined;
+        while (true) {
+            try self.checkInputWait();
+            const count = std.c.read(fd, &buffer, buffer.len);
+            switch (std.posix.errno(count)) {
+                .SUCCESS => {},
+                .INTR => continue,
+                else => |code| return .{ .failed = try self.pathErrnoFailure("fs-read", code, path, span) },
+            }
+            if (count == 0) break;
+            const n: usize = @intCast(count);
+            if (n > limit - bytes.items.len) return .{ .failed = try self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span) };
+            try bytes.appendSlice(scratch, buffer[0..n]);
+        }
+        return self.validateCodecText(bytes.items, context, span);
+    }
+
     fn readCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, span: u32) Error!CodecText {
         return self.readCodecTextWithContext(scratch, path, null, span);
     }
@@ -5673,6 +5714,10 @@ const Machine = struct {
             error.StreamTooLong => return .{ .failed = try self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span) },
             else => return .{ .failed = try self.pathFailure("fs-read", err, path, span) },
         };
+        return self.validateCodecText(bytes, context, span);
+    }
+
+    fn validateCodecText(self: *Machine, bytes: []const u8, context: ?CodecContext, span: u32) Error!CodecText {
         if (!std.unicode.utf8ValidateSlice(bytes)) return .{ .failed = if (context) |source|
             try self.contextualCodecError(.Encoding, source, .{ .offset = source_mod.invalidUtf8Offset(bytes) }, "invalid UTF-8", span)
         else
@@ -18908,8 +18953,10 @@ const Machine = struct {
         transferred = true;
         owns_root = false;
         const value: Slot = .{ .fs_root = resource };
-        errdefer self.release(value);
-        try self.ownHost(value);
+        self.ownHost(value) catch |err| {
+            self.release(value);
+            return err;
+        };
         return self.successValue(value);
     }
 

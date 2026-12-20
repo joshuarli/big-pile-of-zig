@@ -505,6 +505,16 @@ fn fits(r: ir.Range, len: usize) bool {
 fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
     const table: ir.types.View = .{ .descs = p.types };
     if (table.malformed()) |reason| return .{ .function = 0, .inst = ir.none, .reason = reason };
+    for (p.code) |inst| {
+        if (inst.op != .host_call or inst.c != @intFromEnum(host.Call.codec_read)) continue;
+        const codec = @import("host_codec_sequence.zig");
+        for (p.types, 0..) |desc, index| {
+            if (!codec.isErrorFamily(table, @enumFromInt(index))) continue;
+            if (!codec.validErrorLayout(table, desc.error_family)) return .{ .function = 0, .inst = ir.none, .reason = "invalid CodecError layout" };
+            break;
+        } else return .{ .function = 0, .inst = ir.none, .reason = "missing CodecError for codec.read" };
+        break;
+    }
     if (p.cli == null and p.cli_entries.len != 0) return .{ .function = 0, .inst = ir.none, .reason = "cli entries without parameters" };
     if (p.cli != null and p.cli_entries.len == 0) return .{ .function = 0, .inst = ir.none, .reason = "cli parameters without entries" };
     var next_cli_param: usize = 0;

@@ -11133,6 +11133,108 @@ test "workers evaluate supported pure host calls" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "workers remove independent temporary roots and transfer decoded records" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc read(parent: Path, n: Int) [fs, error] {
+        \\  let root = fs.tempdir_in(parent)?
+        \\  defer { root.close() }
+        \\  let path = root.host_path()?
+        \\  let file = path / "data.toml"
+        \\  file.write(f"n = {n}")?
+        \\  let data = codec.read("toml", file)?
+        \\  Ok({path, data})
+        \\}
+        \\tempdir parent {
+        \\  let rows = [1, 2] |> par-map(jobs: 2) { |n| read(parent, n)? }
+        \\  assert rows[0].path != rows[1].path
+        \\  for row in rows {
+        \\    assert row.path.parent() == parent
+        \\    assert !row.path.exists()?
+        \\  }
+        \\  assert json.encode(rows[0].data)? == "{\"n\":1}"
+        \\  assert json.encode(rows[1].data)? == "{\"n\":2}"
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "temporary root result allocation preserves the cleanup scope's ownership" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const parent = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source = try std.fmt.allocPrint(arena, "let root = fs.tempdir_in(p\"{s}\")?\nroot.close()?\n", .{parent});
+    const program = try zxsh.prepare(arena, "tempdir.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "workers preserve codec failures across a join" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\tempdir parent {
+        \\  let broken = parent / "broken.toml"
+        \\  broken.write("x = ]")?
+        \\  let rows = [broken, parent / "absent"] |> par-map(jobs: 2) { |path| codec.read("toml", path) }
+        \\  if let Err(CodecError.Syntax {format, input_path, ..}) = rows[0] {
+        \\    assert format == "toml"
+        \\    assert input_path == broken
+        \\  } else {
+        \\    assert false
+        \\  }
+        \\  assert rows[1] is Err(_)
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "worker codec reads refuse a FIFO without waiting for a writer" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\tempdir parent {
+        \\  let path = parent / "pipe"
+        \\  fs.mkfifo(path, 0o600)?
+        \\  let _ = [path, path] |> par-map(jobs: 2) { |file| codec.read("toml", file)? }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 2), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "requires a regular file") != null);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "codec read verification requires the runtime error family and payload layout" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var p = try prepared(arena, "let _ = codec.read(\"toml\", p\"input\")\n");
+    const descriptors = try arena.dupe(ir.types.Desc, p.types);
+    p.types = descriptors;
+    for (descriptors) |*descriptor| {
+        if (descriptor.* != .error_family or !std.mem.eql(u8, descriptor.error_family.name, "CodecError")) continue;
+        const variants = try arena.dupe(types.ErrorVariant, descriptor.error_family.variants);
+        variants[0].fields = variants[0].fields[0..1];
+        descriptor.error_family.variants = variants;
+        try expectRejected(arena, p, "invalid CodecError layout");
+        descriptor.error_family.name = "Other";
+        try expectRejected(arena, p, "missing CodecError for codec.read");
+        return;
+    }
+    return error.TestUnexpectedResult;
+}
+
 test "workers evaluate pure module and method host calls" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

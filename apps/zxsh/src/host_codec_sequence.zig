@@ -29,17 +29,22 @@ pub const Kind = enum {
     }
 };
 
+const error_fields = [_]struct { name: []const u8, ty: types.Type, optional: bool = false }{
+    .{ .name = "message", .ty = .str },
+    .{ .name = "format", .ty = .str },
+    .{ .name = "input_path", .ty = .path, .optional = true },
+    .{ .name = "line", .ty = .uint, .optional = true },
+    .{ .name = "column", .ty = .uint, .optional = true },
+    .{ .name = "offset", .ty = .uint, .optional = true },
+    .{ .name = "value_path", .ty = .str, .optional = true },
+};
+
 pub fn errorType(table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
-    const coordinate = try table.optional(arena, .uint);
-    const fields = try arena.dupe(types.Field, &.{
-        .{ .name = "message", .ty = .str },
-        .{ .name = "format", .ty = .str },
-        .{ .name = "input_path", .ty = try table.optional(arena, .path) },
-        .{ .name = "line", .ty = coordinate },
-        .{ .name = "column", .ty = coordinate },
-        .{ .name = "offset", .ty = coordinate },
-        .{ .name = "value_path", .ty = try table.optional(arena, .str) },
-    });
+    const fields = try arena.alloc(types.Field, error_fields.len);
+    for (fields, error_fields) |*field, spec| field.* = .{
+        .name = spec.name,
+        .ty = if (spec.optional) try table.optional(arena, spec.ty) else spec.ty,
+    };
     const kinds = comptime std.enums.values(Kind);
     const variants = try arena.alloc(types.ErrorVariant, kinds.len);
     for (variants, kinds) |*variant, kind| variant.* = .{ .name = @tagName(kind), .fields = fields, .facets = kind.facets() };
@@ -49,6 +54,20 @@ pub fn errorType(table: *types.Table, arena: std.mem.Allocator) error{OutOfMemor
 pub fn isErrorFamily(view: anytype, ty: types.Type) bool {
     const desc = view.desc(ty);
     return desc == .error_family and desc.error_family.module == null and std.mem.eql(u8, desc.error_family.name, "CodecError");
+}
+
+pub fn validErrorLayout(view: types.RuntimeView, family: types.ErrorFamily) bool {
+    const kinds = comptime std.enums.values(Kind);
+    if (family.variants.len != kinds.len) return false;
+    for (family.variants, kinds) |variant, kind| {
+        if (variant.implicit_message or !std.mem.eql(u8, variant.name, @tagName(kind)) or
+            variant.fields.len != error_fields.len or variant.facets.len != kind.facets().len) return false;
+        for (variant.facets, kind.facets()) |actual, expected| if (!std.mem.eql(u8, actual, expected)) return false;
+        for (variant.fields, error_fields) |field, spec| {
+            if (!std.mem.eql(u8, field.name, spec.name) or view.isOptional(field.ty) != spec.optional or view.present(field.ty) != spec.ty) return false;
+        }
+    }
+    return true;
 }
 
 pub const Location = struct {
