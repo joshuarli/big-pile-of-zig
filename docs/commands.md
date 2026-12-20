@@ -349,7 +349,10 @@ pin approval, replay unchanged Buildlib and Repomod and qualify Linux twice.
 Compare protected IDs, changed contracts and both frontier runs before
 integration. Keep earlier inventories and ratchets. A shorter distance
 still warrants comparison when a fleet workload adopts new XSH behavior.
-Run `python3 -I scripts/test-zxsh-drift.py` to test the review threshold.
+Run `python3 -I scripts/test-zxsh-drift.py` to test the review threshold
+and the Git integration. The offline check exercises the policy with fixed
+Git responses. Both Linux offline shards test the CLI on a temporary Git
+history during checkout preparation, before entering the Git-free sandbox.
 
 `python3 -I scripts/zxsh-drift.py` compares the pinned target with a later
 XSH revision without moving the pin. It is read-only and needs an exact
