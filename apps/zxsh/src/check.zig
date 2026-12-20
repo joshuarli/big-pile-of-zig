@@ -7311,18 +7311,19 @@ const Checker = struct {
     fn hasInferredProcCompletion(self: *Checker, info: FuncInfo) error{OutOfMemory}!bool {
         const declaration = info.decl;
         if (declaration.kind != .proc or declaration.ret != null or declaration.cli) return false;
-        if (declaration.exported) {
-            const body = declaration.body.stmts;
-            if (body.len != 1 or body[0].kind != .expr) return false;
-            return switch (unparen(body[0].kind.expr).kind) {
-                .int, .uint, .float, .duration, .boolean, .string, .path, .bytes, .method => true,
-                else => false,
-            };
-        }
-        if (containsStatement(declaration.body, propagatingRunStatement)) return true;
         const stmts = declaration.body.stmts;
         if (stmts.len == 0) return false;
         const tail = stmts[stmts.len - 1];
+        if (declaration.exported) {
+            if (stmts.len != 1 or tail.kind != .expr) return false;
+            const value = unparen(tail.kind.expr);
+            if (value.kind != .method) return scalarLiteral(value);
+            const method = value.kind.method;
+            if (method.receiver.kind != .name or !clockCall(method.receiver.kind.name, method)) return false;
+            for (declaration.params) |param| if (std.mem.eql(u8, param.name, method.receiver.kind.name)) return false;
+            return self.bindingInScope(method.receiver.kind.name) == null;
+        }
+        if (containsStatement(declaration.body, propagatingRunStatement)) return true;
         if (tail.kind == .@"while") return ast.literalBool(tail.kind.@"while".cond) == true;
         if (tail.kind == .@"return") {
             const value = unparen(tail.kind.@"return" orelse return false);
@@ -20924,7 +20925,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .time_sleep;
             return self.facts.table.result(self.arena, .unit);
         }
-        if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "now") and m.args.len == 0 and m.named.len == 0) {
+        if (clockCall(module, m)) {
             if (propagated) {
                 try self.unsupported(e.span, "propagation from a non-Result clock value");
                 return .poison;
@@ -31296,13 +31297,25 @@ fn spreadBlockTail(block: *const ast.Block) bool {
     return tail.kind == .expr and unparen(tail.kind.expr).kind == .record_spread;
 }
 
+fn clockCall(module: []const u8, method: anytype) bool {
+    return std.mem.eql(u8, module, "time") and std.mem.eql(u8, method.name, "now") and method.args.len == 0 and method.named.len == 0;
+}
+
+fn scalarLiteral(value: *const ast.Expr) bool {
+    return switch (value.kind) {
+        .int, .uint, .float, .duration, .boolean, .string, .path, .bytes => true,
+        else => false,
+    };
+}
+
 fn literalBlockTail(block: *const ast.Block) bool {
     if (block.stmts.len == 0) return false;
     const tail = block.stmts[block.stmts.len - 1];
     if (tail.kind != .expr) return false;
-    return switch (unparen(tail.kind.expr).kind) {
-        .int, .uint, .float, .duration, .boolean, .string, .path, .bytes, .regex, .null, .record, .list, .map => true,
-        else => false,
+    const value = unparen(tail.kind.expr);
+    return switch (value.kind) {
+        .regex, .null, .record, .list, .map => true,
+        else => scalarLiteral(value),
     };
 }
 

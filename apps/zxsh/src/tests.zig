@@ -17395,6 +17395,31 @@ test "search path extension is a manual hint only for the same variable" {
     try testing.expectEqualStrings(source, fixed);
 }
 
+test "nested result assertion advice distinguishes data from propagation without edits" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const source =
+        \\proc failing() -> Result[Int] { Err(error.failure("bad")) }
+        \\assert try { failing() } is Err(_)
+        \\assert try { failing() } is Ok(Err(_))
+        \\assert try { failing()? } is Err(_)
+        \\assert failing() is Err(_)
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = source });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.try-result-assertion", "case.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqual(1, std.mem.count(u8, result.stderr, "a returned Err is kept inside Ok"));
+    try testing.expectEqualStrings(source, try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(4096)));
+}
+
 test "lint leaves interpolation manual and fixes statement exits and configured stage wrappers" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -6461,6 +6461,9 @@ pub const Findings = struct {
         defer state.deinit();
         const candidate = (try self.probeEditAnalysis(state.allocator(), edit)) orelse return;
         if (!try self.analysisPreservedWithEffects(&candidate, if (effects) index else null)) return;
+        if (candidate.facts.dead_code.len != facts.dead_code.len or
+            !std.mem.eql(u32, facts.calls, candidate.facts.calls) or
+            !std.mem.eql(zxsh.check.Builtin, facts.builtins, candidate.facts.builtins)) return;
         const message = try std.fmt.allocPrint(self.arena, "exported function `{s}` has an inferred signature", .{f.name});
         try self.add("lint.declare-export-signature", message, "declare the inferred signature", stmt.span, edit);
     }
