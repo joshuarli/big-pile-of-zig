@@ -633,6 +633,19 @@ For a passing native test with a failing nested script, `--native` compares
 the diagnostic codes and primary locations with Rust. When a test depends on
 an unmatched code, its pass is spurious and cannot satisfy the passing ratchet.
 
+When that comparison disagrees on a generated file, the harness reruns
+the exact test in a fresh tree. The same test driver recreates the fixture
+in order with the retained Rust XSH and XSHT handling nested commands.
+Only a passing replay with the same ordered scripts, explicit inputs,
+terminations and diagnostic locations can resolve the disagreement.
+The comparison normalizes temporary roots. It excludes primary script
+diagnostics and preparation refusals. The receipt lists resolved IDs in
+`nested_diagnostic_replays`.
+
+The bounded gate timeout test skips without a supervisor. On Linux a
+candidate pass against that recorded skip requires a live Rust pass in
+the same staged environment. A failure remains a difference.
+
 A native test whose nested `xsh` or `xsht check` refused any part of its
 subject counts as unsupported, even when another file or diagnostic in the
 same invocation was checked. The refusal reaches the test through any

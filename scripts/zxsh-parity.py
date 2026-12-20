@@ -1092,7 +1092,14 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
             settled = time.monotonic() + SETTLE
             while group_alive(child.pid) and time.monotonic() < settled:
                 drain(0.02)
-            if group_alive(child.pid) or session_groups(child.pid):
+            # Capture and archive probes deliberately outlive the leader in
+            # separate groups. Keep them inside the original watchdog.
+            sibling_deadline = min(deadline, time.monotonic() + 3 * SETTLE)
+            siblings = session_groups(child.pid)
+            while siblings and not group_alive(child.pid) and time.monotonic() < sibling_deadline:
+                drain(0.05)
+                siblings = session_groups(child.pid)
+            if group_alive(child.pid) or siblings:
                 problems.append('left processes running after exit')
                 if not stop_session(child):
                     problems.append('left processes running after forced cleanup')
@@ -1780,6 +1787,55 @@ def captured_differences(reference: Path, captures: list[tuple[Path, dict]]) -> 
     return differences_by_id, elapsed
 
 
+def same_nested_diagnostics(before: Path, after: Path) -> bool:
+    """Compare entire invocation sequences under fresh per-test roots."""
+    def sequence(root: Path) -> list[tuple]:
+        records = json.loads((root / 'zxsh-invocations.json').read_text(encoding='utf-8'))
+        rows = []
+        for record in records:
+            source = Path(record['source'])
+            relative = source.resolve().relative_to(root.resolve())
+            if source.is_symlink() or record.get('preparation_refused'):
+                return []
+            script = source.read_bytes().replace(os.fsencode(root), b'<test>').replace(os.fsencode(root.parent.parent), b'<cwd>')
+            inputs = json.dumps([record['argv'], record['environment'], record['expected_status'],
+                                 record['expected_stderr'], record['inherited_environment_changed']],
+                                sort_keys=True).replace(str(root), '<test>').replace(str(root.parent.parent), '<cwd>')
+            diagnostics = primary_diagnostics(bytes.fromhex(record['stderr_hex']), root)
+            if any(not path.startswith('<test>/') or path == f'<test>/{relative}'
+                   for _, path, _, _ in diagnostics):
+                return []
+            rows.append((relative, script, inputs, record['termination'], record['status'], diagnostics))
+        return rows
+
+    candidate = sequence(before)
+    return any(row[-1] for row in candidate) and candidate == sequence(after)
+
+
+def replay_nested_test(reference: Path, runner: Path, case_id: str, files: dict[str, Staged],
+                       base: Path, original: Path) -> bool:
+    """Replay the fixture writes in order with Rust handling every nested script."""
+    path = case_id.split('::', 1)[0]
+    base.mkdir()
+    tool = base / 'zxsht'
+    os.link(runner, tool)
+    (base / 'zxsh').symlink_to(reference)
+    xsht = reference.with_name('xsht')
+    (base / 'xsht').symlink_to(xsht)
+    events = base / 'events.jsonl'
+    linked = linked_fixture_tools(fixture_tools_needed(files, fixture_tools()), fixture_tools())
+    result = observe_tool(tool, ['test', '--keep-temp', '--events-jsonl', str(events), '--exact-id', case_id],
+                          Case(f'native/{path}', f'xsh:{path}', []), files, base / 'work',
+                          NATIVE_REFERENCE_TIMEOUT, tools={'xsh': reference, 'xsht': xsht, **linked})
+    if result.problems or not result.exited(0) or result.runner_pid is None:
+        return False
+    finished = finished_cases(events)
+    if list(finished) != [case_id] or finished[case_id]['outcome'] != 'passed':
+        return False
+    captures = completed_captures(base / 'work' / 'tmp', list(finished.values()), result.runner_pid)
+    return bool(captures and len(captures) == 1 and same_nested_diagnostics(original, captures[0][0]))
+
+
 def captured_preparation_refusals(captures: list[tuple[Path, dict]]) -> set[str]:
     refused: set[str] = set()
     for root, case in captures:
@@ -1808,6 +1864,7 @@ TEST_ROOT = re.compile(r"""(?<![^\s"'])/(?:[^/\s"']+/)*xsh-test-\d+-\d+-\d+-[^/\
 
 LINUX_MOLD_RECORDED_SKIP = 'dev/tests/test-lifecycle.xsh::test_docker_image_and_container_failures_are_staged'
 LINUX_EXT_RECORDED_SKIP = 'core/tests/test-gnu-rm.xsh::test_gnu_rm_ext3_perf_log'
+LINUX_SUPERVISOR_RECORDED_SKIP = 'dev/tests/test-gates.xsh::test_bounded_gate_timeout_consumes_leader_and_descendant_cleanup'
 # Recorded as skipped because the recording host refused unprivileged user or
 # pid namespaces; a host that allows them is scored by the live reference.
 LINUX_NAMESPACE_RECORDED_SKIPS = frozenset({
@@ -1979,7 +2036,7 @@ def live_reference_needed(case_id: str, expected: str | None, verdict: str,
         return True
     if platform != LINUX:
         return False
-    if expected == 'skipped' and (case_id in (LINUX_MOLD_RECORDED_SKIP, LINUX_EXT_RECORDED_SKIP)
+    if expected == 'skipped' and (case_id in (LINUX_MOLD_RECORDED_SKIP, LINUX_EXT_RECORDED_SKIP, LINUX_SUPERVISOR_RECORDED_SKIP)
                                   or case_id in LINUX_NAMESPACE_RECORDED_SKIPS):
         return bool(candidate and candidate['outcome'] == 'passed')
     fixture = (LINUX_ENVIRONMENT_FAILURES.get(case_id, (None, None))[0]
@@ -2036,6 +2093,9 @@ def recorded_failure_controls() -> tuple[int, int]:
         ('ext-failure', LINUX_EXT_RECORDED_SKIP, 'skipped', failed('assertion failed'), LINUX, False),
         ('ext-other-platform', LINUX_EXT_RECORDED_SKIP, 'skipped', passed, DARWIN, False),
         ('unrelated-skip', 'other.xsh::test', 'skipped', passed, LINUX, False),
+        ('supervised-pass', LINUX_SUPERVISOR_RECORDED_SKIP, 'skipped', passed, LINUX, True),
+        ('supervised-failure', LINUX_SUPERVISOR_RECORDED_SKIP, 'skipped', failed('child survived'), LINUX, False),
+        ('supervised-other-platform', LINUX_SUPERVISOR_RECORDED_SKIP, 'skipped', passed, DARWIN, False),
         *((f'namespace-skip-{case_id.rsplit("::", 1)[1]}-{suffix}', case_id, 'skipped', candidate, platform, expected)
           for case_id in sorted(LINUX_NAMESPACE_RECORDED_SKIPS)
           for suffix, candidate, platform, expected in (
@@ -2113,7 +2173,7 @@ def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], b
             continue
         verdicts[case_id] = 'spurious'
         for detail in details:
-            print(f'zxsh-parity: spurious: {case_id}: {detail}')
+            print(f'zxsh-parity: diagnostic replay mismatch: {case_id}: {detail}')
     return verdicts, spurious, spent
 
 
@@ -2248,6 +2308,19 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         observation = run.candidate
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         candidate_events = finished_cases(base / 'events.jsonl')
+        replayed = []
+        if spurious and observation.runner_pid is not None:
+            captures = completed_captures(base / 'work' / 'tmp', list(candidate_events.values()), observation.runner_pid)
+            for index, (root, event) in enumerate(captures or []):
+                case_id = event['case_id']
+                if verdicts.get(case_id) != 'spurious':
+                    continue
+                started = time.monotonic()
+                if replay_nested_test(reference, tools['xsht'], case_id, files, base / f'replay-{index}', root):
+                    print(f'zxsh-parity: {case_id}: fresh Rust nested diagnostic sequence matched')
+                    replayed.append(case_id)
+                    verdicts[case_id] = 'passed'
+                spent += time.monotonic() - started
         doubted = sorted(case_id for case_id, verdict in verdicts.items()
                          if live_reference_needed(case_id, expected.get(case_id), verdict,
                                                   candidate_events.get(case_id), scope.platform))
@@ -2273,6 +2346,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
             print_outcome(path, outcome)
         entry = receipt.record(f'native/{path}', outcome)
         entry['tests'] = verdicts
+        if replayed:
+            entry['nested_diagnostic_replays'] = replayed
         needs_environment = {case_id: linux_environment_reason(case_id) for case_id, verdict in verdicts.items()
                              if verdict == 'needs_environment'}
         if needs_environment:
@@ -3112,6 +3187,42 @@ def provenance_controls(directory: Path, target: str) -> tuple[int, int]:
     return len(table) + 1, failures
 
 
+def nested_replay_controls(directory: Path) -> tuple[int, int]:
+    def write(root: Path, change: str) -> None:
+        root.mkdir(parents=True, exist_ok=True)
+        script = root / 'script.xsh'
+        script.write_text('print "changed"' if change == 'source' else f'print "{root}"', encoding='utf-8')
+        line = 2 if change == 'location' else 1
+        diagnostic = f'err[check.type-mismatch]: mismatch\n  {root}/generated.xsh:{line}:4\n'
+        if change == 'primary':
+            diagnostic = diagnostic.replace('generated.xsh', 'script.xsh')
+        record = {'source': str(script), 'argv': ['--'], 'expected_status': 2, 'expected_stderr': [],
+                  'environment': [{'name': 'FLAG', 'value': 'changed' if change == 'environment' else 'same'}],
+                  'inherited_environment_changed': False, 'termination': 'exit',
+                  'status': 1 if change == 'status' else 2,
+                  'stderr_hex': '' if change == 'missing' else diagnostic.encode().hex()}
+        rows = [record, {**record, 'argv': ['--', 'another']}]
+        if change == 'order':
+            rows.reverse()
+        if change == 'length':
+            rows.pop()
+        (root / 'zxsh-invocations.json').write_text(json.dumps(rows), encoding='utf-8')
+
+    original = directory / 'before/tmp/test'
+    replay = directory / 'after/tmp/test'
+    write(original, 'matching')
+    changes = ('matching', 'location', 'missing', 'source', 'status', 'order', 'length', 'environment', 'primary')
+    failures = 0
+    for change in changes:
+        if change == 'primary':
+            write(original, change)
+        write(replay, change)
+        ok = same_nested_diagnostics(original, replay) == (change == 'matching')
+        print(f'{"ok  " if ok else "FAIL"} control nested-replay-{change}')
+        failures += not ok
+    return len(changes), failures
+
+
 def capture_controls(directory: Path) -> tuple[int, int]:
     directory.mkdir(parents=True)
     cases = [('matching', 6, False, True, 2), ('wrong-line', 12, True, True, 2),
@@ -3840,6 +3951,9 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     scopes, scope_failures = native_scope_controls(target, run_dir / 'native-scopes', reference)
     failures += scope_failures
     captures, capture_failures = capture_controls(run_dir / 'capture-controls')
+    nested_count, nested_failures = nested_replay_controls(run_dir / 'nested-replay-controls')
+    captures += nested_count
+    capture_failures += nested_failures
     failures += capture_failures
     watchdogs, watchdog_failures = native_watchdog_controls(run_dir / 'watchdog-controls')
     failures += watchdog_failures
