@@ -2133,6 +2133,13 @@ test "filesystem adapters preserve host cancellation" {
 }
 
 test {
+    // Zig always includes unnamed tests, even when a filter matches no named test.
+    for (@import("builtin").test_functions) |entry| {
+        if (std.mem.indexOf(u8, entry.name, ".test.") != null) break;
+    } else return error.NoMatchingZxshTests;
+
+    // The linked C objects need the Zig shims even when no eval tests are selected.
+    _ = @import("posix-regex");
     _ = @import("archive_list.zig");
     _ = @import("host_bytes.zig");
     _ = @import("archive_create.zig");
@@ -2153,6 +2160,23 @@ test {
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
     _ = @import("compression.zig");
+    // Filtered-out test bodies cannot be relied on to discover these modules.
+    _ = @import("archive_codec.zig");
+    _ = @import("check.zig");
+    _ = @import("eval.zig");
+    _ = @import("host_csv.zig");
+    _ = @import("host_http.zig");
+    _ = @import("host_mime.zig");
+    _ = @import("host_net.zig");
+    _ = @import("host_process.zig");
+    _ = @import("host_process_control.zig");
+    _ = @import("host_shlex.zig");
+    _ = @import("loader.zig");
+    _ = @import("origin_layout.zig");
+    _ = @import("parser.zig");
+    _ = @import("regex_literal.zig");
+    _ = @import("xsht_format.zig");
+    _ = @import("zxsh.zig");
 }
 
 test "CLI stdout discards broken pipes but preserves other write failures" {
