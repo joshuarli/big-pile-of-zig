@@ -8202,6 +8202,8 @@ const Checker = struct {
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
+            .@"return", .@"fail" => if (self.ctx.retry_attempt != null or self.ctx.parallel_worker or self.ctx.in_default)
+                return self.unsupported(stmt.span, "this statement in a try block"),
             .let, .assign, .env_assign, .assert, .expr, .env_scope, .command => {},
             .@"if", .if_let, .@"while", .result_match, .@"break", .break_value, .@"continue", .exit => {},
             .deferred => {},
@@ -8400,6 +8402,10 @@ const Checker = struct {
                 self.ctx.value_loop = null;
                 defer self.ctx.value_loop = saved_loop;
                 try self.checkBlockAssuming(w.body, w.cond, true, .other);
+                if (w.unconditional and !loopMayExit(w.body, false)) {
+                    const message = "`loop` has no `break` — will run forever";
+                    try self.err("check.loop-no-break", message, stmt.span, message);
+                }
             },
             .env_scope => |scope| try self.checkEnvScope(stmt, scope.overlay, scope.body, scope.propagated),
             .@"with" => _ = try self.checkWith(stmt, .statement, null),
@@ -8545,6 +8551,7 @@ const Checker = struct {
                     if (self.ctx.in_test and self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.item == .unit) return;
                     if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(ty, stmt.span, true);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) {
+                        if (self.ctx.in_recovery and self.ctx.ret == .unit and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) return;
                         return self.ctx.inferred_returns.append(self.arena, .{ .ty = ty, .span = stmt.span, .explicit_return = true });
                     }
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
@@ -13940,7 +13947,14 @@ const Checker = struct {
                     .typed_result => |result| result.item,
                     else => null,
                 } else null;
-                const block_value = if (success_expected == .unit and !tail_error) blk: {
+                const block_value = if (divergesWithTargets(body, .{ .loop = false }) and !divergesWithTargets(body, .{ .callable = false, .loop = false })) blk: {
+                    _ = try self.divergingBlockValue(body, .expression, success_expected);
+                    break :blk success_expected orelse {
+                        const message = "cannot infer try success type; annotate Result success type";
+                        try self.err("check.try-success-type", message, e.span, message);
+                        return .poison;
+                    };
+                } else if (success_expected == .unit and !tail_error) blk: {
                     try self.checkBlockWithTail(body, .unit_completion);
                     break :blk Type.unit;
                 } else try self.blockValueExpected(body, .expression, if (tail_error) self.resultItem(expected) else if (tail != null) success_expected else null);
@@ -31324,6 +31338,8 @@ fn withExpressionDivergesWithTargets(expression: *const ast.Expr, targets: Contr
     const inner = unparen(expression);
     return switch (inner.kind) {
         .@"try" => |operand| withExpressionDivergesWithTargets(operand, targets),
+        .recovery => |body| targets.callable and immediateReturn(body),
+        .retry_delays => |retry| targets.callable and retry.delays.kind == .list and retry.delays.kind.list.len == 0 and immediateReturn(retry.body),
         .scope => |scope| scope.kind == .@"with" and divergesWithTargets(scope.kind.@"with".body, targets),
         .if_expr => |branch| withExpressionDivergesWithTargets(branch.cond, targets) or
             (divergesWithTargets(branch.then, targets) and divergesWithTargets(branch.otherwise, targets)),
@@ -31338,6 +31354,54 @@ fn withExpressionDivergesWithTargets(expression: *const ast.Expr, targets: Contr
             for (method.named) |arg| if (withExpressionDivergesWithTargets(arg.value, targets)) break :blk true;
             break :blk false;
         },
+        else => false,
+    };
+}
+
+fn loopMayExit(body: *const ast.Block, captured: bool) bool {
+    for (body.stmts) |stmt| {
+        if (stmt.kind == .@"continue") return false;
+        if (loopStatementMayExit(stmt, captured)) return true;
+    }
+    return false;
+}
+
+fn loopStatementMayExit(stmt: *const ast.Stmt, captured: bool) bool {
+    return switch (stmt.kind) {
+        .let => |binding| loopExpressionMayExit(binding.value, captured),
+        .expr => |value| loopExpressionMayExit(value, captured),
+        .result_match => |m| loopExpressionMayExit(m.value, captured) or
+            loopStatementMayExit(m.success, captured) or loopStatementMayExit(m.failure, captured),
+        .@"if" => |branch| blk: {
+            if (loopExpressionMayExit(branch.cond, captured)) break :blk true;
+            const known = ast.literalBool(branch.cond);
+            if (known != false and loopMayExit(branch.then, captured)) break :blk true;
+            if (known == true) break :blk false;
+            break :blk if (branch.otherwise) |other| switch (other) {
+                .block => |block| loopMayExit(block, captured),
+                .@"if" => |nested| loopStatementMayExit(nested, captured),
+            } else false;
+        },
+        .@"continue" => false,
+        else => true,
+    };
+}
+
+fn loopExpressionMayExit(value: *const ast.Expr, captured: bool) bool {
+    return switch (unparen(value).kind) {
+        .recovery => |body| loopMayExit(body, true),
+        .block => |body| loopMayExit(body, captured),
+        .@"try" => |operand| !captured or loopExpressionMayExit(operand, true),
+        .name, .int, .uint, .boolean, .float, .null, .string, .bytes, .duration => false,
+        else => true,
+    };
+}
+
+pub fn immediateReturn(body: *const ast.Block) bool {
+    if (body.stmts.len == 0 or body.stmts[0].kind != .@"return") return false;
+    const value = body.stmts[0].kind.@"return" orelse return true;
+    return switch (unparen(value).kind) {
+        .int, .uint, .float, .boolean, .string, .null, .duration, .bytes => true,
         else => false,
     };
 }

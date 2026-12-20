@@ -757,6 +757,7 @@ pub const While = struct {
     cond: *Expr,
     body: *Block,
     has_break: bool,
+    unconditional: bool = false,
 
     pub fn neverFallsThrough(self: While) bool {
         return literalBool(self.cond) == true and !self.has_break;
