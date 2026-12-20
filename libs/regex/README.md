@@ -50,7 +50,16 @@ Set `.lookaround = true` in `Options` to enable `(?=...)`, `(?!...)`,
 `(?<=...)` and `(?<!...)` in the Rust parser. Lookbehind requires a fixed
 number of Unicode scalars. For example, `(?<=é|a)x` is valid and
 `(?<=é|ab)x` is invalid. Captures outside assertions retain their numbering.
-Captures inside assertions and backreferences are unsupported.
+Captures inside assertions remain unsupported.
+
+Set `.finite_backreference = true` to enable one numbered backreference
+in a top-level sequence. The captured group must contain one literal or
+a positive class of up to 16 literal scalars, optionally followed by a
+greedy `?` inside the group. The reference may itself be captured.
+For example, `^(['"]?)([0-9]+)(\1)$` accepts matching quotes or no quotes.
+The parser expands the choices into ordered alternatives with the same
+capture numbers. Matching stays linear in the input length. Named references,
+top-level flag changes and unbounded captures remain unsupported.
 
 Use `refusalWithOptions(gpa, pattern, options)` for the same dialect as
 compilation. A valid construct the engine cannot execute has no syntax

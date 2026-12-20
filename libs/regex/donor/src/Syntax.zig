@@ -8,6 +8,7 @@ unicode: bool = true,
 regex_lite: bool = false,
 /// XSH's lookahead and fixed-width lookbehind extension to regex-lite.
 regex_lite_lookaround: bool = false,
+regex_lite_finite_reference: bool = false,
 case_insensitive: bool = false,
 /// `^` and `$` at line ends too.
 multi_line: bool = false,

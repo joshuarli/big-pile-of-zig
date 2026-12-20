@@ -9272,10 +9272,18 @@ test "regex lookaround agrees across literals, dynamic compilation and cached se
         \\assert regex.compile(r"(?<=a+)b") is Err(_)
         \\assert regex.compile(r"(?<!a|bc)d") is Err(_)
         \\assert regex.compile(r"(a\1)") is Err(_)
+        \\let quoted = rx"""^[ \t]*(['"]?)(3\.[0-9]+(?:\.[0-9]+)?)(\1)[ \t]*\z"""
+        \\assert quoted.captures(" '3.15' ") == [" '3.15' ", "'", "3.15", "'"]
+        \\assert quoted.captures("3.14.2") == ["3.14.2", "", "3.14.2", ""]
+        \\assert ! quoted.matches("'3.15\"")
+        \\assert ! quoted.matches("\"3.15")
+        \\let repeated = regex.compile(r"([éx])\1")?
+        \\assert repeated.replace("ééxxéx", with: "$1") == "éxéx"
+        \\assert rx"(a)\1".matches("aa")
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try expectFirstCode(arena, "let invalid = rx\"(?<=a+)b\"\n", "check.regex-literal");
-    for ([_][]const u8{ "(?=(x))x", "(?!(z))(a)", "(a)\\1", "(?P<n>x)(?P=n)" }) |pattern| {
+    for ([_][]const u8{ "(?=(x))x", "(?!(z))(a)", "(a+)\\1", "(?P<n>x)(?P=n)" }) |pattern| {
         const literal = try std.fmt.allocPrint(arena, "let r = rx\"{s}\"\n", .{pattern});
         try expectFirstCode(arena, literal, "zxsh.unsupported");
         const dynamic = try runCounted(arena, try std.fmt.allocPrint(arena, "let r = regex.compile(r\"{s}\")\nprint reached\n", .{pattern}), &.{});

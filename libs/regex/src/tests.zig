@@ -4,6 +4,29 @@ const regex = @import("root.zig");
 const testing = std.testing;
 const Span = regex.Span;
 
+test "one scalar backreference preserves captures and branch priority" {
+    const a = testing.allocator;
+    const options: regex.Options = .{ .finite_backreference = true };
+    var re = try regex.Regex.compile(a, "^([éx]?)(.*)(\\1)$", options);
+    defer re.deinit();
+    var cache = try re.cache(a);
+    defer cache.deinit();
+    var groups: [4]?Span = undefined;
+    try testing.expectEqual(@as(usize, 4), re.captureCount());
+    try testing.expect(try re.captures(&cache, "éaé", &groups));
+    try testing.expectEqualDeep([4]?Span{
+        .{ .start = 0, .end = 5 }, .{ .start = 0, .end = 2 }, .{ .start = 2, .end = 3 }, .{ .start = 3, .end = 5 },
+    }, groups);
+    try testing.expect(try re.captures(&cache, "xaé", &groups));
+    try testing.expectEqualDeep([4]?Span{
+        .{ .start = 0, .end = 4 }, .{ .start = 0, .end = 0 }, .{ .start = 0, .end = 4 }, .{ .start = 4, .end = 4 },
+    }, groups);
+    for ([_][]const u8{ "(x+)\\1", "(x)?\\1", "(x)\\1\\1", "([a-z])\\1", "(?i)(x)\\1", "(x)\\1|y", "(x)(a\\1)", "([abcdefghijklmnopq])\\1" }) |pattern| {
+        try testing.expectError(error.Invalid, regex.Regex.compile(a, pattern, options));
+        try testing.expect(try regex.refusalWithOptions(a, pattern, options) == null);
+    }
+}
+
 test "lookaround is opt-in and lookbehind counts scalars" {
     const a = testing.allocator;
     const options: regex.Options = .{ .lookaround = true };

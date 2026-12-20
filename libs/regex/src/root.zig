@@ -23,6 +23,8 @@ pub const regex_lite_limits: Limits = .{ .repetition = .literal(100_000) };
 pub const Options = struct {
     /// Enable capture-free assertions and fixed-scalar-width lookbehind.
     lookaround: bool = false,
+    /// Expand one numbered reference to a literal or small scalar choice.
+    finite_backreference: bool = false,
     case_insensitive: bool = false,
     multi_line: bool = false,
     dot_matches_new_line: bool = false,
@@ -37,6 +39,7 @@ pub const Options = struct {
                 .dot_matches_new_line = options.dot_matches_new_line,
                 .regex_lite = true,
                 .regex_lite_lookaround = options.lookaround,
+                .regex_lite_finite_reference = options.finite_backreference,
                 .utf8 = true,
             },
             .limits = options.limits,

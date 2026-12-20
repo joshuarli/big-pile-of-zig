@@ -34,7 +34,7 @@ fn parseTrusted(c: Context, pattern: []const u8) Error!Ast {
         if (c.diagnostic) |d| d.* = .{ .span = .{ .start = 0, .end = 0 }, .reason = .pattern_too_long };
         return error.TooLarge;
     }
-    if (c.syntax.regex_lite_lookaround and !c.syntax.regex_lite) return notInDialect(c);
+    if ((c.syntax.regex_lite_lookaround or c.syntax.regex_lite_finite_reference) and !c.syntax.regex_lite) return notInDialect(c);
     switch (c.syntax.dialect) {
         .ecmascript => {
             if (c.syntax.ignore_whitespace or c.syntax.swap_greed or !c.syntax.utf8 or c.syntax.regex_lite) return notInDialect(c);
@@ -44,6 +44,7 @@ fn parseTrusted(c: Context, pattern: []const u8) Error!Ast {
         .rust => if (c.syntax.unicode_sets or (c.syntax.regex_lite and !c.syntax.utf8)) return notInDialect(c),
     }
     var p: Parser = .{ .arena = c.arena, .pattern = pattern, .limits = c.limits, .diagnostic = c.diagnostic, .lookaround = c.syntax.regex_lite_lookaround };
+    p.finite_reference = c.syntax.regex_lite_finite_reference and !c.syntax.case_insensitive and !c.syntax.swap_greed;
     const ast = try p.run(c.syntax.ignore_whitespace);
     if (p.has_lookbehind) {
         const widths = try c.arena.alloc(?usize, ast.nodes.len);
@@ -85,6 +86,8 @@ const Pending = union(enum) {
 const Parser = struct {
     arena: Allocator,
     lookaround: bool,
+    finite_reference: bool = false,
+    referenced: ?u32 = null,
     has_lookbehind: bool = false,
     pattern: []const u8,
     limits: Limits,
@@ -237,6 +240,7 @@ const Parser = struct {
             const open = stack.items[stack.items.len - 1].open;
             return p.fail(open, open + 1, .unclosed_group);
         }
+        if (p.referenced) |number| try p.expandReference(&stack.items[0], number);
         const root = try p.finish(&stack.items[0], 0);
         return .{
             .nodes = try p.nodes.toOwnedSlice(p.arena),
@@ -247,9 +251,73 @@ const Parser = struct {
         };
     }
 
-    // Stop at the first reference. Only an already closed group would be
-    // valid upstream, in which case this engine must refuse the pattern.
-    fn rejectReference(p: *Parser, start: u32, reference: Ast.Backreference) error{Invalid} {
+    fn expandReference(p: *Parser, frame: *Frame, number: u32) Error!void {
+        const unsupported = Reason.unsupported_backreference;
+        if (frame.alternatives.items.len != 0) return p.fail(0, p.at, unsupported);
+        const items = frame.items.items;
+        var first: ?usize = null;
+        var last: ?usize = null;
+        for (items, 0..) |item, i| {
+            const kind = p.nodes.items[@backingInt(item)].kind;
+            if (kind == .flags) return p.fail(0, p.at, unsupported);
+            if (kind == .group and kind.group.kind == .capture) {
+                if (kind.group.kind.capture.index == number) first = i;
+                if (p.nodes.items[@backingInt(kind.group.sub)].kind == .backreference) last = i;
+            }
+            if (kind == .backreference) last = i;
+        }
+        const start = first orelse return p.fail(0, p.at, unsupported);
+        const end = last orelse return p.fail(0, p.at, unsupported);
+        if (start >= end) return p.fail(0, p.at, unsupported);
+        const group = p.nodes.items[@backingInt(items[start])];
+        const reference = p.nodes.items[@backingInt(items[end])];
+        var atom = p.nodes.items[@backingInt(group.kind.group.sub)].kind;
+        const optional = atom == .repetition;
+        if (optional) {
+            const repeat = atom.repetition;
+            if (repeat.min != 0 or repeat.max != 1 or !repeat.greedy) return p.fail(0, p.at, unsupported);
+            atom = p.nodes.items[@backingInt(repeat.sub)].kind;
+        }
+        var choices: [17]Ast.Kind = undefined;
+        var choice_count: usize = 0;
+        switch (atom) {
+            .literal => {
+                choices[0] = atom;
+                choice_count = 1;
+            },
+            .bracketed => |bracket| {
+                if (bracket.negated or bracket.items.len > choices.len - 1) return p.fail(0, p.at, unsupported);
+                for (p.class_items.items[bracket.items.start..][0..bracket.items.len]) |item| {
+                    if (item != .literal) return p.fail(0, p.at, unsupported);
+                    choices[choice_count] = .{ .literal = item.literal };
+                    choice_count += 1;
+                }
+            },
+            else => return p.fail(0, p.at, unsupported),
+        }
+        if (optional) {
+            choices[choice_count] = .empty;
+            choice_count += 1;
+        }
+        var branches: [choices.len]Ast.Index = undefined;
+        for (choices[0..choice_count], 0..) |choice, i| {
+            const value = try p.add(group.span.start, choice);
+            items[start] = try p.add(group.span.start, .{ .group = .{ .kind = group.kind.group.kind, .sub = value } });
+            items[end] = if (reference.kind == .group)
+                try p.add(reference.span.start, .{ .group = .{ .kind = reference.kind.group.kind, .sub = value } })
+            else
+                value;
+            if (choice_count == 1) return;
+            branches[i] = try p.sequence(group.span.start, items[start .. end + 1]);
+        }
+        const offset: u32 = @intCast(p.children.items.len);
+        try p.children.appendSlice(p.arena, branches[0..choice_count]);
+        items[start] = try p.add(group.span.start, .{ .alternation = .{ .start = offset, .len = @intCast(choice_count) } });
+        std.mem.copyForwards(Ast.Index, items[start + 1 ..], items[end + 1 ..]);
+        frame.items.shrinkRetainingCapacity(items.len - (end - start));
+    }
+
+    fn referenceKind(p: *Parser, start: u32, reference: Ast.Backreference) error{Invalid}!Ast.Kind {
         for (p.nodes.items) |node| {
             if (node.kind != .group or node.kind.group.kind != .capture) continue;
             const capture = node.kind.group.kind.capture;
@@ -257,7 +325,11 @@ const Parser = struct {
                 .number => |number| capture.index == number,
                 .name => |name| capture.name != null and std.mem.eql(u8, capture.name.?, name),
             };
-            if (closed) return p.fail(start, p.at, .unsupported_backreference);
+            if (closed) {
+                if (!p.finite_reference or p.referenced != null or reference != .number) return p.fail(start, p.at, .unsupported_backreference);
+                p.referenced = capture.index;
+                return .{ .backreference = reference };
+            }
         }
         return p.fail(start, p.at, .backreference_undefined);
     }
@@ -287,7 +359,8 @@ const Parser = struct {
                 p.at += 2;
                 const name_start = p.at;
                 while (p.peek()) |c| : (p.at += 1) if (c == ')') break;
-                return p.rejectReference(start, .{ .name = p.pattern[name_start..p.at] });
+                _ = try p.referenceKind(start, .{ .name = p.pattern[name_start..p.at] });
+                unreachable;
             }
         }
         if (p.startsWith("P<") or p.peek() == '<') {
@@ -425,7 +498,7 @@ const Parser = struct {
         p.at += 1;
         const c = p.peek() orelse return p.fail(start, p.at, .escape_unexpected_end);
         p.at += 1;
-        if (p.lookaround and !in_class and std.ascii.isDigit(c)) {
+        if ((p.lookaround or p.finite_reference) and !in_class and std.ascii.isDigit(c)) {
             var number: u32 = c - '0';
             if (number != 0) if (p.peek()) |next| {
                 if (std.ascii.isDigit(next)) {
@@ -433,7 +506,7 @@ const Parser = struct {
                     p.at += 1;
                 }
             };
-            return p.rejectReference(start, .{ .number = number });
+            return p.referenceKind(start, .{ .number = number });
         }
         const kind: Ast.Kind = switch (c) {
             'a' => .{ .literal = 0x07 },
