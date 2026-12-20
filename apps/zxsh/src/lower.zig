@@ -3147,7 +3147,7 @@ const Lowerer = struct {
                 if (skip != null) try self.emit(.{ .op = .jump });
                 self.body.items[branch].c = self.here();
                 if (plan.success) |slot| {
-                    const descriptor = self.facts.table.desc(self.typeOf(m.value));
+                    const descriptor = self.facts.table.desc(self.slots.items[value]);
                     const item_type = if (descriptor == .result) descriptor.result else descriptor.typed_result.item;
                     if (item_type == .unit) {
                         try self.emit(.{ .op = .const_unit, .a = slot });
@@ -4325,6 +4325,12 @@ const Lowerer = struct {
     }
 
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.plain_result_subjects.get(e.id)) |ty| {
+            const value = try self.exprValue(e);
+            const wrapped = try self.temp(ty);
+            try self.emit(.{ .op = .result_ok, .a = wrapped, .b = if (self.typeOf(e) == .unit) ir.none else value });
+            return wrapped;
+        }
         if (self.facts.reveals.contains(e.id)) return ir.none;
         if (self.facts.stream_values.get(e.id)) |stream| return self.openStream(stream, try self.span(e.span));
         if (self.facts.status_conditions.contains(e.id)) {
@@ -5116,7 +5122,9 @@ const Lowerer = struct {
                     return widened;
                 }
                 const target = try self.expr(f.target);
-                if (f.access == .guarded) return self.guardedField(target, f.name, self.typeOf(e), f.target.span, e.span);
+                const receiver = self.facts.table.desc(self.typeOf(f.target));
+                if (f.access == .guarded or receiver == .result or receiver == .typed_result)
+                    return self.guardedField(target, f.name, self.typeOf(e), f.target.span, e.span);
                 if (processHandleFieldCall(self.facts.builtins[e.id])) |call| {
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .process_call, .a = dst, .b = try self.list(&.{target}), .c = @intFromEnum(call) });
@@ -6123,6 +6131,7 @@ const Lowerer = struct {
             },
             .@"try" => |inner| {
                 const propagation_span = e.propagation_span orelse e.span;
+                if (self.facts.plain_propagations.contains(e.id)) return self.expr(inner);
                 if (inner.kind == .scope and check.withExpressionDiverges(inner)) return self.expr(inner);
                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
                 if (runCaptureOperand(inner)) return self.expr(inner);
@@ -6683,6 +6692,7 @@ const Lowerer = struct {
             const present = try self.propagateResult(target, item, try self.spanPair(at, at), at);
             return .{ .present = present, .completion = .propagated };
         }
+        if (descriptor == .record) return .{ .present = target, .completion = .propagated };
         const dst = try self.temp(returned);
         const missing = try self.temp(.bool);
         try self.emit(.{ .op = .is_null, .a = missing, .b = target });
@@ -7737,7 +7747,7 @@ const Lowerer = struct {
     fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32, tail_ifs: ?[]const TailIf) Error!void {
         const pattern = stmt_node.kind.if_let;
         const value = try self.expr(pattern.value);
-        const subject_type = self.typeOf(pattern.value);
+        const subject_type = self.facts.plain_result_subjects.get(pattern.value.id) orelse self.typeOf(pattern.value);
         const subject = self.facts.table.desc(subject_type);
         const kind: ast.IfPattern = if (pattern.continuation and pattern.pattern == .present and (subject == .result or subject == .typed_result))
             .ok
@@ -7784,8 +7794,7 @@ const Lowerer = struct {
             const item = switch (kind) {
                 .error_variant, .list => unreachable,
                 .ok => blk: {
-                    const result = self.facts.table.desc(self.typeOf(pattern.value));
-                    const ty = if (result == .result) result.result else result.typed_result.item;
+                    const ty = if (subject == .result) subject.result else subject.typed_result.item;
                     const extracted = if (self.facts.table.desc(ty) == .stream) capture.?.local else try self.temp(ty);
                     if (ty == .unit) try self.emit(.{ .op = .const_unit, .a = extracted }) else try self.emit(.{ .op = .result_value, .a = extracted, .b = value, .span = try self.span(pattern.value.span) });
                     break :blk extracted;

@@ -907,7 +907,7 @@ test "try catches subject propagation while if let handles a plain Err" {
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("8 true\n", ran.stdout);
-    try expectFirstCode(state.allocator(), "let done: Result[Unit] = try { if let Ok(_) = true { assert false }; assert true }\n", "check.pattern-type");
+    try expectFirstCode(state.allocator(), "let missing: Bool? = null\nlet done: Result[Unit] = try { if let Ok(_) = missing { assert false }; assert true }\n", "check.pattern-type");
 }
 
 test "pure Result conditions short circuit and propagate failures through the declared or inferred return" {
@@ -1058,28 +1058,21 @@ test "arithmetic reports the Result operand on either side" {
     }
 }
 
-test "Result field access points at the wrapped scope tail" {
+test "Result field access unwraps a record from a nested scope" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const source =
         \\let out = cd (p"/tmp") {
         \\  env ({A: "1"}) {
-        \\    run.capture --text echo hi
+        \\    run.capture --text /bin/echo hi
         \\  }
         \\}?
         \\let stdout = out.stdout
+        \\print ${stdout.trim()}
     ;
-    const result = try zxsh.prepare(state.allocator(), "result.xsh", source, .check);
-    try testing.expect(result == .rejected);
-    const finding = result.rejected.diagnostics[0];
-    try testing.expectEqualStrings("check.field-access", finding.code);
-    try testing.expectEqualStrings("`out` is a Result[Record, Error], not a record", finding.label);
-    try testing.expectEqualStrings("}", result.rejected.source.slice(finding.secondary[0].span));
-    try testing.expectEqualStrings("add `?` here", finding.secondary[0].label);
-    const edit = finding.fix_edit.?;
-    try testing.expectEqualStrings("?", edit.replacement);
-    const fixed = try std.fmt.allocPrint(state.allocator(), "{s}?{s}", .{ source[0..edit.span.start], source[edit.span.end..] });
-    try testing.expect((try zxsh.prepare(state.allocator(), "result.xsh", fixed, .check)) == .program);
+    const result = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqual(@as(u8, 0), result.status);
+    try testing.expectEqualStrings("hi\n", result.stdout);
 }
 
 test "match type arms cannot establish an erased nominal identity" {
@@ -1153,11 +1146,42 @@ test "text and byte repetition preserve slices and reject oversized results" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
-test "constructor patterns on plain values report the subject type without cascading to arm bindings" {
+test "plain propagation and fallback evaluate the receiver once and skip the alternative" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
-    const result = try zxsh.prepare(state.allocator(), "plain-match.xsh",
+    const ran = try runCounted(state.allocator(),
+        \\pure twice(n: Int) -> Int { n? * 2 }
+        \\proc value() -> Int { print once; 7 }
+        \\proc other() -> Int { print wrong; 0 }
+        \\let row = {name: "plain"}
+        \\let number = value() ?? other()
+        \\print ${row?.name} ${twice(number)?} ${"text"?}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("once\nplain 14 text\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectDiagnostic(state.allocator(), "let n = 1 ?? \"wrong\"\n", "check.type-mismatch");
+}
+
+test "constructor patterns see plain values as successes and reject Optional subjects" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
         \\proc f() -> Int { 3 }
+        \\match f() {
+        \\  Ok(value) => print f"{value}"
+        \\  Err(problem) => print f"{problem.message}"
+        \\}
+        \\if let Ok(n) = 7 { print $n }
+        \\let text = match "x" { Ok(t) => t + "!", Err(_) => "wrong" }
+        \\print $text ${3 is Ok(_)} ${3 is Err(_)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("3\n7\nx! true false\n", ran.stdout);
+    const result = try zxsh.prepare(state.allocator(), "plain-match.xsh",
+        \\proc f() -> Int? { null }
         \\match f() {
         \\  Ok(value) => print f"{value}"
         \\  Err(problem) => print f"{problem.message}"
@@ -1167,7 +1191,7 @@ test "constructor patterns on plain values report the subject type without casca
     try testing.expectEqual(@as(usize, 2), result.rejected.diagnostics.len);
     for (result.rejected.diagnostics) |finding| {
         try testing.expectEqualStrings("check.pattern-type", finding.code);
-        try testing.expectEqualStrings("the matched value has type Int, not Result", finding.label);
+        try testing.expectEqualStrings("the matched value has type Int?, not Result", finding.label);
     }
 }
 
@@ -11806,7 +11830,6 @@ test "result tail completion keeps ordinary branch and empty body limits" {
         .{ .source = "proc f() -> Result[Any] {}\n", .code = "check.missing-return" },
         .{ .source = "proc f() [error] -> Result[Int] { 1 }\nlet x = if true { f() } else { 0 }\n", .code = "check.type-mismatch" },
         .{ .source = "proc path() {\n}\n", .code = "check.standard-module-shadow" },
-        .{ .source = "proc f() -> Int { let xs = [1]; xs[0]? }\n", .code = "zxsh.unsupported" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
@@ -14883,15 +14906,17 @@ test "Linux CLI handles legacy head option captures under an address-space cap" 
     try testing.expectEqualStrings("", result.stdout);
 }
 
-test "invalid fallback receivers do not expose synthetic handler bindings" {
+test "plain fallbacks skip their checked handler and index propagation keeps its value" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
-    const result = try zxsh.prepare(state.allocator(), "bad.xsh",
+    const result = try runCounted(state.allocator(),
         \\proc bad() -> Result[Int] { let v = 42 ?? { fail f"bad: {.message}" }; Ok(v) }
-    , .run);
-    try testing.expect(result == .rejected);
-    try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
-    try testing.expectEqualStrings("check.fallback-block-result", result.rejected.diagnostics[0].code);
+        \\proc f() -> Int { let xs = [1]; xs[0]? }
+        \\print ${f()} ${bad()?}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), result.status);
+    try testing.expectEqualStrings("1 42\n", result.stdout);
 }
 
 test "Linux CLI lowers deep conditional and compound defaults on the standard stack" {
