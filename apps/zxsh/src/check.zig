@@ -9202,7 +9202,7 @@ const Checker = struct {
             }
             const kind = unparen(a.value).kind;
             if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
-            if (a.op == .set and kind == .if_expr and self.facts.table.desc(ty) == .enumeration) expected = ty;
+            if (a.op == .set and kind == .if_expr and (self.facts.table.desc(ty) == .enumeration or self.facts.table.desc(ty) == .map)) expected = ty;
             if (a.op == .set and (kind == .scalar_match or kind == .variant or kind == .variant_payload or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
         }
         const saved_accumulator_operand = self.integer_accumulator_operand;
@@ -9223,7 +9223,7 @@ const Checker = struct {
             }
             try self.checkArgAs(a.value, declared);
             break :blk self.facts.types[a.value.id];
-        } else if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.desc(target_type.?) == .map) blk: {
+        } else if (a.op == .set and a.value.kind == .record and target_type != null and (target_type.? == .any or self.facts.table.desc(target_type.?) == .map)) blk: {
             try self.checkArgAs(a.value, target_type.?);
             break :blk self.facts.types[a.value.id];
         } else if (a.op == .set) try self.checkBoundValue(a.value, expected) else try self.checkExprExpected(a.value, expected);
@@ -18572,6 +18572,11 @@ const Checker = struct {
             try self.unifyTypes(self.itemOf(receiver), .str, m.receiver.span);
             receiver = try self.solver.substitute(receiver, &.{}, &.{});
         }
+        if (!propagated and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "count_chars") and self.facts.table.desc(receiver) == .variable) {
+            try self.unifyTypes(.str, receiver, m.receiver.span);
+            self.facts.types[m.receiver.id] = .str;
+            receiver = .str;
+        }
         const open_list_query = self.isList(receiver) and (std.mem.eql(u8, m.name, "is_empty") or std.mem.eql(u8, m.name, "len"));
         const open_map_query = self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "len");
         if (self.facts.table.isOpen(receiver) and !((open_list_query or open_map_query) and m.args.len == 0 and m.named.len == 0 and !propagated)) {
@@ -23340,7 +23345,12 @@ const Checker = struct {
         }
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
-        const expected = if (contextual) |ty| if (self.facts.table.view().isOptional(ty)) self.guardedOptionalExpectation(i.cond, ty) else ty else null;
+        const expected = if (contextual) |ty| blk: {
+            const view = self.facts.table.view();
+            if (!view.isOptional(ty)) break :blk ty;
+            if (view.isRecord(view.present(ty)) and spreadBlockTail(i.then) and i.otherwise.? == .block and spreadBlockTail(i.otherwise.?.block)) break :blk view.present(ty);
+            break :blk self.guardedOptionalExpectation(i.cond, ty);
+        } else null;
         const then_expected = expected orelse switch (i.otherwise.?) {
             .block => |block| if (position != .proc_completion) try self.reverseResultExpectation(i.then, block) else null,
             .@"if" => null,
@@ -23431,7 +23441,10 @@ const Checker = struct {
                 else => false,
             })) want = prior;
         }
-        if (want == null and (prior == .any or self.isList(prior)) and isEmptyListBlock(block)) want = prior;
+        if (want == null and (prior == .any or self.isList(prior)) and block.stmts.len != 0) {
+            const tail = block.stmts[block.stmts.len - 1];
+            if (tail.kind == .expr and tail.kind.expr.kind == .list and tail.kind.expr.kind.list.len == 0) want = prior;
+        }
         if (want == null and block.stmts.len != 0 and self.facts.table.view().isRecord(prior)) {
             const tail = block.stmts[block.stmts.len - 1];
             if (tail.kind == .expr and tail.kind.expr.kind == .record) {
