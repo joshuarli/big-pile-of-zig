@@ -471,8 +471,14 @@ The macOS arm64 profile measured about one minute of test execution.
 
 Run `./zig build zxsh-sweep -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
 to measure every script and core check even when native compatibility fails.
-On a clean build, compare the receipt's `sha256` (zxsh), `zxsht_sha256`
-and `xsh_test_helper_sha256` with the same binaries in the native receipt.
+For the sweep and each frontier run, compare the three candidate hashes
+against a qualifying native receipt using the printed run IDs.
+
+```sh
+sh scripts/zxsh-parity-gate.sh --verify-artifacts "$native" "$other"
+```
+
+This checks binary identity only. Inspect each run's verdicts separately.
 The sweep leaves both ratchets unchanged. The full parity gate still
 requires the paired selection and both progress checks before the sweep.
 
