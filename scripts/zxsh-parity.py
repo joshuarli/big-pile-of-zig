@@ -4095,6 +4095,9 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     for name, data, match in (
         ('interleaved', interleaved, True),
         ('broken-pipe', pipe, True),
+        ('missing-parent', b''.join(TAR_CHILD) + TAR_BROKEN_PIPE + suffix, False),
+        ('missing-child', b''.join(TAR_PARENT) + TAR_BROKEN_PIPE + suffix, False),
+        ('before-child-end', b''.join(TAR_PARENT + TAR_CHILD[:-1]) + TAR_BROKEN_PIPE + TAR_CHILD[-1] + suffix, False),
         ('duplicate-pipe', pipe.replace(TAR_BROKEN_PIPE, TAR_BROKEN_PIPE * 2), False),
         ('early-pipe', TAR_BROKEN_PIPE + interleaved, False),
         ('wrong-destination', pipe.replace(b'app.tgz: Cannot write', b'other: Cannot write'), False),
