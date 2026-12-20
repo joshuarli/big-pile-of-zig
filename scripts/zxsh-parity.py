@@ -42,7 +42,7 @@ target from apps/zxsh/compat/pins.json, and the run qualifies. A supplied
 with any change, untracked files included, also makes it exploratory, and so
 does a candidate the build graph did not produce: build.zig passes
 --candidate-from-build when its own artifact is the candidate (or the
---native zxsht), so a qualifying receipt names the exact tree it ran from.
+--native or --frontier zxsht), so a qualifying receipt names the exact tree it ran from.
 
 Each run writes a receipt (revisions, case-set and binary digests, host and
 execution class, per-case verdicts) to .work/tmp/zxsh-parity/receipts/, and
@@ -1396,7 +1396,7 @@ def run_class(target: str, reference_provenance: dict | None, source: SourceStat
 
 def candidate_record(tool: Path, origin: CandidateOrigin, mode: ReceiptMode) -> dict[str, str]:
     record = {'path': str(tool), 'sha256': digest(tool), 'origin': origin}
-    if mode == 'native' and origin == 'build':
+    if mode in ('native', 'frontier') and origin == 'build':
         record['zxsh_sha256'] = digest(tool.with_name('zxsh'))
         record['xsh_test_helper_sha256'] = digest(tool.with_name('xsh-test-helper'))
     return record
@@ -4034,6 +4034,8 @@ def promotion_controls(directory: Path) -> dict:
     for binary in binaries.iterdir():
         binary.write_bytes(b'changed')
         changed = candidate_record(tool, 'build', 'native')
+        frontier_candidate = candidate_record(tool, 'build', 'frontier')
+        controls[f'frontier-{binary.name}-drift'] = (frontier_candidate == changed != expected['candidate'], True)
         controls[f'promotion-{binary.name}-drift'] = (check(dict(second, candidate=changed)), set())
         binary.write_text(binary.name, encoding='utf-8')
     for label, changes in {
@@ -4149,7 +4151,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--candidate', type=Path)
     parser.add_argument('--candidate-from-build', action='store_true',
-                        help="the candidate or --native zxsht is this checkout's build artifact; set by build.zig")
+                        help="the candidate or native/frontier zxsht is this checkout's build artifact; set by build.zig")
     parser.add_argument('--reference', type=Path)
     parser.add_argument('--reference-provenance', type=Path)
     parser.add_argument('--selection', type=Path, default=SELECTION)
@@ -4199,8 +4201,8 @@ def main() -> int:
     if options.witnesses is not None and (options.native is None or options.milestone is not None or options.native_only
                                           or options.update_baseline or options.self_test):
         die('--witnesses needs --native, without --milestone, --native-only, --update-baseline or --self-test')
-    if options.candidate_from_build and options.candidate is None and options.native is None:
-        die('--candidate-from-build needs --candidate or --native')
+    if options.candidate_from_build and options.candidate is None and options.native is None and options.frontier is None:
+        die('--candidate-from-build needs --candidate, --native or --frontier')
     native_only = options.native is not None and not options.self_test
     scope = None
     if native_only or options.frontier is not None:
@@ -4220,7 +4222,8 @@ def main() -> int:
                 provenance = reference_provenance(target)
             tool = options.frontier.resolve()
             tests = native_inputs(scope, reference, tool, options.update_baseline)
-            receipt = Receipt('frontier', target, reference, provenance, tool, digest(tests), 'supplied')
+            receipt = Receipt('frontier', target, reference, provenance, tool, digest(tests),
+                              'build' if options.candidate_from_build else 'supplied')
             receipt.data['native_platform'] = scope.platform
             return frontier(tool, target, run_dir, options.update_baseline, native_paths(tests),
                             scope.path('progress', 'frontier.tsv'), set(options.allow_check_regression),
