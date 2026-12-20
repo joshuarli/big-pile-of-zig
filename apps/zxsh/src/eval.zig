@@ -1536,7 +1536,7 @@ test "command and status retain their runtime identities" {
     try testing.expect(machine.holds(transferred, .command));
     machine.release(copied);
     machine.release(transferred);
-    const status: Slot = .{ .process_status = .{ .exited = 0 } };
+    const status: Slot = .{ .process_status = .{ .term = .{ .exited = 0 } } };
     try testing.expect(machine.holds(status, .process_status));
     try testing.expect(!machine.holds(status, .int));
     const moved = try machine.transferSlot(status, 0);
@@ -1551,7 +1551,7 @@ const Slot = union(enum) {
     typed_error: *TypedError,
     stream: *StreamCursor,
     int: i64,
-    process_status: ProcessStatus,
+    process_status: struct { term: ProcessStatus, segments: ?*ListObj = null },
     command: *ListObj,
     tag: struct { declaration: ir.Type, ordinal: i64, payload: ?*ListObj = null },
     float: f64,
@@ -2894,7 +2894,8 @@ const Machine = struct {
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
-            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
+            .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
+            .process_status => |status| if (status.segments) |list| { list.refs += 1; },
         }
         return v;
     }
@@ -3287,7 +3288,8 @@ const Machine = struct {
                     self.heap.destroy(failure);
                 }
             },
-            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
+            .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
+            .process_status => |status| if (status.segments) |list| self.release(.{ .list = list }),
         }
     }
 
@@ -3789,7 +3791,11 @@ const Machine = struct {
 
     fn transferSlot(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
         return switch (value) {
-            .none, .unit, .int, .process_status, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => value,
+            .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => value,
+            .process_status => |status| if (status.segments) |list| blk: {
+                const copy = (try self.transferSlot(.{ .list = list }, span)).list;
+                break :blk .{ .process_status = .{ .term = status.term, .segments = copy } };
+            } else value,
             .tag => |tag| if (tag.payload) |payload| blk: {
                 const copy = (try self.transferSlot(.{ .list = payload }, span)).list;
                 break :blk .{ .tag = .{ .declaration = tag.declaration, .ordinal = tag.ordinal, .payload = copy } };
@@ -12913,7 +12919,7 @@ const Machine = struct {
         const plan_cwd = if (values[2] == .path) try self.hostPath(scratch, values[2].path.bytes) else self.childCwd();
         const resolution = try self.resolveExec(scratch, plan_cwd orelse self.cwd, target, environment.get("PATH"));
         if (resolution != .path) {
-            return self.successValue(.{ .process_status = .exec });
+            return self.successValue(.{ .process_status = .{ .term = .exec } });
         }
 
         var join_paths: std.ArrayList([]const u8) = .empty;
@@ -12997,9 +13003,9 @@ const Machine = struct {
             else => {},
         };
         switch (outcome) {
-            .exited => |code| return self.successValue(.{ .process_status = .{ .exited = code } }),
-            .signaled => |sig| return self.successValue(.{ .process_status = .{ .signal = sig } }),
-            .exec_failed => return self.successValue(.{ .process_status = .exec }),
+            .exited => |code| return self.successValue(.{ .process_status = .{ .term = .{ .exited = code } } }),
+            .signaled => |sig| return self.successValue(.{ .process_status = .{ .term = .{ .signal = sig } } }),
+            .exec_failed => return self.successValue(.{ .process_status = .{ .term = .exec } }),
             .open_failed => |info| {
                 const msg = try host_namespace.formatOpenMessage(scratch, info.path, info.errno);
                 return self.processErrorValue(msg, "spawn", span);
@@ -13134,11 +13140,11 @@ const Machine = struct {
             if (child.tryWait()) |term| {
                 _ = child.releasePid(io);
                 owned = false;
-                return self.successValue(.{ .process_status = switch (term) {
+                return self.successValue(.{ .process_status = .{ .term = switch (term) {
                     .exited => |value| .{ .exited = @intCast(value) },
                     .signal => |value| .{ .signal = value },
                     .stopped => unreachable,
-                } });
+                } } });
             }
         }
     }
@@ -14481,7 +14487,7 @@ const Machine = struct {
             .status_signal_number => {
                 const status = args.get(0).?;
                 if (status == .result_fail) return self.failedStatusMethod("signal_number", span);
-                return switch (status.process_status) {
+                return switch (status.process_status.term) {
                     .signal => |signal| self.successValue(.{ .int = signal }),
                     else => self.failureValue("status was not a signal", "status-kind", null),
                 };
@@ -16168,7 +16174,9 @@ const Machine = struct {
         return message.written();
     }
 
-    fn execResolutionError(scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8) Error!struct { kind: []const u8, message: []const u8 } {
+    const ExecFailure = struct { kind: []const u8, message: []const u8 };
+
+    fn execResolutionError(scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8) Error!ExecFailure {
         return switch (resolution) {
             .path => unreachable,
             .not_found => .{ .kind = "not-found", .message = try executableNotFound(scratch, target) },
@@ -17800,7 +17808,7 @@ const Machine = struct {
             payload.process_span = captured.payload_span;
             if (captured.process_exit) |code| {
                 for (family.variants[variant.variant].fields, payload.fields) |field, *value| {
-                    if (std.mem.eql(u8, field.name, "status")) value.* = .{ .process_status = .{ .exited = code } };
+                    if (std.mem.eql(u8, field.name, "status")) value.* = .{ .process_status = .{ .term = .{ .exited = code } } };
                 }
             }
             break :process_error payload;
@@ -22717,7 +22725,7 @@ const Machine = struct {
                         .condition => self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "lowered expression expected Bool", .span = if (frame.call_span != ir.none) frame.call_span else inst.span } }),
                         .exited, .signaled, .exited_with => self.failedStatusMethod(@tagName(query), inst.span),
                     };
-                    const status = s[inst.b].process_status;
+                    const status = s[inst.b].process_status.term;
                     const matched = switch (query) {
                         .condition, .ok => status == .exited and status.exited == 0,
                         .exited => status == .exited,
@@ -22729,9 +22737,17 @@ const Machine = struct {
                     };
                     s[inst.a] = .{ .boolean = matched };
                 },
+                .status_segments => {
+                    if (s[inst.b] == .result_fail) return self.fail(.{ .missing_field = .{ .name = "segments", .span = inst.span } });
+                    const segments = s[inst.b].process_status.segments orelse return self.fail(.{ .dynamic_unsupported = .{
+                        .message = "segments for this process status are not supported by zxsh yet",
+                        .span = inst.span,
+                    } });
+                    self.store(&s[inst.a], share(.{ .list = segments }));
+                },
                 .status_kind => {
                     if (s[inst.b] == .result_fail) return self.fail(.{ .missing_field = .{ .name = "kind", .span = inst.span } });
-                    const kind: []const u8 = switch (s[inst.b].process_status) {
+                    const kind: []const u8 = switch (s[inst.b].process_status.term) {
                         .exited => "exit",
                         .signal => "signal",
                         .exec => "exec",
@@ -23205,11 +23221,11 @@ const Machine = struct {
                 },
                 .process_exit_code => {
                     if (s[inst.b] == .result_fail) return self.failedStatusMethod(if (inst.c == 1) "shell_code" else "exit_code", inst.span);
-                    if (inst.c == 1) switch (s[inst.b].process_status) {
+                    if (inst.c == 1) switch (s[inst.b].process_status.term) {
                         .exited => |status| self.store(&s[inst.a], try self.successValue(.{ .int = status })),
                         .signal => |signal| self.store(&s[inst.a], try self.successValue(.{ .int = 128 + @as(i64, signal) })),
                         .exec => self.store(&s[inst.a], try self.failureValue("status was neither an exit nor a signal", "status-kind", inst.span)),
-                    } else switch (s[inst.b].process_status) {
+                    } else switch (s[inst.b].process_status.term) {
                         .exited => |status| self.store(&s[inst.a], try self.successValue(.{ .int = status })),
                         .signal, .exec => self.store(&s[inst.a], try self.failureValue("status was not an exit", "status-kind", null)),
                     }
@@ -23786,7 +23802,8 @@ const Machine = struct {
     fn copyModuleData(self: *Machine, value: Slot, span: u32, depth: usize) (Error || error{Failed})!Slot {
         if (depth > @import("types.zig").max_type_depth) return self.unsupportedModuleData(span);
         return switch (value) {
-            .none, .unit, .int, .boolean, .float, .duration, .process_status => value,
+            .none, .unit, .int, .boolean, .float, .duration => value,
+            .process_status => self.transferSlot(value, span),
             .str, .bytes, .path, .regex, .digest => self.transferSlot(value, span),
             .list, .map, .set => |list| blk: {
                 const copy = try self.newList(&.{}, list.items.items.len);
@@ -24794,11 +24811,51 @@ const Machine = struct {
         return failure;
     }
 
+    fn appendSegment(self: *Machine, list: *ListObj, target: []const u8, term: ProcessStatus, failure: ?ExecFailure) Error!void {
+        const fields = &[_]ir.types.Field{
+            .{ .name = "code", .ty = .any },
+            .{ .name = "error_kind", .ty = .any },
+            .{ .name = "error_message", .ty = .any },
+            .{ .name = "index", .ty = .int },
+            .{ .name = "kind", .ty = .str },
+            .{ .name = "ok", .ty = .bool },
+            .{ .name = "success", .ty = .bool },
+            .{ .name = "target", .ty = .str },
+        };
+        const name = try self.ownStr(try lossyUtf8(self.heap, target));
+        defer self.release(name);
+        const message: Slot = if (failure) |err| try self.ownStr(try self.heap.dupe(u8, err.message)) else .none;
+        defer self.release(message);
+        const success = term == .exited and term.exited == 0;
+        const record = try self.newRecord(fields, &.{
+            switch (term) { .exited, .signal => |code| .{ .int = code }, .exec => .none },
+            if (failure) |err| staticText(err.kind) else .none,
+            message,
+            .{ .int = @intCast(list.items.items.len) },
+            staticText(switch (term) { .exited => "exit", .signal => "signal", .exec => "exec" }),
+            .{ .boolean = success },
+            .{ .boolean = success },
+            name,
+        });
+        list.items.appendAssumeCapacity(.{ .record = record });
+    }
+
+    fn singleStatus(self: *Machine, target: []const u8, term: ProcessStatus, failure: ?ExecFailure) Error!Slot {
+        const list = try self.newList(&.{}, 1);
+        errdefer self.release(.{ .list = list });
+        try self.appendSegment(list, target, term, failure);
+        return .{ .process_status = .{ .term = term, .segments = list } };
+    }
+
+    fn execStatus(self: *Machine, scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8) Error!Slot {
+        return self.singleStatus(target, .exec, try execResolutionError(scratch, resolution, target));
+    }
+
     fn statusSlot(term: process.Term) Slot {
-        return .{ .process_status = switch (term) {
+        return .{ .process_status = .{ .term = switch (term) {
             .exited => |code| .{ .exited = code },
             .signal, .stopped => |signal| .{ .signal = signal },
-        } };
+        } } };
     }
 
     fn finishHandle(self: *Machine, handle: *ProcessHandle) void {
@@ -24870,7 +24927,7 @@ const Machine = struct {
             return failure;
         }
         const status = statusSlot(term);
-        return (try self.rejectedSpawnStatus(handle, status.process_status, span)) orelse status;
+        return (try self.rejectedSpawnStatus(handle, status.process_status.term, span)) orelse status;
     }
 
     fn rejectedSpawnStatus(self: *Machine, handle: *const ProcessHandle, status: ProcessStatus, span: u32) Error!?Slot {
@@ -24884,14 +24941,14 @@ const Machine = struct {
                 const failure = try self.processErrorValue(message, "unexpected-exit", span);
                 if (failure.result_fail.typed) |typed| {
                     typed.process_exit = code;
-                    typed.fields[1] = .{ .process_status = status };
+                    typed.fields[1] = .{ .process_status = .{ .term = status } };
                 }
                 return failure;
             },
             .signal => |signal| {
                 const message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ policy.target.bytes, signal });
                 const failure = try self.processErrorValue(message, "signal", span);
-                if (failure.result_fail.typed) |typed| typed.fields[1] = .{ .process_status = status };
+                if (failure.result_fail.typed) |typed| typed.fields[1] = .{ .process_status = .{ .term = status } };
                 return failure;
             },
             .exec => unreachable,
@@ -24965,7 +25022,7 @@ const Machine = struct {
                 self.finishHandle(handle);
                 self.forgetResource(.{ .process_handle = handle });
                 const status = statusSlot(term);
-                if (try self.rejectedSpawnStatus(handle, status.process_status, span)) |failure| {
+                if (try self.rejectedSpawnStatus(handle, status.process_status.term, span)) |failure| {
                     if (!ready) return failure;
                     if (first_failure == .none) first_failure = failure else self.release(failure);
                 }
@@ -25077,7 +25134,7 @@ const Machine = struct {
                         };
                         self.finishHandle(handle);
                         const status = statusSlot(term);
-                        if (try self.rejectedSpawnStatus(handle, status.process_status, inst.span)) |failure| {
+                        if (try self.rejectedSpawnStatus(handle, status.process_status.term, inst.span)) |failure| {
                             self.store(&s[inst.a], failure);
                             return;
                         }
@@ -25228,7 +25285,7 @@ const Machine = struct {
                 self.store(&s[inst.a], if (background != null or inst.op == .spawn)
                     try self.execResolutionFailure(scratch.allocator(), resolution, target, inst.span)
                 else
-                    try self.successValue(.{ .process_status = .exec }));
+                    try self.successValue(try self.execStatus(scratch.allocator(), resolution, target)));
                 return;
             }
             break :resolved resolution.path;
@@ -25348,7 +25405,7 @@ const Machine = struct {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             switch (err) {
                 error.CgroupJoinFailed => self.store(&s[inst.a], try self.failureValue(try cpu_scope.?.joinMessage(self.arena), "cgroup", inst.span)),
-                error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec })),
+                error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .{ .term = .exec } })),
                 else => self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-spawn", inst.span)),
             }
             return;
@@ -25439,7 +25496,7 @@ const Machine = struct {
             self.store(&s[inst.a], failure);
             return;
         }
-        self.store(&s[inst.a], try self.successValue(.{ .process_status = status }));
+        self.store(&s[inst.a], try self.successValue(try self.singleStatus(target, status, null)));
     }
 
     fn measureCommand(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired })!Slot {
@@ -26006,7 +26063,7 @@ const Machine = struct {
             else
                 success;
             downstream_accepted = downstream_accepted or accepted;
-            if (!accepted and (explicit_accept or !capture_stderr)) {
+            if (!accepted and (explicit_accept or (!capture_stderr and kind != .status))) {
                 if (sigpipe) broken_pipe = remaining else rejected = remaining;
             }
         }
@@ -26022,7 +26079,12 @@ const Machine = struct {
             .exited => |code| .{ .exited = code },
             .signal, .stopped => |signal| .{ .signal = signal },
         };
-        return self.storeRunCapture(&s[inst.a], kind, result_type, status, &captured, inst.span);
+        if (kind == .text or kind == .bytes) return self.storeRunCapture(&s[inst.a], kind, result_type, .none, &captured, inst.span);
+        if (kind == .status) try self.host.out.writeAll(captured.stdout);
+        const list = try self.newList(&.{}, stages.len);
+        defer self.release(.{ .list = list });
+        for (stages) |stage| try self.appendSegment(list, stage.argv[0], statusSlot(stage.term).process_status.term, null);
+        return self.storeRunCapture(&s[inst.a], kind, result_type, .{ .process_status = .{ .term = status, .segments = list } }, &captured, inst.span);
     }
 
     fn traceCancellation(self: *Machine, start: RuntimeTrace.Start, target: []const u8, span: u32, signal: u8) Error!void {
@@ -26097,7 +26159,7 @@ const Machine = struct {
         const executable = try self.resolveExec(scratch.allocator(), self.cwd, target, env.get("PATH"));
         if (executable != .path) {
             if (unchecked_status) {
-                self.store(&s[inst.a], .{ .process_status = .exec });
+                self.store(&s[inst.a], try self.execStatus(scratch.allocator(), executable, target));
                 return;
             }
             if (form == null or form == .status) switch (executable) {
@@ -26291,12 +26353,14 @@ const Machine = struct {
             };
         }
         const kind = form orelse return;
-        return self.storeRunCapture(&s[inst.a], kind, result_type, status, if (captured) |*output| output else null, inst.span);
+        const value: Slot = if (kind == .status or kind == .capture_text or kind == .capture_bytes) try self.singleStatus(target, status, null) else .none;
+        defer self.release(value);
+        return self.storeRunCapture(&s[inst.a], kind, result_type, value, if (captured) |*output| output else null, inst.span);
     }
 
-    fn storeRunCapture(self: *Machine, dst: *Slot, kind: ir.RunForm, result_type: ir.Type, status: ProcessStatus, captured: ?*process.Output, span: u32) (Error || error{Failed})!void {
+    fn storeRunCapture(self: *Machine, dst: *Slot, kind: ir.RunForm, result_type: ir.Type, status: Slot, captured: ?*process.Output, span: u32) (Error || error{Failed})!void {
         if (kind == .status) {
-            self.store(dst, .{ .process_status = status });
+            self.store(dst, share(status));
             return;
         }
         const text = kind == .text or kind == .capture_text;
@@ -26333,7 +26397,7 @@ const Machine = struct {
         };
         for (names, values) |field, *value| {
             const stream = if (std.mem.eql(u8, field.name, "stdout")) out else if (std.mem.eql(u8, field.name, "stderr")) err_text else null;
-            value.* = if (stream) |captured_stream| (if (text) captured_stream else .{ .bytes = captured_stream.str }) else .{ .process_status = status };
+            value.* = if (stream) |captured_stream| (if (text) captured_stream else .{ .bytes = captured_stream.str }) else share(status);
         }
         record.* = .{ .refs = 1, .names = names, .values = values };
         self.store(dst, .{ .record = record });
@@ -26423,7 +26487,7 @@ const Machine = struct {
         }, argv, inst.span);
         if (kind == .status) switch (err) {
             error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => {
-                self.store(&s[inst.a], .{ .process_status = .exec });
+                self.store(&s[inst.a], .{ .process_status = .{ .term = .exec } });
                 return;
             },
             else => {},
@@ -27984,7 +28048,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         else
             v.typed_null == b.result_fail.typed_null and annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
-        .process_status => |v| std.meta.eql(v, b.process_status),
+        .process_status => |v| std.meta.eql(v.term, b.process_status.term),
         .command => |v| commandsEqual(v.items.items, b.command.items.items),
         .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal and if (v.payload) |payload| if (b.tag.payload) |other| valuesEqual(.{ .list = payload }, .{ .list = other }) else false else b.tag.payload == null,
         .float => |v| v == b.float,

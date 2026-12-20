@@ -4255,7 +4255,7 @@ const Parser = struct {
             self.run_capture_head = outer;
             self.run_stream_form = outer_stream;
         }
-        const mode: CommandScan = if (form.kind == .capture and form.kind.capture != .status) .byte_pipeline else .ordinary;
+        const mode: CommandScan = if (form.kind == .capture) .byte_pipeline else .ordinary;
         const scanned = try self.scanCommand(.run, head, form.end, mode);
         const pipeline = try self.parseRunTail(scanned, mode);
         const last = pipeline.end;

@@ -279,6 +279,7 @@ pub const Builtin = enum {
     process_list,
     status_ok,
     status_kind,
+    status_segments,
     status_exited,
     status_signaled,
     status_exited_with,
@@ -14664,7 +14665,10 @@ const Checker = struct {
                         self.facts.builtins[e.id] = .status_kind;
                         return .str;
                     }
-                    if (std.mem.eql(u8, f.name, "segments")) return self.unsupportedTypeExpr(e, "this Status field");
+                    if (std.mem.eql(u8, f.name, "segments")) {
+                        self.facts.builtins[e.id] = .status_segments;
+                        return self.facts.table.list(self.arena, .erased_record);
+                    }
                     return self.unknownFixedField(e.span, "Status", f.name);
                 }
                 if (view.isRecord(target)) {
@@ -15137,6 +15141,10 @@ const Checker = struct {
                     if (std.mem.eql(u8, field.name, "kind")) {
                         self.facts.builtins[expression.id] = .status_kind;
                         break :blk .str;
+                    }
+                    if (std.mem.eql(u8, field.name, "segments")) {
+                        self.facts.builtins[expression.id] = .status_segments;
+                        break :blk try self.facts.table.list(self.arena, .erased_record);
                     }
                 }
                 if (present == .process_handle) {

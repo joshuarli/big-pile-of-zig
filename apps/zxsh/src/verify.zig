@@ -1884,7 +1884,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const result = s.typeOf(inst.a) orelse return "bad captured pipeline result";
             switch (std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad captured pipeline form") {
-                .status => return "bad captured pipeline form",
+                .status => if (result != .process_status) return "bad pipeline status result",
                 .text => if (result != .str) return "bad captured pipeline result",
                 .bytes => if (result != .bytes) return "bad captured pipeline result",
                 .capture_text, .capture_bytes => |form| {
@@ -1919,6 +1919,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (inst.d != ir.none and !s.is(inst.d, .int)) return "bad status test code";
         },
         .status_kind => if (!s.is(inst.a, .str) or !s.is(inst.b, .process_status)) return "bad status kind",
+        .status_segments => if (!s.list(inst.a) or s.item(inst.a) != .erased_record or !s.is(inst.b, .process_status) or inst.span == ir.none) return "bad status segments",
         .run_stream => {
             if (pure) return "a pure function runs a command";
             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
@@ -2919,7 +2920,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
-        .reduce_key, .text_lines, .json_lines, .json_decode, .fs_open_root, .fs_lock_field, .status_kind, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => blk: {
+        .reduce_key, .text_lines, .json_lines, .json_decode, .fs_open_root, .fs_lock_field, .status_kind, .status_segments, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -3023,7 +3024,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .const_proc_handle, .proc_call, .glob_literal => inst.a,
-        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_pipeline_capture, .run_stream, .status_test, .status_kind, .spawn, .spawn_env_list, .process_call => inst.a,
+        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_pipeline_capture, .run_stream, .status_test, .status_kind, .status_segments, .spawn, .spawn_env_list, .process_call => inst.a,
         .assert_compare_detail, .assert_join_detail, .assert_skip_detail, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => inst.a,
         .list_to_queue, .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
