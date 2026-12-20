@@ -2465,6 +2465,41 @@ test "a claimed worker delayed past another failure stops at the first interrupt
     }
 }
 
+test "archive checkpoints preserve typed cancellation only for an ordinary shutdown" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const memory = arena.allocator();
+    const env = std.process.Environ.Map.init(memory);
+    var output = std.Io.Writer.Allocating.init(memory);
+    var machine: Machine = .{
+        .arena = memory, .heap = memory, .p = undefined,
+        .host = .{
+            .io = testing.io, .gpa = memory, .env = &env, .out = &output.writer, .err = &output.writer,
+            .source = try Source.init(memory, "archive.xsh", ""), .args = &.{}, .executable = "zxsh",
+        },
+    };
+    var probe: Machine.ArchiveCheckpoint = .{ .machine = &machine, .span = 0 };
+    const canceled: archive_extract.Failure = .{ .kind = .Canceled, .message = "operation canceled" };
+    defer shutdown.clear();
+    shutdown.record(@intFromEnum(std.posix.SIG.TERM));
+    try testing.expect(Machine.ArchiveCheckpoint.canceled(&probe));
+    try testing.expect(probe.cause.? == error.ShutdownPending);
+    try probe.finish(canceled);
+    try testing.expectError(error.ShutdownPending, probe.finish(null));
+    try testing.expectError(error.ShutdownPending, probe.finish(.{ .kind = .Io, .message = "read failed" }));
+    const hook = &machine.signal_hooks[@intFromEnum(ir.HookSignal.terminate)];
+    hook.* = .{ .target = 0, .span = 0, .captures = &.{}, .pre_cancel_ms = 0 };
+    try testing.expectError(error.ShutdownPending, probe.finish(canceled));
+    hook.* = null;
+    shutdown.record(@intFromEnum(std.posix.SIG.TERM));
+    try testing.expectError(error.ShutdownPending, probe.finish(canceled));
+    probe.cause = error.WithinExpired;
+    try testing.expectError(error.WithinExpired, probe.finish(canceled));
+    probe.cause = error.Failed;
+    try testing.expectError(error.Failed, probe.finish(canceled));
+}
+
 test "archive checkpoints retain worker stop and inherited deadline through cleanup" {
     const testing = std.testing;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
@@ -20050,6 +20085,15 @@ const Machine = struct {
             };
             return self.cause != null;
         }
+
+        fn finish(self: *const ArchiveCheckpoint, failure: ?archive_extract.Failure) Stop!void {
+            const cause = self.cause orelse return;
+            // Let archiveError propagate the extractor's own cancellation.
+            // Other interruptions still belong to the evaluator.
+            if (cause == error.ShutdownPending and failure != null and failure.?.kind == .Canceled and
+                self.machine.shutdownRequested() and self.machine.pendingHook() == null and !shutdown.escalated()) return;
+            return cause;
+        }
     };
 
     fn archiveExtract(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, beneath: ?Root, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
@@ -20092,7 +20136,7 @@ const Machine = struct {
         var published = false;
         defer if (!published) self.release(success);
         const extracted = try archive_extract.extract(self.heap, scratch, self.host.io, request);
-        if (checkpoint.cause) |cause| return cause;
+        try checkpoint.finish(extracted);
         if (process_input) |*input| if (try input.takeFailure()) |failure| return failure;
         const failure = extracted orelse {
             published = true;
