@@ -551,6 +551,9 @@ fn recordHookSignal(signal: std.posix.SIG) callconv(.c) void {
 fn installHookSignalHandler(signal: ir.HookSignal) void {
     const number: std.posix.SIG = @enumFromInt(ir.hookSignalNumber(signal));
     if (number == std.posix.SIG.INT or number == std.posix.SIG.TERM) return;
+    var previous: std.posix.Sigaction = undefined;
+    std.posix.sigaction(number, null, &previous);
+    if (previous.handler.handler == std.posix.SIG.IGN) return;
     const action: std.posix.Sigaction = .{ .handler = .{ .handler = recordHookSignal }, .mask = std.posix.sigemptyset(), .flags = std.posix.SA.RESTART };
     std.posix.sigaction(number, &action, null);
 }
@@ -20603,7 +20606,7 @@ const Machine = struct {
             }
         }
         while (true) {
-            if (self.shutdownRequested() or (self.hook_frame != null and !self.hook_escalated and shutdown.escalation.load(.acquire) != 0)) return;
+            if (self.shutdownRequested() or (self.shutdown_handled and !self.hook_escalated and shutdown.escalated())) return;
             if (self.hook_frame != null) self.forwardOverdueHook();
             if (self.cleanupShutdownPending() and self.pendingHook() != null and !self.propagatingInterruptedPlan()) {
                 frame.pc -= 1;
@@ -20909,6 +20912,7 @@ const Machine = struct {
             } else if (self.shutdown_handled and !self.hook_escalated and shutdown.escalated()) {
                 if (self.activeAction()) |target| {
                     try self.reportEscalation();
+                    if (self.decidedEntryOutcome()) |outcome| self.unwinds.items[outcome].mode = .{ .halt = 3 };
                     try self.interruptAction(target);
                     return .next;
                 }

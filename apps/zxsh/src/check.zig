@@ -8673,6 +8673,7 @@ const Checker = struct {
     noinline fn checkLet(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const l = stmt.kind.let;
         if (l.pipeline_input) {
+            if (try self.bindCallableAlias(stmt)) return;
             const ty = try self.checkExpr(l.value);
             const desc = self.facts.table.desc(ty);
             if (desc == .result or desc == .typed_result or ty == .unit) return self.unsupported(l.value.span, "this value pipeline input");
