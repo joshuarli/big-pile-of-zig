@@ -472,7 +472,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
     var coverage_api = false;
     var events = false;
     var options = true;
-    var filter: ?[]const u8 = null;
+    var filters: std.ArrayList([]const u8) = .empty;
     var exact_ids: std.ArrayList([]const u8) = .empty;
     var index: usize = 0;
     while (index < args.len) : (index += 1) {
@@ -491,13 +491,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
                 try out.writeAll(xsht_reference.help("test").?);
                 return 0;
             },
-            .file => {
-                if (filter != null) {
-                    try err.writeAll("xsht: `xsht test` accepts at most one FILTER\n");
-                    return 2;
-                }
-                filter = arg;
-            },
+            .file => try filters.append(arena, arg),
             .exact_id, .events_jsonl, .jobs, .timeout, .coverage_json => |option| {
                 index += 1;
                 if (index == args.len) {
@@ -538,13 +532,13 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
         try err.print("xsht: `--events-jsonl` cannot combine with `{s}`\n", .{if (json) "--list-json" else "--list"});
         return 2;
     }
-    if (exact and filter == null) {
+    if (exact and filters.items.len == 0) {
         try err.writeAll("xsht: `--exact` requires FILTER\n");
         return 2;
     }
     var exact_paths: std.ArrayList([]const u8) = .empty;
     const paths = if (exact_ids.items.len != 0) selected: {
-        if (filter != null or exact) {
+        if (filters.items.len != 0 or exact) {
             try err.writeAll("xsht: `--exact-id` cannot combine with FILTER or `--exact`\n");
             return 2;
         }
@@ -568,17 +562,15 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
             if (decl.kind != .@"test") continue;
             const id = try std.fmt.allocPrint(arena, "{s}::{s}", .{ path, decl.name });
             if (exact_ids.items.len != 0 and !exactSelected(exact_ids.items, id)) continue;
-            if (filter) |pattern| {
-                if (exact and !std.mem.eql(u8, id, pattern)) continue;
-                if (!exact and std.mem.indexOf(u8, id, pattern) == null) continue;
-            }
+            if (!matchesFilters(filters.items, exact, id)) continue;
             if (!(try seen.getOrPut(arena, id)).found_existing) try ids.append(arena, id);
         }
     }
-    if (ids.items.len == 0 and exact and filter != null) {
-        try err.print("xsht: no native tests matched exact filter: {s}\n", .{filter.?});
+    if (exact) for (filters.items) |filter| {
+        if (seen.contains(filter)) continue;
+        try err.print("xsht: no native tests matched exact filter: {s}\n", .{filter});
         return 2;
-    }
+    };
     std.mem.sort([]const u8, ids.items, {}, struct {
         fn lessThan(_: void, left: []const u8, right: []const u8) bool {
             return std.mem.lessThan(u8, left, right);
@@ -2662,8 +2654,12 @@ const NativeFile = struct {
 };
 
 fn matchesTestFilter(run: Run, id: []const u8) bool {
-    return run.filters.len == 0 or for (run.filters) |filter| {
-        if (if (run.exact_filter) std.mem.eql(u8, id, filter) else std.mem.indexOf(u8, id, filter) != null) break true;
+    return matchesFilters(run.filters, run.exact_filter, id);
+}
+
+fn matchesFilters(filters: []const []const u8, exact: bool, id: []const u8) bool {
+    return filters.len == 0 or for (filters) |filter| {
+        if (if (exact) std.mem.eql(u8, id, filter) else std.mem.indexOf(u8, id, filter) != null) break true;
     } else false;
 }
 

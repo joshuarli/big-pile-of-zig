@@ -5124,6 +5124,9 @@ local/bpoz303-fifo-zero-width	local:cases/bpoz303/helper.py	["fifo-write-acked",
 local/bpoz291-test-list	local:cases/bpoz291/tool.xsh	["test","--list"]	{}	xsht-cli
 local/bpoz291-test-file-root	local:cases/bpoz291/tool.xsh	["test","extra/"]	{}	xsht-cli
 local/bpoz291-test-list-json	local:cases/bpoz291/tool.xsh	["test","--list-json","alpha"]	{}	xsht-cli
+local/bpoz291-test-union	local:cases/bpoz291/tool.xsh	["test","--list-json","alpha","extra/","checks/listing.xsh::alpha"]	{}	xsht-cli
+local/bpoz291-test-exact-union	local:cases/bpoz291/tool.xsh	["test","--list","--exact","extra/one.xsh::direct","checks/listing.xsh::alpha"]	{}	xsht-cli
+local/bpoz291-test-exact-partial	local:cases/bpoz291/tool.xsh	["test","--list","--exact","extra/one.xsh::direct","checks/listing.xsh::missing"]	{}	xsht-cli
 local/bpoz291-test-list-exact	local:cases/bpoz291/tool.xsh	["test","--list","--exact","checks/listing.xsh::zebra"]	{}	xsht-cli
 local/bpoz291-test-list-conflict	local:cases/bpoz291/tool.xsh	["test","--list","--list-json"]	{}	xsht-cli
 local/bpoz291-test-exact-missing	local:cases/bpoz291/tool.xsh	["test","--exact","checks/listing.xsh::missing"]	{}	xsht-cli
