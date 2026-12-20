@@ -16853,6 +16853,21 @@ test "deferred assertions are checked in their callable context" {
     }
 }
 
+test "errdefer distinguishes final status values from explicit exit and cleanup failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const head = "defer { print \"defer\" }\nerrdefer { print \"errdefer\" }\n";
+    inline for (.{ "4", "4 as UInt", "proc main() -> Int { 4 }", "exit 4" }) |tail| {
+        const ran = try runCounted(state.allocator(), head ++ tail ++ "\n", &.{});
+        try testing.expectEqual(@as(u8, 4), ran.status);
+        try testing.expectEqualStrings(if (std.mem.eql(u8, tail, "exit 4")) "errdefer\ndefer\n" else "defer\n", ran.stdout);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+    const failed = try runCounted(state.allocator(), head ++ "defer { error.fail(\"cleanup failed\")? }\n4\n", &.{});
+    try testing.expectEqual(@as(u8, 3), failed.status);
+    try testing.expectEqualStrings("errdefer\ndefer\n", failed.stdout);
+}
+
 test "an exit in defer does not replace an explicit exit" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

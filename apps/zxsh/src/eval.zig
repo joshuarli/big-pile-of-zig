@@ -2106,11 +2106,22 @@ const ScopeLeave = struct {
     transfer: bool,
 };
 
+const EntryCompletion = union(enum) {
+    value: u8,
+    failure: u8,
+
+    fn status(self: EntryCompletion) u8 {
+        return switch (self) {
+            .value, .failure => |code| code,
+        };
+    }
+};
+
 const Step = union(enum) {
     next,
     scope: ScopeLeave,
     returned: Slot,
-    halt: u8,
+    halt: EntryCompletion,
     exit: struct { status: u8, span: u32, hook_return: bool = false },
     action_end: u32,
     yielded: Slot,
@@ -2129,7 +2140,7 @@ const Unwind = struct {
         timed_out: ?Within,
         action_failure: struct { target: usize, failure: CleanupFailure },
         interrupt_action: usize,
-        halt: u8,
+        halt: EntryCompletion,
         exit: u8,
     },
     active: bool = false,
@@ -18712,7 +18723,8 @@ const Machine = struct {
             .scope => false,
             .returned => |value| value == .result_fail and self.returnsResult(self.frames.items[job.owner]),
             .convert, .fatal, .recovered, .captured_result, .timed_out, .action_failure, .interrupt_action => true,
-            .halt, .exit => |status| status != 0,
+            .halt => |completion| completion == .failure,
+            .exit => |status| status != 0,
         };
     }
 
@@ -21155,7 +21167,8 @@ const Machine = struct {
                         }
                         if (job.failure) |failure| try self.addCleanupFailure(target, failure);
                     },
-                    .halt, .exit => |status| {
+                    .halt, .exit => {
+                        const status = if (job.mode == .halt) job.mode.halt.status() else job.mode.exit;
                         if (job.failure) |secondary| {
                             const expired_stream = secondary.from_stream_close and secondary.failure == .process and secondary.failure.process.show_detail;
                             if (job.mode == .exit and secondary.failure != .abort or secondary.entry_defer or expired_stream) {
@@ -21173,7 +21186,7 @@ const Machine = struct {
                             if (self.decidedEntryOutcome()) |outcome| {
                                 if (!job.hook_return and status != 0) {
                                     if (!self.hook_escalated) try self.host.err.print("signal {s} hook ended cleanup with status {d}\n", .{ ir.hookSignalName(self.running_hook), status });
-                                    self.unwinds.items[outcome].mode = .{ .halt = status };
+                                    self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = status } };
                                     try self.interruptAction(self.activeAction().?);
                                 }
                             } else {
@@ -21247,9 +21260,9 @@ const Machine = struct {
                     try self.beginUnwind(.{ .returned = value }, cleanup_base);
                     owned = false;
                 },
-                .halt => |status| {
+                .halt => |completion| {
                     const frame = self.frames.items[self.frames.items.len - 1];
-                    try self.beginUnwind(.{ .halt = status }, frame.cleanup_base);
+                    try self.beginUnwind(.{ .halt = completion }, frame.cleanup_base);
                 },
                 .exit => |exit| {
                     if (self.hook_in_cleanup) {
@@ -21698,7 +21711,7 @@ const Machine = struct {
             } else if (self.shutdown_handled and !self.hook_escalated and shutdown.escalated()) {
                 if (self.activeAction()) |target| {
                     try self.reportEscalation();
-                    if (self.decidedEntryOutcome()) |outcome| self.unwinds.items[outcome].mode = .{ .halt = 3 };
+                    if (self.decidedEntryOutcome()) |outcome| self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = 3 } };
                     try self.interruptAction(target);
                     return .next;
                 }
@@ -21760,7 +21773,7 @@ const Machine = struct {
                     if (invalid) {
                         const entry = self.p.cli_entries[self.cli_selected];
                         try cli.reportMinimum(self.arena, param, entry, self.p.cli.?[entry.params.start..entry.params.end()], self.host.source.path, self.host.err);
-                        return .{ .halt = 2 };
+                        return .{ .halt = .{ .failure = 2 } };
                     }
                 },
                 .cli_value => {
@@ -23561,7 +23574,7 @@ const Machine = struct {
                     self.store(&s[inst.a], if (bytes_only) .{ .bytes = joined.str } else joined);
                 },
                 .exit => return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } },
-                .halt => return .{ .halt = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) },
+                .halt => return .{ .halt = .{ .value = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) } },
                 .list_len => s[inst.a] = .{ .int = @intCast((switch (s[inst.b]) { .list, .set => |items| items, else => unreachable }).items.items.len) },
                 .worker_count => if (s[inst.a].int <= 0) return self.fail(.{ .stream_jobs = inst.span }),
                 .par_map => switch (try self.mapInWorkers(s, inst)) {
