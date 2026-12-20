@@ -8,15 +8,15 @@ ZXSH continues Z5–Z7 on native Linux x86-64 musl first. The Zig ownership cons
 
 **Owner steering (2026-12-19).** Protect reproducible native gains independently of compatibility and release qualification. Prioritize spurious passes, then work remaining disagreements by semantic family. Run the [Buildlib workload](commands.md#buildlib-fleet-checks) during Linux qualification. Compare Repomod on fixed inputs. Upstream convergence is the next strategic milestone. Keep runtime optimization focused on algorithmic blockers and improve the development loop.
 
-Two clean Linux runs at `454250e9` agreed on all 17,166 native verdicts and passed all 352 controls. Promotion `4399f355` added 1,149 IDs with zero losses. The baseline now protects 14,533 matches (14,214 passes and 319 matching skips). The 60 previous differences closed. There were no rejections, missing IDs, extra IDs or spurious passes. The 2,633 unsupported cases still block compatibility.
+Two clean Linux runs at `c0aebdf0` agreed on all 17,166 native verdicts and passed all 356 controls. Promotion `1c2b1c1d` verified all three candidate digests and added 34 IDs with zero losses. The baseline protects 14,567 matches (14,248 passes and 319 matching skips). There were no differences, rejections, missing IDs, extra IDs or spurious passes. The 2,599 unsupported cases still block compatibility.
 
-Both paired selections matched 5,942 of 5,945 cases. The Darwin case needs its own host. Both runs disagreed on the source excerpt for `collect-result-source-failure`. One also differed on `bpoz174-within/stream-read`, the other on `bpoz258/par-map-worker-scripts` (BPOZ-319). [XSH #829](https://github.com/laputa-systems/xsh/pull/829) fixed temporary path collisions upstream. Keep the case enabled. Buildlib `57aabfcf` failed its cold-install tree comparison in both combined runs. The build command had no `TMPDIR`. Six directories lost the inherited setgid bit. `b0f368bc` stages both installs under Buildlib’s `.work/tmp`. The unchanged standalone workload then passed on both branches (381 passed, 30 skipped).
+Both paired selections matched 5,944 of 5,945 cases. The Darwin case needs its own host. Keep the intermittent cases enabled (BPOZ-319). [XSH #829](https://github.com/laputa-systems/xsh/pull/829) fixed temporary path collisions upstream. Both integrated runs passed unchanged Buildlib `57aabfcf` with 381 passes and 30 skips. `b0f368bc` stages both installs under Buildlib’s `.work/tmp` to preserve inherited setgid bits.
 
-The standalone sweep at `b8fc5f7b` had zero differences and zero invalid results across 2,074 files. It matched 561 executions, 313 rejections and 1,003 test files run as scripts. It refused 190 files and left seven unmeasured (BPOZ-301).
+The standalone sweep with the same binaries had zero differences and zero invalid results across 2,074 files. It matched 566 executions, 313 rejections and 1,014 test files run as scripts. It refused 174 files and left seven unmeasured (BPOZ-301).
 
 Use `./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-buildlib="$BUILDLIB_REPO"` in the configured fixture with the [Buildlib environment](commands.md#buildlib-fleet-checks) active. When the native gate blocks the frontier or sweep, run `sh scripts/zxsh-parity-gate.sh --frontier PATH/TO/zxsht` and `sh scripts/zxsh-parity-gate.sh --sweep --candidate PATH/TO/zxsh --trace-tool PATH/TO/zxsht`. Verify both SHA-256 hashes against the qualifying receipts. Supplied binaries give exploratory receipts.
 
-Two standalone frontier runs at `b8fc5f7b` agreed on 979 gaps, 1,071 check-clean files and 802 files passing all tests across 1,170 files. No check-clean file regressed. The generated baseline records the newly visible gaps in 25 files. Prioritize mixed migrations in `tooling-lint-migrations.xsh`, return analysis in `checker-control-flow.xsh` and nested module checks in `block-parameters.xsh`.
+Two standalone frontier runs with those binaries agreed on 869 gaps, 1,086 check-clean files and 844 files passing all tests across 1,170 files. No check-clean file regressed. `415fb9cf` records the results. Six files exposed more test gaps, including dynamic module and stream operations.
 
 Parked branches (on origin, unmerged, worktrees removed): `lane/base-decoders` @ `34c9a667` (string base decoding; rebase onto `main` and re-verify before merging), `lane/builtin-registration-metadata` @ `7230eaf1` (worker host-call admission refactor; rebase and re-verify), `lane/zxsh-type-corpus` @ `ac65cbbb` (WIP type-corpus harness; retry only if wanted again), `recovery/devin-925c6b1f-z5core` @ `4832b0da` (recovered timeout-lane fragments; salvage only, never merge wholesale).
 
@@ -29,7 +29,7 @@ The owner set these priorities after the qualification at `b8fc5f7b`. They overr
 1. Preserve the latest native baseline. Qualify each clean integration batch twice before promoting new reproducible matches.
 2. Prepare a concrete modern XSH target now. Refresh the drift report, qualify a provisional Rust reference and record its native inventory. Prefer a revision that supports current Buildlib and Repomod.
 3. Compare `retarget/provisional-6aa5a740` with `main`. Measure execution of unchanged Repomod as well as diagnostic counts.
-4. Retarget without waiting for all 2,633 unsupported historical outcomes to close. Preserve the historical ratchets and account explicitly for every changed contract.
+4. Retarget without waiting for all 2,599 unsupported historical outcomes to close. Preserve the historical ratchets and account explicitly for every changed contract.
 5. Improve root-cause classification of the unsupported corpus, especially generic test failures. Keep fixing semantic families instead of individual fixtures.
 6. Keep all three candidate digests bound to [native promotion](commands.md). A changed `zxsh`, `zxsht` or `xsh-test-helper` invalidates the pair.
 7. Continue cross-worktree build caching (BPOZ-182) and selective CI (BPOZ-329). Keep broad runtime optimization deferred.
@@ -40,14 +40,14 @@ Maintain native Linux-first qualification, verified IR, strict regression protec
 
 **Batch on `main`.** Merge `510dba16` joins the 23 zxsh commits ending at `a30d0f7f` with the prose-only CI skip and the rootfs race fix. Root check and lint, the rootfs tests and the CI path tests passed on the merge. At `a30d0f7f`, all 968 app tests passed. An exploratory Debug replay covered 2,929 tests in 254 files with zero differences, zero lost IDs and 428 new IDs. It does not count as qualification.
 
-**Qualification update (2026-12-20).** The two `454250e9` runs supersede the interrupted `510dba16` run. See [Status](#status) for current counts. Promotion verified the `zxsht` hash under the earlier contract. All subsequent promotions must verify all three executables. Keep the retained reference and historical baselines intact when qualifying the new target.
+**Qualification update (2026-12-20).** The two `c0aebdf0` runs supersede `454250e9`. See [Status](#status) for current counts. Keep the retained reference and historical baselines intact when qualifying the new target.
 
-**Lanes on origin, unmerged.**
+**Integration history.**
 
 | Branch | State | Next step |
 | --- | --- | --- |
-| `lane/zx-scopelint47` @ `1455c9c8` | `where` then `first()` stops at the first match on lists. 970 app tests passed. | Focused replay and review passed. Verify the complete lane. |
-| `lane/zx-awk46` @ `381ae8a9` | Implemented exits from `try` and corrected the pure collection failure excerpt. 978 app tests passed. | Verify the complete lane. |
+| `lane/zx-scopelint47` @ `1455c9c8` | `where` then `first()` stops at the first match on lists. | Integrated and qualified on the historical pin. |
+| `lane/zx-awk46` @ `381ae8a9` | Implemented exits from `try` and corrected the pure collection failure excerpt. | Integrated and qualified on the historical pin. |
 | `lane/zx-unit` @ `a9275174` | Staged upstream syntax, Path joins, failure propagation and regex look-around on frozen core `a30d0f7f`. 975 app tests passed. | Included in the provisional branch. |
 
 At `a7106ccd`, the provisional branch includes both frozen lanes, file-root discovery, bounded scalar backreferences and trailing commas after rest parameters. All 989 app tests passed. Repomod check diagnostics fell from 57 to 31 on 149 files and from 384 to 184 on 411. The 21 and 198 assignment diagnostics were consequences of earlier parse failures. Both snapshots still fail checking.
