@@ -17368,6 +17368,23 @@ test "lint leaves interpolation manual and fixes statement exits and configured 
     const inputs = [_]struct { rules: []const u8, before: []const u8, after: []const u8, manual: usize = 0 }{
         .{ .rules = "lint.prefer-record-constructor", .before = spreads, .after = spreads, .manual = 1 },
         .{
+            .rules = "lint.redundant-optional-fallback",
+            .before =
+            \\pure present(value: Int?, codes: List[Int]) -> Bool {
+            \\  value != null and (value ?? 0) in codes
+            \\}
+            \\pure other(value: Int?) -> Int { value ?? 0 }
+            \\
+            ,
+            .after =
+            \\pure present(value: Int?, codes: List[Int]) -> Bool {
+            \\  value != null and value in codes
+            \\}
+            \\pure other(value: Int?) -> Int { value ?? 0 }
+            \\
+            ,
+        },
+        .{
             .rules = "lint.missing-f-prefix,lint.prefer-const",
             .manual = 2,
             .before =

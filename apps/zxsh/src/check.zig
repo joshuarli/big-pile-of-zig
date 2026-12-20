@@ -996,6 +996,7 @@ pub const Facts = struct {
     main_spreads: std.AutoHashMapUnmanaged(u32, bool) = .empty,
     eager_result_uses: std.AutoHashMapUnmanaged(u32, void) = .empty,
     plain_propagations: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    proven_optional_receivers: std.AutoHashMapUnmanaged(u32, void) = .empty,
     plain_result_subjects: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     host_calls: std.AutoHashMapUnmanaged(u32, host.Call) = .empty,
     user_record: ?Type = null,
@@ -24406,6 +24407,8 @@ const Checker = struct {
                 if (lhs == .poison) return .poison;
                 if (proven_fallback) {
                     if (lhs != .uint or rhs != .int) try self.mismatch(rhs_span, lhs, rhs);
+                    if (view.isOptional(declared_lhs) and self.solver.resolve(lhs) == self.solver.resolve(rhs))
+                        try self.facts.proven_optional_receivers.put(self.arena, b.lhs.id, {});
                     return lhs;
                 }
                 if (fallback_payload) |item| {

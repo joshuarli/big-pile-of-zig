@@ -141,7 +141,6 @@ pub const Findings = struct {
     bytes_bindings: std.ArrayList(struct { name: []const u8, len: ?usize }) = .empty,
     initializing: std.ArrayList([]const u8) = .empty,
     scope_starts: std.ArrayList(usize) = .empty,
-    guards: std.ArrayList(struct { end: u32, name: []const u8 }) = .empty,
     in_match_arm: bool = false,
     in_capture: bool = false,
     suppress_expression_rules: bool = false,
@@ -1193,7 +1192,7 @@ pub const Findings = struct {
                     }
                     if (binary.op == .add) try self.blockString(value);
                     if (binary.op == .fallback) {
-                    try self.redundantFallback(value, binary.lhs, binary.rhs);
+                    try self.redundantFallback(value, binary.lhs, binary.rhs, previous_expr);
                     if (self.keyed.item_shorthand) {
                         const rhs = unparenLocal(binary.rhs);
                         if (rhs.kind == .block) {
@@ -1351,7 +1350,6 @@ pub const Findings = struct {
             if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
             if (!self.prefer_conversion and !self.check_failed) try self.pathScopes(value.stmts, true);
             if (!self.prefer_conversion) try self.redundantClosesInSequence(value.stmts);
-            if (!self.prefer_conversion) try self.scanGuards(value.stmts);
             if (!self.prefer_conversion) try self.booleanGuards(value.stmts);
             if (!self.prefer_conversion) try self.adjacentStatements(value.stmts);
             if (!self.prefer_conversion) try self.testExpectRun(value.stmts);
@@ -2973,18 +2971,6 @@ pub const Findings = struct {
         return self.analysis.facts.funcs[index].decl.kind == .proc;
     }
 
-    fn nullCheckedName(expr: *const ast.Expr) ?[]const u8 {
-        const core = unparenLocal(expr);
-        if (core.kind == .name) return core.kind.name;
-        if (core.kind == .binary and core.kind.binary.op == .ne) {
-            const lhs = unparenLocal(core.kind.binary.lhs);
-            const rhs = unparenLocal(core.kind.binary.rhs);
-            if (lhs.kind == .name and rhs.kind == .null) return lhs.kind.name;
-            if (rhs.kind == .name and lhs.kind == .null) return rhs.kind.name;
-        }
-        return null;
-    }
-
     fn sameNamePath(a: *const ast.Expr, b: *const ast.Expr) bool {
         const left = unparenLocal(a);
         const right = unparenLocal(b);
@@ -3212,60 +3198,19 @@ pub const Findings = struct {
         diagnostic.help = try std.fmt.allocPrint(self.arena, "bind the optional with `guard let` -> {s}", .{edits[0].replacement});
     }
 
-    fn scanGuards(self: *Findings, stmts: []const *const ast.Stmt) !void {
-        var available: std.StringHashMapUnmanaged([]const u8) = .empty;
-        for (stmts, 0..) |stmt, index| {
-            if (index > 0) try self.preferOptionalBinding(stmts[index - 1], stmt);
-            switch (stmt.kind) {
-                .let => |b| {
-                    const name = b.name orelse continue;
-                    _ = available.remove(name);
-                    if (unparenLocal(b.value).kind == .binary and unparenLocal(b.value).kind.binary.op == .ne) {
-                        if (nullCheckedName(b.value)) |checked| try available.put(self.arena, name, checked);
-                    }
-                    var i: usize = self.guards.items.len;
-                    while (i != 0) {
-                        i -= 1;
-                        if (std.mem.eql(u8, self.guards.items[i].name, name)) _ = self.guards.swapRemove(i);
-                    }
-                },
-                .assign => |a| {
-                    _ = available.remove(a.name);
-                    var i: usize = self.guards.items.len;
-                    while (i != 0) {
-                        i -= 1;
-                        if (std.mem.eql(u8, self.guards.items[i].name, a.name)) _ = self.guards.swapRemove(i);
-                    }
-                },
-                .guard => |g| {
-                    const cond = unparenLocal(g.cond);
-                    if (cond.kind == .binary and cond.kind.binary.op == .ne) {
-                        if (nullCheckedName(g.cond)) |checked| try self.guards.append(self.arena, .{ .end = stmt.span.end, .name = checked });
-                    } else if (cond.kind == .name) {
-                        if (available.get(cond.kind.name)) |checked| try self.guards.append(self.arena, .{ .end = stmt.span.end, .name = checked });
-                    }
-                },
-                else => {},
-            }
-        }
-    }
-
-    fn redundantFallback(self: *Findings, value: *const ast.Expr, lhs: *const ast.Expr, rhs: *const ast.Expr) !void {
-        const core_rhs = unparenLocal(rhs);
-        switch (core_rhs.kind) {
+    fn redundantFallback(self: *Findings, value: *const ast.Expr, lhs: *const ast.Expr, rhs: *const ast.Expr, parent: ?*const ast.Expr) !void {
+        if (!self.analysis.facts.proven_optional_receivers.contains(lhs.id)) return;
+        switch (unparenLocal(rhs).kind) {
             .string, .int, .uint, .boolean, .null => {},
             else => return,
         }
-        const core_lhs = unparenLocal(lhs);
-        if (core_lhs.kind != .name) return;
-        const name = core_lhs.kind.name;
-        for (self.guards.items) |guarded| {
-            if (guarded.end <= value.span.start and std.mem.eql(u8, guarded.name, name)) {
-                try self.add("lint.redundant-optional-fallback", "this Optional receiver is proved present", "the fallback cannot be reached", value.span, .{ .span = value.span, .replacement = self.source.slice(lhs.span) });
-                self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the proved present value -> {s}", .{self.source.slice(lhs.span)});
-                return;
-            }
-        }
+        if (unparenLocal(lhs).kind != .name) return;
+        const span = if (parent != null and parent.?.kind == .paren) parent.?.span else value.span;
+        if (fmt.containsComment(self.source.slice(span))) return;
+        const edit = Edit{ .span = span, .replacement = self.source.slice(lhs.span) };
+        if (!try self.probeEditClean(edit)) return;
+        try self.add("lint.redundant-optional-fallback", "this Optional receiver is proved present", "the fallback cannot be reached", value.span, edit);
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the proved present value -> {s}", .{edit.replacement});
     }
 
     fn blockString(self: *Findings, value: *const ast.Expr) !void {
@@ -4721,6 +4666,7 @@ pub const Findings = struct {
         while (i + 1 < stmts.len) : (i += 1) {
             const first = stmts[i];
             const second = stmts[i + 1];
+            try self.preferOptionalBinding(first, second);
             if (first.kind == .expr and second.kind == .expr) try self.preferWriteMode(first, second);
         }
     }
@@ -6226,8 +6172,54 @@ pub const Findings = struct {
         diagnostic.help = try std.fmt.allocPrint(self.arena, "propagate with `?` -> {s}", .{replacement});
     }
 
+    fn simpleAssertionArg(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .name, .string, .bytes, .boolean, .null, .int, .float, .duration, .path => true,
+            else => false,
+        };
+    }
+
+    fn tryResultAssertion(self: *Findings, cond: *const ast.Expr) !void {
+        if (cond.kind != .is_result) return;
+        const test_result = cond.kind.is_result;
+        if (test_result.payload != .err or test_result.payload.err != null or test_result.bare or
+            test_result.literal != null or test_result.value.kind != .recovery) return;
+        const body = test_result.value.kind.recovery.stmts;
+        if (body.len != 1 or body[0].kind != .expr) return;
+        const call = body[0].kind.expr;
+        switch (call.kind) {
+            inline .call, .method => |c, tag| {
+                if (tag == .method and c.receiver.kind != .name) return;
+                for (c.args) |arg| if (!simpleAssertionArg(arg)) return;
+                for (c.named) |arg| if (!simpleAssertionArg(arg.value)) return;
+            },
+            else => return,
+        }
+        const facts = &self.analysis.facts;
+        const outer = facts.table.desc(facts.types[test_result.value.id]);
+        const inner = switch (outer) {
+            .result => |item| item,
+            .typed_result => |pair| pair.item,
+            else => return,
+        };
+        for ([_]Type{ inner, facts.types[call.id] }) |ty| switch (facts.table.desc(ty)) {
+            .result, .typed_result => {},
+            else => return,
+        };
+        try self.diagnostics.append(self.arena, .{
+            .severity = .note,
+            .code = "lint.try-result-assertion",
+            .message = "this assertion checks the outer Result, not the call's returned Result",
+            .label = "a returned Err is kept inside Ok",
+            .span = call.span,
+            .primary_marker = '-',
+            .note = "to assert on the call's returned Result, test it directly; to capture its propagation, add `?` inside `try`",
+        });
+    }
+
     fn statement(self: *Findings, stmt: *const ast.Stmt, parent: ?*const ast.Stmt) !void {
         switch (stmt.kind) {
+            .assert => |a| if (!self.prefer_conversion) try self.tryResultAssertion(a.cond),
             .command => |command| if (!self.prefer_conversion) {
                 try self.splicedVector(command);
                 if (command.kind == .run) if (command.try_operand) |operand| {
