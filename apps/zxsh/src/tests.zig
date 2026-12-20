@@ -13367,6 +13367,37 @@ test "fieldless error constructors refuse unsupported argument shapes" {
     }
 }
 
+test "typed errors keep nested data through propagation and projection" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\type Attempt = {detail: Bytes?, commands: List[Str]}
+        \\type Cleanup = {resolved: Bool, attempts: List[Attempt]}
+        \\error Fault = Failed(message: Str, notes: List[Str], cleanup: Cleanup?)
+        \\proc issue() [error] -> Result[Int, Fault] {
+        \\  let attempt = Attempt(detail: b"output", commands: ["stop", "remove"])
+        \\  let cleanup = Cleanup(resolved: true, attempts: [attempt])
+        \\  Err(Fault.Failed("failed", ["urgent"], cleanup))
+        \\}
+        \\proc forward() [error] -> Result[Int, Fault] { return issue()? }
+        \\match forward() {
+        \\  Ok(value) => print $value
+        \\  Err(Fault.Failed {notes, cleanup, ..}) => {
+        \\    assert notes == ["urgent"]
+        \\    if cleanup != null {
+        \\      assert cleanup.attempts[0].detail == b"output"
+        \\      print cleanup.attempts[0].commands[1]
+        \\    }
+        \\  }
+        \\}
+        \\
+    ;
+    const result = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("remove\n", result.stdout);
+    try testing.expectEqual(@as(u8, 0), result.status);
+}
+
 test "typed error payload ownership survives allocation failures" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
