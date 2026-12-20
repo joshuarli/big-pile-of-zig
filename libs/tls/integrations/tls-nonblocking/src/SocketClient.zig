@@ -7,7 +7,7 @@
 //! or copy it while initialized.
 const std = @import("std");
 const builtin = @import("builtin");
-const linux = std.os.linux;
+const posix = std.posix;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
@@ -40,11 +40,11 @@ pub const Options = struct {
     /// ALPN protocols to offer. The slice, entries, and bytes are borrowed
     /// until `deinit`. The adapter reports the selection without enforcing it.
     alpn: []const []const u8 = &.{},
-    /// Absolute monotonic deadline for reads and, on Linux, writes, including
-    /// the handshake. Null waits indefinitely.
+    /// Absolute monotonic deadline for reads and writes, including the handshake.
+    /// Null waits indefinitely.
     deadline_ns: ?i96 = null,
     /// Consulted between handshake steps, between application-data reads, and
-    /// every 100 ms while waiting for input or, on Linux, output. Returning
+    /// every 100 ms while waiting for input or output. Returning
     /// true ends the operation with `error.Canceled`. The socket stays caller-owned.
     cancel: ?Cancel = null,
 
@@ -258,7 +258,7 @@ pub fn writeError(self: *const SocketClient) ?WriteError {
     return self.write_error;
 }
 
-/// Set the absolute monotonic deadline for reads and, on Linux, writes.
+/// Set the absolute monotonic deadline for reads and writes.
 /// Clears the previous expiry indication.
 pub fn setDeadline(self: *SocketClient, absolute_ns: ?i96) void {
     self.deadline_ns = absolute_ns;
@@ -598,7 +598,7 @@ fn transportRead(
 fn flushSend(self: *SocketClient) WriteError!void {
     while (self.client.sendBuffer().len != 0) {
         const wire = self.client.sendBuffer();
-        const written = if (builtin.os.tag == .linux and (self.deadline_ns != null or self.cancel != null))
+        const written = if (self.deadline_ns != null or self.cancel != null)
             try self.writeBounded(wire)
         else
             try transportWrite(self.io, self.socket.socket.handle, wire);
@@ -619,9 +619,9 @@ fn writeBounded(self: *SocketClient, bytes: []const u8) WriteError!usize {
         if (self.deadline_ns) |at| {
             if (Io.Clock.awake.now(self.io).nanoseconds >= at) return self.deadlineExpired();
         }
-        const rc = linux.sendto(fd, bytes.ptr, bytes.len, linux.MSG.DONTWAIT | linux.MSG.NOSIGNAL, null, 0);
-        switch (linux.errno(rc)) {
-            .SUCCESS => return rc,
+        const rc = posix.system.sendto(fd, bytes.ptr, bytes.len, posix.MSG.DONTWAIT | posix.MSG.NOSIGNAL, null, 0);
+        switch (posix.errno(rc)) {
+            .SUCCESS => return @intCast(rc),
             .INTR => continue,
             .AGAIN => {},
             .ALREADY => return error.FastOpenAlreadyInProgress,
@@ -633,7 +633,7 @@ fn writeBounded(self: *SocketClient, bytes: []const u8) WriteError!usize {
             .NETUNREACH => return error.NetworkUnreachable,
             .TIMEDOUT => return error.ConnectionTimedOut,
             .NETDOWN => return error.NetworkDown,
-            else => |err| return std.posix.unexpectedErrno(err),
+            else => |err| return posix.unexpectedErrno(err),
         }
 
         var wait_ns = cancel_poll_ns;
@@ -642,12 +642,14 @@ fn writeBounded(self: *SocketClient, bytes: []const u8) WriteError!usize {
             if (now >= at) return self.deadlineExpired();
             wait_ns = @min(wait_ns, at - now);
         }
-        var timeout: linux.timespec = .{ .sec = 0, .nsec = @intCast(wait_ns) };
-        var poll_fds = [_]linux.pollfd{.{ .fd = fd, .events = linux.POLL.OUT, .revents = 0 }};
-        switch (linux.errno(linux.ppoll(&poll_fds, 1, &timeout, null))) {
+        // Round up the final fractional millisecond. Recheck cancellation and
+        // the absolute deadline on every interruption instead of restarting poll.
+        const timeout_ms: i32 = @intCast(1 + @divTrunc(wait_ns - 1, std.time.ns_per_ms));
+        var poll_fds = [_]posix.pollfd{.{ .fd = fd, .events = posix.POLL.OUT, .revents = 0 }};
+        switch (posix.errno(posix.system.poll(&poll_fds, 1, timeout_ms))) {
             .SUCCESS, .INTR => continue,
-            .NOMEM => return error.SystemResources,
-            else => |err| return std.posix.unexpectedErrno(err),
+            .NOMEM, .AGAIN => return error.SystemResources,
+            else => |err| return posix.unexpectedErrno(err),
         }
     }
 }
@@ -813,31 +815,33 @@ test "deadline batches reap pending reads and preserve completions that race can
 
 // RFC 8446 §5.1. A blocked transport must retain exactly the unsent record tail.
 test "a stalled peer permits cancellation and expiry after a partial write" {
-    if (builtin.os.tag != .linux) return error.SkipZigTest;
-    var fds: [2]linux.fd_t = undefined;
-    const pair = linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0, &fds);
-    try testing.expectEqual(.SUCCESS, linux.errno(pair));
-    defer _ = linux.close(fds[0]);
-    defer _ = linux.close(fds[1]);
+    var fds: [2]posix.fd_t = undefined;
+    const flags = if (builtin.os.tag == .linux) posix.SOCK.CLOEXEC else 0;
+    const pair = posix.system.socketpair(posix.AF.UNIX, posix.SOCK.STREAM | flags, 0, &fds);
+    try testing.expectEqual(.SUCCESS, posix.errno(pair));
+    defer _ = posix.system.close(fds[0]);
+    defer _ = posix.system.close(fds[1]);
 
     // Limit the sender so one record cannot fit. Bound even a regressed blocking send.
     const size: c_int = 1024;
-    try std.posix.setsockopt(fds[0], linux.SOL.SOCKET, linux.SO.SNDBUF, std.mem.asBytes(&size));
-    const guard: linux.timeval = .{ .sec = 2, .usec = 0 };
-    try std.posix.setsockopt(fds[0], linux.SOL.SOCKET, linux.SO.SNDTIMEO, std.mem.asBytes(&guard));
+    try posix.setsockopt(fds[0], posix.SOL.SOCKET, posix.SO.SNDBUF, std.mem.asBytes(&size));
+    const guard: posix.timeval = .{ .sec = 2, .usec = 0 };
+    try posix.setsockopt(fds[0], posix.SOL.SOCKET, posix.SO.SNDTIMEO, std.mem.asBytes(&guard));
 
     const Stop = struct {
-        calls: usize = 0,
+        client: *const Client,
+        remaining: usize = 0,
 
         fn check(context: *anyopaque) bool {
             const state: *@This() = @ptrCast(@alignCast(context));
-            state.calls += 1;
-            // Allow the partial send and the first blocked retry.
-            return state.calls >= 3;
+            const pending = state.client.sendBuffer().len;
+            if (pending == state.remaining) return true;
+            state.remaining = pending;
+            return false;
         }
     };
-    var stop: Stop = .{};
     var client: SocketClient = undefined;
+    var stop: Stop = .{ .client = &client.client };
     client.io = testing.io;
     client.socket.socket.handle = fds[0];
     client.setDeadline(null);
@@ -862,7 +866,13 @@ test "a stalled peer permits cancellation and expiry after a partial write" {
     try testing.expect(client.expired());
     try testing.expectEqual(tail.len, client.client.sendBuffer().len);
     var received: [tls.frame.max_wire_record_len]u8 = undefined;
-    const n = linux.recvfrom(fds[1], &received, received.len, linux.MSG.DONTWAIT, null, null);
+    var n: usize = 0;
+    while (n < client.out.len - tail.len) {
+        const rc = posix.system.recvfrom(fds[1], received[n..].ptr, received.len - n, posix.MSG.DONTWAIT, null, null);
+        try testing.expectEqual(.SUCCESS, posix.errno(rc));
+        try testing.expect(rc > 0);
+        n += @intCast(rc);
+    }
     try testing.expectEqual(client.out.len - tail.len, n);
     try testing.expectEqualSlices(u8, client.out[0..n], received[0..n]);
     try testing.expectEqualSlices(u8, client.out[n..], client.client.sendBuffer());
