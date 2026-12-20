@@ -426,9 +426,13 @@ counts and every test verdict. It rehashes all three candidate binaries beside
 one another in the build cache. Both receipts must record the same `sha256`
 for `zxsht`, `zxsh_sha256` for `zxsh` and `xsh_test_helper_sha256` for
 `xsh-test-helper`. Older receipts without those fields cannot promote.
-The command writes only a strict
-superset of the current Linux `passing.txt` and prints both receipt hashes
-for the commit. It cannot drop IDs, update the frontier or qualify a release.
+For the first promotion at an approved new Linux pin, both runs must report
+`uninitialized`. The command requires a strict gain over the union of all
+previous Linux matches still present in the new inventory. Review the printed
+retired IDs against upstream changes. Historical files remain intact. Use this
+two-run procedure for a pin transition. Subsequent promotions write only a strict
+superset of the current Linux `passing.txt`. The command prints both receipt
+hashes for the commit. It cannot drop IDs, update the frontier or qualify a release.
 
 ### Buildlib fleet checks
 
