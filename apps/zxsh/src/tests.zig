@@ -17729,8 +17729,15 @@ test "lint leaves interpolation manual and fixes statement exits and configured 
         \\assert changed.size == 2 and shorthand.size == 3 and fresh.size == 4
         \\
     ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "kinds.xsh", .data = "##! Kinds.\n\n## A file kind.\nexport enum Kind { File, Binary, Tree(Int) }\n" });
+    const match_start = "use kinds as k\nlet kind: k.Kind = .Binary\nlet label = match kind {\n";
     const inputs = [_]struct { rules: []const u8, before: []const u8, after: []const u8, manual: usize = 0 }{
         .{ .rules = "lint.prefer-record-constructor", .before = spreads, .after = spreads, .manual = 1 },
+        .{
+            .rules = "lint.prefer-inferred-variant",
+            .before = match_start ++ "  k.File | k.Binary => \"leaf\"\n  k.Tree(_) => \"tree\"\n}\nprint $label (kind is k.Binary)\n",
+            .after = match_start ++ "  k.File | .Binary => \"leaf\"\n  k.Tree(_) => \"tree\"\n}\nprint $label (kind is .Binary)\n",
+        },
         .{
             .rules = "lint.prefer-inferred-variant",
             .before = "error Problem = Bad(message: Str)\npure failer() -> Result[Int, Problem] { Err(.Bad(\"x\")) }\nlet caught = failer() is Err(Problem.Bad)\nprint $caught\n",
