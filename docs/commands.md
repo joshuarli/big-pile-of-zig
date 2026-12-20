@@ -296,6 +296,25 @@ receipt, and evidence for every case that did not match, under
 It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
 
+Check XSH distance weekly and before each ZXSH integration batch.
+Refresh the tracking ref first. The distance check reads local Git history
+and needs no compiled oracle.
+
+```sh
+export XSH_REPO="$HOME/repos/laputa-systems/xsh"
+git -C "$XSH_REPO" fetch --no-tags origin refs/heads/master:refs/remotes/origin/master &&
+  python3 -I scripts/zxsh-drift.py --check-distance
+```
+
+At 250 new commits the check exits 1. Prioritize the full comparison below
+and select a candidate before starting another feature batch. If history
+diverged, reconcile the refs first. Stage the candidate separately, obtain
+pin approval, replay unchanged Buildlib and Repomod and qualify Linux twice.
+Compare protected IDs, changed contracts and both frontier runs before
+integration. Keep earlier inventories and ratchets. A shorter distance
+still warrants comparison when a fleet workload adopts new XSH behavior.
+Run `python3 -I scripts/test-zxsh-drift.py` to test the review threshold.
+
 `python3 -I scripts/zxsh-drift.py` compares the pinned target with a later
 XSH revision without moving the pin. It is read-only and needs an exact
 detached worktree and host verification `xsht` for each revision. Its text
