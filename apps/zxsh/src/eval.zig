@@ -1562,7 +1562,7 @@ const Slot = union(enum) {
     int: i64,
     process_status: struct { term: ProcessStatus, segments: SegmentHistory },
     command: *ListObj,
-    tag: struct { declaration: ir.Type, recursive_depth: u16 = 0, ordinal: i64, payload: ?*ListObj = null },
+    tag: struct { declaration: ir.Type, recursive_depth: u16 = 0, expanded_items: u32 = 1, ordinal: i64, payload: ?*ListObj = null },
     float: f64,
     duration: u64,
     boolean: bool,
@@ -3821,7 +3821,9 @@ const Machine = struct {
             } else value,
             .tag => |tag| if (tag.payload) |payload| blk: {
                 const copy = (try self.transferSlot(.{ .list = payload }, span)).list;
-                break :blk .{ .tag = .{ .declaration = tag.declaration, .recursive_depth = tag.recursive_depth, .ordinal = tag.ordinal, .payload = copy } };
+                var copied = tag;
+                copied.payload = copy;
+                break :blk .{ .tag = copied };
             } else value,
             .str, .bytes, .path, .regex, .digest => |text| blk: {
                 const owned = try self.ownStr(try self.heap.dupe(u8, text.bytes));
@@ -21065,13 +21067,36 @@ const Machine = struct {
         return .{ .exit = .{ .status = status, .span = frame.call_span, .hook_return = true } };
     }
 
-    fn recursivePayloadDepth(value: Slot, remaining: u16) ?u16 {
-        if (value == .tag) return if (value.tag.recursive_depth <= remaining) value.tag.recursive_depth else null;
-        if (remaining == 0) return null;
-        var deepest: u16 = 0;
-        for (value.list.items.items) |item| deepest = @max(deepest, recursivePayloadDepth(item, remaining - 1) orelse return null);
-        return deepest + 1;
-    }
+    const EnumBudget = struct {
+        depth: u16 = 0,
+        items: u32 = 1,
+
+        // Equality and worker transfer visit shared payloads once per occurrence.
+        fn include(self: *EnumBudget, value: Slot, level: u16) error{ Depth, Size }!void {
+            const depth = level + if (value == .tag) value.tag.recursive_depth else 0;
+            if (depth > @import("types.zig").max_type_depth) return error.Depth;
+            self.depth = @max(self.depth, depth);
+            self.items += if (value == .tag) value.tag.expanded_items else 1;
+            if (self.items > 1_000_000) return error.Size;
+            const children: []const Slot = switch (value) {
+                .list, .map, .set, .command => |list| list.items.items,
+                .record => |record| record.values,
+                .result_ok => |ok| if (ok) |box| @as(*const [1]Slot, &box.value) else return,
+                .typed_error => |typed| blk: {
+                    if (typed.annotations) |notes| if (notes.cause) |cause| try self.include(cause, level + 1);
+                    break :blk typed.fields;
+                },
+                .result_fail => |failure| {
+                    if (failure.nested_result) |nested| try self.include(nested, level + 1);
+                    if (failure.typed) |typed| try self.include(.{ .typed_error = typed }, level + 1);
+                    if (failure.annotations) |notes| if (notes.cause) |cause| try self.include(cause, level + 1);
+                    return;
+                },
+                else => return,
+            };
+            for (children) |child| try self.include(child, level + 1);
+        }
+    };
 
     fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         while (true) {
@@ -21218,19 +21243,17 @@ const Machine = struct {
                 .enum_new => {
                     const sources = self.operands(inst.c);
                     const declaration = self.p.slot_types[f.slots.start + inst.a];
-                    const fields = self.p.types[@intFromEnum(declaration)].enumeration.payloads.?[inst.b];
-                    var depth: u16 = 0;
-                    for (sources, fields) |operand, field| {
-                        if (@intFromEnum(field) < @intFromEnum(declaration)) continue;
-                        const child = recursivePayloadDepth(s[operand], @import("types.zig").max_type_depth - 1) orelse return self.fail(.{ .dynamic_unsupported = .{
-                            .message = "recursive enum value exceeds the supported depth",
-                            .span = inst.span,
-                        } });
-                        depth = @max(depth, child + 1);
-                    }
+                    var budget: EnumBudget = .{};
+                    for (sources) |operand| budget.include(s[operand], 2) catch |err| return self.fail(.{ .dynamic_unsupported = .{
+                        .message = switch (err) {
+                            error.Depth => "recursive enum value exceeds the supported depth",
+                            error.Size => "expanded enum value exceeds 1000000 items",
+                        },
+                        .span = inst.span,
+                    } });
                     const payload = try self.newList(&.{}, sources.len);
                     for (sources) |operand| payload.items.appendAssumeCapacity(share(s[operand]));
-                    self.store(&s[inst.a], .{ .tag = .{ .declaration = declaration, .recursive_depth = depth, .ordinal = @intCast(inst.b), .payload = payload } });
+                    self.store(&s[inst.a], .{ .tag = .{ .declaration = declaration, .recursive_depth = budget.depth, .expanded_items = budget.items, .ordinal = @intCast(inst.b), .payload = payload } });
                 },
                 .enum_is => self.store(&s[inst.a], .{ .boolean = s[inst.b].tag.ordinal == inst.c }),
                 .enum_field => {

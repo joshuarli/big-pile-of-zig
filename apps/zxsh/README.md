@@ -493,6 +493,10 @@ and 8,192 items) and nothing is live at the end.
   The checker interns closed types in the indexed program and
   keeps open inference types separately. Types may nest up to 256 levels;
   deeper types are refused before lowering. The verifier checks the closed table.
+  Enum construction refuses payload paths deeper than 256 runtime frames
+  across declarations, counting the tag and its payload storage separately.
+  It also refuses more than 1,000,000 expanded items. A shared child counts
+  once per occurrence because equality and worker copies visit each occurrence.
 - Lists: literals (an empty one takes its type from a declaration or a
   sibling list item, including through nested lists and record fields),
   `+`, `+=`, `==`, `xs[i]` with negative indexes from

@@ -4328,7 +4328,7 @@ const Lowerer = struct {
         if (self.facts.plain_result_subjects.get(e.id)) |ty| {
             const value = try self.exprValue(e);
             const wrapped = try self.temp(ty);
-            try self.emit(.{ .op = .result_ok, .a = wrapped, .b = if (self.typeOf(e) == .unit) ir.none else value });
+            try self.emit(.{ .op = .result_ok, .a = wrapped, .b = if (self.facts.table.desc(ty).result == .unit) ir.none else value });
             return wrapped;
         }
         if (self.facts.reveals.contains(e.id)) return ir.none;

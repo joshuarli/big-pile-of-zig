@@ -9511,9 +9511,21 @@ const Checker = struct {
         return self.resultPatternType(expression, try self.checkExpr(expression));
     }
 
+    fn shadowsResultConstructor(self: *Checker, name: []const u8) bool {
+        if (self.module_types[self.module].contains(name)) return true;
+        var declarations = self.module_types[self.module].iterator();
+        while (declarations.next()) |entry| {
+            const decl = self.type_decls.items[entry.value_ptr.*];
+            const variants = decl.stmt.kind.type_decl.value.variants orelse continue;
+            for (variants) |variant| if (std.mem.eql(u8, variant, name)) return true;
+        }
+        return false;
+    }
+
     fn resultPatternType(self: *Checker, expression: *const ast.Expr, ty: Type) error{OutOfMemory}!Type {
         if (ty == .unit) if (try self.liftUnitResult(expression)) |result| return result;
         if (!self.plainPostfixOperand(ty)) return ty;
+        if (self.facts.table.desc(self.solver.resolve(ty)) == .stream) return self.unsupportedTypeExpr(expression, "observing a plain stream as a Result");
         const result = try self.facts.table.result(self.arena, self.solver.resolve(ty));
         try self.facts.plain_result_subjects.put(self.arena, expression.id, result);
         return result;
@@ -10083,6 +10095,13 @@ const Checker = struct {
                 try self.unifyTypes(subject, if (plain_error) try self.facts.table.errorValue(self.arena) else inferred_family.?, match.subject.span);
                 subject = self.solver.resolve(subject);
             }
+        }
+        if (hasConstructorArm(match.arms) and self.plainPostfixOperand(subject)) {
+            for (match.arms) |arm| if (arm.constructor) |constructor| {
+                if (self.shadowsResultConstructor(if (constructor.side == .ok) "Ok" else "Err"))
+                    return self.unsupportedTypeExpr(expression, "a shadowed Result constructor match");
+            };
+            subject = try self.resultPatternType(match.subject, subject);
         }
         const erased_result = subject == .any and hasConstructorArm(match.arms);
         if (erased_result) {
@@ -14262,15 +14281,7 @@ const Checker = struct {
                     return .bool;
                 }
                 const name = if (x.payload == .ok) "Ok" else "Err";
-                if (self.module_types[self.module].contains(name)) return self.unsupportedTypeExpr(e, "a shadowed Result constructor test");
-                var declarations = self.module_types[self.module].iterator();
-                while (declarations.next()) |entry| {
-                    const decl = self.type_decls.items[entry.value_ptr.*];
-                    const variants = decl.stmt.kind.type_decl.value.variants orelse continue;
-                    for (variants) |variant| {
-                        if (std.mem.eql(u8, variant, name)) return self.unsupportedTypeExpr(e, "a shadowed Result constructor test");
-                    }
-                }
+                if (self.shadowsResultConstructor(name)) return self.unsupportedTypeExpr(e, "a shadowed Result constructor test");
                 if (value == .any or self.facts.table.isOpen(value)) return self.unsupportedTypeExpr(e, "a Result constructor test on a dynamic or inferred value");
                 const ty = self.facts.table.desc(value);
                 if (ty != .result and ty != .typed_result) {
@@ -24163,7 +24174,8 @@ const Checker = struct {
             (try self.reportResultOperand(lhs, rhs, lhs_span) or try self.reportResultOperand(rhs, lhs, rhs_span))) return .bool;
         const fallback_payload = view.fallbackPayload(lhs);
         if (b.op == .fallback) rhs = try self.pathLiteralAs(b.rhs, rhs, if (proven_fallback) lhs else fallback_payload orelse .poison);
-        const typed_fallback = b.op == .fallback and (proven_fallback or fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
+        const typed_fallback = b.op == .fallback and (proven_fallback or fallback_payload == rhs or (fallback_payload == .uint and rhs == .int) or
+            (fallback_payload == .any and !view.containsTypedError(rhs) and view.assignable(rhs, .any)));
         const typed_map_membership = b.op.isMembership() and view.desc(rhs) == .map and !view.containsTypedError(lhs);
         const optional_typed_result_null_test = b.op.isEquality() and
             ((lhs == .null and view.isOptional(rhs)) or

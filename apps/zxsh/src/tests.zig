@@ -25,6 +25,43 @@ test "loop constructed recursive enum values stop before cleanup exceeds the dep
     try testing.expect(std.mem.indexOf(u8, ran.stderr, "recursive enum value exceeds") != null);
 }
 
+test "recursive enum budgets span declarations and count shared branches" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const wrapped = try runCounted(state.allocator(),
+        \\enum A { Leaf(Int), GrowA(List[A]) }
+        \\enum B { Wrap(A), GrowB(List[B]) }
+        \\var x = Leaf(0)
+        \\for _ in range(80) { x = GrowA([x]) }
+        \\var y = Wrap(x)
+        \\for _ in range(80) { y = GrowB([y]) }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 2), wrapped.status);
+    try testing.expect(std.mem.indexOf(u8, wrapped.stderr, "recursive enum value exceeds") != null);
+    const shared = try runCounted(state.allocator(),
+        \\enum Tree { Leaf(Int), Branch(List[Tree]) }
+        \\var x = Leaf(0)
+        \\for _ in range(40) { x = Branch([x, x]) }
+        \\assert x == x
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 2), shared.status);
+    try testing.expect(std.mem.indexOf(u8, shared.stderr, "expanded enum value exceeds") != null);
+}
+
+test "plain stream observation stops before result ownership transfer" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    try expectFirstCode(arena.allocator(),
+        \\stream input() [] -> Stream[Int] { yield 1 }
+        \\proc source() [error] -> Result[Stream[Int]] { Ok(input()) }
+        \\let yes = source()? is Ok(_)
+        \\assert yes
+        \\
+    , "zxsh.unsupported");
+}
+
 test "enum forward payloads may only be lists of the declaring enum" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
