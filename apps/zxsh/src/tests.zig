@@ -4673,6 +4673,31 @@ test "the verifier restricts retry origin policy to retry recovery" {
     try expectRejected(arena, invalid_ordinary.program(), "bad recovery policy");
 }
 
+test "value block alternatives preserve the leading implicit result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const prefix =
+        \\proc counted() -> Unit { print "counted" }
+        \\proc reported() [error] { print "reported" }
+        \\proc choose(flag: Bool) [error] {
+        \\  let outcome = {
+        \\
+    ;
+    const suffix =
+        \\  }
+        \\  print (outcome is Ok(_))
+        \\}
+        \\choose(true)
+        \\choose(false)
+        \\
+    ;
+    try expectDiagnostic(state.allocator(), prefix ++ "if flag { reported() } else { counted() }\n" ++ suffix, "check.type-mismatch");
+    const ran = try runCounted(state.allocator(), prefix ++ "if flag { counted() } else { reported() }\n" ++ suffix, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("counted\ntrue\nreported\ntrue\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "recovery branches preserve explicit Unit and nested Result boundaries" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

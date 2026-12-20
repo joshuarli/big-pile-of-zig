@@ -22635,6 +22635,10 @@ const Checker = struct {
     }
 
     fn blockValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
+        return self.branchValueAssuming(block, cond, outcome, position, expected, null);
+    }
+
+    fn branchValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool, position: ValuePosition, expected: ?Type, prior: ?Type) error{OutOfMemory}!Type {
         const guard = self.inferredNullComparison(cond);
         const function = self.ctx.func;
         const start = if (function) |index| self.facts.funcs[index].sites.items.len else 0;
@@ -22657,7 +22661,12 @@ const Checker = struct {
                 }
             }
             if (diverges(block)) break :scope try self.divergingBlockValue(block, position, expected);
-            break :scope try self.blockValueExpected(block, position, expected);
+            const value = try self.blockValueExpected(block, position, expected);
+            if (position == .expression and expected == null and prior != .unit and value == .unit and block.stmts.len != 0) {
+                const tail = block.stmts[block.stmts.len - 1];
+                if (tail.kind == .expr) break :scope (try self.liftImplicitUnitResult(tail.kind.expr)) orelse value;
+            }
+            break :scope value;
         };
         try self.guardEffects(guard, function, start, outcome);
         if (function) |index| {
@@ -23523,7 +23532,7 @@ const Checker = struct {
                 want = prior;
             }
         }
-        return self.blockValueAssuming(block, condition_expr, false, position, want);
+        return self.branchValueAssuming(block, condition_expr, false, position, want, prior);
     }
 
     fn guardedCopiedBranch(self: *const Checker, then: Type, otherwise: Type) ?Type {
