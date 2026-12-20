@@ -4,6 +4,8 @@
 
 Paused 2026-12-20. Resume with [Upstream convergence](#upstream-convergence-2026-12-19) and [Working the campaign](#working-the-campaign). ZXSH targets `6aa5a740` on native Linux x86-64 musl first. Z5–Z7 remain open. The Zig ownership consumer lane stays paused. BPOZ-328 tracks the remaining reference sandbox failure.
 
+**Fix CI on `main` first.** The M1 supervisor gate fails on Linux amd64 and arm64 with `RaceDidNotOverlap` ([run](https://github.com/joshuarli/big-pile-of-zig/actions/runs/50667612321)) and repeated at `18df742c`. It last passed at `dd738508`. `0ecf7a20` changed inherited child waits in that range and is the first suspect. The cause is not confirmed. Reproduce with `./scripts/gate-linux.sh M1`.
+
 **Next slice.** Fix the regressions on `lane/zx-typed-batch` @ `55abcf6f`, then merge it. It holds `main` at `56b6754b`, nine commits on typed callables, data shapes and unions, and fixture staging for six dev workloads. Check, lint and the app suite pass. One native run on 2026-12-20 matched 16,418 of 17,829 outcomes, 481 more than the baseline, with 1,406 unsupported. One frontier run had 1,179 check-clean files and 636 gaps. These failures block the merge:
 
 - Lost protected ID `tests/xsh/host-trace-corpus.xsh::test_host_trace_corpus_matches_the_runtime`.
@@ -20,7 +22,7 @@ Paused 2026-12-20. Resume with [Upstream convergence](#upstream-convergence-2026
 
 `archive/zxsh-campaign-scratch` @ `db5be8ad` holds the old probes, helper scripts, patches and drafts. No build step reads it.
 
-**Rebuild before the first gate.** `.work/` held only rebuildable inputs. Promotion needs two new qualifying runs because old receipts and candidate binaries were not kept. External inputs are Docker, `gh`, `uv` or another way to activate Buildlib's test environment, a full `laputa-systems/xsh` checkout at `$XSH_REPO`, Stuff at `3bc0b34c`, Buildlib, `~/usr`, and `ast-grep` 0.51.3 in `~/.local/bin`. From the repository root:
+**Rebuild before the first gate.** `.work/` was deleted on 2026-12-20. It held rebuildable inputs and recorded results. Promotion needs two new qualifying runs because old receipts and candidate binaries were not kept. External inputs are Docker, `gh`, `uv` or another way to activate Buildlib's test environment, a full `laputa-systems/xsh` checkout at `$XSH_REPO`, Stuff at `3bc0b34c`, Buildlib, `~/usr`, and `ast-grep` 0.51.3 in `~/.local/bin`. From the repository root:
 
 ```sh
 mkdir -p .work/tmp && export TMPDIR="$PWD/.work/tmp"
@@ -42,7 +44,7 @@ unzip -q -j "$TMPDIR/ruff.whl" '*/scripts/ruff' -d "$REPOMOD_TOOLS"
 SYNC_XSH_CACHE="$REPOMOD_TOOLS/cache" "$REPOMOD_TOOLS/workflow-lint" --help >/dev/null
 ```
 
-Then run the [integration gate](commands.md). The reference restore fails closed if a cleanup tool deletes its `target/` directory. Rerun the restore command in that case.
+Then run the [integration gate](commands.md). If a cleanup tool deletes the reference's `target/` directory, the gate stops with `provide the exact owned musl verification build`. Rerun the restore command.
 
 ### Experimental Linux delivery
 
