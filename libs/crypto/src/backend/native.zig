@@ -1016,6 +1016,8 @@ pub const RsaPssSha256 = struct {
     pub fn init(self: *RsaPssSha256, pem: []const u8, modulus: []const u8, exponent: []const u8) KeyLoadError!void {
         const block = try parsePemBlock(pem, 0) orelse return error.InvalidPemEncoding;
         if (try parsePemBlock(pem, block.next) != null) return error.InvalidPemEncoding;
+        if (mem.eql(u8, block.label, "ENCRYPTED PRIVATE KEY") or mem.find(u8, block.body, "Proc-Type: 4,ENCRYPTED") != null)
+            return error.EncryptedPrivateKeyUnsupported;
         var buffer: [max_private_key_der_len]u8 = undefined;
         defer crypto.secureZero(u8, &buffer);
         const len = pem_decoder.decode(&buffer, block.body) catch return error.InvalidPemEncoding;

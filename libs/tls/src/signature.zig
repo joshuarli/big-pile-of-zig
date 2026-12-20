@@ -114,11 +114,11 @@ pub const PairError = error{ CertificateKeyMismatch, InvalidCertificate };
 pub const RsaServerKey = struct {
     key: backend.sign.RsaPssSha256,
 
-    pub fn init(self: *RsaServerKey, pem: []const u8, leaf: []const u8) error{InvalidEncoding}!void {
+    pub fn init(self: *RsaServerKey, pem: []const u8, leaf: []const u8) (backend.sign.LoadError || error{InvalidEncoding})!void {
         const cert = CertificateParser.parse(.{ .buffer = leaf, .index = 0 }) catch return error.InvalidEncoding;
         if (cert.pub_key_algo != .rsaEncryption) return error.InvalidEncoding;
         const public = CertificateParser.rsa.PublicKey.parseDer(cert.pubKey()) catch return error.InvalidEncoding;
-        self.key.init(pem, public.modulus, public.exponent) catch return error.InvalidEncoding;
+        try self.key.init(pem, public.modulus, public.exponent);
     }
 
     pub fn deinit(self: *RsaServerKey) void {
@@ -808,11 +808,11 @@ test "native server RSA signatures match the leaf and TLS PSS parameters" {
         try testing.expectError(error.CertificateSignatureInvalid, CertificateParser.rsa.PSSSignature.verifyDer(Hash, "other", sig, leaf.pubKey(), 2048, .forTls(Hash)));
     }
     var bad: RsaServerKey = undefined;
-    try testing.expectError(error.InvalidEncoding, bad.init(fixtures.rsa_pss_key_encrypted_pkcs8_pem, der_bytes));
+    try testing.expectError(error.EncryptedPrivateKeyUnsupported, bad.init(fixtures.rsa_pss_key_encrypted_pkcs8_pem, der_bytes));
     var changed = fixtures.rsa_pss_cert_der;
     const pos = mem.find(u8, &changed, leaf.pubKey()).?;
     changed[pos + 16] ^= 1;
-    try testing.expectError(error.InvalidEncoding, bad.init(fixtures.rsa_pss_key_pem, &changed));
+    try testing.expectError(error.PublicKeyMismatch, bad.init(fixtures.rsa_pss_key_pem, &changed));
 }
 
 test "PrivateKey.sign: RSA-PSS SHA-256 uses TLS parameters" {

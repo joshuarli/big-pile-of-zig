@@ -71,7 +71,7 @@ const ssh_exec = @import("ssh_exec.zig");
 const host_net = @import("host_net.zig");
 const host_http = @import("host_http.zig");
 const net_job = @import("net_job.zig");
-const Tcp = @import("tcp.zig");
+const Tcp = @import("Tcp.zig");
 const net_transport = @import("net_transport.zig");
 const NetJobs = net_job.Jobs(Slot, *net_transport.Operation);
 const unicode_text = @import("text");
@@ -9497,7 +9497,7 @@ const Machine = struct {
 
     /// A transfer failure as XSH reports it: a `NetError` variant when the
     /// program names the family, and an untyped failure of its kind otherwise.
-    fn tcpFailure(self: *Machine, err: Tcp.Error, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
+    fn tcpFailure(self: *Machine, call: host_api.Call, err: Tcp.Error, cause: Tcp.Failure, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
         if (err == error.Timeout) {
             try self.checkWithin();
             try self.checkTestDeadline();
@@ -9507,10 +9507,13 @@ const Machine = struct {
             error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = "this TCP address is not supported by zxsh yet", .span = span } }),
             error.Timeout => .{ .kind = "net-timeout", .message = "TCP operation timed out" },
             error.Closed => .{ .kind = "net-closed", .message = "TCP socket is closed" },
-            error.Credentials => .{ .kind = "net-credentials", .message = "invalid TLS server credentials" },
+            error.Credentials => .{ .kind = "net-credentials", .message = if (cause.credential) |key_error| try std.fmt.allocPrint(self.arena, "tls_accept: invalid server credentials ({s})", .{@errorName(key_error)}) else "invalid TLS server credentials" },
             error.Tls => .{ .kind = "net-tls", .message = "TLS operation failed" },
             error.Interrupted => if (self.shutdownRequested()) return error.ShutdownPending else .{ .kind = "net-io", .message = "TCP operation interrupted" },
-            error.IoFailure => .{ .kind = "net-io", .message = "TCP operation failed" },
+            error.IoFailure => .{ .kind = "net-io", .message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{
+                if (call == .net_listen) "net.listen" else call.signature().name,
+                if (cause.errno) |code| try osErrorMessage(self.arena, code) else "invalid socket address",
+            }) },
         };
         return self.netFailure(failure, span);
     }
@@ -9532,10 +9535,11 @@ const Machine = struct {
 
     fn tcpCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
         if (builtin.os.tag != .linux) return self.fail(.{ .dynamic_unsupported = .{ .message = "TCP server operations require Linux", .span = span } });
+        var cause: Tcp.Failure = .{};
         switch (call) {
             .net_listen => {
-                const port = std.math.cast(u16, args.int(1)) orelse return self.tcpFailure(error.IoFailure, span);
-                const opened = Tcp.listen(args.get(0).?.str.bytes, port) catch |err| return self.tcpFailure(err, span);
+                const port = std.math.cast(u16, args.int(1)) orelse return self.propagate("invalid-argument", try std.fmt.allocPrint(self.arena, "net.listen port {d} is not between 0 and 65535", .{args.int(1)}), span);
+                const opened = Tcp.listen(args.get(0).?.str.bytes, port, &cause) catch |err| return self.tcpFailure(call, err, cause, span);
                 return self.tcpOwned(opened, .tcp_listener);
             },
             .tcp_port => return .{ .int = args.get(0).?.tcp_listener.port },
@@ -9547,12 +9551,13 @@ const Machine = struct {
         const scoped = earlierDeadline(io, if (self.nearestWithin()) |scope| scope.when else null, limit);
         const wake = earlierDeadline(io, timeoutDeadline(io, if (timeout) |t| t.duration else null), scoped);
         const deadline: Tcp.Deadline = .{
+            .failure = &cause,
             .io = io,
             .end = if (wake == .deadline) wake.deadline else null,
             .cancelled = if (shutdown.requested()) shutdown.escalated else shutdown.requested,
         };
         if (call == .tcp_accept) {
-            const opened = args.get(0).?.tcp_listener.accept(deadline) catch |err| return self.tcpFailure(err, span);
+            const opened = args.get(0).?.tcp_listener.accept(deadline) catch |err| return self.tcpFailure(call, err, cause, span);
             return self.tcpOwned(opened, .tcp_connection);
         }
         const peer = args.get(0).?.tcp_connection;
@@ -9563,20 +9568,23 @@ const Machine = struct {
                     const path = try self.hostPath(scratch, args.path(index));
                     file.* = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, scratch, .limited(1024 * 1024)) catch |err| switch (err) {
                         error.OutOfMemory => return error.OutOfMemory,
-                        else => return self.tcpFailure(error.Credentials, span),
+                        else => return self.netFailure(.{
+                            .kind = "net-credentials",
+                            .message = try std.fmt.allocPrint(scratch, "tls_accept: {s}: {s}", .{ path, (try fileErrorDetail(scratch, err)).message }),
+                        }, span),
                     };
                 }
                 defer std.crypto.secureZero(u8, files[1]);
-                peer.upgrade(self.heap, scratch, files[0], files[1], deadline) catch |err| return self.tcpFailure(err, span);
+                peer.upgrade(self.heap, scratch, files[0], files[1], deadline) catch |err| return self.tcpFailure(call, err, cause, span);
             },
             .tcp_recv => {
-                const len = std.math.cast(usize, args.int(1)) orelse return self.tcpFailure(error.IoFailure, span);
-                if (len == 0 or len > host_net.LinuxSocket.max_receive) return self.tcpFailure(error.IoFailure, span);
+                if (args.int(1) <= 0) return self.propagate("invalid-argument", "recv max_bytes must be positive", span);
+                const len: usize = @intCast(@min(args.int(1), 1 << 20));
                 const buffer = try scratch.alloc(u8, len);
-                const n = peer.recv(buffer, deadline) catch |err| return self.tcpFailure(err, span);
+                const n = peer.recv(buffer, deadline) catch |err| return self.tcpFailure(call, err, cause, span);
                 return self.hostBytes(buffer[0..n]);
             },
-            .tcp_send => peer.send(args.get(1).?.bytes.bytes, deadline) catch |err| return self.tcpFailure(err, span),
+            .tcp_send => peer.send(args.get(1).?.bytes.bytes, deadline) catch |err| return self.tcpFailure(call, err, cause, span),
             else => unreachable,
         }
         return .{ .result_ok = null };
@@ -16352,7 +16360,7 @@ const Machine = struct {
             };
         }
         // Rust XSH keys successful PATH lookups by PATH and target and reuses them without validating the file again.
-        const key = try std.mem.concat(scratch, u8, &.{ path orelse "", "\x00", target });
+        const key = try std.mem.concat(scratch, u8, &.{ path orelse return .not_found, "\x00", target });
         if (self.executable_cache.get(key)) |executable| return .{ .path = executable };
         var found_unusable = false;
         if (path) |value| {
@@ -28148,6 +28156,21 @@ fn commandEnvValueEqual(left: Slot, right: Slot) bool {
 }
 
 fn commandEnvEqual(left: Slot, right: Slot) bool {
+    if (left == .map or right == .map) {
+        if (left == .map and right == .map) return valuesEqual(left, right);
+        const entries = if (left == .map) left.map.items.items else right.map.items.items;
+        const other = if (left == .map) right else left;
+        if (other != .record) return entries.len == 0;
+        if (other.record.names.len != entries.len / 2) return false;
+        var i: usize = 0;
+        while (i < entries.len) : (i += 2) {
+            const value = for (other.record.names, other.record.values) |field, item| {
+                if (std.mem.eql(u8, field.name, entries[i].str.bytes)) break item;
+            } else return false;
+            if (!commandEnvValueEqual(value, .{ .str = entries[i + 1].bytes })) return false;
+        }
+        return true;
+    }
     const left_count = if (left == .record) left.record.names.len else 0;
     const right_count = if (right == .record) right.record.names.len else 0;
     if (left_count != right_count) return false;
