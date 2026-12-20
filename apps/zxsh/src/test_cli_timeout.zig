@@ -108,13 +108,10 @@ test "native parity reports requests for prepared images and frontend statistics
         \\}
     ;
     _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true, .jobs = "1" });
-    const data = try tmp.dir.readFileAlloc(testing.io, "events.jsonl", arena, .limited(64 * 1024));
-    var rows = std.mem.splitScalar(u8, data, '\n');
-    for ([_]CaseOutcome{
+    try expectOutcomes(arena, tmp.dir, &.{
         .{ .case_id = "fixture.xsh::prepared", .outcome = "failed", .detail = "err[zxsh.unsupported]: prepared image caching is not supported by zxsh yet\n" },
         .{ .case_id = "fixture.xsh::statistics", .outcome = "failed", .detail = "err[zxsh.unsupported]: `xsht frontend-stats` is not supported by zxsh yet\n" },
-    }) |expected| try testing.expectEqualDeep(expected, try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{}));
-    try testing.expectEqualStrings("", rows.rest());
+    });
 }
 
 test "zxsht continues after a cooperative native timeout" {
@@ -158,7 +155,7 @@ test "zxsht reports forced FIFO shutdown and stops before the next test" {
         \\}
         \\test fifo_expires { |ctx|
         \\  let earlier_events = p"events.jsonl".read_text()?
-        \\  assert "fixture.xsh::earlier" in earlier_events
+        \\  assert "case_finished" in earlier_events and "fixture.xsh::earlier" in earlier_events
         \\  p"started".write("ready")?
         \\  let _ = p"blocked".read_text()?
         \\}
@@ -175,6 +172,7 @@ test "zxsht reports forced FIFO shutdown and stops before the next test" {
     try expectOutcomes(arena, tmp.dir, &.{
         .{ .case_id = "fixture.xsh::earlier", .outcome = "passed" },
         .{ .case_id = "fixture.xsh::fifo_expires", .outcome = "timed_out", .detail = "1s" },
+        .{ .case_id = "fixture.xsh::sequel", .outcome = "not_executed", .detail = "stopped after the first failure" },
     });
     const marker = try tmp.dir.readFileAlloc(testing.io, "started", arena, .limited(32));
     try testing.expectEqualStrings("ready", marker);
@@ -450,13 +448,10 @@ test "native parity ends a FIFO write when a spawned child refuses its script" {
     ;
     _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true });
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
-    const data = try tmp.dir.readFileAlloc(testing.io, "events.jsonl", arena, .limited(64 * 1024));
-    var rows = std.mem.splitScalar(u8, data, '\n');
-    const synchronous = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
-    try testing.expectEqualDeep(CaseOutcome{ .case_id = "fixture.xsh::refused_process", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" }, synchronous);
-    const reader = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
-    try testing.expectEqualDeep(CaseOutcome{ .case_id = "fixture.xsh::refused_reader", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" }, reader);
-    try testing.expectEqualStrings("", rows.rest());
+    try expectOutcomes(arena, tmp.dir, &.{
+        .{ .case_id = "fixture.xsh::refused_process", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" },
+        .{ .case_id = "fixture.xsh::refused_reader", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" },
+    });
 }
 
 test "a test that returns a proc's assertion error reports KIND: MESSAGE as xsht does" {
@@ -531,8 +526,24 @@ test "native parity reports a namespace child's refused Linux primitive as unsup
     });
 }
 
+test "exact inventory reports skipped cases as incomplete and excludes unselected tests" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "ids.json", .data = "[\"fixture.xsh::skip\"]" });
+    const output = try runFixture(arena, tmp.dir,
+        \\test excluded { |_| assert false }
+        \\test skip { |_| test.skip("no adapter") }
+    , .{ .watchdog = .fromSeconds(5), .status = 2, .selection = &.{ "--exact-ids-file", "ids.json" } });
+    try testing.expect(std.mem.startsWith(u8, output.stdout, "running 1 tests\n"));
+    try expectOutcomes(arena, tmp.dir, &.{.{ .case_id = "fixture.xsh::skip", .outcome = "skipped", .detail = "no adapter" }});
+}
+
 const FixtureRun = struct {
     watchdog: std.Io.Duration,
+    selection: ?[]const []const u8 = null,
     progress: bool = false,
     filter: ?[]const u8 = null,
     sink: []const u8 = "events.jsonl",
@@ -559,7 +570,8 @@ fn runFixture(arena: std.mem.Allocator, dir: std.Io.Dir, source: []const u8, opt
     if (options.stop_on_refusal) try env.put("PATH", cwd);
 
     var args: std.ArrayList([]const u8) = .empty;
-    try args.appendSlice(arena, &.{ zxsht, "test", "--timeout", "1s", "--events-jsonl", options.sink, options.filter orelse "fixture.xsh" });
+    try args.appendSlice(arena, &.{ zxsht, "test", "--timeout", "1s", "--events-jsonl", options.sink });
+    try args.appendSlice(arena, options.selection orelse &.{options.filter orelse "fixture.xsh"});
     if (options.stop_on_refusal) try args.append(arena, "--stop-on-unsupported");
     if (options.progress) try args.append(arena, "--progress");
     if (options.jobs) |jobs| try args.appendSlice(arena, &.{ "--jobs", jobs });
@@ -594,13 +606,43 @@ const CaseOutcome = struct {
 fn expectOutcomes(arena: std.mem.Allocator, dir: std.Io.Dir, expected: []const CaseOutcome) !void {
     const data = try dir.readFileAlloc(testing.io, "events.jsonl", arena, .limited(64 * 1024));
     var rows = std.mem.splitScalar(u8, data, '\n');
+    const Header = struct {
+        event: enum { run_started, case_started, case_finished, run_finished },
+        schema: u8,
+        run_id: []const u8,
+        case_id: ?[]const u8 = null,
+    };
+    const options: std.json.ParseOptions = .{ .ignore_unknown_fields = true };
+    const first = try std.json.parseFromSliceLeaky(Header, arena, rows.next().?, options);
+    try testing.expectEqual(.run_started, first.event);
+    try testing.expectEqual(1, first.schema);
     var count: usize = 0;
+    var starts: usize = 0;
     while (rows.next()) |row| {
-        if (row.len == 0) continue;
-        const actual = try std.json.parseFromSliceLeaky(CaseOutcome, arena, row, .{});
+        const header = try std.json.parseFromSliceLeaky(Header, arena, row, options);
+        try testing.expectEqualStrings(first.run_id, header.run_id);
+        try testing.expectEqual(1, header.schema);
+        if (header.event == .case_started) {
+            try testing.expect(starts < expected.len);
+            try testing.expectEqualStrings(expected[starts].case_id, header.case_id.?);
+            starts += 1;
+            continue;
+        }
+        if (header.event == .run_finished) {
+            try testing.expectEqualStrings("", rows.rest());
+            try testing.expectEqual(expected.len, count);
+            const summary = try std.json.parseFromSliceLeaky(struct { selected: usize, completed: usize }, arena, row, options);
+            try testing.expectEqual(expected.len, summary.selected);
+            try testing.expectEqual(count, summary.completed);
+            return;
+        }
+        const actual = try std.json.parseFromSliceLeaky(CaseOutcome, arena, row, options);
         try testing.expect(count < expected.len);
         try testing.expectEqualDeep(expected[count], actual);
+        if (std.mem.eql(u8, actual.outcome, "not_executed")) {
+            try testing.expect(starts <= count);
+        } else try testing.expect(starts > count);
         count += 1;
     }
-    try testing.expectEqual(expected.len, count);
+    return error.MissingRunSummary;
 }
