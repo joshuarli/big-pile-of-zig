@@ -18270,6 +18270,7 @@ const Machine = struct {
         const pull_owner = self.pullResultOwner(primary);
         var frames = std.mem.reverseIterator(self.frames.items);
         const recovery: ?usize = recovery: {
+            if (worker != null and self.shutdown_handled and !self.inCleanup()) break :recovery null;
             while (frames.next()) |frame| {
                 if (frame.recovery) |scope| {
                     if (self.catchesImplicitFailure(frame, scope, primary)) break :recovery scope.cleanup_base;
@@ -27637,6 +27638,7 @@ const Machine = struct {
 
     fn commandCanceled(self: *Machine, signal: u8, span: u32) (Error || error{Failed})!void {
         if (self.pendingHook() != null) return;
+        if (self.parallel_worker != null) self.shutdown_handled = true;
         return self.fail(.{ .process = .{ .kind = "canceled", .message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{signal}), .span = span } });
     }
 
