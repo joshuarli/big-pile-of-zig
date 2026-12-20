@@ -69,6 +69,8 @@ pub const Call = enum(u32) {
     path_absolute,
     path_metadata,
     path_kind,
+    path_write_new,
+    path_resolve_lenient,
     path_du,
     path_is_file,
     path_executable,
@@ -1162,6 +1164,10 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .path_kind = .{ .owner = .path_method, .module = "Path", .name = "kind", .output = .optional_str, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
+    .path_write_new = .{ .owner = .path_method, .module = "Path", .name = "write_new", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "data", .arg = .text_or_bytes },
+    } },
+    .path_resolve_lenient = .{ .owner = .path_method, .module = "Path", .name = "resolve_lenient", .output = .path, .effects = fs, .worker_supported = true, .params = &.{} },
     .path_metadata = .{ .owner = .path_method, .module = "Path", .name = "metadata", .output = .metadata, .effects = fs, .worker_supported = true, .params = &.{} },
     .path_du = .{ .owner = .path_method, .module = "Path", .name = "du", .output = .int, .effects = fs, .worker_supported = true, .params = &.{} },
     .path_is_file = .{ .owner = .path_method, .module = "Path", .name = "is_file", .output = .bool, .effects = fs, .worker_supported = true, .params = &.{} },

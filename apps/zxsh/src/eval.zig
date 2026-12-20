@@ -9169,6 +9169,34 @@ const Machine = struct {
         return absoluteHostPath(scratch, self.cwd, path);
     }
 
+    fn resolveLenient(self: *Machine, scratch: std.mem.Allocator, path: []const u8, span: u32) Error!Slot {
+        const absolute = try self.hostPath(scratch, path);
+        const head = try scratch.dupeSentinel(u8, absolute, 0);
+        var end = head.len;
+        var suffix: std.ArrayList([]const u8) = .empty;
+        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        while (true) {
+            if (std.c.realpath(head.ptr, &buffer)) |found| {
+                try suffix.append(scratch, std.mem.sliceTo(found, 0));
+                std.mem.reverse([]const u8, suffix.items);
+                const resolved = try std.fs.path.join(self.heap, suffix.items);
+                return self.successValue(try self.ownPath(resolved));
+            }
+            const code = std.c.errno(@as(c_int, -1));
+            if (code != .NOENT) return self.hostFailure("path-resolve", null, code, span);
+            switch (hostStat(-1, head.ptr, false)) {
+                .stat => return self.hostFailure("path-resolve", null, code, span),
+                .errno => |err| if (err != .NOENT) return self.hostFailure("path-resolve", null, err, span),
+            }
+            const name = std.fs.path.basename(absolute[0..end]);
+            if (name.len == 0 or std.mem.eql(u8, name, "..")) return self.hostFailure("path-resolve", null, code, span);
+            if (!std.mem.eql(u8, name, ".")) try suffix.append(scratch, name);
+            const parent = std.fs.path.dirname(absolute[0..end]) orelse return self.hostFailure("path-resolve", null, code, span);
+            end = parent.len;
+            head[end] = 0;
+        }
+    }
+
     fn pathDiskUsage(self: *Machine, scratch: std.mem.Allocator, root: [:0]const u8, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         const kind = "fs-du";
         const flags: std.c.O = .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true };
@@ -14364,6 +14392,17 @@ const Machine = struct {
                 }
             },
             .path_du => return self.pathDiskUsage(scratch, try self.hostPath(scratch, args.path(0)), span),
+            .path_resolve_lenient => return self.resolveLenient(scratch, args.path(0), span),
+            .path_write_new => {
+                const path = args.path(0);
+                const target = try self.hostPath(scratch, path);
+                const value = args.get(1).?;
+                const bytes = if (value == .str) value.str.bytes else value.bytes.bytes;
+                const file = std.Io.Dir.cwd().createFile(self.host.io, target, .{ .exclusive = true }) catch |err| return self.pathFailure("fs-write", err, path, span);
+                defer file.close(self.host.io);
+                file.writeStreamingAll(self.host.io, bytes) catch |err| return self.pathFailure("fs-write", err, path, span);
+                return self.successValue(.unit);
+            },
             .path_metadata, .path_is_file, .path_is_symlink => {
                 const path = try self.hostPath(scratch, args.path(0));
                 const stat = switch (hostStat(-1, path, false)) {
