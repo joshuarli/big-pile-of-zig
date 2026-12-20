@@ -125,7 +125,15 @@ test "distinct sibling objects may reuse a name" {
     try std.testing.expectEqual(@as(usize, 10), events.items.items.len);
 }
 
-test "the numeric policy follows XSH boundaries" {
+test "preserving floats distinguishes integral decimals and signed zero" {
+    var events = try eventsFor("[-0,-0.0,1e2]", .{ .preserve_floats = true });
+    defer events.deinit();
+    try std.testing.expectEqual(Event{ .integer = 0 }, events.items.items[1]);
+    try std.testing.expect(std.math.signbit(events.items.items[2].float));
+    try std.testing.expectEqual(Event{ .float = 100 }, events.items.items[3]);
+}
+
+test "the default numeric policy folds integral floats" {
     const cases = [_]struct { source: []const u8, want: Event }{
         .{ .source = "-9223372036854775808", .want = .{ .integer = std.math.minInt(i64) } },
         .{ .source = "9223372036854775807", .want = .{ .integer = std.math.maxInt(i64) } },

@@ -483,7 +483,6 @@ pub const Op = enum(u16) {
     text_lines,
     json_lines,
     json_get,
-    json_encode,
     json_decode,
     json_edit, // d is the replacement slot, or none for remove.
     pipeline_list,

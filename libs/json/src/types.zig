@@ -46,6 +46,8 @@ pub const Options = struct {
     input_limit: usize = 64 * 1024 * 1024,
     /// Report syntax and consumed-byte positions expected by XSH codec streams.
     xsh_stream_diagnostics: bool = false,
+    /// Keep numbers with a fraction or exponent as floats even when integral.
+    preserve_floats: bool = false,
 };
 
 /// One token handed to a `Sink`. Strings are borrowed from the reader's
