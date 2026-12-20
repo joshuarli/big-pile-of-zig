@@ -13486,6 +13486,35 @@ test "union patterns distinguish record shapes and maps" {
     try testing.expectEqual(@as(u8, 0), result.status);
 }
 
+test "guarded lookup skips absent maps and propagates errors before index exits" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\pure lookup(source: Map[Int]?) -> Result[Int]? {
+        \\  source?.get("a")
+        \\}
+        \\let data: Map[Int] = {["a"]: 7}
+        \\let missing: Map[Int] = {}
+        \\assert lookup(null) == null
+        \\let found = lookup(data)
+        \\assert found != null and found? == 7
+        \\let absent = lookup(missing)
+        \\assert absent != null and absent is Err(_)
+        \\proc choose(values: Result[List[Int], Error]) [error] -> Int {
+        \\  let ignored = values?[if true { return 1 } else { 0 }]
+        \\}
+        \\print choose(Ok([2]))
+        \\let missing_result: Result[List[Int], Error] = Err(error.failure("bad"))
+        \\assert try { choose(missing_result) } is Err(_)
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), result.status);
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("1\n", result.stdout);
+    try expectDiagnostic(state.allocator(), "pure pick(values: List[Int]?) -> Int { let ignored = values?[if true { return 1 } else { 0 }] }\n", "check.missing-return");
+    try expectDiagnostic(state.allocator(), "print ${3.is_empty()}\n", "check.unknown-method");
+}
+
 test "guarded keys preserve absence through list emptiness" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

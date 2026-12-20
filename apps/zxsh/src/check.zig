@@ -8084,7 +8084,7 @@ const Checker = struct {
             else
                 false;
             if (returns_on_first_item) try self.facts.first_item_returns.put(self.arena, stmt, {});
-            if (alwaysReturns(stmt) or returns_on_first_item) self.ctx.return_reachable = false;
+            if (alwaysReturns(stmt) or returns_on_first_item or exitingSelection(&self.facts, stmt) != null) self.ctx.return_reachable = false;
             const command_unit = stmt.kind == .command and (ret == .any or
                 (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .any));
             if (last and ret != .unit and ret != .poison and self.ctx.return_reachable and !command_unit and return_item != .unit) {
@@ -10191,7 +10191,7 @@ const Checker = struct {
             try self.err("check.pure-effect", message, stmt.span, message);
         } else try self.requireEffect(.env, stmt.span, "context scopes requires the `env` effect");
         switch (exit) {
-            .propagate => try self.requirePropagation(stmt.span),
+            .propagate => if (!self.ctx.in_recovery) try self.requirePropagation(stmt.span),
             .statement => {
                 try self.noteInferredFailure(.ordinary, stmt.span);
                 if (kind == .tempdir and self.ctx.kind != .pure and !self.ctx.in_recovery) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
@@ -19158,6 +19158,12 @@ const Checker = struct {
             return .str;
         }
         if (try self.recordGetType(e, m, receiver)) |result| return result;
+        const guarded_map = if (guardedRecordReceiver(m)) |source| blk: {
+            const view = self.facts.table.view();
+            if (m.args.len != 1 or m.named.len != 0 or !view.isOptional(receiver) or view.desc(view.present(receiver)) != .map) break :blk null;
+            receiver = view.present(receiver);
+            break :blk source;
+        } else null;
         if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
             const map = self.facts.table.desc(receiver).map;
             try self.checkLookupOutput(e.span, map.value, expected, propagated);
@@ -19181,7 +19187,12 @@ const Checker = struct {
                 try self.mismatch(m.args[0].span, map.key, key);
             }
             self.facts.builtins[e.id] = .map_get;
-            return self.facts.table.result(self.arena, map.value);
+            const result = try self.facts.table.result(self.arena, map.value);
+            if (guarded_map) |source| {
+                try self.facts.guarded_method_receivers.put(self.arena, e.id, source);
+                return self.facts.table.optional(self.arena, result);
+            }
+            return result;
         }
         if (receiver == .proc_handle and std.mem.eql(u8, m.name, "call")) {
             if (self.ctx.kind == .pure) {
@@ -19533,6 +19544,11 @@ const Checker = struct {
             if (receiver == .any) return self.rejectAnyUse(m.receiver.span, "a method receiver");
             if (self.facts.table.view().isUnion(receiver)) {
                 try self.unionNarrow(e.span, receiver, try self.diags.fmt("calling `{s}`", .{m.name}));
+                return .poison;
+            }
+            if (std.mem.eql(u8, m.name, "is_empty") and (self.facts.table.view().isRecord(receiver) or receiver == .path or receiver == .int or receiver == .float or receiver == .bool or receiver == .uint or receiver == .duration)) {
+                const name = try self.valueTypeName(receiver);
+                try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on {s}", .{ m.name, name }), e.span, try self.diags.fmt("`{s}` is not defined for {s}", .{ m.name, name }));
                 return .poison;
             }
             if (try self.rejectPercentDecodeReceiver(e, receiver)) return .poison;
@@ -32117,6 +32133,35 @@ fn armsContain(expression: *const ast.Expr, comptime matches: fn (*const ast.Stm
 }
 
 const ControlTargets = struct { callable: bool = true, loop: bool = true, scope_value: bool = false };
+
+const ExitingSelection = struct {
+    target: *const ast.Expr,
+    prior: ?*const ast.Expr,
+    exit: *const ast.Block,
+};
+
+pub fn exitingSelection(facts: *const Facts, stmt: *const ast.Stmt) ?ExitingSelection {
+    if (stmt.kind != .let) return null;
+    const expr = unparen(stmt.kind.let.value);
+    const target, const first, const second = switch (expr.kind) {
+        .index => |index| if (index.access == .guarded) .{ index.target, @as(?*const ast.Expr, index.index), @as(?*const ast.Expr, null) } else return null,
+        .slice => |slice| if (slice.access == .guarded) .{ slice.target, @as(?*const ast.Expr, slice.start), @as(?*const ast.Expr, slice.end) } else return null,
+        else => return null,
+    };
+    switch (facts.table.desc(facts.types[target.id])) {
+        .result, .typed_result => {},
+        else => return null,
+    }
+    for ([_]?*const ast.Expr{ first, second }, 0..) |operand, i| {
+        const bound = unparen(operand orelse continue);
+        if (bound.kind != .if_expr) continue;
+        const branch = bound.kind.if_expr;
+        const selected = ast.literalBool(branch.cond) orelse continue;
+        const body = if (selected) branch.then else branch.otherwise;
+        if (diverges(body)) return .{ .target = target, .prior = if (i == 0) null else first, .exit = body };
+    }
+    return null;
+}
 
 pub fn withExpressionDiverges(expression: *const ast.Expr) bool {
     return withExpressionDivergesWithTargets(expression, .{});

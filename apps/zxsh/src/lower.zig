@@ -965,6 +965,13 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .ret, .a = slot });
                 break;
             }
+            if (check.exitingSelection(self.facts, s)) |selection| {
+                const receiver = try self.expr(selection.target);
+                _ = try self.beginGuardedSelection(receiver, self.typeOf(s.kind.let.value), selection.target.span);
+                if (selection.prior) |prior| _ = try self.expr(prior);
+                try self.block(selection.exit);
+                break;
+            }
             try self.stmt(s);
             if (statementReturns(s) or self.facts.first_item_returns.contains(s)) break;
         } else {
@@ -5798,6 +5805,11 @@ const Lowerer = struct {
                     return updated;
                 }
                 if (lookup_builtin == .map_get and self.facts.table.desc(self.slots.items[receiver]) != .list) {
+                    if (guarded_receiver != null) {
+                        const guard = try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span);
+                        const selected = try self.mapLookup(.map_get, guard.present, m.args[0], self.facts.table.view().present(self.typeOf(e)), try self.spanPair(e.span, e.span));
+                        return self.finishGuardedSelection(guard, selected);
+                    }
                     return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span));
                 }
                 if (lookup_builtin == .list_get or lookup_builtin == .map_get) {
