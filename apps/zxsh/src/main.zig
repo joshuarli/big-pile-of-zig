@@ -142,7 +142,8 @@ noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Envi
     };
     const show_help = !faked and (rest.len == 0 or std.mem.eql(u8, rest[0], "--help") or std.mem.eql(u8, rest[0], "-h"));
     const startup = !faked and rest.len != 0 and std.mem.eql(u8, rest[0], "--startup");
-    if (show_help or startup) {
+    const version = !faked and rest.len != 0 and (std.mem.eql(u8, rest[0], "--version") or std.mem.eql(u8, rest[0], "-V"));
+    if (show_help or startup or version) {
         for (rest, 1..) |argument, index| {
             if (std.unicode.utf8ValidateSlice(argument)) continue;
             try err.interface.print("xsh: argument {d} is not valid UTF-8\n", .{index});
@@ -155,9 +156,14 @@ noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Envi
             return 0;
         }
         if (rest.len != 1) {
-            try err.interface.writeAll("xsh: --startup does not take arguments\n");
+            try err.interface.print("xsh: {s} does not take arguments\n", .{rest[0]});
             try err.interface.flush();
             return 2;
+        }
+        if (version) {
+            try script_out.interface.writeAll("xsh 0.0.1\n");
+            try script_out.interface.flush();
+            return 0;
         }
     }
     const leading_separator = rest.len != 0 and std.mem.eql(u8, rest[0], "--");
@@ -173,11 +179,6 @@ noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Envi
         return 2;
     }
     if (!faked and !leading_separator and !startup) {
-        if (std.mem.eql(u8, rest[0], "--version") or std.mem.eql(u8, rest[0], "-V")) {
-            try script_out.interface.writeAll("xsh 0.0.0\n");
-            try script_out.interface.flush();
-            return 0;
-        }
         if (optionError(rest[0])) |message| {
             try err.interface.print("xsh: {s}\n", .{message});
             try err.interface.flush();
