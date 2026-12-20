@@ -1136,7 +1136,7 @@ fn ViewFor(comptime Descriptor: type) type {
             .int => .int,
             .str => .str,
             .bool => .bool,
-            .any => if (position == .parameter) .any else null,
+            .any => .any,
             .path => if (position == .parameter) .path else null,
             else => switch (self.rawDesc(t)) {
                 .list => |element| if (element == .int) .int_list else null,

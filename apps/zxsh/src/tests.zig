@@ -12303,6 +12303,107 @@ test "module identity keeps initialized handles across reentry and reloads chang
     try runDynamicModuleUnderAllocator(testing.allocator, p, root, "1\n1\n2\n1\n");
 }
 
+test "dynamic module Any returns own nested fields across reload and cache hits" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\##! First generation.
+        \\## Original key.
+        \\export pure make(n: Int) -> Any { {items: [{original: n}]} }
+    });
+    const file = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Plugin = module { export pure make(n: Int) -> Any }
+        \\type Narrow = module { export pure make(n: Int) -> Int }
+        \\proc load_data(n: Int) -> Any { module.load(Path(args[0]))?.require(Plugin)?.make(n) }
+        \\assert module.load(Path(args[0]))?.require(Narrow) is Err(_)
+        \\let old = load_data(1)
+        \\Path(args[0]).write("##! Second.\ntype Row = {fresh: Int}\n## Concrete result.\nexport pure make(n: Int) -> Row { {fresh: n} }\n")?
+        \\let child = module.load(Path(args[0]))?.require(Plugin)?
+        \\let cached = utils.cache(child.make, [2])
+        \\print json.encode(utils.cache(child.make, [2]))?
+        \\print json.encode(child.make(3))?
+        \\print json.encode(old)?
+        \\print json.encode(cached)?
+    , .run);
+    try testing.expect(p == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, p, file,
+        \\{"fresh":2}
+        \\{"fresh":3}
+        \\{"items":[{"original":1}]}
+        \\{"fresh":2}
+        \\
+    );
+}
+
+test "dynamic module Any returns preserve Unit instead of null" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\##! Unit.
+        \\## A no-op.
+        \\export proc ready() [] -> Unit { }
+    });
+    const file = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Plugin = module { export proc ready() [] -> Any }
+        \\let child = module.load(Path(args[0]))?.require(Plugin)?
+        \\assert json.encode(child.ready()) is Err(_)
+    , .run);
+    try testing.expect(p == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, p, file, "");
+}
+
+test "dynamic module Any returns refuse nested foreign handles with and without caching" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\##! Foreign function.
+        \\pure answer() -> Int { 42 }
+        \\## Returns a handle inside a record.
+        \\export pure make(n: Int) -> Any {
+        \\  let handle: Pure = answer
+        \\  {data: [n], hidden: handle}
+        \\}
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const prefix =
+        \\type Plugin = module { export pure make(n: Int) -> Any }
+        \\let child = module.load(p"child.xsh")?.require(Plugin)?
+        \\
+    ;
+    for ([_][]const u8{ "let _ = child.make(1)", "let _ = utils.cache(child.make, [1])" }) |tail| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = try std.mem.concat(arena, u8, &.{ prefix, tail, "\n" }) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "main.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, ran.term);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "this value cannot yet cross a dynamic module boundary") != null);
+    }
+}
+
+test "dynamic module Any returns cannot target a concrete destination in verified IR" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\type Plugin = module { export pure make() -> Any }
+        \\let child = module.load(p"child.xsh")?.require(Plugin)?
+        \\let item = child.make()
+    );
+    var changed = try Mutable.init(arena, program);
+    const call = changed.code[changed.find(0, .module_call)];
+    changed.slot_types[changed.functions[0].slots.start + call.a] = .int;
+    try expectRejected(arena, changed.program(), "bad module call result");
+}
+
 test "nested module initialization unwinds a cycle and releases a retained chain" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

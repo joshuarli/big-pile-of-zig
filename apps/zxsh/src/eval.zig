@@ -17993,7 +17993,8 @@ const Machine = struct {
                 if (difference == null and method.kind == .proc and method.effects != null and found.effects != method.effects) {
                     difference = try std.fmt.allocPrint(arena, "the effects are {s}, the contract declares {s}", .{ try moduleEffects(arena, found.effects), try moduleEffects(arena, method.effects) });
                 }
-                if (difference == null and child_types.moduleCallType(function.ret, .result) != caller_types.moduleCallType(method.ret, .result)) {
+                // A concrete export can satisfy an Any return, never the reverse.
+                if (difference == null and method.ret != .any and child_types.moduleCallType(function.ret, .result) != caller_types.moduleCallType(method.ret, .result)) {
                     const got_name = try (ir.types.View{ .descs = program.types }).name(arena, function.ret);
                     const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, method.ret);
                     difference = try std.fmt.allocPrint(arena, "the return type is {s}, the contract declares {s}", .{ got_name, want_name });
@@ -20789,7 +20790,8 @@ const Machine = struct {
             return;
         }
         try owner.newFrame(target, ir.none, ir.none);
-        owner.frames.items[0].boxes_unit = call.cache_key != null and owner.p.functions[target].ret == .unit;
+        // An Any contract observes Unit as a value, distinct from null.
+        owner.frames.items[0].boxes_unit = owner.p.functions[target].ret == .unit;
         @memcpy(owner.slotsOf(owner.frames.items[0])[0..call.resolved.len], call.resolved);
         @memset(call.resolved, .none);
         call.awaiting = null;
@@ -20820,12 +20822,13 @@ const Machine = struct {
                 if (call.awaiting) |index| {
                     call.resolved[index] = try self.takeChildReturn(owner);
                     try self.advanceModuleCall();
-                } else if (call.cache_key) |key| {
-                    const value = try self.takeChildReturn(owner);
+                } else {
+                    const target = owner.p.exports[call.export_index].function.?;
+                    const value = try self.takeModuleReturn(owner, owner.p.functions[target].ret, inst.span, call.cache_key != null);
                     errdefer self.release(value);
-                    try self.saveCachedCall(key, value, task.child);
+                    if (call.cache_key) |key| try self.saveCachedCall(key, value, task.child);
                     self.store(dest, value);
-                } else self.store(dest, try self.takeModuleReturn(owner, inst.span));
+                }
             },
         }
         return .next;
@@ -24526,8 +24529,17 @@ const Machine = struct {
         return self.fail(.{ .rendered = try self.arena.dupe(u8, try child.renderFailure()) });
     }
 
-    fn takeModuleReturn(self: *Machine, owner: *Machine, span: u32) (Error || error{Failed})!Slot {
+    fn takeModuleReturn(self: *Machine, owner: *Machine, ret: ir.Type, span: u32, cached: bool) (Error || error{Failed})!Slot {
         const value = try self.takeChildReturn(owner);
+        // Any can also hide a concrete export with no typed transport.
+        // Detach data (including record keys) before the child image can be
+        // replaced, and never expose child-local handles through the cache.
+        const types: ir.types.View = .{ .descs = owner.p.types };
+        if (ret == .any or types.moduleCallType(ret, .result) == null) {
+            defer owner.release(value);
+            return self.copyModuleData(value, span, 0);
+        }
+        if (cached) return value;
         switch (value) {
             .str => |part| if (part.obj == null) return self.ownStr(try self.heap.dupe(u8, part.bytes)),
             .result_ok => |ok| if (ok) |result| {
