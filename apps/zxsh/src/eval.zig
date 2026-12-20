@@ -9904,6 +9904,12 @@ const Machine = struct {
     fn netAwait(self: *Machine, operation: *net_transport.Operation) error{ Failed, WithinExpired, ShutdownPending }!void {
         const transport = self.net_runtime.?;
         while (transport.poll(&.{operation}) == null) {
+            if (self.parallel_worker != null and shutdown.requested() and !self.shutdown_handled and !self.inCleanup() and !self.unwindingDeadline()) {
+                const span = operation.span;
+                transport.release(operation);
+                self.shutdown_handled = true;
+                return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "network work was canceled by a signal", .span = span } });
+            }
             self.checkInputWait() catch |err| {
                 transport.release(operation);
                 return err;

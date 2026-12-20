@@ -492,6 +492,30 @@ fn deadlineAt(ns: ?u64) Deadline {
     return .{ .nanoseconds = @min(value, std.math.maxInt(u64) - 1) };
 }
 
+/// Threaded installs process-wide SIGIO and SIGPIPE handlers. Overlapping
+/// clients must restore them only when the last transport has joined.
+const NetworkIo = struct {
+    const sync = Io.Threaded.global_single_threaded.io();
+    var mutex: Io.Mutex = .init;
+    var clients: usize = 0;
+    var threaded: Io.Threaded = undefined;
+
+    fn acquire() *Io.Threaded {
+        mutex.lockUncancelable(sync);
+        defer mutex.unlock(sync);
+        if (clients == 0) threaded = .init(std.heap.smp_allocator, .{});
+        clients += 1;
+        return &threaded;
+    }
+
+    fn release() void {
+        mutex.lockUncancelable(sync);
+        defer mutex.unlock(sync);
+        clients -= 1;
+        if (clients == 0) threaded.deinit();
+    }
+};
+
 /// The pools of one evaluator, one per agent: a pool name with its trust
 /// settings. Each keeps idle HTTP/1 connections per origin.
 pub const Client = struct {
@@ -505,10 +529,8 @@ pub const Client = struct {
     /// Numbers the staging files of this evaluator's downloads.
     next_download: std.atomic.Value(u64) = .init(0),
 
-    pub fn init(gpa: Allocator) Error!Client {
-        const threaded = try gpa.create(Io.Threaded);
-        threaded.* = .init(std.heap.smp_allocator, .{});
-        return .{ .gpa = gpa, .threaded = threaded };
+    pub fn init(gpa: Allocator) Client {
+        return .{ .gpa = gpa, .threaded = NetworkIo.acquire() };
     }
 
     pub fn deinit(self: *Client) void {
@@ -516,8 +538,7 @@ pub const Client = struct {
         self.agents.deinit(self.gpa);
         for (self.pools.items) |pool| self.gpa.free(pool.name);
         self.pools.deinit(self.gpa);
-        self.threaded.deinit();
-        self.gpa.destroy(self.threaded);
+        NetworkIo.release();
         self.* = undefined;
     }
 

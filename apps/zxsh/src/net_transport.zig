@@ -76,8 +76,7 @@ pub const Transport = struct {
 
     pub fn create() error{OutOfMemory}!*Transport {
         const self = try gpa.create(Transport);
-        errdefer gpa.destroy(self);
-        self.* = .{ .client = try host_http.Client.init(gpa) };
+        self.* = .{ .client = host_http.Client.init(gpa) };
         return self;
     }
 
@@ -292,6 +291,23 @@ test "a request is copied with every borrowed slice" {
     name[0] = 'y';
     try std.testing.expectEqualStrings("x-one", copy.headers[0].name);
     try std.testing.expectEqualStrings("/tmp/out", copy.transfer.download.dest);
+}
+
+test "overlapping transports share signal ownership and keep independent pools" {
+    const first = try Transport.create();
+    const second = Transport.create() catch |err| {
+        first.destroy();
+        return err;
+    };
+    defer second.destroy();
+    const shared = first.client.threaded;
+    first.destroy();
+    try std.testing.expect(shared == second.client.threaded);
+    const third = try Transport.create();
+    defer third.destroy();
+    try std.testing.expect(shared == third.client.threaded);
+    try second.client.configurePool("example", .{});
+    try std.testing.expectEqual(@as(usize, 0), third.client.pools.items.len);
 }
 
 test "one idle network worker covers only one queued transfer" {
