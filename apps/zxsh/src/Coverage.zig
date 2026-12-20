@@ -269,9 +269,10 @@ fn render(self: *Coverage) ![]const u8 {
 
 extern "c" fn strerror(c_int) [*:0]const u8;
 
-fn writeFailure(self: Coverage, path: Id, code: std.posix.E) ![]const u8 {
+fn writeFailure(self: Coverage, path: Id, code: std.posix.E) !?[]const u8 {
     const number = @intFromEnum(code);
-    return std.fmt.allocPrint(self.arena, "failed to write coverage JSON '{s}': {s} (os error {d})", .{ path, std.mem.span(strerror(@intCast(number))), number });
+    const message = try std.fmt.allocPrint(self.arena, "failed to write coverage JSON '{s}': {s} (os error {d})", .{ path, std.mem.span(strerror(@intCast(number))), number });
+    return message;
 }
 
 /// A report failure belongs to the run. Its message lives in the supervisor
@@ -282,23 +283,24 @@ pub fn write(self: *Coverage, io: std.Io) !?[]const u8 {
     const report = try self.render();
     if (std.fs.path.dirname(path)) |parent| {
         std.Io.Dir.cwd().createDirPath(io, parent) catch |err| {
-            return try std.fmt.allocPrint(self.arena, "failed to create coverage JSON directory '{s}': {s}", .{ parent, @errorName(err) });
+            const message = try std.fmt.allocPrint(self.arena, "failed to create coverage JSON directory '{s}': {s}", .{ parent, @errorName(err) });
+            return message;
         };
     }
     const target = try self.arena.dupeSentinel(u8, path, 0);
     const fd = std.c.open(target, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true, .CLOEXEC = true, .NONBLOCK = true }, @as(std.c.mode_t, 0o666));
-    if (fd < 0) return try self.writeFailure(path, std.posix.errno(fd));
+    if (fd < 0) return self.writeFailure(path, std.posix.errno(fd));
     defer _ = std.c.close(fd);
     for ([_][]const u8{ report, "\n" }) |part| {
         var rest = part;
         while (rest.len != 0) {
             const n = std.c.write(fd, rest.ptr, rest.len);
             switch (std.posix.errno(n)) {
-                .SUCCESS => if (n == 0) return try self.writeFailure(path, .IO) else {
+                .SUCCESS => if (n == 0) return self.writeFailure(path, .IO) else {
                     rest = rest[@intCast(n)..];
                 },
                 .INTR => continue,
-                else => |code| return try self.writeFailure(path, code),
+                else => |code| return self.writeFailure(path, code),
             }
         }
     }
