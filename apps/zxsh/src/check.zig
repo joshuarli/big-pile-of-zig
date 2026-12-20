@@ -7698,7 +7698,7 @@ const Checker = struct {
                 } else if (ty != .unit and ty != .poison) try self.unsupported(stmt.span, "an inferred return type");
                 continue;
             }
-            if (last and self.ctx.inferred_proc and stmt.kind == .env_scope and !stmt.kind.env_scope.propagated and endsInValue(stmt.kind.env_scope.body)) {
+            if (last and self.ctx.inferred_proc and stmt.kind == .env_scope and endsInValue(stmt.kind.env_scope.body)) {
                 const result = try self.checkScopeTail(stmt, null);
                 try self.joinReturn(result, stmt.span, false);
                 continue;
@@ -7881,7 +7881,7 @@ const Checker = struct {
         }
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and body.stmts.len != 0) {
             const tail = body.stmts[body.stmts.len - 1];
-            if (tail.kind != .expr and !self.facts.result_env_scopes.contains(tail) and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and !self.facts.first_item_returns.contains(tail) and self.ctx.inferred_type != null) {
+            if (tail.kind != .expr and !self.facts.result_env_scopes.contains(tail) and !self.facts.value_env_scopes.contains(tail) and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and !self.facts.first_item_returns.contains(tail) and self.ctx.inferred_type != null) {
                 self.ctx.inferred_type = try self.joinCompletions(self.ctx.inferred_type.?, .unit, body.span);
             }
         }
@@ -18530,10 +18530,7 @@ const Checker = struct {
                 if (push) {
                     const item = self.itemOf(receiver);
                     const actual = try self.checkExpr(m.args[0]);
-                    const open_initializer = if (self.ctx.func) |function| for (self.facts.funcs[function].empty_collection_initializers.items) |initializer| {
-                        if (initializer.item == item) break true;
-                    } else false else false;
-                    if (open_initializer and actual == .any) {
+                    if (self.isEmptyInitializerItem(item) and actual == .any) {
                         try self.facts.funcs[self.ctx.func.?].dynamic_push_items.append(self.arena, item);
                     } else try self.unifyTypes(item, actual, m.args[0].span);
                 } else try self.checkConvertedArgument(m.args[0], receiver, .expression);
@@ -19360,6 +19357,14 @@ const Checker = struct {
             .note = "lists are values: append to a `var` with `items += [value]`, or build a new list with `.push(value)`",
         });
         return true;
+    }
+
+    fn isEmptyInitializerItem(self: *const Checker, item: Type) bool {
+        const function = self.ctx.func orelse return false;
+        for (self.facts.funcs[function].empty_collection_initializers.items) |initializer| {
+            if (initializer.item == item) return true;
+        }
+        return false;
     }
 
     fn listPushType(self: *Checker, expression: *const ast.Expr, argument: *const ast.Expr, receiver: Type) error{OutOfMemory}!Type {
@@ -23966,6 +23971,15 @@ const Checker = struct {
         }
         if (b.op == .fallback and try self.solveNullableFallback(b.lhs, rhs, b.rhs.span)) lhs = try self.solver.substitute(lhs, &.{}, &.{});
         if (b.op == .fallback) {
+            const view = self.facts.table.view();
+            if (view.fallbackPayload(lhs)) |payload| {
+                if (view.desc(payload) == .list and !self.facts.table.isOpen(payload) and
+                    view.desc(rhs) == .list and self.isEmptyInitializerItem(view.item(rhs)))
+                {
+                    try self.unifyTypes(view.item(payload), view.item(rhs), b.rhs.span);
+                    rhs = try self.solver.substitute(rhs, &.{}, &.{});
+                }
+            }
             const result = self.facts.table.desc(lhs);
             if (rhs.isScalar() and result == .result and self.facts.table.isOpen(result.result) and
                 self.facts.inferred_methods.get(unparen(b.lhs).id) == .map_get)
@@ -31395,7 +31409,16 @@ fn propagatingRunExpression(expression: *const ast.Expr) bool {
 }
 
 fn failsOrScopesEnv(stmt: *const ast.Stmt) bool {
+    // A recovery block catches propagation, but explicit fail exits the callable.
+    if (stmt.kind == .let) {
+        const value = unparen(stmt.kind.let.value);
+        if (value.kind == .recovery) return containsStatement(value.kind.recovery, explicitFailure);
+    }
     return stmt.kind == .@"fail" or stmt.kind == .env_scope;
+}
+
+fn explicitFailure(stmt: *const ast.Stmt) bool {
+    return stmt.kind == .@"fail";
 }
 
 fn scopesEnv(stmt: *const ast.Stmt) bool {

@@ -3362,6 +3362,23 @@ test "an operand is read before a right side that assigns its variable" {
     try testing.expectEqualStrings("6 3 10 ab 2 old\n", ran.stdout);
 }
 
+test "an inferred proc returns the capture record through propagated cd and env scopes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc capture(root: Path) [fs, process, env, error] {
+        \\  cd (root) {
+        \\    env ({LANG: "C"}) { run.capture --text /bin/echo paired }?
+        \\  }?
+        \\}
+        \\let observed = capture(fs.cwd()?)?
+    ;
+    const ran = try runCounted(state.allocator(), source ++ "\nprint $observed.stdout\n", &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("paired\n\n", ran.stdout);
+    try expectFirstCode(state.allocator(), source ++ "\nprint $observed.missing\n", "check.unknown-field");
+}
+
 test "a Unit environment scope tail propagates a Result Unit expression" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -3386,6 +3403,55 @@ test "a map stage can call a qualified module function" {
         \\assert items == [b"scratch", b"other"]
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "a list fallback fixes the element type of a named empty initializer" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure names(x: Any, groups: Map[Str, List[Str]]) -> List[Str] {
+        \\  let empty = []
+        \\  let items = x.require(List[Any]) ?? empty
+        \\  let missing = []
+        \\  [@groups.get("key") ?? missing, @[i.require(Str) ?? "" for i in items if i is Str]]
+        \\}
+        \\let groups: Map[Str, List[Str]] = {}
+        \\assert names(3, groups).is_empty()
+        \\assert names(["ok"], groups) == ["ok"]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(state.allocator(),
+        \\pure conflict(x: Any) -> List[Str] {
+        \\  let empty = []
+        \\  let ints = x.require(List[Int]) ?? empty
+        \\  x.require(List[Str]) ?? empty
+        \\}
+    , "check.type-mismatch");
+}
+
+test "explicit fail inside a try initializer exits the CLI command" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\cli main(ok = false) [error, io] {
+        \\  let result = try {
+        \\    fail "oops" when ! ok
+        \\    3
+        \\  }
+        \\  if let Err(e) = result { exit 1 }
+        \\  Ok()
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "validation: oops") != null);
+    try expectFirstCode(state.allocator(),
+        \\proc plain(ok: Bool) -> Unit {
+        \\  let result = try {
+        \\    fail "oops" when ! ok
+        \\    3
+        \\  }
+        \\}
+    , "check.type-mismatch");
 }
 
 test "a fallback can supply a pipeline input" {

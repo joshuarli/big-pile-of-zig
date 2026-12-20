@@ -414,6 +414,7 @@ TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 DEV_FIXTURES = {
     'dev/tests/test-aeneas-mutate.xsh': ('xsht-config.ini',),
     'dev/tests/test-device-numbers.xsh': ('xsht-config.ini',),
+    'dev/tests/test-locale-metadata.xsh': ('src/modules/locale/data.json',),
     'dev/tests/test-performance-corpus-erase-sites.xsh': ('dev/performance/corpus/erase_sites.xsh',),
     'dev/tests/test-performance-corpus-spans.xsh': (
         'dev/performance/corpus/apply_spans.xsh', 'dev/performance/corpus/append_probes.xsh'),
@@ -3268,6 +3269,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         (TEST_CHECK_INVENTORY, 'crates/xsh-registry/src/stream_parameters.rs'),
         (TEST_TOOLING_TEST, 'tests/xsh/basic.xsh'),
         (TEST_TOOLING_TEST, 'tests/xsh/stdlib/dns.xsh'),
+        ('dev/tests/test-locale-metadata.xsh', 'src/modules/locale/data.json'),
     ]
     failures = 0
     for source, fixture in cases:
