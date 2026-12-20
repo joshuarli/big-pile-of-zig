@@ -417,6 +417,9 @@ DEV_FIXTURES = {
     'dev/tests/test-aeneas-mutate.xsh': ('xsht-config.ini',),
     'dev/tests/test-device-numbers.xsh': ('xsht-config.ini',),
     'dev/tests/test-locale-metadata.xsh': ('src/modules/locale/data.json',),
+    'dev/tests/test-performance-abstraction.xsh': (
+        'dev/performance/abstraction/local-return-b.xsh', 'dev/performance/abstraction/record-b.xsh',
+        'dev/performance/abstraction/import-b.xsh'),
     'dev/tests/test-performance-corpus-erase-sites.xsh': ('dev/performance/corpus/erase_sites.xsh',),
     'dev/tests/test-performance-corpus-spans.xsh': (
         'dev/performance/corpus/apply_spans.xsh', 'dev/performance/corpus/append_probes.xsh'),
@@ -3288,6 +3291,9 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         (TEST_TOOLING_TEST, 'tests/xsh/basic.xsh'),
         (TEST_TOOLING_TEST, 'tests/xsh/stdlib/dns.xsh'),
         ('dev/tests/test-locale-metadata.xsh', 'src/modules/locale/data.json'),
+        ('dev/tests/test-performance-abstraction.xsh', 'dev/performance/abstraction/local-return-b.xsh'),
+        ('dev/tests/test-performance-abstraction.xsh', 'dev/performance/abstraction/record-b.xsh'),
+        ('dev/tests/test-performance-abstraction.xsh', 'dev/performance/abstraction/import-b.xsh'),
     ]
     failures = 0
     for source, fixture in cases:

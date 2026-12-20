@@ -16521,6 +16521,43 @@ test "an implicit callback result cannot hide a fallible proc" {
     }
 }
 
+test "named any and all stop at the decisive item and preserve empty identities" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure positive(n: Int) -> Bool { 10 / n > 0 }
+        \\pure valid(region: Any) -> Bool { region is Str }
+        \\pure check(regions: List[Any]) -> Bool { regions |> all(valid) }
+        \\assert check(["x", "y"])
+        \\assert ! check(["x", 2])
+        \\assert [1, 0] |> any(positive)
+        \\assert ! ([-1, 0] |> all(positive))
+        \\let empty: List[Int] = []
+        \\assert empty |> all(positive)
+        \\assert ! (empty |> any(positive))
+        \\print ok
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
+}
+
+test "named any and all require a closed pure predicate with matching input" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    inline for (.{ "any", "all" }) |stage| {
+        const use = "\nlet x = [1] |> " ++ stage ++ "(keep)\n";
+        try expectFirstCode(arena, "pure keep(n: Int) -> Result[Bool] { Ok(true) }" ++ use, "check.type-mismatch");
+        try expectFirstCode(arena, "pure keep(s: Str) -> Bool { true }" ++ use, "check.type-mismatch");
+        try expectFirstCode(arena, "proc keep(n: Int) [io] -> Bool { print 1; true }" ++ use, "zxsh.unsupported");
+        try expectFirstCode(arena, "pure keep(n) { true }" ++ use, "zxsh.unsupported");
+        var m = try Mutable.init(arena, try prepared(arena, "pure keep(n: Int) -> Bool { true }" ++ use));
+        const call = m.code[m.find(0, .call)];
+        m.functions[call.b].ret = .int;
+        try expectRejected(arena, m.program(), "call result slot does not match the return type");
+    }
+}
+
 test "empty list pipelines check callbacks with an inferred item type" {
     const sources = [_][]const u8{
         "[] |> each { |_| print \"unused\" }\n",

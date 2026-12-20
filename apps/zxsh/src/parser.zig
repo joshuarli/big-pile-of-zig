@@ -5303,7 +5303,6 @@ const Parser = struct {
         else if (self.isIdent("map") and probe.next().tag == .dot)
             ValueBlockStage{ .stage = .map, .tokens = 1 }
         else self.valueStage(.lparen) orelse return null;
-        if (selected.stage == .any or selected.stage == .all) return null;
         const operation = selected.stage;
         const stage = self.tok.span;
         for (0..selected.tokens) |_| self.advance();
