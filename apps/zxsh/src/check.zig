@@ -9201,6 +9201,7 @@ const Checker = struct {
                 self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
             }
             const kind = unparen(a.value).kind;
+            if (a.op == .set and self.setContext(ty) != null and (setFromEmptyList(a.value) or setConstructor(a.value) == .empty)) expected = ty;
             if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
             if (a.op == .set and kind == .if_expr and (self.facts.table.desc(ty) == .enumeration or self.facts.table.desc(ty) == .map)) expected = ty;
             if (a.op == .set and (kind == .scalar_match or kind == .variant or kind == .variant_payload or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
@@ -20236,6 +20237,7 @@ const Checker = struct {
     fn pathHostMethod(receiver: Type, name: []const u8) ?host.Call {
         if (receiver == .path) return host.find(.path_method, "Path", name);
         if (receiver == .rel_path and std.mem.eql(u8, name, "ext_or")) return .path_ext_or;
+        if (receiver == .rel_path and std.mem.eql(u8, name, "components")) return .path_components;
         return null;
     }
 

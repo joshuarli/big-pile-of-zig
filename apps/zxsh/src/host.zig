@@ -3716,8 +3716,14 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
         const shape = try shapeType(&poll_fields, table, arena);
         return shape;
     }
-    if (std.mem.eql(u8, name, "YamlNode")) return try shapeType(&yaml_node_fields, table, arena);
-    if (std.mem.eql(u8, name, "YamlSourceNode")) return try shapeType(&yaml_source_fields, table, arena);
+    if (std.mem.eql(u8, name, "YamlNode")) {
+        const shape = try shapeType(&yaml_node_fields, table, arena);
+        return shape;
+    }
+    if (std.mem.eql(u8, name, "YamlSourceNode")) {
+        const shape = try shapeType(&yaml_source_fields, table, arena);
+        return shape;
+    }
     if (std.mem.eql(u8, name, "DiffResult")) {
         const record = try shapeType(&diff_result_fields, table, arena);
         return record;

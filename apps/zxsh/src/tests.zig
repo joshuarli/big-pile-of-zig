@@ -4426,6 +4426,23 @@ test "the verifier restricts retry origin policy to retry recovery" {
     try expectRejected(arena, invalid_ordinary.program(), "bad recovery policy");
 }
 
+test "string methods distinguish canonical and compatibility normalization" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let text = "e\u{301}\u{fb01}"
+        \\assert text.nfc() == "é\u{fb01}"
+        \\assert text.nfc().nfd() == text
+        \\assert text.nfkc() == "éfi"
+        \\assert text.nfkd() == "e\u{301}fi"
+        \\assert "à\u{301}".remove_combining() == "à"
+        \\assert "à\u{301}".nfd().remove_combining() == "a"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(usize, 0), ran.stats.live_bytes);
+}
+
 test "the verifier confines character counts to strings" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
