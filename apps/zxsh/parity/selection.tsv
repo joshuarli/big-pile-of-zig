@@ -2015,6 +2015,8 @@ local/default-cycle-stream-overflow	local:cases/default-cycle-stream-overflow.xs
 local/result-match-expr-order	local:cases/result-match-expr-order.xsh	[]
 local/result-match-expr-bindings	local:cases/result-match-expr-bindings.xsh	[]
 local/result-match-expr-domain	local:cases/result-match-expr-domain.xsh	[]
+local/nested-result-arm	local:cases/nested-result-arm.xsh	[]
+local/error-enum-field	local:cases/error-enum-field.xsh	[]
 local/result-match-expr-mismatch	local:cases/result-match-expr-mismatch.xsh	[]
 local/result-match-expr-exhaustive	local:cases/result-match-expr-exhaustive.xsh	[]
 local/default-stream-order	local:cases/default-stream-order.xsh	[]

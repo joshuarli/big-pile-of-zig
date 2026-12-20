@@ -903,10 +903,6 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .ret, .a = try self.unitData(slot) });
                 break;
             };
-            if (last and self.current_return == .unit) if (self.facts.result_match_value_forms.get(s)) |expression| {
-                _ = try self.expr(expression);
-                continue;
-            };
             if (last and self.current_return != .unit and s.kind == .expr) {
                 if (check.withExpressionDiverges(s.kind.expr)) {
                     _ = try self.expr(s.kind.expr);
@@ -3119,6 +3115,10 @@ const Lowerer = struct {
         defer self.statement_span = previous_span;
         switch (s.kind) {
             .result_match => |m| {
+                if (self.facts.result_match_value_forms.get(s)) |expression| {
+                    _ = try self.expr(expression);
+                    return;
+                }
                 const plan = self.facts.result_matches.get(s).?;
                 const value = try self.expr(m.value);
                 const failed = try self.temp(.bool);
