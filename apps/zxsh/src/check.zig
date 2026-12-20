@@ -1319,8 +1319,8 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
     if (c.collection_method_without_contract and !c.producer_contracts_required and !diags.has()) {
         try c.compactGroundFailure();
     }
-    if (c.defer_cleared_read and !diags.has()) {
-        const message = "indexed IR could not encode `full_ir_verification`: a narrowed read follows a deferred cleanup that assigns it";
+    if (c.invalidated_branch_result and !diags.has()) {
+        const message = "indexed IR could not encode `full_ir_verification`: ground producer value disagrees with its checked contract";
         try c.err("compact.indexed-build", message, .{ .start = 0, .end = 1 }, message);
     }
     if (c.generic_argument_too_deep) |span| if (!diags.has()) {
@@ -1510,8 +1510,6 @@ const Narrowing = struct {
     state: NarrowingState,
     declared: Type,
     mutable: bool,
-    /// A deferred cleanup that assigns the place ran after the proof.
-    defer_cleared: bool = false,
     after_early_exit: bool = false,
 
     fn readType(fact: Narrowing) Type {
@@ -1748,7 +1746,9 @@ const Checker = struct {
     /// reaches that verifier only after checking succeeds.
     /// Where Rust reports it: the enclosing function, or the script start.
     generic_argument_too_deep: ?Span = null,
-    defer_cleared_read: bool = false,
+    assignment_target: ?Ref = null,
+    branch_reads_target: bool = false,
+    invalidated_branch_result: bool = false,
     signal_writes: std.AutoHashMapUnmanaged(u32, void) = .empty,
     early_exit_reads: std.AutoHashMapUnmanaged(u32, void) = .empty,
     env_typed_reads: std.ArrayList(u32) = .empty,
@@ -4013,38 +4013,29 @@ const Checker = struct {
             i -= 1;
             const n = self.narrowings.items[i];
             if (n.path.len == 0 and std.meta.eql(n.ref, binding.ref)) {
-                if (n.defer_cleared and n.state == .typed) self.defer_cleared_read = true;
                 return n.readType();
             }
         }
         return binding.ty;
     }
 
-    /// Deferred cleanups run when their block ends, so a proof about a place
-    /// one of them assigns no longer holds after it. Pinned XSH lets such a
-    /// read through checking and refuses it at IR verification.
     fn clearNarrowingsAssignedByDefers(self: *Checker, block: *const ast.Block) void {
-        var any = false;
+        const tail = if (self.branch_reads_target and block.stmts.len != 0) block.stmts[block.stmts.len - 1] else null;
+        const value = if (tail != null and tail.?.kind == .expr) unparen(tail.?.kind.expr) else null;
+        const binding = if (value != null and value.?.kind == .name) self.lookup(value.?.kind.name) else null;
+        const narrowed_tail = if (binding) |b| self.narrowed(b) != b.ty else false;
         for (block.stmts) |stmt| if (stmt.kind == .deferred and !stmt.kind.deferred.on_error) {
             self.clearNarrowingsAssignedIn(stmt.kind.deferred.body);
-            any = true;
         };
-        if (!any or block.stmts.len == 0) return;
-        const tail = block.stmts[block.stmts.len - 1];
-        if (tail.kind != .expr) return;
-        const value = unparen(tail.kind.expr);
-        if (value.kind != .name) return;
-        const binding = self.lookup(value.kind.name) orelse return;
-        _ = self.narrowed(binding);
+        if (narrowed_tail and self.narrowed(binding.?) == binding.?.ty) self.invalidated_branch_result = true;
     }
 
     fn clearNarrowingsAssignedIn(self: *Checker, block: *const ast.Block) void {
         for (block.stmts) |stmt| switch (stmt.kind) {
-            .assign => |a| if (a.target == null) if (self.lookup(a.name)) |binding| {
-                for (self.narrowings.items) |*n| if (n.path.len == 0 and std.meta.eql(n.ref, binding.ref)) {
-                    n.defer_cleared = true;
-                };
+            .assign => |a| if (a.target == null) {
+                if (self.facts.bindings.get(stmt)) |ref| self.invalidate(ref);
             },
+            .deferred => |cleanup| if (!cleanup.on_error) self.clearNarrowingsAssignedIn(cleanup.body),
             .@"if" => |i| {
                 self.clearNarrowingsAssignedIn(i.then);
                 if (i.otherwise) |o| switch (o) {
@@ -9128,6 +9119,9 @@ const Checker = struct {
             return;
         };
         const target_type: ?Type = binding.ty;
+        const previous_target = self.assignment_target;
+        defer self.assignment_target = previous_target;
+        self.assignment_target = binding.ref;
         var expected: ?Type = null;
         if (target_type) |ty| {
             if (a.op != .set and self.facts.table.desc(ty) == .nonempty) return self.unsupported(stmt.span, "a compound assignment to NonEmpty");
@@ -14924,6 +14918,16 @@ const Checker = struct {
                 const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
                 if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
+                const outer_branch = self.branch_reads_target;
+                defer self.branch_reads_target = outer_branch;
+                if (self.assignment_target) |target| if (i.cond.kind == .binary) {
+                    const comparison = i.cond.kind.binary;
+                    for ([_]*const ast.Expr{ comparison.lhs, comparison.rhs }) |operand| {
+                        if (operand.kind != .field) continue;
+                        const place = try self.projection(operand) orelse continue;
+                        if (std.meta.eql(place.ref, target)) self.branch_reads_target = true;
+                    }
+                };
                 const diagnostics_start = self.diags.items.items.len;
                 const view = self.facts.table.view();
                 const want = if (result_expected) |ty|
