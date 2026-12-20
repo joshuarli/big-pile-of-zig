@@ -24339,3 +24339,35 @@ test "bounded integers validate inputs and widen arithmetic" {
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
+
+test "api selectors distinguish constructor references and validate batches before writing" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const api = @import("xsht_api.zig");
+    var out = std.Io.Writer.Allocating.init(arena);
+    var err = std.Io.Writer.Allocating.init(arena);
+    try testing.expectEqual(2, try api.run(arena, testing.io, &out.writer, &err.writer, &.{ "module:json", "api:bad" }));
+    try testing.expectEqualStrings("", out.written());
+    try testing.expectEqualStrings("xsht api: invalid API query 'api:bad'; expected NAME.MEMBER\n", err.written());
+
+    try testing.expectEqual(1, try api.run(arena, testing.io, &out.writer, &err.writer, &.{
+        "--strict", "--format=jsonl", "method:Map.constructor", "method:Map", "search:enum.archive.Format", "enum:archive.Format",
+    }));
+    var lines = std.mem.tokenizeScalar(u8, out.written(), '\n');
+    const Response = struct { status: []const u8, matches: []const struct { id: []const u8 } };
+    for ([_][]const u8{ "missing", "matches", "missing", "exact" }, 0..) |status, i| {
+        const response = try std.json.parseFromSliceLeaky(Response, arena, lines.next().?, .{ .ignore_unknown_fields = true });
+        try testing.expectEqualStrings(status, response.status);
+        if (i == 1) {
+            var constructor = false;
+            for (response.matches, 0..) |item, j| {
+                if (std.mem.eql(u8, item.id, "method.Map.constructor")) constructor = true;
+                if (j > 0) try testing.expect(std.mem.lessThan(u8, response.matches[j - 1].id, item.id));
+            }
+            try testing.expect(constructor);
+        }
+        if (i == 3) try testing.expectEqualStrings("enum.archive.Format", response.matches[0].id);
+    }
+    try testing.expect(lines.next() == null);
+}

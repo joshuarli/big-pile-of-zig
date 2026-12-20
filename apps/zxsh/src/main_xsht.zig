@@ -110,7 +110,7 @@ fn isHelp(arg: []const u8) bool {
 }
 
 fn unsupportedCommand(command: []const u8) bool {
-    const commands = [_][]const u8{ "profile", "frontend-stats", "runtime-stats", "api", "ir-tags" };
+    const commands = [_][]const u8{ "profile", "frontend-stats", "runtime-stats", "ir-tags" };
     for (commands) |name| if (std.mem.eql(u8, command, name)) return true;
     return false;
 }
@@ -183,6 +183,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
             return 0;
         }
     }
+    if (std.mem.eql(u8, command, "api")) return @import("xsht_api.zig").run(arena, io, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "grammar")) return xsht_reference.grammar(arena, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "highlight")) return highlight(arena, io, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "ast")) return inspectSyntax(arena, io, &out.interface, &err.interface, args);
@@ -2022,7 +2023,7 @@ fn editHandlerHeaders(arena: std.mem.Allocator, io: std.Io, env: *const std.proc
     };
 }
 
-fn fileErrorMessage(failure: anyerror) []const u8 {
+pub fn fileErrorMessage(failure: anyerror) []const u8 {
     return switch (failure) {
         error.FileNotFound => "No such file or directory (os error 2)",
         error.AccessDenied => "Permission denied (os error 13)",

@@ -1,0 +1,1131 @@
+XSH API summary
+standard modules: 45
+module functions: 532
+module overloads: 551
+method receivers: 25
+methods: 240
+method overloads: 249
+standard records: 111
+language reference items: 147
+total queryable items: 1075
+documented items: 1075
+
+modules
+├── applet (8 items)
+│   ├── current_euid (1 overload)
+│   ├── current_exe (1 overload)
+│   ├── hash_password (1 overload)
+│   ├── login_session (1 overload)
+│   ├── su_session (1 overload)
+│   ├── sulogin_session (1 overload)
+│   ├── test_host (1 overload)
+│   └── verify_password (1 overload)
+├── archive (6 items)
+│   ├── compress (1 overload)
+│   ├── create (1 overload)
+│   ├── decompress (1 overload)
+│   ├── decompress_bytes (1 overload)
+│   ├── extract (1 overload)
+│   └── list (1 overload)
+├── bytes (18 items)
+│   ├── concat (1 overload)
+│   ├── copy (1 overload)
+│   ├── copy_file (1 overload)
+│   ├── from_ints (1 overload)
+│   ├── from_text (1 overload)
+│   ├── human (1 overload)
+│   ├── pack_be (1 overload)
+│   ├── pack_le (1 overload)
+│   ├── read_at (1 overload)
+│   ├── repeat_prefix_count (1 overload)
+│   ├── resize (1 overload)
+│   ├── squeeze (1 overload)
+│   ├── unpack_be (1 overload)
+│   ├── unpack_float (1 overload)
+│   ├── unpack_le (1 overload)
+│   ├── write_at (1 overload)
+│   ├── zero (1 overload)
+│   └── zero_at (1 overload)
+├── cli (6 items)
+│   ├── applet (1 overload)
+│   ├── commands (2 overloads)
+│   ├── parse (1 overload)
+│   ├── parse_full (1 overload)
+│   ├── tokens (1 overload)
+│   └── usage (1 overload)
+├── codec (14 items)
+│   ├── decode (1 overload)
+│   ├── decode_all (1 overload)
+│   ├── decode_all_bytes (1 overload)
+│   ├── decode_as (1 overload)
+│   ├── decode_bytes (1 overload)
+│   ├── encode (1 overload)
+│   ├── encode_all (1 overload)
+│   ├── encode_all_bytes (1 overload)
+│   ├── encode_bytes (1 overload)
+│   ├── formats (1 overload)
+│   ├── read (1 overload)
+│   ├── read_all (1 overload)
+│   ├── read_as (1 overload)
+│   └── write (1 overload)
+├── compression (2 items)
+│   ├── gzip_name (1 overload)
+│   └── transform (1 overload)
+├── cpu (1 items)
+│   └── count (1 overload)
+├── crypto (1 items)
+│   └── ed25519_verify (1 overload)
+├── csv (4 items)
+│   ├── decode (1 overload)
+│   ├── encode (1 overload)
+│   ├── read (1 overload)
+│   └── write (1 overload)
+├── diff (1 items)
+│   └── unified (1 overload)
+├── dns (4 items)
+│   ├── lookup (1 overload)
+│   ├── nameservers (1 overload)
+│   ├── resolve_host (1 overload)
+│   └── reverse (1 overload)
+├── elf (1 items)
+│   └── inspect (1 overload)
+├── env (9 items)
+│   ├── bool (1 overload)
+│   ├── entries (1 overload)
+│   ├── get (1 overload)
+│   ├── get_or (1 overload)
+│   ├── int (1 overload)
+│   ├── list (1 overload)
+│   ├── path (1 overload)
+│   ├── path_entries (1 overload)
+│   └── path_list (1 overload)
+├── error (2 items)
+│   ├── fail (1 overload)
+│   └── failure (1 overload)
+├── fs (63 items)
+│   ├── access (1 overload)
+│   ├── chgrp (1 overload)
+│   ├── children (1 overload)
+│   ├── chown (1 overload)
+│   ├── copy_file (1 overload)
+│   ├── copy_tree (1 overload)
+│   ├── cwd (1 overload)
+│   ├── data_ranges (1 overload)
+│   ├── dev_major (1 overload)
+│   ├── dev_minor (1 overload)
+│   ├── dirs (1 overload)
+│   ├── executable (1 overload)
+│   ├── files (1 overload)
+│   ├── filesystem_stats (1 overload)
+│   ├── fsync (1 overload)
+│   ├── gitroot (1 overload)
+│   ├── group_executable (1 overload)
+│   ├── install (1 overload)
+│   ├── install_as (1 overload)
+│   ├── link (1 overload)
+│   ├── lock (1 overload)
+│   ├── lock_identity (1 overload)
+│   ├── makedev (1 overload)
+│   ├── mkfifo (1 overload)
+│   ├── mknod (1 overload)
+│   ├── mount_for (1 overload)
+│   ├── mounts (1 overload)
+│   ├── open_root (1 overload)
+│   ├── other_executable (1 overload)
+│   ├── owner_executable (1 overload)
+│   ├── path_limits (1 overload)
+│   ├── project_root (1 overload)
+│   ├── remove_manifest (1 overload)
+│   ├── rename_exchange (1 overload)
+│   ├── rename_noreplace (1 overload)
+│   ├── rewrite_locked (1 overload)
+│   ├── root_install_file (1 overload)
+│   ├── root_install_file_sha256 (1 overload)
+│   ├── scan (1 overload)
+│   ├── set_owner (1 overload)
+│   ├── set_times (1 overload)
+│   ├── setgid (1 overload)
+│   ├── setuid (1 overload)
+│   ├── stat (1 overload)
+│   ├── statvfs (1 overload)
+│   ├── sticky (1 overload)
+│   ├── symlink (1 overload)
+│   ├── sync (1 overload)
+│   ├── sync_path (1 overload)
+│   ├── temp_sibling (1 overload)
+│   ├── tempdir (1 overload)
+│   ├── tempdir_in (1 overload)
+│   ├── tempfile (1 overload)
+│   ├── umask (1 overload)
+│   ├── unlock (1 overload)
+│   ├── user_root (1 overload)
+│   ├── walk (1 overload)
+│   ├── watch (1 overload)
+│   ├── world_writable (1 overload)
+│   ├── xattr_get (1 overload)
+│   ├── xattr_list (1 overload)
+│   ├── xattr_remove (1 overload)
+│   └── xattr_set (1 overload)
+├── group (5 items)
+│   ├── add (1 overload)
+│   ├── by_gid (1 overload)
+│   ├── current (1 overload)
+│   ├── lookup (1 overload)
+│   └── remove (1 overload)
+├── hash (13 items)
+│   ├── checksum (1 overload)
+│   ├── checksum_stdin (1 overload)
+│   ├── crc32 (1 overload)
+│   ├── crc32c (1 overload)
+│   ├── digest_file (1 overload)
+│   ├── digest_stdin (1 overload)
+│   ├── digest_stream (1 overload)
+│   ├── md5 (2 overloads)
+│   ├── parse_check_line (1 overload)
+│   ├── sha1 (2 overloads)
+│   ├── sha256 (2 overloads)
+│   ├── sha512 (2 overloads)
+│   └── verify_file (1 overload)
+├── ini (4 items)
+│   ├── decode (1 overload)
+│   ├── encode (1 overload)
+│   ├── read (1 overload)
+│   └── write (1 overload)
+├── io (10 items)
+│   ├── flush_stderr (1 overload)
+│   ├── flush_stdout (1 overload)
+│   ├── stdin_bytes (1 overload)
+│   ├── stdin_line (1 overload)
+│   ├── stdin_read (1 overload)
+│   ├── stdin_text (1 overload)
+│   ├── write_stderr (1 overload)
+│   ├── write_stderr_bytes (1 overload)
+│   ├── write_stdout (1 overload)
+│   └── write_stdout_bytes (1 overload)
+├── json (10 items)
+│   ├── declared_keys (1 overload)
+│   ├── decode (1 overload)
+│   ├── encode (1 overload)
+│   ├── encode_lines (1 overload)
+│   ├── get (2 overloads)
+│   ├── read (1 overload)
+│   ├── remove (1 overload)
+│   ├── set (1 overload)
+│   ├── write (1 overload)
+│   └── write_lines (1 overload)
+├── linux (127 items)
+│   ├── accept (1 overload)
+│   ├── add_default_ipv4_route (1 overload)
+│   ├── ata_identify (1 overload)
+│   ├── ata_smart_disable (1 overload)
+│   ├── ata_smart_enable (1 overload)
+│   ├── ata_smart_read_data (1 overload)
+│   ├── ata_smart_read_log (1 overload)
+│   ├── ata_smart_read_thresholds (1 overload)
+│   ├── ata_smart_start_self_test (1 overload)
+│   ├── ata_smart_status (1 overload)
+│   ├── bind (1 overload)
+│   ├── blkid (1 overload)
+│   ├── block_devices (1 overload)
+│   ├── block_signatures (1 overload)
+│   ├── blockdev_flush (1 overload)
+│   ├── blockdev_info (1 overload)
+│   ├── blockdev_reread_partition_table (1 overload)
+│   ├── blockdev_set_read_only (1 overload)
+│   ├── chroot (1 overload)
+│   ├── connect (1 overload)
+│   ├── del_default_ipv4_route (1 overload)
+│   ├── depmod (1 overload)
+│   ├── disk_usage (1 overload)
+│   ├── dmesg (1 overload)
+│   ├── drop_bounding_capability (1 overload)
+│   ├── file_attrs (1 overload)
+│   ├── file_project (1 overload)
+│   ├── file_version (1 overload)
+│   ├── flush_ipv4_addresses (1 overload)
+│   ├── fsck (1 overload)
+│   ├── fsfreeze (1 overload)
+│   ├── fstrim (1 overload)
+│   ├── genl_family_id (1 overload)
+│   ├── getpeername (1 overload)
+│   ├── getsockname (1 overload)
+│   ├── getsockopt_bytes (1 overload)
+│   ├── getsockopt_int (1 overload)
+│   ├── halt (1 overload)
+│   ├── hwclock (1 overload)
+│   ├── insmod (1 overload)
+│   ├── ioctl (1 overload)
+│   ├── is_mountpoint (1 overload)
+│   ├── kill_all (1 overload)
+│   ├── link_down (1 overload)
+│   ├── link_up (1 overload)
+│   ├── listen (1 overload)
+│   ├── loop_attach (1 overload)
+│   ├── loop_detach (1 overload)
+│   ├── loop_list (1 overload)
+│   ├── meminfo (1 overload)
+│   ├── mknod (1 overload)
+│   ├── mkswap (1 overload)
+│   ├── modinfo (1 overload)
+│   ├── modprobe (1 overload)
+│   ├── module_plan (1 overload)
+│   ├── modules (1 overload)
+│   ├── mount (1 overload)
+│   ├── mount_all (1 overload)
+│   ├── namespaces (1 overload)
+│   ├── net_constants (1 overload)
+│   ├── netlink_open (1 overload)
+│   ├── netlink_request (1 overload)
+│   ├── netlink_route_request (1 overload)
+│   ├── network_dump (1 overload)
+│   ├── nvme_admin (1 overload)
+│   ├── nvme_admin_command (2 overloads)
+│   ├── nvme_get_feature (1 overload)
+│   ├── nvme_identify_controller (1 overload)
+│   ├── nvme_identify_namespace (1 overload)
+│   ├── nvme_log_page (1 overload)
+│   ├── nvme_namespace_id (1 overload)
+│   ├── nvme_set_feature (1 overload)
+│   ├── open_files (1 overload)
+│   ├── partition_table (1 overload)
+│   ├── pivot_root (1 overload)
+│   ├── posix_message_queue_messages (1 overload)
+│   ├── posix_semaphore_value (1 overload)
+│   ├── poweroff (1 overload)
+│   ├── privileges (1 overload)
+│   ├── read_device (1 overload)
+│   ├── reboot (1 overload)
+│   ├── recvfrom (1 overload)
+│   ├── rfkill_block (1 overload)
+│   ├── rfkill_list (1 overload)
+│   ├── rfkill_unblock (1 overload)
+│   ├── rmmod (1 overload)
+│   ├── root_device (1 overload)
+│   ├── run_confined (1 overload)
+│   ├── run_in_namespaces (1 overload)
+│   ├── sample (1 overload)
+│   ├── sendto (1 overload)
+│   ├── set_ambient_capability (1 overload)
+│   ├── set_capabilities (1 overload)
+│   ├── set_file_attrs (1 overload)
+│   ├── set_file_project (1 overload)
+│   ├── set_file_version (1 overload)
+│   ├── set_hwclock (1 overload)
+│   ├── set_ipv4_address (1 overload)
+│   ├── set_keep_capabilities (1 overload)
+│   ├── set_no_new_privs (1 overload)
+│   ├── set_parent_death_signal (1 overload)
+│   ├── set_ptracer (1 overload)
+│   ├── set_securebits (1 overload)
+│   ├── set_socket_timeout (1 overload)
+│   ├── set_system_clock (1 overload)
+│   ├── setsockopt_bytes (1 overload)
+│   ├── setsockopt_int (1 overload)
+│   ├── sg_io (1 overload)
+│   ├── sg_io_command (2 overloads)
+│   ├── shutdown (1 overload)
+│   ├── socket (1 overload)
+│   ├── storage_candidates (1 overload)
+│   ├── swapoff (1 overload)
+│   ├── swapoff_all (1 overload)
+│   ├── swapon (1 overload)
+│   ├── swapon_all (1 overload)
+│   ├── switch_root (1 overload)
+│   ├── sysctl_get (1 overload)
+│   ├── sysctl_load_dirs (1 overload)
+│   ├── sysctl_set (1 overload)
+│   ├── system_v_semaphore_element (1 overload)
+│   ├── uevent_stream (1 overload)
+│   ├── umount (1 overload)
+│   ├── umount_all (1 overload)
+│   ├── wipe_block_signatures (1 overload)
+│   ├── write_device (1 overload)
+│   └── write_partition_table (1 overload)
+├── map (1 items)
+│   └── empty (1 overload)
+├── mime (3 items)
+│   ├── lookup_ext (1 overload)
+│   ├── lookup_path (1 overload)
+│   └── parse (1 overload)
+├── module (1 items)
+│   └── load (1 overload)
+├── net (14 items)
+│   ├── close_all_pools (1 overload)
+│   ├── close_pool (1 overload)
+│   ├── connect (1 overload)
+│   ├── download (1 overload)
+│   ├── download_at (1 overload)
+│   ├── download_many (1 overload)
+│   ├── listen (1 overload)
+│   ├── pool (1 overload)
+│   ├── request (1 overload)
+│   ├── request_many (1 overload)
+│   ├── start (1 overload)
+│   ├── udp_bind (1 overload)
+│   ├── upload (1 overload)
+│   └── validate_root_bundle (1 overload)
+├── patch (1 items)
+│   └── apply (1 overload)
+├── path (1 items)
+│   └── absolute (1 overload)
+├── process (39 items)
+│   ├── affinity (1 overload)
+│   ├── argv_words (1 overload)
+│   ├── command_argv (8 overloads)
+│   ├── current_pid (1 overload)
+│   ├── group_id (1 overload)
+│   ├── io_priority (1 overload)
+│   ├── kill (1 overload)
+│   ├── kill_group (1 overload)
+│   ├── list (1 overload)
+│   ├── new_session (1 overload)
+│   ├── nice (1 overload)
+│   ├── parent_pid (1 overload)
+│   ├── port (1 overload)
+│   ├── ports (2 overloads)
+│   ├── priority (1 overload)
+│   ├── rlimit (1 overload)
+│   ├── rlimits (1 overload)
+│   ├── run (1 overload)
+│   ├── scheduler (1 overload)
+│   ├── scheduler_priorities (1 overload)
+│   ├── script_path (1 overload)
+│   ├── session_id (1 overload)
+│   ├── set_affinity (1 overload)
+│   ├── set_group_id (1 overload)
+│   ├── set_io_priority (1 overload)
+│   ├── set_priority (1 overload)
+│   ├── set_rlimit (1 overload)
+│   ├── set_scheduler (1 overload)
+│   ├── set_signal_action (1 overload)
+│   ├── signal (1 overload)
+│   ├── signal_action (1 overload)
+│   ├── signals (1 overload)
+│   ├── spawn (1 overload)
+│   ├── stats (1 overload)
+│   ├── threads (2 overloads)
+│   ├── wait_any (1 overload)
+│   ├── wait_ready (1 overload)
+│   ├── wait_timeout (1 overload)
+│   └── which (2 overloads)
+├── random (1 items)
+│   └── bytes (1 overload)
+├── regex (4 items)
+│   ├── captures_bytes (1 overload)
+│   ├── captures_host_bytes (1 overload)
+│   ├── compile (1 overload)
+│   └── find_bytes (1 overload)
+├── set (2 items)
+│   ├── empty (1 overload)
+│   └── from (1 overload)
+├── shlex (3 items)
+│   ├── join (1 overload)
+│   ├── quote (1 overload)
+│   └── split (1 overload)
+├── sqlite (2 items)
+│   ├── memory (1 overload)
+│   └── open (1 overload)
+├── ssh (6 items)
+│   ├── certainty (1 overload)
+│   ├── close (1 overload)
+│   ├── connect (1 overload)
+│   ├── connect_all (1 overload)
+│   ├── exec (1 overload)
+│   └── info (1 overload)
+├── syntax (1 items)
+│   └── inspect (1 overload)
+├── system (10 items)
+│   ├── execution_units (1 overload)
+│   ├── format_long_double (1 overload)
+│   ├── hostname (1 overload)
+│   ├── locale_numeric_info (1 overload)
+│   ├── locale_time_info (1 overload)
+│   ├── long_double_precision (1 overload)
+│   ├── memory (1 overload)
+│   ├── os_release (1 overload)
+│   ├── parse_long_double (1 overload)
+│   └── uname (1 overload)
+├── template (1 items)
+│   └── render (1 overload)
+├── test (18 items)
+│   ├── calls (1 overload)
+│   ├── eq (1 overload)
+│   ├── error_kind (1 overload)
+│   ├── expect (1 overload)
+│   ├── fail (1 overload)
+│   ├── linux_fake (1 overload)
+│   ├── mock (1 overload)
+│   ├── ne (1 overload)
+│   ├── ok (1 overload)
+│   ├── run_script (1 overload)
+│   ├── run_xsh (1 overload)
+│   ├── run_xsht_trace (1 overload)
+│   ├── skip (1 overload)
+│   ├── temp_dir (1 overload)
+│   ├── temp_file (1 overload)
+│   ├── temp_path (1 overload)
+│   ├── timeout (1 overload)
+│   └── unix_fake (1 overload)
+├── time (14 items)
+│   ├── boottime (1 overload)
+│   ├── clock_resolution (1 overload)
+│   ├── duration_compact (1 overload)
+│   ├── format (1 overload)
+│   ├── format_ms (1 overload)
+│   ├── from_calendar (1 overload)
+│   ├── measure (1 overload)
+│   ├── millis (1 overload)
+│   ├── monotonic (1 overload)
+│   ├── now (1 overload)
+│   ├── seconds (1 overload)
+│   ├── sleep (1 overload)
+│   ├── to_calendar (1 overload)
+│   └── to_calendar_ms (1 overload)
+├── toml (5 items)
+│   ├── declared_keys (1 overload)
+│   ├── decode (1 overload)
+│   ├── encode (1 overload)
+│   ├── read (1 overload)
+│   └── write (1 overload)
+├── tui (25 items)
+│   ├── blue (1 overload)
+│   ├── bold (1 overload)
+│   ├── cell_clip (1 overload)
+│   ├── cell_left_pad (1 overload)
+│   ├── cell_right_pad (1 overload)
+│   ├── cell_slice (1 overload)
+│   ├── cell_width (1 overload)
+│   ├── clear (1 overload)
+│   ├── cyan (1 overload)
+│   ├── dim (1 overload)
+│   ├── erase_line (1 overload)
+│   ├── gray (1 overload)
+│   ├── green (1 overload)
+│   ├── hide_cursor (1 overload)
+│   ├── home (1 overload)
+│   ├── left_pad (1 overload)
+│   ├── magenta (1 overload)
+│   ├── read_secret (1 overload)
+│   ├── red (1 overload)
+│   ├── reset (1 overload)
+│   ├── right_pad (1 overload)
+│   ├── safe_single_line (1 overload)
+│   ├── show_cursor (1 overload)
+│   ├── white (1 overload)
+│   └── yellow (1 overload)
+├── unix (58 items)
+│   ├── close_fd (1 overload)
+│   ├── connect_stream (1 overload)
+│   ├── controlling_tty (1 overload)
+│   ├── cpu_features (1 overload)
+│   ├── daemon_start (1 overload)
+│   ├── dup_fd (1 overload)
+│   ├── duplicate_fd (1 overload)
+│   ├── exec (1 overload)
+│   ├── exec_env (2 overloads)
+│   ├── fadvise (1 overload)
+│   ├── fd_info (1 overload)
+│   ├── fd_stat (1 overload)
+│   ├── foreground_group (1 overload)
+│   ├── id (1 overload)
+│   ├── isatty (1 overload)
+│   ├── kill_all (1 overload)
+│   ├── kill_process_group (1 overload)
+│   ├── load_average (1 overload)
+│   ├── notify_close (1 overload)
+│   ├── notify_ready (1 overload)
+│   ├── open_fd (1 overload)
+│   ├── open_pty (1 overload)
+│   ├── pid1_setup (1 overload)
+│   ├── poll_fd (1 overload)
+│   ├── poll_fds (1 overload)
+│   ├── read_fd (1 overload)
+│   ├── read_utmp (1 overload)
+│   ├── reap_child_events (1 overload)
+│   ├── redirect_fd (1 overload)
+│   ├── seek_fd (1 overload)
+│   ├── set_credentials (1 overload)
+│   ├── set_fd_flags (1 overload)
+│   ├── set_foreground_group (1 overload)
+│   ├── set_gid (1 overload)
+│   ├── set_groups (1 overload)
+│   ├── set_hostname (1 overload)
+│   ├── set_resgid (1 overload)
+│   ├── set_resuid (1 overload)
+│   ├── set_tty_attrs (1 overload)
+│   ├── set_uid (1 overload)
+│   ├── set_window_size (1 overload)
+│   ├── shutdown_process_groups (1 overload)
+│   ├── signal_setup (1 overload)
+│   ├── spawn_logged_process_group (1 overload)
+│   ├── spawn_process_group (1 overload)
+│   ├── spawn_process_group_log (1 overload)
+│   ├── spawn_with_tty (1 overload)
+│   ├── take_signals (1 overload)
+│   ├── tty (1 overload)
+│   ├── tty_attrs (1 overload)
+│   ├── tty_mode (1 overload)
+│   ├── tty_session (1 overload)
+│   ├── tty_table (1 overload)
+│   ├── ttyname (1 overload)
+│   ├── uptime_seconds (1 overload)
+│   ├── wait_pid1_event (1 overload)
+│   ├── window_size (1 overload)
+│   └── write_fd (1 overload)
+├── user (6 items)
+│   ├── add (1 overload)
+│   ├── by_uid (1 overload)
+│   ├── current (1 overload)
+│   ├── groups (1 overload)
+│   ├── lookup (1 overload)
+│   └── remove (1 overload)
+├── utils (1 items)
+│   └── cache (1 overload)
+└── yaml (6 items)
+    ├── compose (1 overload)
+    ├── decode (1 overload)
+    ├── encode (1 overload)
+    ├── read (1 overload)
+    ├── source (1 overload)
+    └── write (1 overload)
+
+methods
+├── Bytes (26 items)
+│   ├── base32 (1 overload)
+│   ├── base64 (1 overload)
+│   ├── byte_at (1 overload)
+│   ├── chunks (1 overload)
+│   ├── compare (1 overload)
+│   ├── count_lines (1 overload)
+│   ├── decode_lossy (1 overload)
+│   ├── dump (1 overload)
+│   ├── ends_with (1 overload)
+│   ├── find (1 overload)
+│   ├── hex (1 overload)
+│   ├── is_empty (1 overload)
+│   ├── len (1 overload)
+│   ├── lines (1 overload)
+│   ├── lower (1 overload)
+│   ├── md5 (1 overload)
+│   ├── repeat (1 overload)
+│   ├── sha1 (1 overload)
+│   ├── sha256 (1 overload)
+│   ├── sha512 (1 overload)
+│   ├── slice (1 overload)
+│   ├── split (1 overload)
+│   ├── starts_with (1 overload)
+│   ├── strings (1 overload)
+│   ├── trim (1 overload)
+│   └── utf8 (1 overload)
+├── Digest (2 items)
+│   ├── base64 (1 overload)
+│   └── hex (1 overload)
+├── EnvPathList (3 items)
+│   ├── append (1 overload)
+│   ├── pop (1 overload)
+│   └── prepend (1 overload)
+├── Float (15 items)
+│   ├── abs (1 overload)
+│   ├── atan2 (1 overload)
+│   ├── ceil (1 overload)
+│   ├── cos (1 overload)
+│   ├── exp (1 overload)
+│   ├── floor (1 overload)
+│   ├── format (1 overload)
+│   ├── format_number (1 overload)
+│   ├── ln (1 overload)
+│   ├── log (1 overload)
+│   ├── pow (1 overload)
+│   ├── round (1 overload)
+│   ├── sin (1 overload)
+│   ├── sqrt (1 overload)
+│   └── tan (1 overload)
+├── FsRoot (31 items)
+│   ├── children (1 overload)
+│   ├── chmod (1 overload)
+│   ├── close (1 overload)
+│   ├── command (1 overload)
+│   ├── constructor -> module.fs.open_root (1 overload)
+│   ├── constructor -> module.fs.project_root (1 overload)
+│   ├── constructor -> module.fs.tempdir (1 overload)
+│   ├── constructor -> module.fs.user_root (1 overload)
+│   ├── exists (1 overload)
+│   ├── extract (1 overload)
+│   ├── filesystem_stats (1 overload)
+│   ├── fsync (1 overload)
+│   ├── host_path (1 overload)
+│   ├── metadata (1 overload)
+│   ├── mkdir (1 overload)
+│   ├── open_root (1 overload)
+│   ├── read_bytes (1 overload)
+│   ├── read_chunks (1 overload)
+│   ├── read_regular (1 overload)
+│   ├── read_result (1 overload)
+│   ├── read_text (1 overload)
+│   ├── readlink (1 overload)
+│   ├── readlink_result (1 overload)
+│   ├── remove (1 overload)
+│   ├── rename (1 overload)
+│   ├── stat (1 overload)
+│   ├── symlink (1 overload)
+│   ├── syncfs (1 overload)
+│   ├── tempdir (1 overload)
+│   ├── write (2 overloads)
+│   └── write_atomic (2 overloads)
+├── Int (4 items)
+│   ├── bit_and (1 overload)
+│   ├── bit_or (1 overload)
+│   ├── clear_bits (1 overload)
+│   └── float (1 overload)
+├── List (9 items)
+│   ├── collect (1 overload)
+│   ├── extend (1 overload)
+│   ├── get (1 overload)
+│   ├── is_empty (1 overload)
+│   ├── join (1 overload)
+│   ├── len (1 overload)
+│   ├── push (1 overload)
+│   ├── to_queue (1 overload)
+│   └── to_set (1 overload)
+├── Map (9 items)
+│   ├── constructor -> module.map.empty (1 overload)
+│   ├── get (1 overload)
+│   ├── is_empty (1 overload)
+│   ├── keys (1 overload)
+│   ├── len (1 overload)
+│   ├── push (1 overload)
+│   ├── remove (1 overload)
+│   ├── set (1 overload)
+│   └── values (1 overload)
+├── NetJob (2 items)
+│   ├── cancel (1 overload)
+│   └── wait (1 overload)
+├── NonEmpty (4 items)
+│   ├── extend (1 overload)
+│   ├── first (1 overload)
+│   ├── last (1 overload)
+│   └── push (1 overload)
+├── Path constructor (1 items)
+│   └── parse_bytes (1 overload)
+├── Path methods (50 items)
+│   ├── basename (1 overload)
+│   ├── bytes (1 overload)
+│   ├── bytes_lines (1 overload)
+│   ├── chmod (1 overload)
+│   ├── components (1 overload)
+│   ├── copy (1 overload)
+│   ├── dirname (1 overload)
+│   ├── display (1 overload)
+│   ├── du (1 overload)
+│   ├── ends_with (1 overload)
+│   ├── executable (1 overload)
+│   ├── exists (1 overload)
+│   ├── ext (1 overload)
+│   ├── ext_or (1 overload)
+│   ├── glob (1 overload)
+│   ├── hardlink (1 overload)
+│   ├── is_dir (1 overload)
+│   ├── is_file (1 overload)
+│   ├── is_symlink (1 overload)
+│   ├── kind (1 overload)
+│   ├── lines (1 overload)
+│   ├── metadata (1 overload)
+│   ├── mkdir (1 overload)
+│   ├── name (1 overload)
+│   ├── normalize (1 overload)
+│   ├── parent (1 overload)
+│   ├── read_bytes (1 overload)
+│   ├── read_lines (1 overload)
+│   ├── read_prefix (1 overload)
+│   ├── read_text (1 overload)
+│   ├── readlink (1 overload)
+│   ├── relative_to (1 overload)
+│   ├── remove (1 overload)
+│   ├── remove_dir (1 overload)
+│   ├── rename (1 overload)
+│   ├── resolve (1 overload)
+│   ├── resolve_lenient (1 overload)
+│   ├── rglob (1 overload)
+│   ├── starts_with (1 overload)
+│   ├── strip_prefix (1 overload)
+│   ├── symlink (1 overload)
+│   ├── touch (1 overload)
+│   ├── touch_from (1 overload)
+│   ├── truncate (1 overload)
+│   ├── unlink (1 overload)
+│   ├── with_ext (1 overload)
+│   ├── write (4 overloads)
+│   ├── write_atomic (2 overloads)
+│   ├── write_lines (1 overload)
+│   └── write_new (2 overloads)
+├── ProcessHandle (1 items)
+│   └── cancel (1 overload)
+├── Record (2 items)
+│   ├── get (1 overload)
+│   └── keys (1 overload)
+├── Regex (4 items)
+│   ├── captures (1 overload)
+│   ├── find (1 overload)
+│   ├── matches (1 overload)
+│   └── replace (1 overload)
+├── RelPath (2 items)
+│   ├── normalize (1 overload)
+│   └── parent (1 overload)
+├── Result (1 items)
+│   └── context (1 overload)
+├── Set (5 items)
+│   ├── add (1 overload)
+│   ├── is_empty (1 overload)
+│   ├── len (1 overload)
+│   ├── remove (1 overload)
+│   └── to_list (1 overload)
+├── SqliteDb (7 items)
+│   ├── begin (1 overload)
+│   ├── close (1 overload)
+│   ├── commit (1 overload)
+│   ├── execute (1 overload)
+│   ├── in_transaction (1 overload)
+│   ├── query (1 overload)
+│   └── rollback (1 overload)
+├── Status (7 items)
+│   ├── exit_code (1 overload)
+│   ├── exited (1 overload)
+│   ├── exited_with (1 overload)
+│   ├── shell_code (1 overload)
+│   ├── signal_number (1 overload)
+│   ├── signaled (1 overload)
+│   └── usage (1 overload)
+├── Str (40 items)
+│   ├── base32_decode (1 overload)
+│   ├── base64_decode (1 overload)
+│   ├── byte_at (1 overload)
+│   ├── byte_len (1 overload)
+│   ├── byte_slice (1 overload)
+│   ├── close_matches (3 overloads)
+│   ├── count_chars (1 overload)
+│   ├── count_lines (1 overload)
+│   ├── count_words (1 overload)
+│   ├── delete (1 overload)
+│   ├── ends_with (1 overload)
+│   ├── fields (1 overload)
+│   ├── find (1 overload)
+│   ├── is_empty (1 overload)
+│   ├── lines (1 overload)
+│   ├── lower (1 overload)
+│   ├── nfc (1 overload)
+│   ├── nfd (1 overload)
+│   ├── nfkc (1 overload)
+│   ├── nfkd (1 overload)
+│   ├── ord (1 overload)
+│   ├── parse_float (1 overload)
+│   ├── parse_int (1 overload)
+│   ├── parse_int_decimal (1 overload)
+│   ├── parse_uint (1 overload)
+│   ├── parse_uint_positive (1 overload)
+│   ├── percent_decode (1 overload)
+│   ├── remove_combining (1 overload)
+│   ├── repeat (1 overload)
+│   ├── replace (1 overload)
+│   ├── reverse (1 overload)
+│   ├── split (1 overload)
+│   ├── squeeze (1 overload)
+│   ├── starts_with (1 overload)
+│   ├── translate (1 overload)
+│   ├── trim (1 overload)
+│   ├── trim_end (1 overload)
+│   ├── upper (1 overload)
+│   ├── words (1 overload)
+│   └── wrap (1 overload)
+├── Stream (2 items)
+│   ├── collect (1 overload)
+│   └── push (1 overload)
+├── TcpConnection (6 items)
+│   ├── close (1 overload)
+│   ├── constructor -> module.net.connect (1 overload)
+│   ├── recv (1 overload)
+│   ├── send (1 overload)
+│   ├── shutdown (1 overload)
+│   └── tls_accept (1 overload)
+├── TcpListener (3 items)
+│   ├── accept (1 overload)
+│   ├── close (1 overload)
+│   └── constructor -> module.net.listen (1 overload)
+└── UdpSocket (4 items)
+    ├── close (1 overload)
+    ├── constructor -> module.net.udp_bind (1 overload)
+    ├── recv_from (1 overload)
+    └── send_to (1 overload)
+  FsRoot constructors: module.fs.open_root, module.fs.tempdir, module.fs.project_root, module.fs.user_root
+  Map constructors: module.map.empty
+  TcpConnection constructors: module.net.connect
+  TcpListener constructors: module.net.listen
+  UdpSocket constructors: module.net.udp_bind
+
+records
+├── ArchiveEntry
+├── DiffResult
+├── DnsHost
+├── DnsLookup
+├── ElfDynamicTag
+├── ElfInfo
+├── EnvEntry
+├── EnvPathEntry
+├── EnvRawEntry
+├── FsCopyFileResult
+├── FsCopyTreeResult
+├── FsDataRange
+├── FsEntry
+├── FsFilesystemStats
+├── FsMount
+├── FsRemoveManifestResult
+├── FsRootChildrenResult
+├── FsRootFilesystemStats
+├── FsRootReadResult
+├── FsRootReadlinkResult
+├── FsRootRegularRead
+├── FsStat
+├── FsStatvfs
+├── Group
+├── LinuxAcceptedSocket
+├── LinuxAtaResult
+├── LinuxAtaSmartStatus
+├── LinuxBlkid
+├── LinuxBlockDevice
+├── LinuxBlockdevInfo
+├── LinuxControlMessage
+├── LinuxCpuSample
+├── LinuxDiskSample
+├── LinuxDiskUsage
+├── LinuxFileAttrs
+├── LinuxFsck
+├── LinuxLoopDevice
+├── LinuxMemInfo
+├── LinuxModinfo
+├── LinuxModule
+├── LinuxModuleParam
+├── LinuxModulePlan
+├── LinuxNamespace
+├── LinuxNetConstants
+├── LinuxNetlinkAck
+├── LinuxNetlinkAttribute
+├── LinuxNetlinkMessage
+├── LinuxNetworkAddress
+├── LinuxNetworkDump
+├── LinuxNetworkIssue
+├── LinuxNetworkLink
+├── LinuxNetworkNexthop
+├── LinuxNetworkRoute
+├── LinuxNetworkRule
+├── LinuxNvmeCommand
+├── LinuxOpenFile
+├── LinuxPartition
+├── LinuxPartitionTable
+├── LinuxPrivileges
+├── LinuxProcessSample
+├── LinuxReceivedMessage
+├── LinuxRfkill
+├── LinuxSample
+├── LinuxSgIo
+├── LinuxSocketAddress
+├── LinuxStorageCandidate
+├── LinuxSystemVSemaphoreElement
+├── LinuxUevent
+├── MeasuredCommand
+├── MimeInfo
+├── MimeParse
+├── NetHeader
+├── NetPool
+├── NetResponse
+├── PatchResult
+├── ProcessEntry
+├── ProcessIoPriority
+├── ProcessPort
+├── ProcessScheduler
+├── ProcessSchedulerRange
+├── ProcessThread
+├── Rlimit
+├── Signal
+├── Spawn
+├── SystemExecutionUnits
+├── SystemMemory
+├── SystemOsRelease
+├── TestCall
+├── TestContext
+├── TimeCalendar
+├── Uname
+├── UnixChildEvent
+├── UnixGroupId
+├── UnixId
+├── UnixKillAllResult
+├── UnixLoadAverage
+├── UnixLoggedProcessGroup
+├── UnixPid1Event
+├── UnixPid1Shutdown
+├── UnixPollEntry
+├── UnixPty
+├── UnixSpawnedChild
+├── UnixTtyAttrs
+├── UnixTtyChar
+├── UnixTtyFlag
+├── UnixTtyTable
+├── UnixUtmp
+├── UnixWindowSize
+├── User
+├── YamlNode
+└── YamlSourceNode
+
+language
+├── cli (10 items)
+│   ├── xsh--
+│   ├── xsh-SCRIPT
+│   ├── xshi
+│   ├── xsht-api
+│   ├── xsht-ast
+│   ├── xsht-check
+│   ├── xsht-fmt
+│   ├── xsht-lint
+│   ├── xsht-test
+│   └── xsht-trace
+├── core (56 items)
+│   ├── absence-lookups
+│   ├── assert
+│   ├── assertions
+│   ├── bare-blocks
+│   ├── bindings
+│   ├── block-parameters
+│   ├── block-strings
+│   ├── boolean-guards
+│   ├── captures
+│   ├── causes
+│   ├── cli-main
+│   ├── command-interpolation
+│   ├── comments
+│   ├── compatibility-vocabulary
+│   ├── comprehensions
+│   ├── constants
+│   ├── context-scopes
+│   ├── defer
+│   ├── display-strings
+│   ├── duration-arithmetic
+│   ├── enums
+│   ├── error-context
+│   ├── exit
+│   ├── fail
+│   ├── fallback
+│   ├── field-labels
+│   ├── glob-literals
+│   ├── guarded-control
+│   ├── list-concatenation
+│   ├── list-element-assignment
+│   ├── list-splicing
+│   ├── local-inference
+│   ├── map-literals
+│   ├── membership
+│   ├── native-tests
+│   ├── optional-postfix
+│   ├── parentheses
+│   ├── path-literals
+│   ├── pattern-conditionals
+│   ├── pattern-tests
+│   ├── postfix-question
+│   ├── print
+│   ├── procs
+│   ├── pure-functions
+│   ├── records
+│   ├── regex-literals
+│   ├── results
+│   ├── run
+│   ├── scalar-iteration
+│   ├── schema-validation
+│   ├── slicing
+│   ├── source-files
+│   ├── statements
+│   ├── streams
+│   ├── try
+│   └── value-pipelines
+├── effect (7 items)
+│   ├── env
+│   ├── error
+│   ├── fs
+│   ├── io
+│   ├── net
+│   ├── process
+│   └── time
+├── facet (14 items)
+│   ├── Canceled
+│   ├── CaptureLimit
+│   ├── HostIo
+│   ├── InvalidData
+│   ├── MismatchedExport
+│   ├── MissingExport
+│   ├── NonzeroExit
+│   ├── NotFound
+│   ├── PermissionDenied
+│   ├── ProcessFailure
+│   ├── Signal
+│   ├── Timeout
+│   ├── UnexpectedExport
+│   └── WouldBlock
+├── run (9 items)
+│   ├── bytes
+│   ├── capture---bytes
+│   ├── capture---text
+│   ├── statement-position
+│   ├── status
+│   ├── stream---bytes
+│   ├── stream---text
+│   ├── text
+│   └── value-position
+├── stream (35 items)
+│   ├── all
+│   ├── any
+│   ├── batch
+│   ├── bytes-chunks
+│   ├── collect
+│   ├── count
+│   ├── drop
+│   ├── each
+│   ├── enumerate
+│   ├── first
+│   ├── flat-map
+│   ├── fold
+│   ├── group-by
+│   ├── json-lines
+│   ├── json-stream
+│   ├── last
+│   ├── map
+│   ├── max
+│   ├── min
+│   ├── par-map
+│   ├── range
+│   ├── reduce
+│   ├── reduce-by
+│   ├── repeat
+│   ├── shuffle
+│   ├── sort
+│   ├── sort-by
+│   ├── sum
+│   ├── table-print
+│   ├── take
+│   ├── tee
+│   ├── text-lines
+│   ├── unique-by
+│   ├── where
+│   └── zip
+└── trace (16 items)
+    ├── core.call
+    ├── core.result
+    ├── method.call
+    ├── method.result
+    ├── module.call
+    ├── module.result
+    ├── proc.enter
+    ├── proc.exit
+    ├── pure.enter
+    ├── pure.exit
+    ├── run.end
+    ├── run.start
+    ├── script.enter
+    ├── script.exit
+    ├── stream.stage.enter
+    └── stream.stage.exit

@@ -1,0 +1,27 @@
+XSH API getting started
+
+Write this as hello.xsh:
+
+proc main(...argv: List[Str]) {
+  let name = argv.get(0) ?? "world"
+  print "hello" $name
+}
+
+Basic development loop:
+  xsht check hello.xsh
+  xsht fmt hello.xsh
+  xsht lint hello.xsh
+  xsh hello.xsh
+
+Ask for language rules, a module or receiver overview, or one exact API item:
+  xsht api language:core
+  xsht api module:fs
+  xsht api method:Str
+  xsht api api:fs.files
+  xsht api method:Path.read_text
+  xsht api record:FsEntry
+  xsht api enum:archive.Format
+  xsht api error:SshError
+  xsht api search:rooted extraction
+
+`method:Str` lists every method on the Str receiver by purpose; append a member name (method:Str.lower) to read one exact item. Exact API items include purpose, contract, effects, signatures, tags, and a small example when one is useful. Use `xsht api summary` for the complete index and `--format jsonl` for machine-readable output.
