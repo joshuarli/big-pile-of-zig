@@ -1696,6 +1696,32 @@ def completed_captures(roots: Path, finished: list[dict], runner_pid: int) -> li
     return captures
 
 
+class CaptureTermination(StrEnum):
+    EXIT = 'exit'
+    SIGNAL = 'signal'
+    STOPPED = 'stopped'
+
+
+class UnexpectedReferenceSignal(ValueError):
+    def __init__(self, case_id: str, number: int):
+        self.number = number
+        super().__init__(f'{case_id}: diagnostic replay received unexpected signal {number}')
+
+
+def captured_signal(record: dict) -> int | None:
+    kind = CaptureTermination(record.get('termination'))
+    code = record.get('status')
+    expected = record.get('expected_status')
+    if type(code) is not int or type(expected) is not int or not 0 <= code <= 255:
+        raise ValueError('invalid captured status')
+    if kind == CaptureTermination.SIGNAL:
+        if not 0 < code < signal.NSIG:
+            raise ValueError('invalid captured signal')
+        if expected == 128 + code:
+            return code
+    return None
+
+
 def captured_differences(reference: Path, captures: list[tuple[Path, dict]]) -> tuple[dict[str, list[str]], float]:
     differences_by_id: dict[str, list[str]] = {}
     elapsed = 0.0
@@ -1710,6 +1736,7 @@ def captured_differences(reference: Path, captures: list[tuple[Path, dict]]) -> 
         for record in records:
             if record['expected_status'] is None or record['expected_status'] == 0:
                 continue
+            expected_signal = captured_signal(record)
             if record['inherited_environment_changed'] and not any(item['name'] == 'PATH' for item in record['environment']):
                 raise ValueError(f"{case['case_id']}: cannot replay modified inherited PATH")
             invocation_env = {**env, **{item['name']: item['value'] for item in record['environment']}}
@@ -1728,8 +1755,8 @@ def captured_differences(reference: Path, captures: list[tuple[Path, dict]]) -> 
             if status is None or problems:
                 raise ValueError(f'{case["case_id"]}: diagnostic replay failed: {problems}')
             termination = Termination('signal', -status) if status < 0 else Termination('exit', status)
-            expected_signal = (record['status'] if record['termination'] == 'signal'
-                               and record['expected_status'] == 128 + record['status'] else None)
+            if status < 0 and -status != expected_signal:
+                raise UnexpectedReferenceSignal(case['case_id'], -status)
             invalid = reference_invalid(Observation(termination, b'', stderr, {}, problems), expected_signal=expected_signal)
             wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
             if wire_log.exists():
@@ -3130,11 +3157,21 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         (root / 'zxsh-invocations.json').write_text(json.dumps([invocation]), encoding='utf-8')
         try:
             differences, _ = captured_differences(reference, [(root, {'case_id': 'control::test', 'outcome': 'passed'})])
-        except ValueError as error:
-            ok = not allowed and 'killed by signal 15' in str(error)
+        except UnexpectedReferenceSignal as error:
+            ok = not allowed and error.number == signal.SIGTERM
         else:
             ok = allowed and not differences
         print(f'{"ok  " if ok else "FAIL"} control capture-signal-{label}')
+        failures += not ok
+    malformed = [{'termination': 'other'}, {'status': True}, {'status': 0}, {'expected_status': 143.0}]
+    for change in malformed:
+        try:
+            captured_signal({'termination': 'signal', 'status': 15, 'expected_status': 143, **change})
+        except ValueError:
+            ok = True
+        else:
+            ok = False
+        print(f'{"ok  " if ok else "FAIL"} control malformed-capture-{change}')
         failures += not ok
     preparation_cases = [
         ('passed', 'passed', [{'preparation_refused': True}], 'unsupported'),
@@ -3201,7 +3238,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     ok = captures == [(roots / 'xsh-test-123-456-0-test', finished[0])]
     print(f'{"ok  " if ok else "FAIL"} control native-nested-runner: {captures}')
     failures += not ok
-    return len(cases) + len(signal_cases) + 6 + len(preparation_cases) + len(binary_detail_cases) + 2 * len(text_detail_cases), failures
+    return len(cases) + len(signal_cases) + len(malformed) + 6 + len(preparation_cases) + len(binary_detail_cases) + 2 * len(text_detail_cases), failures
 
 
 def native_watchdog_controls(directory: Path) -> tuple[int, int]:
