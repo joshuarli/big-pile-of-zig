@@ -1,0 +1,24 @@
+def natural: type == "number" and . >= 0 and floor == .;
+def identifier: type == "string" and length > 0 and (contains("\n") | not);
+def require(condition; message): if condition then . else error(message) end;
+require(endswith("\n"); "unterminated event")
+| split("\n")[:-1] | map(fromjson)
+| .[0] as $start | .[-1] as $end
+| require($start.event == "run_started" and $start.workers == 2
+          and ($start.run_id | identifier) and ($start.selected | type == "array")
+          and all($start.selected[]; identifier)
+          and all(.[]; .schema == 1 and .run_id == $start.run_id); "invalid Repomod event header")
+| ($start.selected | length) as $n
+| require($end.event == "run_finished" and $end.status == 0
+          and ($end | has("reason") and .reason == null and (.duration_ns | natural))
+          and $end.selected == $n and $end.completed == $n
+          and $end.counts == {passed:$n, failed:0, skipped:0, timed_out:0, cancelled:0, not_executed:0};
+          "incomplete or unsuccessful Repomod run")
+| .[1:-1] | group_by(.case_id)
+| require(map(.[0].case_id) == $start.selected and all(.[];
+      length == 2 and .[0].event == "case_started"
+      and (.[0].worker == 0 or .[0].worker == 1) and (.[0].start_offset_ns | natural)
+      and .[1].event == "case_finished" and .[1].outcome == "passed"
+      and (.[1] | has("reason") and .reason == null and (.duration_ns | natural)));
+      "invalid or incomplete Repomod case history")
+| $start.selected[]

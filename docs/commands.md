@@ -485,24 +485,26 @@ Include Ruff, ast-grep 0.51.3 and workflow-lint on the fixture PATH.
 Set `SYNC_XSH_CACHE` to the prepared tools cache. Run from each export root
 as the unprivileged fixture user with `HOME=/home/compat` and `LC_ALL=C`.
 
-The reference passed all 1,396 IDs. The digest below covers its sorted
-newline-terminated IDs, including the relative file names. Run this check
-once with `runner` set to the absolute path to `xsht` and once with the
-ReleaseSafe `zxsht`. Give each invocation a fresh absolute path for
-`events` and `ids` outside the export. Run the digest check on the host
-if the fixture lacks jaq. Require both the runner and the check to succeed.
+The reference passed all 1,396 IDs. The gate verifies the schema-1 event
+sequence, worker count, run identity, case outcomes and final counts. It
+checks the digest of the sorted, newline-terminated IDs against the full
+reference selection. Give each invocation a fresh absolute path for
+`events` outside the export. In each export set `runner` to the absolute
+path of the retained `xsht` or ReleaseSafe `zxsht`. Capture the status
+even when the runner fails.
 
 ```sh
-"$runner" test -j 2 --events-jsonl "$events" xsh/repomod/ &&
-jaq -ser '
-  map(select(.event == "case_finished")) |
-  if all(.[]; .outcome == "passed"
-              and (.case_id | type == "string" and (contains("\n") | not)))
-  then map(.case_id) | sort[]
-  else error("incomplete or unsuccessful Repomod run")
-  end
-' "$events" >"$ids" &&
-printf '%s  %s\n' dd8b4f5ae7bc26bf523998ad2206d469fc2dcab547148f5e704b53e59efe65c0 "$ids" | sha256sum -c -
+status=0
+"$runner" test -j 2 --events-jsonl "$events" xsh/repomod/ || status=$?
+```
+
+From the repository root, pass the actual status and event file to the
+gate on a host with jaq and sha256sum. Exercise the negative controls
+with the successful reference log.
+
+```sh
+sh scripts/zxsh-repomod.sh "$status" <"$events"
+sh scripts/test-zxsh-repomod.sh "$reference_events"
 ```
 
 For a failed run, compare finished IDs to the reference and report
