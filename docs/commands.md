@@ -509,6 +509,16 @@ of native compatibility. Require both comparisons to pass, both receipts to
 qualify and all three binary hashes to match the native runs. A directly
 supplied runner produces exploratory evidence only.
 
+In a frontier receipt, `generic_failure_counts` breaks down files labelled
+`test: FAIL without a diagnostic` by the number of failed cases of each
+kind. The runner can print several statuses before the matching diagnostic
+blocks. A single file label can therefore cover several kinds of failure.
+Look up the exact ID in `cases` and read its `failure_kind` and retained
+`evidence` directory. For example, `test.expect-status` records a status
+mismatch even if the nested script printed an unsupported diagnostic.
+Unrecognized reports stay `unclassified`. These annotations describe the
+observed failure, without changing verdicts, gap counts or protected IDs.
+
 For each integration batch, activate the [Buildlib environment](#buildlib-fleet-checks)
 and prepare the [Repomod fixture](#repomod-fleet-checks). Run the full gate
 twice in the same clean Linux checkout and fixture. Keep the build cache intact.
