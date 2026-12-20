@@ -124,6 +124,7 @@ const Totals = struct {
     skipped: u32 = 0,
     rejected_files: u32 = 0,
     invalid_selection: bool = false,
+    cleanup_failure: ?[]const u8 = null,
     failures: std.ArrayList(FailureBlock) = .empty,
     /// A test's evaluator outlived its cancellation grace, which ends the run.
     forced: bool = false,
@@ -484,8 +485,9 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
         }
         if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(run.io, null);
         if (totals.invalid_selection) return 2;
-        if (totals.forced or (run.fail_fast and totals.failed != 0)) break;
+        if (totals.forced or totals.cleanup_failure != null or (run.fail_fast and totals.failed != 0)) break;
     }
+    const case_failed = totals.failed != 0;
     const coverage_failure = if (run.coverage) |collector| try collector.write(run.io) else null;
     if (coverage_failure) |message| {
         totals.failed += 1;
@@ -500,14 +502,15 @@ fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progr
             try run.out.writeByte('\n');
         }
     }
-    const incomplete = run.exact_ids.len != 0 and totals.skipped != 0;
+    if (totals.cleanup_failure) |message| try run.err.print("xsht: {s}\n", .{message});
+    const incomplete = totals.cleanup_failure != null or (run.exact_ids.len != 0 and totals.skipped != 0);
     const verdict = if (totals.failed != 0 or totals.rejected_files != 0) "FAILED" else if (incomplete) "INCOMPLETE" else "ok";
     try run.out.print("test result: {s}. {d} passed; {d} failed; {d} skipped\n", .{ verdict, totals.passed, totals.failed, totals.skipped });
     if (totals.forced) {
         try run.err.writeAll("zxsht: native test thread remains running after 6s of cancellation; process shutdown is required\n");
     }
     const status: u8 = if (totals.forced) 1 else if (totals.rejected_files != 0) 2 else if (totals.failed != 0) 1 else if (incomplete) 2 else 0;
-    if (run.ledger) |events| try events.end(status, coverage_failure);
+    if (run.ledger) |events| try events.end(run.arena, status, totals.cleanup_failure, coverage_failure, case_failed);
     return status;
 }
 
@@ -2014,15 +2017,19 @@ fn editHandlerHeaders(arena: std.mem.Allocator, io: std.Io, env: *const std.proc
     };
 }
 
+fn fileErrorMessage(failure: anyerror) []const u8 {
+    return switch (failure) {
+        error.FileNotFound => "No such file or directory (os error 2)",
+        error.AccessDenied => "Permission denied (os error 13)",
+        error.IsDir => "Is a directory (os error 21)",
+        error.NotDir => "Not a directory (os error 20)",
+        else => @errorName(failure),
+    };
+}
+
 fn writeTraceFile(io: std.Io, err: *std.Io.Writer, file: []const u8, rendered: []const u8) !bool {
     std.Io.Dir.cwd().writeFile(io, .{ .sub_path = file, .data = rendered }) catch |failure| {
-        const message = switch (failure) {
-            error.FileNotFound => "No such file or directory (os error 2)",
-            error.AccessDenied => "Permission denied (os error 13)",
-            error.IsDir => "Is a directory (os error 21)",
-            error.NotDir => "Not a directory (os error 20)",
-            else => @errorName(failure),
-        };
+        const message = fileErrorMessage(failure);
         try err.print("xsht trace: failed to write trace file '{s}': {s}\n", .{ file, message });
         return false;
     };
@@ -2327,6 +2334,7 @@ const TestResult = struct {
     /// The evaluator's failure report.
     failure: []const u8 = "",
     skip_reason: []const u8 = "",
+    cleanup_failure: []const u8 = "",
     hits: []const u8 = "",
 };
 
@@ -2474,6 +2482,10 @@ fn runTests(run: Run, files: []const NativeFile, totals: *Totals) !void {
             if (readResult(run.arena, slot.channel, trace_size)) |result| {
                 slot.running = null;
                 cases[index].result = result;
+                if (result.cleanup_failure.len != 0) {
+                    admitting = false;
+                    if (totals.cleanup_failure == null) totals.cleanup_failure = result.cleanup_failure;
+                }
                 if (result.verdict == .forced) {
                     admitting = false;
                     totals.forced = true;
@@ -2690,7 +2702,7 @@ fn sendResult(gpa: std.mem.Allocator, channel: std.c.fd_t, result: TestResult) !
     try frame.writer.writeByte(@intFromEnum(result.verdict));
     try frame.writer.writeInt(u64, result.limit_ns, .little);
     try frame.writer.writeInt(u64, result.elapsed_ns, .little);
-    for ([_][]const u8{ result.stdout, result.stderr, result.failure, result.skip_reason }) |part| {
+    for ([_][]const u8{ result.stdout, result.stderr, result.failure, result.skip_reason, result.cleanup_failure }) |part| {
         try frame.writer.writeInt(u32, std.math.cast(u32, part.len) orelse return error.ResultTooLarge, .little);
         try frame.writer.writeAll(part);
     }
@@ -2703,7 +2715,7 @@ fn sendResult(gpa: std.mem.Allocator, channel: std.c.fd_t, result: TestResult) !
 fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize) !TestResult {
     var head: [17]u8 = undefined;
     try receiveAll(channel, &head);
-    var parts: [4][]const u8 = undefined;
+    var parts: [5][]const u8 = undefined;
     for (&parts) |*part| {
         var size: [4]u8 = undefined;
         try receiveAll(channel, &size);
@@ -2728,6 +2740,7 @@ fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize) 
         .stderr = parts[1],
         .failure = parts[2],
         .skip_reason = parts[3],
+        .cleanup_failure = parts[4],
         .hits = hits,
     };
 }
@@ -2810,11 +2823,6 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
     var stderr = std.Io.File.stderr().writerStreaming(run.io, &.{});
     var failure: std.Io.Writer.Allocating = .init(run.gpa);
     defer failure.deinit();
-    // Removing the root is best effort: a test may leave it unremovable,
-    // and its outcome is already decided.
-    defer if (!run.keep_temp) {
-        std.Io.Dir.cwd().deleteTree(run.io, temp_root) catch {};
-    };
     var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
     var clock = zxsh.eval.TestClock.init(run.io, run.test_limit);
     clock.supervised = true;
@@ -2894,7 +2902,23 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
             result.limit_ns = @intCast(limit.nanoseconds);
         },
     }
+    if (!run.keep_temp) removeTestDirectory(run.io, temp_root) catch |failure_cause| {
+        const detail = fileErrorMessage(failure_cause);
+        result.cleanup_failure = try std.fmt.allocPrint(run.arena, "cannot remove native test directory {s}: {s}", .{ temp_root, detail });
+    };
     try sendResult(run.gpa, channel, result);
+}
+
+fn removeTestDirectory(io: std.Io, root: []const u8) !void {
+    const cwd = std.Io.Dir.cwd();
+    // deleteTree would silently unlink a replacement regular file. As in
+    // remove_dir_all, accept a symlink but never follow it into another tree.
+    const stat = cwd.statFile(io, root, .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+    if (stat.kind != .directory and stat.kind != .sym_link) return error.NotDir;
+    try cwd.deleteTree(io, root);
 }
 
 /// An evaluator blocked inside an OS operation cannot be joined safely. Once
@@ -3163,15 +3187,27 @@ const Ledger = struct {
         }
     }
 
-    fn end(self: *Ledger, status: u8, coverage_failure: ?[]const u8) !void {
+    fn end(self: *Ledger, arena: std.mem.Allocator, status: u8, cleanup: ?[]const u8, coverage: ?[]const u8, case_failed: bool) !void {
         for (self.cases.keys(), self.cases.values()) |id, state| switch (state) {
-            .pending => try self.finish(id, .not_executed, 0, "stopped after the first failure", null),
+            .pending => try self.finish(id, .not_executed, 0, if (cleanup != null) "worker cleanup failed" else "stopped after the first failure", null),
             .running => return error.MissingTestResult,
             .finished => {},
         };
+        const Summary = struct { kind: enum { cleanup_failure, coverage_failure }, detail: []const u8 };
+        const reason: ?Summary = if (cleanup) |message|
+            if (coverage) |other|
+                if (case_failed)
+                    .{ .kind = .cleanup_failure, .detail = try std.fmt.allocPrint(arena, "{s}; coverage failure: {s}", .{ message, other }) }
+                else
+                    .{ .kind = .coverage_failure, .detail = try std.fmt.allocPrint(arena, "{s}; cleanup failure: {s}", .{ other, message }) }
+            else
+                .{ .kind = .cleanup_failure, .detail = message }
+        else if (coverage) |message|
+            .{ .kind = .coverage_failure, .detail = message }
+        else null;
         try event(self.sink, .{
             .schema = 1, .run_id = self.run_id, .event = "run_finished",
-            .status = status, .reason = if (coverage_failure) |message| .{ .kind = "coverage_failure", .detail = message } else null,
+            .status = status, .reason = reason,
             .counts = self.counts,
             .selected = self.cases.count(), .completed = self.cases.count(),
             .duration_ns = elapsedNanos(self.io, self.started),
