@@ -2758,12 +2758,13 @@ test "verified Any requirement cannot synthesize a nested module callable" {
     }
 }
 
-test "dynamic module initializers only admit literal nested loads and checked projections" {
+test "dynamic module initializers admit literal text reads and checked nested loads" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
     const accepted =
         \\##! Outer module.
+        \\let label = p"label.txt".read_text()?
         \\type Inner = module { export let version: Int }
         \\## Loads the version.
         \\export let version = module.load(p"inner.xsh")?.require(Inner)?.version
@@ -2773,6 +2774,7 @@ test "dynamic module initializers only admit literal nested loads and checked pr
     for ([_]struct { source: []const u8, code: []const u8 }{
         .{ .source = "on SIGINT [] {\n}\n", .code = "check.signal-hook-module" },
         .{ .source = "let nested = module.load(path_fn())?\n", .code = "zxsh.unsupported" },
+        .{ .source = "let text = path_fn().read_text()?\n", .code = "zxsh.unsupported" },
         .{ .source = "let nested = module.load(p\"inner.xsh\")?.require(Api)?.run()\n", .code = "zxsh.unsupported" },
     }) |case| {
         const invalid = try zxsh.loader.alone(arena, "outer.xsh", case.source);
@@ -12501,6 +12503,37 @@ test "loaded pure initializers see initialized imports in dependency order" {
     , .run);
     try testing.expect(p == .program);
     try runDynamicModuleUnderAllocator(testing.allocator, p, path, "42\n");
+}
+
+test "module initialization retains read failures and retries without a stale handle" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const text = try std.fmt.allocPrint(arena,
+        \\##! State.
+        \\let label = p"{s}/label.txt".read_text()?
+        \\## Initialized label.
+        \\export pure current() -> Str {{ label }}
+    , .{root});
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "state.xsh", .data = text });
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type State = module { export pure current() -> Str }
+        \\let root = Path(args[0])
+        \\let file = fp"{root}/state.xsh"
+        \\let label = fp"{root}/label.txt"
+        \\let missing = module.load(file)
+        \\assert missing is Err(is NotFound)
+        \\label.write("first")?
+        \\let state = module.load(file)?.require(State)?
+        \\label.write("second")?
+        \\print state.current()
+        \\print module.load(file)?.require(State)?.current()
+    , .run);
+    try testing.expect(p == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, p, root, "first\nfirst\n");
 }
 
 test "module identity keeps initialized handles across reentry and reloads changed leaves" {
