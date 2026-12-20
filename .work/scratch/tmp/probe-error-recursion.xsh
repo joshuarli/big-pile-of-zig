@@ -1,0 +1,6 @@
+error Deep = Bottom(message: Str)
+proc descend(n: Int) -> Result[Int, Deep] {
+  if n == 0 { return Err(Deep.Bottom(message: "bottom")) }
+  descend(n - 1)
+}
+descend(args[0].parse_int()?)?

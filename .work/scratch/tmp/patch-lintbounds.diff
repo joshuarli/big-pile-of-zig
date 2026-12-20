@@ -1,0 +1,31 @@
+diff --git a/apps/zxsh/src/xsht_lint.zig b/apps/zxsh/src/xsht_lint.zig
+index ed170bc8..39b69ef2 100644
+--- a/apps/zxsh/src/xsht_lint.zig
++++ b/apps/zxsh/src/xsht_lint.zig
+@@ -322,7 +322,7 @@ pub const Findings = struct {
+     fn isSafeTopLevelConst(self: *Findings, stmt: *const ast.Stmt) bool {
+         if (stmt.kind != .let) return false;
+         const binding = stmt.kind.let;
+-        if (binding.name == null or binding.fields != null) return false;
++        if (binding.mutable or binding.name == null or binding.fields != null) return false;
+         if (std.mem.indexOfScalar(u8, self.source.slice(stmt.span), '#') != null) return false;
+         return isSafeConstExpr(binding.value);
+     }
+@@ -5049,7 +5049,7 @@ pub const Findings = struct {
+                 const index = self.analysis.facts.func_index.get(f) orelse return;
+                 try self.missingEffects(stmt, f, index);
+                 if (self.keyed.private_effects and !self.check_failed and !f.exported) {
+-                    if (f.effects) |effects| if (effects.len != 0) {
++                    if (f.effects) |effects| {
+                         const info = self.analysis.facts.funcs[index];
+                         var declared: zxsh.check.EffectSet = .empty;
+                         for (effects) |effect| declared.insert(effect);
+@@ -5063,7 +5063,7 @@ pub const Findings = struct {
+                                 }
+                             }
+                         }
+-                    };
++                    }
+                 }
+                 if (f.kind == .pure and self.infer_returns and !f.exported) {
+                     if (f.ret) |ret| {

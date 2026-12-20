@@ -1,0 +1,1 @@
+print "hi" if false

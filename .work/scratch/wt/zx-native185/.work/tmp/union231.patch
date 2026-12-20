@@ -1,0 +1,227 @@
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index 314d2d83..0ac18c3b 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -4040,7 +4040,9 @@ const Checker = struct {
+         const note: ?[]const u8 = if (view.isUnion(found) and view.within(expected, found)) blk: {
+             const member = try self.typeName(expected);
+             break :blk try self.diags.fmt("a union value is a {s} only after `value is {s}` or a `name is {s}` match arm proves it", .{ member, member, member });
+-        } else null;
++        } else if (view.isList(expected) and view.isList(found) and view.isUnion(view.item(expected)) and view.within(view.item(found), view.item(expected)))
++            "a List is invariant in its element type; build the list with the union element type, for example `[item for item in items]` where the union list is expected"
++        else null;
+         const help: ?[]const u8 = if (self.isResultType(expected)) null else if (self.resultItem(found)) |item|
+             if (!self.facts.table.isOpen(found) and self.facts.table.assignable(expected, item)) try self.resultUnwrapHelp("", item) else null
+         else null;
+@@ -4200,7 +4202,10 @@ const Checker = struct {
+         if (outcome) return tested;
+         if (!view.isUnion(current)) return null;
+         var rest: std.ArrayList(Type) = .empty;
+-        for (view.desc(current).@"union") |m| if (m != tested) try rest.append(self.arena, m);
++        for (view.desc(current).@"union") |m| {
++            if (m == tested or (view.isUnion(tested) and std.mem.indexOfScalar(Type, view.desc(tested).@"union", m) != null)) continue;
++            try rest.append(self.arena, m);
++        }
+         if (rest.items.len == 0) return null;
+         if (rest.items.len == 1) return rest.items[0];
+         const combined = try self.facts.table.@"union"(self.arena, rest.items);
+@@ -4269,8 +4274,10 @@ const Checker = struct {
+                     ((x.ty.args.len == 0 and std.mem.eql(u8, x.ty.name, "RelPath")) or
+                         (x.ty.args.len == 1 and std.mem.eql(u8, x.ty.name, "NonEmpty")));
+                 const schema = if (outcome and self.facts.schema_type_tests.contains(cond.id)) self.facts.tested[cond.id] else .poison;
+-                const tested = scalarNamed(x.ty) orelse if (view.desc(schema) == .bounded or
+-                    (current == .any and (view.isRecord(schema) or view.desc(schema) == .map)))
++                const tested = scalarNamed(x.ty) orelse if (view.isUnion(current) and self.facts.tested[cond.id] != .poison)
++                    self.facts.tested[cond.id]
++                else if (view.desc(schema) == .bounded or
++                    (current == .any and (view.isRecord(schema) or view.desc(schema) == .map or view.isUnion(schema))))
+                     schema
+                 else if (outcome and x.ty.module == null and !x.ty.optional and
+                     (((current == .any and std.mem.eql(u8, x.ty.name, "List")) or (validated and (current == .any or view.desc(current) == .list or view.desc(current) == .nonempty or current == .path or current == .rel_path)))))
+@@ -4281,7 +4288,24 @@ const Checker = struct {
+                 try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(x.value), .mutable = place.mutable });
+             },
+             .scalar_match => |match| {
+-                if (!outcome or !match.pattern_test or match.arms.len == 0) return;
++                if (!match.pattern_test or match.arms.len == 0) return;
++                if (self.facts.scalar_type_patterns.contains(&match.arms[0])) {
++                    if (match.arms.len < 2 or !match.arms[match.arms.len - 1].wildcard) return;
++                    var types_seen: std.ArrayList(Type) = .empty;
++                    for (match.arms[0 .. match.arms.len - 1]) |*arm| {
++                        if (arm.open_field != null) return;
++                        const ty = self.facts.scalar_type_patterns.get(arm) orelse return;
++                        if (std.mem.indexOfScalar(Type, types_seen.items, ty) == null) try types_seen.append(self.arena, ty);
++                    }
++                    const current = self.facts.types[match.subject.id];
++                    if (types_seen.items.len != 1 and !self.facts.table.view().isUnion(current)) return;
++                    const tested = if (types_seen.items.len == 1) types_seen.items[0] else try self.facts.table.@"union"(self.arena, types_seen.items);
++                    const place = (try self.projection(match.subject)) orelse return;
++                    const narrowed_to = (try self.narrowedTypeTest(current, tested, outcome)) orelse return;
++                    try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
++                    return;
++                }
++                if (!outcome) return;
+                 const pattern = match.arms[0].pattern orelse return;
+                 const ordinal = self.facts.scalar_error_variants.get(pattern) orelse return;
+                 const family = self.facts.types[match.subject.id];
+@@ -5624,6 +5648,26 @@ const Checker = struct {
+         }
+         for (members.items, 0..) |member, index| {
+             const member_desc = self.facts.table.desc(member);
++            const reason: ?[]const u8 = if (member == .any)
++                "`Any` already accepts every value; use `Any` alone"
++            else if (member_desc == .@"union")
++                "a member cannot be another union; list its members here"
++            else if (member_desc == .stream)
++                "a member cannot be a stream: a type test cannot inspect the items of a stream"
++            else null;
++            if (reason) |message| {
++                try self.err("check.union-type", message, t.span, message);
++                return .poison;
++            }
++            for (members.items[index + 1 ..]) |other| {
++                const pair: [2]Type = if ((member == .int and other == .uint) or (member == .uint and other == .int) or
++                    (member_desc == .error_family and self.facts.table.desc(other) == .failure)) .{ member, other }
++                else if (member_desc == .failure and self.facts.table.desc(other) == .error_family) .{ other, member }
++                else continue;
++                const message = try self.diags.fmt("every `{s}` already fits the member `{s}`; list one of them", .{ try self.typeName(pair[0]), try self.typeName(pair[1]) });
++                try self.err("check.union-type", message, t.span, message);
++                return .poison;
++            }
+             if (member_desc == .callable) {
+                 const message = "a member cannot be a callable type";
+                 try self.err("check.union-type", message, t.span, message);
+@@ -5826,7 +5870,8 @@ const Checker = struct {
+     fn genericSchema(self: *Checker, args: []const *ast.Expr, present: Type) bool {
+         return switch (self.facts.table.desc(present)) {
+             .map => true,
+-            .set, .nonempty, .result, .typed_result, .@"union" => args.len == 1 and args[0].kind == .schema_type,
++            .@"union" => true,
++            .set, .nonempty, .result, .typed_result => args.len == 1 and args[0].kind == .schema_type,
+             else => false,
+         };
+     }
+@@ -10619,6 +10664,16 @@ const Checker = struct {
+             } else if (prior != actual) try self.mismatch(arm.value.span, prior, actual);
+         }
+         const value_type = expected orelse joined orelse .unit;
++        if (statement and match.pattern_condition and !match.pattern_test and match.arms.len == 2 and
++            match.arms[0].value.kind == .block and diverges(match.arms[0].value.kind.block) and
++            match.arms[1].value.kind == .block and match.arms[1].value.kind.block.stmts.len == 0)
++        {
++            if (self.facts.scalar_type_patterns.get(&match.arms[0])) |tested| {
++                if (try self.projection(match.subject)) |place| if (try self.narrowedTypeTest(subject, tested, false)) |remaining| {
++                    try self.narrowings.append(self.arena, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = remaining }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
++                };
++            }
++        }
+         if (enum_desc == .@"union" and std.mem.indexOfScalar(bool, covered, false) == null) return if (statement) .unit else value_type;
+         if (!has_else and self.isList(subject)) {
+             if (list_coverage.saw_list) {
+@@ -14629,6 +14684,7 @@ const Checker = struct {
+                 return .bool;
+             },
+             .is_type => |x| {
++                self.facts.tested[e.id] = .poison;
+                 const checked = try self.checkExpr(x.value);
+                 const value = if (x.error_variant == null and x.ty.module != null and self.facts.table.desc(checked) == .variable) try self.inferErrorVariantSubject(checked, x.ty.module.?, x.value.span) else checked;
+                 const value_desc = self.facts.table.desc(value);
+@@ -23495,7 +23551,7 @@ const Checker = struct {
+                     },
+                 };
+                 if (self.facts.table.isOpen(subject)) {
+-                    if (self.facts.table.desc(subject) == .variable and unparen(branch.value).kind == .name and branch.name != null) {
++                    if (self.facts.table.desc(subject) == .variable and branch.name != null and (unparen(branch.value).kind == .name or unparen(branch.value).kind == .field)) {
+                         if (try self.inferProjection(subject, branch.value.span, .present_payload)) |payload| break :blk payload;
+                     }
+                     return self.unsupportedTypeExpr(branch.value, "this `if let` pattern");
+diff --git a/apps/zxsh/src/eval.zig b/apps/zxsh/src/eval.zig
+index a8148174..4643c6cf 100644
+--- a/apps/zxsh/src/eval.zig
++++ b/apps/zxsh/src/eval.zig
+@@ -25322,18 +25322,12 @@ const Machine = struct {
+             },
+             .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, mode, replacement),
+             .@"union" => |members| {
+-                if (mode != .lexical) {
+-                    for (members) |member| {
+-                        if (!self.matchesMember(value, member)) continue;
+-                        return self.checkSchema(value, member, path, depth + 1, mode, replacement);
+-                    }
+-                    return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+-                }
+-                if (value != .str or schemaAdmitsText(view, wanted)) {
++                if (mode != .lexical or value != .str or schemaAdmitsText(view, wanted)) {
+                     for (members) |member| {
++                        if (mode != .lexical and view.isRecord(member) and !self.matchesMember(value, member)) continue;
+                         var candidate: ?Slot = null;
+                         defer if (candidate) |slot| self.release(slot);
+-                        if (try self.checkSchema(value, member, path, depth + 1, if (value == .str) .require else mode, if (replacement != null) &candidate else null) != null) continue;
++                        if (try self.checkSchema(value, member, path, depth + 1, if (mode == .lexical and value == .str) .require else mode, if (replacement != null) &candidate else null) != null) continue;
+                         if (replacement) |output| output.* = if (candidate) |slot| share(slot) else null;
+                         return null;
+                     }
+diff --git a/apps/zxsh/src/lower.zig b/apps/zxsh/src/lower.zig
+index 4802d80c..e6855b48 100644
+--- a/apps/zxsh/src/lower.zig
++++ b/apps/zxsh/src/lower.zig
+@@ -4193,7 +4193,8 @@ const Lowerer = struct {
+         if (word.parts.len == 1 and word.parts[0] == .value) {
+             const value = word.parts[0].value;
+             const ty = self.typeOf(value);
+-            if (ty == .path or self.facts.table.view().isList(ty)) return self.expr(value);
++            const view = self.facts.table.view();
++            if (view.isArgvWord(ty) or view.isList(ty)) return self.expr(value);
+         }
+         for (word.parts) |part| {
+             if (part != .value or !self.nativePath(part.value)) continue;
+diff --git a/apps/zxsh/src/parser.zig b/apps/zxsh/src/parser.zig
+index 281137aa..5f0bf5a4 100644
+--- a/apps/zxsh/src/parser.zig
++++ b/apps/zxsh/src/parser.zig
+@@ -7225,6 +7225,17 @@ const Parser = struct {
+                 const list = try self.parseListPattern(.test_only);
+                 const yes = try self.newExpr(list.span, .{ .boolean = true });
+                 try arms.append(self.arena, .{ .pattern = null, .structural_pattern = .{ .list = list }, .value = yes });
++            } else if (self.isIdent("Int") or self.isIdent("Float") or self.isIdent("UInt") or self.isIdent("Bool") or self.isIdent("Str") or self.isIdent("Bytes") or self.isIdent("Path") or self.isIdent("RelPath") or self.isIdent("List") or (self.isIdent("_") and blk: {
++                var probe = self.lex;
++                const after = probe.next();
++                break :blk after.tag == .ident and std.mem.eql(u8, self.text(after.span), "is");
++            })) {
++                if (self.isIdent("_")) {
++                    self.advance();
++                    self.advance();
++                }
++                const ty = try self.parseType();
++                try arms.append(self.arena, .{ .pattern = null, .type_pattern = ty, .value = try self.newExpr(ty.span, .{ .boolean = true }) });
+             } else {
+                 const pattern = try self.parseUnary(.all);
+                 const yes = try self.newExpr(pattern.span, .{ .boolean = true });
+diff --git a/apps/zxsh/src/types.zig b/apps/zxsh/src/types.zig
+index e01a2a8e..12840962 100644
+--- a/apps/zxsh/src/types.zig
++++ b/apps/zxsh/src/types.zig
+@@ -1327,6 +1327,10 @@ fn ViewFor(comptime Descriptor: type) type {
+             .map => for (members[0..index]) |previous| {
+                 if (self.desc(previous) == .map) return false;
+             },
++            .list => |element| {
++                if (!element.isScalar()) return false;
++                for (members[0..index]) |previous| if (self.isList(previous)) return false;
++            },
+             else => return false,
+         }
+         return true;
+diff --git a/apps/zxsh/src/verify.zig b/apps/zxsh/src/verify.zig
+index 4f782079..c42c21f0 100644
+--- a/apps/zxsh/src/verify.zig
++++ b/apps/zxsh/src/verify.zig
+@@ -2665,7 +2665,7 @@ fn isArgvSplice(s: Slots, slot: u32) bool {
+ }
+ 
+ fn isRunWord(s: Slots, slot: u32) bool {
+-    return s.is(slot, .str) or s.is(slot, .path);
++    return s.table().isArgvWord(s.typeOf(slot) orelse return false);
+ }
+ 
+ fn verifyRunOperands(s: Slots, args: []const u32, flags: ir.RunFlags) ?[]const u8 {

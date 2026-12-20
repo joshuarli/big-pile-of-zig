@@ -1,0 +1,1134 @@
+diff --git a/apps/zxsh/src/ast.zig b/apps/zxsh/src/ast.zig
+index 490634aa..9ed4f36e 100644
+--- a/apps/zxsh/src/ast.zig
++++ b/apps/zxsh/src/ast.zig
+@@ -692,7 +692,7 @@ pub const RunCapture = struct {
+     command: Command,
+     tail: []const Command = &.{},
+     captured: bool = false,
+-    redirected_statement: bool = false,
++    pipeline_statement: bool = false,
+ };
+ 
+ pub const Param = struct {
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index ded7c720..36f4a0de 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -4213,6 +4213,10 @@ const Checker = struct {
+                 const place = (try self.projection(x.value)) orelse return;
+                 const current = self.facts.types[x.value.id];
+                 const view = self.facts.table.view();
++                if (outcome and view.isProcessError(current)) if (self.facts.tested_error_variants.get(cond.id)) |ordinal| {
++                    try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .state = .{ .error_variant = .{ .family = current, .ordinal = ordinal } }, .declared = self.projectionDeclared(x.value), .mutable = place.mutable });
++                    return;
++                };
+                 const validated = x.ty.module == null and !x.ty.optional and
+                     ((x.ty.args.len == 0 and std.mem.eql(u8, x.ty.name, "RelPath")) or
+                         (x.ty.args.len == 1 and std.mem.eql(u8, x.ty.name, "NonEmpty")));
+@@ -7728,7 +7732,7 @@ const Checker = struct {
+                 }
+                 if (self.ctx.inferred_pure or self.ctx.inferred_proc) {
+                     if (!alwaysReturns(stmt)) try self.joinReturn(ty, stmt.span, false);
+-                } else if (ty != .unit and ty != .poison) try self.unsupported(stmt.span, "an inferred return type");
++                } else if (ty != .unit and ty != .poison and !(stmt.kind == .expr and stmt.kind.expr.kind == .run_capture and stmt.kind.expr.kind.run_capture.form == .status)) try self.unsupported(stmt.span, "an inferred return type");
+                 continue;
+             }
+             if (last and self.ctx.inferred_proc and stmt.kind == .env_scope and endsInValue(stmt.kind.env_scope.body)) {
+@@ -14221,7 +14225,7 @@ const Checker = struct {
+                     return .poison;
+                 }
+                 const written_try = self.run_try == e.id;
+-                const propagation: RunPropagation = if (run_form.redirected_statement) .pipeline_statement else switch (run_form.form) {
++                const propagation: RunPropagation = if (run_form.pipeline_statement) .pipeline_statement else switch (run_form.form) {
+                     .status => if (written_try) .status_try else .status,
+                     .text, .bytes, .capture_text, .capture_bytes => if (written_try) .capture_try else .capture,
+                 };
+@@ -14239,7 +14243,7 @@ const Checker = struct {
+                     }
+                     try self.checkCommand(e.span, segment, propagation);
+                 }
+-                if (run_form.redirected_statement) return .unit;
++                if (run_form.pipeline_statement) return .unit;
+                 if (run_form.captured and run_form.form == .status and !captures_status_failure) {
+                     const message = "`try` captures a run form that can fail, and this one yields `Status`";
+                     try self.err("check.try-result", message, e.span, message);
+@@ -14517,13 +14521,21 @@ const Checker = struct {
+                     }
+                 }
+                 if (value_desc == .error_family and x.error_variant == null and x.ty.module != null and x.ty.args.len == 0 and !x.ty.optional) {
+-                    if (self.module_types[self.module].get(x.ty.module.?)) |index| {
+-                        if (try self.resolveDecl(index, x.ty.span) == value) {
+-                            const variant = errorVariantIndex(value_desc.error_family, x.ty.name) orelse
+-                                return self.unsupportedTypeExpr(e, "this error variant pattern");
+-                            try self.facts.tested_error_variants.put(self.arena, e.id, @intCast(variant));
++                    const family = x.ty.module.?;
++                    const matches = if (self.module_types[self.module].get(family)) |index|
++                        try self.resolveDecl(index, x.ty.span) == value
++                    else
++                        types.isProcessErrorFamily(value_desc.error_family) and std.mem.eql(u8, family, "ProcessError");
++                    if (matches) {
++                        const variant = errorVariantIndex(value_desc.error_family, x.ty.name) orelse
++                            return self.unsupportedTypeExpr(e, "this error variant pattern");
++                        if (try self.projectionProof(x.value)) |fact| if (fact.state == .error_variant and fact.state.error_variant.family == value and fact.state.error_variant.ordinal != variant) {
++                            const message = "error variant pattern does not match value type";
++                            try self.err("check.pattern-type", message, x.ty.span, message);
+                             return .bool;
+-                        }
++                        };
++                        try self.facts.tested_error_variants.put(self.arena, e.id, @intCast(variant));
++                        return .bool;
+                     }
+                 }
+                 if (value == .any and x.error_variant == null and x.ty.module == null and x.ty.args.len == 0 and !x.ty.optional) if (self.module_types[self.module].get(x.ty.name)) |index| {
+@@ -15022,6 +15034,16 @@ const Checker = struct {
+                 if (input.kind == .shape_pipeline and input.kind.shape_pipeline.operator == .drop) {
+                     const drop = input.kind.shape_pipeline;
+                     const producer = unparen(drop.source);
++                    if (producer.kind == .name) if (self.lookup(producer.kind.name)) |binding| {
++                        if (binding.ref == .local and self.facts.table.desc(self.resultItem(binding.ty) orelse .poison) == .stream) {
++                            const ty = try self.checkExpr(drop.source);
++                            if (try self.checkPropagationType(ty, drop.source.span) == .poison) return .poison;
++                            const item = (try self.collectValueItem(e.id, drop.source, ty)) orelse return .poison;
++                            try self.checkArgAs(drop.operator.drop, .int);
++                            try self.checkArgAs(take.limit, .int);
++                            return (try self.listOf(item)) orelse .poison;
++                        }
++                    };
+                     if (producer.kind != .take_stream) if (self.namedStreamProducer(producer)) |index| {
+                         var stream = (try self.checkNamedStream(index, drop.source, .value_pipeline)) orelse return .poison;
+                         try self.checkArgAs(drop.operator.drop, .int);
+@@ -17291,7 +17313,13 @@ const Checker = struct {
+ 
+     fn listItemType(self: *Checker, item: *const ast.Expr, expected: ?Type, context: ?*LiteralInference) error{OutOfMemory}!Type {
+         if (expected != null and inferredRequire(item)) return self.checkExprExpected(item, expected);
+-        if (item.kind != .spread) return self.checkLiteralPart(item, context);
++        if (item.kind != .spread) {
++            const scope = context orelse return self.checkBoundValue(item, null);
++            const previous = scope.next;
++            scope.next = item;
++            defer scope.next = previous;
++            return self.checkBoundValue(item, null);
++        }
+         const operand = item.kind.spread;
+         if (operand.kind == .list) {
+             if (expected) |ty| self.list_expected = try self.listOf(ty);
+@@ -31013,7 +31041,7 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
+ }
+ 
+ fn fallibleStreamLoop(loop: *const ast.Stmt, iterable: *const ast.Expr) bool {
+-    return iterable.kind == .method and loop.kind.@"for".comprehension == null;
++    return (iterable.kind == .method or iterable.kind == .name) and loop.kind.@"for".comprehension == null;
+ }
+ 
+ fn mapKeyType(t: Type) bool {
+diff --git a/apps/zxsh/src/eval.zig b/apps/zxsh/src/eval.zig
+index 0e825b71..74eaa5cb 100644
+--- a/apps/zxsh/src/eval.zig
++++ b/apps/zxsh/src/eval.zig
+@@ -1806,7 +1806,7 @@ const Frame = struct {
+ 
+ const SavedEnvironment = struct { previous: ?std.process.Environ.Map, parallel_depth: usize };
+ 
+-const SavedCwd = struct { previous: []const u8 };
++const SavedCwd = struct { previous: []const u8, trace: ?RuntimeTrace.Start, span: u32 };
+ 
+ const ScopedTempdir = struct { path: []u8, span: u32 };
+ 
+@@ -7028,11 +7028,17 @@ const Machine = struct {
+ 
+     fn traceParent(self: *Machine) RuntimeTrace.Start {
+         if (self.interrupted_trace) |pending| if (self.hook_frame == self.frames.items.len) return pending.start;
+-        if (self.trace_calls.getLastOrNull()) |call| {
+-            if (call.stage) |stage| if (stage.producer) |start| return start;
+-            return call.start;
++        const parent = if (self.trace_calls.getLastOrNull()) |call| blk: {
++            if (call.stage) |stage| if (stage.producer) |start| break :blk start;
++            break :blk call.start;
++        } else self.host.trace.?.script;
++        var i = self.cleanups.items.len;
++        while (i > 0) {
++            i -= 1;
++            const cleanup = self.cleanups.items[i];
++            if (cleanup == .cwd) if (cleanup.cwd.trace) |start| return if (start.id > parent.id) start else parent;
+         }
+-        return self.host.trace.?.script;
++        return parent;
+     }
+ 
+     fn traceEnter(self: *Machine, kind: []const u8, result_kind: []const u8, name: []const u8, api: ?[]const u8, span: u32) Error!void {
+@@ -19175,7 +19181,7 @@ const Machine = struct {
+         self.cleanups.appendAssumeCapacity(.{ .environment = saved });
+     }
+ 
+-    fn enterCwd(self: *Machine, target: Slot, span: u32) (Error || error{Failed})!void {
++    fn enterCwd(self: *Machine, target: Slot, span: u32, trace_span: u32) (Error || error{Failed})!void {
+         const path = switch (target) {
+             .str, .path => |value| value.bytes,
+             else => unreachable,
+@@ -19190,7 +19196,11 @@ const Machine = struct {
+         };
+         if (stat.kind != .directory) return self.propagateOrdinary(.cwd_not_directory, "cwd target is not a directory", span);
+         const saved = try self.heap.create(SavedCwd);
+-        saved.* = .{ .previous = self.cwd };
++        errdefer self.heap.destroy(saved);
++        const started = if (self.host.trace) |trace| try trace.child("cwd.enter", "cd", "core.cd", self.host.source, self.p.spans[trace_span], self.traceParent(), .{
++            .cwd = .{ .previous = self.cwd, .current = next },
++        }) else null;
++        saved.* = .{ .previous = self.cwd, .trace = started, .span = trace_span };
+         self.cwd = next;
+         self.cleanups.appendAssumeCapacity(.{ .cwd = saved });
+     }
+@@ -21022,7 +21032,12 @@ const Machine = struct {
+                         },
+                         .environment => |saved| self.restoreEnvironment(saved),
+                         .parallel_item => self.releaseCleanup(item),
+-                        .cwd => |saved| self.restoreCwd(saved),
++                        .cwd => |saved| {
++                            defer self.restoreCwd(saved);
++                            if (saved.trace) |start| try self.host.trace.?.finish("cwd.exit", "cd", "core.cd", self.host.source, self.p.spans[saved.span], start, .{
++                                .cwd = .{ .previous = self.cwd, .current = saved.previous },
++                            }, "cd");
++                        },
+                         .tempdir => |scoped| {
+                             const span = scoped.span;
+                             if (try self.removeTempdir(scoped)) |failure| {
+@@ -22835,6 +22850,7 @@ const Machine = struct {
+                     } };
+                 },
+                 .display => {
++                    if (self.host.trace != null and inst.span != ir.none) try self.traceApi("method.Path.display", inst.span);
+                     const shown: Slot = switch (s[inst.b]) {
+                         .int => |v| blk: {
+                             const ty = self.p.slot_types[f.slots.start + inst.b];
+@@ -22862,6 +22878,7 @@ const Machine = struct {
+                         .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
+                     };
+                     self.store(&s[inst.a], shown);
++                    if (self.host.trace != null and inst.span != ir.none) try self.traceReturned();
+                 },
+                 .const_null => self.store(&s[inst.a], .none),
+                 .contains => s[inst.a] = .{ .boolean = switch (s[inst.c]) {
+@@ -23003,7 +23020,7 @@ const Machine = struct {
+                     const state = self.host.environment.?;
+                     try (try state.mutable(self.heap)).put(key, value);
+                 },
+-                .cwd_enter => self.enterCwd(s[inst.a], inst.span) catch |err| try self.captureScopeFailure(err, inst),
++                .cwd_enter => self.enterCwd(s[inst.a], inst.span, inst.b) catch |err| try self.captureScopeFailure(err, inst),
+                 .tempdir_enter => self.enterTempdir(s, inst) catch |err| try self.captureScopeFailure(err, inst),
+                 .context_register => try self.cleanups.append(self.heap, .{ .context = inst.span }),
+                 .scope_entered => {
+@@ -23620,7 +23637,7 @@ const Machine = struct {
+                 },
+                 .run => try self.runProcess(s, inst, null, .unit),
+                 .run_capture => try self.runProcess(s, inst, std.enums.fromInt(ir.RunForm, inst.d).?, self.p.slot_types[f.slots.start + inst.a]),
+-                .run_pipeline_capture => try self.runPipelineCapture(s, inst, self.p.slot_types[f.slots.start + inst.a]),
++                .run_pipeline_capture => try self.runPipelineCapture(s, inst, if (inst.a == ir.none) .unit else self.p.slot_types[f.slots.start + inst.a]),
+                 .status_test => {
+                     const query: ir.StatusTest = @enumFromInt(inst.c);
+                     if (s[inst.b] == .result_fail) return switch (query) {
+@@ -23660,7 +23677,12 @@ const Machine = struct {
+                     };
+                     self.store(&s[inst.a], .{ .str = .{ .bytes = kind, .obj = null } });
+                 },
+-                .run_stream => try self.runStream(s, inst),
++                .run_stream => {
++                    try self.runStream(s, inst);
++                    if (self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] != .stream) {
++                        self.store(&s[inst.a], try self.successValue(share(s[inst.a])));
++                    }
++                },
+                 .assert => {
+                     try self.checkSpawnRefusals(inst.span);
+                     return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } });
+@@ -24109,7 +24131,13 @@ const Machine = struct {
+                             };
+                             if (self.interrupted_trace == null) try self.traceReturned();
+                         },
+-                        .process_call => try self.processCall(s, inst),
++                        .process_call => {
++                            const traced = self.host.trace != null and inst.span != ir.none and inst.c == @intFromEnum(ir.ProcessCall.signal);
++                            if (traced) try self.traceApi("module.process.signal", inst.span);
++                            const outcome = self.processCall(s, inst);
++                            if (traced) try self.traceReturned();
++                            try outcome;
++                        },
+                         else => unreachable,
+                     }
+                     if ((inst.op != .process_call or inst.c == @intFromEnum(ir.ProcessCall.wait)) and s[inst.a] == .result_fail) {
+@@ -26828,9 +26856,39 @@ const Machine = struct {
+     };
+ 
+     fn runPipelineCapture(self: *Machine, s: []Slot, inst: ir.Inst, result_type: ir.Type) (Error || error{Failed, WithinExpired})!void {
++        const trace = self.host.trace orelse return self.executePipeline(s, inst, result_type, null);
++        const span = self.p.spans[inst.span];
++        var event: PipelineTrace = .{ .start = try trace.child("pipeline.enter", "pipeline", "run.pipeline", self.host.source, span, self.traceParent(), .none) };
++        const outcome = self.executePipeline(s, inst, result_type, &event);
++        const failure: ?RuntimeTrace.Failure = if (outcome) |_| null else |err| switch (err) {
++            error.Failed => if (self.failure) |failed| switch (failed) {
++                .process => |reason| .{ .kind = reason.kind, .message = reason.message },
++                else => null,
++            } else null,
++            else => return err,
++        };
++        try trace.finish("pipeline.exit", "pipeline", "run.pipeline", self.host.source, span, event.start, .{
++            .pipeline_end = .{ .status = event.status, .failure = failure },
++        }, "pipeline");
++        return outcome;
++    }
++
++    const PipelineTrace = struct {
++        start: RuntimeTrace.Start,
++        status: ?RuntimeTrace.Status = null,
++    };
++
++    fn tracePipelineExec(self: *Machine, event: *PipelineTrace, span: u32, index: usize, failure: ExecFailure) Error!void {
++        event.status = traceStatus(.exec);
++        _ = try self.host.trace.?.child("pipeline.segment.end", null, "run.pipeline", self.host.source, self.p.spans[span], event.start, .{
++            .pipeline_segment = .{ .index = index, .pid = null, .status = event.status.?, .failure = .{ .kind = @tagName(failure.kind), .message = failure.message } },
++        });
++    }
++
++    fn executePipeline(self: *Machine, s: []Slot, inst: ir.Inst, result_type: ir.Type, event: ?*PipelineTrace) (Error || error{Failed, WithinExpired})!void {
+         const io = self.host.io;
+-        const redirected = inst.d == ir.none;
+-        const kind: ir.RunForm = if (redirected) .bytes else @enumFromInt(inst.d);
++        const statement = inst.d == ir.none;
++        const kind: ir.RunForm = if (statement) .bytes else @enumFromInt(inst.d);
+         const capture_stderr = kind == .capture_text or kind == .capture_bytes;
+         var scratch = std.heap.ArenaAllocator.init(self.heap);
+         defer scratch.deinit();
+@@ -26846,7 +26904,8 @@ const Machine = struct {
+             .failed => |message| return self.fail(.{ .process = .{ .kind = "cgroup", .message = message, .span = inst.span } }),
+         };
+         defer if (cpu_scope) |*quota| quota.deinit();
+-        const stages = try allocator.alloc(PipelineStage, shapes.len / 2);
++        var stages = try allocator.alloc(PipelineStage, shapes.len / 2);
++        var unresolved: ?struct { argv: [][]const u8, failure: ExecFailure } = null;
+         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
+         var tracked: TestClock.WorkerGroup = undefined;
+         var started: usize = 0;
+@@ -26880,8 +26939,10 @@ const Machine = struct {
+         var operands_left = self.operands(inst.b);
+         var input: ?[]const u8 = null;
+         var limit: ?u64 = null;
++        var explicit_accept = false;
+         for (stages, 0..) |*stage, i| {
+             const flags: ir.RunFlags = @bitCast(shapes[i * 2]);
++            explicit_accept = explicit_accept or flags.accept;
+             const len = shapes[i * 2 + 1];
+             const items = operands_left[0..len];
+             operands_left = operands_left[len..];
+@@ -26920,6 +26981,18 @@ const Machine = struct {
+             const executable = try self.resolveExec(allocator, self.cwd, target, env.get("PATH"));
+             if (executable != .path) {
+                 const failure = try execResolutionError(self.arena, executable, target);
++                if (statement or kind == .status) {
++                    unresolved = .{ .argv = argv, .failure = failure };
++                    if (i == 0) {
++                        if (event) |trace| try self.tracePipelineExec(trace, inst.span, i, failure);
++                        if (statement or explicit_accept) return self.failPipelineExec(i, argv, failure, inst.span);
++                        self.store(&s[inst.a], try self.singleStatus(target, .exec, failure));
++                        return;
++                    }
++                    if (stages[i - 1].child.takeStdout()) |file| file.close(io);
++                    stages = stages[0..i];
++                    break;
++                }
+                 return self.fail(.{ .process = .{ .kind = @tagName(failure.kind), .message = failure.message, .span = inst.span, .missing_executable = executable == .not_found } });
+             }
+             const previous = if (i != 0) stages[i - 1].child.takeStdout() else null;
+@@ -26942,7 +27015,7 @@ const Machine = struct {
+                 .environ_map = env,
+                 .sigpipe_ignored = sigpipeIgnored(),
+                 .stdin = if (stdin_file orelse previous) |file| .{ .file = file } else if (i != 0) .ignore else if (input != null) .pipe else .inherit,
+-                .stdout = if (stdout_file) |file| .{ .file = file } else .pipe,
++                .stdout = if (stdout_file) |file| .{ .file = file } else if (statement and i + 1 == stages.len) .inherit else .pipe,
+                 .stderr = if ((if (shared) stdout_file else stderr_file) orelse stderr_write) |file| .{ .file = file } else .inherit,
+                 .inherited_file = observation orelse relayed,
+                 .process_group = if (i == 0) .new else .{ .join = stages[0].child.status.pid },
+@@ -27001,9 +27074,6 @@ const Machine = struct {
+             return self.commandTimedOut(inst.span);
+         }
+         complete = true;
+-        const explicit_accept = for (stages) |stage| {
+-            if (stage.accept != null) break true;
+-        } else false;
+         var downstream_accepted = false;
+         var rejected: ?usize = null;
+         var broken_pipe: ?usize = null;
+@@ -27028,6 +27098,22 @@ const Machine = struct {
+                 if (sigpipe) broken_pipe = remaining else rejected = remaining;
+             }
+         }
++        const status: ProcessStatus = if (unresolved != null and first_failure == null) .exec else switch (first_failure orelse first_sigpipe orelse captured.term) {
++            .exited => |code| .{ .exited = code },
++            .signal, .stopped => |signal| .{ .signal = signal },
++        };
++        if (event) |trace| {
++            for (stages, 0..) |stage, i| {
++                _ = try self.host.trace.?.child("pipeline.segment.end", null, "run.pipeline", self.host.source, self.p.spans[inst.span], trace.start, .{
++                    .pipeline_segment = .{ .index = i, .pid = stage.child.status.pid, .status = traceStatus(statusSlot(stage.term).process_status.term) },
++                });
++            }
++            if (unresolved) |missing| try self.tracePipelineExec(trace, inst.span, started, missing.failure);
++            trace.status = traceStatus(status);
++        }
++        if (unresolved) |missing| {
++            if (rejected == null and (statement or explicit_accept)) return self.failPipelineExec(started, missing.argv, missing.failure, inst.span);
++        }
+         if (rejected orelse broken_pipe) |index| {
+             const stage = stages[index];
+             var message: std.Io.Writer.Allocating = .init(self.arena);
+@@ -27038,37 +27124,45 @@ const Machine = struct {
+             }
+             // Capture policies reject before XSH attaches invocation details.
+             // Format here while the selected stage's argv is still alive.
+-            if (redirected or kind == .status or !explicit_accept) {
++            if (statement or kind == .status or !explicit_accept) {
+                 message.writer.writeByte('\n') catch return error.OutOfMemory;
+                 try self.appendInvocation(&message, stage.argv);
+             }
+             return self.fail(.{ .process = .{ .kind = "pipeline-failure", .message = message.written(), .span = inst.span } });
+         }
+-        const status: ProcessStatus = switch (first_failure orelse first_sigpipe orelse captured.term) {
+-            .exited => |code| .{ .exited = code },
+-            .signal, .stopped => |signal| .{ .signal = signal },
+-        };
++        if (statement) return;
+         if (kind == .text or kind == .bytes) return self.storeRunCapture(&s[inst.a], kind, result_type, .none, &captured, inst.span);
+         if (kind == .status) try self.host.out.writeAll(captured.stdout);
+-        const list = try self.newList(&.{}, stages.len);
++        const list = try self.newList(&.{}, stages.len + @as(usize, @intFromBool(unresolved != null)));
+         defer self.release(.{ .list = list });
+         for (stages) |stage| try self.appendSegment(list, stage.argv[0], statusSlot(stage.term).process_status.term, null);
++        if (unresolved) |missing| try self.appendSegment(list, missing.argv[0], .exec, missing.failure);
+         return self.storeRunCapture(&s[inst.a], kind, result_type, .{ .process_status = .{ .term = status, .segments = .{ .available = list } } }, &captured, inst.span);
+     }
+ 
++    fn failPipelineExec(self: *Machine, index: usize, argv: [][]const u8, failure: ExecFailure, span: u32) (Error || error{Failed})!void {
++        var message: std.Io.Writer.Allocating = .init(self.arena);
++        message.writer.print("pipeline segment {d} `{s}` failed to execute: {s}\n", .{ index, argv[0], failure.message }) catch return error.OutOfMemory;
++        try self.appendInvocation(&message, argv);
++        return self.fail(.{ .process = .{ .kind = @tagName(failure.kind), .message = message.written(), .span = span, .missing_executable = failure.kind == .@"not-found" } });
++    }
++
+     fn traceCancellation(self: *Machine, start: RuntimeTrace.Start, target: []const u8, span: u32, signal: u8) Error!void {
+         const message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{signal});
+         try self.traceRunEnd(start, target, span, null, .{ .signal = signal }, .{ .kind = "canceled", .message = message });
+     }
+ 
+-    fn traceRunEnd(self: *Machine, start: RuntimeTrace.Start, target: []const u8, span: u32, pid: ?i32, status: ProcessStatus, failure: ?RuntimeTrace.Failure) Error!void {
+-        const observed: RuntimeTrace.Status = switch (status) {
++    fn traceStatus(status: ProcessStatus) RuntimeTrace.Status {
++        return switch (status) {
+             .exited => |code| .{ .kind = "exit", .code = code, .success = code == 0 },
+             .signal => |signal| .{ .kind = "signal", .code = @intCast(signal), .success = false },
+             .exec => .{ .kind = "exec", .code = null, .success = false },
+         };
++    }
++
++    fn traceRunEnd(self: *Machine, start: RuntimeTrace.Start, target: []const u8, span: u32, pid: ?i32, status: ?ProcessStatus, failure: ?RuntimeTrace.Failure) Error!void {
+         try self.host.trace.?.finish("run.end", null, "run", self.host.source, self.p.spans[span], start, .{
+-            .run_end = .{ .pid = pid, .status = observed, .failure = failure },
++            .run_end = .{ .pid = pid, .status = if (status) |term| traceStatus(term) else null, .failure = failure },
+         }, target);
+     }
+ 
+@@ -27146,14 +27240,14 @@ const Machine = struct {
+         defer if (cpu_scope) |*quota| quota.deinit();
+         const stdin_file = if (flags.duplication == .stdin_from_stdin)
+             try self.duplicateRunDescriptor(.stdin, inst.span)
+-        else if (stdin_path) |path| try self.openRunRedirection(path, .none, inst.span, null) orelse return else null;
++        else if (stdin_path) |path| try self.openCommandRedirect(path, .none, inst.span, started, target) else null;
+         defer if (stdin_file) |file| file.close(io);
+         const stdout_file = if (flags.duplication == .stdout_from_stderr)
+             try self.duplicateRunDescriptor(.stderr, inst.span)
+-        else if (stdout_path) |path| try self.openRunRedirection(path, flags.stdout, inst.span, null) orelse return else null;
++        else if (stdout_path) |path| try self.openCommandRedirect(path, flags.stdout, inst.span, started, target) else null;
+         defer if (stdout_file) |file| file.close(io);
+         const shared = stdout_path != null and stderr_path != null and flags.stdout == flags.stderr and std.mem.eql(u8, stdout_path.?, stderr_path.?);
+-        const stderr_file = if (stderr_path != null and !shared) try self.openRunRedirection(stderr_path.?, flags.stderr, inst.span, null) orelse return else null;
++        const stderr_file = if (stderr_path != null and !shared) try self.openCommandRedirect(stderr_path.?, flags.stderr, inst.span, started, target) else null;
+         defer if (stderr_file) |file| file.close(io);
+         const captures_stdout = if (form) |kind| kind != .status else false;
+         const captures_stderr = form == .capture_text or form == .capture_bytes;
+@@ -27447,6 +27541,19 @@ const Machine = struct {
+         return self.fail(.{ .process = .{ .kind = "redirection", .message = try osErrorMessage(self.arena, code), .span = span } });
+     }
+ 
++    fn openCommandRedirect(self: *Machine, path: []const u8, mode: ir.RunFlags.Redirect, span: u32, started: ?RuntimeTrace.Start, target: []const u8) (Error || error{Failed})!std.Io.File {
++        const file = self.openRunRedirection(path, mode, span, null) catch |err| {
++            if (err == error.Failed) if (started) |start| {
++                const failure = self.failure.?.process;
++                const detail: RuntimeTrace.Failure = .{ .kind = failure.kind, .message = failure.message };
++                _ = try self.host.trace.?.child("redirection.setup", null, null, self.host.source, self.p.spans[span], start, .{ .redirection_failure = detail });
++                try self.traceRunEnd(start, target, span, null, null, detail);
++            };
++            return err;
++        };
++        return file.?;
++    }
++
+     fn openRunRedirection(self: *Machine, path: []const u8, mode: ir.RunFlags.Redirect, span: u32, result: ?*Slot) (Error || error{Failed})!?std.Io.File {
+         const flags: std.c.O = if (mode == .none) .{ .ACCMODE = .RDONLY } else redirectionFlags(mode == .append);
+         return switch (try self.openRedirect(path, flags)) {
+diff --git a/apps/zxsh/src/ir.zig b/apps/zxsh/src/ir.zig
+index 0c957020..77e0275e 100644
+--- a/apps/zxsh/src/ir.zig
++++ b/apps/zxsh/src/ir.zig
+@@ -128,9 +128,11 @@ pub const Op = enum(u16) {
+     defer_end,
+     resource_enter,
+     env_enter,
++    /// b = cd block span before a trailing propagation operator.
+     cwd_enter,
+     tempdir_enter,
+     scope_entered,
++    /// a = 1 for a directory scope, 0 for other resource contexts.
+     context_register,
+     stream_open,
+     /// a = parameter slot, b = target when supplied, c = target when omitted.
+@@ -348,8 +350,8 @@ pub const Op = enum(u16) {
+     /// a = dst, b = extra index laid out as `run`'s, c = RunFlags,
+     /// d = ast.RunForm
+     run_capture,
+-    /// d = RunForm, or none for a redirected statement. The latter
+-    /// discards its bytes and reports failures as a plain pipeline.
++    /// a = result slot, d = RunForm. Both are none for statements,
++    /// which inherit stdout unless the final stage redirects it.
+     run_pipeline_capture,
+     /// a = dst Bool, b = Status, c = StatusTest, d = the Int exit code for
+     /// `exited_with`
+@@ -357,7 +359,8 @@ pub const Op = enum(u16) {
+     /// a = dst Str, b = Status: "exit", "signal" or "exec"
+     status_kind,
+     status_segments,
+-    /// a = dst Stream[Str], b = extra index (count, Str slots): argv
++    /// a = Stream or its startup Result, b = run operands, c = bytes,
++    /// d = RunFlags. A Result must finish its own recovery region.
+     run_stream,
+     /// b = assertion pool index. Always fails with `AssertionError.Failed`;
+     /// lowering reaches it only on the path where the condition was false.
+diff --git a/apps/zxsh/src/lower.zig b/apps/zxsh/src/lower.zig
+index 8d518b95..8ff4b947 100644
+--- a/apps/zxsh/src/lower.zig
++++ b/apps/zxsh/src/lower.zig
+@@ -3959,6 +3959,11 @@ const Lowerer = struct {
+         try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(flags), .span = at });
+     }
+ 
++    fn emitRunStream(self: *Lowerer, e: *const ast.Expr, dst: u32) Error!void {
++        const cmd = e.kind.run_stream;
++        try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .d = @bitCast(self.runFlags(cmd)), .span = try self.span(e.span) });
++    }
++
+     fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
+         const at = try self.span(e.span);
+         if (capture.tail.len != 0) {
+@@ -3972,16 +3977,16 @@ const Lowerer = struct {
+                 try slots.appendSlice(self.arena, self.extra.items[operands + 1 ..][0..len]);
+                 if (i < capture.tail.len) command_node = capture.tail[i];
+             }
+-            const dst = try self.temp(if (capture.redirected_statement) .bytes else self.typeOf(e));
++            const dst = if (capture.pipeline_statement) ir.none else try self.temp(self.typeOf(e));
+             try self.emit(.{
+                 .op = .run_pipeline_capture,
+                 .a = dst,
+                 .b = try self.list(slots.items),
+                 .c = try self.list(shapes.items),
+-                .d = if (capture.redirected_statement) ir.none else @intFromEnum(runForm(capture.form)),
++                .d = if (capture.pipeline_statement) ir.none else @intFromEnum(runForm(capture.form)),
+                 .span = try self.span(e.span),
+             });
+-            return if (capture.redirected_statement) ir.none else dst;
++            return dst;
+         }
+         const operands = try self.runOperands(capture.command, self.runFlags(capture.command), at, false);
+         const dst = try self.temp(self.typeOf(e));
+@@ -6047,7 +6052,7 @@ const Lowerer = struct {
+                 if (self.facts.builtins[e.id] == .path_display) {
+                     const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                     const dst = try self.temp(.str);
+-                    try self.emit(.{ .op = .display, .a = dst, .b = if (guard) |selection| selection.present else receiver });
++                    try self.emit(.{ .op = .display, .a = dst, .b = if (guard) |selection| selection.present else receiver, .span = try self.span(e.span) });
+                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
+                 }
+                 if (statusTest(method_builtin)) |query| {
+@@ -6125,9 +6130,9 @@ const Lowerer = struct {
+                 return result;
+             },
+             .run_capture => |capture| return self.runCapture(e, capture),
+-            .run_stream => |cmd| {
++            .run_stream => {
+                 const dst = try self.temp(self.typeOf(e));
+-                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .d = @bitCast(self.runFlags(cmd)), .span = try self.span(e.span) });
++                try self.emitRunStream(e, dst);
+                 return dst;
+             },
+             .spawn => |spawned| {
+@@ -6369,8 +6374,12 @@ const Lowerer = struct {
+                 const recovery_start = self.here();
+                 const statement = self.statement_span orelse e.span;
+                 try self.emit(.{ .op = .recovery_begin, .a = result, .span = try self.spanPair(statement, self.throughTerminator(statement)) });
++                const stream = b.stmts.len == 1 and b.stmts[0].kind == .expr and b.stmts[0].kind.expr.kind == .run_stream;
+                 const result_type = self.facts.table.desc(self.typeOf(e));
+-                var value = if (self.facts.guarded_recoveries.get(e.id)) |selection| value: {
++                var value = if (stream) blk: {
++                    try self.emitRunStream(b.stmts[0].kind.expr, result);
++                    break :blk ir.none;
++                } else if (self.facts.guarded_recoveries.get(e.id)) |selection| value: {
+                     const field = selection.kind.field;
+                     const item = if (result_type == .typed_result) result_type.typed_result.item else result_type.result;
+                     break :value try self.guardedField(try self.expr(field.target), field.name, item, field.target.span, selection.span);
+@@ -6397,7 +6406,7 @@ const Lowerer = struct {
+                     try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.span(e.span) });
+                     value = converted;
+                 }
+-                if (!blockReturns(b)) try self.emit(.{ .op = .result_ok, .a = result, .b = value });
++                if (!stream and !blockReturns(b)) try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+                 const end = self.here();
+                 self.body.items[recovery_start].b = end;
+                 try self.emit(.{ .op = .recovery_end });
+@@ -6526,6 +6535,11 @@ const Lowerer = struct {
+                 return ir.none;
+             },
+             .take_stream => |take| {
++                if (self.facts.value_collections.contains(e.id)) {
++                    var source = take.source;
++                    while (source.kind == .paren) source = source.kind.paren;
++                    return self.collectValue(e, source.kind.shape_pipeline.source);
++                }
+                 if (take.source.kind == .shape_pipeline) {
+                     const shape = take.source.kind.shape_pipeline;
+                     if ((shape.operator == .drop or shape.operator == .enumerate) and shape.source.kind == .pipeline and
+@@ -7014,6 +7028,17 @@ const Lowerer = struct {
+                 self.cleanup_depth += 1;
+                 defer self.cleanup_depth -= 1;
+                 try self.emit(.{ .op = .stream_own, .a = value, .span = where });
++                if (e.kind == .take_stream) {
++                    const take = e.kind.take_stream;
++                    var source = take.source;
++                    while (source.kind == .paren) source = source.kind.paren;
++                    const prefix = try self.temp(.int);
++                    try self.copyInto(prefix, try self.expr(source.kind.shape_pipeline.operator.drop));
++                    const limit = try self.temp(.int);
++                    try self.copyInto(limit, try self.expr(take.limit));
++                    try self.discardStreamPrefix(value, self.facts.aggregate_stream_next.get(payload).?, prefix, limit, where);
++                    try self.emit(.{ .op = .stream_limit, .a = value, .b = limit });
++                }
+                 const rows = try self.collectStream(value, self.facts.aggregate_stream_next.get(payload).?, result_type, where);
+                 try self.leaveWithValue(rows, where);
+                 return rows;
+@@ -7342,7 +7367,7 @@ const Lowerer = struct {
+         return self.blockValueWithLabel(b, ir.none, b.span);
+     }
+ 
+-    const EnvOverlay = struct { keys: []const u32, values: []const u32, entries: u32 = ir.none, cwd: u32 = ir.none, tempdir: ?Tempdir = null };
++    const EnvOverlay = struct { keys: []const u32, values: []const u32, entries: u32 = ir.none, cwd: ?struct { target: u32, span: u32 } = null, tempdir: ?Tempdir = null };
+ 
+     const Tempdir = struct { at: u32, binding: check.Ref };
+ 
+@@ -7360,7 +7385,10 @@ const Lowerer = struct {
+     fn envOverlay(self: *Lowerer, s: *const ast.Stmt) Error!EnvOverlay {
+         const scope = s.kind.env_scope;
+         switch (scope.kind) {
+-            .cwd => return .{ .keys = &.{}, .values = &.{}, .cwd = try self.expr(scope.overlay.?) },
++            .cwd => return .{ .keys = &.{}, .values = &.{}, .cwd = .{
++                .target = try self.expr(scope.overlay.?),
++                .span = try self.span(.{ .start = s.span.start, .end = scope.body.span.end }),
++            } },
+             .tempdir => return .{ .keys = &.{}, .values = &.{}, .tempdir = .{
+                 .at = if (scope.overlay) |at| try self.expr(at) else ir.none,
+                 .binding = self.facts.bindings.get(s).?,
+@@ -7426,8 +7454,8 @@ const Lowerer = struct {
+ 
+     fn enterEnvOverlay(self: *Lowerer, overlay: EnvOverlay, at: u32, capture: ?ScopeCapture) Error!void {
+         const captured: u32 = if (capture != null) 1 else ir.none;
+-        if (overlay.cwd != ir.none) {
+-            try self.emit(.{ .op = .cwd_enter, .a = overlay.cwd, .d = captured, .span = at });
++        if (overlay.cwd) |cwd| {
++            try self.emit(.{ .op = .cwd_enter, .a = cwd.target, .b = cwd.span, .d = captured, .span = at });
+             try self.checkScopeEntry(capture);
+         }
+         if (overlay.tempdir) |tempdir| {
+@@ -7463,7 +7491,7 @@ const Lowerer = struct {
+             try self.emit(.{ .op = .jump, .a = top });
+             self.body.items[branch].c = self.here();
+         }
+-        try self.emit(.{ .op = .context_register, .span = at });
++        try self.emit(.{ .op = .context_register, .a = @intFromBool(overlay.cwd != null), .span = at });
+     }
+ 
+     fn checkScopeEntry(self: *Lowerer, capture: ?ScopeCapture) Error!void {
+diff --git a/apps/zxsh/src/main_xsht.zig b/apps/zxsh/src/main_xsht.zig
+index 72de7af8..f4fc75aa 100644
+--- a/apps/zxsh/src/main_xsht.zig
++++ b/apps/zxsh/src/main_xsht.zig
+@@ -2152,7 +2152,7 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
+                         if (stage.kind == .par_map and stage.start == pc and stage.end == pc + 1) break;
+                     } else return refuse(io, env, err, "trace events for this parallel stage are not supported by zxsh yet");
+                 },
+-                .context_register => return refuse(io, env, err, "trace events for resource contexts are not supported by zxsh yet"),
++                .context_register => if (instruction.a != 1) return refuse(io, env, err, "trace events for resource contexts are not supported by zxsh yet"),
+                 else => {},
+             };
+             const entry = program.source.files[0];
+diff --git a/apps/zxsh/src/parser.zig b/apps/zxsh/src/parser.zig
+index d9c9af55..bee300e2 100644
+--- a/apps/zxsh/src/parser.zig
++++ b/apps/zxsh/src/parser.zig
+@@ -4218,8 +4218,6 @@ const Parser = struct {
+         var start = head.end;
+         if (kind == .run) {
+             start = (try self.removedRunQualifier(start)) orelse start;
+-            var at = start;
+-            while (at < text_all.len and text_all[at] == ' ') at += 1;
+             if (start < text_all.len and text_all[start] == '.') {
+                 const form = runValueForm(text_all, start) orelse {
+                     try self.rejectUnknownRunForm(start);
+@@ -4228,7 +4226,6 @@ const Parser = struct {
+                 const expression = try self.parseRunValue(head, form);
+                 return self.newStmt(expression.span, .{ .expr = expression });
+             }
+-            if (at < text_all.len and text_all[at] == '(' and !groupedRunStart(text_all, at)) return self.unsupported(head, "`run` blocks");
+         }
+         const scanned = try self.scanCommand(kind, head, start, .statement);
+         if (kind == .run and self.tok.tag == .pipe) {
+@@ -4240,13 +4237,18 @@ const Parser = struct {
+                 if (stage.redirects.len != 0) return self.unsupported(pipe, "redirections before the final pipeline segment");
+             }
+             const redirects = pipeline.tail[last].redirects;
+-            if (redirects.len != 1 or redirects[0].stream != .stdout) return self.unsupported(pipe, "a statement pipeline without a single stdout redirection");
++            if (redirects.len > 1 or (redirects.len == 1 and redirects[0].stream != .stdout)) return self.unsupported(pipe, "these statement pipeline redirections");
+             const span = head.join(pipeline.end);
++            var command = scanned.command;
++            if (self.tok.tag == .question) {
++                command.try_operand = span;
++                self.advance();
++            }
+             const expression = try self.newExpr(span, .{ .run_capture = .{
+                 .form = .bytes,
+-                .command = scanned.command,
++                .command = command,
+                 .tail = pipeline.tail,
+-                .redirected_statement = true,
++                .pipeline_statement = true,
+             } });
+             return self.newStmt(span, .{ .expr = expression });
+         }
+@@ -4356,8 +4358,7 @@ const Parser = struct {
+             const message = "`try` keeps the run form's failure as a value, and `?` would propagate it; write one of them";
+             return self.fail("parse.expected-token", message, at, message);
+         }
+-        if (run.kind == .run_stream) return self.unsupported(keyword.join(run.span), "`try` before `run.stream`");
+-        run.kind.run_capture.captured = true;
++        if (run.kind == .run_capture) run.kind.run_capture.captured = true;
+         const stmt = try self.newStmt(run.span, .{ .expr = run });
+         return self.newExpr(keyword.join(run.span), .{ .recovery = try self.singleStatementBlock(stmt) });
+     }
+@@ -4421,7 +4422,7 @@ const Parser = struct {
+                 if (grouped or kind != .run or self.commandTokenAt(pos).tag != .pipe) return self.unsupported(.{ .start = pos, .end = pos + 1 }, "redirections and pipelines");
+                 break;
+             }
+-            if (mode == .statement and !grouped and statementQuestion(text_all, pos)) break;
++            if ((mode == .statement or mode == .pipeline_statement) and !grouped and statementQuestion(text_all, pos)) break;
+             if (kind == .run and c == ')' and self.parenthesized_expr_depth > 0) break;
+             if (self.run_capture_head != null and !self.run_stream_form and c == '?') break;
+             if (c == '#') {
+@@ -4808,7 +4809,7 @@ const Parser = struct {
+                     return self.parseSplice(pos, mode, grouped);
+                 },
+                 '?' => {
+-                    if (mode == .statement and !grouped and pos.* != start and statementQuestion(t, pos.*)) break;
++                    if ((mode == .statement or mode == .pipeline_statement) and !grouped and pos.* != start and statementQuestion(t, pos.*)) break;
+                     if (self.spawn_command) break;
+                     if (self.run_capture_head != null and !self.run_stream_form and !self.runWordOwnsGuard() and hasGuardedSuffix(t, pos.*)) break;
+                     if (self.run_capture_head != null and (pos.* + 1 >= t.len or isWordEnd(t[pos.* + 1]) or
+@@ -4908,7 +4909,7 @@ const Parser = struct {
+             return self.fail("parse.expected-terminator", "expected statement terminator", self.commandTokenAt(pos.* + 1).span, "expected statement terminator");
+         if (pos.* < t.len and !commandWordEnd(t[pos.*], mode) and !(self.parenthesized_expr_depth > 0 and t[pos.*] == ')')) {
+             const command_try = t[pos.*] == '?' and (mode == .spawn or self.run_capture_head != null or
+-                (mode == .statement and !grouped and statementQuestion(t, pos.*)));
++                ((mode == .statement or mode == .pipeline_statement) and !grouped and statementQuestion(t, pos.*)));
+             if (!command_try) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a splice");
+         }
+         const parts = try self.arena.alloc(ast.WordPart, 1);
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index 0c97b1e6..2a6e5acf 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -11016,7 +11016,25 @@ test "the verifier refuses malformed list and environment instructions" {
+     }
+ }
+ 
+-test "redirected statement pipelines stream bytes, resolve destinations and propagate failures" {
++test "run lifecycle pipeline exec failures retain completed segments and stop launching" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const ran = try runCounted(state.allocator(),
++        \\let missing = run /zxsh-missing-command | run /bin/true
++        \\assert missing.kind == "exec"
++        \\assert missing.segments.len() == 1
++        \\assert missing.segments[0].error_kind == "not-found"
++        \\let late = run /bin/false | run /zxsh-missing-command | run /bin/true
++        \\assert late.kind == "exit"
++        \\assert late.segments.len() == 2
++        \\assert late.segments[0].code == 1
++        \\assert late.segments[1].kind == "exec"
++    , &.{});
++    try testing.expectEqualStrings("", ran.stderr);
++    try testing.expectEqual(0, ran.status);
++}
++
++test "run lifecycle statement pipelines stream bytes, resolve destinations and propagate failures" {
+     var state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer state.deinit();
+     const arena = state.allocator();
+@@ -11036,8 +11054,16 @@ test "redirected statement pipelines stream bytes, resolve destinations and prop
+         \\write_pipe(output)
+         \\assert output.read_text()? == "done"
+     ;
+-    for ([_]struct { source: []const u8, failure: ?[]const u8 }{
++    for ([_]struct { source: []const u8, failure: ?[]const u8, stdout: []const u8 = "after\n" }{
+         .{ .source = script, .failure = null },
++        .{ .source = "run printf abc | run tr a-z A-Z", .failure = null, .stdout = "ABCafter\n" },
++        .{ .source = "run true | run cat", .failure = null },
++        .{ .source = "run true | run --accept=[0, 1] false", .failure = null },
++        .{ .source = "run false | run cat ?", .failure = "pipeline segment 0" },
++        .{ .source = "run true | run false", .failure = "pipeline segment 1" },
++        .{ .source = "run true | run /zxsh-missing-command", .failure = "not-found: pipeline segment 1" },
++        .{ .source = "run false | run /zxsh-missing-command", .failure = "pipeline segment 0" },
++        .{ .source = "run (Path(\"/bin/true\"))", .failure = null },
+         .{ .source = "run false | run cat > result", .failure = "err: pipeline segment 0 `false` exited 1\ncwd: " },
+         .{ .source = "run true | run false > result", .failure = "err: pipeline segment 1 `false` exited 1\ncwd: " },
+         .{ .source = "run --accept=[2] false | run cat > result", .failure = "err: pipeline segment 0 `false` exited with unaccepted status 1\ncwd: " },
+@@ -11055,11 +11081,11 @@ test "redirected statement pipelines stream bytes, resolve destinations and prop
+         } else {
+             try testing.expectEqualStrings("", result.stderr);
+             try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+-            try testing.expectEqualStrings("after\n", result.stdout);
++            try testing.expectEqualStrings(case.stdout, result.stdout);
+         }
+     }
+-    try expectFirstCode(arena, "run true | run cat\n", "zxsh.unsupported");
+     try expectFirstCode(arena, "run true > first | run cat > last\n", "zxsh.unsupported");
++    try expectFirstCode(arena, "proc f() [process] {\n run.status true > /dev/null\n}\n", "check.effect-violation");
+     try expectFirstCode(arena, "run true | cat > last\n", "parse.pipeline-run");
+     try expectFirstCode(arena, "let n = 3\nrun true | run cat > $n\n", "check.type-mismatch");
+     try expectFirstCode(arena, "let values = [1,2]\nrun true | run cat > values\n", "zxsh.unsupported");
+@@ -11113,14 +11139,14 @@ test "caught pipeline failures retain their kind and full exit message" {
+     try testing.expectEqualStrings(try std.fmt.allocPrint(arena, "pipeline segment 1 `false` exited with status 1\ncwd: {s}\nargv: false\n", .{cwd}), ran.stdout);
+ }
+ 
+-test "pipeline verifier rejects a statement without a final stdout redirect" {
++test "run lifecycle verifier rejects a capture forged into a statement with a result" {
+     var state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer state.deinit();
+     const arena = state.allocator();
+     const program = try prepared(arena, "let output = run.bytes true | run cat\n");
+     var changed = try Mutable.init(arena, program);
+     changed.code[changed.find(0, .run_pipeline_capture)].d = ir.none;
+-    try expectRejected(arena, changed.program(), "bad redirected pipeline");
++    try expectRejected(arena, changed.program(), "bad statement pipeline result");
+ }
+ 
+ test "captured run pipelines stream bytes and collect all stage stderr" {
+@@ -16809,17 +16835,72 @@ test "literal and literal record pattern tests prepare and a record payload bind
+ }
+ 
+ 
+-test "try before a run.stream form is named as unsupported" {
++test "run lifecycle distinguishes process variants and retains path failures in lists" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const ran = try runCounted(state.allocator(),
++        \\let timed = try run.text --timeout=50ms /bin/sleep 5
++        \\if let Err(error) = timed {
++        \\  assert !(error is ProcessError.NotFound)
++        \\  assert error is ProcessError.Timeout
++        \\} else { assert false, "expected timeout" }
++        \\let blocked = p"/dev/null/dir"
++        \\var count = 0
++        \\for failure in [blocked.mkdir(), blocked.write("x"), blocked.copy(to: blocked)] {
++        \\  if let Err(error) = failure {
++        \\    assert blocked.display() in error.message
++        \\    count += 1
++        \\  }
++        \\}
++        \\assert count == 3
++    , &.{});
++    try testing.expectEqualStrings("", ran.stderr);
++    try testing.expectEqual(0, ran.status);
++    try expectFirstCode(state.allocator(),
++        \\let timed = try run.text --timeout=50ms /bin/sleep 5
++        \\if let Err(error) = timed {
++        \\  assert error is ProcessError.Timeout
++        \\  assert !(error is ProcessError.NotFound)
++        \\}
++    , "check.pattern-type");
++}
++
++test "run lifecycle captures stream startup and propagates later failures" {
+     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer arena_state.deinit();
+-    const source = "let lines = try run.stream --text sh -c \"echo one\"\nprint (lines is Ok(_))\n";
+-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+-        .program => return error.TestUnexpectedResult,
+-        .rejected => |r| {
+-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "`try` before `run.stream`") != null);
+-        },
+-    }
++    const ok = try runCounted(arena_state.allocator(),
++        \\let missing = try run.stream --bytes /zxsh-no-such-executable
++        \\assert missing is Err(_)
++        \\let rows = try run.stream --text /bin/sh -c "printf 'one\\ntwo\\nthree\\n'"
++        \\assert rows is Ok(_)
++        \\let lines = rows |> drop(1) |> take(1)
++        \\assert lines[0] == "two"
++        \\print "done"
++    , &.{});
++    try testing.expectEqualStrings("", ok.stderr);
++    try testing.expectEqualStrings("done\n", ok.stdout);
++    try testing.expectEqual(0, ok.status);
++    const failed = try runCounted(arena_state.allocator(),
++        \\let rows = try run.stream --text /bin/sh -c "echo one; exit 2"
++        \\assert rows is Ok(_)
++        \\for row in rows { print $row }
++    , &.{});
++    try testing.expectEqualStrings("one\n", failed.stdout);
++    try testing.expectEqual(3, failed.status);
++}
++
++test "run lifecycle rejects a captured stream outside its own recovery" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    const program = try prepared(arena, "let first = try run.stream --text cat\nlet second = try run.stream --text cat\n");
++    var changed = try Mutable.init(arena, program);
++    const first = changed.find(0, .run_stream);
++    for (changed.code[first + 1..]) |inst| if (inst.op == .run_stream) {
++        changed.code[first].a = inst.a;
++        break;
++    };
++    try expectRejected(arena, changed.program(), "bad recovery control flow");
+ }
+ 
+ test "two levels of failed generic arithmetic identify the unsupported recovery" {
+@@ -23163,6 +23244,37 @@ test "trace brackets cache hits, callback returns and failures" {
+     }
+ }
+ 
++test "run lifecycle trace pairs segments, redirection failures and cwd restoration" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    var tmp = testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
++    for ([_]struct { script: []const u8, status: u8, events: []const []const u8 }{
++        .{ .script = "run false | run true ?\n", .status = 3, .events = &.{ "pipeline.enter", "pipeline.segment.end", "\"index\":0", "\"success\":false", "pipeline.segment.end", "\"index\":1", "\"success\":true", "pipeline.exit", "pipeline-failure" } },
++        .{ .script = "run true | run cat\n", .status = 0, .events = &.{ "pipeline.enter", "pipeline.segment.end", "pipeline.segment.end", "pipeline.exit", "\"success\":true" } },
++        .{ .script = "let signal = process.signal(\"TERM\")?\n", .status = 0, .events = &.{ "module.process.signal", "module.call", "module.result" } },
++        .{ .script = "run cat < missing ?\n", .status = 3, .events = &.{ "run.start", "redirection.setup", "\"op\":\"failure\"", "run.end", "\"kind\":\"redirection\"" } },
++        .{ .script = "let p = p\".\"\nprint ${p.display()}\ncd (p) { run false } ?\n", .status = 3, .events = &.{ "method.Path.display", "method.call", "method.result", "cwd.enter", "run.start", "run.end", "cwd.exit" } },
++    }) |case| {
++        try tmp.dir.writeFile(testing.io, .{ .sub_path = "trace.xsh", .data = case.script });
++        const result = try std.process.run(arena, testing.io, .{
++            .argv = &.{ tool, "trace", "--raw", "--trace-format", "jsonl", "trace.xsh" },
++            .cwd = .{ .dir = tmp.dir },
++        });
++        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, result.term);
++        var offset: usize = 0;
++        for (case.events) |event| {
++            const at = std.mem.indexOfPos(u8, result.stderr, offset, event) orelse {
++                std.debug.print("missing {s}: {s}\n", .{ event, result.stderr });
++                return error.TestUnexpectedResult;
++            };
++            offset = at + event.len;
++        }
++    }
++}
++
+ test "trace pairs planned and checked runs and reports deferred command failure" {
+     var state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer state.deinit();
+diff --git a/apps/zxsh/src/verify.zig b/apps/zxsh/src/verify.zig
+index db0e7611..bd3489c3 100644
+--- a/apps/zxsh/src/verify.zig
++++ b/apps/zxsh/src/verify.zig
+@@ -415,6 +415,9 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
+             depth -= 1;
+         },
+         .result_ok => if (depth != 0 and resultHoldsStream(p, p.slot_types[f.slots.start + inst.a])) return @intCast(i),
++        .run_stream => if (inst.a < f.slots.len and resultHoldsStream(p, p.slot_types[f.slots.start + inst.a])) {
++            if (boundary == null or boundary.?.a != inst.a or boundary.?.b != i + 1 or boundary.?.c == ir.retry_recovery) return @intCast(i);
++        },
+         .result_unwrap, .result_propagate => {
+             const retry = boundary != null and boundary.?.c == ir.retry_recovery;
+             if (retry) {
+@@ -915,7 +918,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
+         .cwd_enter => {
+             const target = s.typeOf(inst.a) orelse return "bad directory scope";
+             if (pure or (target != .str and target != .path and target != .rel_path) or (inst.d != ir.none and inst.d != 1)) return "bad directory scope";
+-            if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad directory scope span";
++            if (inst.b >= p.spans.len or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad directory scope span";
+         },
+         .tempdir_enter => {
+             if (pure or !s.is(inst.a, .path) or (inst.d != ir.none and inst.d != 1)) return "bad temporary directory scope";
+@@ -925,7 +928,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
+             }
+             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad temporary directory scope span";
+         },
+-        .context_register => if (pure or inst.span == ir.none) return "bad context boundary",
++        .context_register => if (pure or inst.a > 1 or inst.span == ir.none) return "bad context boundary",
+         .scope_entered => {
+             const t = s.typeOf(inst.a) orelse return "bad scope entry result";
+             if (pure or s.table().desc(t) != .result) return "bad scope entry result";
+@@ -1907,13 +1910,14 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
+         .run_pipeline_capture => {
+             if (pure or inst.span == ir.none) return "bad captured pipeline";
+             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
+-            const result = s.typeOf(inst.a) orelse return "bad captured pipeline result";
+-            const pipeline_form: ir.RunForm = if (inst.d == ir.none) .bytes else std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad captured pipeline form";
+-            switch (pipeline_form) {
++            if (inst.d == ir.none and inst.a != ir.none) return "bad statement pipeline result";
++            const result = if (inst.d == ir.none) ir.Type.unit else s.typeOf(inst.a) orelse return "bad captured pipeline result";
++            const pipeline_form: ?ir.RunForm = if (inst.d == ir.none) null else std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad captured pipeline form";
++            if (pipeline_form) |form| switch (form) {
+                 .status => if (result != .process_status) return "bad pipeline status result",
+                 .text => if (result != .str) return "bad captured pipeline result",
+                 .bytes => if (result != .bytes) return "bad captured pipeline result",
+-                .capture_text, .capture_bytes => |form| {
++                .capture_text, .capture_bytes => {
+                     const record = s.table().desc(result);
+                     if (record != .record or record.record.len != 3) return "bad captured pipeline result";
+                     const item: ir.Type = if (form == .capture_text) .str else .bytes;
+@@ -1922,7 +1926,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
+                         if (field.ty != expected) return "bad captured pipeline field";
+                     }
+                 },
+-            }
++            };
+             const stages = operands(p, inst.c) orelse return "pipeline stages out of bounds";
+             if (stages.len < 4 or stages.len % 2 != 0) return "bad pipeline stages";
+             var args = operands(p, inst.b) orelse return "pipeline operands out of bounds";
+@@ -1930,7 +1934,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
+             while (i < stages.len) : (i += 2) {
+                 const flags: ir.RunFlags = @bitCast(stages[i]);
+                 if (inst.d == ir.none and (flags.stdin != .none or flags.stderr != .none or
+-                    (flags.stdout != .none) != (i + 2 == stages.len))) return "bad redirected pipeline";
++                    (flags.stdout != .none and i + 2 != stages.len))) return "bad statement pipeline";
+                 if (flags.unused != 0 or flags.duplication != .none or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
+                     (i != 0 and (flags.stdin != .none or flags.cpumax))) return "bad pipeline flags";
+                 const len = stages[i + 1];
+@@ -1952,7 +1956,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
+             if (pure) return "a pure function runs a command";
+             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
+             const target = s.typeOf(inst.a) orelse return "bad run_stream result";
+-            const descriptor = s.table().desc(target);
++            const desc = s.table().desc(target);
++            const descriptor = if (desc == .result) s.table().desc(desc.result) else if (s.table().isProcessResult(target)) s.table().desc(desc.typed_result.item) else desc;
+             if (inst.c > 1) return "bad run_stream form";
+             const item: ir.Type = if (inst.c == 1) .bytes else .str;
+             if (descriptor != .stream or descriptor.stream != item or inst.span == ir.none) return "bad run_stream result";
+@@ -3057,7 +3062,8 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
+ fn writes(inst: ir.Inst) ?u32 {
+     return switch (inst.op) {
+         .const_proc_handle, .proc_call, .glob_literal => inst.a,
+-        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_pipeline_capture, .run_stream, .status_test, .status_kind, .status_segments, .spawn, .spawn_env_list, .process_call => inst.a,
++        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test, .status_kind, .status_segments, .spawn, .spawn_env_list, .process_call => inst.a,
++        .run_pipeline_capture => if (inst.a == ir.none) null else inst.a,
+         .assert_compare_detail, .assert_join_detail, .assert_skip_detail, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_decode, .json_edit, .list_repeat, .list_range, .stream_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => inst.a,
+         .list_to_queue, .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
+         .stream_propagate => if (inst.b == ir.none) null else inst.b,
+diff --git a/apps/zxsh/src/xsht_trace.zig b/apps/zxsh/src/xsht_trace.zig
+index b655119b..2125a6ad 100644
+--- a/apps/zxsh/src/xsht_trace.zig
++++ b/apps/zxsh/src/xsht_trace.zig
+@@ -67,6 +67,10 @@ pub const Trace = struct {
+         core: []const []const u8,
+         run_start: struct { target: []const u8, args: []const []const u8, cwd: []const u8, env: []const Environment },
+         run_end: struct { pid: ?i32 = null, status: ?Status = null, failure: ?Failure = null },
++        pipeline_segment: struct { index: usize, pid: ?i32, status: Status, failure: ?Failure = null },
++        pipeline_end: struct { status: ?Status, failure: ?Failure },
++        redirection_failure: Failure,
++        cwd: struct { previous: []const u8, current: []const u8 },
+         runtime_error: Failure,
+         result_propagate: struct { kind: []const u8, chain: ?ErrorChain },
+         retry_attempt: struct { attempt: u64, max_attempts: u64, next_delay_ms: ?u64, @"error": ?ErrorDetail, selected: ?bool, stop_reason: ?[]const u8 },
+@@ -291,11 +295,35 @@ pub const Trace = struct {
+                 try json.write(failure);
+                 try json.objectField("type");
+             },
+-            .run_end => |run| {
++            .cwd => |paths| {
++                try json.objectField("current");
++                try self.jsonBytes(json, paths.current);
++                try json.objectField("previous");
++                try self.jsonBytes(json, paths.previous);
++                try json.objectField("type");
++            },
++            .redirection_failure => |failure| {
++                try json.objectField("error");
++                try json.write(failure);
++                try json.objectField("fd");
++                try json.write(null);
++                try json.objectField("op");
++                try json.write("failure");
++                try json.objectField("target");
++                try json.write(null);
++                try json.objectField("type");
++            },
++            inline .run_end, .pipeline_segment, .pipeline_end => |run, tag| {
+                 try json.objectField("error");
+                 try json.write(run.failure);
+-                try json.objectField("pid");
+-                try json.write(run.pid);
++                if (tag == .pipeline_segment) {
++                    try json.objectField("index");
++                    try json.write(run.index);
++                }
++                if (tag != .pipeline_end) {
++                    try json.objectField("pid");
++                    try json.write(run.pid);
++                }
+                 try json.objectField("status");
+                 try json.write(run.status);
+                 try json.objectField("type");
+@@ -333,6 +361,10 @@ pub const Trace = struct {
+             .core => "core",
+             .run_start => "run.start",
+             .run_end => "run.end",
++            .pipeline_segment => "pipeline.segment.end",
++            .pipeline_end => "pipeline.end",
++            .redirection_failure => "redirection",
++            .cwd => "cwd",
+             .runtime_error => "runtime.error",
+             .result_propagate => "result.propagate",
+             .retry_attempt => "retry.attempt",
+@@ -414,9 +446,20 @@ pub const Trace = struct {
+                 }
+             },
+             .runtime_error => |failure| try textFailure(out, failure),
+-            .run_end => |run| {
+-                if (run.pid) |pid| try out.print(" pid={d}", .{pid});
+-                if (run.status) |status| {
++            .cwd => |paths| {
++                try out.writeAll(" previous=");
++                try textBytes(out, paths.previous);
++                try out.writeAll(" current=");
++                try textBytes(out, paths.current);
++            },
++            .redirection_failure => |failure| {
++                try out.writeAll(" op=b\"failure\"");
++                try textFailure(out, failure);
++            },
++            inline .run_end, .pipeline_segment, .pipeline_end => |run, tag| {
++                if (tag == .pipeline_segment) try out.print(" index={d}", .{run.index});
++                if (tag != .pipeline_end) if (run.pid) |pid| try out.print(" pid={d}", .{pid});
++                if (@as(?Status, run.status)) |status| {
+                     try out.print(" status={{kind:{s} success:{} code:", .{ status.kind, status.success });
+                     if (status.code) |code| try out.print("{d}", .{code}) else try out.writeAll("null");
+                     try out.writeByte('}');

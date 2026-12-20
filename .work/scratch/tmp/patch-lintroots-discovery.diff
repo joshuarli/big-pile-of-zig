@@ -1,0 +1,62 @@
+diff --git a/apps/zxsh/src/xsht_discovery.zig b/apps/zxsh/src/xsht_discovery.zig
+index c36dcabc..a599ec7f 100644
+--- a/apps/zxsh/src/xsht_discovery.zig
++++ b/apps/zxsh/src/xsht_discovery.zig
+@@ -412,30 +412,41 @@ pub const Discovery = struct {
+         const selected = try self.arena.alloc(bool, candidates.len);
+         const covered = try self.arena.alloc(bool, candidates.len);
+         @memset(covered, false);
+-        for (keys, edges, incoming, selected, 0..) |key, imports, inbound, *root, index| {
++        var pending: std.ArrayList(usize) = .empty;
++        for (keys, incoming, selected, 0..) |key, inbound, *root, index| {
+             root.* = !inbound or explicit.contains(key);
+             if (!root.*) continue;
+-            covered[index] = true;
+-            for (imports.items) |imported| covered[imported] = true;
+-        }
+-        var pending: std.ArrayList(usize) = .empty;
+-        for (covered, selected, 0..) |*handled, *root, index| {
+-            if (handled.*) continue;
+-            root.* = true;
+-            handled.* = true;
+             try pending.append(self.arena, index);
+             while (pending.pop()) |member| {
+-                for (edges[member].items) |other| {
+-                    if (covered[other]) continue;
+-                    covered[other] = true;
+-                    try pending.append(self.arena, other);
++                if (covered[member]) continue;
++                covered[member] = true;
++                for (edges[member].items) |imported| {
++                    if (!covered[imported]) try pending.append(self.arena, imported);
+                 }
+-                for (edges, covered, 0..) |imports, *already, other| {
+-                    if (already.* or std.mem.indexOfScalar(usize, imports.items, member) == null) continue;
+-                    already.* = true;
++            }
++        }
++        var component: std.ArrayList(usize) = .empty;
++        for (covered, 0..) |handled, index| {
++            if (handled) continue;
++            try pending.append(self.arena, index);
++            while (pending.pop()) |member| {
++                if (covered[member]) continue;
++                covered[member] = true;
++                try component.append(self.arena, member);
++                for (edges[member].items) |other| {
++                    if (!covered[other]) try pending.append(self.arena, other);
++                }
++                for (edges, covered, 0..) |imports, already, other| {
++                    if (already or std.mem.indexOfScalar(usize, imports.items, member) == null) continue;
+                     try pending.append(self.arena, other);
+                 }
+             }
++            var representative = component.items[0];
++            for (component.items[1..]) |member| {
++                if (std.mem.lessThan(u8, keys[member], keys[representative])) representative = member;
++            }
++            selected[representative] = true;
++            component.clearRetainingCapacity();
+         }
+         var roots: std.ArrayList([]const u8) = .empty;
+         for (candidates, selected) |path, root| if (root) try roots.append(self.arena, path);

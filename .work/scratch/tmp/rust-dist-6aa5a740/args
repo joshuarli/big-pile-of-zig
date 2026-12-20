@@ -1,0 +1,21 @@
+cargo
+build
+--locked
+--profile
+dist
+-Z
+build-std=std
+--target
+x86_64-unknown-linux-musl
+-j2
+-p
+xsh
+-p
+xshi
+--no-default-features
+--features
+xsh/net xsh/ssh xsh/tools xsh/allocator-bun
+--bin
+xsh
+--bin
+xshi

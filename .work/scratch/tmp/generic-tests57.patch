@@ -1,0 +1,56 @@
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index 20bfa254..536b1acd 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -4925,13 +4925,46 @@ test "generic constructor constants and named spreads prepare concrete records"
+     try testing.expectEqualStrings("1 text two 5\n", ran.stdout);
+ }
+ 
+-test "generic constructor constants and spreads refuse unresolved inputs" {
++test "annotated parameter defaults ground phantom constructor parameters" {
+     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer arena_state.deinit();
+-    for ([_][]const u8{
+-        "type Box[T] = {value: T}\nconst one = 1\nconst boxed = Box(value: one)\n",
+-        "type Box[T] = {value: T}\npure make(x) { Box(...{value: x}) }\nlet _ = make(1)\n",
+-    }) |source| try expectRefusedSource(arena_state.allocator(), source);
++    const arena = arena_state.allocator();
++    const ran = try runCounted(arena,
++        \\type Tag[T] = {label: Str}
++        \\pure label(value: Tag[Int] = Tag(label: "default")) -> Str { value.label }
++        \\proc show(tags: List[Tag[Str]] = [Tag(label: "list")]) { print ${tags[0].label} }
++        \\proc maybe(tag: Tag[Int]? = Tag(label: "optional")) { print ${tag?.label ?? "none"} }
++        \\print (label())
++        \\print (label(Tag(label: "explicit")))
++        \\show()
++        \\maybe()
++        \\
++    , &.{});
++    try testing.expectEqualStrings("default\nexplicit\nlist\noptional\n", ran.stdout);
++    try expectDiagnostic(arena, "type Box[T] = {value: T}\npure read(m: Box[Int] = Box(value: \"bad\")) -> Int { m.value }\n", "check.type-mismatch");
++    try expectDiagnostic(arena, "type Tag[T] = {label: Str}\npure read(m = Tag(label: \"bare\")) -> Str { m.label }\n", "check.constructor-inference");
++}
++
++test "generic constructor constants resolve dependencies before binding field types" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    const schema = "type Box[T] = {value: T}\n";
++    const ran = try runCounted(arena, schema ++
++        \\const boxed = Box(value: one)
++        \\const one = 1
++        \\const nested = Box(value: boxed)
++        \\const copied = Box(value: nested.value.value)
++        \\const words: List[Str] = ["a", "b"]
++        \\const items = Box(value: words)
++        \\print ${copied.value} ${items.value[1]}
++        \\
++    , &.{});
++    try testing.expectEqualStrings("1 b\n", ran.stdout);
++    try expectFirstCode(arena, schema ++ "let n = 4\nconst b = Box(value: n)\n", "check.const");
++    try expectFirstCode(arena, schema ++ "const n = b.value\nconst b = Box(value: n)\n", "check.const");
++    try expectDiagnostic(arena, schema ++ "const n = 1\nconst b: Box[Str] = Box(value: n)\n", "check.type-mismatch");
++    try expectRefusedSource(arena, schema ++ "pure make(x) { Box(...{value: x}) }\nlet _ = make(1)\n");
+ }
+ 
+ test "generic constructors refuse unsupported contextual relationships" {

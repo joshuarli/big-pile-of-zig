@@ -1,0 +1,38 @@
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index b8576e45..5241234f 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -8622,6 +8622,33 @@ test "enum display requires a wire mapping and prints its text" {
+     try expectFirstCode(arena, "enum State { First }\nprint $First\n", "check.display-conversion");
+ }
+ 
++test "wire enums display in mixed command words only" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    var tmp = testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data =
++        \\enum Level: Str { Low = "low", High = "high" }
++        \\let level: Level = .Low
++        \\run echo level-${level}
++        \\
++    });
++    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
++    var env: std.process.Environ.Map = .init(arena);
++    try env.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
++    const ran = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "case.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++        .environ_map = &env,
++    });
++    if (ran.term != .exited or ran.term.exited != 0) std.debug.print("{s}", .{ran.stderr});
++    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
++    try testing.expectEqualStrings("level-low\n", ran.stdout);
++    try expectFirstCode(arena, "enum Level: Str { Low = \"low\" }\nlet level: Level = .Low\nrun echo ${level}\n", "check.argv-conversion");
++    try expectFirstCode(arena, "enum Level { Low }\nlet level: Level = .Low\nrun echo level-${level}\n", "check.argv-conversion");
++}
++
+ test "the verifier rejects malformed enum wire mappings" {
+     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer arena_state.deinit();

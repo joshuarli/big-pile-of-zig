@@ -1,0 +1,146 @@
+diff --git a/apps/zxsh/src/ir.zig b/apps/zxsh/src/ir.zig
+index 63f257a8..bccf326e 100644
+--- a/apps/zxsh/src/ir.zig
++++ b/apps/zxsh/src/ir.zig
+@@ -772,7 +772,36 @@ pub const CliEntry = struct {
+     help: ?[]const u8,
+ };
+ 
++/// Absolute instruction ranges for the loops and operations implementing a
++/// pipeline. Fused stages share a range but have distinct callback boundaries.
++pub const TraceStage = struct {
++    pub const Kind = enum {
++        each, tee, map, where, flat_map, any, all, take, collect, sort_by, table_print, text_lines, batch, par_map,
++
++        pub fn name(kind: Kind) []const u8 {
++            return switch (kind) {
++                .flat_map => "flat-map",
++                .sort_by => "sort-by",
++                .table_print => "table.print",
++                .text_lines => "text.lines",
++                .par_map => "par-map",
++                else => @tagName(kind),
++            };
++        }
++    };
++    kind: Kind,
++    start: u32,
++    end: u32,
++    span: u32,
++    list: u32 = none,
++    item: u32 = none,
++    item_end: u32 = none,
++    producer: u32 = none,
++    collect_after: bool = false,
++};
++
+ pub const Program = struct {
++    trace_stages: []const TraceStage = &.{},
+     exports: []const ModuleExport = &.{},
+     module_contracts: []const ModuleContract = &.{},
+     cli: ?[]const CliParam = null,
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index 1f48a316..bc59e312 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -19166,6 +19166,34 @@ test "trace closes CLI dispatch before propagating help and usage errors" {
+     }
+ }
+ 
++test "serial stream tracing nests each calls and reports the failing map item" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    var tmp = testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "stage.xsh", .data =
++        \\[1, 2] |> each { |n| print $n }
++        \\let xs = ["ok"]
++        \\let _ = [0, 1] |> map { |i| xs[i] }
++        \\
++    });
++    const result = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "trace", "--raw", "stage.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, result.term);
++    try testing.expectEqualStrings("1\n2\n", result.stdout);
++    try testing.expectEqual(2, std.mem.count(u8, result.stderr, "kind=stream.stage.enter"));
++    try testing.expectEqual(2, std.mem.count(u8, result.stderr, "kind=stream.stage.exit"));
++    try testing.expectEqual(2, std.mem.count(u8, result.stderr, "parent=2 depth=2 kind=core.call"));
++    try testing.expectEqual(0, std.mem.count(u8, result.stderr, "kind=parallel."));
++    try testing.expectEqual(1, std.mem.count(u8, result.stderr, "kind=stream.item.error"));
++    try testing.expect(std.mem.indexOf(u8, result.stderr, "item_index=1 error={kind:b\"index-out-of-range\"") != null);
++    try testing.expect(std.mem.indexOf(u8, result.stderr, "stream stage `map` item 1 failed: list index") != null);
++}
++
+ test "trace brackets cache hits, callback returns and failures" {
+     var state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer state.deinit();
+diff --git a/apps/zxsh/src/xsht_trace.zig b/apps/zxsh/src/xsht_trace.zig
+index 9b0ec476..b7760e09 100644
+--- a/apps/zxsh/src/xsht_trace.zig
++++ b/apps/zxsh/src/xsht_trace.zig
+@@ -49,6 +49,8 @@ pub const Trace = struct {
+     pub const Failure = struct { kind: []const u8, message: []const u8 };
+     pub const Payload = union(enum) {
+         none,
++        stage: struct { name: []const u8, count: ?usize, failure: ?Failure = null },
++        item: struct { name: []const u8, index: usize, failure: ?Failure = null, job: bool = false },
+         signal: struct {
+             escalation_signal_name: ?[]const u8,
+             escalation_signal_number: ?u8,
+@@ -213,6 +215,24 @@ pub const Trace = struct {
+         switch (payload) {
+             .signal => unreachable,
+             .none => try json.objectField("type"),
++            .stage => |stage| {
++                try json.objectField("error");
++                try json.write(stage.failure);
++                try json.objectField("item_count");
++                try json.write(stage.count);
++                try json.objectField("stage");
++                try json.write(stage.name);
++                try json.objectField("type");
++            },
++            .item => |item| {
++                try json.objectField("error");
++                try json.write(item.failure);
++                try json.objectField("item_index");
++                try json.write(item.index);
++                try json.objectField("stage");
++                try json.write(item.name);
++                try json.objectField("type");
++            },
+             .core => |args| {
+                 try json.objectField("argv");
+                 try self.jsonArgs(json, args);
+@@ -280,6 +300,8 @@ pub const Trace = struct {
+         try json.write(switch (payload) {
+             .signal => unreachable,
+             .none => "none",
++            .stage => "stream.stage",
++            .item => |item| if (item.job) "parallel.job" else "stream.item",
+             .core => "core",
+             .run_start => "run.start",
+             .run_end => "run.end",
+@@ -311,6 +333,18 @@ pub const Trace = struct {
+     fn textPayload(out: *std.Io.Writer, payload: Payload) std.Io.Writer.Error!void {
+         switch (payload) {
+             .none => {},
++            .stage => |stage| {
++                try out.writeAll(" stage=");
++                try textBytes(out, stage.name);
++                if (stage.count) |count| try out.print(" item_count={d}", .{count});
++                if (stage.failure) |failure| try textFailure(out, failure);
++            },
++            .item => |item| {
++                try out.writeAll(" stage=");
++                try textBytes(out, item.name);
++                try out.print(" item_index={d}", .{item.index});
++                if (item.failure) |failure| try textFailure(out, failure);
++            },
+             .signal => |signal| {
+                 try out.writeAll(" signal=");
+                 try textBytes(out, signal.signal_name);

@@ -1,0 +1,40 @@
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -12085,5 +12085,36 @@
+ }
+ 
++test "lint top-level const order and inferred private effects match their mutability boundaries" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    var tmp = testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "mutable.xsh", .data = "proc mark() [] {}\nvar selected = 0\n" });
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "immutable.xsh", .data = "proc mark() [] {}\nlet selected = 0\n" });
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "empty-effects.xsh", .data = "proc mark(message: Str) [] { print $message }\nmark(\"x\")\n" });
++    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
++    const mutable = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "--only", "lint.organize-top-level-consts", "mutable.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    if (mutable.term != .exited or mutable.term.exited != 0) std.debug.print("{s}", .{mutable.stderr});
++    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, mutable.term);
++    const immutable = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "--only", "lint.organize-top-level-consts", "immutable.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, immutable.term);
++    try testing.expect(std.mem.indexOf(u8, immutable.stderr, "lint.organize-top-level-consts") != null);
++    const effects = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "--only", "lint.prefer-inferred-private-effects", "empty-effects.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    if (effects.term != .exited or effects.term.exited != 1) std.debug.print("{s}", .{effects.stderr});
++    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, effects.term);
++    try testing.expect(std.mem.indexOf(u8, effects.stderr, "lint.prefer-inferred-private-effects") != null);
++}
++
+ test "lint and fmt keep only required conversion parentheses" {
+     var state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer state.deinit();

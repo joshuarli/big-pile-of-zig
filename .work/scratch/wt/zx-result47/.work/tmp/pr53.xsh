@@ -1,0 +1,22 @@
+proc launch(command: Command) [process, error] -> Result[Status, ProcessError] {
+  let status = process.run(command)?
+  Ok(status)
+}
+let plan = process.command_argv("sh", ["sh", "-c", "exit 7"], accept: [0])
+if let Err(problem) = launch(plan) {
+  print problem.message
+  print f"{problem.status}"
+  assert match problem {
+    ProcessError.UnexpectedExit {..} => true
+    else => false
+  }
+} else { assert false }
+let redirect = process.command_argv("true", ["true"], stdout: p"/does-not-exist/out")
+if let Err(problem) = process.run(redirect) {
+  print problem.message
+  print f"{problem.status}"
+  assert match problem {
+    ProcessError.Redirection {..} => true
+    else => false
+  }
+} else { assert false }

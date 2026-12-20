@@ -1,0 +1,106 @@
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index 6a7dfa05..40d23f7e 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -13187,6 +13187,11 @@ const Checker = struct {
+                 if (handle_expected or self.facts.funcs[target].decl.kind == .pure) return self.liftPureHandle(e, target);
+             }
+         }
++        if (e.kind == .binary) return self.binaryType(e, e.kind.binary, result_expected);
++        return self.nonBinaryType(e, result_expected);
++    }
++
++    fn nonBinaryType(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
+         switch (e.kind) {
+             .result_match => return self.resultMatchValue(e),
+             .schema_type => return self.unsupportedTypeExpr(e, "a generic schema argument"),
+@@ -13444,7 +13449,7 @@ const Checker = struct {
+                 } else try self.mismatch(u.operand.span, want, ty);
+                 return want;
+             },
+-            .binary => |b| return self.binaryType(e, b, result_expected),
++            .binary => unreachable,
+             .call => |call| return self.callType(e, call, result_expected),
+             .list => |items| return self.listType(e, items),
+             .collect => |body| return self.collectType(e, body),
+@@ -22879,12 +22884,19 @@ const Checker = struct {
+             const call = value.kind.call;
+             break :blk std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1;
+         };
+-        var lhs = blk: {
++        const lhs = blk: {
+             const saved = self.ctx.fallback_error_lhs;
+             self.ctx.fallback_error_lhs = direct_err;
+             defer self.ctx.fallback_error_lhs = saved;
+             break :blk try self.checkOperandExpected(b.lhs, left_expected);
+         };
++        return self.finishBinaryType(e, lhs, right_first, result_expected, set_expected, left_diagnostics, control);
++    }
++
++    fn finishBinaryType(self: *Checker, e: *const ast.Expr, left: Type, right_first: ?Type, result_expected: ?Type, set_expected: ?Type, left_diagnostics: usize, control: bool) error{OutOfMemory}!Type {
++        const b = e.kind.binary;
++        const equality = b.op.isEquality();
++        var lhs = left;
+         if (b.op.isMembership()) {
+             const container = unparen(b.rhs);
+             if (container.kind == .call and self.builtinRange(container.kind.call.callee)) {
+@@ -22946,10 +22958,8 @@ const Checker = struct {
+                 } else null;
+                 if (failure == null) try self.err("check.fallback-block-result", "error fallback block requires a Result value", b.lhs.span, "error fallback block requires a Result value");
+                 if (!binding.used) try self.err("check.fallback-block-params", "error fallback block requires one parameter: name it with `{ |error| ... }` or use `.`", b.rhs.span, "error fallback block requires one parameter: name it with `{ |error| ... }` or use `.`");
+-                if (failure) |ty| {
+-                    const ref = try self.declare(binding.name, ty, false, binding.span);
+-                    try self.facts.fallback_bindings.put(self.arena, b.rhs.id, ref);
+-                }
++                const ref = try self.declare(binding.name, failure orelse .poison, false, binding.span);
++                try self.facts.fallback_bindings.put(self.arena, b.rhs.id, ref);
+                 const handler = b.rhs.kind.block;
+                 const raw_payload: ?Type = if (failure == null) null else self.facts.table.view().fallbackPayload(lhs);
+                 const fallback_payload: ?Type = if (raw_payload) |payload| blk: {
+@@ -22969,6 +22979,7 @@ const Checker = struct {
+                     break :blk payload;
+                 } else if (diverges(handler)) try self.divergingBlockValue(handler, .expression, fallback_payload) else try self.blockValueExpected(handler, .expression, fallback_payload);
+                 self.facts.types[b.rhs.id] = value;
++                if (failure == null) return .poison;
+                 if (inferred and descriptor == .variable) {
+                     if (value == .poison) return .poison;
+                     return (try self.inferProjection(lhs, e.span, .{ .fallback_handler = value })) orelse .poison;
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index f8d1a995..8aa3bec7 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -11513,6 +11513,17 @@ test "Linux CLI handles legacy head option captures under an address-space cap"
+     try testing.expectEqualStrings("", result.stdout);
+ }
+ 
++test "invalid fallback receivers do not expose synthetic handler bindings" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const result = try zxsh.prepare(state.allocator(), "bad.xsh",
++        \\proc bad() -> Result[Int] { let v = 42 ?? { fail f"bad: {.message}" }; Ok(v) }
++    , .run);
++    try testing.expect(result == .rejected);
++    try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
++    try testing.expectEqualStrings("check.fallback-block-result", result.rejected.diagnostics[0].code);
++}
++
+ test "Linux CLI lowers deep conditional and compound defaults on the standard stack" {
+     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+     var state: std.heap.ArenaAllocator = .init(testing.allocator);
+@@ -11527,6 +11538,7 @@ test "Linux CLI lowers deep conditional and compound defaults on the standard st
+         .{ i, i - 1 },
+     );
+     try source.writer.writeAll("print step_80()\n");
++    try source.writer.writeAll("print (1" ++ " + 1" ** 100 ++ ")\n");
+     try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = source.written() });
+     const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+     const result = try std.process.run(arena, testing.io, .{
+@@ -11535,7 +11547,7 @@ test "Linux CLI lowers deep conditional and compound defaults on the standard st
+     });
+     try testing.expectEqualStrings("", result.stderr);
+     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+-    try testing.expectEqualStrings("87\n", result.stdout);
++    try testing.expectEqualStrings("87\n101\n", result.stdout);
+ }
+ 
+ test "nested scripts keep the runner working directory and a sanitized temporary path" {

@@ -1,0 +1,35 @@
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -12085,5 +12085,31 @@
+ }
+ 
++test "lint fix converges cascade fixes in one invocation" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    var tmp = testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = "type Config = {name: Str, enabled: Bool = true}\n\nproc observed_default() -> Bool {\n  print observed\n  return true\n}\n\nlet observed: Config = {name: \"observed\", enabled: observed_default()}\nprint $observed.name\n" });
++    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
++    const first = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "--fix", "case.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    if (first.term != .exited or first.term.exited != 0) std.debug.print("{s}", .{first.stderr});
++    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, first.term);
++    const fixed = try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(16 * 1024));
++    try testing.expect(std.mem.indexOf(u8, fixed, "{name: \"observed\"") == null);
++    const second = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "--fix", "case.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    if (second.term != .exited or second.term.exited != 0) std.debug.print("{s}", .{second.stderr});
++    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, second.term);
++    const repeated = try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(16 * 1024));
++    try testing.expectEqualStrings(fixed, repeated);
++}
++
+ test "lint and fmt keep only required conversion parentheses" {
+     var state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer state.deinit();

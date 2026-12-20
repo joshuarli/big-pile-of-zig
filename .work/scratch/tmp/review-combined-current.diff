@@ -1,0 +1,898 @@
+diff --git a/apps/zxsh/build.zig b/apps/zxsh/build.zig
+index d50c7098..8367cf37 100644
+--- a/apps/zxsh/build.zig
++++ b/apps/zxsh/build.zig
+@@ -121,6 +121,7 @@ pub fn build(b: *std.Build) void {
+     const test_paths = b.addOptions();
+     test_paths.addOptionPath("zxsht", tool.getEmittedBin());
+     test_paths.addOptionPath("zxsh", exe.getEmittedBin());
++    test_paths.addOptionPath("xsh_test_helper", test_helper.getEmittedBin());
+     tests.root_module.addOptions("test_paths", test_paths);
+     b.step("test", "Run zxsh tests").dependOn(&b.addRunArtifact(tests).step);
+ }
+diff --git a/apps/zxsh/parity/cases/bpoz291/try-unit.xsh b/apps/zxsh/parity/cases/bpoz291/try-unit.xsh
+index 3095c9f1..2d10504b 100644
+--- a/apps/zxsh/parity/cases/bpoz291/try-unit.xsh
++++ b/apps/zxsh/parity/cases/bpoz291/try-unit.xsh
+@@ -1,8 +1,11 @@
+ error LocalError = Failed(message: Str)
+ proc unit_fail() [] -> Result[Unit, LocalError] { Err(LocalError.Failed(message: "unit")) }
++proc wrapped() [error] -> Result[Unit] { assert false }
+ let assertion: Result[Unit] = try { assert false }
+ let failure: Result[Unit, LocalError] = try { unit_fail() }
++let result: Result[Unit] = try { wrapped() }
+ let success: Result[Unit] = try { assert true }
+ print (assertion is Err(_))
+ print (failure is Err(LocalError.Failed))
++print (result is Err(_))
+ print (success is Ok(_))
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index c5b18337..cd8bd34c 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -1485,7 +1485,7 @@ pub const RetryVariant = struct { family: Type, variant: u32 };
+ 
+ pub const RetrySelection = struct { variants: []const RetryVariant = &.{}, facets: []const types.ErrorFacet = &.{} };
+ 
+-const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null, loop_depth: u32 = 0, expected_item: ?Type = null, expected_result: ?Type = null };
++const RetryAttempt = struct { failure: ?Type = null, text_failure: bool = false, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null, loop_depth: u32 = 0, expected_item: ?Type = null, expected_result: ?Type = null };
+ const ValueLoop = struct { ty: ?Type = null };
+ 
+ const ExcludedEffect = struct { effect: ast.Effect, head: Span };
+@@ -8375,7 +8375,7 @@ const Checker = struct {
+                     return self.err("check.try-context", "`assert` requires a Result-returning context", stmt.span, "`assert` requires a Result-returning context");
+                 }
+                 if (self.ctx.retry_attempt) |attempt| {
+-                    if (!try self.joinRetryFailure(attempt, assertion_family, stmt.span)) return;
++                    try self.joinRetryFailure(attempt, assertion_family, stmt.span);
+                     if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "an assertion in a pure retry attempt");
+                     attempt.assertion_span = stmt.span;
+                 } else if (!self.ctx.in_recovery) try self.requireAssertionEffect(stmt.span);
+@@ -11224,7 +11224,7 @@ const Checker = struct {
+ 
+     fn checkRunFailure(self: *Checker, span: Span, message: []const u8, note: ?[]const u8, needs_result: bool) error{OutOfMemory}!void {
+         if (self.ctx.retry_attempt) |attempt| {
+-            _ = try self.joinRetryFailure(attempt, try self.facts.table.processError(self.arena), span);
++            try self.joinRetryFailure(attempt, try self.facts.table.processError(self.arena), span);
+             return;
+         }
+         if (self.ctx.in_recovery) {
+@@ -11374,10 +11374,14 @@ const Checker = struct {
+                     }
+                     if (cmd.kind == .run and ty != .poison) {
+                         const view = self.facts.table.view();
+-                        if (view.isArgvItem(ty) or (word.parts.len == 1 and e.kind != .glob_literal and self.isList(ty) and view.isArgvItem(self.itemOf(ty)))) continue;
++                        const standalone = word.parts.len == 1;
++                        if (if (standalone)
++                            view.isArgvItem(ty) or (e.kind != .glob_literal and self.isList(ty) and view.isArgvItem(self.itemOf(ty)))
++                        else
++                            view.isDisplayable(ty)) continue;
+                         if (self.dynamicDisplay(ty, "print")) |use| {
+                             try self.dynamicDisplayBoundary(e.span, use);
+-                        } else if (cmd.try_operand != null and word.parts.len == 1) {
++                        } else if (cmd.try_operand != null and standalone) {
+                             try self.argvConversion(word.span, ty, "cannot be a command argument");
+                         } else try self.argvConversion(e.span, ty, "cannot be a command argument");
+                         continue;
+@@ -13551,7 +13555,10 @@ const Checker = struct {
+                     .typed_result => |result| result.item,
+                     else => null,
+                 } else null;
+-                const block_value = try self.blockValueExpected(body, .expression, if (tail_error) self.resultItem(expected) else if (tail != null) success_expected else null);
++                const block_value = if (success_expected == .unit and !tail_error) blk: {
++                    try self.checkBlockWithTail(body, .unit_completion);
++                    break :blk Type.unit;
++                } else try self.blockValueExpected(body, .expression, if (tail_error) self.resultItem(expected) else if (tail != null) success_expected else null);
+                 const value = if (!has_expected_result and block_value == .unit and body.stmts.len != 0 and body.stmts[body.stmts.len - 1].kind == .expr)
+                     (try self.liftImplicitUnitResult(body.stmts[body.stmts.len - 1].kind.expr)) orelse block_value
+                 else
+@@ -21258,10 +21265,15 @@ const Checker = struct {
+         if (attempt.implicit_stream_failure and (result_kind == .typed_result or (want != null and want.? == .typed_result) or (attempt.failure != null and attempt.failure.? != .any))) {
+             return self.unsupportedTypeExpr(expr, "implicit stream failure in a retry with a typed failure");
+         }
+-        // A Result tail already carries its own error type. Every explicit
+-        // propagation in this attempt must use that same error representation.
+-        if (result_kind == .result or result_kind == .typed_result) {
+-            const failure: Type = if (result_kind == .result) .any else result_kind.typed_result.failure;
++        // A Result tail already carries its own error type. Nominal errors
++        // propagate outward as Error, but a text failure cannot be joined
++        // into a broad tail that already produces its own Result.
++        if (result_kind == .result) {
++            if (attempt.text_failure) return self.unsupportedTypeExpr(expr, "mixed retry failure types");
++            return item;
++        }
++        if (result_kind == .typed_result) {
++            const failure = result_kind.typed_result.failure;
+             if (attempt.failure != null and attempt.failure.? != failure) return self.unsupportedTypeExpr(expr, "mixed retry failure types");
+             return item;
+         }
+@@ -21280,10 +21292,8 @@ const Checker = struct {
+             else => null,
+         } else null;
+         const success = if (never_completes) item_expected orelse returning_payload orelse item else item;
+-        if (expected) |context| if (attempt.assertion_span) |assertion_span| {
+-            const failure = attempt.failure.?;
++        if (expected) |context| if (attempt.assertion_span != null) {
+             const desc = self.facts.table.desc(context);
+-            if (desc == .typed_result and desc.typed_result.failure != failure) try self.mismatch(assertion_span, desc.typed_result.failure, failure);
+             if (desc == .result or desc == .typed_result) return context;
+         };
+         const failure = attempt.failure orelse if (want != null and want.? == .typed_result) want.?.typed_result.failure else .any;
+@@ -21303,7 +21313,7 @@ const Checker = struct {
+                 },
+             };
+             const failure: Type = if (descriptor == .result) .any else descriptor.typed_result.failure;
+-            if (!try self.joinRetryFailure(attempt, failure, at)) return .poison;
++            try self.joinRetryFailure(attempt, failure, at);
+             return item;
+         }
+         const in_stream = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
+@@ -21380,27 +21390,22 @@ const Checker = struct {
+         }
+     }
+ 
+-    fn joinRetryFailure(self: *Checker, attempt: *RetryAttempt, failure: Type, at: Span) error{OutOfMemory}!bool {
++    fn joinRetryFailure(self: *Checker, attempt: *RetryAttempt, failure: Type, at: Span) error{OutOfMemory}!void {
++        if (failure == .str) attempt.text_failure = true;
++        if (attempt.expected_result) |expected| {
++            const found = if (failure == .any) try self.facts.table.errorValue(self.arena) else failure;
++            switch (self.facts.table.desc(expected)) {
++                .result => try self.mismatch(at, try self.facts.table.errorValue(self.arena), found),
++                .typed_result => |typed| try self.mismatch(at, typed.failure, found),
++                else => {},
++            }
++        }
+         const prior = attempt.failure orelse {
+             attempt.failure = failure;
+-            return true;
++            return;
+         };
+-        if (prior == failure) return true;
+-        if (prior == .any and self.facts.table.desc(failure) == .error_family) {
+-            attempt.failure = failure;
+-            return true;
+-        }
+-        if (failure == .any and self.facts.table.desc(prior) == .error_family) return true;
+-        if (!self.convertsToError(prior) or !self.convertsToError(failure)) {
+-            try self.unsupported(at, "mixed retry failure types");
+-            return false;
+-        }
++        if (prior == failure) return;
+         attempt.failure = .any;
+-        return true;
+-    }
+-
+-    fn convertsToError(self: *Checker, failure: Type) bool {
+-        return failure == .any or self.facts.table.desc(failure) == .error_family;
+     }
+ 
+     fn recoveryMethodOperand(self: *Checker, inner: *const ast.Expr, at: Span, expected: ?Type) error{OutOfMemory}!Type {
+@@ -26923,7 +26928,7 @@ const Checker = struct {
+             } else if (self.facts.funcs[index].declared) |declared| {
+                 if (allows(declared, .@"error")) {
+                     handles_error = true;
+-                    if (!try self.joinRetryFailure(attempt, .any, e.span)) return;
++                    try self.joinRetryFailure(attempt, .any, e.span);
+                 }
+             } else unsolved_retry_call = true;
+         } else if (self.ctx.in_recovery) handles_error = true;
+diff --git a/apps/zxsh/src/handler_tools.zig b/apps/zxsh/src/handler_tools.zig
+index 505b2217..ffd82b9d 100644
+--- a/apps/zxsh/src/handler_tools.zig
++++ b/apps/zxsh/src/handler_tools.zig
+@@ -194,7 +194,6 @@ fn renderNew(arena: std.mem.Allocator, err: *std.Io.Writer, source: zxsh.Source,
+ }
+ 
+ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis, discovery: *Discovery, printed: *std.StringHashMapUnmanaged(void), rejected_diagnostics: []const diag.Diagnostic) !Result {
+-    const text = source.text[0..source.files[0].end];
+     const infer_returns = discovery.inferPureReturns(path) catch |failure| switch (failure) {
+         error.DiscoveryFailed => return .{ .status = .rejected },
+         else => return failure,
+@@ -203,45 +202,67 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
+         error.DiscoveryFailed => return .{ .status = .rejected },
+         else => return failure,
+     };
+-    const findings = try discovery.filterLintFindings(source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
+-        try xsht_lint.Findings.collectGatedState(arena, source, analysis, infer_returns, keyed, rejected_diagnostics.len != 0),
+-        try xsht_lint.Findings.collectReachability(arena, source, analysis),
+-    }));
+-    var edits: std.ArrayList(diag.SourceEdit) = .empty;
+-    for (findings) |finding| {
+-        if (!finding.hasFix()) continue;
+-        if (std.mem.eql(u8, finding.code, "lint.prefer-inferred-pure-return")) {
+-            const edit = finding.fix_edit orelse continue;
+-            var single = [_]diag.SourceEdit{edit};
+-            const candidate = (try applyEdits(arena, text, &single)) orelse continue;
+-            var after: zxsh.Analysis = undefined;
+-            const checked = try zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .lint, &after);
+-            if (checked != .prepared or checked.prepared != .program or !try preservesTypes(arena, analysis, &after)) continue;
+-        }
+-        _ = try appendFixEdits(arena, &edits, finding, @intCast(text.len));
+-    }
+-    if (edits.items.len == 0) {
+-        if (rejected_diagnostics.len != 0) {
+-            try renderNew(arena, err, source, rejected_diagnostics, printed);
+-            return .{ .status = .rejected };
+-        }
+-        for (findings) |finding| if (!finding.hasFix()) try renderNew(arena, err, source, &.{finding}, printed);
+-        for (findings) |finding| if (!finding.hasFix() and xsht_lint.blocksLint(finding)) return .{ .status = .findings };
+-        return install(arena, io, .cwd(), err, path, original, text);
+-    }
+-    const rewritten = (try applyEdits(arena, text, edits.items)) orelse return .{ .status = .rejected };
+     const width = discovery.lineWidth(path) catch |failure| switch (failure) {
+         error.DiscoveryFailed => return .{ .status = .rejected },
+         else => return failure,
+     };
+-    const candidate_source = try zxsh.Source.init(arena, path, rewritten);
+-    const formatted = (try xsht_format.format(arena, candidate_source, width)) orelse rewritten;
+-    const checked = (try prepare(arena, io, env, err, path, formatted)) orelse return .{ .status = .rejected };
+-    if (checked == .rejected) {
+-        try renderNew(arena, err, checked.rejected.source, checked.rejected.diagnostics, printed);
+-        return .{ .status = .rejected };
++    var candidate = source.text[0..source.files[0].end];
++    var current_source = source;
++    var current_analysis = analysis;
++    var first_round = true;
++    var changed = false;
++    var seen: std.StringHashMapUnmanaged(void) = .empty;
++    try seen.put(arena, candidate, {});
++    for (0..64) |_| {
++        const findings = try discovery.filterLintFindings(current_source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
++            try xsht_lint.Findings.collectGatedState(arena, current_source, current_analysis, infer_returns, keyed, first_round and rejected_diagnostics.len != 0),
++            try xsht_lint.Findings.collectReachability(arena, current_source, current_analysis),
++        }));
++        var edits: std.ArrayList(diag.SourceEdit) = .empty;
++        for (findings) |finding| {
++            if (!finding.hasFix()) continue;
++            if (std.mem.eql(u8, finding.code, "lint.prefer-inferred-pure-return")) {
++                const edit = finding.fix_edit orelse continue;
++                var single = [_]diag.SourceEdit{edit};
++                const rewritten = (try applyEdits(arena, candidate, &single)) orelse continue;
++                const proof_analysis = try arena.create(zxsh.Analysis);
++                const proof = try zxsh.prepareScriptAnalyzed(arena, io, env, path, rewritten, .lint, proof_analysis);
++                if (proof != .prepared or proof.prepared != .program or !try preservesTypes(arena, current_analysis, proof_analysis)) continue;
++            }
++            _ = try appendFixEdits(arena, &edits, finding, @intCast(candidate.len));
++        }
++        if (edits.items.len == 0) {
++            if (first_round and rejected_diagnostics.len != 0) {
++                try renderNew(arena, err, current_source, rejected_diagnostics, printed);
++                return .{ .status = .rejected };
++            }
++            if (!changed) {
++                for (findings) |finding| if (!finding.hasFix()) try renderNew(arena, err, current_source, &.{finding}, printed);
++                for (findings) |finding| if (!finding.hasFix() and xsht_lint.blocksLint(finding)) return .{ .status = .findings };
++            }
++            return install(arena, io, .cwd(), err, path, original, candidate);
++        }
++        const rewritten = (try applyEdits(arena, candidate, edits.items)) orelse return .{ .status = .rejected };
++        const rewritten_source = try zxsh.Source.init(arena, path, rewritten);
++        const formatted = (try xsht_format.format(arena, rewritten_source, width)) orelse rewritten;
++        const next_analysis = try arena.create(zxsh.Analysis);
++        const checked = (try prepareAnalyzed(arena, io, env, err, path, formatted, next_analysis)) orelse return .{ .status = .rejected };
++        if (checked == .rejected) {
++            try renderNew(arena, err, checked.rejected.source, checked.rejected.diagnostics, printed);
++            return .{ .status = .rejected };
++        }
++        candidate = formatted;
++        changed = true;
++        if ((try seen.getOrPut(arena, candidate)).found_existing) {
++            try err.print("xsht: safe fixes for {s} do not converge\n", .{path});
++            return .{ .status = .rejected };
++        }
++        current_source = checked.program.source;
++        current_analysis = next_analysis;
++        first_round = false;
+     }
+-    return install(arena, io, .cwd(), err, path, original, formatted);
++    try err.print("xsht: safe fixes for {s} exceeded the convergence limit\n", .{path});
++    return .{ .status = .rejected };
+ }
+ 
+ fn preservesTypes(arena: std.mem.Allocator, before: *const zxsh.Analysis, after: *const zxsh.Analysis) !bool {
+diff --git a/apps/zxsh/src/main_xsht.zig b/apps/zxsh/src/main_xsht.zig
+index 813cf469..5c5687bb 100644
+--- a/apps/zxsh/src/main_xsht.zig
++++ b/apps/zxsh/src/main_xsht.zig
+@@ -1504,7 +1504,10 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
+     var stage_nanos: std.enums.EnumArray(CheckStage, u64) = .initFill(0);
+     var lint_notes: usize = 0;
+     var lint_findings: usize = 0;
+-    const entry_files = files.items;
++    const entry_files = if (tool == .lint)
++        try discovery.lintRoots(env, paths.items, files.items)
++    else
++        files.items;
+     stage_nanos.set(.discover, elapsedNanos(io, started));
+     var reached: CheckStage = .discover;
+     var status: u8 = 0;
+diff --git a/apps/zxsh/src/test_helper.zig b/apps/zxsh/src/test_helper.zig
+index 0d132be7..9924ccfc 100644
+--- a/apps/zxsh/src/test_helper.zig
++++ b/apps/zxsh/src/test_helper.zig
+@@ -26,6 +26,7 @@ const Mode = enum {
+     @"self-signal",
+     session,
+     @"show-argv",
++    @"show-argv0",
+     @"show-fds",
+     @"signal-parent-after",
+     @"signal-parent-sequence",
+@@ -128,16 +129,8 @@ pub fn main(init: std.process.Init.Minimal) !void {
+             const report = try std.fmt.bufPrint(&buffer, "{d} {d}\n", .{ c.getpid(), getsid(0) });
+             if (args.next()) |path| fileWrite(path, report) else writeAll(c.STDOUT_FILENO, report, null);
+         },
+-        .@"show-argv" => for (args.remaining) |arg| {
+-            const line = try allocator.alloc(u8, arg.len * 2 + 1);
+-            const hex = "0123456789abcdef";
+-            for (arg, 0..) |byte, index| {
+-                line[index * 2] = hex[byte >> 4];
+-                line[index * 2 + 1] = hex[byte & 15];
+-            }
+-            line[line.len - 1] = '\n';
+-            writeAll(c.STDOUT_FILENO, line, null);
+-        },
++        .@"show-argv" => for (args.remaining) |arg| try writeHexLine(allocator, arg),
++        .@"show-argv0" => try writeHexLine(allocator, words[0]),
+         .@"show-fds" => try showFds(allocator),
+         .@"signal-parent-after", .@"signal-parent-then-sleep" => {
+             const signal = args.signal();
+@@ -206,6 +199,17 @@ fn writeAll(fd: c.fd_t, bytes: []const u8, path: ?[]const u8) void {
+     }
+ }
+ 
++fn writeHexLine(allocator: std.mem.Allocator, arg: []const u8) !void {
++    const line = try allocator.alloc(u8, arg.len * 2 + 1);
++    const hex = "0123456789abcdef";
++    for (arg, 0..) |byte, index| {
++        line[index * 2] = hex[byte >> 4];
++        line[index * 2 + 1] = hex[byte & 15];
++    }
++    line[line.len - 1] = '\n';
++    writeAll(c.STDOUT_FILENO, line, null);
++}
++
+ fn completionOutput(args: *Args) noreturn {
+     const code = args.number(i32, "exit code", false);
+     var remaining = args.number(usize, "byte count", false);
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index 00e5875b..7c9c5eb5 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -113,6 +113,26 @@ test "a Result[Bool] condition propagates its failure from a proc" {
+     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+ }
+ 
++test "try captures Unit results as statement propagation" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const ran = try runCounted(state.allocator(),
++        \\error LocalError = Failed(message: Str)
++        \\proc check() [error] -> Unit { assert false }
++        \\proc wrapped() [error] -> Result[Unit] { assert false }
++        \\proc unit_fail() [] -> Result[Unit, LocalError] { Err(LocalError.Failed(message: "unit")) }
++        \\let direct: Result[Unit] = try { check() }
++        \\let result: Result[Unit] = try { wrapped() }
++        \\let failure: Result[Unit, LocalError] = try { unit_fail() }
++        \\let success: Result[Unit] = try { assert true }
++        \\print ${direct is Err(_)} ${result is Err(_)} ${failure is Err(LocalError.Failed)} ${success is Ok(_)}
++        \\
++    , &.{});
++    try testing.expectEqual(@as(u8, 0), ran.status);
++    try testing.expectEqualStrings("true true true true\n", ran.stdout);
++    try expectFirstCode(state.allocator(), "let tail: Result[Unit] = try { false }\n", "check.bool-statement");
++}
++
+ test "negated Result conditions are named as unsupported" {
+     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer arena_state.deinit();
+@@ -5874,6 +5894,123 @@ test "retry selectors name the whole failure family and allow inferred error-fre
+     try expectRefusedSource(state.allocator(), "proc fails() -> Int { let value = \"x\".parse_int()?; value }\nlet r = retry [] { fails() }\n");
+ }
+ 
++test "retry joins mixed supported failures as Error" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const ran = try runCounted(state.allocator(),
++        \\var attempts = 0
++        \\proc tick() -> Result[Int] { attempts += 1; attempts }
++        \\let result = retry [0ms, 0ms] {
++        \\  assert tick()? == 3
++        \\  let _ = attempts
++        \\}
++        \\match result { Ok(_) => print "done"; Err(_) => print "unexpected" }
++        \\print $attempts
++        \\
++    , &.{});
++    if (ran.status != 0) std.debug.print("{s}", .{ran.stderr});
++    try testing.expectEqual(@as(u8, 0), ran.status);
++    try testing.expectEqualStrings("done\n3\n", ran.stdout);
++
++    const cases = [_]struct { source: []const u8, stdout: []const u8 }{
++        .{
++            .source =
++            \\var attempts = 0
++            \\proc string_failure() -> Result[Int, Str] { Err("bad") }
++            \\let result = retry [0ms] {
++            \\  attempts += 1
++            \\  if attempts == 1 { let _ = string_failure()? }
++            \\  assert false
++            \\}
++            \\match result { Ok(_) => print "ok"; Err(AssertionError.Failed {message}) => print "assert"; Err(_) => print "other" }
++            \\print $attempts
++            \\
++            ,
++            .stdout = "assert\n2\n",
++        },
++        .{
++            .source =
++            \\var attempts = 0
++            \\proc untyped() -> Result[Int] { attempts += 1; Err(error.failure("untyped")) }
++            \\proc string_failure() -> Result[Int, Str] { attempts += 1; Err("bad") }
++            \\let result = retry [0ms] {
++            \\  if attempts == 0 {
++            \\    let _ = string_failure()?
++            \\  } else {
++            \\    let _ = untyped()?
++            \\  }
++            \\}
++            \\match result { Ok(_) => print "ok"; Err(_) => print "err" }
++            \\print $attempts
++            \\
++            ,
++            .stdout = "err\n2\n",
++        },
++        .{
++            .source =
++            \\error LocalError = Failed(message: Str)
++            \\var attempts = 0
++            \\proc family_failure() -> Result[Int, LocalError] { attempts += 1; Err(LocalError.Failed(message: "family")) }
++            \\proc string_failure() -> Result[Int, Str] { attempts += 1; Err("bad") }
++            \\let result = retry [0ms] {
++            \\  if attempts == 0 {
++            \\    let _ = string_failure()?
++            \\  } else {
++            \\    let _ = family_failure()?
++            \\  }
++            \\}
++            \\match result { Ok(_) => print "ok"; Err(LocalError.Failed {message}) => print $message; Err(_) => print "other" }
++            \\print $attempts
++            \\
++            ,
++            .stdout = "family\n2\n",
++        },
++        .{
++            .source =
++            \\proc untyped() -> Result[Int] { Err(error.failure("untyped")) }
++            \\let result = retry [] { assert true; untyped() }
++            \\match result { Ok(_) => print "ok"; Err(_) => print "err" }
++            \\
++            ,
++            .stdout = "err\n",
++        },
++        .{
++            .source =
++            \\proc string_failure() -> Result[Int, Str] { Err("bad") }
++            \\let result = retry [] { assert true; let _ = string_failure()? }
++            \\match result { Ok(_) => print "ok"; Err(error) => print $error.message }
++            \\
++            ,
++            .stdout = "bad\n",
++        },
++    };
++    for (cases) |case| {
++        const mixed = try runCounted(state.allocator(), case.source, &.{});
++        if (mixed.status != 0) std.debug.print("{s}", .{mixed.stderr});
++        try testing.expectEqual(@as(u8, 0), mixed.status);
++        try testing.expectEqualStrings(case.stdout, mixed.stdout);
++    }
++    try expectRefusedSource(state.allocator(), "proc untyped() -> Result[Int] { Err(error.failure(\"untyped\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { let _ = string_failure()?; untyped() }\n");
++    try expectRefusedSource(state.allocator(), "proc untyped() -> Result[Int] { Err(error.failure(\"untyped\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { let _ = untyped()?; string_failure() }\n");
++    try expectFirstCode(state.allocator(), "proc untyped() -> Result[Int] { Err(error.failure(\"untyped\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result: Result[Unit, Error] = retry [] { let _ = untyped()?; let _ = string_failure()? }\n", "check.type-mismatch");
++    try expectFirstCode(state.allocator(), "proc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result: Result[Unit, Str] = retry [] { assert true; let _ = string_failure()? }\n", "check.type-mismatch");
++
++    const display_cases = [_][]const u8{
++        "proc untyped() -> Result[Int] { Err(error.failure(\"untyped\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { let _ = untyped()?; let _ = string_failure()? }\nprint $result\n",
++        "proc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { assert true; let _ = string_failure()? }\nprint $result\n",
++        "error LocalError = Failed(message: Str)\nproc family_failure() -> Result[Int, LocalError] { Err(LocalError.Failed(message: \"bad\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { let _ = family_failure()?; let _ = string_failure()? }\nprint $result\n",
++    };
++    for (display_cases) |source| {
++        switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
++            .program => return error.TestUnexpectedResult,
++            .rejected => |rejected| {
++                try testing.expectEqualStrings("check.display-conversion", rejected.diagnostics[0].code);
++                try testing.expect(std.mem.indexOf(u8, rejected.diagnostics[0].label, "Result[Unit, Error]") != null);
++            },
++        }
++    }
++}
++
+ test "removed membership methods are rejected on maps and records" {
+     var state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer state.deinit();
+@@ -8583,6 +8720,33 @@ test "enum display requires a wire mapping and prints its text" {
+     try expectFirstCode(arena, "enum State { First }\nprint $First\n", "check.display-conversion");
+ }
+ 
++test "wire enums display in mixed command words only" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    var tmp = testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data =
++        \\enum Level: Str { Low = "low", High = "high" }
++        \\let level: Level = .Low
++        \\run echo level-${level}
++        \\
++    });
++    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
++    var env: std.process.Environ.Map = .init(arena);
++    try env.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
++    const ran = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "case.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++        .environ_map = &env,
++    });
++    if (ran.term != .exited or ran.term.exited != 0) std.debug.print("{s}", .{ran.stderr});
++    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
++    try testing.expectEqualStrings("level-low\n", ran.stdout);
++    try expectFirstCode(arena, "enum Level: Str { Low = \"low\" }\nlet level: Level = .Low\nrun echo ${level}\n", "check.argv-conversion");
++    try expectFirstCode(arena, "enum Level { Low }\nlet level: Level = .Low\nrun echo level-${level}\n", "check.argv-conversion");
++}
++
+ test "the verifier rejects malformed enum wire mappings" {
+     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer arena_state.deinit();
+@@ -9800,19 +9964,26 @@ test "process plans preserve argv, environment, streams, and exit status" {
+     var tmp = testing.tmpDir(.{});
+     defer tmp.cleanup();
+     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+-    const outcomes = try runScriptTests(arena,
++    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").xsh_test_helper, arena);
++    const outcomes = try runScriptTestsWithCandidate(arena,
+         \\proc execute(ctx: TestContext, vars: Record) [fs, process, error] -> Result[Int] {
+         \\  let dir = test.temp_dir(ctx)?
+         \\  let out = fp"{dir}/out"
+         \\  let err = fp"{dir}/err"
+-        \\  let plan = process.command_argv(p"/bin/sh", ["chosen", "-c", "printf '%s:%s' \"$0\" \"$FLAG\"; cat; printf err >&2; exit 7"], dir, vars, b"input", out, err)
++        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "printf '%s' \"$FLAG\"; cat; printf err >&2; exit 7"], dir, vars, b"input", out, err)
+         \\  let status = process.run(plan)?
+-        \\  assert out.read_bytes()? == b"chosen:valueinput"
++        \\  assert out.read_bytes()? == b"valueinput"
+         \\  assert err.read_text()? == "err"
+         \\  Ok(status.exit_code()?)
+         \\}
+         \\test command { |ctx|
+         \\  assert execute(ctx, {FLAG: "value"})? == 7
++        \\  let dir = test.temp_dir(ctx)?
++        \\  let argv0_out = fp"{dir}/argv0-out"
++        \\  let argv0_err = fp"{dir}/argv0-err"
++        \\  let probe_plan = process.command_argv(ctx.xsh_bin, ["chosen", "show-argv0"], dir, {}, b"", argv0_out, argv0_err)
++        \\  assert process.run(probe_plan)?.exit_code()? == 0
++        \\  assert argv0_out.read_text()? == "63686f73656e\n"
+         \\}
+         \\test missing { |ctx|
+         \\  let dir = test.temp_dir(ctx)?
+@@ -9825,7 +9996,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
+         \\  let out = fp"{dir}/out"
+         \\  let err = fp"{dir}/err"
+         \\  let word = b"x\xff" as Path
+-        \\  let plan = process.command_argv(p"/bin/sh", [p"ignored", p"-c", p"printf %s \"$1\"", p"zero", word], dir, {}, b"", out, err)
++        \\  let plan = process.command_argv(p"/bin/sh", [p"sh", p"-c", p"printf %s \"$1\"", p"zero", word], dir, {}, b"", out, err)
+         \\  assert process.run(plan)?.exit_code()? == 0
+         \\  assert out.read_bytes()? == b"x\xff"
+         \\}
+@@ -9837,7 +10008,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
+         \\test shared_output { |ctx|
+         \\  let dir = test.temp_dir(ctx)?
+         \\  let out = fp"{dir}/out"
+-        \\  let plan = process.command_argv(p"/bin/sh", ["x", "-c", "printf a; printf b >&2; printf c"], dir, {}, b"", out, out)
++        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "printf a; printf b >&2; printf c"], dir, {}, b"", out, out)
+         \\  let status = process.run(plan)?
+         \\  assert status.exit_code()? == 0
+         \\  assert out.read_bytes()? == b"abc"
+@@ -9845,7 +10016,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
+         \\test path_environment { |ctx|
+         \\  let dir = test.temp_dir(ctx)?
+         \\  let out = fp"{dir}/out"
+-        \\  let plan = process.command_argv(p"/bin/sh", ["x", "-c", "printf %s \"$FLAG\""], dir, {FLAG: [p"/a", p"/b"]}, b"", out, fp"{dir}/err")
++        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "printf %s \"$FLAG\""], dir, {FLAG: [p"/a", p"/b"]}, b"", out, fp"{dir}/err")
+         \\  let status = process.run(plan)?
+         \\  assert status.exit_code()? == 0
+         \\  assert out.read_bytes()? == b"/a:/b"
+@@ -9858,12 +10029,12 @@ test "process plans preserve argv, environment, streams, and exit status" {
+         \\}
+         \\test signaled { |ctx|
+         \\  let dir = test.temp_dir(ctx)?
+-        \\  let plan = process.command_argv(p"/bin/sh", ["x", "-c", "kill -TERM $$"], dir, {}, b"", fp"{dir}/out", fp"{dir}/err")
++        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "kill -s TERM $$"], dir, {}, b"", fp"{dir}/out", fp"{dir}/err")
+         \\  let status = process.run(plan)?
+         \\  if let Ok(_) = status.exit_code() { assert false }
+         \\}
+         \\
+-    , root, .fromSeconds(60));
++    , root, .fromSeconds(60), null, candidate);
+     try testing.expectEqual(@as(usize, 8), outcomes.len);
+     for (outcomes) |outcome| try testing.expect(outcome == .passed);
+ }
+@@ -12018,6 +12189,115 @@ test "test runner fail-fast stops across discovered files" {
+     try testing.expect(std.mem.endsWith(u8, result.stdout, "test result: FAILED. 0 passed; 1 failed; 0 skipped\n"));
+ }
+ 
++test "lint directory selects one root for an import cycle" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    var tmp = testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.xsh", .data = "use b\n##! A module.\n## This comment is not attached to an export.\nlet a = 1\n" });
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "b.xsh", .data = "use a\n##! B module.\n## This comment is not attached to an export.\nlet b = 1\n" });
++    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
++    const result = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "." },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, result.term);
++    var occurrences: usize = 0;
++    var rest = result.stderr;
++    while (std.mem.indexOf(u8, rest, "parse.module-cycle")) |found| {
++        occurrences += 1;
++        rest = rest[found + "parse.module-cycle".len ..];
++    }
++    if (occurrences != 1) std.debug.print("{s}", .{result.stderr});
++    try testing.expectEqual(@as(usize, 1), occurrences);
++    try testing.expect(std.mem.indexOf(u8, result.stderr, "xsht lint: 2 files") != null);
++}
++
++test "lint directory covers a cyclic component behind an unreachable member" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    var tmp = testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.xsh", .data = "" });
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "y.xsh", .data = "use z\nlet lint_y = 1\nprint $lint_y\n" });
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "z.xsh", .data = "use y\nuse a\nlet lint_z = 1\nprint $lint_z\n" });
++    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
++    const result = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "." },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    if (result.term != .exited or result.term.exited != 2) std.debug.print("{s}", .{result.stderr});
++    try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, result.term);
++    var occurrences: usize = 0;
++    var rest = result.stderr;
++    while (std.mem.indexOf(u8, rest, "parse.module-cycle")) |found| {
++        occurrences += 1;
++        rest = rest[found + "parse.module-cycle".len ..];
++    }
++    if (occurrences != 1) std.debug.print("{s}", .{result.stderr});
++    try testing.expectEqual(@as(usize, 1), occurrences);
++    try testing.expect(std.mem.indexOf(u8, result.stderr, "xsht lint: 3 files") != null);
++}
++
++test "lint top-level const order and inferred private effects match their mutability boundaries" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    var tmp = testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "mutable.xsh", .data = "proc mark() [] {}\nvar selected = 0\n" });
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "immutable.xsh", .data = "proc mark() [] {}\nlet selected = 0\n" });
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "empty-effects.xsh", .data = "proc mark(message: Str) [] { print $message }\nmark(\"x\")\n" });
++    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
++    const mutable = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "--only", "lint.organize-top-level-consts", "mutable.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    if (mutable.term != .exited or mutable.term.exited != 0) std.debug.print("{s}", .{mutable.stderr});
++    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, mutable.term);
++    const immutable = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "--only", "lint.organize-top-level-consts", "immutable.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, immutable.term);
++    try testing.expect(std.mem.indexOf(u8, immutable.stderr, "lint.organize-top-level-consts") != null);
++    const effects = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "--only", "lint.prefer-inferred-private-effects", "empty-effects.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    if (effects.term != .exited or effects.term.exited != 1) std.debug.print("{s}", .{effects.stderr});
++    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, effects.term);
++    try testing.expect(std.mem.indexOf(u8, effects.stderr, "lint.prefer-inferred-private-effects") != null);
++}
++
++test "lint fix converges cascade fixes in one invocation" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const arena = state.allocator();
++    var tmp = testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = "type Config = {name: Str, enabled: Bool = true}\n\nproc observed_default() -> Bool {\n  print observed\n  return true\n}\n\nlet observed: Config = {name: \"observed\", enabled: observed_default()}\nprint $observed.name\n" });
++    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
++    const first = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "--fix", "case.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    if (first.term != .exited or first.term.exited != 0) std.debug.print("{s}", .{first.stderr});
++    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, first.term);
++    const fixed = try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(16 * 1024));
++    try testing.expect(std.mem.indexOf(u8, fixed, "{name: \"observed\"") == null);
++    const second = try std.process.run(arena, testing.io, .{
++        .argv = &.{ tool, "lint", "--fix", "case.xsh" },
++        .cwd = .{ .dir = tmp.dir },
++    });
++    if (second.term != .exited or second.term.exited != 0) std.debug.print("{s}", .{second.stderr});
++    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, second.term);
++    const repeated = try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(16 * 1024));
++    try testing.expectEqualStrings(fixed, repeated);
++}
++
+ test "lint and fmt keep only required conversion parentheses" {
+     var state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer state.deinit();
+diff --git a/apps/zxsh/src/verify.zig b/apps/zxsh/src/verify.zig
+index dd1abc94..73e74289 100644
+--- a/apps/zxsh/src/verify.zig
++++ b/apps/zxsh/src/verify.zig
+@@ -747,7 +747,7 @@ fn checkRetryFailure(slots: Slots, source: ir.Type, destination: u32) ?[]const u
+     const target_desc = slots.table().desc(target_type);
+     return switch (source_desc) {
+         .result => if (target_desc == .result) null else "bad retry failure type",
+-        .typed_result => |typed| if (target_desc == .typed_result and target_desc.typed_result.failure == typed.failure) null else if (target_desc == .result and slots.table().desc(typed.failure) == .error_family) null else "bad retry failure type",
++        .typed_result => |typed| if (target_desc == .typed_result and target_desc.typed_result.failure == typed.failure) null else if (target_desc == .result and (typed.failure == .str or slots.table().desc(typed.failure) == .error_family)) null else "bad retry failure type",
+         else => "bad retry failure type",
+     };
+ }
+diff --git a/apps/zxsh/src/xsht_discovery.zig b/apps/zxsh/src/xsht_discovery.zig
+index c36dcabc..f73e87fe 100644
+--- a/apps/zxsh/src/xsht_discovery.zig
++++ b/apps/zxsh/src/xsht_discovery.zig
+@@ -409,34 +409,97 @@ pub const Discovery = struct {
+                 incoming[index] = true;
+             }
+         }
++        const reverse = try self.arena.alloc(std.ArrayList(usize), candidates.len);
++        @memset(reverse, .empty);
++        for (edges, 0..) |imports, index| {
++            for (imports.items) |imported| try reverse[imported].append(self.arena, index);
++        }
++
+         const selected = try self.arena.alloc(bool, candidates.len);
+         const covered = try self.arena.alloc(bool, candidates.len);
+         @memset(covered, false);
+-        for (keys, edges, incoming, selected, 0..) |key, imports, inbound, *root, index| {
++        var pending: std.ArrayList(usize) = .empty;
++        for (keys, incoming, selected, 0..) |key, inbound, *root, index| {
+             root.* = !inbound or explicit.contains(key);
+             if (!root.*) continue;
+-            covered[index] = true;
+-            for (imports.items) |imported| covered[imported] = true;
+-        }
+-        var pending: std.ArrayList(usize) = .empty;
+-        for (covered, selected, 0..) |*handled, *root, index| {
+-            if (handled.*) continue;
+-            root.* = true;
+-            handled.* = true;
+             try pending.append(self.arena, index);
+             while (pending.pop()) |member| {
+-                for (edges[member].items) |other| {
+-                    if (covered[other]) continue;
+-                    covered[other] = true;
+-                    try pending.append(self.arena, other);
+-                }
+-                for (edges, covered, 0..) |imports, *already, other| {
+-                    if (already.* or std.mem.indexOfScalar(usize, imports.items, member) == null) continue;
+-                    already.* = true;
+-                    try pending.append(self.arena, other);
++                if (covered[member]) continue;
++                covered[member] = true;
++                for (edges[member].items) |imported| {
++                    if (!covered[imported]) try pending.append(self.arena, imported);
+                 }
+             }
+         }
++
++        var order: std.ArrayList(usize) = .empty;
++        const expanded = try self.arena.alloc(bool, candidates.len);
++        @memset(expanded, false);
++        const Frame = struct { node: usize, edge: usize };
++        var stack: std.ArrayList(Frame) = .empty;
++        for (0..candidates.len) |start| {
++            if (expanded[start]) continue;
++            expanded[start] = true;
++            try stack.append(self.arena, .{ .node = start, .edge = 0 });
++            while (stack.items.len != 0) {
++                const top = &stack.items[stack.items.len - 1];
++                if (top.edge < edges[top.node].items.len) {
++                    const next = edges[top.node].items[top.edge];
++                    top.edge += 1;
++                    if (!expanded[next]) {
++                        expanded[next] = true;
++                        try stack.append(self.arena, .{ .node = next, .edge = 0 });
++                    }
++                } else {
++                    try order.append(self.arena, top.node);
++                    _ = stack.pop();
++                }
++            }
++        }
++
++        const unlabeled = std.math.maxInt(usize);
++        const labels = try self.arena.alloc(usize, candidates.len);
++        @memset(labels, unlabeled);
++        var label_count: usize = 0;
++        var at_order = order.items.len;
++        pending.clearRetainingCapacity();
++        while (at_order != 0) {
++            at_order -= 1;
++            const start = order.items[at_order];
++            if (labels[start] != unlabeled) continue;
++            labels[start] = label_count;
++            try pending.append(self.arena, start);
++            while (pending.pop()) |member| {
++                for (reverse[member].items) |parent| {
++                    if (labels[parent] != unlabeled) continue;
++                    labels[parent] = label_count;
++                    try pending.append(self.arena, parent);
++                }
++            }
++            label_count += 1;
++        }
++
++        const representatives = try self.arena.alloc(usize, label_count);
++        @memset(representatives, unlabeled);
++        const label_covered = try self.arena.alloc(bool, label_count);
++        @memset(label_covered, false);
++        for (0..candidates.len) |index| {
++            const label = labels[index];
++            if (representatives[label] == unlabeled or std.mem.lessThan(u8, keys[index], keys[representatives[label]])) representatives[label] = index;
++            if (covered[index]) label_covered[label] = true;
++        }
++        const blocked = try self.arena.alloc(bool, label_count);
++        @memset(blocked, false);
++        for (edges, 0..) |imports, index| {
++            for (imports.items) |imported| {
++                const source = labels[index];
++                const target = labels[imported];
++                if (source != target and !label_covered[source]) blocked[target] = true;
++            }
++        }
++        for (0..label_count) |label| {
++            if (!label_covered[label] and !blocked[label]) selected[representatives[label]] = true;
++        }
+         var roots: std.ArrayList([]const u8) = .empty;
+         for (candidates, selected) |path, root| if (root) try roots.append(self.arena, path);
+         return roots.items;
+diff --git a/apps/zxsh/src/xsht_lint.zig b/apps/zxsh/src/xsht_lint.zig
+index ed170bc8..39b69ef2 100644
+--- a/apps/zxsh/src/xsht_lint.zig
++++ b/apps/zxsh/src/xsht_lint.zig
+@@ -322,7 +322,7 @@ pub const Findings = struct {
+     fn isSafeTopLevelConst(self: *Findings, stmt: *const ast.Stmt) bool {
+         if (stmt.kind != .let) return false;
+         const binding = stmt.kind.let;
+-        if (binding.name == null or binding.fields != null) return false;
++        if (binding.mutable or binding.name == null or binding.fields != null) return false;
+         if (std.mem.indexOfScalar(u8, self.source.slice(stmt.span), '#') != null) return false;
+         return isSafeConstExpr(binding.value);
+     }
+@@ -5049,7 +5049,7 @@ pub const Findings = struct {
+                 const index = self.analysis.facts.func_index.get(f) orelse return;
+                 try self.missingEffects(stmt, f, index);
+                 if (self.keyed.private_effects and !self.check_failed and !f.exported) {
+-                    if (f.effects) |effects| if (effects.len != 0) {
++                    if (f.effects) |effects| {
+                         const info = self.analysis.facts.funcs[index];
+                         var declared: zxsh.check.EffectSet = .empty;
+                         for (effects) |effect| declared.insert(effect);
+@@ -5063,7 +5063,7 @@ pub const Findings = struct {
+                                 }
+                             }
+                         }
+-                    };
++                    }
+                 }
+                 if (f.kind == .pure and self.infer_returns and !f.exported) {
+                     if (f.ret) |ret| {

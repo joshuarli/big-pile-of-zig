@@ -1,0 +1,85 @@
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index 98c15247..1b9f2c8b 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -6228,6 +6228,7 @@ const Checker = struct {
+                     try self.unsupported(default.span, "a Path-keyed map label in a default");
+                     continue;
+                 }
++                if (param.ty) |annotation| try self.provideSchemaContext(default, try self.annotationContext(annotation, self.module));
+                 const locals_before = info.locals.items.len;
+                 try self.checkUintArgAs(default, ty);
+                 if (!func.cli) try self.prepareUnsignedDefault(default, ty);
+@@ -12463,47 +12464,46 @@ const Checker = struct {
+         return self.type_decls.items[declaration].stmt.kind.type_decl.parameters.len != 0;
+     }
+ 
+-    /// Why a constant cannot be typed before its statement is checked. Names
+-    /// are resolved differently there, so only literal data may feed a
+-    /// generic constructor.
+-    fn constantConstructorRefusal(self: *Checker, expression: *const ast.Expr, inside: bool, found: *bool, depth: u32) ?ConstResult {
+-        const refusal: ConstResult = .{ .failed = .{ .span = expression.span, .code = "zxsh.unsupported", .message = "a constant reference in a generic record constructor" } };
++    fn constantConstructorRefusal(self: *Checker, expression: *const ast.Expr, inside: bool, found: *bool, depth: u32) error{OutOfMemory}!?ConstResult {
+         const runtime: ConstResult = .{ .failed = .{ .span = expression.span, .message = "const cannot reference a runtime binding" } };
+         if (depth > max_const_depth) return null;
++        if (inside and (expression.kind == .name or (expression.kind == .field and expression.kind.field.target.kind == .name))) {
++            const prepared = try self.constExpr(expression, depth);
++            return if (prepared == .failed) prepared else null;
++        }
+         switch (expression.kind) {
+             .name => |name| {
+                 const binding = self.lookup(name) orelse return if (self.declaredEarlier(name, expression.span.start)) runtime else null;
+                 if (binding.ref == .local or binding.ref == .global) return runtime;
+-                return if (inside) refusal else null;
+             },
+-            .field => |field| return if (inside) refusal else self.constantConstructorRefusal(field.target, inside, found, depth + 1),
++            .field => |field| return self.constantConstructorRefusal(field.target, inside, found, depth + 1),
+             .paren => |inner| return self.constantConstructorRefusal(inner, inside, found, depth + 1),
+             .list => |items| for (items) |item| {
+-                if (self.constantConstructorRefusal(item, inside, found, depth + 1)) |refused| return refused;
++                if (try self.constantConstructorRefusal(item, inside, found, depth + 1)) |refused| return refused;
+             },
+             .record => |fields| for (fields) |field| {
+-                if (self.constantConstructorRefusal(field.value, inside, found, depth + 1)) |refused| return refused;
++                if (try self.constantConstructorRefusal(field.value, inside, found, depth + 1)) |refused| return refused;
+             },
+-            .binary => |binary| return self.constantConstructorRefusal(binary.lhs, inside, found, depth + 1) orelse self.constantConstructorRefusal(binary.rhs, inside, found, depth + 1),
++            .binary => |binary| return try self.constantConstructorRefusal(binary.lhs, inside, found, depth + 1) orelse try self.constantConstructorRefusal(binary.rhs, inside, found, depth + 1),
+             .unary => |unary| return self.constantConstructorRefusal(unary.operand, inside, found, depth + 1),
+             .named_spread => |operand| return self.constantConstructorRefusal(operand, inside, found, depth + 1),
+             .call => |call| {
+                 const generic = self.genericSchemaCall(expression);
+                 if (generic) found.* = true;
+-                for (call.args) |item| if (self.constantConstructorRefusal(item, inside or generic, found, depth + 1)) |refused| return refused;
+-                for (call.named) |item| if (self.constantConstructorRefusal(item.value, inside or generic, found, depth + 1)) |refused| return refused;
++                for (call.args) |item| if (try self.constantConstructorRefusal(item, inside or generic, found, depth + 1)) |refused| return refused;
++                for (call.named) |item| if (try self.constantConstructorRefusal(item.value, inside or generic, found, depth + 1)) |refused| return refused;
+             },
+             .method => |method| {
+                 const generic = self.genericSchemaCall(expression);
+                 if (generic) found.* = true;
+-                for (method.args) |item| if (self.constantConstructorRefusal(item, inside or generic, found, depth + 1)) |refused| return refused;
+-                for (method.named) |item| if (self.constantConstructorRefusal(item.value, inside or generic, found, depth + 1)) |refused| return refused;
++                for (method.args) |item| if (try self.constantConstructorRefusal(item, inside or generic, found, depth + 1)) |refused| return refused;
++                for (method.named) |item| if (try self.constantConstructorRefusal(item.value, inside or generic, found, depth + 1)) |refused| return refused;
+             },
+             .map => |entries| for (entries) |entry| {
+                 const refused = switch (entry) {
+-                    .pair => |pair| self.constantConstructorRefusal(pair.key, inside, found, depth + 1) orelse self.constantConstructorRefusal(pair.value, inside, found, depth + 1),
+-                    .field => |field| self.constantConstructorRefusal(field.value, inside, found, depth + 1),
+-                    .spread => |spread| self.constantConstructorRefusal(spread.value, inside, found, depth + 1),
++                    .pair => |pair| try self.constantConstructorRefusal(pair.key, inside, found, depth + 1) orelse try self.constantConstructorRefusal(pair.value, inside, found, depth + 1),
++                    .field => |field| try self.constantConstructorRefusal(field.value, inside, found, depth + 1),
++                    .spread => |spread| try self.constantConstructorRefusal(spread.value, inside, found, depth + 1),
+                 };
+                 if (refused) |result| return result;
+             },
+@@ -12519,7 +12519,7 @@ const Checker = struct {
+         const constant = self.constants.items[index];
+         const value = constant.stmt.kind.let.value;
+         var found = false;
+-        const refused = self.constantConstructorRefusal(value, false, &found, 0);
++        const refused = try self.constantConstructorRefusal(value, false, &found, 0);
+         if (!found) return null;
+         if (refused) |result| return result;
+         const before = self.diags.items.items.len;

@@ -1,0 +1,410 @@
+diff --git a/apps/zxsh/src/eval.zig b/apps/zxsh/src/eval.zig
+index 3bf691dc..e1bfc895 100644
+--- a/apps/zxsh/src/eval.zig
++++ b/apps/zxsh/src/eval.zig
+@@ -1032,9 +1032,11 @@ test "contextual module read failures retain path and cause through worker trans
+         defer machine.release(original);
+         const first = try machine.propagatedFailure(original.result_fail, 0, null);
+         defer machine.release(.{ .result_fail = first });
+-        try machine.cleanups.append(heap, .{ .scope = .{ .label = .{ .bytes = "read plugin", .obj = null } } });
++        const read_plugin: Cleanup = .{ .scope = .{ .label = .{ .bytes = "read plugin", .obj = null } } };
++        machine.notePushedCleanup(read_plugin);
++        try machine.cleanups.append(heap, read_plugin);
+         _ = try machine.returnPropagatedResult(first, 0);
+-        _ = machine.cleanups.pop();
++        machine.notePoppedCleanup(machine.cleanups.pop().?);
+         const propagated_message = try std.mem.concat(arena, u8, &.{ input.message, " (ctx: read plugin)" });
+         try testing.expect(first.detail == .module_read);
+         try testing.expectEqual(input.cause, first.detail.module_read.cause);
+@@ -1065,9 +1067,11 @@ test "contextual module read failures retain path and cause through worker trans
+         try testing.expectEqualStrings(propagated_message, (try returned.result_fail.detail.display(arena)).bytes);
+         const copy = try machine.propagatedFailure(returned.result_fail, 0, null);
+         machine.failure = .{ .result_failure = copy };
+-        try machine.cleanups.append(heap, .{ .scope = .{ .label = .{ .bytes = "recover", .obj = null } } });
++        const recover: Cleanup = .{ .scope = .{ .label = .{ .bytes = "recover", .obj = null } } };
++        machine.notePushedCleanup(recover);
++        try machine.cleanups.append(heap, recover);
+         const captured = try machine.captureFailure();
+-        _ = machine.cleanups.pop();
++        machine.notePoppedCleanup(machine.cleanups.pop().?);
+         const detail = captured.recoverable.?.detail;
+         try testing.expect(detail == .module_read);
+         try testing.expectEqual(input.cause, detail.module_read.cause);
+@@ -1183,8 +1187,9 @@ const ResultFailure = struct {
+     errno: ?i64 = null,
+     origin: ?u32 = null,
+     payload_span: ?u32 = null,
+-    calls: []const ResultCall = &.{},
++    calls: ?*ResultCallChain = null,
+     traced_completion: bool = false,
++    rendered_trace: ?[]const u8 = null,
+     typed: ?*TypedError = null,
+     annotations: ?*FailureAnnotations = null,
+     typed_string: bool = false,
+@@ -1388,6 +1393,66 @@ const FileLines = struct {
+ 
+ const ResultCall = struct { func: u32, span: u32 };
+ 
++const ResultCallChain = struct {
++    refs: u32,
++    call: ResultCall,
++    next: ?*ResultCallChain,
++};
++
++fn retainResultCallChain(calls: ?*ResultCallChain) ?*ResultCallChain {
++    if (calls) |head| head.refs += 1;
++    return calls;
++}
++
++fn releaseResultCallChain(heap: std.mem.Allocator, calls: ?*ResultCallChain) void {
++    var cursor = calls;
++    while (cursor) |head| {
++        head.refs -= 1;
++        if (head.refs != 0) break;
++        cursor = head.next;
++        heap.destroy(head);
++    }
++}
++
++fn prependResultCall(heap: std.mem.Allocator, call: ResultCall, tail: ?*ResultCallChain) error{OutOfMemory}!*ResultCallChain {
++    const head = try heap.create(ResultCallChain);
++    head.* = .{ .refs = 1, .call = call, .next = tail };
++    return head;
++}
++
++fn copyResultCallChain(heap: std.mem.Allocator, calls: ?*ResultCallChain) error{OutOfMemory}!?*ResultCallChain {
++    var first: ?*ResultCallChain = null;
++    var last: ?*ResultCallChain = null;
++    errdefer releaseResultCallChain(heap, first);
++    var cursor = calls;
++    while (cursor) |source| {
++        const copy = try heap.create(ResultCallChain);
++        copy.* = .{ .refs = 1, .call = source.call, .next = null };
++        if (last) |previous| previous.next = copy else first = copy;
++        last = copy;
++        cursor = source.next;
++    }
++    return first;
++}
++
++test "result call chains release shared suffixes after branches" {
++    const testing = std.testing;
++    const heap = testing.allocator;
++    const tail = try prependResultCall(heap, .{ .func = 1, .span = 11 }, null);
++    const aliased = retainResultCallChain(tail);
++    const left = try prependResultCall(heap, .{ .func = 2, .span = 22 }, tail);
++    const right = try prependResultCall(heap, .{ .func = 3, .span = 33 }, aliased);
++    const copied = try copyResultCallChain(heap, right);
++    releaseResultCallChain(heap, left);
++    releaseResultCallChain(heap, right);
++    try testing.expect(copied != null);
++    try testing.expectEqual(@as(u32, 3), copied.?.call.func);
++    try testing.expect(copied.?.next != null);
++    try testing.expectEqual(@as(u32, 1), copied.?.next.?.call.func);
++    try testing.expect(copied.?.next.?.next == null);
++    releaseResultCallChain(heap, copied);
++}
++
+ const ProcessStatus = union(enum) { exited: u32, signal: u32, exec };
+ 
+ test "error annotations release on allocation failure and transfer" {
+@@ -1873,7 +1938,8 @@ const WorkerFault = struct {
+                 };
+                 if (result.kind_label) |label| kept.kind_label = try arena.dupe(u8, label);
+                 if (result.cleanup_rendered) |rendered| kept.cleanup_rendered = try arena.dupe(u8, rendered);
+-                kept.calls = try arena.dupe(ResultCall, result.calls);
++                if (result.rendered_trace) |rendered| kept.rendered_trace = try arena.dupe(u8, rendered);
++                kept.calls = try copyResultCallChain(arena, result.calls);
+                 kept.recovered_variant = result.errorVariant();
+                 kept.typed = null;
+                 kept.annotations = annotations;
+@@ -2342,6 +2408,7 @@ const Machine = struct {
+     next_lock: u64 = 0,
+     locks: std.AutoHashMapUnmanaged(u64, std.posix.fd_t) = .empty,
+     cleanups: std.ArrayList(Cleanup) = .empty,
++    labeled_scopes: usize = 0,
+     unwinds: std.ArrayList(Unwind) = .empty,
+     outer_recoveries: std.ArrayList(Recovery) = .empty,
+     failure: ?Failure = null,
+@@ -2849,7 +2916,7 @@ const Machine = struct {
+                     if (failure.detail == .text) self.release(.{ .str = failure.detail.text });
+                     if (failure.owned_module_path) |path| self.release(.{ .str = path });
+                     if (failure.owned_module_context) |context| self.release(.{ .str = context });
+-                    if (failure.calls.len != 0) self.heap.free(failure.calls);
++                    releaseResultCallChain(self.heap, failure.calls);
+                     self.heap.destroy(failure);
+                 }
+             },
+@@ -2873,6 +2940,7 @@ const Machine = struct {
+         const copy = try self.propagatedFailure(prior, 0, null);
+         errdefer self.release(.{ .result_fail = copy });
+         copy.origin = prior.origin;
++        copy.rendered_trace = null;
+         if (kind) |value| {
+             const original = (try prior.detail.display(self.arena)).bytes;
+             const text = if (message) |detail| try std.fmt.allocPrint(self.heap, "{s} ({s}: {s})", .{ original, value.bytes, detail.bytes }) else try std.fmt.allocPrint(self.heap, "{s} ({s})", .{ original, value.bytes });
+@@ -3061,16 +3129,15 @@ const Machine = struct {
+             .module_read => prior.detail,
+         };
+         errdefer if (detail == .text) self.release(.{ .str = detail.text });
+-        const count = prior.calls.len + @intFromBool(call != null);
+-        const calls: []ResultCall = if (count == 0) &.{} else try self.heap.alloc(ResultCall, count);
+-        if (call) |item| calls[0] = item;
+-        @memcpy(calls[@intFromBool(call != null)..], prior.calls);
++        var calls = if (prior.refs != 0) retainResultCallChain(prior.calls) else try copyResultCallChain(self.heap, prior.calls);
++        errdefer releaseResultCallChain(self.heap, calls);
++        if (call) |item| calls = try prependResultCall(self.heap, item, calls);
+         const typed = if (prior.typed) |value| share(.{ .typed_error = value }).typed_error else null;
+         const annotations = prior.annotations;
+         if (annotations) |value| value.refs += 1;
+         const path = if (prior.owned_module_path) |value| share(.{ .str = value }).str else null;
+         const context = if (prior.owned_module_context) |value| share(.{ .str = value }).str else null;
+-        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .nested_result = if (prior.nested_result) |value| share(value) else null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .payload_span = prior.payload_span, .calls = calls, .traced_completion = prior.traced_completion, .refs = 1 };
++        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .nested_result = if (prior.nested_result) |value| share(value) else null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .payload_span = prior.payload_span, .calls = calls, .traced_completion = prior.traced_completion, .rendered_trace = prior.rendered_trace, .refs = 1 };
+         failure.plan_shutdown = prior.plan_shutdown;
+         return failure;
+     }
+@@ -3420,10 +3487,11 @@ const Machine = struct {
+                     },
+                 };
+                 errdefer if (detail == .text) self.release(.{ .str = detail.text });
+-                const calls = try self.heap.dupe(ResultCall, failure.calls);
+-                errdefer self.heap.free(calls);
++                const calls = try copyResultCallChain(self.heap, failure.calls);
++                errdefer releaseResultCallChain(self.heap, calls);
+                 const label = if (failure.kind_label) |label| try self.arena.dupe(u8, label) else null;
+                 const cleanup = if (failure.cleanup_rendered) |rendered| try self.arena.dupe(u8, rendered) else null;
++                const traced = if (failure.rendered_trace) |rendered| try self.arena.dupe(u8, rendered) else null;
+                 const typed = if (failure.typed) |typed| (try self.transferSlot(.{ .typed_error = typed }, span)).typed_error else null;
+                 errdefer if (typed) |payload| self.release(.{ .typed_error = payload });
+                 const nested_result = if (failure.nested_result) |nested| try self.transferSlot(nested, span) else null;
+@@ -3438,6 +3506,7 @@ const Machine = struct {
+                 copy.calls = calls;
+                 copy.kind_label = label;
+                 copy.cleanup_rendered = cleanup;
++                copy.rendered_trace = traced;
+                 copy.typed = typed;
+                 copy.annotations = annotations;
+                 break :blk .{ .result_fail = copy };
+@@ -5744,6 +5813,26 @@ const Machine = struct {
+         if (frame.stream_close_action != null) self.release(.{ .stream = frame.stream.? });
+     }
+ 
++    fn labeledCleanup(cleanup: Cleanup) bool {
++        return cleanup == .scope and cleanup.scope.label != null;
++    }
++
++    fn notePushedCleanup(self: *Machine, cleanup: Cleanup) void {
++        if (labeledCleanup(cleanup)) self.labeled_scopes += 1;
++    }
++
++    fn notePoppedCleanup(self: *Machine, cleanup: Cleanup) void {
++        if (labeledCleanup(cleanup)) self.labeled_scopes -= 1;
++    }
++
++    fn notePushedCleanups(self: *Machine, cleanups: []const Cleanup) void {
++        for (cleanups) |cleanup| self.notePushedCleanup(cleanup);
++    }
++
++    fn notePoppedCleanups(self: *Machine, cleanups: []const Cleanup) void {
++        for (cleanups) |cleanup| self.notePoppedCleanup(cleanup);
++    }
++
+     fn closeResource(self: *Machine, value: Slot, span: u32) Error!Slot {
+         return switch (value) {
+             .database => |db| blk: {
+@@ -5771,6 +5860,7 @@ const Machine = struct {
+     }
+ 
+     fn contextMessageAlloc(self: *Machine, arena: std.mem.Allocator, message: []const u8, base: usize) error{OutOfMemory}![]const u8 {
++        if (self.labeled_scopes == 0) return message;
+         var output: std.Io.Writer.Allocating = .init(arena);
+         var remaining = std.mem.reverseIterator(self.cleanups.items[base..]);
+         while (remaining.next()) |cleanup| {
+@@ -5788,9 +5878,11 @@ const Machine = struct {
+     }
+ 
+     fn contextualizeResult(self: *Machine, failure: *ResultFailure, base: usize) Error!void {
++        if (self.labeled_scopes == 0) return;
+         for (self.cleanups.items[base..]) |cleanup| {
+             if (cleanup == .scope and cleanup.scope.label != null) break;
+         } else return;
++        failure.rendered_trace = null;
+         if (self.host.trace != null) {
+             const annotations = try self.contextAnnotations(failure.annotations, base);
+             if (failure.annotations) |old| self.releaseAnnotations(old);
+@@ -5818,6 +5910,10 @@ const Machine = struct {
+ 
+     fn contextAnnotations(self: *Machine, prior: ?*FailureAnnotations, base: usize) error{OutOfMemory}!?*FailureAnnotations {
+         const old = if (prior) |value| value.contexts else &.{};
++        if (self.labeled_scopes == 0) {
++            if (prior) |value| value.refs += 1;
++            return prior;
++        }
+         var count: usize = old.len;
+         for (self.cleanups.items[base..]) |cleanup| {
+             if (cleanup == .scope and cleanup.scope.label != null) count += 1;
+@@ -5966,6 +6062,7 @@ const Machine = struct {
+         replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit };
+         self.release(.{ .typed_error = value });
+         failure.typed = replacement;
++        failure.rendered_trace = null;
+     }
+ 
+     fn renderFailure(self: *Machine) error{OutOfMemory}![]const u8 {
+@@ -16590,13 +16687,17 @@ const Machine = struct {
+         }
+         const action_index = self.activeAction();
+         const entry_defer_span = if (action_index) |index| self.unwinds.items[index].entry_defer_span else null;
+-        const primary = if (entry_defer_span) |span| try self.renderEntryDeferFailure(result, span) else primary: {
+-            var buffer: std.Io.Writer.Allocating = .init(self.arena);
+-            const frame_count = self.frames.items.len;
+-            if (action_index) |index| self.frames.items.len = @max(1, self.unwinds.items[index].owner);
+-            defer self.frames.items.len = frame_count;
+-            try self.reportFailure(&buffer.writer, .{ .result_failure = result }, null);
+-            break :primary buffer.written();
++        const primary = if (result.rendered_trace) |traced| traced else primary: {
++            const trace = if (entry_defer_span) |span| try self.renderEntryDeferFailure(result, span) else trace: {
++                var buffer: std.Io.Writer.Allocating = .init(self.arena);
++                const frame_count = self.frames.items.len;
++                if (action_index) |index| self.frames.items.len = @max(1, self.unwinds.items[index].owner);
++                defer self.frames.items.len = frame_count;
++                try self.reportFailure(&buffer.writer, .{ .result_failure = result }, null);
++                break :trace buffer.written();
++            };
++            result.rendered_trace = trace;
++            break :primary trace;
+         };
+         return .{
+             .failure = .{ .rendered = primary },
+@@ -16727,8 +16828,9 @@ const Machine = struct {
+             const copy = try self.propagatedFailure(value.result_fail, 0, null);
+             copy.origin = null;
+             copy.traced_completion = false;
+-            if (copy.calls.len != 0) self.heap.free(copy.calls);
+-            copy.calls = &.{};
++            copy.rendered_trace = null;
++            releaseResultCallChain(self.heap, copy.calls);
++            copy.calls = null;
+             self.release(value);
+             break :observed Slot{ .result_fail = copy };
+         } else value;
+@@ -17258,6 +17360,7 @@ const Machine = struct {
+         if (job.mode != .scope or job.mode.scope.transfer or job.failure != null) return self.reportReleaseFailure(result, span);
+         const rendered = try self.propagatedFailure(result, 0, null);
+         rendered.origin = span;
++        rendered.rendered_trace = null;
+         self.failure = .{ .result_failure = rendered };
+         var captured = try self.captureFailure();
+         if (captured.recoverable) |*recoverable| recoverable.origin = null;
+@@ -18527,6 +18630,7 @@ const Machine = struct {
+         @memcpy(self.slotsOf(producer.*), state.slots);
+         @memset(state.slots, .none);
+         self.swapSuspendedEnvironments(state.cleanups.items, .resuming);
++        self.notePushedCleanups(state.cleanups.items);
+         self.cleanups.appendSliceAssumeCapacity(state.cleanups.items);
+         state.cleanups.clearRetainingCapacity();
+     }
+@@ -18642,6 +18746,7 @@ const Machine = struct {
+                         if (self.scopeBefore(self.cleanups.items.len - 1)) |parent| try self.transferLeavingHosts(job, parent);
+                     }
+                     const item = self.cleanups.pop().?;
++                    self.notePoppedCleanup(item);
+                     switch (item) {
+                         .context => |span| try self.checkContextExit(index, span),
+                         .within => {
+@@ -19031,6 +19136,7 @@ const Machine = struct {
+                         stream.source.producer.recovery = saved;
+                     }
+                     try stream.source.producer.cleanups.appendSlice(self.heap, self.cleanups.items[frame.cleanup_base..]);
++                    self.notePoppedCleanups(self.cleanups.items[frame.cleanup_base..]);
+                     self.cleanups.shrinkRetainingCapacity(frame.cleanup_base);
+                     self.swapSuspendedEnvironments(stream.source.producer.cleanups.items, .suspending);
+                     _ = self.frames.pop();
+@@ -20414,7 +20520,9 @@ const Machine = struct {
+                     if (inst.c == ir.frame_scope) continue;
+                     try self.cleanups.ensureUnusedCapacity(self.heap, 1 + @as(usize, inst.b));
+                     const label = if (inst.d != ir.none) share(s[inst.d]).str else null;
+-                    self.cleanups.appendAssumeCapacity(.{ .scope = .{ .label = label, .label_span = inst.span } });
++                    const cleanup: Cleanup = .{ .scope = .{ .label = label, .label_span = inst.span } };
++                    self.notePushedCleanup(cleanup);
++                    self.cleanups.appendAssumeCapacity(cleanup);
+                     if (inst.b != 0) {
+                         self.parallel_depth += 1;
+                         self.cleanups.appendAssumeCapacity(.{ .parallel_item = s[inst.a].int });
+@@ -20651,10 +20759,14 @@ const Machine = struct {
+                             self.release(.{ .result_fail = failure });
+                             return err;
+                         };
+-                        if (returns_text) failure.origin = null;
++                        if (returns_text) {
++                            failure.origin = null;
++                            failure.rendered_trace = null;
++                        }
+                         if (inst.op == .result_propagate and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .result) {
+                             failure.kind_label = "propagated";
+                             failure.typed_string = false;
++                            failure.rendered_trace = null;
+                         }
+                         if (inst.d == ir.retry_propagation and inst.op != .result_value and self.activeAction() == null) {
+                             const recovery = frame.recovery.?;
+@@ -20666,8 +20778,9 @@ const Machine = struct {
+                             if (!recovery.preserve_origin) {
+                                 failure.origin = null;
+                                 failure.traced_completion = false;
+-                                if (failure.calls.len != 0) self.heap.free(failure.calls);
+-                                failure.calls = &.{};
++                                failure.rendered_trace = null;
++                                releaseResultCallChain(self.heap, failure.calls);
++                                failure.calls = null;
+                             }
+                             self.store(&s[recovery.slot], .{ .result_fail = failure });
+                             try self.beginUnwind(.{ .captured_result = null }, recovery.cleanup_base);
+@@ -25585,12 +25698,13 @@ const Machine = struct {
+                     try diag.writeRange(w, source, self.p.spans[if (stream) |cursor| cursor.origin else call.call_span]);
+                     try w.writeByte('\n');
+                 }
+-                for (e.calls) |call| {
++                var propagated_call = e.calls;
++                while (propagated_call) |node| : (propagated_call = node.next) {
+                     if (listed == 0) try w.writeAll("call path:\n");
+                     listed += 1;
+-                    const called = self.p.functions[call.func];
++                    const called = self.p.functions[node.call.func];
+                     try w.print("  {d}. {s} {s} at ", .{ listed, @tagName(called.kind), called.name });
+-                    try diag.writeRange(w, source, self.p.spans[call.span]);
++                    try diag.writeRange(w, source, self.p.spans[node.call.span]);
+                     try w.writeByte('\n');
+                 }
+                 try w.flush();
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index a5784a12..6c3e2046 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -7681,6 +7681,26 @@ test "text adapters release allocations on failure" {
+     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+ }
+ 
++test "suspended stream cleanups restore context labels" {
++    var state: std.heap.ArenaAllocator = .init(testing.allocator);
++    defer state.deinit();
++    const source =
++        \\stream rows() [error] -> Stream[Int] {
++        \\  ctx "phase" {
++        \\    yield 1
++        \\    let parsed = "bad".parse_int()?
++        \\    yield parsed
++        \\  }
++        \\}
++        \\rows() |> each { |n| let _ = n }
++        \\
++    ;
++    const ran = try runCounted(state.allocator(), source, &.{});
++    try testing.expectEqual(@as(u8, 3), ran.status);
++    try testing.expectEqual(@as(usize, 2), std.mem.count(u8, ran.stderr, "invalid integer `bad` (ctx: phase)"));
++    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
++}
++
+ test "allocation failures release contextualized retry errors" {
+     var state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer state.deinit();

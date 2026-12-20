@@ -1,0 +1,18 @@
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index d1e44436..8e811aa2 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -21389,11 +21393,10 @@ const Checker = struct {
+             return true;
+         };
+         if (prior == failure) return true;
+-        if (prior == .any and self.facts.table.desc(failure) == .error_family) {
+-            attempt.failure = failure;
++        if (prior == .any or failure == .any) {
++            attempt.failure = .any;
+             return true;
+         }
+-        if (failure == .any and self.facts.table.desc(prior) == .error_family) return true;
+         if (!self.convertsToError(prior) or !self.convertsToError(failure)) {
+             try self.unsupported(at, "mixed retry failure types");
+             return false;

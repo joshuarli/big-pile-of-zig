@@ -1,0 +1,30 @@
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index 8e811aa2..309805cb 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -21393,12 +21393,8 @@ const Checker = struct {
+             return true;
+         };
+         if (prior == failure) return true;
+-        if (prior == .any or failure == .any) {
+-            attempt.failure = .any;
+-            return true;
+-        }
+         if (!self.convertsToError(prior) or !self.convertsToError(failure)) {
+-            try self.unsupported(at, "mixed retry failure types");
++            try self.unsupported(at, "joining these retry failure types");
+             return false;
+         }
+         attempt.failure = .any;
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index 5241234f..c8ec938e 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -5911,6 +5911,7 @@ test "retry joins assertion failures with untyped propagation as Error" {
+     if (ran.status != 0) std.debug.print("{s}", .{ran.stderr});
+     try testing.expectEqual(@as(u8, 0), ran.status);
+     try testing.expectEqualStrings("done\n3\n", ran.stdout);
++    try expectRefusedSource(state.allocator(), "proc untyped() -> Result[Int] { Err(error.failure(\"untyped\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { let _ = untyped()?; let _ = string_failure()? }\n");
+ }
+ 
+ test "removed membership methods are rejected on maps and records" {

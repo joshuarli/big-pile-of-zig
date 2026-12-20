@@ -1,0 +1,760 @@
+diff --git a/apps/zxsh/src/ast.zig b/apps/zxsh/src/ast.zig
+index 490634aa..44b05f24 100644
+--- a/apps/zxsh/src/ast.zig
++++ b/apps/zxsh/src/ast.zig
+@@ -4,6 +4,14 @@
+ const std = @import("std");
+ const Span = @import("source.zig").Span;
+ 
++pub const IntegerRange = struct {
++    low: i64,
++    high: i64,
++    first: Span,
++    last: Span,
++    inclusive: bool,
++};
++
+ pub const SchemaPolicy = enum(u32) {
+     preserve,
+     exact,
+@@ -101,6 +109,22 @@ pub fn literalBool(expr: *const Expr) ?bool {
+     };
+ }
+ 
++pub fn integerLiteral(expr: *const Expr) ?i64 {
++    return switch (expr.kind) {
++        .int => |n| n,
++        .uint => |n| std.math.cast(i64, n),
++        .paren => |inner| integerLiteral(inner),
++        .unary => |u| blk: {
++            if (u.op != .neg) return null;
++            var operand = u.operand;
++            while (operand.kind == .paren) operand = operand.kind.paren;
++            if (operand.kind != .int) return null;
++            break :blk std.math.negate(operand.kind.int) catch null;
++        },
++        else => null,
++    };
++}
++
+ pub fn negativeLiteralIndex(expr: *const Expr) ?u32 {
+     if (expr.kind != .unary or expr.kind.unary.op != .neg) return null;
+     const operand = expr.kind.unary.operand;
+@@ -853,7 +877,7 @@ pub const Stmt = struct {
+         func: *Func,
+         /// `use a.b` or `use a.b as alias`.
+         use: struct { segments: []const []const u8, alias: []const u8, explicit_alias: bool },
+-        type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, parameters: []const []const u8 = &.{}, exported: bool = false, nominal: bool = false },
++        type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, bounds: ?IntegerRange = null, parameters: []const []const u8 = &.{}, exported: bool = false, nominal: bool = false },
+         @"break",
+         break_value: *Expr,
+         @"continue",
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index 4455ac16..8127e4b3 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -2753,6 +2753,10 @@ const Checker = struct {
+         const index = self.module_types[self.module].get(stmt.kind.type_decl.name) orelse return;
+         if (self.type_decls.items[index].stmt != stmt) return;
+         try self.checkModuleShadow(stmt.kind.type_decl.name, stmt.span);
++        if (stmt.kind.type_decl.bounds != null and stmt.kind.type_decl.parameters.len != 0) {
++            const message = try self.diags.fmt("`type {s}` has a range, so it takes no type parameters", .{stmt.kind.type_decl.name});
++            return self.err("check.schema", message, stmt.span, message);
++        }
+         const parameters = stmt.kind.type_decl.parameters;
+         if (parameters.len != 0) {
+             var duplicate_reported = false;
+@@ -3989,6 +3993,11 @@ const Checker = struct {
+             return self.unsupported(span, "a record of a different shape here");
+         }
+         const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeNameBeside(expected, found), try self.typeNameBeside(found, expected) });
++        if (view.desc(present) == .bounded) return self.diags.add(.{
++            .code = "check.type-mismatch", .message = "type mismatch", .span = span, .label = label,
++            .note = "arithmetic on a bounded value returns its base type",
++            .help = "validate it with `.require(...)?` or `as`",
++        });
+         const note: ?[]const u8 = if (view.isUnion(found) and view.within(expected, found)) blk: {
+             const member = try self.typeName(expected);
+             break :blk try self.diags.fmt("a union value is a {s} only after `value is {s}` or a `name is {s}` match arm proves it", .{ member, member, member });
+@@ -4216,9 +4225,10 @@ const Checker = struct {
+                 const validated = x.ty.module == null and !x.ty.optional and
+                     ((x.ty.args.len == 0 and std.mem.eql(u8, x.ty.name, "RelPath")) or
+                         (x.ty.args.len == 1 and std.mem.eql(u8, x.ty.name, "NonEmpty")));
+-                const tested = scalarNamed(x.ty) orelse if (outcome and current == .any and self.facts.schema_type_tests.contains(cond.id) and
+-                    (view.isRecord(self.facts.tested[cond.id]) or view.desc(self.facts.tested[cond.id]) == .map))
+-                    self.facts.tested[cond.id]
++                const schema = if (outcome and self.facts.schema_type_tests.contains(cond.id)) self.facts.tested[cond.id] else .poison;
++                const tested = scalarNamed(x.ty) orelse if (view.desc(schema) == .bounded or
++                    (current == .any and (view.isRecord(schema) or view.desc(schema) == .map)))
++                    schema
+                 else if (outcome and x.ty.module == null and !x.ty.optional and
+                     (((current == .any and std.mem.eql(u8, x.ty.name, "List")) or (validated and (current == .any or view.desc(current) == .list or view.desc(current) == .nonempty or current == .path or current == .rel_path)))))
+                     try self.resolveType(x.ty)
+@@ -5190,6 +5200,19 @@ const Checker = struct {
+             }
+             return .poison;
+         }
++        if (done.stmt.kind.type_decl.bounds) |r| {
++            const message: ?[]const u8 = if (ty != .int and ty != .uint)
++                try self.diags.fmt("`type {s}`: a range bounds an Int or a UInt, not {s}", .{ name, try self.typeName(ty) })
++            else if (ty == .uint and r.low < 0)
++                "a UInt is never negative"
++            else if (r.low > r.high or (!r.inclusive and r.low == r.high))
++                try self.diags.fmt("the range of `type {s}` holds no value: {d}..{s}{d} is empty", .{ name, r.low, if (r.inclusive) "=" else "", r.high })
++            else null;
++            if (message) |problem| {
++                try self.err("check.schema", problem, done.stmt.span, problem);
++                ty = .poison;
++            } else ty = try self.facts.table.bounded(self.arena, .{ .base = ty, .low = r.low, .high = if (r.inclusive) r.high else r.high - 1 });
++        }
+         if (done.stmt.kind.type_decl.nominal) {
+             if (done.stmt.kind.type_decl.parameters.len != 0 or value.record == null) {
+                 const message = try self.diags.fmt("`nominal type {s}` must be a record schema without type parameters", .{name});
+@@ -5516,7 +5539,7 @@ const Checker = struct {
+                 try self.err("check.union-type", message, t.span, message);
+                 return .poison;
+             }
+-            if (!member.isScalar() and !types.isFilesystemAuthorityUnion(members.items)) {
++            if (!self.facts.table.view().integerBase(member).isScalar() and !types.isFilesystemAuthorityUnion(members.items)) {
+                 if (has_record or (self.facts.table.view().nominal(member) == null and member_desc != .enumeration)) {
+                     try self.unsupported(t.span, "a union of these types");
+                     return .poison;
+@@ -9428,7 +9451,7 @@ const Checker = struct {
+         if ((a.op == .add and self.facts.table.desc(binding.ty) == .map) or (a.op != .set and self.facts.table.view().isOptional(binding.ty)))
+             return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
+         if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
+-            if (binding.ty == .path or binding.ty == .rel_path) return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
++            if (self.facts.table.desc(binding.ty) == .bounded or binding.ty == .path or binding.ty == .rel_path) return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
+             return self.unsupported(stmt.span, "this compound assignment");
+         }
+         const found = try self.pathLiteralAs(a.value, value_ty, binding.ty);
+@@ -12941,6 +12964,15 @@ const Checker = struct {
+         };
+         const before = self.diags.items.items.len;
+         const actual = try self.constantValueType(l, declared);
++        if (declared) |want| if (self.facts.table.desc(want) == .bounded and self.constants.items[index].state == .ready) {
++            const folded = self.facts.constants.items[index];
++            const integer: ?i64 = switch (folded) {
++                .int => |n| n,
++                .uint => |n| std.math.cast(i64, n),
++                else => null,
++            };
++            if (integer != null and self.facts.table.desc(want).bounded.contains(integer.?)) return;
++        };
+         const ty = if (declared) |want| try self.pathLiteralAs(l.value, actual, want) else actual;
+         if (declared == null and l.value.kind == .record and self.facts.table.exceedsTypeSize(ty)) return self.reportUnpublishableInference(stmt.span);
+         if (declared) |want| if (!(self.facts.table.view().present(want) == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
+@@ -14192,7 +14224,7 @@ const Checker = struct {
+                 }
+                 const descriptor = self.facts.table.desc(value);
+                 const supported = switch (descriptor) {
+-                    .scalar, .list, .nonempty, .set, .result, .typed_result, .optional, .record, .nominal_record, .map, .callable, .function_ref, .enumeration => true,
++                    .scalar, .bounded, .list, .nonempty, .set, .result, .typed_result, .optional, .record, .nominal_record, .map, .callable, .function_ref, .enumeration => true,
+                     else => false,
+                 };
+                 if (!supported) {
+@@ -14612,10 +14644,10 @@ const Checker = struct {
+                     return .bool;
+                 }
+                 const validated_test = view.desc(tested) == .nonempty or tested == .rel_path;
+-                const validated_subject = validated_test and (value == .any or view.desc(value) == .list or view.desc(value) == .nonempty or value == .path or value == .rel_path);
++                const validated_subject = (view.desc(tested) == .bounded and (view.integerBase(value) == .int or view.integerBase(value) == .uint)) or validated_test and (value == .any or view.desc(value) == .list or view.desc(value) == .nonempty or value == .path or value == .rel_path);
+                 if ((value == .any and tested != .null and tested != .unit and !tested.isScalar()) or validated_subject) {
+                     const present = view.present(tested);
+-                    const schema = present == .erased_record or present == .env_path_list or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration or view.desc(present) == .nonempty or view.desc(present) == .@"union" or present == .rel_path;
++                    const schema = view.desc(present) == .bounded or present == .erased_record or present == .env_path_list or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration or view.desc(present) == .nonempty or view.desc(present) == .@"union" or present == .rel_path;
+                     if (!schema or view.isOpaqueReference(tested)) {
+                         try self.unsupported(x.ty.span, "a non-scalar type pattern");
+                         return .bool;
+@@ -17547,6 +17579,11 @@ const Checker = struct {
+         const target = try self.resolveType(m.conversion_target.?);
+         if (receiver == .poison or target == .poison) return .poison;
+         if (self.facts.table.isOpen(receiver)) return self.unsupportedTypeExpr(e, "an inferred numeric conversion operand");
++        const base = self.facts.table.view().integerBase(receiver);
++        if ((base == .int or base == .uint) and self.facts.table.desc(target) == .bounded) {
++            self.facts.builtins[e.id] = .any_require;
++            return if (propagated) target else self.facts.table.result(self.arena, target);
++        }
+         if (receiver == .str and (target == .int or target == .uint or target == .float)) {
+             self.facts.builtins[e.id] = switch (target) {
+                 .int => .str_parse_int,
+@@ -18749,7 +18786,7 @@ const Checker = struct {
+             return .poison;
+         }
+         if (m.args.len == 0 and m.named.len == 0) {
+-            if (receiver == .int and std.mem.eql(u8, m.name, "float")) {
++            if (self.facts.table.view().integerBase(receiver) == .int and std.mem.eql(u8, m.name, "float")) {
+                 self.facts.builtins[e.id] = .int_float;
+                 return .float;
+             }
+@@ -18909,7 +18946,7 @@ const Checker = struct {
+             }
+             if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
+             const present = self.facts.table.view().present(wanted);
+-            if (present != .null and present != .any and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and self.facts.table.desc(present) != .result and self.facts.table.desc(present) != .typed_result and !present.isScalar() and !self.genericSchema(m.args, present)) {
++            if (present != .null and present != .any and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and self.facts.table.desc(present) != .result and self.facts.table.desc(present) != .typed_result and !self.facts.table.view().integerBase(present).isScalar() and !self.genericSchema(m.args, present)) {
+                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
+                 return .poison;
+             }
+@@ -19540,7 +19577,7 @@ const Checker = struct {
+             .message = try self.diags.fmt("`{s}` is not defined for {s}", .{ operator, try self.typeName(ty) }),
+             .span = if (path) self.terminatedStatementSpan(span) else span,
+             .label = "compound assignment requires Int or Float operands",
+-            .note = if (path) "compound assignment never joins paths; write `target = target / name`" else null,
++            .note = if (path) "compound assignment never joins paths; write `target = target / name`" else if (self.facts.table.desc(ty) == .bounded) "assign the validated result" else null,
+         });
+     }
+ 
+@@ -24056,6 +24093,10 @@ const Checker = struct {
+             };
+             break :rhs if (right_first) |ty| ty else try self.checkOperandExpected(b.rhs, right_expected);
+         };
++        if (b.op != .fallback and !b.op.isMembership()) {
++            lhs = self.facts.table.view().integerBase(lhs);
++            rhs = self.facts.table.view().integerBase(rhs);
++        }
+         if (before_fallback) |state| self.restoreProofState(state);
+         if (equality) {
+             lhs = try self.solver.substitute(lhs, &.{}, &.{});
+@@ -27087,6 +27128,28 @@ const Checker = struct {
+ 
+     fn pathLiteralAs(self: *Checker, expr: *const ast.Expr, actual: Type, expected: Type) error{OutOfMemory}!Type {
+         const target = self.facts.table.view().present(expected);
++        const view = self.facts.table.view();
++        if ((actual == .int or actual == .uint) and (view.desc(target) == .bounded or view.isUnion(target)) and !view.assignable(actual, expected)) {
++            const literal = unparen(expr);
++            const n = ast.integerLiteral(literal) orelse return actual;
++            const choices = if (view.isUnion(target)) view.desc(target).@"union" else &[_]Type{target};
++            var ranges: std.Io.Writer.Allocating = .init(self.arena);
++            for (choices) |choice| {
++                if (view.desc(choice) != .bounded) continue;
++                const r = view.desc(choice).bounded;
++                if (r.contains(n)) {
++                    self.facts.types[literal.id] = choice;
++                    self.facts.types[expr.id] = choice;
++                    return choice;
++                }
++                if (ranges.written().len != 0) ranges.writer.writeAll(", ") catch return error.OutOfMemory;
++                ranges.writer.print("{d} to {d}", .{ r.low, r.high }) catch return error.OutOfMemory;
++            }
++            if (ranges.written().len == 0) return actual;
++            const message = if (view.isUnion(target)) try self.diags.fmt("{d} is outside all ranges", .{n}) else try self.diags.fmt("{d} is outside the range of `{s}`", .{ n, try self.typeName(target) });
++            try self.err("check.validated-literal", message, literal.span, try self.diags.fmt("write an integer from {s}", .{ranges.written()}));
++            return .poison;
++        }
+         if (target == .rel_path) {
+             const literal = unparen(expr);
+             if (literal.kind == .fpath and actual == .path) {
+diff --git a/apps/zxsh/src/eval.zig b/apps/zxsh/src/eval.zig
+index 35900edd..393498ec 100644
+--- a/apps/zxsh/src/eval.zig
++++ b/apps/zxsh/src/eval.zig
+@@ -24761,6 +24761,20 @@ const Machine = struct {
+         };
+     }
+ 
++    fn checkHandleArguments(self: *Machine, function: ir.Function, source: []const Slot, args: []const u32, span: u32) (Error || error{Failed})!void {
++        for (args, 0.., self.p.slot_types[function.slots.start..][0..args.len]) |arg, index, ty| {
++            var path: SchemaPath = .{};
++            if (try self.checkSchema(source[arg], ty, &path, 0, .require, null) != null) {
++                return self.fail(.{ .call_argument_type = .{
++                    .span = span,
++                    .found = slotTypeName(source[arg]),
++                    .expected = ty,
++                    .expected_name = if (index < function.parameter_type_names.len) function.parameter_type_names[index] else null,
++                } });
++            }
++        }
++    }
++
+     fn callPureHandle(self: *Machine, caller: Frame, inst: ir.Inst) (Error || error{Failed})!void {
+         const slots = self.operands(inst.b);
+         const source = self.slotsOf(caller);
+@@ -24771,12 +24785,7 @@ const Machine = struct {
+         if (args.len < required or args.len > function.params) {
+             return self.fail(.{ .call_arity = .{ .span = inst.span, .required = required, .fixed = function.params, .rest = false, .found = args.len } });
+         }
+-        for (args, self.p.slot_types[function.slots.start..][0..args.len]) |arg, ty| {
+-            var path: SchemaPath = .{};
+-            if (try self.checkSchema(source[arg], ty, &path, 0, .require, null) != null) {
+-                return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
+-            }
+-        }
++        try self.checkHandleArguments(function, source, args, inst.span);
+         const target = self.p.extra[targets.start + args.len - required];
+         try self.checkCallTarget(target, inst.span);
+         try self.newFrame(target, inst.a, inst.span);
+@@ -24794,10 +24803,7 @@ const Machine = struct {
+         const function = self.p.functions[target];
+         const args = slots[1..];
+         if (args.len != function.params) return self.fail(.{ .call_arity = .{ .span = inst.span, .required = function.params, .fixed = function.params, .rest = false, .found = args.len } });
+-        for (args, self.p.slot_types[function.slots.start..][0..args.len]) |arg, ty| {
+-            var path: SchemaPath = .{};
+-            if (try self.checkSchema(source[arg], ty, &path, 0, .require, null) != null) return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
+-        }
++        try self.checkHandleArguments(function, source, args, inst.span);
+         try self.checkIndirectTarget(target, inst.span);
+         try self.newFrame(target, inst.a, inst.span);
+         const frame = &self.frames.items[self.frames.items.len - 1];
+@@ -24916,6 +24922,7 @@ const Machine = struct {
+                     .result_fail => |failure| if (failure.errorVariant()) |variant| variant.family == t else false,
+                     else => false,
+                 },
++                .bounded => |r| v == .int and r.contains(v.int),
+                 .list => v == .list,
+                 .nonempty => v == .list and v.list.items.items.len != 0,
+                 .set => v == .set,
+@@ -25003,6 +25010,8 @@ const Machine = struct {
+                 .set => "Set",
+                 else => try view.name(arena, self.ty),
+             };
++            if (view.desc(self.ty) == .bounded and self.value == .int)
++                return std.fmt.allocPrint(arena, "schema check failed at {s}: expected {s}, found {d}", .{ self.path, name, self.value.int });
+             return std.fmt.allocPrint(arena, "schema check failed at {s}: expected {s}, found {s}", .{ self.path, name, slotTypeName(self.value) });
+         }
+     };
+diff --git a/apps/zxsh/src/ir.zig b/apps/zxsh/src/ir.zig
+index 0c957020..fed1279b 100644
+--- a/apps/zxsh/src/ir.zig
++++ b/apps/zxsh/src/ir.zig
+@@ -699,6 +699,7 @@ pub const Function = struct {
+     worker_slots: ?Range = null,
+     /// Into extra: call targets for the supported arities in ascending order.
+     call_entrypoints: ?Range = null,
++    parameter_type_names: []const ?[]const u8 = &.{},
+     callable_names: []const []const u8 = &.{},
+     callable_effects: ?u8 = null,
+     /// Return type of the enclosing function, for worker propagation.
+diff --git a/apps/zxsh/src/lower.zig b/apps/zxsh/src/lower.zig
+index 8d518b95..944ea17a 100644
+--- a/apps/zxsh/src/lower.zig
++++ b/apps/zxsh/src/lower.zig
+@@ -54,6 +54,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
+         .function_ref => |declaration| .{ .function_ref = declaration },
+         .callable => |signature| .{ .callable = signature },
+         .list => |t| .{ .list = t },
++        .bounded => |r| .{ .bounded = r },
+         .nonempty => |t| .{ .nonempty = t },
+         .set => |t| .{ .set = t },
+         .stream => |t| .{ .stream = t },
+@@ -998,6 +999,13 @@ const Lowerer = struct {
+         function.stream_defaults = stream_defaults;
+         const names = try self.arena.alloc([]const u8, info.decl.params.len);
+         for (info.decl.params, names) |param, *name| name.* = param.name;
++        for (instance.params) |ty| if (self.facts.table.desc(ty) == .bounded) {
++            const annotations = try self.arena.alloc(?[]const u8, instance.params.len);
++            for (info.decl.params, instance.params, annotations) |param, t, *annotation|
++                annotation.* = if (param.ty != null and self.facts.table.desc(t) == .bounded) param.ty.?.name else null;
++            function.parameter_type_names = annotations;
++            break;
++        };
+         function.callable_names = names;
+         if (info.decl.kind == .pure or info.decl.effects != null) {
+             var effects: u8 = 0;
+@@ -2805,7 +2813,11 @@ const Lowerer = struct {
+     }
+ 
+     fn constInt(self: *Lowerer, value: i64) Error!u32 {
+-        const slot = try self.temp(.int);
++        return self.integerLiteral(.int, value);
++    }
++
++    fn integerLiteral(self: *Lowerer, ty: ir.Type, value: i64) Error!u32 {
++        const slot = try self.temp(ty);
+         try self.ints.append(self.arena, value);
+         try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+         return slot;
+@@ -4460,6 +4472,9 @@ const Lowerer = struct {
+     }
+ 
+     fn exprValue(self: *Lowerer, e: *const ast.Expr) Error!u32 {
++        if (self.facts.table.desc(self.typeOf(e)) == .bounded) {
++            if (ast.integerLiteral(e)) |v| return self.integerLiteral(self.typeOf(e), v);
++        }
+         if (self.facts.range_collections.get(e.id)) |bounds| {
+             const start = try self.temp(.int);
+             if (bounds.start) |value| try self.copyInto(start, try self.expr(value)) else try self.copyInto(start, try self.constInt(0));
+@@ -4757,6 +4772,14 @@ const Lowerer = struct {
+                     return slot;
+                 }
+                 const ref = self.facts.refs[e.id];
++                if (ref == .constant) {
++                    const constant = self.facts.constants.items[ref.constant];
++                    const ty = self.typeOf(e);
++                    if (ty == .rel_path and (constant == .path or constant == .str))
++                        return self.constData(if (constant == .path) constant.path else constant.str, ty);
++                    if (self.facts.table.desc(ty) == .bounded and (constant == .int or constant == .uint))
++                        return self.integerLiteral(ty, if (constant == .int) constant.int else @intCast(constant.uint));
++                }
+                 // A null constant is read at the optional type it was
+                 // declared with.
+                 if (ref == .constant and self.facts.constants.items[ref.constant] == .null) {
+@@ -4769,6 +4792,8 @@ const Lowerer = struct {
+                 const view = self.facts.table.view();
+                 // A narrowed read of an optional or union binding.
+                 const held = self.slots.items[slot];
++                if (view.desc(want) == .bounded and (held == .int or held == .uint))
++                    return self.requireSchema(slot, want, .require, e.span, e.span, false);
+                 if (held == .any and held != want) {
+                     const dst = try self.temp(want);
+                     try self.emit(.{ .op = .any_require, .a = dst, .b = slot, .span = try self.spanPair(e.span, e.span) });
+diff --git a/apps/zxsh/src/parser.zig b/apps/zxsh/src/parser.zig
+index 61497639..ee04fc11 100644
+--- a/apps/zxsh/src/parser.zig
++++ b/apps/zxsh/src/parser.zig
+@@ -1957,6 +1957,31 @@ const Parser = struct {
+         return help.toOwnedSlice(self.arena);
+     }
+ 
++    fn rangeBound(self: *Parser, name: Span) Error!struct { i64, Span } {
++        const start = self.tok.span;
++        const negative = self.tok.tag == .minus;
++        if (negative) self.advance();
++        const end = self.tok.span;
++        const span = start.join(end);
++        if (self.tok.tag == .number_other) {
++            const literal = try self.parsePrimary();
++            if (literal.kind == .uint) {
++                const size: i64 = @intCast(literal.kind.uint);
++                return .{ if (negative) -size else size, span };
++            }
++        } else if (self.tok.tag == .int) {
++            self.advance();
++            const digits = self.text(end);
++            if (negative and std.mem.eql(u8, digits, "9223372036854775808")) return .{ std.math.minInt(i64), span };
++            const n = parseInt(digits) orelse {
++                const message = try self.diags.fmt("a bound of `type {s}` is outside the 64-bit signed range", .{self.text(name)});
++                return self.fail("check.schema", message, span, message);
++            };
++            return .{ if (negative) -n else n, span };
++        }
++        return self.fail("parse.expected-token", "expected integer bound", span, "write an integer");
++    }
++
+     fn parseTypeDecl(self: *Parser) Error!*ast.Stmt {
+         const start = self.tok.span;
+         self.advance();
+@@ -1993,6 +2018,20 @@ const Parser = struct {
+             try self.diags.add(.{ .code = "parse.enum-migration", .message = enum_migration, .span = declaration.join(end), .label = "use an explicit enum declaration", .help = try self.enumMigrationHelp(alternatives) });
+             return error.Reported;
+         }
++        if (self.isIdent("range")) {
++            if (value.record != null) return self.fail("parse.expected-token", "unexpected range", self.tok.span, "a record has no range");
++            self.advance();
++            const low = try self.rangeBound(name_span);
++            const dots = try self.expect(.dotdot, "`..`");
++            const inclusive = self.tok.tag == .eq and self.tok.span.start == dots.span.end;
++            if (inclusive) self.advance();
++            const high = try self.rangeBound(name_span);
++            return self.newStmt(start.join(high[1]), .{ .type_decl = .{
++                .name = self.text(name_span), .name_span = name_span, .value = value,
++                .parameters = try parameters.toOwnedSlice(self.arena),
++                .bounds = .{ .low = low[0], .high = high[0], .first = low[1], .last = high[1], .inclusive = inclusive },
++            } });
++        }
+         if (self.tok.tag == .ident) return self.unsupported(self.tok.span, "validated types");
+         return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value, .parameters = try parameters.toOwnedSlice(self.arena) } });
+     }
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index 6b2d7a34..466178fb 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -24135,3 +24135,31 @@ test "Linux path write to a full device preserves errno" {
+     try testing.expectEqualStrings("", ran.stderr);
+     try testing.expectEqual(@as(u8, 0), ran.status);
+ }
++
++test "bounded integers reject unchecked values and excluded endpoints" {
++    var region = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer region.deinit();
++    try expectDiagnostic(region.allocator(), "type Byte = UInt range 0..256\nlet b: Byte = 256\nprint $b\n", "check.validated-literal");
++    try expectDiagnostic(region.allocator(), "type Port = Int range 1..=100\nlet n = 80\nlet p: Port = n\nprint $p\n", "check.type-mismatch");
++}
++
++test "bounded integers validate inputs and widen arithmetic" {
++    var region = std.heap.ArenaAllocator.init(testing.allocator);
++    defer region.deinit();
++    const ran = try runCounted(region.allocator(),
++        \\type Word = UInt range 0..256
++        \\type Offset = Int range -2..=2
++        \\type Packet = {word: Word}
++        \\const MAX: Word = 256 - 1
++        \\let number = 255
++        \\let word = number as Word
++        \\assert word == MAX
++        \\assert (word + 1).require(Word) is Err(_)
++        \\assert (-1).require(Word) is Err(_)
++        \\assert (-2).require(Offset) is Ok(_)
++        \\assert json.decode("{\"word\":256}")?.require(Packet) is Err(_)
++        \\
++    , &.{});
++    try testing.expectEqualStrings("", ran.stderr);
++    try testing.expectEqual(@as(u8, 0), ran.status);
++}
+diff --git a/apps/zxsh/src/types.zig b/apps/zxsh/src/types.zig
+index 5933e2f1..923fef80 100644
+--- a/apps/zxsh/src/types.zig
++++ b/apps/zxsh/src/types.zig
+@@ -252,7 +252,18 @@ pub const CliResetList = struct {
+     }
+ };
+ 
++pub const IntegerRange = struct {
++    base: Type,
++    low: i64,
++    high: i64,
++
++    pub fn contains(self: IntegerRange, n: i64) bool {
++        return self.low <= n and n <= self.high;
++    }
++};
++
+ pub const Desc = union(enum) {
++    bounded: IntegerRange,
+     scalar,
+     variable: u32,
+     /// An opaque child handle carrying its parent program's contract index.
+@@ -285,6 +296,7 @@ pub const Desc = union(enum) {
+ };
+ 
+ pub const RuntimeDesc = union(enum) {
++    bounded: IntegerRange,
+     cli_reset_list: CliResetList,
+     scalar,
+     module_handle: u32,
+@@ -426,6 +438,10 @@ pub const Table = struct {
+         return size;
+     }
+ 
++    pub fn bounded(self: *Table, arena: std.mem.Allocator, r: IntegerRange) error{OutOfMemory}!Type {
++        return self.intern(arena, .{ .bounded = r });
++    }
++
+     fn intern(self: *Table, arena: std.mem.Allocator, d: Desc) error{OutOfMemory}!Type {
+         var depth: usize = 0;
+         switch (d) {
+@@ -708,10 +724,18 @@ fn ViewFor(comptime Descriptor: type) type {
+     typed_errors: []const bool = &.{},
+     open_typed_errors: []const bool = &.{},
+ 
++    pub fn integerBase(self: Self, t: Type) Type {
++        return switch (self.desc(t)) {
++            .bounded => |r| r.base,
++            else => t,
++        };
++    }
++
+     fn asDesc(d: Descriptor) Desc {
+         if (Descriptor == Desc) return d;
+         return switch (d) {
+             .cli_reset_list => |option| .{ .cli_reset_list = option },
++            .bounded => |r| .{ .bounded = r },
+             .scalar => .scalar,
+             .failure => .failure,
+             .module_handle => |contract| .{ .module_handle = contract },
+@@ -797,6 +821,7 @@ fn ViewFor(comptime Descriptor: type) type {
+                 }
+             }.check;
+             switch (asDesc(d)) {
++                .bounded => |r| if ((r.base != .int and r.base != .uint) or r.low > r.high or (r.base == .uint and r.low < 0)) return "invalid integer bounds",
+                 .scalar => return "a compound type is marked scalar",
+                 .variable => return "an unresolved inference type",
+                 .module_handle, .loaded_module, .module_callable, .function_ref => {},
+@@ -899,7 +924,7 @@ fn ViewFor(comptime Descriptor: type) type {
+                     var has_record = false;
+                     for (members, 0..) |m, mi| {
+                         if (!earlier(m, i)) return "invalid union member";
+-                        if (!m.isScalar() and !isFilesystemAuthorityUnion(members)) {
++                        if (!self.integerBase(m).isScalar() and !isFilesystemAuthorityUnion(members)) {
+                             if (has_record or (self.nominal(m) == null and self.desc(m) != .enumeration)) return "invalid non-scalar union member";
+                             has_record = true;
+                         }
+@@ -980,7 +1005,7 @@ fn ViewFor(comptime Descriptor: type) type {
+     }
+ 
+     pub fn isJsonCompatible(self: Self, ty: Type) bool {
+-        return switch (ty) {
++        return switch (self.integerBase(ty)) {
+             .any, .null, .bool, .int, .uint, .float, .str, .erased_record, .poison => true,
+             else => switch (self.desc(ty)) {
+                 .list, .nonempty, .stream, .set, .optional => |element| self.isJsonCompatible(element),
+@@ -1006,7 +1031,7 @@ fn ViewFor(comptime Descriptor: type) type {
+     }
+ 
+     pub fn isSortKey(self: Self, ty: Type) bool {
+-        if (ty.isScalarSortKey()) return true;
++        if (self.integerBase(ty).isScalarSortKey()) return true;
+         return switch (self.desc(ty)) {
+             .record => |fields| for (fields) |field_value| {
+                 if (!self.isSortKey(field_value.ty)) break false;
+@@ -1099,6 +1124,7 @@ fn ViewFor(comptime Descriptor: type) type {
+     }
+ 
+     pub fn isArgvItem(self: Self, ty: Type) bool {
++        if (self.desc(ty) == .bounded) return true;
+         return switch (ty) {
+             .str, .path, .rel_path, .int, .uint, .bool, .duration => true,
+             else => switch (self.desc(ty)) {
+@@ -1111,14 +1137,14 @@ fn ViewFor(comptime Descriptor: type) type {
+     }
+ 
+     pub fn isDisplayable(self: Self, ty: Type) bool {
+-        if (ty.isDisplayable()) return true;
++        if (self.integerBase(ty).isDisplayable()) return true;
+         const descriptor = self.desc(ty);
+         return descriptor == .enumeration and descriptor.enumeration.wire_values != null;
+     }
+ 
+     fn pureHandleArgumentFits(self: Self, ty: Type, depth: usize) bool {
+         if (depth > max_type_depth) return false;
+-        if (ty.isScalar() or ty == .null or ty == .pure_handle or ty == .any or ty == .erased_record) return true;
++        if (self.integerBase(ty).isScalar() or ty == .null or ty == .pure_handle or ty == .any or ty == .erased_record) return true;
+         return switch (self.desc(ty)) {
+             .list, .nonempty, .optional => |child| self.pureHandleArgumentFits(child, depth + 1),
+             .record => |fields| for (fields) |member| {
+@@ -1259,6 +1285,7 @@ fn ViewFor(comptime Descriptor: type) type {
+         const source = self.desc(from);
+         const target = self.desc(to);
+         return switch (source) {
++            .bounded => |r| r.base == to or (r.base == .uint and to == .int),
+             .list => |element| target == .list and self.fitsValidatedBase(element, target.list),
+             .nonempty => |element| switch (target) {
+                 .list, .nonempty => |base| self.fitsValidatedBase(element, base),
+@@ -1436,6 +1463,7 @@ fn ViewFor(comptime Descriptor: type) type {
+     }
+ 
+     pub fn equalityCompatible(self: Self, left: Type, right: Type) bool {
++        if (self.desc(left) == .bounded or self.desc(right) == .bounded) return self.equalityCompatible(self.integerBase(left), self.integerBase(right));
+         if (self.isRecord(left) and self.isRecord(right)) return true;
+         if (((left == .any and self.containsTypedError(right)) or (right == .any and self.containsTypedError(left))) and self.supportsTypedErrorEquality(left) and self.supportsTypedErrorEquality(right)) return true;
+         return self.assignable(left, right) or self.assignable(right, left) or self.recordNumericEquality(left, right) or self.optionalIntegerEquality(left, right) or self.resultPathEquality(left, right) or self.resultOptionalTextEquality(left, right) or self.moduleCallableEquality(left, right);
+@@ -1523,7 +1551,7 @@ fn ViewFor(comptime Descriptor: type) type {
+         const pair = [2][2]Type{ .{ left, right }, .{ right, left } };
+         for (pair) |sides| {
+             if (!self.isOptional(sides[0]) or (sides[1] != .int and sides[1] != .uint)) continue;
+-            const inner = self.present(sides[0]);
++            const inner = self.integerBase(self.present(sides[0]));
+             if (inner == .int or inner == .uint) return true;
+         }
+         return false;
+@@ -1655,6 +1683,7 @@ fn ViewFor(comptime Descriptor: type) type {
+                             }
+                         },
+                         .enumeration => |e| try w.writeAll(e.name),
++                        .bounded => |r| try w.print("{s} range {d}..={d}", .{ if (r.base == .uint) "UInt" else "Int", r.low, r.high }),
+                         .error_family => |e| {
+                             if (names) |context| if (e.module) |module| if (module != context.current) {
+                                 try w.writeAll(context.modules[module]);
+@@ -1755,6 +1784,7 @@ pub const RuntimeView = ViewFor(RuntimeDesc);
+ fn equalDesc(a: Desc, b: Desc) bool {
+     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+     return switch (a) {
++        .bounded => |r| std.meta.eql(r, b.bounded),
+         .scalar => false,
+         .failure, .loaded_module => true,
+         .variable => |v| v == b.variable,
+diff --git a/apps/zxsh/src/verify.zig b/apps/zxsh/src/verify.zig
+index db0e7611..21d77056 100644
+--- a/apps/zxsh/src/verify.zig
++++ b/apps/zxsh/src/verify.zig
+@@ -728,6 +728,15 @@ const Slots = struct {
+         return self.valid(slot) and self.p.slot_types[self.f.slots.start + slot] == t;
+     }
+ 
++    fn signedOperand(self: Slots, slot: u32) bool {
++        return self.table().integerBase(self.typeOf(slot) orelse return false) == .int;
++    }
++
++    fn integer(self: Slots, slot: u32) bool {
++        const base = self.table().integerBase(self.typeOf(slot) orelse return false);
++        return base == .int or base == .uint;
++    }
++
+     fn typeOf(self: Slots, slot: u32) ?ir.Type {
+         if (!self.valid(slot)) return null;
+         return self.p.slot_types[self.f.slots.start + slot];
+@@ -1037,7 +1046,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
+             const args = operands(p, inst.c) orelse return "bad string replacement operands";
+             if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or args.len != 2 or !s.is(args[0], .str) or !s.is(args[1], .str)) return "bad string replacement";
+         },
+-        .int_float => if (!s.is(inst.a, .float) or !s.is(inst.b, .int)) return "bad int to float",
++        .int_float => if (!s.is(inst.a, .float) or !s.signedOperand(inst.b)) return "bad int to float",
+         .float_ceil, .str_parse_float => {
+             const target = s.table().desc(s.typeOf(inst.a) orelse return "bad numeric conversion output");
+             const from: ir.Type = if (inst.op == .float_ceil) .float else .str;
+@@ -1331,7 +1340,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
+         .const_int => {
+             const t = s.typeOf(inst.a) orelse return "bad const_int";
+             if (inst.b >= p.ints.len) return "bad const_int";
+-            if (t != .int) {
++            if (s.table().desc(t) == .bounded) {
++                if (!s.table().desc(t).bounded.contains(p.ints[inst.b])) return "bad bounded constant";
++            } else if (t != .int) {
+                 const desc = s.table().desc(t);
+                 if (desc != .enumeration or p.ints[inst.b] < 0 or p.ints[inst.b] >= desc.enumeration.variants.len) return "bad const_int";
+                 if (desc.enumeration.payloads) |payloads| if (payloads[@intCast(p.ints[inst.b])].len != 0) return "bad enum constant";
+@@ -1674,10 +1685,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
+         .add, .sub, .mul, .div, .rem => {
+             const t = s.typeOf(inst.a) orelse return "bad arithmetic destination";
+             const duration_arithmetic = (t == .duration and ((inst.op == .add or inst.op == .sub) and s.is(inst.b, .duration) and s.is(inst.c, .duration) or inst.op == .mul and ((s.is(inst.b, .duration) and s.is(inst.c, .int)) or (s.is(inst.b, .int) and s.is(inst.c, .duration))) or inst.op == .div and s.is(inst.b, .duration) and s.is(inst.c, .int))) or (t == .int and inst.op == .div and s.is(inst.b, .duration) and s.is(inst.c, .duration));
+-            const integer_arithmetic = t == .int and (s.is(inst.b, .int) or s.is(inst.b, .uint)) and (s.is(inst.c, .int) or s.is(inst.c, .uint));
++            const integer_arithmetic = t == .int and s.integer(inst.b) and s.integer(inst.c);
+             if (!duration_arithmetic and !integer_arithmetic and (t != .float or inst.op == .rem or !s.is(inst.b, .float) or !s.is(inst.c, .float))) return "arithmetic on incompatible slots";
+         },
+-        .neg => if (!(s.is(inst.a, .int) and (s.is(inst.b, .int) or s.is(inst.b, .uint))) and !(s.is(inst.a, .float) and s.is(inst.b, .float))) return "bad numeric unary operand",
++        .neg => if (!(s.is(inst.a, .int) and s.integer(inst.b)) and !(s.is(inst.a, .float) and s.is(inst.b, .float))) return "bad numeric unary operand",
+         .inc => if (!s.is(inst.a, .int) or !s.is(inst.b, .int)) return "bad Int unary operand",
+         .range_bounds => if (!s.is(inst.b, .int) or !s.is(inst.c, .int)) return "range bounds must be Int",
+         .concat => if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or !s.is(inst.c, .str)) return "concat on non-Str slots",
+@@ -1687,7 +1698,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
+         },
+         .lt, .le, .gt, .ge => {
+             const t = s.typeOf(inst.b) orelse return "bad ordering operand";
+-            if (!s.is(inst.a, .bool) or (t != .int and t != .uint and t != .duration and t != .float and t != .str) or !(s.is(inst.c, t) or (t == .uint and s.is(inst.c, .int)) or (t == .int and s.is(inst.c, .uint)))) return "bad ordering operands";
++            const compatible = if (s.integer(inst.b)) s.integer(inst.c) else (t == .duration or t == .float or t == .str) and s.is(inst.c, t);
++            if (!s.is(inst.a, .bool) or !compatible) return "bad ordering operands";
+         },
+         .display => if (!s.is(inst.a, .str) or !s.scalar(inst.b)) return "bad display",
+         .jump => if (inst.a >= f.code.len) return "jump target out of bounds",
+@@ -2172,12 +2184,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
+             }
+         },
+         .list_get, .list_get_try, .list_index => {
+-            if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_get";
++            if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.signedOperand(inst.c)) return "bad list_get";
+             if (inst.op == .list_index and inst.d != ir.none and inst.d != ir.list_index_from_end) return "bad list_index mode";
+         },
+         .list_get_result => {
+             const output = s.typeOf(inst.a) orelse return "bad list_get_result";
+-            if (!s.list(inst.b) or !s.is(inst.c, .int) or s.table().desc(output) != .result or s.table().desc(output).result != s.item(inst.b) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad list_get_result";
++            if (!s.list(inst.b) or !s.signedOperand(inst.c) or s.table().desc(output) != .result or s.table().desc(output).result != s.item(inst.b) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad list_get_result";
+         },
+         .list_place_get => {
+             if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_place_get";
+diff --git a/apps/zxsh/src/xsht_format.zig b/apps/zxsh/src/xsht_format.zig
+index 477b96f0..cef835fb 100644
+--- a/apps/zxsh/src/xsht_format.zig
++++ b/apps/zxsh/src/xsht_format.zig
+@@ -1126,7 +1126,9 @@ fn writeTypeDecl(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
+         }
+         return writeRecordSchema(arena, out, source, fields, width, indent, prefix_width);
+     }
+-    return writeTypeExpr(arena, out, source, declaration.value);
++    if (!try writeTypeExpr(arena, out, source, declaration.value)) return false;
++    if (declaration.bounds) |r| try out.print(" range {s}..{s}{s}", .{ source.slice(r.first), if (r.inclusive) "=" else "", source.slice(r.last) });
++    return true;
+ }
+ 
+ pub fn canonicalArmBody(arena: std.mem.Allocator, source: zxsh.Source, expr: *const ast.Expr) std.Io.Writer.Error!?[]const u8 {
+diff --git a/apps/zxsh/src/xsht_lint.zig b/apps/zxsh/src/xsht_lint.zig
+index 2ca9c9e5..09a9802e 100644
+--- a/apps/zxsh/src/xsht_lint.zig
++++ b/apps/zxsh/src/xsht_lint.zig
+@@ -51,6 +51,7 @@ const TypeShapeComparer = struct {
+         const right_desc = right_facts.table.desc(right);
+         if (std.meta.activeTag(left_desc) != std.meta.activeTag(right_desc)) return false;
+         const same = switch (left_desc) {
++            .bounded => |r| std.meta.eql(r, right_desc.bounded),
+             .scalar => left == right,
+             .variable => |left_variable| try self.variableEqual(arena, left_variable, right_desc.variable),
+             .module_handle => |left_handle| left_handle == right_desc.module_handle,

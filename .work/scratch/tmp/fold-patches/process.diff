@@ -1,0 +1,148 @@
+diff --git a/apps/zxsh/build.zig b/apps/zxsh/build.zig
+index d50c7098..8367cf37 100644
+--- a/apps/zxsh/build.zig
++++ b/apps/zxsh/build.zig
+@@ -121,6 +121,7 @@ pub fn build(b: *std.Build) void {
+     const test_paths = b.addOptions();
+     test_paths.addOptionPath("zxsht", tool.getEmittedBin());
+     test_paths.addOptionPath("zxsh", exe.getEmittedBin());
++    test_paths.addOptionPath("xsh_test_helper", test_helper.getEmittedBin());
+     tests.root_module.addOptions("test_paths", test_paths);
+     b.step("test", "Run zxsh tests").dependOn(&b.addRunArtifact(tests).step);
+ }
+diff --git a/apps/zxsh/src/test_helper.zig b/apps/zxsh/src/test_helper.zig
+index 0d132be7..9924ccfc 100644
+--- a/apps/zxsh/src/test_helper.zig
++++ b/apps/zxsh/src/test_helper.zig
+@@ -26,6 +26,7 @@ const Mode = enum {
+     @"self-signal",
+     session,
+     @"show-argv",
++    @"show-argv0",
+     @"show-fds",
+     @"signal-parent-after",
+     @"signal-parent-sequence",
+@@ -128,16 +129,8 @@ pub fn main(init: std.process.Init.Minimal) !void {
+             const report = try std.fmt.bufPrint(&buffer, "{d} {d}\n", .{ c.getpid(), getsid(0) });
+             if (args.next()) |path| fileWrite(path, report) else writeAll(c.STDOUT_FILENO, report, null);
+         },
+-        .@"show-argv" => for (args.remaining) |arg| {
+-            const line = try allocator.alloc(u8, arg.len * 2 + 1);
+-            const hex = "0123456789abcdef";
+-            for (arg, 0..) |byte, index| {
+-                line[index * 2] = hex[byte >> 4];
+-                line[index * 2 + 1] = hex[byte & 15];
+-            }
+-            line[line.len - 1] = '\n';
+-            writeAll(c.STDOUT_FILENO, line, null);
+-        },
++        .@"show-argv" => for (args.remaining) |arg| try writeHexLine(allocator, arg),
++        .@"show-argv0" => try writeHexLine(allocator, words[0]),
+         .@"show-fds" => try showFds(allocator),
+         .@"signal-parent-after", .@"signal-parent-then-sleep" => {
+             const signal = args.signal();
+@@ -206,6 +199,17 @@ fn writeAll(fd: c.fd_t, bytes: []const u8, path: ?[]const u8) void {
+     }
+ }
+ 
++fn writeHexLine(allocator: std.mem.Allocator, arg: []const u8) !void {
++    const line = try allocator.alloc(u8, arg.len * 2 + 1);
++    const hex = "0123456789abcdef";
++    for (arg, 0..) |byte, index| {
++        line[index * 2] = hex[byte >> 4];
++        line[index * 2 + 1] = hex[byte & 15];
++    }
++    line[line.len - 1] = '\n';
++    writeAll(c.STDOUT_FILENO, line, null);
++}
++
+ fn completionOutput(args: *Args) noreturn {
+     const code = args.number(i32, "exit code", false);
+     var remaining = args.number(usize, "byte count", false);
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index 5241234f..c8ec938e 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -9866,19 +9867,26 @@ test "process plans preserve argv, environment, streams, and exit status" {
+     var tmp = testing.tmpDir(.{});
+     defer tmp.cleanup();
+     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+-    const outcomes = try runScriptTests(arena,
++    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").xsh_test_helper, arena);
++    const outcomes = try runScriptTestsWithCandidate(arena,
+         \\proc execute(ctx: TestContext, vars: Record) [fs, process, error] -> Result[Int] {
+         \\  let dir = test.temp_dir(ctx)?
+         \\  let out = fp"{dir}/out"
+         \\  let err = fp"{dir}/err"
+-        \\  let plan = process.command_argv(p"/bin/bash", ["chosen", "-c", "printf '%s:%s' \"$0\" \"$FLAG\"; cat; printf err >&2; exit 7"], dir, vars, b"input", out, err)
++        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "printf '%s' \"$FLAG\"; cat; printf err >&2; exit 7"], dir, vars, b"input", out, err)
+         \\  let status = process.run(plan)?
+-        \\  assert out.read_bytes()? == b"chosen:valueinput"
++        \\  assert out.read_bytes()? == b"valueinput"
+         \\  assert err.read_text()? == "err"
+         \\  Ok(status.exit_code()?)
+         \\}
+         \\test command { |ctx|
+         \\  assert execute(ctx, {FLAG: "value"})? == 7
++        \\  let dir = test.temp_dir(ctx)?
++        \\  let argv0_out = fp"{dir}/argv0-out"
++        \\  let argv0_err = fp"{dir}/argv0-err"
++        \\  let probe_plan = process.command_argv(ctx.xsh_bin, ["chosen", "show-argv0"], dir, {}, b"", argv0_out, argv0_err)
++        \\  assert process.run(probe_plan)?.exit_code()? == 0
++        \\  assert argv0_out.read_text()? == "63686f73656e\n"
+         \\}
+         \\test missing { |ctx|
+         \\  let dir = test.temp_dir(ctx)?
+@@ -9891,19 +9899,19 @@ test "process plans preserve argv, environment, streams, and exit status" {
+         \\  let out = fp"{dir}/out"
+         \\  let err = fp"{dir}/err"
+         \\  let word = b"x\xff" as Path
+-        \\  let plan = process.command_argv(p"/bin/bash", [p"ignored", p"-c", p"printf %s \"$1\"", p"zero", word], dir, {}, b"", out, err)
++        \\  let plan = process.command_argv(p"/bin/sh", [p"sh", p"-c", p"printf %s \"$1\"", p"zero", word], dir, {}, b"", out, err)
+         \\  assert process.run(plan)?.exit_code()? == 0
+         \\  assert out.read_bytes()? == b"x\xff"
+         \\}
+         \\test redirection_failure { |ctx|
+         \\  let dir = test.temp_dir(ctx)?
+-        \\  let plan = process.command_argv(p"/bin/bash", ["sh", "-c", "exit 0"], dir, {}, b"", p"/does-not-exist/out", fp"{dir}/err")
++        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "exit 0"], dir, {}, b"", p"/does-not-exist/out", fp"{dir}/err")
+         \\  if let Err(failure) = process.run(plan) { assert failure.message == "No such file or directory (os error 2)" } else { assert false }
+         \\}
+         \\test shared_output { |ctx|
+         \\  let dir = test.temp_dir(ctx)?
+         \\  let out = fp"{dir}/out"
+-        \\  let plan = process.command_argv(p"/bin/bash", ["x", "-c", "printf a; printf b >&2; printf c"], dir, {}, b"", out, out)
++        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "printf a; printf b >&2; printf c"], dir, {}, b"", out, out)
+         \\  let status = process.run(plan)?
+         \\  assert status.exit_code()? == 0
+         \\  assert out.read_bytes()? == b"abc"
+@@ -9911,25 +9919,25 @@ test "process plans preserve argv, environment, streams, and exit status" {
+         \\test path_environment { |ctx|
+         \\  let dir = test.temp_dir(ctx)?
+         \\  let out = fp"{dir}/out"
+-        \\  let plan = process.command_argv(p"/bin/bash", ["x", "-c", "printf %s \"$FLAG\""], dir, {FLAG: [p"/a", p"/b"]}, b"", out, fp"{dir}/err")
++        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "printf %s \"$FLAG\""], dir, {FLAG: [p"/a", p"/b"]}, b"", out, fp"{dir}/err")
+         \\  let status = process.run(plan)?
+         \\  assert status.exit_code()? == 0
+         \\  assert out.read_bytes()? == b"/a:/b"
+         \\}
+         \\test missing_cwd { |ctx|
+         \\  let dir = test.temp_dir(ctx)?
+-        \\  let plan = process.command_argv(p"/bin/bash", ["sh", "-c", "exit 0"], p"/does-not-exist", {}, b"", fp"{dir}/out", fp"{dir}/err")
++        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "exit 0"], p"/does-not-exist", {}, b"", fp"{dir}/out", fp"{dir}/err")
+         \\  let status = process.run(plan)?
+         \\  if let Err(failure) = status.exit_code() { assert failure.message == "status was not an exit" } else { assert false }
+         \\}
+         \\test signaled { |ctx|
+         \\  let dir = test.temp_dir(ctx)?
+-        \\  let plan = process.command_argv(p"/bin/bash", ["x", "-c", "kill -TERM $$"], dir, {}, b"", fp"{dir}/out", fp"{dir}/err")
++        \\  let plan = process.command_argv(p"/bin/sh", ["sh", "-c", "kill -s TERM $$"], dir, {}, b"", fp"{dir}/out", fp"{dir}/err")
+         \\  let status = process.run(plan)?
+         \\  if let Ok(_) = status.exit_code() { assert false }
+         \\}
+         \\
+-    , root, .fromSeconds(60));
++    , root, .fromSeconds(60), null, candidate);
+     try testing.expectEqual(@as(usize, 8), outcomes.len);
+     for (outcomes) |outcome| try testing.expect(outcome == .passed);
+ }
