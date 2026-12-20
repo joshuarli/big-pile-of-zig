@@ -13082,7 +13082,11 @@ const Checker = struct {
         if (value.kind == .list or unparen(value).kind == .collect) self.list_expected = target_ty;
         const value_kind = unparen(value).kind;
         const held = self.facts.table.view().present(target_ty);
-        const contextual = value_kind == .scalar_match or (value_kind == .if_expr and self.isList(target_ty)) or held == .pure_handle or self.facts.table.desc(held) == .callable;
+        const enum_value = self.facts.table.desc(held) == .enumeration and switch (value_kind) {
+            .variant, .variant_payload, .if_expr, .if_let_expr => true,
+            else => false,
+        };
+        const contextual = enum_value or value_kind == .scalar_match or (value_kind == .if_expr and self.isList(target_ty)) or held == .pure_handle or self.facts.table.desc(held) == .callable;
         const value_ty = if (op == .set and value.kind == .record and (self.facts.table.view().isRecord(target_ty) or self.facts.table.desc(target_ty) == .map)) blk: {
             try self.checkArgAs(value, target_ty);
             break :blk self.facts.types[value.id];
@@ -23173,7 +23177,7 @@ const Checker = struct {
             return .unit;
         }
         const view = self.facts.table.view();
-        const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .result or view.desc(ty) == .typed_result or
+        const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .enumeration or view.desc(ty) == .result or view.desc(ty) == .typed_result or
             (view.isRecord(ty) and (recordBlockMatches(branch.then, view, ty) or
                 (if (branch.otherwise) |other| recordBlockMatches(other, view, ty) else false) or (if (branch.otherwise) |other| spreadBlockTail(branch.then) and spreadBlockTail(other) else false))) or
             (view.isOptional(ty) and self.isList(view.present(ty))) or
