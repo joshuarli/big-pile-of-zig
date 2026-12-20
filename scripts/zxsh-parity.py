@@ -1396,8 +1396,9 @@ def run_class(target: str, reference_provenance: dict | None, source: SourceStat
 
 def candidate_record(tool: Path, origin: CandidateOrigin, mode: ReceiptMode) -> dict[str, str]:
     record = {'path': str(tool), 'sha256': digest(tool), 'origin': origin}
-    if mode in ('native', 'frontier') and origin == 'build':
-        record['zxsh_sha256'] = digest(tool.with_name('zxsh'))
+    if mode in ('native', 'frontier', 'sweep') and origin == 'build':
+        sibling = 'zxsht' if mode == 'sweep' else 'zxsh'
+        record[f'{sibling}_sha256'] = digest(tool.with_name(sibling))
         record['xsh_test_helper_sha256'] = digest(tool.with_name('xsh-test-helper'))
     return record
 
@@ -4036,6 +4037,10 @@ def promotion_controls(directory: Path) -> dict:
         changed = candidate_record(tool, 'build', 'native')
         frontier_candidate = candidate_record(tool, 'build', 'frontier')
         controls[f'frontier-{binary.name}-drift'] = (frontier_candidate == changed != expected['candidate'], True)
+        sweep_candidate = candidate_record(binaries / 'zxsh', 'build', 'sweep')
+        controls[f'sweep-{binary.name}-drift'] = (
+            (sweep_candidate['sha256'], sweep_candidate['zxsht_sha256'], sweep_candidate['xsh_test_helper_sha256']),
+            (changed['zxsh_sha256'], changed['sha256'], changed['xsh_test_helper_sha256']))
         controls[f'promotion-{binary.name}-drift'] = (check(dict(second, candidate=changed)), set())
         binary.write_text(binary.name, encoding='utf-8')
     for label, changes in {
@@ -4287,6 +4292,8 @@ def main() -> int:
         candidate = tool
     mode: ReceiptMode = 'self-test' if options.self_test else 'sweep' if options.sweep else 'selection'
     if mode == 'sweep':
+        if options.candidate_from_build and options.trace_tool and options.trace_tool.resolve() != candidate.with_name('zxsht'):
+            die('a build sweep requires the zxsht beside its zxsh')
         case_set = hashlib.sha256('\n'.join(sweep_paths(target)).encode()).hexdigest()
     else:
         case_set = digest(options.selection)

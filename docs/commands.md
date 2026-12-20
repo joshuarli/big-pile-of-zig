@@ -469,6 +469,13 @@ The macOS arm64 profile measured about one minute of test execution.
 --update-baseline` and the same with `--frontier`; `docs/roadmap.md`
 "Progress ratchet" has the rules.
 
+Run `./zig build zxsh-sweep -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
+to measure every script and core check even when native compatibility fails.
+On a clean build, compare the receipt's `sha256` (zxsh), `zxsht_sha256`
+and `xsh_test_helper_sha256` with the same binaries in the native receipt.
+The sweep leaves both ratchets unchanged. The full parity gate still
+requires the paired selection and both progress checks before the sweep.
+
 Run `./zig build zxsh-frontier -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
 twice on the same clean revision to verify the generated frontier independently
 of native compatibility. Require both comparisons to pass, both receipts to
