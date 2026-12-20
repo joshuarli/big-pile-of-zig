@@ -1324,6 +1324,21 @@ test "text and byte repetition preserve slices and reject oversized results" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "method lookup on a result reports the propagated receiver" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{ "\"4\".parse_int()", "env ({A: \"1\"}) { \"4\".parse_int() }?" }) |value| {
+        const source = try std.fmt.allocPrint(state.allocator(), "let count = {s}\nlet text = count.byte_len()\n", .{value});
+        switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("check.unknown-method", r.diagnostics[0].code);
+                try testing.expectEqualStrings("unknown method `byte_len` on Int", r.diagnostics[0].message);
+            },
+        }
+    }
+}
+
 test "unit result fallback skips the handler on success and propagates typed failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -4720,6 +4735,31 @@ test "the verifier restricts retry origin policy to retry recovery" {
     var invalid_ordinary = try Mutable.init(arena, ordinary);
     invalid_ordinary.code[invalid_ordinary.find(0, .recovery_begin)].d = 1;
     try expectRejected(arena, invalid_ordinary.program(), "bad recovery policy");
+}
+
+test "value block alternatives preserve the leading implicit result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const prefix =
+        \\proc counted() -> Unit { print "counted" }
+        \\proc reported() [error] { print "reported" }
+        \\proc choose(flag: Bool) [error] {
+        \\  let outcome = {
+        \\
+    ;
+    const suffix =
+        \\  }
+        \\  print (outcome is Ok(_))
+        \\}
+        \\choose(true)
+        \\choose(false)
+        \\
+    ;
+    try expectDiagnostic(state.allocator(), prefix ++ "if flag { reported() } else { counted() }\n" ++ suffix, "check.type-mismatch");
+    const ran = try runCounted(state.allocator(), prefix ++ "if flag { counted() } else { reported() }\n" ++ suffix, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("counted\ntrue\nreported\ntrue\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
 test "recovery branches preserve explicit Unit and nested Result boundaries" {
@@ -17636,6 +17676,31 @@ test "search path extension is a manual hint only for the same variable" {
     try testing.expect(std.mem.indexOf(u8, result.stderr, "[root, p\"/bin\", @env.PathList.PATH ?? []]") != null);
     const fixed = try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(4096));
     try testing.expectEqualStrings(source, fixed);
+}
+
+test "nested result assertion advice distinguishes data from propagation without edits" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const source =
+        \\proc failing() -> Result[Int] { Err(error.failure("bad")) }
+        \\assert try { failing() } is Err(_)
+        \\assert try { failing() } is Ok(Err(_))
+        \\assert try { failing()? } is Err(_)
+        \\assert failing() is Err(_)
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = source });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.try-result-assertion", "case.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqual(1, std.mem.count(u8, result.stderr, "a returned Err is kept inside Ok"));
+    try testing.expectEqualStrings(source, try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(4096)));
 }
 
 test "lint leaves interpolation manual and fixes statement exits and configured stage wrappers" {

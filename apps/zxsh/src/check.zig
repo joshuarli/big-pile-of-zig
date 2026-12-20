@@ -7311,18 +7311,19 @@ const Checker = struct {
     fn hasInferredProcCompletion(self: *Checker, info: FuncInfo) error{OutOfMemory}!bool {
         const declaration = info.decl;
         if (declaration.kind != .proc or declaration.ret != null or declaration.cli) return false;
-        if (declaration.exported) {
-            const body = declaration.body.stmts;
-            if (body.len != 1 or body[0].kind != .expr) return false;
-            return switch (unparen(body[0].kind.expr).kind) {
-                .int, .uint, .float, .duration, .boolean, .string, .path, .bytes, .method => true,
-                else => false,
-            };
-        }
-        if (containsStatement(declaration.body, propagatingRunStatement)) return true;
         const stmts = declaration.body.stmts;
         if (stmts.len == 0) return false;
         const tail = stmts[stmts.len - 1];
+        if (declaration.exported) {
+            if (stmts.len != 1 or tail.kind != .expr) return false;
+            const value = unparen(tail.kind.expr);
+            if (value.kind != .method) return scalarLiteral(value);
+            const method = value.kind.method;
+            if (method.receiver.kind != .name or !clockCall(method.receiver.kind.name, method)) return false;
+            for (declaration.params) |param| if (std.mem.eql(u8, param.name, method.receiver.kind.name)) return false;
+            return self.bindingInScope(method.receiver.kind.name) == null;
+        }
+        if (containsStatement(declaration.body, propagatingRunStatement)) return true;
         if (tail.kind == .@"while") return ast.literalBool(tail.kind.@"while".cond) == true;
         if (tail.kind == .@"return") {
             const value = unparen(tail.kind.@"return" orelse return false);
@@ -19087,16 +19088,21 @@ const Checker = struct {
         if (receiver != .poison) {
             if (self.facts.table.view().isOptional(receiver)) return self.rejectOptionalMethod(e, m.name, receiver);
             if (receiver == .str and try self.rejectUnknownStrMethod(e.span, m.name)) return .poison;
-            if (self.isResultType(receiver)) {
-                const name = try self.valueTypeName(receiver);
-                var finding: diag.Diagnostic = .{
-                    .code = "check.unknown-method",
-                    .message = try self.diags.fmt("unknown method `{s}` on {s}", .{ m.name, name }),
-                    .span = e.span,
-                    .label = try self.diags.fmt("`{s}` is not defined for {s}", .{ m.name, name }),
-                };
-                if (try self.attachNestedResultTail(&finding, unparen(m.receiver).span) or std.mem.eql(u8, m.name, "is_ok")) {
-                    try self.diags.add(finding);
+            if (self.resultItem(receiver)) |item| {
+                if (!std.mem.eql(u8, m.name, "context") and !self.facts.table.isOpen(receiver)) {
+                    const name = switch (item) {
+                        .int, .uint, .float, .bool, .duration, .bytes, .str, .path => try self.valueTypeName(item),
+                        else => if (self.facts.table.desc(item) == .record and self.facts.table.view().nominal(item) == null)
+                            "Record"
+                        else
+                            return self.unsupportedTypeExpr(e, "this Result method receiver"),
+                    };
+                    var methods = ApiNames.init(try self.diags.fmt("method.{s}.", .{name}));
+                    while (methods.next()) |method| {
+                        if (std.mem.eql(u8, method, m.name)) return self.unsupportedTypeExpr(e, "this implicit Result propagation");
+                    }
+                    _ = try self.checkPropagationType(receiver, e.span);
+                    try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on {s}", .{ m.name, name }), e.span, try self.diags.fmt("`{s}` is not defined for {s}", .{ m.name, name }));
                     return .poison;
                 }
             }
@@ -20973,7 +20979,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .time_sleep;
             return self.facts.table.result(self.arena, .unit);
         }
-        if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "now") and m.args.len == 0 and m.named.len == 0) {
+        if (clockCall(module, m)) {
             if (propagated) {
                 try self.unsupported(e.span, "propagation from a non-Result clock value");
                 return .poison;
@@ -22683,6 +22689,10 @@ const Checker = struct {
     }
 
     fn blockValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
+        return self.branchValueAssuming(block, cond, outcome, position, expected, null);
+    }
+
+    fn branchValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool, position: ValuePosition, expected: ?Type, prior: ?Type) error{OutOfMemory}!Type {
         const guard = self.inferredNullComparison(cond);
         const function = self.ctx.func;
         const start = if (function) |index| self.facts.funcs[index].sites.items.len else 0;
@@ -22705,7 +22715,12 @@ const Checker = struct {
                 }
             }
             if (diverges(block)) break :scope try self.divergingBlockValue(block, position, expected);
-            break :scope try self.blockValueExpected(block, position, expected);
+            const value = try self.blockValueExpected(block, position, expected);
+            if (position == .expression and expected == null and prior != .unit and value == .unit and block.stmts.len != 0) {
+                const tail = block.stmts[block.stmts.len - 1];
+                if (tail.kind == .expr) break :scope (try self.liftImplicitUnitResult(tail.kind.expr)) orelse value;
+            }
+            break :scope value;
         };
         try self.guardEffects(guard, function, start, outcome);
         if (function) |index| {
@@ -23571,7 +23586,7 @@ const Checker = struct {
                 want = prior;
             }
         }
-        return self.blockValueAssuming(block, condition_expr, false, position, want);
+        return self.branchValueAssuming(block, condition_expr, false, position, want, prior);
     }
 
     fn guardedCopiedBranch(self: *const Checker, then: Type, otherwise: Type) ?Type {
@@ -31370,13 +31385,25 @@ fn spreadBlockTail(block: *const ast.Block) bool {
     return tail.kind == .expr and unparen(tail.kind.expr).kind == .record_spread;
 }
 
+fn clockCall(module: []const u8, method: anytype) bool {
+    return std.mem.eql(u8, module, "time") and std.mem.eql(u8, method.name, "now") and method.args.len == 0 and method.named.len == 0;
+}
+
+fn scalarLiteral(value: *const ast.Expr) bool {
+    return switch (value.kind) {
+        .int, .uint, .float, .duration, .boolean, .string, .path, .bytes => true,
+        else => false,
+    };
+}
+
 fn literalBlockTail(block: *const ast.Block) bool {
     if (block.stmts.len == 0) return false;
     const tail = block.stmts[block.stmts.len - 1];
     if (tail.kind != .expr) return false;
-    return switch (unparen(tail.kind.expr).kind) {
-        .int, .uint, .float, .duration, .boolean, .string, .path, .bytes, .regex, .null, .record, .list, .map => true,
-        else => false,
+    const value = unparen(tail.kind.expr);
+    return switch (value.kind) {
+        .regex, .null, .record, .list, .map => true,
+        else => scalarLiteral(value),
     };
 }
 
