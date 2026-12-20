@@ -8853,9 +8853,9 @@ const Machine = struct {
                 else => return refuse.errno(code),
             },
         };
-        const nonblocking = options.reflink == .always;
-        const fifo_input = builtin.os.tag == .linux and source_stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO;
-        const input = std.c.open(source, .{ .ACCMODE = .RDONLY, .NONBLOCK = nonblocking or fifo_input, .CLOEXEC = true });
+        const clone_only = options.reflink == .always;
+        const nonblocking = builtin.os.tag == .linux or clone_only;
+        const input = std.c.open(source, .{ .ACCMODE = .RDONLY, .NONBLOCK = nonblocking, .CLOEXEC = true });
         if (input < 0) return refuse.errno(std.posix.errno(input));
         defer _ = std.c.close(input);
         const opened = switch (hostStat(input, null, true)) {
@@ -8863,17 +8863,20 @@ const Machine = struct {
             .errno => |code| return refuse.errno(code),
         };
         if (!copyableKind(opened.mode)) return refuse.message("source is not a regular file, FIFO, or device");
-        if (builtin.os.tag == .linux and fifo_input and !nonblocking and opened.mode & std.posix.S.IFMT == std.posix.S.IFIFO) {
+        if (builtin.os.tag == .linux and !clone_only and opened.mode & std.posix.S.IFMT == std.posix.S.IFIFO) {
             if (try self.waitCopyWriter(input)) |code| return refuse.errno(code);
         }
+        if (builtin.os.tag == .linux and !clone_only) {
+            if (restoreCopyDevice(input, opened)) |code| return refuse.errno(code);
+        }
         const mode: std.c.mode_t = @intCast(options.mode orelse (opened.mode & 0o777));
-        const output_flags: std.c.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = !options.overwrite, .NONBLOCK = nonblocking or destination_fifo != null, .CLOEXEC = true };
-        var output = if (destination_fifo != null and options.overwrite and !nonblocking)
+        const output_flags: std.c.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = !options.overwrite, .NONBLOCK = nonblocking, .CLOEXEC = true };
+        var output = if (destination_fifo != null and options.overwrite and !clone_only)
             std.c.open(dest, .{ .ACCMODE = .WRONLY, .NONBLOCK = true, .CLOEXEC = true })
         else
             std.c.open(dest, output_flags, mode);
         if (destination_fifo) |original| {
-            while (output < 0 and !nonblocking and std.posix.errno(output) == .NXIO) {
+            while (output < 0 and !clone_only and std.posix.errno(output) == .NXIO) {
                 try self.checkInputWait();
                 var delay: [0]std.posix.pollfd = .{};
                 const result = std.c.poll(&delay, 0, 10);
@@ -8889,6 +8892,7 @@ const Machine = struct {
         }
         if (output < 0) {
             const code = std.posix.errno(output);
+            if (builtin.os.tag == .linux and !clone_only and code == .NXIO) return refuse.errno(code);
             if (!(options.force and options.overwrite and existed)) return refuse.errno(code);
             switch (hostStat(-1, dest, true)) {
                 .stat => |existing| if (existing.dev == opened.dev and existing.ino == opened.ino) return refuse.message("source and destination are the same file"),
@@ -8914,7 +8918,13 @@ const Machine = struct {
             .errno => |code| return refuse.errno(code),
         };
         if (written.dev == opened.dev and written.ino == opened.ino) return refuse.message("source and destination are the same file");
-        if (destination_fifo) |original| if (!replaced.* and !sameFifo(original, written)) return refuse.message("destination FIFO changed while waiting");
+        if (builtin.os.tag == .linux and !clone_only) {
+            if (written.mode & std.posix.S.IFMT == std.posix.S.IFIFO) {
+                const original = destination_fifo orelse return refuse.message("destination FIFO changed while waiting");
+                if (!sameFifo(original, written)) return refuse.message("destination FIFO changed while waiting");
+            } else if (destination_fifo != null and !replaced.*) return refuse.message("destination FIFO changed while waiting");
+            if (restoreCopyDevice(output, written)) |code| return refuse.errno(code);
+        }
         if (!copyableKind(written.mode)) return refuse.message("destination is not a regular file, FIFO, or device");
         const outcome: CopyStep = if (written.mode & std.posix.S.IFMT == std.posix.S.IFREG) regular: {
             const truncated = std.posix.errno(std.c.ftruncate(output, 0));
@@ -8941,6 +8951,17 @@ const Machine = struct {
             return .{ .done = .{ .method = .clone, .bytes = len, .holes = 0 } };
         }
         return .{ .errno = .OPNOTSUPP };
+    }
+
+    fn restoreCopyDevice(fd: std.posix.fd_t, stat: HostStat) ?std.posix.E {
+        const kind = stat.mode & std.posix.S.IFMT;
+        if (kind != std.posix.S.IFCHR and kind != std.posix.S.IFBLK) return null;
+        const flags = std.c.fcntl(fd, std.c.F.GETFL);
+        if (flags < 0) return std.posix.errno(flags);
+        const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
+        const result = std.c.fcntl(fd, std.c.F.SETFL, flags & ~nonblocking);
+        if (result < 0) return std.posix.errno(result);
+        return null;
     }
 
     fn sameFifo(original: HostStat, current: HostStat) bool {
