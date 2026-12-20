@@ -10667,8 +10667,9 @@ test "redirected statement pipelines stream bytes, resolve destinations and prop
     ;
     for ([_]struct { source: []const u8, failure: ?[]const u8 }{
         .{ .source = script, .failure = null },
-        .{ .source = "run false | run cat > result", .failure = "pipeline segment 0" },
-        .{ .source = "run true | run false > result", .failure = "pipeline segment 1" },
+        .{ .source = "run false | run cat > result", .failure = "err: pipeline segment 0 `false` exited 1\ncwd: " },
+        .{ .source = "run true | run false > result", .failure = "err: pipeline segment 1 `false` exited 1\ncwd: " },
+        .{ .source = "run --accept=[2] false | run cat > result", .failure = "err: pipeline segment 0 `false` exited with unaccepted status 1\ncwd: " },
         .{ .source = "run yes | run cat > p\"missing/out\"", .failure = "redirection" },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "pipe.xsh", .data = try std.mem.concat(arena, u8, &.{ case.source, "\nprint \"after\"\n" }) });
@@ -10692,6 +10693,63 @@ test "redirected statement pipelines stream bytes, resolve destinations and prop
     try expectFirstCode(arena, "let n = 3\nrun true | run cat > $n\n", "check.type-mismatch");
     try expectFirstCode(arena, "let values = [1,2]\nrun true | run cat > values\n", "zxsh.unsupported");
     try expectFirstCode(arena, "run true | run cat > $missing\n", "check.unresolved-name");
+}
+
+test "pipeline tracebacks abbreviate exits and quote only the rejected invocation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const cwd = try std.process.currentPathAlloc(testing.io, arena);
+    for ([_]struct { source: []const u8, summary: []const u8, argv: ?[]const u8 }{
+        .{
+            .source = "let output = run.text true | run sh -c \"exit 7\" \"two words\" \"a'b\"",
+            .summary = "pipeline segment 1 `sh` exited 7",
+            .argv = "sh -c 'exit 7' 'two words' 'a'\\''b'",
+        },
+        .{
+            .source = "let output = run.text sh -c \"kill -TERM $$\" | run cat",
+            .summary = "pipeline segment 0 `sh` was terminated by signal 15",
+            .argv = "sh -c 'kill -TERM $$'",
+        },
+        .{
+            .source = "let output = run.text --accept=[0] false | run cat",
+            .summary = "pipeline segment 0 `false` exited with unaccepted status 1",
+            .argv = null,
+        },
+        .{ .source = "run false", .summary = "`false` exited 1", .argv = "false" },
+    }) |case| {
+        const ran = try runCounted(arena, case.source, &.{.{ "PATH", "/usr/bin:/bin" }});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expectEqualStrings("", ran.stdout);
+        const details = if (case.argv) |argv| try std.fmt.allocPrint(arena, "\ncwd: {s}\nargv: {s}", .{ cwd, argv }) else "";
+        const expected = try std.fmt.allocPrint(arena, "err: {s}{s}\nexecutable: zxsh\nat t.xsh:", .{ case.summary, details });
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, expected));
+    }
+}
+
+test "caught pipeline failures retain their kind and full exit message" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let failed = try run.text true | run false
+        \\test.error_kind(failed, "pipeline-failure")
+        \\if let Err(e) = failed { print $e.message }
+    , &.{.{ "PATH", "/usr/bin:/bin" }});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    const cwd = try std.process.currentPathAlloc(testing.io, arena);
+    try testing.expectEqualStrings(try std.fmt.allocPrint(arena, "pipeline segment 1 `false` exited with status 1\ncwd: {s}\nargv: false\n", .{cwd}), ran.stdout);
+}
+
+test "pipeline verifier rejects a statement without a final stdout redirect" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let output = run.bytes true | run cat\n");
+    var changed = try Mutable.init(arena, program);
+    changed.code[changed.find(0, .run_pipeline_capture)].d = ir.none;
+    try expectRejected(arena, changed.program(), "bad redirected pipeline");
 }
 
 test "captured run pipelines stream bytes and collect all stage stderr" {

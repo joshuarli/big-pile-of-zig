@@ -7366,13 +7366,18 @@ const Machine = struct {
                 break :label_text "spawn";
             },
         };
+        message.writer.writeByte('\n') catch return error.OutOfMemory;
+        try self.appendInvocation(&message, argv);
+        return .{ .label = label, .detail = .fromText(message.written()), .process_exit = if (kind == .exited) kind.exited else null };
+    }
+
+    fn appendInvocation(self: *Machine, message: *std.Io.Writer.Allocating, argv: []const []const u8) error{OutOfMemory}!void {
         const cwd = try self.commandDirectory();
-        message.writer.print("\ncwd: {s}\nargv: ", .{cwd}) catch return error.OutOfMemory;
+        message.writer.print("cwd: {s}\nargv: ", .{cwd}) catch return error.OutOfMemory;
         for (argv, 0..) |arg, i| {
             if (i != 0) message.writer.writeByte(' ') catch return error.OutOfMemory;
             writeQuoted(&message.writer, arg) catch return error.OutOfMemory;
         }
-        return .{ .label = label, .detail = .fromText(message.written()), .process_exit = if (kind == .exited) kind.exited else null };
     }
 
     fn renderCleanupFailureFor(self: *Machine, primary: Failure, worker: ?*const WorkerFault) Error![]const u8 {
@@ -26652,7 +26657,8 @@ const Machine = struct {
 
     fn runPipelineCapture(self: *Machine, s: []Slot, inst: ir.Inst, result_type: ir.Type) (Error || error{Failed, WithinExpired})!void {
         const io = self.host.io;
-        const kind: ir.RunForm = @enumFromInt(inst.d);
+        const redirected = inst.d == ir.none;
+        const kind: ir.RunForm = if (redirected) .bytes else @enumFromInt(inst.d);
         const capture_stderr = kind == .capture_text or kind == .capture_bytes;
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
@@ -26852,11 +26858,19 @@ const Machine = struct {
         }
         if (rejected orelse broken_pipe) |index| {
             const stage = stages[index];
-            const message = switch (stage.term) {
-                .exited => |code| try std.fmt.allocPrint(self.arena, "pipeline segment {d} `{s}` exited with {s}status {d}", .{ index, stage.argv[0], if (stage.accept != null) "unaccepted " else "", code }),
-                .signal, .stopped => |signal| try std.fmt.allocPrint(self.arena, "pipeline segment {d} `{s}` was terminated by signal {d}", .{ index, stage.argv[0], signal }),
-            };
-            return self.fail(.{ .process = .{ .kind = "pipeline-failure", .message = message, .span = inst.span } });
+            var message: std.Io.Writer.Allocating = .init(self.arena);
+            message.writer.print("pipeline segment {d} `{s}` ", .{ index, stage.argv[0] }) catch return error.OutOfMemory;
+            switch (stage.term) {
+                .exited => |code| message.writer.print("exited with {s}status {d}", .{ if (stage.accept != null) "unaccepted " else "", code }) catch return error.OutOfMemory,
+                .signal, .stopped => |signal| message.writer.print("was terminated by signal {d}", .{signal}) catch return error.OutOfMemory,
+            }
+            // Capture policies reject before XSH attaches invocation details.
+            // Format here while the selected stage's argv is still alive.
+            if (redirected or kind == .status or !explicit_accept) {
+                message.writer.writeByte('\n') catch return error.OutOfMemory;
+                try self.appendInvocation(&message, stage.argv);
+            }
+            return self.fail(.{ .process = .{ .kind = "pipeline-failure", .message = message.written(), .span = inst.span } });
         }
         const status: ProcessStatus = switch (first_failure orelse first_sigpipe orelse captured.term) {
             .exited => |code| .{ .exited = code },
@@ -28101,12 +28115,7 @@ const Machine = struct {
             .command => |c| {
                 const name = c.argv[0];
                 var details: std.Io.Writer.Allocating = .init(self.arena);
-                const cwd = try self.commandDirectory();
-                try details.writer.print("cwd: {s}\nargv: ", .{cwd});
-                for (c.argv, 0..) |arg, i| {
-                    if (i != 0) try details.writer.writeByte(' ');
-                    try writeQuoted(&details.writer, arg);
-                }
+                try self.appendInvocation(&details, c.argv);
                 try details.writer.writeByte('\n');
                 const in_producer = self.frames.items[self.frames.items.len - 1].stream != null;
                 const needs_excerpt = if (in_producer) self.streamFailureNeedsExcerpt() else crossed;
@@ -28148,7 +28157,13 @@ const Machine = struct {
                     try w.print("err[runtime.error]: {s}\n", .{p.message});
                     try diag.excerpt(w, source, self.p.spans[p.span], "");
                 }
-                if (std.mem.eql(u8, p.kind, "unexpected-exit")) {
+                if (std.mem.eql(u8, p.kind, "pipeline-failure")) {
+                    // Only the traceback abbreviates ordinary exit statuses.
+                    const marker = " exited with status ";
+                    if (std.mem.indexOf(u8, p.message, marker)) |at| {
+                        try w.print("err: {s} exited {s}\n", .{ p.message[0..at], p.message[at + marker.len ..] });
+                    } else try w.print("err: {s}\n", .{p.message});
+                } else if (std.mem.eql(u8, p.kind, "unexpected-exit")) {
                     try w.print("err: {s}\n", .{p.message});
                 } else try w.print("err: {s}: {s}\n", .{ p.kind, p.message });
                 span = p.span;
@@ -29055,7 +29070,7 @@ fn writeQuoted(w: *std.Io.Writer, arg: []const u8) std.Io.Writer.Error!void {
     if (safe) return w.writeAll(arg);
     try w.writeByte('\'');
     for (arg) |c| {
-        if (c == '\'') try w.writeAll("'\"'\"'") else try w.writeByte(c);
+        if (c == '\'') try w.writeAll("'\\''") else try w.writeByte(c);
     }
     try w.writeByte('\'');
 }

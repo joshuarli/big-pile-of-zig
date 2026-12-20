@@ -348,6 +348,8 @@ pub const Op = enum(u16) {
     /// a = dst, b = extra index laid out as `run`'s, c = RunFlags,
     /// d = ast.RunForm
     run_capture,
+    /// d = RunForm, or none for a redirected statement. The latter
+    /// discards its bytes and reports failures as a plain pipeline.
     run_pipeline_capture,
     /// a = dst Bool, b = Status, c = StatusTest, d = the Int exit code for
     /// `exited_with`

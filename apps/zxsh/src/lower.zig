@@ -3970,7 +3970,7 @@ const Lowerer = struct {
                 .a = dst,
                 .b = try self.list(slots.items),
                 .c = try self.list(shapes.items),
-                .d = @intFromEnum(runForm(capture.form)),
+                .d = if (capture.redirected_statement) ir.none else @intFromEnum(runForm(capture.form)),
                 .span = try self.span(e.span),
             });
             return if (capture.redirected_statement) ir.none else dst;

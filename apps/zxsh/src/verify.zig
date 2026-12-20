@@ -1908,7 +1908,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (pure or inst.span == ir.none) return "bad captured pipeline";
             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const result = s.typeOf(inst.a) orelse return "bad captured pipeline result";
-            switch (std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad captured pipeline form") {
+            const pipeline_form: ir.RunForm = if (inst.d == ir.none) .bytes else std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad captured pipeline form";
+            switch (pipeline_form) {
                 .status => if (result != .process_status) return "bad pipeline status result",
                 .text => if (result != .str) return "bad captured pipeline result",
                 .bytes => if (result != .bytes) return "bad captured pipeline result",
@@ -1928,6 +1929,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             var i: usize = 0;
             while (i < stages.len) : (i += 2) {
                 const flags: ir.RunFlags = @bitCast(stages[i]);
+                if (inst.d == ir.none and (flags.stdin != .none or flags.stderr != .none or
+                    (flags.stdout != .none) != (i + 2 == stages.len))) return "bad redirected pipeline";
                 if (flags.unused != 0 or flags.duplication != .none or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
                     (i != 0 and (flags.stdin != .none or flags.cpumax))) return "bad pipeline flags";
                 const len = stages[i + 1];
