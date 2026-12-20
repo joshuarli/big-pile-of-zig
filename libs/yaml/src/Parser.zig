@@ -90,6 +90,8 @@ pub const Event = struct {
     };
 
     pub const Scalar = struct {
+        /// First character after any properties and separation. Null for an implicit empty scalar.
+        token_start: ?Mark = null,
         properties: Properties = .{},
         value: []const u8,
         style: ScalarStyle,
@@ -475,7 +477,7 @@ fn parseNodeContent(p: *Parser, context: NodeContext, token: *const Token, start
         .scalar => |scalar| {
             p.skip();
             p.pop();
-            return event(start, token.end, .{ .scalar = .{ .properties = properties, .value = scalar.value, .style = scalar.style } });
+            return event(start, token.end, .{ .scalar = .{ .token_start = token.start, .properties = properties, .value = scalar.value, .style = scalar.style } });
         },
         .flow_sequence_start => {
             p.skip();

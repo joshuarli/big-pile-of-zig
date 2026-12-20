@@ -110,8 +110,8 @@ PASSING = PROGRESS / 'passing.txt'
 CHECK_TIMEOUT = 60.0
 TEST_TIMEOUT = 60.0
 UNSUPPORTED_SUFFIX = ' is not supported by zxsh yet'
-REFUSED_CALL = 'yaml.compose("{}")'
-REFUSED_NAMED_CALL = 'yaml.compose(text: "{}")'
+REFUSED_CALL = 'syntax.inspect("", false)'
+REFUSED_NAMED_CALL = 'syntax.inspect(source: "", include_groups: false)'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
 # Per stream, enforced while the process runs.
@@ -3427,7 +3427,7 @@ def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple
     that zxsh refuses. REFUSED_CALL is that call, and both authored case files spell it as an escaped byte
     string. Rust checks it clean in a [net, error] proc, an [io, error] proc and an unannotated proc, so it
     needs no effect; every linux.* call, which Z6 owns, requires the process effect and fails the [net, error]
-    proc. When zxsh supports yaml.compose, change both call forms, the two case files and the
+    proc. When zxsh supports syntax.inspect, change both call forms, the two case files and the
     exact-id witness to another effect-free call that Rust can also execute successfully."""
     return native_case_controls(reference, tool, base, 'cases/bpoz202/check-preparation.xsh', {
         'refused_net': 'unsupported',
@@ -3474,7 +3474,7 @@ def preparation_output_control(reference: Path, tool: Path, base: Path) -> bool:
               b'  let status = run.status xsh invalid.xsh\n'
               b'  assert status.exited_with(2)\n'
               b'}\n',
-        'refused.xsh': f'proc refused() [net, error] {{\n  let _ = {REFUSED_CALL}?\n  let _ = {REFUSED_NAMED_CALL}?\n}}\n'.encode(),
+        'refused.xsh': f'proc refused() [net, error] {{\n  let _ = {REFUSED_CALL}\n  let _ = {REFUSED_NAMED_CALL}\n}}\n'.encode(),
         'invalid.xsh': b'let n: Int = "bad"\n',
     }
     events = base / 'events.jsonl'
