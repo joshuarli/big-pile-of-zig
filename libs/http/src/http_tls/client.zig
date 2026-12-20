@@ -37,12 +37,12 @@ pub const automatic_alpn = [_][]const u8{ "h2", "http/1.1" };
 
 /// A cancellation hook for one connection. It runs on the task driving the
 /// TLS state, never concurrently with it, and at least every 100 ms while a
-/// read waits. Returning true ends the handshake, or the pending read, with
+/// read waits or, on Linux, a write waits. True ends the pending operation with
 /// `error.Canceled`. `context` must outlive the connection, because the hook
 /// stays installed for its lifetime.
 pub const Cancel = struct {
     context: *anyopaque,
-    /// True ends the handshake or the pending read.
+    /// True ends the pending operation.
     shouldCancel: *const fn (context: *anyopaque) bool,
 };
 
@@ -101,12 +101,11 @@ pub const Connection = struct {
         /// accepts; the caller decides what protocol that means. The slice is
         /// borrowed for the connection's lifetime.
         alpn: []const []const u8 = &automatic_alpn,
-        /// Absolute monotonic deadline for the handshake and subsequent reads.
+        /// Absolute monotonic deadline for the handshake, reads and Linux writes.
         deadline: time.OptionalTimestamp = .none,
         /// Consulted between handshake steps, between application reads, and
-        /// while a read waits, so a caller can abandon a black-holed handshake
-        /// or stop a stream it is blocked on. `context` must outlive the
-        /// connection.
+        /// while waiting for input or, on Linux, output. `context` must outlive
+        /// the connection.
         cancel: ?Cancel = null,
     };
 
@@ -182,8 +181,8 @@ pub const Connection = struct {
         return self.inner.writeError();
     }
 
-    /// Set the absolute monotonic deadline for subsequent read waits and clear
-    /// the previous expiry. Socket writes are not deadline-bounded here.
+    /// Set the absolute monotonic deadline for reads and, on Linux, writes.
+    /// Clears the previous expiry.
     pub fn setDeadline(self: *Connection, deadline: time.OptionalTimestamp) void {
         // The released TLS adapter retains an optional i96. Widening a compact
         // nonnegative timestamp is exact, and its public unit stays on stdx.
@@ -319,7 +318,7 @@ fn connectorConnect(ptr: *anyopaque, context: transport.Context) anyerror!transp
     };
     errdefer wrapped.tls.deinit();
     wrapped.tls.setDeadline(context.deadline);
-    // Past the handshake, the same hook covers reads on the live connection.
+    // Past the handshake, the same hook covers transfers on the live connection.
     wrapped.cancel.phase = .transfer;
 
     wrapped.protocol = negotiatedProtocol(wrapped.tls.selectedAlpn(), self.config.alpn) orelse
@@ -328,7 +327,7 @@ fn connectorConnect(ptr: *anyopaque, context: transport.Context) anyerror!transp
 }
 
 /// Bridges the connector's phase-aware hook to the transport's: the handshake
-/// reports `.handshake`, a live read reports `.transfer`, and the polarity
+/// reports `.handshake`, a live transfer reports `.transfer`, and the polarity
 /// flips because `transport.Progress` returns true to keep going. It lives in
 /// the connection because the transport holds the pointer for its lifetime.
 const TransportCancel = struct {
