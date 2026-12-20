@@ -3987,11 +3987,13 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
         print(f'{"ok  " if ok else "FAIL"} control native-reference-{binary.name}-drift')
         failures += not ok
     checkout = staging_checkout()
+    check_linux_scratch({'native_run': {'tmpdir': '/home/compat/project/.work/tmp'}})
+    print('ok   control native-staging-workspace-reference-scratch')
     staging = (
         ('missing-reference-scratch', lambda: check_linux_scratch({}), 'Linux reference requires an absolute'),
         ('relative-reference-scratch', lambda: check_linux_scratch({'native_run': {'tmpdir': 'scratch'}}),
          'Linux reference requires an absolute'),
-        ('system-reference-scratch', lambda: check_linux_scratch({'native_run': {'tmpdir': '/var/../tmp/run'}}),
+        ('system-reference-scratch', lambda: check_linux_scratch({'native_run': {'tmpdir': '/tmp/a/../run'}}),
          'Linux reference scratch must be outside /tmp'),
         ('socket-path-too-long', lambda: check_native_socket_path(directory / ('a' * 100)),
          'native staging path cannot fit Unix sockets'),
@@ -4019,7 +4021,7 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
         remove_tree(setgid_parent)
     print(f'{"ok  " if ok else "FAIL"} control native-staging-setgid-parent')
     failures += not ok
-    return len(controls) + len(binaries) + len(staging) + 1, failures
+    return len(controls) + len(binaries) + len(staging) + 2, failures
 
 
 def main() -> int:

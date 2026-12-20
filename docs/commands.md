@@ -339,8 +339,8 @@ docker exec "$ZXSH_PARITY_FIXTURE_CONTAINER" sh -ec \
 ```
 
 From the clean checkout root, run the suite as the non-root container user
-`compat` (uid 1000). Set `scratch` to an absolute, writable directory in the
-workspace's `.work/tmp`. XSH's `dev/tests/test-consolidation-prepare.xsh`
+`compat` (uid 1000). Set `scratch` to an absolute, writable directory outside
+`/tmp`, such as the workspace's `.work/tmp`. XSH's `dev/tests/test-consolidation-prepare.xsh`
 rejects artifacts under `/tmp`. Record the absolute directory outside
 `/tmp` in the reference provenance at `environment.native_run.tmpdir`.
 
