@@ -1330,7 +1330,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "extra_args", .arg = .str_list },
     } },
     .applet_sulogin_session = .{ .owner = .module, .module = "applet", .name = "sulogin_session", .output = .int, .effects = process, .params = &.{.{ .name = "user", .arg = .user_record }} },
-    .user_current = .{ .owner = .module, .module = "user", .name = "current", .output = .user_record, .effects = fs, .params = &.{} },
+    .user_current = .{ .owner = .module, .module = "user", .name = "current", .output = .user_record, .effects = fs, .worker_supported = true, .params = &.{} },
     .user_add = .{ .owner = .module, .module = "user", .name = "add", .output = .user_record, .effects = fs, .params = &.{
         .{ .name = "name", .arg = .str },
         .{ .name = "uid", .arg = .int, .optional = true },
@@ -1339,7 +1339,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "shell", .arg = .path, .optional = true },
         .{ .name = "gecos", .arg = .str, .optional = true },
     } },
-    .user_lookup = .{ .owner = .module, .module = "user", .name = "lookup", .output = .user_record, .effects = fs, .params = &.{.{ .name = "name", .arg = .str }} },
+    .user_lookup = .{ .owner = .module, .module = "user", .name = "lookup", .output = .user_record, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "name", .arg = .str }} },
     .user_by_uid = .{ .owner = .module, .module = "user", .name = "by_uid", .output = .user_record, .effects = fs, .params = &.{.{ .name = "uid", .arg = .int }} },
     .user_groups = .{ .owner = .module, .module = "user", .name = "groups", .output = .int_list, .effects = fs, .params = &.{
         .{ .name = "name", .arg = .str },

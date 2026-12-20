@@ -1194,8 +1194,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
             }
             const download = request.transfer.download;
             if (download.atomic) {
-                if (progress) |hook| if (!hook.run(.transfer)) return .{ .failure = refuse("net-write", "download canceled") };
-                if (try staged.publish(arena, download.dest, download.overwrite)) |refused| return .{ .failure = refused };
+                if (try staged.publish(arena, download.dest, download.overwrite, progress)) |refused| return .{ .failure = refused };
             } else staged.keep();
         } else {
             collected = switch (try collectBody(&exchange, &response, request.max_body_bytes, request.truncate_body)) {
@@ -1329,9 +1328,10 @@ const Output = struct {
         return null;
     }
 
-    fn publish(self: *Output, arena: Allocator, dest: []const u8, overwrite: bool) Error!?Failure {
+    fn publish(self: *Output, arena: Allocator, dest: []const u8, overwrite: bool, progress: ?Progress) Error!?Failure {
         self.close();
         const target = try arena.dupeSentinel(u8, dest, 0);
+        if (progress) |hook| if (!hook.run(.transfer)) return refuse("net-write", "download canceled");
         if (overwrite) {
             if (std.posix.errno(std.c.rename(self.path, target)) != .SUCCESS) return osRefusal(arena, "net-rename", std.posix.errno(@as(c_int, -1)));
         } else {
@@ -1398,6 +1398,44 @@ fn createDirAll(arena: Allocator, path: []const u8) Error!?std.posix.E {
         },
         else => |code| return if (isDirectory(c_path)) null else code,
     }
+}
+
+test "cancellation prevents staging and publishing a completed download" {
+    const testing = std.testing;
+    var memory = std.heap.ArenaAllocator.init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.joinZ(arena, &.{ root, "artifact" });
+    const download: Download = .{ .dest = path, .atomic = true, .overwrite = true };
+    var client = Client.init(testing.allocator);
+    defer client.deinit();
+    const stopped: Progress = .{ .context = &client, .step = struct {
+        fn stop(_: *anyopaque, _: Phase) bool {
+            return false;
+        }
+    }.stop };
+    switch (try prepareDestination(&client, arena, download, stopped)) {
+        .failure => |failure| try testing.expectEqualStrings("net-write", failure.kind),
+        .output => |value| {
+            var unexpected = value;
+            unexpected.discard();
+            return error.TestUnexpectedResult;
+        },
+    }
+    try testing.expectEqual(@as(u64, 0), client.next_download.load(.monotonic));
+    var staged = (try prepareDestination(&client, arena, download, null)).output;
+    const temporary = staged.path;
+    {
+        defer staged.discard();
+        try testing.expect(exists(temporary));
+        const failure = (try staged.publish(arena, path, true, stopped)).?;
+        try testing.expectEqualStrings("net-write", failure.kind);
+        try testing.expect(!exists(path));
+    }
+    try testing.expect(!exists(temporary));
 }
 
 fn prepareDestination(client: *Client, arena: Allocator, download: Download, progress: ?Progress) Error!union(enum) { output: Output, failure: Failure } {
