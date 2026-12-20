@@ -107,6 +107,7 @@ pub const LinuxSocket = struct {
         const started = std.Io.Clock.Timestamp.now(io, .awake);
         var replies: std.ArrayList(netlink.Message) = .empty;
         var buffer: std.ArrayList(u8) = .empty;
+        var budget: usize = max_receive;
         while (true) {
             const elapsed = started.durationTo(.now(io, .awake)).raw.toMilliseconds();
             const remaining = timeout_ms -| @as(u64, @intCast(@max(0, elapsed)));
@@ -123,32 +124,38 @@ pub const LinuxSocket = struct {
             if (linux.errno(size) == .INTR) continue;
             if (linux.errno(size) != .SUCCESS) return .{ .errno = linux.errno(size) };
             if (size == 0) return .{ .errno = .BADMSG };
+            if (size > netlink.max_datagram or size > budget) return .{ .errno = .MSGSIZE };
+            budget -= size;
             try buffer.resize(scratch, size);
             const n = linux.recvfrom(fd, buffer.items.ptr, size, linux.MSG.TRUNC | linux.MSG.DONTWAIT, null, null);
             if (linux.errno(n) == .INTR) continue;
             if (linux.errno(n) != .SUCCESS) return .{ .errno = linux.errno(n) };
             if (n > size) return .{ .errno = .MSGSIZE };
-            var bytes = buffer.items[0..n];
+            if (n == 0) return .{ .errno = .BADMSG };
+            const messages = netlink.decodeMessages(scratch, buffer.items[0..n], n / netlink.header_len + 1) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return .{ .errno = .BADMSG },
+            };
             var finished = false;
-            while (bytes.len >= netlink.header_len) {
-                const header = netlink.decodeHeader(bytes) catch return .{ .errno = .BADMSG };
-                const body = bytes[netlink.header_len..header.len];
-                bytes = bytes[@min(bytes.len, std.mem.alignForward(usize, header.len, 4))..];
+            for (messages) |message| {
+                const header = message.header;
+                const body = message.payload;
                 if (header.seq != seq or header.kind == netlink.constants.value("NLMSG_NOOP").?) continue;
                 if (header.kind == netlink.constants.value("NLMSG_DONE").? or header.kind == netlink.constants.value("NLMSG_ERROR").?) {
                     if (body.len >= 4) {
                         const status = std.mem.readInt(i32, body[0..4], .little);
+                        if (status > 0 or status < -65535) return .{ .errno = .BADMSG };
                         if (status < 0) {
-                            const code = std.math.cast(u16, @abs(status)) orelse return .{ .errno = .BADMSG };
+                            const code: u16 = @intCast(-status);
                             return .{ .errno = @enumFromInt(code) };
                         }
-                    } else if (header.kind == netlink.constants.value("NLMSG_ERROR").?) return .{ .errno = .BADMSG };
+                    } else if (body.len != 0 or header.kind == netlink.constants.value("NLMSG_ERROR").?) return .{ .errno = .BADMSG };
                     finished = true;
                 } else {
                     const multi: u16 = @intCast(netlink.constants.value("NLM_F_MULTI").?);
                     const ack: u16 = @intCast(netlink.constants.value("NLM_F_ACK").?);
                     if (header.flags & multi == 0 and flags & ack == 0) finished = true;
-                    try replies.append(scratch, .{ .header = header, .payload = try scratch.dupe(u8, body) });
+                    try replies.append(scratch, message);
                 }
             }
             if (finished) return .{ .messages = replies.items };
