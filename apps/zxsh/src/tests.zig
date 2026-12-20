@@ -1324,6 +1324,32 @@ test "text and byte repetition preserve slices and reject oversized results" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "unit result fallback skips the handler on success and propagates typed failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Step = Bad(message: Str)
+        \\pure step(fail: Bool) -> Result[Unit, Step] {
+        \\  if fail { return Err(Step.Bad("stopped")) }
+        \\}
+        \\pure length(fail: Bool) -> Int {
+        \\  step(fail) ?? { |_|
+        \\    step(true)
+        \\    step(false)?
+        \\  }
+        \\  1
+        \\}
+        \\print ${length(false)}
+        \\let caught = try { length(true) }
+        \\print ${caught is Err(_)}
+        \\print ${length(true)}
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("1\ntrue\n", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "Step.Bad: stopped") != null);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "plain propagation and fallback evaluate the receiver once and skip the alternative" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -6041,11 +6067,17 @@ test "a forward constant must finish its own constructor inference before anothe
     const arena = state.allocator();
     const schema = "type Box[T] = {value: T}\n";
     for ([_][]const u8{
-        "const outer = Box(value: inner)\nconst inner = Box(value: 1)\n",
-        "const outer = Box(value: inner.value)\nconst inner = Box(value: 1)\n",
-        "const outer = Box(value: alias)\nconst alias = inner\nconst inner = Box(value: 1)\n",
-        "type Plain = {value: Int}\nconst outer = Plain(value: inner.value)\nconst inner = Box(value: 1)\n",
-    }) |source| try expectFirstCode(arena, try std.mem.concat(arena, u8, &.{ schema, source }), "check.const");
+        "const outer = Box(value: inner)\nconst inner = Box(value: 1)\nprint ${outer.value.value}\n",
+        "const outer = Box(value: inner.value)\nconst inner = Box(value: 1)\nprint ${outer.value}\n",
+        "const outer = Box(value: alias)\nconst alias = inner\nconst inner = Box(value: 1)\nprint ${outer.value.value}\n",
+        "type Plain = {value: Int}\nconst outer = Plain(value: inner.value)\nconst inner = Box(value: 1)\nprint ${outer.value}\n",
+    }) |source| {
+        const result = try runCounted(arena, try std.mem.concat(arena, u8, &.{ schema, source }), &.{});
+        try testing.expectEqual(@as(u8, 0), result.status);
+        try testing.expectEqualStrings("1\n", result.stdout);
+        try testing.expectEqual(@as(u64, 0), result.stats.live_bytes);
+    }
+    try expectFirstCode(arena, schema ++ "const outer: Box[List[Int]] = Box(value: inner)\nconst inner = []\n", "check.const");
     const ran = try runCounted(arena, schema ++
         \\const first = Box(value: later.value)
         \\const later: Box[Int] = Box(value: 4)
@@ -6976,6 +7008,7 @@ test "local bindings may share standard module names unless they hide a module r
         "for map in [1] {\n}\n",
         "proc f(path: Int) {\n}\n",
         "let map = {get: 1}\nlet value = map.get\n",
+        "type Row = {value: Int}\nlet csv: Row? = Row(value: 1)\nprint f\"{csv?.value ?? 0}\"\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
@@ -6987,6 +7020,14 @@ test "local bindings may share standard module names unless they hide a module r
             const at = r.source.position(r.diagnostics[0].span.start);
             try testing.expectEqual(@as(u32, 1), at.line);
             try testing.expectEqual(@as(u32, 1), at.column);
+        },
+    }
+    switch (try zxsh.prepare(arena, "t.xsh", "type Row = {decode: Int}\nlet csv: Row? = Row(decode: 1)\nprint f\"{csv?.decode ?? 0}\"\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.standard-module-shadow", r.diagnostics[0].code);
+            try testing.expectEqualStrings("csv?.decode", r.source.slice(r.diagnostics[0].span));
         },
     }
     switch (try zxsh.prepare(arena, "t.xsh", "let net = {request: 1}\nlet value = net.request\n", .run)) {
@@ -14797,6 +14838,29 @@ test "nested unsupported diagnostics refuse the enclosing test" {
     try testing.expect(outcomes[3] == .passed);
 }
 
+test "test temporary paths share the parent sequence across parallel workers" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test workers { |ctx|
+        \\  let source = "echo $0"
+        \\  let parent = test.expect(ctx, source, status: 0)?.stdout
+        \\  let paths = [1, 2] |> par-map(jobs: 2) { |_|
+        \\    test.expect(ctx, source, status: 0)?.stdout
+        \\  }
+        \\  assert parent not in paths
+        \\  assert paths[0] != paths[1]
+        \\  assert test.temp_path(ctx).name() == "tmp-4"
+        \\}
+    , root, .fromSeconds(60));
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
 test "test temporary helpers name and create resources like xsh" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -17111,6 +17175,22 @@ test "deferred assertions are checked in their callable context" {
     }
 }
 
+test "errdefer distinguishes final status values from explicit exit and cleanup failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const head = "defer { print \"defer\" }\nerrdefer { print \"errdefer\" }\n";
+    inline for (.{ "4", "4 as UInt", "proc main() -> Int { 4 }", "exit 4" }) |tail| {
+        const ran = try runCounted(state.allocator(), head ++ tail ++ "\n", &.{});
+        try testing.expectEqual(@as(u8, 4), ran.status);
+        try testing.expectEqualStrings(if (std.mem.eql(u8, tail, "exit 4")) "errdefer\ndefer\n" else "defer\n", ran.stdout);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+    const failed = try runCounted(state.allocator(), head ++ "defer { error.fail(\"cleanup failed\")? }\n4\n", &.{});
+    try testing.expectEqual(@as(u8, 3), failed.status);
+    try testing.expectEqualStrings("errdefer\ndefer\n", failed.stdout);
+    try testing.expectEqual(@as(u64, 0), failed.stats.live_bytes);
+}
+
 test "an exit in defer does not replace an explicit exit" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -17558,7 +17638,7 @@ test "search path extension is a manual hint only for the same variable" {
     try testing.expectEqualStrings(source, fixed);
 }
 
-test "lint fixes scoped interpolation, statement exits and configured stage wrappers" {
+test "lint leaves interpolation manual and fixes statement exits and configured stage wrappers" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -17573,9 +17653,44 @@ test "lint fixes scoped interpolation, statement exits and configured stage wrap
         \\print $title $joined $inert $missing $call $escaped
         \\
     ;
-    const inputs = [_]struct { rules: []const u8, before: []const u8, after: []const u8 }{
+    const spreads =
+        \\type Row = {name: Str, size: Int}
+        \\let base = {name: "x", size: 1}
+        \\let changed: Row = {...base, size: 2}
+        \\let size = 3
+        \\let shorthand: Row = {...base, size}
+        \\let named = {name: "y"}
+        \\let fresh: Row = {...named, size: 4}
+        \\assert changed.size == 2 and shorthand.size == 3 and fresh.size == 4
+        \\
+    ;
+    const inputs = [_]struct { rules: []const u8, before: []const u8, after: []const u8, manual: usize = 0 }{
+        .{ .rules = "lint.prefer-record-constructor", .before = spreads, .after = spreads, .manual = 1 },
+        .{
+            .rules = "lint.declare-export-signature",
+            .before = "##! Test.\n## Current time.\nexport proc clock() { time.now() }\n",
+            .after = "##! Test.\n## Current time.\nexport proc clock() [time] -> Result[Int, Error] { time.now() }\n",
+        },
+        .{
+            .rules = "lint.redundant-optional-fallback",
+            .before =
+            \\pure present(value: Int?, codes: List[Int]) -> Bool {
+            \\  value != null and (value ?? 0) in codes
+            \\}
+            \\pure other(value: Int?) -> Int { value ?? 0 }
+            \\
+            ,
+            .after =
+            \\pure present(value: Int?, codes: List[Int]) -> Bool {
+            \\  value != null and value in codes
+            \\}
+            \\pure other(value: Int?) -> Int { value ?? 0 }
+            \\
+            ,
+        },
         .{
             .rules = "lint.missing-f-prefix,lint.prefer-const",
+            .manual = 2,
             .before =
             \\let person = {name: "n"}
             \\let dir = p"/tmp"
@@ -17586,8 +17701,8 @@ test "lint fixes scoped interpolation, statement exits and configured stage wrap
             .after =
             \\const person = {name: "n"}
             \\const dir = p"/tmp"
-            \\let title = f"{person.name}"
-            \\let joined = fp"{dir}/part"
+            \\let title = "{person.name}"
+            \\let joined = p"{dir}/part"
             \\const inert = r"{person.name}"
             \\let missing = "{person.name} {unbound}"
             \\const call = "{person.name.len()}"
@@ -17621,12 +17736,14 @@ test "lint fixes scoped interpolation, statement exits and configured stage wrap
     };
     for (inputs) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = case.before });
-        for (0..2) |_| {
+        for (0..2) |pass| {
             const fixed = try std.process.run(arena, testing.io, .{
                 .argv = &.{ tool, "lint", "--fix", "--only", case.rules, "main.xsh" },
                 .cwd = .{ .dir = tmp.dir },
             });
-            try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, fixed.term);
+            const remaining = case.manual != 0 and (pass == 1 or std.mem.eql(u8, case.before, case.after));
+            try testing.expectEqual(std.process.Child.Term{ .exited = @intFromBool(remaining) }, fixed.term);
+            if (remaining) try testing.expectEqual(case.manual, std.mem.count(u8, fixed.stderr, case.rules[0..(std.mem.indexOfScalar(u8, case.rules, ',') orelse case.rules.len)]));
             try testing.expectEqualStrings(case.after, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
         }
     }

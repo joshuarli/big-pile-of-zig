@@ -996,6 +996,7 @@ pub const Facts = struct {
     main_spreads: std.AutoHashMapUnmanaged(u32, bool) = .empty,
     eager_result_uses: std.AutoHashMapUnmanaged(u32, void) = .empty,
     plain_propagations: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    proven_optional_receivers: std.AutoHashMapUnmanaged(u32, void) = .empty,
     plain_result_subjects: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     host_calls: std.AutoHashMapUnmanaged(u32, host.Call) = .empty,
     user_record: ?Type = null,
@@ -1663,7 +1664,6 @@ const Checker = struct {
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     const_default_module: ?u32 = null,
-    in_const_constructor: bool = false,
     unknown_expressions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     source: Source,
     diags: *diag.List,
@@ -7310,7 +7310,15 @@ const Checker = struct {
 
     fn hasInferredProcCompletion(self: *Checker, info: FuncInfo) error{OutOfMemory}!bool {
         const declaration = info.decl;
-        if (declaration.kind != .proc or declaration.ret != null or declaration.exported or declaration.cli) return false;
+        if (declaration.kind != .proc or declaration.ret != null or declaration.cli) return false;
+        if (declaration.exported) {
+            const body = declaration.body.stmts;
+            if (body.len != 1 or body[0].kind != .expr) return false;
+            return switch (unparen(body[0].kind.expr).kind) {
+                .int, .uint, .float, .duration, .boolean, .string, .path, .bytes, .method => true,
+                else => false,
+            };
+        }
         if (containsStatement(declaration.body, propagatingRunStatement)) return true;
         const stmts = declaration.body.stmts;
         if (stmts.len == 0) return false;
@@ -11990,15 +11998,6 @@ const Checker = struct {
                 result = .{ .failed = .{ .span = expr.span, .message = "constant data exceeds the preparation limit", .size_limit_exceeded = true } };
             }
         }
-        if (result == .value and self.in_const_constructor and c.declared == null) {
-            // XSH settles a constructor group's type variables only after
-            // its outermost call. A forward declaration needs its type now.
-            var root = unparen(expr);
-            while (root.kind == .field) root = unparen(root.kind.field.target);
-            if (self.genericSchemaCall(root)) {
-                result = .{ .failed = .{ .span = c.stmt.span, .message = "const empty containers require a concrete type annotation" } };
-            }
-        }
         const done = &self.constants.items[index];
         switch (result) {
             .value => |v| {
@@ -12504,9 +12503,6 @@ const Checker = struct {
     }
 
     fn constRecordConstructor(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg, depth: u32) error{OutOfMemory}!ConstResult {
-        const outer = self.in_const_constructor;
-        self.in_const_constructor = true;
-        defer self.in_const_constructor = outer;
         const unsupported_form: ConstResult = .{ .failed = .{ .span = e.span, .code = "zxsh.unsupported", .message = "this constant form is not supported by zxsh yet" } };
         const outside: ConstResult = .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } };
         if (self.type_decls.items[index].stmt.kind.type_decl.parameters.len != 0) return self.constGenericConstructor(e, args, named, depth);
@@ -12628,9 +12624,6 @@ const Checker = struct {
         const runtime: ConstResult = .{ .failed = .{ .span = expression.span, .message = "const cannot reference a runtime binding" } };
         if (depth > max_const_depth) return null;
         if (inside and (expression.kind == .name or (expression.kind == .field and expression.kind.field.target.kind == .name))) {
-            const outer = self.in_const_constructor;
-            self.in_const_constructor = true;
-            defer self.in_const_constructor = outer;
             const prepared = try self.constExpr(expression, depth);
             return if (prepared == .failed) prepared else null;
         }
@@ -14563,6 +14556,7 @@ const Checker = struct {
                 return .bool;
             },
             .field => |f| {
+                try self.checkShadowedModuleRead(f.target, f.name, e.span);
                 if (f.access == .guarded) return self.checkGuardedSelection(e, f.target);
                 if (f.target.kind == .name and std.mem.eql(u8, f.target.kind.name, "fs") and
                     std.mem.eql(u8, f.name, "ls") and self.lookup("fs") == null)
@@ -14571,7 +14565,6 @@ const Checker = struct {
                         "Use the standard module call `fs.children(...)`; standard API members are not first-class callable values.");
                     return .poison;
                 }
-                try self.checkShadowedModuleRead(f.target, f.name, e.span);
                 if (self.envTypedNamespace(e)) |namespace| return self.checkEnvTypedRead(e, namespace);
                 if (f.target.kind == .name) {
                     if (self.unknownModuleNamespace(f)) {
@@ -24467,6 +24460,8 @@ const Checker = struct {
                 if (lhs == .poison) return .poison;
                 if (proven_fallback) {
                     if (lhs != .uint or rhs != .int) try self.mismatch(rhs_span, lhs, rhs);
+                    if (view.isOptional(declared_lhs) and self.solver.resolve(lhs) == self.solver.resolve(rhs))
+                        try self.facts.proven_optional_receivers.put(self.arena, b.lhs.id, {});
                     return lhs;
                 }
                 if (fallback_payload) |item| {

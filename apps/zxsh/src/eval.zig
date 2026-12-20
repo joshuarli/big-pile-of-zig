@@ -2106,11 +2106,22 @@ const ScopeLeave = struct {
     transfer: bool,
 };
 
+const EntryCompletion = union(enum) {
+    value: u8,
+    failure: u8,
+
+    fn status(self: EntryCompletion) u8 {
+        return switch (self) {
+            .value, .failure => |code| code,
+        };
+    }
+};
+
 const Step = union(enum) {
     next,
     scope: ScopeLeave,
     returned: Slot,
-    halt: u8,
+    halt: EntryCompletion,
     exit: struct { status: u8, span: u32, hook_return: bool = false },
     action_end: u32,
     yielded: Slot,
@@ -2129,7 +2140,7 @@ const Unwind = struct {
         timed_out: ?Within,
         action_failure: struct { target: usize, failure: CleanupFailure },
         interrupt_action: usize,
-        halt: u8,
+        halt: EntryCompletion,
         exit: u8,
     },
     active: bool = false,
@@ -2762,6 +2773,7 @@ const WorkList = struct {
         item.worker.environment = .{ .base = env, .parallel_depth = parent.parallel_depth };
         item.worker.machine = .{
             .arena = arena, .heap = heap, .host = parent.host, .p = parent.p, .capture_return = true,
+            .shared_temp_paths = parent.tempPathCounter(),
             .cwd = try arena.dupe(u8, parent.cwd), .process_cwd = parent.process_cwd,
             .inherited_deadline = if (parent.nearestWithin()) |scope| scope.when else null,
             .parallel_depth = parent.parallel_depth + 1,
@@ -2856,7 +2868,9 @@ const Machine = struct {
     failure_identity: ?[]const u8 = null,
     named_failure_labels: std.AutoHashMapUnmanaged(ErrorVariantIdentity, []const u8) = .empty,
     /// How many temporary paths the running test has named.
-    temp_paths: u32 = 0,
+    temp_paths: std.atomic.Value(u64) = .init(0),
+    /// Borrows the root counter. Join workers and destroy children before the root machine expires.
+    shared_temp_paths: ?*std.atomic.Value(u64) = null,
     children: std.ArrayList(*ChildModule) = .empty,
     module_parent: ?*Machine = null,
     module_cycle: bool = false,
@@ -4269,7 +4283,10 @@ const Machine = struct {
                 worker.arena.deinit();
             }
         }
-        for (workers) |*worker| worker.machine.host.trace = null;
+        for (workers) |*worker| {
+            worker.machine.host.trace = null;
+            worker.machine.shared_temp_paths = self.tempPathCounter();
+        }
         const threads = try self.heap.alloc(std.Thread, count - 1);
         defer self.heap.free(threads);
         var started: usize = 0;
@@ -17787,6 +17804,7 @@ const Machine = struct {
         host.source = image.program.source;
         child.machine.* = .{
             .arena = child.arena_state.allocator(), .heap = self.heap, .host = host, .p = image.program.ir,
+            .shared_temp_paths = self.tempPathCounter(),
             .module_parent = self, .module_image = image, .initializing = snapshot == null,
         };
         errdefer child.machine.deinit();
@@ -18715,7 +18733,8 @@ const Machine = struct {
             .scope => false,
             .returned => |value| value == .result_fail and self.returnsResult(self.frames.items[job.owner]),
             .convert, .fatal, .recovered, .captured_result, .timed_out, .action_failure, .interrupt_action => true,
-            .halt, .exit => |status| status != 0,
+            .halt => |completion| completion == .failure,
+            .exit => |status| status != 0,
         };
     }
 
@@ -21165,7 +21184,8 @@ const Machine = struct {
                         }
                         if (job.failure) |failure| try self.addCleanupFailure(target, failure);
                     },
-                    .halt, .exit => |status| {
+                    .halt, .exit => {
+                        const status = if (job.mode == .halt) job.mode.halt.status() else job.mode.exit;
                         if (job.failure) |secondary| {
                             const expired_stream = secondary.from_stream_close and secondary.failure == .process and secondary.failure.process.show_detail;
                             const explicit_exit = job.mode == .exit and (!job.signal_exit or job.owner == 0);
@@ -21185,7 +21205,7 @@ const Machine = struct {
                             if (self.decidedEntryOutcome()) |outcome| {
                                 if (!job.hook_return and status != 0) {
                                     if (!self.hook_escalated) try self.host.err.print("signal {s} hook ended cleanup with status {d}\n", .{ ir.hookSignalName(self.running_hook), status });
-                                    self.unwinds.items[outcome].mode = .{ .halt = status };
+                                    self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = status } };
                                     try self.interruptAction(self.activeAction().?);
                                 }
                             } else {
@@ -21260,9 +21280,9 @@ const Machine = struct {
                     try self.beginUnwind(.{ .returned = value }, cleanup_base);
                     owned = false;
                 },
-                .halt => |status| {
+                .halt => |completion| {
                     const frame = self.frames.items[self.frames.items.len - 1];
-                    try self.beginUnwind(.{ .halt = status }, frame.cleanup_base);
+                    try self.beginUnwind(.{ .halt = completion }, frame.cleanup_base);
                 },
                 .exit => |exit| {
                     if (self.hook_in_cleanup) {
@@ -21711,7 +21731,7 @@ const Machine = struct {
             } else if (self.shutdown_handled and !self.hook_escalated and shutdown.escalated()) {
                 if (self.activeAction()) |target| {
                     try self.reportEscalation();
-                    if (self.decidedEntryOutcome()) |outcome| self.unwinds.items[outcome].mode = .{ .halt = 3 };
+                    if (self.decidedEntryOutcome()) |outcome| self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = 3 } };
                     try self.interruptAction(target);
                     return .next;
                 }
@@ -21773,7 +21793,7 @@ const Machine = struct {
                     if (invalid) {
                         const entry = self.p.cli_entries[self.cli_selected];
                         try cli.reportMinimum(self.arena, param, entry, self.p.cli.?[entry.params.start..entry.params.end()], self.host.source.path, self.host.err);
-                        return .{ .halt = 2 };
+                        return .{ .halt = .{ .failure = 2 } };
                     }
                 },
                 .cli_value => {
@@ -23574,7 +23594,7 @@ const Machine = struct {
                     self.store(&s[inst.a], if (bytes_only) .{ .bytes = joined.str } else joined);
                 },
                 .exit => return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } },
-                .halt => return .{ .halt = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) },
+                .halt => return .{ .halt = .{ .value = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) } },
                 .list_len => s[inst.a] = .{ .int = @intCast((switch (s[inst.b]) { .list, .set => |items| items, else => unreachable }).items.items.len) },
                 .worker_count => if (s[inst.a].int <= 0) return self.fail(.{ .stream_jobs = inst.span }),
                 .par_map => switch (try self.mapInWorkers(s, inst)) {
@@ -25172,14 +25192,19 @@ const Machine = struct {
         return null;
     }
 
+    /// The root machine must outlive every user of the returned counter.
+    fn tempPathCounter(self: *Machine) *std.atomic.Value(u64) {
+        return self.shared_temp_paths orelse &self.temp_paths;
+    }
+
     fn scriptPath(self: *Machine, root: []const u8, name: []const u8) error{OutOfMemory}![]const u8 {
         const safe = try self.arena.dupe(u8, if (trimWhitespace(name).len == 0) "tmp" else name);
         for (safe) |*c| switch (c.*) {
             '/', '\\', ':', 0 => c.* = '_',
             else => {},
         };
-        self.temp_paths += 1;
-        const file = try std.fmt.allocPrint(self.arena, "{s}-{d}", .{ safe, self.temp_paths });
+        const sequence = self.tempPathCounter().fetchAdd(1, .monotonic) + 1;
+        const file = try std.fmt.allocPrint(self.arena, "{s}-{d}", .{ safe, sequence });
         return std.fs.path.join(self.arena, &.{ root, file });
     }
 

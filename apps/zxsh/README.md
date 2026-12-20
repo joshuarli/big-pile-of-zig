@@ -821,8 +821,8 @@ and 8,192 items) and nothing is live at the end.
   after a child action fails, and the first failure is reported.
 - `errdefer { ... }` registers like `defer` but runs only when the scope
   exits with an error: a propagating failure, a language failure, a
-  returned `Err` from a Result-returning function, or a nonzero script
-  exit. A scope that leaves normally skips it.
+  returned `Err` from a Result-returning function, or an explicit nonzero
+  `exit`. Returning a nonzero script status normally skips it.
 - A `try` block containing a deferred action with a direct `assert` is
   unsupported. XSH can report that cleanup assertion as secondary while
   preserving the failure already being recovered; zxsh does not yet model
