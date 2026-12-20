@@ -25487,7 +25487,7 @@ const Machine = struct {
             .argv_splice, .command_splice => {
                 const items = value.list.items.items;
                 if (check == .command_splice and items.len == 0) {
-                    return self.fail(.{ .runtime_error = .{ .kind = "empty-command", .message = "spliced command is empty: its first element names the program to run", .span = span } });
+                    return self.fail(.{ .process = .{ .kind = "empty-command", .message = "spliced command is empty: its first element names the program to run", .span = span } });
                 }
                 for (items) |item| {
                     const bytes = switch (item) {
@@ -25520,7 +25520,7 @@ const Machine = struct {
             .list => |list| for (list.items.items) |item| try argv.append(allocator, try argvItemBytes(allocator, item)),
             else => try argv.append(allocator, commandWordBytes(s[slot])),
         };
-        if (argv.items.len == 0) return self.fail(.{ .runtime_error = .{ .kind = "empty-command", .message = "spliced command is empty: its first element names the program to run", .span = inst.span } });
+        if (argv.items.len == 0) return self.fail(.{ .process = .{ .kind = "empty-command", .message = "spliced command is empty: its first element names the program to run", .span = inst.span } });
         const target = argv.items[0];
         const timeout = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
         const accept: ?SpawnAccept = if (flags.accept) accept: {

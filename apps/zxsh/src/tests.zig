@@ -4426,6 +4426,25 @@ test "mutable NonEmpty values are refused at inferred calls" {
     }
 }
 
+test "NonEmpty accepts empty suffixes but requires proof for replacements" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const result = try runCounted(arena,
+        \\var words: NonEmpty[Str] = ["one"]
+        \\words += []
+        \\let upper: NonEmpty[Str] = [word.upper() for word in words]
+        \\let value: Union[Int, NonEmpty[Str]] = upper.extend([])
+        \\if value is NonEmpty[Str] { print value.first() }
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("ONE\n", result.stdout);
+    try expectDiagnostic(arena, "type Defaults = {words: NonEmpty[Str] = []}\nlet x = Defaults()\n", "check.validated-literal");
+    try expectDiagnostic(arena, "var words: NonEmpty[Str] = [\"one\"]\nwords = []\n", "check.validated-literal");
+    try expectDiagnostic(arena, "let words: NonEmpty[Str] = [\"one\"]\nlet filtered: NonEmpty[Str] = [w for w in words if w != \"one\"]\n", "check.type-mismatch");
+}
+
 test "the verifier rejects an empty NonEmpty list" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
