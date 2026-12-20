@@ -6086,18 +6086,12 @@ const Machine = struct {
     }
 
     fn regexReplace(self: *Machine, pattern: []const u8, text: []const u8, replacement: []const u8, span: u32) (Error || error{Failed})!Slot {
-        var compiled = @import("regex_literal.zig").compile(self.heap, pattern) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
-        };
-        defer compiled.deinit();
-        var cache = try compiled.cache(self.heap);
-        defer cache.deinit();
-        const groups = try self.heap.alloc(?regex.Span, compiled.captureCount());
+        const search = try self.cachedRegexSearch(pattern, span);
+        const groups = try self.heap.alloc(?regex.Span, search.compiled.captureCount());
         defer self.heap.free(groups);
         var output: std.Io.Writer.Allocating = .init(self.heap);
         defer output.deinit();
-        _ = compiled.replace(&cache, &output.writer, text, replacement, groups, null) catch |err| switch (err) {
+        _ = search.compiled.replace(&search.cache, &output.writer, text, replacement, groups, null) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
             else => return self.propagate("RegexError", "regular expression input is too large", span),
         };
