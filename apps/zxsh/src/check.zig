@@ -4484,11 +4484,17 @@ const Checker = struct {
                 if (self.facts.builtins[e.id] == .proc_call) break :blk true;
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| {
-                        if (binding.ref == .module or (binding.ty == .proc_handle and std.mem.eql(u8, m.name, "call"))) break :blk true;
+                        if (binding.ref == .module) {
+                            if (!self.ctx.in_recovery) break :blk true;
+                            const target = self.exportedFunc(binding.ref.module, m.name) orelse break :blk true;
+                            if (self.facts.funcs[target].decl.kind != .pure) break :blk true;
+                        }
+                        if (binding.ty == .proc_handle and std.mem.eql(u8, m.name, "call")) break :blk true;
                     }
                 }
                 if (self.callsProc(m.receiver)) break :blk true;
                 for (m.args) |arg| if (self.callsProc(arg)) break :blk true;
+                for (m.named) |arg| if (self.callsProc(arg.value)) break :blk true;
                 break :blk false;
             },
             .list => |items| for (items) |item| {
@@ -4558,6 +4564,10 @@ const Checker = struct {
             .assign => |assignment| if ((assignment.target != null and self.callsProc(assignment.target.?)) or self.callsProc(assignment.value)) return true,
             .env_assign => |assignment| if (self.callsProc(assignment.value)) return true,
             .yield => |item| if (self.callsProc(item.value)) return true,
+            .@"if" => |branch| {
+                if (!allow_sources or branch.otherwise != null or self.callsProc(branch.cond)) return true;
+                if (self.recoveryBlockCallsProcDepth(branch.then, depth + 1, allow_sources)) return true;
+            },
             .@"for" => |loop| if ((!allow_sources and self.callsProc(loop.iterable)) or self.recoveryBlockCallsProcDepth(loop.body, depth + 1, allow_sources)) return true,
             else => return true,
         };
@@ -9192,6 +9202,7 @@ const Checker = struct {
             }
             const kind = unparen(a.value).kind;
             if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
+            if (a.op == .set and kind == .if_expr and self.facts.table.desc(ty) == .enumeration) expected = ty;
             if (a.op == .set and (kind == .scalar_match or kind == .variant or kind == .variant_payload or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
         }
         const saved_accumulator_operand = self.integer_accumulator_operand;
@@ -13121,7 +13132,17 @@ const Checker = struct {
     fn eagerRecoveryExpr(self: *Checker, e: *const ast.Expr) bool {
         return switch (e.kind) {
             .collect => |body| !body.comprehension or !self.recoveryBlockCallsProcDepth(body, 0, true),
-            .pipeline, .parallel_pipeline, .fold_pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .map_collect => false,
+            .collect_stream => |source| source.kind == .sort_pipeline and self.eagerRecoveryExpr(source),
+            .sort_pipeline => |sort| blk: {
+                if (sort.source.kind != .collect or !sort.source.kind.collect.comprehension or !self.eagerRecoveryExpr(sort.source)) break :blk false;
+                if (sort.descending) |value| if (self.callsProc(value)) break :blk false;
+                const key = sort.key orelse break :blk true;
+                const named = key.named orelse break :blk false;
+                if (named.kind != .name or self.bindingInScope(named.kind.name) != null) break :blk false;
+                const target = self.moduleFuncs().get(named.kind.name) orelse break :blk false;
+                break :blk self.facts.funcs[target].decl.kind == .pure;
+            },
+            .pipeline, .parallel_pipeline, .fold_pipeline, .take_stream, .aggregate_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .map_collect => false,
             else => true,
         };
     }
@@ -15017,7 +15038,7 @@ const Checker = struct {
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
                 const then, const otherwise = if (then_expected == null and isEmptyListBlock(i.then) and !isEmptyListBlock(i.otherwise)) blk: {
                     const alternative = try self.blockValueAssuming(i.otherwise, i.cond, false, .expression, null);
-                    const matched = try self.blockValueAssuming(i.then, i.cond, true, .expression, if (self.isList(alternative)) alternative else null);
+                    const matched = try self.blockValueAssuming(i.then, i.cond, true, .expression, if (alternative == .any or self.isList(alternative)) alternative else null);
                     break :blk .{ matched, alternative };
                 } else blk: {
                     const matched = try self.blockValueAssuming(i.then, i.cond, true, .expression, then_expected);
@@ -17060,6 +17081,8 @@ const Checker = struct {
                 try self.unifyTypes(inferred, actual, item.span);
             } else if (actual == .any and self.facts.table.assignable(inferred, .any)) {
                 inferred = .any;
+            } else if (!needs_uint_check and self.facts.table.desc(actual) == .optional and self.facts.table.view().present(actual) == inferred) {
+                inferred = actual;
             } else if (inferred != actual and (self.hasErasedRecordField(inferred) or self.hasErasedRecordField(actual))) {
                 try self.unsupported(item.span, "a list of records whose field types differ");
                 return .poison;
@@ -23397,10 +23420,7 @@ const Checker = struct {
                 else => false,
             })) want = prior;
         }
-        if (want == null and self.isList(prior) and block.stmts.len != 0) {
-            const tail = block.stmts[block.stmts.len - 1];
-            if (tail.kind == .expr and tail.kind.expr.kind == .list and tail.kind.expr.kind.list.len == 0) want = prior;
-        }
+        if (want == null and (prior == .any or self.isList(prior)) and isEmptyListBlock(block)) want = prior;
         if (want == null and block.stmts.len != 0 and self.facts.table.view().isRecord(prior)) {
             const tail = block.stmts[block.stmts.len - 1];
             if (tail.kind == .expr and tail.kind.expr.kind == .record) {

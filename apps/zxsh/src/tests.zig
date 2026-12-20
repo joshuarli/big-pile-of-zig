@@ -507,6 +507,15 @@ test "inferred list literals widen to Any without weakening declared items" {
     try expectDiagnostic(state.allocator(), "let values = [true, 1]\n", "check.type-mismatch");
 }
 
+test "collection contexts reject unrelated optionals and unguarded grouping" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "pure parts(name: Str, opt: Int?) -> List[Str?] { let values = [name, opt]; values }\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "pure names(rows: List[Str]) -> List[Str] { return (rows |> sort |> collect()) }\n", "check.redundant-parens");
+    try expectDiagnostic(arena, "enum Mode { Single, Double }\nconst modes: List[Mode] = [.Single, \"bad\"]\n", "check.const");
+}
+
 test "schema arguments require square brackets and record comparisons check list items" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
