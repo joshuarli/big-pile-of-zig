@@ -32,7 +32,7 @@ The owner set these priorities after the qualification at `b8fc5f7b`. They overr
 
 1. Preserve the latest native baseline. Qualify each clean integration batch twice before promoting new reproducible matches.
 2. Check the [upstream distance](commands.md) weekly and before each integration batch. Refresh `origin/master` in XSH first. At 250 new commits or divergence, review drift before another feature batch. Stage a new target separately and obtain pin approval before promotion.
-3. Run unchanged Repomod on Stuff `3bc0b34c` and track all 1,396 IDs, including timeouts and unscored IDs. Keep unchanged Buildlib in every integration gate.
+3. Run the [combined gate](commands.md#repomod-fleet-checks) with unchanged Buildlib and Repomod on Stuff `3bc0b34c` in every integration batch. Require all 1,396 Repomod IDs to pass. Record timeouts and unscored IDs. Use the [experimental fleet comparison](zxsh-fleet.md) for opt-in differential and lifecycle measurements.
 4. Keep the inventories and ratchets for every earlier target. Require every surviving protected ID and account for retired IDs and changed contracts against upstream history.
 5. Improve root-cause classification of the unsupported corpus, especially generic test failures. Keep fixing semantic families instead of individual fixtures.
 6. Keep all three candidate digests bound to [native promotion](commands.md). A changed `zxsh`, `zxsht` or `xsh-test-helper` invalidates the pair.
@@ -41,6 +41,12 @@ The owner set these priorities after the qualification at `b8fc5f7b`. They overr
 Maintain native Linux-first qualification, verified IR, strict regression protection and real fleet dogfooding. Avoid architectural churn and permanent parallel compatibility implementations.
 
 ### Retarget measurements (2026-12-20)
+
+Two qualifying frontier runs at `0180de9a` confirmed `55ea73ec` with identical failing IDs and matching native artifacts. Across 1,235 files, 1,147 checked clean and 888 passed every test. Gaps fell from 936 to 821 with no file worse. An intervening run had two additional timeout gaps in sync and tail and was excluded. The script sweep found 173 unsupported files, two differences (pipeline diagnostics and variable tar output) and seven unmeasured files among 2,105. Keep both differences visible until resolved.
+
+Two native Linux runs at `a346ecd4` agreed on all 17,829 verdicts after corrections to `85d1a9ce`. Promotion `a189ba23` protected 15,183 passes and 336 skips. All 15,026 previous matches survived and 493 joined them. There were 2,282 unsupported cases and 28 differences, with zero rejections, spurious passes, missing or extra tests. Both runs passed 413 controls. The first selection matched all 6,018 Linux pairs. A worker exit case timed out on the second. Both related lifecycle cases matched in 12 focused repetitions apiece and a fresh selection matched every Linux pair. Keep the timeout case enabled. Darwin remains unmeasured.
+
+Buildlib passed 381 and 382 Python tests respectively across two revisions, with 30 skips and all ten XSH files passing each time. Two fresh Repomod archives passed all 1,396 IDs at the corrected revision. The earlier incomplete runs do not count. Compatibility and release remain open.
 
 Both qualifying `zxsh-frontier` runs at `104380f1` reproduced `b09a506a` with identical failing IDs and the three native artifact hashes. Of 1,235 files, 1,131 checked clean and 858 passed all tests. The frontier has 936 gaps. All 1,170 historical files remain, with no loss of a clean check. The 65 new files add 112 gaps and common files have 45 fewer gaps overall.
 

@@ -17732,6 +17732,11 @@ test "lint leaves interpolation manual and fixes statement exits and configured 
     const inputs = [_]struct { rules: []const u8, before: []const u8, after: []const u8, manual: usize = 0 }{
         .{ .rules = "lint.prefer-record-constructor", .before = spreads, .after = spreads, .manual = 1 },
         .{
+            .rules = "lint.prefer-inferred-variant",
+            .before = "error Problem = Bad(message: Str)\npure failer() -> Result[Int, Problem] { Err(.Bad(\"x\")) }\nlet caught = failer() is Err(Problem.Bad)\nprint $caught\n",
+            .after = "error Problem = Bad(message: Str)\npure failer() -> Result[Int, Problem] { Err(.Bad(\"x\")) }\nlet caught = failer() is Err(.Bad)\nprint $caught\n",
+        },
+        .{
             .rules = "lint.declare-export-signature",
             .before = "##! Test.\n## Current time.\nexport proc clock() { time.now() }\n",
             .after = "##! Test.\n## Current time.\nexport proc clock() [time] -> Result[Int, Error] { time.now() }\n",
@@ -23167,6 +23172,40 @@ test "hook registration after signal capture reports the hook declaration" {
     try testing.expectEqualStrings("", result.stdout);
     try testing.expect(std.mem.indexOf(u8, result.stderr, "err: signal-hook: entry-script signal hooks conflict with signal capture") != null);
     try testing.expect(std.mem.indexOf(u8, result.stderr, "hook.xsh:2:1-2:16") != null);
+}
+
+test "shutdown during time.measure unwinds through try and temporary cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "measure.xsh", .data =
+        \\proc work() -> Result[Unit, Error] {
+        \\  let command = process.command_argv("sh", ["sh", "-c", r"kill -TERM $PPID; sleep 2"])
+        \\  tempdir root {
+        \\    let _ = time.measure(command)?
+        \\  }
+        \\}
+        \\errdefer { eprint "cleanup" }
+        \\proc caller() -> Result[Unit, Error] {
+        \\  let attempt = try { work()? }
+        \\  let _ = attempt ?? { |cause| fail cause.message }
+        \\}
+        \\match caller() {
+        \\  Ok(_) => print "continued"
+        \\  Err(_) => print "caught"
+        \\}
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const ran = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "measure.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expectEqualStrings("cleanup\n", ran.stderr);
 }
 
 test "a failed signal hook interrupting a command exits through error cleanup" {
