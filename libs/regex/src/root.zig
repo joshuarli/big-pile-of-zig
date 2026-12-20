@@ -1,8 +1,8 @@
 //! Text regular expressions for XSH's regex-lite dialect.
 //!
 //! The engine is vendored from pedronaugusto/spectra (Rust regex syntax, linear
-//! time). It matches Unicode scalars with ASCII shorthand classes, boundaries
-//! and case folding, and exposes a small allocation-explicit API.
+//! time). It matches Unicode scalars with ASCII case folding and defaults to
+//! ASCII shorthand classes and word boundaries.
 
 const std = @import("std");
 const spectra = @import("spectra");
@@ -25,6 +25,8 @@ pub const Options = struct {
     lookaround: bool = false,
     /// Expand one numbered reference to a literal or small scalar choice.
     finite_backreference: bool = false,
+    /// Honor explicit `u` flags with Python shorthand and word boundary semantics.
+    python_classes: bool = false,
     case_insensitive: bool = false,
     multi_line: bool = false,
     dot_matches_new_line: bool = false,
@@ -38,6 +40,7 @@ pub const Options = struct {
                 .multi_line = options.multi_line,
                 .dot_matches_new_line = options.dot_matches_new_line,
                 .regex_lite = true,
+                .regex_lite_python_classes = options.python_classes,
                 .regex_lite_lookaround = options.lookaround,
                 .regex_lite_finite_reference = options.finite_backreference,
                 .utf8 = true,
@@ -52,9 +55,8 @@ pub const Regex = struct {
     inner: spectra.Regex,
 
     /// Compile a UTF-8 pattern under regex-lite's syntax. `\d`, `\w`, `\s`,
-    /// word boundaries and case folding use ASCII definitions regardless of
-    /// what the caller's pattern asks for. A pattern outside regex-lite's
-    /// syntax fails here rather than being silently given Rust's meaning.
+    /// and word boundaries default to ASCII. Folding is always ASCII.
+    /// Unsupported syntax fails at compile time.
     pub fn compile(gpa: std.mem.Allocator, pattern: []const u8, options: Options) CompileError!Regex {
         if (Supported.outsideDialect(pattern, options) != null) return error.Unsupported;
         return .{ .inner = try spectra.Regex.compile(gpa, .init(pattern), options.engine(null)) };
@@ -134,6 +136,7 @@ const Refusal = struct {
                 "found open group without closing ')'",
             .unopened_group => "found closing ')' without matching '('",
             .unclosed_class, .empty_class => unclosedClass(rest),
+            .assertion_in_class => "invalid escape sequence in character class",
             .class_range_out_of_order => "invalid range in character class",
             .class_range_bad_end => "character class ranges must start and end with a single character",
             .ascii_class_invalid => "nested character classes are not supported",

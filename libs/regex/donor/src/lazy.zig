@@ -98,8 +98,8 @@ const unknown: u32 = std.math.maxInt(u32);
 const dead: u32 = 0;
 
 /// Looks decided by more than one byte of context.
-const wide: LookSet = .initMany(&.{ .start_line_ecma, .end_line_ecma, .word_unicode, .not_word_unicode, .word_ecma_folded, .not_word_ecma_folded, .word_start_unicode, .word_end_unicode, .word_start_half_unicode, .word_end_half_unicode });
-const words: LookSet = .initMany(&.{ .word_ascii, .not_word_ascii, .word_unicode, .not_word_unicode, .word_ecma_folded, .not_word_ecma_folded, .word_start_ascii, .word_end_ascii, .word_start_unicode, .word_end_unicode, .word_start_half_ascii, .word_end_half_ascii, .word_start_half_unicode, .word_end_half_unicode });
+const wide: LookSet = .initMany(&.{ .start_line_ecma, .end_line_ecma, .word_unicode, .word_python, .not_word_unicode, .not_word_python, .word_ecma_folded, .not_word_ecma_folded, .word_start_unicode, .word_start_python, .word_end_unicode, .word_end_python, .word_start_half_unicode, .word_start_half_python, .word_end_half_unicode, .word_end_half_python });
+const words: LookSet = .initMany(&.{ .word_ascii, .not_word_ascii, .word_unicode, .word_python, .not_word_unicode, .not_word_python, .word_ecma_folded, .not_word_ecma_folded, .word_start_ascii, .word_end_ascii, .word_start_unicode, .word_start_python, .word_end_unicode, .word_end_python, .word_start_half_ascii, .word_end_half_ascii, .word_start_half_unicode, .word_start_half_python, .word_end_half_unicode, .word_end_half_python });
 const lines: LookSet = .initMany(&.{ .start_line_lf, .end_line_lf, .start_line_crlf, .end_line_crlf, .start_line_ecma, .end_line_ecma });
 const returns: LookSet = .initMany(&.{ .start_line_crlf, .end_line_crlf, .start_line_ecma, .end_line_ecma });
 
@@ -269,12 +269,12 @@ fn holds(look: Look, before: Context, ahead: Ahead) bool {
         .end_line_crlf => ahead == .end or ahead == .cr or (ahead == .lf and before != .cr),
         .start_line_ecma => line_before or before == .cr,
         .end_line_ecma => ahead == .end or ahead == .lf or ahead == .cr,
-        .word_ascii, .word_unicode, .word_ecma_folded => word_before != word_ahead,
-        .not_word_ascii, .not_word_unicode, .not_word_ecma_folded => word_before == word_ahead,
-        .word_start_ascii, .word_start_unicode => !word_before and word_ahead,
-        .word_end_ascii, .word_end_unicode => word_before and !word_ahead,
-        .word_start_half_ascii, .word_start_half_unicode => !word_before,
-        .word_end_half_ascii, .word_end_half_unicode => !word_ahead,
+        .word_ascii, .word_unicode, .word_python, .word_ecma_folded => word_before != word_ahead,
+        .not_word_ascii, .not_word_unicode, .not_word_python, .not_word_ecma_folded => word_before == word_ahead,
+        .word_start_ascii, .word_start_unicode, .word_start_python => !word_before and word_ahead,
+        .word_end_ascii, .word_end_unicode, .word_end_python => word_before and !word_ahead,
+        .word_start_half_ascii, .word_start_half_unicode, .word_start_half_python => !word_before,
+        .word_end_half_ascii, .word_end_half_unicode, .word_end_half_python => !word_ahead,
     };
 }
 

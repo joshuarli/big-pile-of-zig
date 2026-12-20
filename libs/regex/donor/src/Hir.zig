@@ -90,6 +90,12 @@ pub const Look = enum {
     word_end_half_ascii,
     word_start_half_unicode,
     word_end_half_unicode,
+    word_python,
+    not_word_python,
+    word_start_python,
+    word_end_python,
+    word_start_half_python,
+    word_end_half_python,
 };
 
 pub fn node(hir: *const Hir, index: Index) Node {

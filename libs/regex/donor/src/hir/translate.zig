@@ -70,6 +70,7 @@ pub fn translateCounted(arena: Allocator, ast: *const Ast, syntax: Syntax, limit
         .sets = charged.allocator(),
         .ast = ast,
         .utf8 = syntax.utf8,
+        .python_classes = syntax.regex_lite_python_classes,
         .regex_lite = syntax.dialect == .rust and syntax.regex_lite,
         .diagnostic = diagnostic,
         .dialect = switch (syntax.dialect) {
@@ -81,7 +82,7 @@ pub fn translateCounted(arena: Allocator, ast: *const Ast, syntax: Syntax, limit
             .multi_line = syntax.multi_line,
             .dot_matches_new_line = syntax.dot_matches_new_line,
             .swap_greed = syntax.swap_greed,
-            .unicode = syntax.unicode or syntax.unicode_sets,
+            .unicode = !syntax.regex_lite_python_classes and (syntax.unicode or syntax.unicode_sets),
             .crlf = false,
         },
     };
@@ -145,6 +146,7 @@ const Translator = struct {
     ast: *const Ast,
     utf8: bool,
     regex_lite: bool,
+    python_classes: bool,
     diagnostic: ?*Diagnostic,
     dialect: Dialect,
     flags: Flags,
@@ -431,6 +433,7 @@ const Translator = struct {
     }
 
     fn look(t: *const Translator, a: Ast.Assertion) Hir.Look {
+        const python = t.python_classes and t.flags.unicode;
         const uni = t.dialect == .rust and t.unicodeClasses();
         return switch (a) {
             .start_text => .start_text,
@@ -443,12 +446,12 @@ const Translator = struct {
                 .rust => if (t.flags.crlf) .end_line_crlf else .end_line_lf,
                 else => .end_line_ecma,
             },
-            .word_boundary => if (t.ecmaFoldedWord()) .word_ecma_folded else if (uni) .word_unicode else .word_ascii,
-            .not_word_boundary => if (t.ecmaFoldedWord()) .not_word_ecma_folded else if (uni) .not_word_unicode else .not_word_ascii,
-            .word_start => if (uni) .word_start_unicode else .word_start_ascii,
-            .word_end => if (uni) .word_end_unicode else .word_end_ascii,
-            .word_start_half => if (uni) .word_start_half_unicode else .word_start_half_ascii,
-            .word_end_half => if (uni) .word_end_half_unicode else .word_end_half_ascii,
+            .word_boundary => if (t.ecmaFoldedWord()) .word_ecma_folded else if (python) .word_python else if (uni) .word_unicode else .word_ascii,
+            .not_word_boundary => if (t.ecmaFoldedWord()) .not_word_ecma_folded else if (python) .not_word_python else if (uni) .not_word_unicode else .not_word_ascii,
+            .word_start => if (python) .word_start_python else if (uni) .word_start_unicode else .word_start_ascii,
+            .word_end => if (python) .word_end_python else if (uni) .word_end_unicode else .word_end_ascii,
+            .word_start_half => if (python) .word_start_half_python else if (uni) .word_start_half_unicode else .word_start_half_ascii,
+            .word_end_half => if (python) .word_end_half_python else if (uni) .word_end_half_unicode else .word_end_half_ascii,
         };
     }
 
@@ -491,6 +494,16 @@ const Translator = struct {
             }
             // `v` closes before the complement; what is not negated closes with its class.
             if (t.dialect == .sets and p.negated) try t.close(&set);
+        } else if (t.python_classes and t.flags.unicode) {
+            const python = @import("../python_classes.zig");
+            switch (p.class) {
+                .digit => try addAll(t.sets, &set, &python.digit),
+                .space => {
+                    try addAll(t.sets, &set, properties.whiteSpaceRanges());
+                    try set.add(t.sets, .{ 0x1c, 0x1f });
+                },
+                .word => try addAll(t.sets, &set, &python.word),
+            }
         } else if (t.unicodeClasses()) {
             switch (p.class) {
                 .digit => try addAll(t.sets, &set, properties.generalCategoryRanges(.decimal_number)),
