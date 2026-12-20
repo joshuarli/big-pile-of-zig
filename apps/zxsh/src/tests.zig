@@ -2877,6 +2877,63 @@ test "try transfers check the enclosing return and require a success type" {
     , "check.try-success-type");
 }
 
+test "an unreachable fallible tail cannot turn a try return into fallthrough" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc fallible() [error] {}
+        \\proc choose() -> Int {
+        \\  let ignored: Result[Int, Error] = try { return 1; fallible(); 2 }
+        \\}
+        \\proc attempt() -> Int {
+        \\  let ignored: Result[Int, Error] = retry [] { return 3; fallible(); 4 }
+        \\}
+        \\print ${choose()} ${attempt()}
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("1 3\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectFirstCode(state.allocator(),
+        \\proc fallible() [error] {}
+        \\proc choose() -> Int { let ignored: Result[Int, Error] = try { fallible(); return 1 } }
+    , "check.missing-return");
+}
+
+test "a returned Unit failure propagates after leaving the try" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc inner() [error] -> Result[Unit] { fail "inner failed" }
+        \\proc leave() [io, error] {
+        \\  let r: Result[Int] = try { return inner() }
+        \\  print "after"
+        \\}
+        \\leave()
+        \\print "end"
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "inner failed") != null);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a loop needs an exit outside captured propagation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "let value = try { result? }",
+        "match try { result? } { Ok(value) => {}, Err(_) => {} }",
+        "if false { break }",
+        "continue; break",
+    }) |body| {
+        const source = try std.fmt.allocPrint(arena, "pure f(result: Result[Int, Error]) -> Result[Int, Error] {{ loop {{ {s} }} }}", .{body});
+        try expectFirstCode(arena, source, "check.loop-no-break");
+    }
+    _ = try prepared(arena, "pure f(result: Result[Int, Error]) -> Result[Int, Error] { loop { let value = result? } }");
+    _ = try prepared(arena, "proc spin() { while true { continue } }");
+}
+
 test "the verifier requires the return jump to exit every recovery" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

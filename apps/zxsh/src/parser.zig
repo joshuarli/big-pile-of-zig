@@ -3607,7 +3607,7 @@ const Parser = struct {
         self.advance();
         const cond = try self.newExpr(start, .{ .boolean = true });
         const body = try self.parseLoopBody();
-        return self.newStmt(start.join(body.body.span), .{ .@"while" = .{ .cond = cond, .body = body.body, .has_break = body.has_break } });
+        return self.newStmt(start.join(body.body.span), .{ .@"while" = .{ .cond = cond, .body = body.body, .has_break = body.has_break, .unconditional = true } });
     }
 
     fn parseFor(self: *Parser) Error!*ast.Stmt {
