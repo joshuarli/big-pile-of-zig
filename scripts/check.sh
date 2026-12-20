@@ -66,7 +66,7 @@ if [ -n "$brand" ]; then
 fi
 
 python3 -I ./scripts/test-zxsh-build-cache.py
-python3 -I ./scripts/test-zxsh-experimental.py
+python3 -I -B ./scripts/test-zxsh-experimental.py
 python3 -I ./scripts/test-zxsh-drift.py DistancePolicyTest
 
 set +e
