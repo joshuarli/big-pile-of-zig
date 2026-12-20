@@ -1686,10 +1686,17 @@ fn recordExtremaOrder(left: *const RecordObj, right: *const RecordObj) std.math.
     return std.math.order(left.names.len, right.names.len);
 }
 
+fn floatSortKey(value: f64) u64 {
+    const bits: u64 = @bitCast(value);
+    const sign = 1 << 63;
+    return if (bits & sign != 0) ~bits else bits ^ sign;
+}
+
 fn sortKeyOrder(left: Slot, right: Slot) std.math.Order {
     if (std.meta.activeTag(left) == std.meta.activeTag(right)) {
         switch (left) {
             .int, .path, .boolean, .str => return orderValues(left, right),
+            .float => |value| return std.math.order(floatSortKey(value), floatSortKey(right.float)),
             .record => |record| return recordSortOrder(record, right.record),
             else => {},
         }
