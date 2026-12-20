@@ -6232,25 +6232,30 @@ pub const Findings = struct {
         });
     }
 
+    fn redundantRunTry(self: *Findings, command: ast.Command, span: Span) !void {
+        const operand = command.try_operand orelse return;
+        const question: Span = .{ .start = operand.end, .end = span.end };
+        try self.add("lint.redundant-propagation", "`?` on a `run` statement that already fails with its command", "a plain `run` statement propagates a failed command without `?`", question, .{ .span = question, .replacement = "" });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove `?`";
+        var head_end = question.start;
+        while (head_end > span.start and (self.source.text[head_end - 1] == ' ' or self.source.text[head_end - 1] == '\t')) head_end -= 1;
+        if (command.accept == null) {
+            try self.add("lint.run-status", "remove `?` when inspecting an expected nonzero status", "nonzero status is expected for this command", .{ .start = span.start, .end = head_end }, null);
+            self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove status propagation";
+        }
+    }
+
     fn statement(self: *Findings, stmt: *const ast.Stmt, parent: ?*const ast.Stmt) !void {
         switch (stmt.kind) {
             .assert => |a| if (!self.prefer_conversion) try self.tryResultAssertion(a.cond),
             .command => |command| if (!self.prefer_conversion) {
                 try self.splicedVector(command);
-                if (command.kind == .run) if (command.try_operand) |operand| {
-                    const question: Span = .{ .start = operand.end, .end = stmt.span.end };
-                    try self.add("lint.redundant-propagation", "`?` on a `run` statement that already fails with its command", "a plain `run` statement propagates a failed command without `?`", question, .{ .span = question, .replacement = "" });
-                    self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove `?`";
-                    var head_end = question.start;
-                    while (head_end > stmt.span.start and (self.source.text[head_end - 1] == ' ' or self.source.text[head_end - 1] == '\t')) head_end -= 1;
-                    if (command.accept == null) {
-                        try self.add("lint.run-status", "remove `?` when inspecting an expected nonzero status", "nonzero status is expected for this command", .{ .start = stmt.span.start, .end = head_end }, null);
-                        self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove status propagation";
-                    }
-                };
+                if (command.kind == .run) try self.redundantRunTry(command, stmt.span);
             },
             .expr => |expr| {
-                if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(expr);
+                if (!self.prefer_conversion and expr.kind == .run_capture and expr.kind.run_capture.pipeline_statement) {
+                    try self.redundantRunTry(expr.kind.run_capture.command, expr.span);
+                } else if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(expr);
                 if (!self.prefer_conversion and !self.in_capture and !self.suppress_expression_rules) {
                     try self.coreAssertStatement(expr);
                 }

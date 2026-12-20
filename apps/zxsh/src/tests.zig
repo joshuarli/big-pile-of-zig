@@ -19219,6 +19219,22 @@ test "value pipelines warn without deleting comments" {
     try expectPipelineFix(source, source, 2);
 }
 
+test "lint removes the propagation suffix from the whole run pipeline" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "pipeline.xsh", .data = "run echo ok | run cat ?\n" });
+    const fixed = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.redundant-propagation", "pipeline.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, fixed.term);
+    try testing.expectEqualStrings("run echo ok | run cat\n", try tmp.dir.readFileAlloc(testing.io, "pipeline.xsh", arena, .limited(4096)));
+}
+
 fn expectPipelineFix(source: []const u8, expected: []const u8, warnings: usize) !void {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

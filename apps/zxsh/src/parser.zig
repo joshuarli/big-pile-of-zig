@@ -4305,10 +4305,11 @@ const Parser = struct {
             }
             const redirects = pipeline.tail[last].redirects;
             if (redirects.len > 1 or (redirects.len == 1 and redirects[0].stream != .stdout)) return self.unsupported(pipe, "these statement pipeline redirections");
-            const span = head.join(pipeline.end);
+            var span = head.join(pipeline.end);
             var command = scanned.command;
             if (self.tok.tag == .question) {
                 command.try_operand = span;
+                span = span.join(self.tok.span);
                 self.advance();
             }
             const expression = try self.newExpr(span, .{ .run_capture = .{
