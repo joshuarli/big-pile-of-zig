@@ -3405,6 +3405,55 @@ test "a map stage can call a qualified module function" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "a list fallback fixes the element type of a named empty initializer" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure names(x: Any, groups: Map[Str, List[Str]]) -> List[Str] {
+        \\  let empty = []
+        \\  let items = x.require(List[Any]) ?? empty
+        \\  let missing = []
+        \\  [@groups.get("key") ?? missing, @[i.require(Str) ?? "" for i in items if i is Str]]
+        \\}
+        \\let groups: Map[Str, List[Str]] = {}
+        \\assert names(3, groups).is_empty()
+        \\assert names(["ok"], groups) == ["ok"]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(state.allocator(),
+        \\pure conflict(x: Any) -> List[Str] {
+        \\  let empty = []
+        \\  let ints = x.require(List[Int]) ?? empty
+        \\  x.require(List[Str]) ?? empty
+        \\}
+    , "check.type-mismatch");
+}
+
+test "explicit fail inside a try initializer exits the CLI command" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\cli main(ok = false) [error, io] {
+        \\  let result = try {
+        \\    fail "oops" when ! ok
+        \\    3
+        \\  }
+        \\  if let Err(e) = result { exit 1 }
+        \\  Ok()
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "validation: oops") != null);
+    try expectFirstCode(state.allocator(),
+        \\proc plain(ok: Bool) -> Unit {
+        \\  let result = try {
+        \\    fail "oops" when ! ok
+        \\    3
+        \\  }
+        \\}
+    , "check.type-mismatch");
+}
+
 test "a fallback can supply a pipeline input" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
