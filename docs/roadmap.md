@@ -48,7 +48,7 @@ Two clean runs at `0862441a` agreed on every verdict. Both matched all 5,986 Lin
 
 The standalone sweep at this build matched 589 executions, 295 rejections and 1,034 test files run as scripts. It found 180 unsupported files and seven unmeasured files among 2,105, with no differences or invalid results. Filesystem writeback timeouts and an intermittent traceroute response affected other runs. Keep those cases enabled.
 
-The separate tooling lane reached 1,396 of 1,396 passes on unchanged Repomod at `37f8acd2` in ReleaseSafe, matching retained Rust. The event gate confirmed every expected ID completed with no skips, timeouts or failures. The previous run at `b63e60de` passed 1,394. Preserving pending shutdown across Result recovery fixed the interrupted rebuild, and reusing the existing bounded regex cache brought fleet validation within its original deadline. Recheck the integrated runner on [complete archives](#handoff-2026-12-19).
+The integrated ReleaseSafe runner at `85d1a9ce` passed all 1,396 unchanged Repomod cases twice on separate complete Stuff `3bc0b34c` archives, matching retained Rust. The event gate verified every ID and reported zero failures, skips, timeouts, cancellations or unscored cases. Keep using [complete archives](#handoff-2026-12-19) for each batch. The tooling lane first reached 1,396 passes at `37f8acd2`, up from 1,394 at `b63e60de`. Preserving pending shutdown across Result recovery fixed the interrupted rebuild, and reusing the existing bounded regex cache brought fleet validation within its original deadline. Parallel cancellation remains a separate paired check.
 
 ### Handoff (2026-12-19)
 
@@ -174,7 +174,7 @@ Two XSH pins, moved only by the owner:
 | Pin | Revision | Governs |
 | --- | --- | --- |
 | Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
-| `zxsh` compatibility target | `065c8f9889fd66af89a88f73cb46bd0fcc00a312` (Linux x86-64 musl qualified 2026-12-17) | The Rust implementation, standard library, commands and tests being ported |
+| `zxsh` compatibility target | `6aa5a740ab1fb218bad6ec161c96edbfda9d99c8` (Linux x86-64 musl reference and ratchets qualified 2026-12-20) | The Rust implementation, standard library, commands and tests being ported |
 
 The initial target was XSH `95e01dd7`, 108 commits past the foundation oracle with a
 SQLite module, plus 11 commits that made its own suite pass on macOS (Z0, at
@@ -1424,14 +1424,12 @@ records; `Bytes`/`Str` helpers (`hex`, `decode_lossy`, `repeat`, Unicode
 normalization, `ord`, `trim_end`, `close_matches`, `remove_combining`); and
 `TcpConnection.tls_accept`.
 
-The owner has since directed [preparation of a modern target](#upstream-convergence-2026-12-19).
-Keep `065c8f98` pinned until the owner approves the change. When retargeting, make it an explicit pin change (`pins.json`, a fresh
-inventory and ratchets) and stage in order: the checker value-block rule and
-JSON number semantics (they change existing program acceptance and values),
-regex engine and Unicode behavior, `net` server TLS and the error variant,
-then additive APIs and import-scoped preparation. Rebuild `xsht` at the
-provisional head and run the drift report with `--replay` before moving the
-pin.
+The [approved retarget](#retarget-measurements-2026-12-20) supersedes
+this drift snapshot. Keep the earlier inventory and ratchets under
+`065c8f98`. For later targets, follow the [distance and replay
+procedure](commands.md) and review changes to acceptance and values before
+adding new APIs. These include checker block rules, JSON numbers, regex
+and Unicode behavior, TLS and typed errors.
 
 ### Early semantic witnesses
 
