@@ -17,6 +17,8 @@ class BuildCacheTest(unittest.TestCase):
             root = Path(scratch)
             cache = root / 'cache'
             cache.mkdir()
+            (root / 'libs').mkdir()
+            (root / 'vendor').mkdir()
             source = cache / 'source'
             lock = os.open(cache, os.O_DIRECTORY)
             try:
@@ -36,6 +38,34 @@ class BuildCacheTest(unittest.TestCase):
                 build(root, cache)
             self.assertEqual((source / 'libs/input').read_text(), 'foreign')
             self.assertFalse((source / '.zxsh-inputs').exists())
+
+    def test_interrupted_copy_never_publishes_partial_inputs(self) -> None:
+        build = runpy.run_path(str(Path(__file__).with_name('zxsh-build-cache.py')))['build']
+
+        def interrupt(path: Path, data: bytes) -> None:
+            with path.open('wb') as stream:
+                stream.write(data[:1])
+            raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            cache = root / 'cache'
+            source = cache / 'source'
+            (root / 'libs').mkdir()
+            relative = Path('vendor/sqlite3/src/input.c')
+            (root / relative).parent.mkdir(parents=True)
+            (root / relative).write_bytes(b'changed')
+            for reuse in (False, True):
+                if reuse:
+                    (source / relative).parent.mkdir(parents=True)
+                    (source / relative).write_bytes(b'previous')
+                    (source / '.zxsh-inputs').touch()
+                with patch.object(Path, 'write_bytes', interrupt), self.assertRaises(KeyboardInterrupt):
+                    build(root, cache)
+                self.assertEqual(list(cache.iterdir()), [source] if reuse else [])
+                if reuse:
+                    self.assertEqual((source / relative).read_bytes(), b'previous')
+                    self.assertEqual(set(source.iterdir()), {source / '.zxsh-inputs', source / 'vendor'})
 
     def test_refuse_redirected_source_directory(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:

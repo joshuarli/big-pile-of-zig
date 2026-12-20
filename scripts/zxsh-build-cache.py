@@ -16,20 +16,20 @@ C_SOURCES = tuple(map(Path, (
 )))
 
 
-def stage(root: Path, relative: Path, destination: Path) -> None:
+def stage(root: Path, relative: Path, previous: Path, destination: Path) -> None:
     source = root / relative
     if not any(path.is_relative_to(relative) or relative.is_relative_to(path) for path in C_SOURCES):
         destination.symlink_to(source)
-    elif source.is_symlink() or relative.is_symlink():
+    elif source.is_symlink() or previous.is_symlink():
         raise ValueError(f'cannot stage symlink {source}')
     elif source.is_dir():
         destination.mkdir()
         for child in source.iterdir():
-            stage(root, relative / child.name, destination / child.name)
+            stage(root, relative / child.name, previous / child.name, destination / child.name)
     elif source.is_file():
         data = source.read_bytes()
-        if relative.is_file() and relative.read_bytes() == data:
-            destination.hardlink_to(relative)
+        if previous.is_file() and previous.read_bytes() == data:
+            destination.hardlink_to(previous)
         else:
             destination.write_bytes(data)
     else:
@@ -44,26 +44,18 @@ def build(root: Path, cache: Path) -> Never:
     lock = os.open(cache, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if source.is_symlink() or (source.exists() and not (source / '.zxsh-inputs').is_file()):
+            raise ValueError(f'unrecognized source directory {source}')
         with tempfile.TemporaryDirectory(dir=cache) as staging:
-            if not source.exists():
-                initial = Path(staging) / 'source'
-                initial.mkdir(mode=0o700)
-                (initial / '.zxsh-inputs').touch()
-                initial.rename(source)
-            directory = os.open(source, os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                if not (source / '.zxsh-inputs').is_file():
-                    raise ValueError(f'unrecognized source directory {source}')
-                os.fchdir(directory)
-            finally:
-                os.close(directory)
+            staged = Path(staging) / 'source'
+            staged.mkdir(mode=0o700)
             for name in ('build.zig', 'build.zig.zon', 'build', 'apps', 'libs', 'vendor', 'tools', 'support'):
-                current = Path(name)
-                staged = Path(staging) / name
-                stage(root, current, staged)
-                if current.is_dir() and not current.is_symlink():
-                    current.rename(Path(staging) / f'old-{name}')
-                staged.replace(current)
+                stage(root, Path(name), source / name, staged / name)
+            (staged / '.zxsh-inputs').touch()
+            if source.exists():
+                source.rename(Path(staging) / 'old')
+            staged.rename(source)
+        os.chdir(source)
         os.set_inheritable(lock, True)
         launcher = root / 'zig'
         os.execv(launcher, [
