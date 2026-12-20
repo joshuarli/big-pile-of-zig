@@ -334,6 +334,25 @@ test "archive listing retains ArchiveEntry and matches qualified entry kinds" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "zero-byte writes still validate the descriptor" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\tempdir dir {
+        \\  let path = fp"{dir}/empty"
+        \\  path.write("kept")
+        \\  let fd = unix.open_fd(path, write: true)?
+        \\  assert unix.write_fd(fd, b"")? == 0
+        \\  unix.close_fd(fd)?
+        \\  assert unix.write_fd(fd, b"") is Err(is HostIo)
+        \\  assert path.read_bytes()? == b"kept"
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "unix descriptor status describes the opened file kind" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

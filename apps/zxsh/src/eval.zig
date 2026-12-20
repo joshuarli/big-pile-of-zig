@@ -14545,7 +14545,7 @@ const Machine = struct {
                     .unix_write_fd => {
                         const original = args.get(1).?.bytes.bytes;
                         const length = @min(original.len, std.math.maxInt(isize));
-                        const data = if (length != 0 and isDirectDescriptor(fd)) blk: {
+                        const data: []const u8 = if (length == 0) "" else if (isDirectDescriptor(fd)) blk: {
                             const aligned = try scratch.alignedAlloc(u8, direct_io_alignment, length);
                             @memcpy(aligned, original[0..length]);
                             break :blk aligned;
