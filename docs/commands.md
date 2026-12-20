@@ -80,8 +80,8 @@ including uncommitted changes. A second invocation using the same scratch
 directory fails while the first holds its lock.
 Keep the sources fixed during a build and give each worktree its own
 global cache. Use the ordinary build for debugging with absolute source
-paths, since the links follow the last checkout built. Tests and gates
-use their usual commands.
+paths, since the links follow the last checkout built. Gates use their
+usual commands.
 
 For a focused ZXSH edit, select app tests by a case-sensitive name substring.
 Use the same target and native fixture settings as the full app test run.
@@ -95,6 +95,24 @@ Use the same target and native fixture settings as the full app test run.
 unnamed test that loads the test modules and checks for matches. A new
 filter creates a separate test binary in the local Zig cache. The ordinary
 `test` step always runs the full suite, even when passed `-Dtest-filter`.
+
+To reuse focused Linux Debug builds across worktrees, give each existing
+build slot a separate persistent scratch directory. Use the same absolute
+`scratch` path in all checkouts. Run this inside the assigned slot, with
+`slot` set to its number.
+
+```sh
+ZIG_GLOBAL_CACHE_DIR="$PWD/.work/zig-global" python3 -I scripts/zxsh-build-cache.py \
+    "$scratch/focused-$slot" --test-filter 'a list fallback fixes'
+```
+
+The filter selects the focused command above. It does not install artifacts.
+The wrapper stages the app build files alongside the C inputs so relative
+dependencies resolve inside that slot. Keep focused slots separate from
+the native installation scratch directory. A slot stays locked until Zig
+exits. Different slots can run at the same time in different checkouts.
+Focused builds default to the checkout's `.work/zig-global` when
+`ZIG_GLOBAL_CACHE_DIR` is unset. Never share that directory concurrently.
 
 `test-unit-<module>` names the same package-owned lane that
 `test-unit -Dmodule=<module>` selects; `fuzz-http` likewise names the HTTP
@@ -349,7 +367,10 @@ pin approval, replay unchanged Buildlib and Repomod and qualify Linux twice.
 Compare protected IDs, changed contracts and both frontier runs before
 integration. Keep earlier inventories and ratchets. A shorter distance
 still warrants comparison when a fleet workload adopts new XSH behavior.
-Run `python3 -I scripts/test-zxsh-drift.py` to test the review threshold.
+Run `python3 -I scripts/test-zxsh-drift.py` to test the review threshold
+and the Git integration. The offline check exercises the policy with fixed
+Git responses. Both Linux offline shards test the CLI on a temporary Git
+history during checkout preparation, before entering the Git-free sandbox.
 
 `python3 -I scripts/zxsh-drift.py` compares the pinned target with a later
 XSH revision without moving the pin. It is read-only and needs an exact
@@ -488,9 +509,23 @@ of native compatibility. Require both comparisons to pass, both receipts to
 qualify and all three binary hashes to match the native runs. A directly
 supplied runner produces exploratory evidence only.
 
-To protect new Linux matches while compatibility still fails, run the full
-`./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
-twice in the same clean checkout and fixture. Keep the build cache intact.
+For each integration batch, activate the [Buildlib environment](#buildlib-fleet-checks)
+and prepare the [Repomod fixture](#repomod-fleet-checks). Run the full gate
+twice in the same clean Linux checkout and fixture. Keep the build cache intact.
+
+```sh
+./zig build zxsh-qualify -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe \
+  -Dzxsh-buildlib="$BUILDLIB_REPO" -Dzxsh-repomod="$STUFF_REPO" \
+  -Dzxsh-repomod-tools="$REPOMOD_TOOLS"
+```
+
+The `zxsh-qualify` step requires all three checkout and fixture options before
+running `zxsh-parity` with both fleet gates. Check each result independently.
+For cold CLI samples and child lifecycle checks,
+use the [experimental comparison](zxsh-fleet.md). Rust remains the default.
+
+To protect new Linux matches while compatibility still fails, follow the
+promotion procedure below.
 Use the two native run IDs printed by the gate, oldest first, without
 the `.json` extension.
 
@@ -514,6 +549,28 @@ hashes for the commit. It cannot drop IDs, update the frontier or qualify a rele
 
 ### Repomod fleet checks
 
+Set `STUFF_REPO` to a checkout containing the pinned commit below and
+`REPOMOD_TOOLS` to the directory containing `ruff`, `ast-grep`,
+`workflow-lint` and the prepared `cache/`. The fixture container must
+see the tools, workspace and build cache at the same absolute paths as
+the host. Use the Linux fixture configured for `zxsh-parity` and run
+
+```sh
+./zig build zxsh-repomod -Dtarget=x86_64-linux-musl \
+  -Dzxsh-repomod="$STUFF_REPO" -Dzxsh-repomod-tools="$REPOMOD_TOOLS"
+```
+
+Use `zxsh-qualify` for integration. Focused `zxsh-parity` runs can also include
+Repomod alongside any selected Buildlib check. Selecting either Repomod
+option requires the other.
+This opt-in check uses the ReleaseSafe parity binaries and leaves the
+production Rust runtime unchanged. Each run exports the full pinned
+tree into a new directory and removes the export on exit. The printed
+`.work/tmp/zxsh-repomod.*` directory retains the Stuff revision, binary
+hashes, runner status, stdout, stderr and `events.jsonl` for inspection.
+The host needs Git, tar, jaq and sha256sum.
+
+To compare against Rust or reproduce the checks manually, follow these steps.
 Use Stuff `3bc0b34cddd332c4b0ceaaaa334e0fff2b743068` and the retained
 Linux reference at `6aa5a740`. Export the complete Stuff tree with
 `git archive` into separate workspace scratch directories for Rust and Zig.

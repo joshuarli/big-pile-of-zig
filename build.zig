@@ -123,7 +123,8 @@ pub fn build(b: *std.Build) void {
     const zxsht = zxsh_bin.addCopyFile(parity_dep.artifact("zxsht").getEmittedBin(), "zxsht");
     _ = zxsh_bin.addCopyFile(parity_dep.artifact("xsh-test-helper").getEmittedBin(), "xsh-test-helper");
     const fleet = b.step("zxsh-buildlib", "Run Buildlib's full check plan with the parity binaries");
-    if (b.option([]const u8, "zxsh-buildlib", "Buildlib checkout to exercise during zxsh-parity")) |checkout| {
+    const buildlib = b.option([]const u8, "zxsh-buildlib", "Buildlib checkout to exercise during zxsh-parity");
+    if (buildlib) |checkout| {
         const scratch = b.pathResolve(&.{ checkout, ".work", "tmp" });
         const prepare = b.addSystemCommand(&.{ "mkdir", "-p", scratch });
         const run = b.addSystemCommand(&.{ "python3", "benchmarks/xsh_check.py", "--runtime", "zxsh", "--area", "all", "--xsh" });
@@ -138,6 +139,24 @@ pub fn build(b: *std.Build) void {
         parity_step.dependOn(fleet);
     } else {
         fleet.dependOn(&b.addFail("set -Dzxsh-buildlib to the Buildlib checkout path").step);
+    }
+    const repomod = b.step("zxsh-repomod", "Run the full pinned Stuff Repomod suite with the parity binaries");
+    const stuff = b.option([]const u8, "zxsh-repomod", "Stuff checkout for the pinned Repomod fleet gate");
+    const repomod_tools = b.option([]const u8, "zxsh-repomod-tools", "Repomod fixture tools and cache directory");
+    if (stuff != null and repomod_tools != null) {
+        const run = b.addSystemCommand(&.{ "sh", "./scripts/zxsh-repomod-gate.sh", stuff.?, repomod_tools.? });
+        run.setCwd(b.path("."));
+        run.addFileArg(zxsht);
+        repomod.dependOn(&run.step);
+    } else {
+        repomod.dependOn(&b.addFail("set both -Dzxsh-repomod and -Dzxsh-repomod-tools").step);
+    }
+    if (stuff != null or repomod_tools != null) parity_step.dependOn(repomod);
+    const qualify = b.step("zxsh-qualify", "Run ZXSH parity with both Buildlib and Repomod");
+    if (buildlib != null and stuff != null and repomod_tools != null) {
+        qualify.dependOn(parity_step);
+    } else {
+        qualify.dependOn(&b.addFail("zxsh-qualify requires -Dzxsh-buildlib, -Dzxsh-repomod and -Dzxsh-repomod-tools").step);
     }
     const parity_controls = b.addSystemCommand(parity_command);
     parity_controls.addArgs(&.{ "--self-test", "--candidate-from-build", "--native" });

@@ -222,6 +222,8 @@ run_offline_copy() {
         git -c user.email=offline@invalid -c user.name=offline add -A
         git -c user.email=offline@invalid -c user.name=offline commit -qm 'offline snapshot'
     ) || die "could not initialise the $label checkout"
+    (cd "$dir" && python3 -I ./scripts/test-zxsh-drift.py DistanceTest) ||
+        die "Git drift integration failed for $label"
     status=0
     (
         cd "$dir" || exit 1
