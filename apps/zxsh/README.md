@@ -424,9 +424,8 @@ and 8,192 items) and nothing is live at the end.
   declared Result return can end in an `if` whose branches supply either
   the success value or a Result of the declared type.
   A `UInt` can fill an `Int?` position directly. `bit_and`, `bit_or` and
-  `clear_bits` accept `Int` and `UInt` operands. Negative operands normally
-  fail with `integer-bitset`. The pinned scalar path for pure integer
-  functions accepts signed operands for `bit_and` and `bit_or`.
+  `clear_bits` accept `Int` and `UInt` operands. Negative operands fail
+  with `integer-bitset`, including in pure functions.
   `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
   empty pattern inserts the replacement at Unicode scalar boundaries.
   `Str.percent_decode(plus_as_space: true)` converts plus signs to spaces
