@@ -832,6 +832,27 @@ test "map membership constrains an indexed list before its first assignment" {
     try expectFirstCode(state.allocator(), prefix ++ " [3]" ++ suffix, "check.type-mismatch");
 }
 
+test "declared Result supplies enum variants in both if let completion arms" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\enum Run { Ran(Int), Unavailable(Str) }
+        \\proc choose(value: Result[Int]) [error] -> Result[Run, Error] {
+        \\  if let Ok(n) = value {
+        \\    Ok(.Ran(n))
+        \\  } else {
+        \\    Ok(.Unavailable("missing"))
+        \\  }
+        \\}
+        \\let value: Result[Int] = Ok(3)
+        \\let missing: Result[Int] = Err(error.failure("missing"))
+        \\assert choose(value)? is Ran(3)
+        \\assert choose(missing)? is Unavailable("missing")
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "try catches subject propagation while if let handles a plain Err" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

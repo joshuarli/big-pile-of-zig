@@ -7753,7 +7753,7 @@ const Checker = struct {
                     try self.checkStmt(stmt);
                     continue;
                 }
-                const contextual_completion = stmt.kind == .@"if" and self.facts.funcs[self.ctx.func.?].decl.ret != null and switch (desc) {
+                const contextual_completion = self.facts.funcs[self.ctx.func.?].decl.ret != null and switch (desc) {
                     .result => |item| item != .unit,
                     .typed_result => |result| result.item != .unit,
                     else => false,
