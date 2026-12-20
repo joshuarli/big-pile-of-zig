@@ -2867,6 +2867,7 @@ const Machine = struct {
     named_failure_labels: std.AutoHashMapUnmanaged(ErrorVariantIdentity, []const u8) = .empty,
     /// How many temporary paths the running test has named.
     temp_paths: std.atomic.Value(u64) = .init(0),
+    /// Borrows the root counter. Join workers and destroy children before the root machine expires.
     shared_temp_paths: ?*std.atomic.Value(u64) = null,
     children: std.ArrayList(*ChildModule) = .empty,
     module_parent: ?*Machine = null,
@@ -25169,6 +25170,7 @@ const Machine = struct {
         return null;
     }
 
+    /// The root machine must outlive every user of the returned counter.
     fn tempPathCounter(self: *Machine) *std.atomic.Value(u64) {
         return self.shared_temp_paths orelse &self.temp_paths;
     }

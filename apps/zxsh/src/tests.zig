@@ -16889,6 +16889,7 @@ test "errdefer distinguishes final status values from explicit exit and cleanup 
     const failed = try runCounted(state.allocator(), head ++ "defer { error.fail(\"cleanup failed\")? }\n4\n", &.{});
     try testing.expectEqual(@as(u8, 3), failed.status);
     try testing.expectEqualStrings("errdefer\ndefer\n", failed.stdout);
+    try testing.expectEqual(@as(u64, 0), failed.stats.live_bytes);
 }
 
 test "an exit in defer does not replace an explicit exit" {
