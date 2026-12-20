@@ -434,6 +434,40 @@ two-run procedure for a pin transition. Subsequent promotions write only a stric
 superset of the current Linux `passing.txt`. The command prints both receipt
 hashes for the commit. It cannot drop IDs, update the frontier or qualify a release.
 
+### Repomod fleet checks
+
+Use Stuff `3bc0b34cddd332c4b0ceaaaa334e0fff2b743068` and the retained
+Linux reference at `6aa5a740`. Export the complete Stuff tree with
+`git archive` into separate workspace scratch directories for Rust and Zig.
+Include Ruff, ast-grep 0.51.3 and workflow-lint on the fixture PATH.
+Set `SYNC_XSH_CACHE` to the prepared tools cache. Run from each export root
+as the unprivileged fixture user with `HOME=/home/compat` and `LC_ALL=C`.
+
+The reference passed all 1,396 IDs. The digest below covers its sorted
+newline-terminated IDs, including the relative file names. Run this check
+once with `runner` set to the absolute path to `xsht` and once with the
+ReleaseSafe `zxsht`. Give each invocation a fresh absolute path for
+`events` and `ids` outside the export. Run the digest check on the host
+if the fixture lacks jaq. Require both the runner and the check to succeed.
+
+```sh
+"$runner" test -j 2 --events-jsonl "$events" xsh/repomod/ &&
+jaq -ser '
+  map(select(.event == "case_finished")) |
+  if all(.[]; .outcome == "passed"
+              and (.case_id | type == "string" and (contains("\n") | not)))
+  then map(.case_id) | sort[]
+  else error("incomplete or unsuccessful Repomod run")
+  end
+' "$events" >"$ids" &&
+printf '%s  %s\n' dd8b4f5ae7bc26bf523998ad2206d469fc2dcab547148f5e704b53e59efe65c0 "$ids" | sha256sum -c -
+```
+
+For a failed run, compare finished IDs to the reference and report
+passes, failures, skips, timeouts and unscored IDs separately. Count
+file-level failures outside the ID totals. A truncated run cannot
+establish coverage.
+
 ### Buildlib fleet checks
 
 Use Buildlib `650b363d` or later with its Python test environment active.
