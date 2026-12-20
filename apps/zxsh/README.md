@@ -318,6 +318,10 @@ and 8,192 items) and nothing is live at the end.
   Level-six gzip uses one final data block for archives up to 65,535 bytes.
   Larger archives use the streaming encoder. Compressed bytes can still
   vary with the encoder and input.
+- Linux TCP listeners bind numeric IPv4 or IPv6 addresses. Accepted sockets
+  support receive, send and a TLS 1.3 server handshake with an unencrypted
+  PEM key and certificate chain. Scope cleanup closes the socket and attempts
+  a nonblocking TLS close notification. Hostname binds remain unsupported.
 - HTTPS requests offer TLS 1.3 and TLS 1.2 in one handshake. Explicit PEM
   anchors from `ca_certificate` or `SSL_CERT_FILE` authenticate an issuer
   by subject and signature, including a self-signed end entity. Intermediate

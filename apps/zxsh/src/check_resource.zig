@@ -289,7 +289,7 @@ fn hasResources(facts: *const check.Facts) bool {
 
 fn tracks(ty: Type) bool {
     return switch (ty) {
-        .process_handle, .fs_root, .fs_lock, .sqlite_db, .ssh_session, .net_job => true,
+        .process_handle, .fs_root, .fs_lock, .sqlite_db, .ssh_session, .net_job, .tcp_listener, .tcp_connection => true,
         else => false,
     };
 }

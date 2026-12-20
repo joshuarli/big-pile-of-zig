@@ -2,6 +2,7 @@
 //! lowering, verifier and evaluator.
 const std = @import("std");
 const types = @import("types.zig");
+const host_net = @import("host_net.zig");
 const ast = @import("ast.zig");
 const fs_root_contract = @import("fs_root_contract.zig");
 const archive_codec = @import("archive_codec.zig");
@@ -211,6 +212,12 @@ pub const Call = enum(u32) {
     test_calls,
     net_start,
     net_job_wait,
+    net_listen,
+    tcp_port,
+    tcp_accept,
+    tcp_tls_accept,
+    tcp_recv,
+    tcp_send,
     net_job_cancel,
     net_request_many,
     net_download_many,
@@ -611,6 +618,8 @@ pub const Arg = enum {
     test_context,
     any,
     net_job,
+    tcp_listener,
+    tcp_connection,
     socket_address,
     optional_socket_address,
     user_record,
@@ -655,6 +664,8 @@ pub const Arg = enum {
             .ssh_session => .ssh_session,
             .any => .any,
             .net_job => .net_job,
+            .tcp_listener => .tcp_listener,
+            .tcp_connection => .tcp_connection,
             .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .fs_durability, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
             .uint => .uint,
             .digest => .digest,
@@ -797,7 +808,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -812,6 +823,8 @@ pub const Owner = enum {
     str_method,
     status_method,
     net_job_method,
+    tcp_listener_method,
+    tcp_connection_method,
     digest_method,
 
     pub fn receiver(owner: Owner) ?Arg {
@@ -825,6 +838,8 @@ pub const Owner = enum {
             .str_method => .str,
             .status_method => .process_status,
             .net_job_method => .net_job,
+            .tcp_listener_method => .tcp_listener,
+            .tcp_connection_method => .tcp_connection,
             .digest_method => .digest,
         };
     }
@@ -833,6 +848,7 @@ pub const Owner = enum {
 /// The error family of a fallible call's `Result`; `untyped` is a plain `Result[T]`.
 pub const Failure = enum {
     untyped,
+    network,
     archive,
     ssh,
     process,
@@ -841,6 +857,7 @@ pub const Failure = enum {
     pub fn resultType(failure: Failure, payload: types.Type, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
         return switch (failure) {
             .untyped => table.result(arena, payload),
+            .network => table.typedResult(arena, payload, try host_net.family(table, arena)),
             .archive => table.typedResult(arena, payload, try archive_codec.errorType(table, arena)),
             .codec => table.typedResult(arena, payload, try codec_sequence.errorType(table, arena)),
             .ssh => table.typedResult(arena, payload, try host_ssh.family(table, arena)),
@@ -851,6 +868,7 @@ pub const Failure = enum {
     pub fn matches(failure: Failure, view: types.RuntimeView, ty: types.Type) bool {
         return switch (failure) {
             .untyped => false,
+            .network => view.desc(ty) == .error_family and host_net.matchesFamily(view, view.desc(ty).error_family),
             .archive => archive_codec.isErrorFamily(view, ty),
             .codec => codec_sequence.isErrorFamily(view, ty),
             .ssh => isSshError(view, ty),
@@ -2085,6 +2103,27 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .test_calls = .{ .owner = .module, .module = "test", .name = "calls", .output = .test_calls, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "ctx", .arg = .test_context },
         .{ .name = "op", .arg = .str, .optional = true },
+    } },
+    .net_listen = .{ .owner = .module, .module = "net", .name = "listen", .output = .tcp_listener, .effects = net, .failure = .network, .params = &.{
+        .{ .name = "host", .arg = .str },
+        .{ .name = "port", .arg = .int },
+    } },
+    .tcp_port = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "port", .output = .int, .effects = &.{}, .fallible = false, .params = &.{} },
+    .tcp_accept = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "accept", .output = .tcp_connection, .effects = net, .failure = .network, .params = &.{
+        .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
+    } },
+    .tcp_tls_accept = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "tls_accept", .output = .unit, .effects = net, .failure = .network, .params = &.{
+        .{ .name = "cert_chain", .arg = .path, .labeled = true },
+        .{ .name = "key", .arg = .path, .labeled = true },
+        .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
+    } },
+    .tcp_recv = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "recv", .output = .bytes, .effects = net, .failure = .network, .params = &.{
+        .{ .name = "max_bytes", .arg = .int },
+        .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
+    } },
+    .tcp_send = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "send", .output = .unit, .effects = net, .failure = .network, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
     } },
     .net_start = .{ .owner = .module, .module = "net", .name = "start", .output = .net_job, .effects = net, .worker_supported = true, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_job_wait = .{ .owner = .net_job_method, .module = "NetJob", .name = "wait", .output = .net_response, .effects = net, .worker_supported = true, .params = &.{} },
@@ -3697,7 +3736,7 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
         .measured_command => shapeType(&measured_command_fields, table, arena),
         .ssh_sessions => table.list(arena, try table.typedResult(arena, .ssh_session, try host_ssh.family(table, arena))),
         .ssh_info => shapeType(&ssh_info_fields, table, arena),
@@ -3833,7 +3872,7 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .measured_command => matchesShape(&measured_command_fields, view, ty),
         .ssh_sessions => view.desc(ty) == .list and isSshResult(view, view.desc(ty).list),
         .ssh_info => matchesShape(&ssh_info_fields, view, ty),

@@ -71,6 +71,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "http", .module = http },
         .{ .name = "stdx", .module = stdx },
         .{ .name = "tls", .module = tls },
+        .{ .name = "tls_nonblocking", .module = b.dependency("tls", args).module("tls_nonblocking") },
         .{ .name = "posix-regex", .module = posix_regex },
         .{ .name = "sys", .module = sys },
         .{ .name = "process", .module = process },

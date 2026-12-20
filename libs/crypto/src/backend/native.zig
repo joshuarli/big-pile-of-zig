@@ -2,8 +2,8 @@
 //!
 //! This backend is for development and iteration, not production. No performance
 //! comparison against libcrypto or independent security review exists.
-//! RSA signing and encrypted PEM remain unsupported. RSA
-//! verification runs in `CertificateParser.zig`, outside this seam.
+//! The generic key loader excludes RSA. TLS server credentials have a
+//! separate certificate-bound RSA-PSS signer. Encrypted PEM is unsupported.
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
@@ -994,6 +994,103 @@ const pem_decoder = std.base64.standard.decoderWithIgnore("\t\n\x0b\x0c\r ");
 // Supported EC and Ed25519 keys need only a few hundred bytes. The larger
 // bound lets an RSA-8192 PKCS#8 file reach the named RSA capability error.
 const max_private_key_der_len = 8192;
+
+/// RSA-PSS with SHA-256, MGF1-SHA256 and a fresh 32-byte salt, as required
+/// by RFC 8446 §4.2.3. Initialize in place and deinit before releasing storage.
+pub const RsaPssSha256 = struct {
+    const Hash = crypto.hash.sha2.Sha256;
+    const PublicKey = Certificate.rsa.PublicKey;
+    const Modulus = @FieldType(PublicKey, "n");
+    public: PublicKey,
+    secret: [512]u8,
+    width: usize,
+
+    fn positive(reader: *DerReader) KeyLoadError![]const u8 {
+        const raw = reader.content(try reader.read(.integer));
+        if (raw.len == 0 or raw[0] >= 128) return error.InvalidDer;
+        if (raw[0] != 0) return raw;
+        if (raw.len == 1 or raw[1] < 128) return error.InvalidDer;
+        return raw[1..];
+    }
+
+    pub fn init(self: *RsaPssSha256, pem: []const u8, modulus: []const u8, exponent: []const u8) KeyLoadError!void {
+        const block = try parsePemBlock(pem, 0) orelse return error.InvalidPemEncoding;
+        if (try parsePemBlock(pem, block.next) != null) return error.InvalidPemEncoding;
+        var buffer: [max_private_key_der_len]u8 = undefined;
+        defer crypto.secureZero(u8, &buffer);
+        const len = pem_decoder.decode(&buffer, block.body) catch return error.InvalidPemEncoding;
+        var reader = try derBody(buffer[0..len]);
+        try readVersion(&reader, 0);
+        if (mem.eql(u8, block.label, "PRIVATE KEY")) {
+            const algorithm = reader.content(try reader.read(.sequence));
+            if (!mem.eql(u8, algorithm, &([_]u8{ 6, 9 } ++ oid_rsa_encryption ++ [_]u8{ 5, 0 }))) return error.UnsupportedKeyAlgorithm;
+            const contents = reader.content(try reader.read(.octetstring));
+            if (!reader.done()) return error.InvalidDer;
+            reader = try derBody(contents);
+            try readVersion(&reader, 0);
+        } else if (!mem.eql(u8, block.label, "RSA PRIVATE KEY")) return error.UnsupportedPemLabel;
+        const n = try positive(&reader);
+        const e = try positive(&reader);
+        if (!mem.eql(u8, n, modulus) or !mem.eql(u8, e, exponent)) return error.PublicKeyMismatch;
+        if ((n.len != 256 and n.len != 384 and n.len != 512) or n[0] < 128) return error.InvalidPrivateKey;
+        const d = try positive(&reader);
+        if (d.len > n.len) return error.InvalidPrivateKey;
+        for (0..5) |_| _ = try positive(&reader);
+        if (!reader.done()) return error.InvalidDer;
+        self.public = PublicKey.fromBytes(e, n) catch return error.InvalidPrivateKey;
+        self.width = n.len;
+        @memset(&self.secret, 0);
+        @memcpy(self.secret[n.len - d.len .. n.len], d);
+    }
+
+    pub fn deinit(self: *RsaPssSha256) void {
+        crypto.secureZero(u8, &self.secret);
+        self.* = undefined;
+    }
+
+    /// RFC 8017 §9.1.1, for a full-width modulus and sLen = hLen.
+    fn encode(message: []const u8, em: []u8) void {
+        var input: [8 + 2 * Hash.digest_length]u8 = @splat(0);
+        Hash.hash(message, input[8..40], .{});
+        entropy.fill(input[40..]);
+        const db = em[0 .. em.len - 33];
+        const h = em[db.len..][0..32];
+        Hash.hash(&input, h, .{});
+        em[em.len - 1] = 0xbc;
+        var offset: usize = 0;
+        var counter: u32 = 0;
+        while (offset < db.len) : (counter += 1) {
+            var mask: [32]u8 = undefined;
+            var seed = h.* ++ [_]u8{ 0, 0, 0, 0 };
+            mem.writeInt(u32, seed[32..], counter, .big);
+            Hash.hash(&seed, &mask, .{});
+            const count = @min(mask.len, db.len - offset);
+            @memcpy(db[offset..][0..count], mask[0..count]);
+            offset += count;
+        }
+        db[db.len - 33] ^= 1;
+        for (db[db.len - 32 ..], input[40..]) |*byte, salt| byte.* ^= salt;
+        db[0] &= 0x7f;
+    }
+
+    pub fn sign(self: *const RsaPssSha256, message: []const u8, out: []u8) error{ BufferTooShort, InvalidEncoding }![]const u8 {
+        if (out.len < self.width) return error.BufferTooShort;
+        if (self.width == 0) return error.InvalidEncoding;
+        var buffer: [512]u8 = undefined;
+        defer crypto.secureZero(u8, &buffer);
+        const bytes = buffer[0..self.width];
+        encode(message, bytes);
+        const m = Modulus.Fe.fromBytes(self.public.n, bytes, .big) catch return error.InvalidEncoding;
+        const signed = self.public.n.powWithEncodedExponent(m, self.secret[0..self.width], .big) catch return error.InvalidEncoding;
+        signed.toBytes(bytes, .big) catch return error.InvalidEncoding;
+        switch (self.width) {
+            inline 256, 384, 512 => |size| Certificate.rsa.PSSSignature.verify(size, buffer[0..size], message, self.public, Hash) catch return error.InvalidEncoding,
+            else => unreachable,
+        }
+        @memcpy(out[0..self.width], bytes);
+        return out[0..self.width];
+    }
+};
 
 pub fn privateKeyFromPem(pem: []const u8) KeyLoadError!pkey {
     var position: usize = 0;
