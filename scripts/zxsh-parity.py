@@ -3693,9 +3693,12 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     exited_143 = fake(controls, 'exit143', 'exit 143\n')
     crash = fake(controls, 'crash', 'kill -SEGV $$\n')
     hang = fake(controls, 'hang', 'exec sleep 600\n')
+    sibling_session = controls / 'sibling-session'
     sibling = shlex.join([sys.executable, '-I', '-c',
-                          'import subprocess; subprocess.Popen(["sleep", "600"], process_group=0, '
-                          'stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)'])
+                          'import os, pathlib, subprocess, sys; '
+                          'pathlib.Path(sys.argv[1]).write_text(str(os.getsid(0))); '
+                          'subprocess.Popen(["sleep", "600"], process_group=0, '
+                          'stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)', str(sibling_session)])
     def file_mode(mode: str) -> Path:
         return fake(controls, f'mode-{mode}', f'touch observed && chmod {mode} observed\n')
 
@@ -3803,6 +3806,11 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         elapsed = time.monotonic() - started
         joined = '\n'.join(outcome.differences)
         ok = outcome.verdict == expected and (text is None or text in joined)
+        if label == 'leftover-group':
+            survivors = session_groups(int(sibling_session.read_text()))
+            for group in survivors:
+                kill_group(group)
+            ok = ok and not survivors and 'after forced cleanup' not in joined
         if label == 'directory-module':
             observed = outcome.reference
             ok = ok and observed is not None and observed.exited(2) and b'err[parse.module-read]' in observed.stderr
