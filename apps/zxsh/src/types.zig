@@ -95,6 +95,15 @@ pub const Field = struct {
     ty: Type,
 };
 
+pub fn matchesHostEnum(desc: anytype, name: []const u8, variants: []const []const u8) bool {
+    if (desc != .enumeration) return false;
+    const e = desc.enumeration;
+    if (e.module != std.math.maxInt(u32) or e.payloads != null or e.wire_values != null or
+        !std.mem.eql(u8, e.name, name) or e.variants.len != variants.len) return false;
+    for (e.variants, variants) |actual, expected| if (!std.mem.eql(u8, actual, expected)) return false;
+    return true;
+}
+
 pub const ErrorFamily = struct {
     module: ?u32,
     name: []const u8,

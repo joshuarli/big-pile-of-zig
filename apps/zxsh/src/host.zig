@@ -744,13 +744,10 @@ pub const Arg = enum {
             .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
             .uint => ty == .uint or ty == .int,
             .int => ty == .int or ty == .uint,
-            .fs_durability => {
-                if (desc != .enumeration or desc.enumeration.module != std.math.maxInt(u32) or desc.enumeration.payloads != null or
-                    !std.mem.eql(u8, desc.enumeration.name, fs_durability.name) or desc.enumeration.variants.len != fs_durability.variants.len) return false;
-                for (desc.enumeration.variants, fs_durability.variants) |actual, expected| if (!std.mem.eql(u8, actual, expected)) return false;
-                return true;
+            .fs_durability, .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => {
+                const expected = arg.enumeration().?;
+                return types.matchesHostEnum(desc, expected.name, expected.variants);
             },
-            .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => desc == .enumeration and std.mem.eql(u8, desc.enumeration.name, arg.enumeration().?.name),
             .archive_source => ty == .path or ty == .bytes or (desc == .stream and desc.stream == .bytes),
             .path_list => view.isList(ty) and view.item(ty) == .path,
             .record => ty == .erased_record or view.isRecord(ty),
@@ -2053,7 +2050,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "level", .arg = .optional_int, .optional = true },
         .{ .name = "collision", .arg = .archive_collision, .optional = true },
     } },
-    .archive_extract = .{ .owner = .module, .module = "archive", .name = "extract", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+    .archive_extract = .{ .owner = .module, .module = "archive", .name = "extract", .output = .unit, .failure = .archive, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source", .arg = .archive_source },
         .{ .name = "dest", .arg = .path },
         .{ .name = "format", .arg = .archive_format },
