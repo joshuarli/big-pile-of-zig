@@ -11,6 +11,26 @@ const grep = @import("xsht_grep.zig");
 
 const testing = std.testing;
 
+test "recursive callable enum payloads fail at use without cascading into the body" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const declaration = "enum Step { Next(pure(x: Int) -> Step), Done }\n";
+    try testing.expect((try zxsh.prepare(arena, "test.xsh", declaration ++ "print 1\n", .run)) == .program);
+    const result = try zxsh.prepare(arena, "test.xsh", declaration ++
+        "pure go(x: Int) -> Step { Done }\npure walk(cur: Step) -> Int { match cur {\nNext(f) => walk(f(1))\nDone => 0\n} }\nprint 1\n", .run);
+    try testing.expect(result == .rejected);
+    try testing.expectEqual(@as(usize, 2), result.rejected.diagnostics.len);
+    for (result.rejected.diagnostics) |diagnostic| {
+        try testing.expectEqualStrings("zxsh.unsupported", diagnostic.code);
+        try testing.expect(std.mem.indexOf(u8, diagnostic.message, "recursive callable enum payload") != null);
+    }
+    const outer = try zxsh.prepare(arena, "test.xsh", "type Wrapper = {step: Step}\n" ++ declaration ++ "print 1\n", .run);
+    try testing.expect(outer == .rejected);
+    try testing.expectEqual(@as(usize, 1), outer.rejected.diagnostics.len);
+    try testing.expectEqualStrings("zxsh.unsupported", outer.rejected.diagnostics[0].code);
+}
+
 test "loop constructed recursive enum values stop before cleanup exceeds the depth limit" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
