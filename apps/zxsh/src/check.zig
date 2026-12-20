@@ -456,6 +456,8 @@ const TargetVariant = struct {
 const TargetVariantRejection = struct { code: []const u8, message: []const u8 };
 
 pub const FuncInfo = struct {
+    schemas: []const ir.ModuleSchema = &.{},
+    field_defaults: []const ir.ModuleFieldDefault = &.{},
     decl: *const ast.Func,
     module: u32,
     /// The name a call path shows: a module's callables are prefixed with
@@ -1443,6 +1445,8 @@ const PendingConstructor = struct {
 const GenericOrigin = struct { name: []const u8, args: []const Type };
 
 pub const ContractExport = struct {
+    schemas: []const ir.ModuleSchema = &.{},
+    field_defaults: []const ir.ModuleFieldDefault = &.{},
     syntax: ast.ModuleExport,
     params: []Type,
     ret: Type,
@@ -2582,6 +2586,11 @@ const Checker = struct {
         if (self.origins) |origins| {
             if (origins.rejected_components.items.len != 0) try self.reportUnsettledDefaultCycles(origins, stmts);
         }
+        if (!module.entry or self.module_arguments != null) for (self.facts.funcs) |*info| {
+            if (info.module != index or !info.decl.exported) continue;
+            info.schemas = try self.moduleSchemas(info.decl.params, info.decl.ret);
+            if (index == 0) info.field_defaults = try self.moduleFieldDefaults(info.decl.params, info.decl.ret);
+        };
         self.module_top[index] = try self.arena.dupe(Binding, self.scopes.items[0].items);
     }
 
@@ -2917,6 +2926,7 @@ const Checker = struct {
                     .syntax = .{ .name = f.name, .span = f.span, .kind = f.kind, .params = f.params, .ret = f.ret, .effects = f.effects },
                     .params = function.params,
                     .ret = function.ret,
+                    .schemas = function.schemas,
                 } };
             }
         }.describe;
@@ -2964,7 +2974,7 @@ const Checker = struct {
                     if (got == view.integerBase(want) or (original != null and want == view.integerBase(got))) continue;
                     if (got != want and (containsAny(self.facts.table, got, 0) or containsAny(self.facts.table, want, 0))) {
                         if (!view.moduleParameterFits(want, view, got)) matches = false;
-                    } else if (!self.facts.table.assignable(got, want)) matches = false;
+                    } else if (!self.facts.table.assignable(got, want) and !view.moduleParameterFits(want, view, got)) matches = false;
                 };
                 if (matches and try self.contractParameterMismatch(found.syntax.params, entry.syntax.params) != null) matches = false;
                 if (entry.syntax.effects) |effects| {
@@ -2974,7 +2984,7 @@ const Checker = struct {
                     for (found.syntax.effects orelse &.{}) |effect| provided.insert(effect);
                     if (found.syntax.effects == null or !provided.eql(expected)) matches = false;
                 }
-                if (matches and original == null and self.schemaDeclarationsDiffer(module, found.syntax, entry.syntax)) {
+                if (matches and (!ir.ModuleSchema.matches(found.schemas, entry.schemas) or (original == null and self.schemaDeclarationsDiffer(module, found.syntax, entry.syntax)))) {
                     try issues.append(self.arena, .{ .name = entry.syntax.name, .message = try self.diags.fmt("mismatched export `{s}`: the export does not satisfy the contract's schema declarations", .{entry.syntax.name}) });
                     continue;
                 }
@@ -2982,7 +2992,7 @@ const Checker = struct {
                     if (found.ret != entry.ret) return self.unsupported(stmt.span, "a module contract with a widened return type");
                     for (found.params, entry.params) |got, want| {
                         const view = self.facts.table.view();
-                        if (got != .any and want != .any and view.integerBase(got) != view.integerBase(want)) return self.unsupported(stmt.span, "a module contract with widened parameter types");
+                        if (got != .any and want != .any and view.integerBase(got) != view.integerBase(want) and !view.moduleParameterFits(want, view, got)) return self.unsupported(stmt.span, "a module contract with widened parameter types");
                     }
                     continue;
                 }
@@ -5142,7 +5152,7 @@ const Checker = struct {
                 const params = try self.arena.alloc(Type, entry.params.len);
                 for (entry.params, params) |param, *slot| slot.* = try self.resolveType(param.ty.?);
                 const ret = if (entry.ret) |annotation| try self.resolveType(annotation) else .unit;
-                try entries.append(self.arena, .{ .syntax = entry, .params = params, .ret = ret });
+                try entries.append(self.arena, .{ .syntax = entry, .params = params, .ret = ret, .field_defaults = try self.moduleFieldDefaults(entry.params, entry.ret), .schemas = try self.moduleSchemas(entry.params, entry.ret) });
             }
             const values = try self.arena.alloc(ContractValue, contract.values.len);
             for (contract.values, values) |syntax, *entry| entry.* = .{
@@ -5497,6 +5507,54 @@ const Checker = struct {
     /// Whether a contract entry names a record schema where the export names
     /// one with other field defaults, as pinned XSH's `keeps_schemas_of`
     /// refuses although the record types are the same.
+    fn simpleType(name: []const u8) ?Type {
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
+        for (simple) |entry| if (std.mem.eql(u8, name, entry[0])) return entry[1];
+        return null;
+    }
+
+    fn moduleSchemas(self: *Checker, params: []const ast.Param, ret: ?*const ast.TypeExpr) error{OutOfMemory}![]const ir.ModuleSchema {
+        var schemas: std.ArrayList(ir.ModuleSchema) = .empty;
+        for (0..params.len + 1) |index| {
+            const parameter: ?u32 = if (index < params.len) @intCast(index) else null;
+            const written = (if (parameter != null) params[index].ty else ret) orelse continue;
+            try self.collectModuleSchemas(&schemas, parameter, written);
+        }
+        return schemas.items;
+    }
+
+    fn collectModuleSchemas(self: *Checker, schemas: *std.ArrayList(ir.ModuleSchema), parameter: ?u32, written: *const ast.TypeExpr) error{OutOfMemory}!void {
+        if (written.args.len == 0) return;
+        const module = if (written.module) |alias| blk: {
+            const binding = self.lookup(alias) orelse return;
+            if (binding.ref != .module) return;
+            break :blk binding.ref.module;
+        } else self.module;
+        if (self.module_types[module].get(written.name)) |index| {
+            const decl = self.type_decls.items[index].stmt.kind.type_decl;
+            if (decl.parameters.len != written.args.len or decl.value.record == null) return;
+            const args = try self.arena.alloc(Type, written.args.len);
+            for (written.args, args) |arg, *out| {
+                if (arg.args.len != 0 or arg.optional or arg.module != null) return;
+                out.* = simpleType(arg.name) orelse return;
+                if (!out.*.isScalar()) return;
+            }
+            try schemas.append(self.arena, .{ .parameter = parameter, .origin = self.module_paths[module], .name = written.name, .arguments = args });
+        } else for (written.args) |arg| try self.collectModuleSchemas(schemas, parameter, arg);
+    }
+
+    fn moduleFieldDefaults(self: *Checker, params: []const ast.Param, ret: ?*const ast.TypeExpr) error{OutOfMemory}![]const ir.ModuleFieldDefault {
+        var defaults: std.ArrayList(ir.ModuleFieldDefault) = .empty;
+        for (0..params.len + 1) |index| {
+            const parameter: ?u32 = if (index < params.len) @intCast(index) else null;
+            const schema = self.writtenSchema(self.module, if (parameter != null) params[index].ty else ret) orelse continue;
+            for (schema) |part| if (part.default != null) {
+                try defaults.append(self.arena, .{ .parameter = parameter, .name = part.name });
+            };
+        }
+        return defaults.items;
+    }
+
     fn schemaDeclarationsDiffer(self: *Checker, export_module: u32, found: ast.ModuleExport, expected: ast.ModuleExport) bool {
         for (found.params, expected.params) |got, want| {
             if (schemasDiffer(self.writtenSchema(export_module, got.ty), self.writtenSchema(self.module, want.ty))) return true;
@@ -6107,10 +6165,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, sqlite_adapter.family_name) and t.args.len == 0) return sqlite_adapter.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
-        if (t.args.len == 0) {
-            for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
-        }
+        if (t.args.len == 0) if (simpleType(t.name)) |ty| return ty;
         if (isBroadResult(t)) {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
@@ -7699,7 +7754,7 @@ const Checker = struct {
             else => ret,
         };
         const context = view.present(item);
-        return if ((value.kind == .record and view.isRecord(context)) or view.desc(context) == .map) context else null;
+        return if ((value.kind == .record and view.isRecord(context)) or context == .erased_record or view.desc(context) == .map) context else null;
     }
 
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
@@ -16792,9 +16847,10 @@ const Checker = struct {
                 const field = self.facts.table.view().field(want, entry.field.name) orelse break :target null;
                 break :target self.facts.table.desc(want).record[field].ty;
             } else target: {
-                if (!saw_spread or entry != .field or value.kind != .null) break :target null;
+                if (!saw_spread or entry != .field) break :target null;
                 const previous = fields.get(entry.field.name) orelse break :target null;
-                break :target if (self.facts.table.view().isOptional(previous.ty)) previous.ty else null;
+                if (value.kind == .list and value.kind.list.len == 0 and self.isList(previous.ty)) break :target previous.ty;
+                break :target if (value.kind == .null and self.facts.table.view().isOptional(previous.ty)) previous.ty else null;
             };
             var ty = if (target) |want| try self.checkArgType(value, want, .expression) else try self.checkExpr(value);
             if (ty != .poison and ty != .unit) if (target) |want| {

@@ -17888,7 +17888,8 @@ const Machine = struct {
             .rejected => |rejected| {
                 for (rejected.diagnostics) |entry| {
                     if (std.mem.eql(u8, entry.code, "zxsh.unsupported")) {
-                        return self.fail(.{ .dynamic_unsupported = .{ .message = "a rejected dynamically loaded module is not supported by zxsh yet", .span = span } });
+                        const reason = try std.fmt.allocPrint(self.arena, "in loaded module {s}: {s}", .{ rejected.source.pathAt(entry.span.start), entry.message });
+                        return self.fail(.{ .dynamic_unsupported = .{ .message = reason, .span = span } });
                     }
                 }
                 return .{ .failure = try self.modulePreparationFailure(image.path, rejected.source, rejected.diagnostics) };
@@ -17920,7 +17921,7 @@ const Machine = struct {
                 if (!initialized.initialized[i]) continue;
                 child.machine.globals[i] = switch (value) {
                     .module_handle => share(value),
-                    else => try self.copyModuleData(value, span, 0),
+                    else => try self.copyModuleData(initialized, child.machine, value, span, 0),
                 };
                 child.machine.initialized[i] = true;
             }
@@ -18124,12 +18125,15 @@ const Machine = struct {
                 }
                 // A concrete export can satisfy an Any return, never the reverse.
                 if (difference == null and method.ret != .any and !completesModuleUnit(function, caller_types, method.ret) and
-                    child_types.moduleCallType(function.ret, .result) != caller_types.moduleCallType(method.ret, .result))
+                    (child_types.moduleCallType(function.ret, .result) == null or !caller_types.moduleTypeFits(method.ret, child_types, function.ret)))
                 {
                     const got_name = try (ir.types.View{ .descs = program.types }).name(arena, function.ret);
                     const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, method.ret);
                     difference = try std.fmt.allocPrint(arena, "the return type is {s}, the contract declares {s}", .{ got_name, want_name });
                 }
+                if (difference == null and (!ir.ModuleSchema.matches(method.schemas, found.schemas) or method.field_defaults.len != found.field_defaults.len or for (method.field_defaults) |item| {
+                    if (!ir.ModuleFieldDefault.contains(found.field_defaults, item)) break true;
+                } else false)) difference = "the export does not satisfy the contract's schema declarations";
             }
             if (difference) |detail| try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `{s}` ({s})", .{ method.name, expected, signature, detail });
         }
@@ -20917,7 +20921,7 @@ const Machine = struct {
                 if (arg != ir.none) {
                     const method = self.p.module_contracts[args[0]].methods[args[1]];
                     const dynamic = method.params[i] == .any;
-                    call.resolved[i] = if (dynamic) try self.copyModuleData(slots[arg], inst.span, 0) else share(slots[arg]);
+                    call.resolved[i] = if (method.params[i] == .fs_root) share(slots[arg]) else try self.copyModuleData(self, owner, slots[arg], inst.span, 0);
                     const actual = owner.p.slot_types[owner.p.functions[target].slots.start + i];
                     if (dynamic and actual != .any) {
                         var path: SchemaPath = .{};
@@ -24689,9 +24693,17 @@ const Machine = struct {
         if (arguments.len < required or arguments.len > function.params) return self.fail(.{
             .call_arity = .{ .span = inst.span, .required = required, .fixed = function.params, .rest = false, .found = arguments.len },
         });
+        const converted = if (foreign != null) try scratch.alloc(Slot, arguments.len) else null;
+        var filled: usize = 0;
+        defer if (converted) |items| for (items[0..filled]) |item| self.release(item);
         for (arguments, owner.p.slot_types[function.slots.start..][0..arguments.len]) |argument, ty| {
+            const checked = if (converted) |items| blk: {
+                items[filled] = try self.copyModuleData(self, owner, argument, inst.span, 0);
+                filled += 1;
+                break :blk items[filled - 1];
+            } else argument;
             var path: SchemaPath = .{};
-            if (try owner.checkSchema(argument, ty, &path, 0, .require, null) != null) return self.fail(.{ .call_argument_type = .{
+            if (try owner.checkSchema(checked, ty, &path, 0, .require, null) != null) return self.fail(.{ .call_argument_type = .{
                 .span = inst.span, .found = slotTypeName(argument), .expected = if (foreign == null) ty else null,
             } });
         }
@@ -24701,7 +24713,7 @@ const Machine = struct {
         }
         const owned_key = try self.arena.dupe(u8, key.written());
         if (foreign) |child| {
-            return self.startModuleCall(child, callback.module_callable.export_index, inst, owned_key, arguments);
+            return self.startModuleCall(child, callback.module_callable.export_index, inst, owned_key, converted.?);
         }
         const call_target = if (function.call_entrypoints) |entries| self.p.extra[entries.start + arguments.len - required] else target;
         try self.checkCallTarget(call_target, inst.span);
@@ -24742,16 +24754,17 @@ const Machine = struct {
         // Detach data (including record keys) before the child image can be
         // replaced, and never expose child-local handles through the cache.
         const types: ir.types.View = .{ .descs = owner.p.types };
-        if (!completes_unit and (ret == .any or types.moduleCallType(ret, .result) == null)) {
+        const transport = types.moduleCallType(ret, .result);
+        if (!completes_unit and (ret == .any or transport == null or transport == .data)) {
             defer owner.release(value);
-            return self.copyModuleData(value, span, 0);
+            return self.copyModuleData(owner, self, value, span, 0);
         }
-        if (cached) return value;
+        if (cached and value != .result_ok) return value;
         switch (value) {
             .str => |part| if (part.obj == null) return self.ownStr(try self.heap.dupe(u8, part.bytes)),
             .result_ok => |ok| if (ok) |result| {
                 defer owner.release(value);
-                return self.successValue(try self.copyModuleData(result.value, span, 0));
+                return self.successValue(try self.copyModuleData(owner, self, result.value, span, 0));
             },
             .result_fail => |failure| {
                 defer owner.release(value);
@@ -24774,16 +24787,25 @@ const Machine = struct {
         } });
     }
 
-    fn copyModuleData(self: *Machine, value: Slot, span: u32, depth: usize) (Error || error{Failed})!Slot {
+    fn copyModuleData(self: *Machine, source: *const Machine, target: *const Machine, value: Slot, span: u32, depth: usize) (Error || error{Failed})!Slot {
         if (depth > @import("types.zig").max_type_depth) return self.unsupportedModuleData(span);
         return switch (value) {
             .none, .unit, .int, .boolean, .float, .duration => value,
+            .tag => |tag| blk: {
+                const from: ir.types.View = .{ .descs = source.p.types };
+                const to: ir.types.View = .{ .descs = target.p.types };
+                if (tag.payload == null) for (target.p.types, 0..) |candidate, index| {
+                    if (candidate != .enumeration or !from.moduleTypeFits(tag.declaration, to, @enumFromInt(index))) continue;
+                    break :blk .{ .tag = .{ .declaration = @enumFromInt(index), .ordinal = tag.ordinal } };
+                };
+                return self.unsupportedModuleData(span);
+            },
             .process_status => self.transferSlot(value, span),
             .str, .bytes, .path, .regex, .digest => self.transferSlot(value, span),
             .list, .map, .set => |list| blk: {
                 const copy = try self.newList(&.{}, list.items.items.len);
                 errdefer self.release(.{ .list = copy });
-                for (list.items.items) |item| copy.items.appendAssumeCapacity(try self.copyModuleData(item, span, depth + 1));
+                for (list.items.items) |item| copy.items.appendAssumeCapacity(try self.copyModuleData(source, target, item, span, depth + 1));
                 break :blk switch (value) {
                     .list => .{ .list = copy },
                     .map => .{ .map = copy },
@@ -24797,7 +24819,7 @@ const Machine = struct {
                 var filled: usize = 0;
                 defer for (entries[0..filled]) |entry| self.release(entry.value);
                 for (entries, record.names, record.values) |*entry, field, item| {
-                    entry.* = .{ .name = field.name, .value = try self.copyModuleData(item, span, depth + 1) };
+                    entry.* = .{ .name = field.name, .value = try self.copyModuleData(source, target, item, span, depth + 1) };
                     filled += 1;
                 }
                 const copy = try self.newJsonRecord(entries);
