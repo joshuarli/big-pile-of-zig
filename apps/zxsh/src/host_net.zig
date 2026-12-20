@@ -125,14 +125,14 @@ pub const LinuxSocket = struct {
             if (linux.errno(size) != .SUCCESS) return .{ .errno = linux.errno(size) };
             if (size == 0) return .{ .errno = .BADMSG };
             if (size > netlink.max_datagram or size > budget) return .{ .errno = .MSGSIZE };
-            budget -= size;
             try buffer.resize(scratch, size);
             const n = linux.recvfrom(fd, buffer.items.ptr, size, linux.MSG.TRUNC | linux.MSG.DONTWAIT, null, null);
             if (linux.errno(n) == .INTR) continue;
             if (linux.errno(n) != .SUCCESS) return .{ .errno = linux.errno(n) };
             if (n > size) return .{ .errno = .MSGSIZE };
             if (n == 0) return .{ .errno = .BADMSG };
-            const messages = netlink.decodeMessages(scratch, buffer.items[0..n], n / netlink.header_len + 1) catch |err| switch (err) {
+            budget -= n;
+            const messages = netlink.decodeMessages(scratch, buffer.items[0..n], @divFloor(n, netlink.header_len) + 1) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => return .{ .errno = .BADMSG },
             };
@@ -144,7 +144,7 @@ pub const LinuxSocket = struct {
                 if (header.kind == netlink.constants.value("NLMSG_DONE").? or header.kind == netlink.constants.value("NLMSG_ERROR").?) {
                     if (body.len >= 4) {
                         const status = std.mem.readInt(i32, body[0..4], .little);
-                        if (status > 0 or status < -65535) return .{ .errno = .BADMSG };
+                        if (status > 0 or status < -std.math.maxInt(u16)) return .{ .errno = .BADMSG };
                         if (status < 0) {
                             const code: u16 = @intCast(-status);
                             return .{ .errno = @enumFromInt(code) };
