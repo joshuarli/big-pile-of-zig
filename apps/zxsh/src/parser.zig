@@ -7435,6 +7435,7 @@ const Parser = struct {
                 const variant = parts[0];
                 return self.newExpr(value.span.join(close.span), .{ .result_match = .{
                     .value = value,
+                    .qualifier = if (head.kind == .field) head.kind.field.target.span else null,
                     .module = module,
                     .family = family,
                     .variant = variant,

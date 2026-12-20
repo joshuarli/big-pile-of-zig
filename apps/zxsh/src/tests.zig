@@ -17732,6 +17732,11 @@ test "lint leaves interpolation manual and fixes statement exits and configured 
     const inputs = [_]struct { rules: []const u8, before: []const u8, after: []const u8, manual: usize = 0 }{
         .{ .rules = "lint.prefer-record-constructor", .before = spreads, .after = spreads, .manual = 1 },
         .{
+            .rules = "lint.prefer-inferred-variant",
+            .before = "error Problem = Bad(message: Str)\npure failer() -> Result[Int, Problem] { Err(.Bad(\"x\")) }\nlet caught = failer() is Err(Problem.Bad)\nprint $caught\n",
+            .after = "error Problem = Bad(message: Str)\npure failer() -> Result[Int, Problem] { Err(.Bad(\"x\")) }\nlet caught = failer() is Err(.Bad)\nprint $caught\n",
+        },
+        .{
             .rules = "lint.declare-export-signature",
             .before = "##! Test.\n## Current time.\nexport proc clock() { time.now() }\n",
             .after = "##! Test.\n## Current time.\nexport proc clock() [time] -> Result[Int, Error] { time.now() }\n",
