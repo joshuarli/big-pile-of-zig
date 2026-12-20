@@ -2141,6 +2141,8 @@ const Unwind = struct {
     entry_defer_span: ?u32 = null,
     cleanup_span: ?u32 = null,
     hook_return: bool = false,
+    /// Caller defers report secondary failures after an exit from a signal hook.
+    signal_exit: bool = false,
     failure: ?CleanupFailure = null,
 };
 
@@ -21166,7 +21168,8 @@ const Machine = struct {
                     .halt, .exit => |status| {
                         if (job.failure) |secondary| {
                             const expired_stream = secondary.from_stream_close and secondary.failure == .process and secondary.failure.process.show_detail;
-                            if (job.mode == .exit and secondary.failure != .abort or secondary.entry_defer or expired_stream) {
+                            const explicit_exit = job.mode == .exit and (!job.signal_exit or job.owner == 0);
+                            if (explicit_exit and secondary.failure != .abort or secondary.entry_defer or expired_stream) {
                                 try self.beginFailure(if (job.mode == .exit) try self.exitCleanupFailure(secondary, job.owner) else secondary);
                                 continue;
                             }
@@ -21175,6 +21178,7 @@ const Machine = struct {
                         }
                         const stream = if (self.hook_frame == self.frames.items.len) self.interrupted_stream else null;
                         const cleanup_hook = self.hook_in_cleanup and self.hook_frame == self.frames.items.len;
+                        const signal_exit = job.signal_exit or self.hook_frame == self.frames.items.len;
                         if (self.hook_frame == self.frames.items.len) try self.traceHookEnd();
                         try self.popTracedFrame();
                         if (cleanup_hook) {
@@ -21197,6 +21201,7 @@ const Machine = struct {
                         if (self.frames.items.len == 0) return if (job.mode == .halt) self.shutdown_exit orelse status else status;
                         const frame = self.frames.items[self.frames.items.len - 1];
                         try self.beginUnwind(.{ .exit = status }, frame.cleanup_base);
+                        self.unwinds.items[self.unwinds.items.len - 1].signal_exit = signal_exit;
                     },
                 }
                 continue;

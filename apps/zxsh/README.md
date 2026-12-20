@@ -37,8 +37,12 @@ test finishes; zxsht prints results, events and the `failures:` entries in
 declaration order, and numbers temporary roots in that order. A failure entry
 shows the test's captured stdout and stderr, then an error value as
 `KIND: MESSAGE` or a runtime error's report. `--events-jsonl` creates a new file and writes each event as it
-occurs. An existing path is refused before the tests start. The default test
-deadline is 120 seconds. Use `--timeout` to set a whole number of
+occurs. An existing path is refused before the tests start. Unless
+`--keep-temp` is set, a failure to remove a test directory stops admission
+of new tests. Completed tests retain their outcomes. The run reports
+`cleanup_failure` and exits 2, or exits 1 if a test also failed.
+
+The default test deadline is 120 seconds. Use `--timeout` to set a whole number of
 milliseconds, seconds, minutes or hours. The limit must fit in an unsigned
 64-bit millisecond count. Use `--timeout none` or `--timeout 0` to disable it.
 With a deadline enabled, `test.timeout(ctx, duration)` replaces the limit
