@@ -59,7 +59,8 @@ greedy `?` inside the group. The reference may itself be captured.
 For example, `^(['"]?)([0-9]+)(\1)$` accepts matching quotes or no quotes.
 The parser expands the choices into ordered alternatives with the same
 capture numbers. Matching stays linear in the input length. Named references,
-top-level flag changes and unbounded captures remain unsupported.
+top-level flag changes and unbounded captures remain unsupported. Expansion
+requires case-sensitive matching and the default greedy repetition order.
 
 Use `refusalWithOptions(gpa, pattern, options)` for the same dialect as
 compilation. A valid construct the engine cannot execute has no syntax

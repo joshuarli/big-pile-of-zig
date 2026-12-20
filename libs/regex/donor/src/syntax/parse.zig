@@ -317,7 +317,7 @@ const Parser = struct {
         frame.items.shrinkRetainingCapacity(items.len - (end - start));
     }
 
-    fn referenceKind(p: *Parser, start: u32, reference: Ast.Backreference) error{Invalid}!Ast.Kind {
+    fn requireClosedCapture(p: *Parser, start: u32, reference: Ast.Backreference) error{Invalid}!void {
         for (p.nodes.items) |node| {
             if (node.kind != .group or node.kind.group.kind != .capture) continue;
             const capture = node.kind.group.kind.capture;
@@ -325,11 +325,7 @@ const Parser = struct {
                 .number => |number| capture.index == number,
                 .name => |name| capture.name != null and std.mem.eql(u8, capture.name.?, name),
             };
-            if (closed) {
-                if (!p.finite_reference or p.referenced != null or reference != .number) return p.fail(start, p.at, .unsupported_backreference);
-                p.referenced = capture.index;
-                return .{ .backreference = reference };
-            }
+            if (closed) return;
         }
         return p.fail(start, p.at, .backreference_undefined);
     }
@@ -355,13 +351,13 @@ const Parser = struct {
                     .ignore_whitespace = frame.ignore_whitespace,
                 };
             }
-            if (p.startsWith("P=")) {
-                p.at += 2;
-                const name_start = p.at;
-                while (p.peek()) |c| : (p.at += 1) if (c == ')') break;
-                _ = try p.referenceKind(start, .{ .name = p.pattern[name_start..p.at] });
-                unreachable;
-            }
+        }
+        if ((p.lookaround or p.finite_reference) and p.startsWith("P=")) {
+            p.at += 2;
+            const name_start = p.at;
+            while (p.peek()) |c| : (p.at += 1) if (c == ')') break;
+            try p.requireClosedCapture(start, .{ .name = p.pattern[name_start..p.at] });
+            return p.fail(start, p.at, .unsupported_backreference);
         }
         if (p.startsWith("P<") or p.peek() == '<') {
             p.at += if (p.peek() == 'P') 2 else 1;
@@ -506,7 +502,10 @@ const Parser = struct {
                     p.at += 1;
                 }
             };
-            return p.referenceKind(start, .{ .number = number });
+            try p.requireClosedCapture(start, .{ .number = number });
+            if (!p.finite_reference or p.referenced != null) return p.fail(start, p.at, .unsupported_backreference);
+            p.referenced = number;
+            return .{ .backreference = .{ .number = number } };
         }
         const kind: Ast.Kind = switch (c) {
             'a' => .{ .literal = 0x07 },

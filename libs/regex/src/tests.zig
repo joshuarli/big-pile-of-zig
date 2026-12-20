@@ -21,6 +21,14 @@ test "one scalar backreference preserves captures and branch priority" {
     try testing.expectEqualDeep([4]?Span{
         .{ .start = 0, .end = 4 }, .{ .start = 0, .end = 0 }, .{ .start = 0, .end = 4 }, .{ .start = 4, .end = 4 },
     }, groups);
+    var maximum = try regex.Regex.compile(a, "([abcdefghijklmnop]?)\\1", options);
+    defer maximum.deinit();
+    var maximum_cache = try maximum.cache(a);
+    defer maximum_cache.deinit();
+    const pair = (try maximum.find(&maximum_cache, "pp")).?;
+    try testing.expectEqual(@as(usize, 2), pair.end);
+    try testing.expect(try regex.refusalWithOptions(a, "(?P<n>x)(?P=n)", options) == null);
+    try testing.expectError(error.Invalid, regex.Regex.compile(a, "(a)\\1", .{ .lookaround = true, .finite_backreference = true, .case_insensitive = true }));
     for ([_][]const u8{ "(x+)\\1", "(x)?\\1", "(x)\\1\\1", "([a-z])\\1", "(?i)(x)\\1", "(x)\\1|y", "(x)(a\\1)", "([abcdefghijklmnopq])\\1" }) |pattern| {
         try testing.expectError(error.Invalid, regex.Regex.compile(a, pattern, options));
         try testing.expect(try regex.refusalWithOptions(a, pattern, options) == null);
