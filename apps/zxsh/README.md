@@ -21,8 +21,9 @@ Allocator reports omit the stack frames recorded at allocation and free
 by default. Set `ZXSH_ALLOC_STACK_TRACES=1` to restore those frames.
 
 If the CLI's stdout pipe closes, script output is discarded and execution
-continues, including deferred actions. Other output errors remain errors;
-embedded writers retain their own error behavior.
+continues, including deferred actions. Help and version output report
+write failures on stderr and exit with status 1. Other output errors still
+propagate. Embedded writers retain their own error behavior.
 
 `zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [--jobs N] [FILE...]` runs the
 native tests the files declare, each in a fresh evaluator after its file's
