@@ -24460,8 +24460,6 @@ const Machine = struct {
             self.store(&s[inst.a], try self.execResolutionFailure(allocator, resolution, target, inst.span));
             return;
         }
-        const handle_argv = try allocator.dupe([]const u8, argv.items);
-        argv.items[0] = resolution.path;
         var scope = switch (try self.prepareCpuScope(if (cpu_max) |value| value.int else null, .spawn)) {
             .ready => |scope| scope,
             .failed => |message| {
@@ -24500,6 +24498,7 @@ const Machine = struct {
         } else null;
         return self.launchHandle(s, inst, .{
             .argv = argv.items,
+            .executable = resolution.path,
             .environ_map = env,
             .inherited_file = if (observation) |observed| observed.file else null,
             .cwd = self.childCwd(),
@@ -24507,7 +24506,7 @@ const Machine = struct {
             .stdout = if (files.get(.stdout) orelse shared) |file| .{ .file = file } else .inherit,
             .stderr = if (files.get(.stderr) orelse shared) |file| .{ .file = file } else .inherit,
             .cpu_scope = if (scope) |*quota| quota else null,
-        }, .{ .timeout = timeout, .accept = accept, .input = input, .observation = observation, .command = target, .argv = handle_argv, .detached = false });
+        }, .{ .timeout = timeout, .accept = accept, .input = input, .observation = observation, .command = target, .argv = argv.items, .detached = false });
     }
 
     fn sameRedirectionPath(left: []const u8, right: []const u8) bool {
