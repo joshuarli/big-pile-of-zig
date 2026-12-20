@@ -66,9 +66,10 @@ fn forwardNativeInterrupt(io: std.Io, clock: ?*zxsh.eval.TestClock) noreturn {
     std.process.exit(@intCast(128 + @backingInt(signal)));
 }
 
-pub const TestOption = enum { stop_on_refusal, keep_temp, fail_fast, nocapture, events_jsonl, timeout, jobs, exact, exact_id, exact_ids_file, coverage, coverage_json, api, list, list_json, help, unknown, file };
+pub const TestOption = enum { stop_on_refusal, keep_temp, fail_fast, nocapture, progress, events_jsonl, timeout, jobs, exact, exact_id, exact_ids_file, coverage, coverage_json, api, list, list_json, help, unknown, file };
 
 pub fn testOption(arg: []const u8) TestOption {
+    if (std.mem.eql(u8, arg, "--progress")) return .progress;
     if (std.mem.eql(u8, arg, "--stop-on-unsupported")) return .stop_on_refusal;
     if (std.mem.eql(u8, arg, "--keep-temp")) return .keep_temp;
     if (std.mem.eql(u8, arg, "--fail-fast")) return .fail_fast;
@@ -225,6 +226,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     }
     var events_path: ?[]const u8 = null;
     var keep_temp = false;
+    var progress = false;
     var fail_fast = false;
     var nocapture = false;
     var exact = false;
@@ -244,6 +246,10 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
             continue;
         }
         const option = if (options) testOption(argv[i]) else .file;
+        if (option == .progress) {
+            progress = true;
+            continue;
+        }
         if (option == .stop_on_refusal) {
             stop_on_refusal = true;
             continue;
@@ -345,6 +351,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         return 2;
     }
     if (coverage or coverage_json) return refuse(io, env, &err.interface, "`xsht test` coverage is not supported by zxsh yet");
+    if (progress) try findingTests(&err.interface);
     const project_filters: ?[]const []const u8 = if (exact_ids.items.len != 0) null else if (exact or files.items.len == 0) files.items else for (files.items) |path| {
         if (!std.mem.eql(u8, std.fs.path.extension(path), ".xsh")) break files.items;
     } else null;
@@ -405,12 +412,14 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         .exact_filter = exact,
     };
     var project_files: std.ArrayList(NativeFile) = .empty;
-    if (project_filters != null) {
-        if (try prepareProjectTests(run, files.items, &project_files, &totals)) |status| return status;
+    const prepare_all = project_filters != null or progress;
+    if (prepare_all) {
+        const paths = if (progress) try progressPaths(arena, io, run.err, files.items, run.filters, exact) else files.items;
+        if (try prepareProjectTests(run, paths, &project_files, &totals, progress)) |status| return status;
     }
-    const file_count = if (project_filters == null) files.items.len else project_files.items.len;
+    const file_count = if (prepare_all) project_files.items.len else files.items.len;
     for (0..file_count) |index| {
-        const file = if (project_filters != null) project_files.items[index] else blk: {
+        const file = if (prepare_all) project_files.items[index] else blk: {
             break :blk readTestFile(run, files.items[index], &totals) catch |e| switch (e) {
                 error.EventWriteFailed => {
                     const cause = events.?.err orelse error.WriteFailed;
@@ -464,7 +473,53 @@ fn hasListOption(args: []const [:0]const u8) bool {
     return false;
 }
 
+fn findingTests(err: *std.Io.Writer) !void {
+    try err.writeAll("xsht: finding native test files\n");
+    try err.flush();
+}
+
+fn progressPaths(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer, paths: []const []const u8, filters: []const []const u8, exact: bool) ![]const []const u8 {
+    var selected: std.ArrayList([]const u8) = .empty;
+    if (filters.len != 0) for (paths) |path| {
+        var text: ?[]const u8 = null;
+        defer if (text) |source| arena.free(source);
+        for (filters) |filter| {
+            if (exact) {
+                const id = test_select.split(filter) orelse continue;
+                if (std.mem.eql(u8, path, id.file)) break;
+            } else if (std.mem.indexOf(u8, path, filter) != null or std.mem.indexOfScalar(u8, path, ':') != null) {
+                break;
+            } else if (std.mem.indexOfScalar(u8, filter, ':')) |separator| {
+                if (std.mem.endsWith(u8, path, filter[0..separator])) break;
+            } else {
+                if (text == null) text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |failure| switch (failure) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => break,
+                };
+                if (std.mem.indexOf(u8, text.?, filter) != null) break;
+            }
+        } else continue;
+        try selected.append(arena, path);
+    };
+    const result = if (filters.len == 0) paths else selected.items;
+    if (result.len == 0) {
+        try err.writeAll("xsht: no native test files selected\n");
+    } else {
+        try err.print("xsht: native test files to load: {d}\nxsht: native test files to check: {d}\n", .{ result.len, result.len });
+    }
+    try err.flush();
+    return result;
+}
+
+fn checkedTests(io: std.Io, err: *std.Io.Writer, last: *std.Io.Clock.Timestamp, checked: usize, total: usize) !void {
+    if (checked == 0 or (checked < total and elapsedNanos(io, last.*) < std.time.ns_per_s)) return;
+    try err.print("xsht: checked {d}/{d} native test files\n", .{ checked, total });
+    try err.flush();
+    last.* = .now(io, .awake);
+}
+
 fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
+    var progress = false;
     var text = false;
     var json = false;
     var exact = false;
@@ -484,6 +539,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
         switch (if (options) testOption(arg) else .file) {
             .list => text = true,
             .list_json => json = true,
+            .progress => progress = true,
             .exact => exact = true,
             .coverage => coverage = true,
             .api => coverage_api = true,
@@ -537,6 +593,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
         return 2;
     }
     var exact_paths: std.ArrayList([]const u8) = .empty;
+    if (progress) try findingTests(err);
     const paths = if (exact_ids.items.len != 0) selected: {
         if (filters.items.len != 0 or exact) {
             try err.writeAll("xsht: `--exact-id` cannot combine with FILTER or `--exact`\n");
@@ -553,7 +610,10 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
     };
     var ids: std.ArrayList([]const u8) = .empty;
     var seen: std.StringHashMapUnmanaged(void) = .empty;
-    for (paths) |path| {
+    const selected_paths = if (progress) try progressPaths(arena, io, err, paths, filters.items, exact) else paths;
+    var last_update: std.Io.Clock.Timestamp = .now(io, .awake);
+    for (selected_paths, 0..) |path, checked| {
+        if (progress) try checkedTests(io, err, &last_update, checked, selected_paths.len);
         const source = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             else => continue,
@@ -566,6 +626,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
             if (!(try seen.getOrPut(arena, id)).found_existing) try ids.append(arena, id);
         }
     }
+    if (progress) try checkedTests(io, err, &last_update, selected_paths.len, selected_paths.len);
     if (exact) for (filters.items) |filter| {
         if (seen.contains(filter)) continue;
         try err.print("xsht: no native tests matched exact filter: {s}\n", .{filter});
@@ -2667,11 +2728,13 @@ fn entryTest(function: zxsh.ir.Function) bool {
     return function.kind == .@"test" and std.mem.indexOfScalar(u8, function.name, '.') == null;
 }
 
-fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayList(NativeFile), totals: *Totals) !?u8 {
+fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayList(NativeFile), totals: *Totals, progress: bool) !?u8 {
     const matched = try run.arena.alloc(bool, run.filters.len);
     @memset(matched, false);
     var count: usize = 0;
-    for (paths) |path| {
+    var last_update: std.Io.Clock.Timestamp = .now(run.io, .awake);
+    for (paths, 0..) |path, checked| {
+        if (progress) try checkedTests(run.io, run.err, &last_update, checked, paths.len);
         if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(run.io, null);
         if (run.exact_filter) {
             for (run.filters) |filter| {
@@ -2687,6 +2750,7 @@ fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayLis
                     if (!entryTest(function)) continue;
                     const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, function.name });
                     if (!matchesTestFilter(run, id)) continue;
+                    if (run.exact_ids.len != 0 and !exactSelected(run.exact_ids, id)) continue;
                     count += 1;
                     if (run.exact_filter) for (run.filters, matched) |filter, *found| {
                         if (std.mem.eql(u8, id, filter)) found.* = true;
@@ -2705,6 +2769,7 @@ fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayLis
         }
         if (count != before) try files.append(run.arena, file);
     }
+    if (progress) try checkedTests(run.io, run.err, &last_update, paths.len, paths.len);
     if (run.exact_filter) for (run.filters, matched) |filter, found| {
         if (!found) {
             try run.err.print("xsht: no native tests matched exact filter: {s}\n", .{filter});

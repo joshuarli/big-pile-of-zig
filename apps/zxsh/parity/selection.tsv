@@ -5124,6 +5124,10 @@ local/bpoz303-fifo-zero-width	local:cases/bpoz303/helper.py	["fifo-write-acked",
 local/bpoz291-test-list	local:cases/bpoz291/tool.xsh	["test","--list"]	{}	xsht-cli
 local/bpoz291-test-file-root	local:cases/bpoz291/tool.xsh	["test","extra/"]	{}	xsht-cli
 local/bpoz291-test-list-json	local:cases/bpoz291/tool.xsh	["test","--list-json","alpha"]	{}	xsht-cli
+local/bpoz291-test-progress-list	local:cases/bpoz291/tool.xsh	["test","--progress","--list-json"]	{}	xsht-cli
+local/bpoz291-test-progress-run	local:cases/bpoz291/tool.xsh	["test","--progress","extra/one.xsh"]	{}	xsht-cli
+local/bpoz291-test-progress-empty	local:cases/bpoz291/tool.xsh	["test","--progress","--list-json","absent"]	{}	xsht-cli
+local/bpoz291-test-progress-filter	local:cases/bpoz291/tool.xsh	["test","--progress","--list-json","alpha"]	{}	xsht-cli
 local/bpoz291-test-union	local:cases/bpoz291/tool.xsh	["test","--list-json","alpha","extra/","checks/listing.xsh::alpha"]	{}	xsht-cli
 local/bpoz291-test-exact-union	local:cases/bpoz291/tool.xsh	["test","--list","--exact","extra/one.xsh::direct","checks/listing.xsh::alpha"]	{}	xsht-cli
 local/bpoz291-test-exact-partial	local:cases/bpoz291/tool.xsh	["test","--list","--exact","extra/one.xsh::direct","checks/listing.xsh::missing"]	{}	xsht-cli

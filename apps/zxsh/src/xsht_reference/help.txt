@@ -822,6 +822,7 @@ Usage:
   --exact                Match each FILTER exactly
   --exact-id ID          Select an exact test ID (repeatable; cannot combine with FILTER or --exact)
   --exact-ids-file PATH  Select exact test IDs from a nonempty JSON string array (cannot combine with FILTER, --exact, or --exact-id)
+  --progress             Report native test discovery progress on stderr
   --events-jsonl PATH    Create a schema-1 test lifecycle event stream
   --cov                  Print source coverage
   --api                  Include API coverage, with --cov
@@ -851,6 +852,11 @@ Usage:
     Selection is validated before any test starts. A selected module's compiler
     diagnostics stay compiler diagnostics, not missing IDs, and invalid
     unselected modules do not block an exact set.
+
+  Discovery progress (--progress):
+    `--progress` reports discovery, loading and checking on standard error,
+    including during listing. It does not change the results on standard output
+    or the lifecycle event file. Without the flag, discovery is quiet.
 
   Exit status:
     Failures and timeouts exit 1; a cleanup or runner failure stays in the final
@@ -884,6 +890,12 @@ Usage:
     `not_executed`. Each selected ID has exactly one terminal outcome; a test
     never admitted is `not_executed` without `case_started`. The runner checks
     its own lifecycle and reports event-write and cleanup errors.
+
+    With event output enabled, the runner flushes each `case_started` row before
+    running that case, even with parallel workers. After a process abort,
+    inspect complete start rows without a matching finish to find the possible
+    active IDs. A missing finish does not by itself identify the cause of an
+    abort.
 
     A consumer must reject unknown schemas, malformed or duplicate records,
     invalid order, missing terminal outcomes and streams without the final row:
