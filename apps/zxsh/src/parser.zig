@@ -4726,7 +4726,7 @@ const Parser = struct {
         if (startsTypedArgument(t, start) or guarded_word) {
             self.typed_argument_group = t[start] == '(';
             defer self.typed_argument_group = false;
-            const parsed = try self.parseEmbedded(start, @intCast(t.len), if (t[start] == '(') .command_argument else .prefix);
+            const parsed = try self.parseEmbedded(start, @intCast(t.len), if (t[start] == '(') .command_argument else .command_word);
             try self.rejectCommandCall(parsed);
             var typed = parsed;
             if (typed.kind == .@"try") {
@@ -4985,7 +4985,7 @@ const Parser = struct {
     /// Parses one expression from `start`, stopping at `limit`. With
     /// `.prefix`, the expression is a typed command argument and ends
     /// at the first space outside brackets.
-    fn parseEmbedded(self: *Parser, start: u32, limit: u32, mode: enum { prefix, prefix_before_try, command_argument, splice_group, unary_prefix, full, format }) Error!*ast.Expr {
+    fn parseEmbedded(self: *Parser, start: u32, limit: u32, mode: enum { prefix, prefix_before_try, command_argument, command_word, splice_group, unary_prefix, full, format }) Error!*ast.Expr {
         const saved_lex = self.lex;
         const saved_tok = self.tok;
         const saved_depth = self.bracket_depth;
@@ -5002,6 +5002,7 @@ const Parser = struct {
             .prefix => try self.parsePostfix(),
             .prefix_before_try => try self.parsePostfixOn(try self.parsePrimary(), .before_try),
             .command_argument => try self.parsePostfixOn(try self.parsePrimary(), .command_argument),
+            .command_word => try self.parsePostfixOn(try self.parsePrimary(), .command_word),
             .splice_group => try self.parsePrimary(),
             .unary_prefix => try self.parseUnary(.all),
             .full, .format => try self.parseExpr(),
@@ -6465,7 +6466,7 @@ const Parser = struct {
         return error.Reported;
     }
 
-    const Postfix = enum { all, before_try, command_argument };
+    const Postfix = enum { all, before_try, command_argument, command_word };
 
     fn parseUnary(self: *Parser, postfix: Postfix) Error!*ast.Expr {
         const start = self.tok.span;
@@ -6585,6 +6586,7 @@ const Parser = struct {
                     return e;
                 },
                 .dot => {
+                    if ((postfix == .command_argument or postfix == .command_word) and self.tok.span.start != e.span.end) return e;
                     var dot_probe = self.lex;
                     if ((self.bracket_depth > 0 or self.index_recovery) and dot_probe.next().tag == .dot) return e;
                     const dot = self.tok.span;

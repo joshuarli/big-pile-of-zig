@@ -664,10 +664,22 @@ fn writeCommandWord(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
             return true;
         }
     }
+    if (word.parts.len == 1 and word.parts[0] == .value) {
+        const value = word.parts[0].value;
+        if (value.kind == .@"try" and (raw[0] == '(' or value.span.start == word.span.start)) {
+            const operand = value.kind.@"try";
+            if (operand.kind == .call or operand.kind == .method) {
+                try out.writeByte('(');
+                if (!try writeExpr(arena, out, source, value, width, indent)) return false;
+                try out.writeByte(')');
+                return true;
+            }
+        }
+    }
     if (raw[0] == '(' and word.parts.len == 1 and word.parts[0] == .value) {
         const value = word.parts[0].value;
         switch (value.kind) {
-            .method => {
+            .call, .method => {
                 var formatted: std.Io.Writer.Allocating = .init(arena);
                 if (try writeExpr(arena, &formatted.writer, source, value, width, indent)) {
                     try out.writeAll(formatted.written());
@@ -2136,6 +2148,14 @@ test "format keeps pipeline stages, branches and command words stable" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const cases = [_]struct { input: []const u8, expected: []const u8 }{
+        .{
+            .input = "print (join(a,b)) (maybe?) (join(a,b)?)\nrun.text (tool()) (p.display()) . ?\n",
+            .expected = "print join(a, b) (maybe?) (join(a, b)?)\nrun.text tool() p.display() . ?\n",
+        },
+        .{
+            .input = "run.text true (f())?\nrun.text true f()?\nrun.text true (f().trim()) .hidden ?\n",
+            .expected = "run.text true f() ?\nrun.text true (f()?)\nrun.text true f().trim() .hidden ?\n",
+        },
         .{
             .input = "let ys=[\n# sélection\nx+1\nfor x in [1]\n# filtre\nif x>0\n]\n",
             .expected = "let ys = [\n  # sélection\n  x + 1\n  for x in [1]\n  # filtre\n  if x > 0\n]\n",
