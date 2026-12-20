@@ -23124,7 +23124,7 @@ const Machine = struct {
                     failure.* = switch (s[inst.b]) {
                         .none => .{ .detail = .{ .text = .{ .bytes = "", .obj = null } }, .typed_string = true, .typed_null = true, .refs = 1 },
                         .str => .{ .detail = .{ .text = share(s[inst.b]).str }, .typed_string = true, .refs = 1 },
-                        .result_ok, .result_fail, .pure_handle, .proc_handle => .{ .detail = FailureDetail.fromText(""), .typed_payload = share(s[inst.b]), .refs = 1 },
+                        .result_ok, .result_fail, .pure_handle, .proc_handle, .record => .{ .detail = FailureDetail.fromText(""), .typed_payload = share(s[inst.b]), .refs = 1 },
                         .typed_error => |value| try self.typedErrorFailure(value),
                         else => unreachable,
                     };
@@ -23355,7 +23355,7 @@ const Machine = struct {
                     s[inst.a] = .{ .boolean = if (contract) |index|
                         s[inst.b] == .module_handle and try self.checkChildContract(s[inst.b].module_handle, index, inst.span) == null
                     else
-                        self.holds(s[inst.b], tested) };
+                        self.matchesMember(s[inst.b], tested) };
                 },
                 .test_timeout => if (self.host.scripts) |scripts| if (scripts.clock) |clock| {
                     if (clock.enabled and !clock.expired.load(.acquire)) clock.limit_ms.store(s[inst.b].duration, .release);
@@ -24903,6 +24903,12 @@ const Machine = struct {
         }
     }
 
+    fn matchesMember(self: *Machine, value: Slot, ty: ir.Type) bool {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        if (view.desc(ty) == .record) return value == .record and @import("types.zig").sameFieldNames(view.desc(ty).record, value.record.names);
+        return self.holds(value, ty);
+    }
+
     fn holds(self: *Machine, v: Slot, t: ir.Type) bool {
         const view: ir.types.View = .{ .descs = self.p.types };
         return switch (t) {
@@ -24941,7 +24947,7 @@ const Machine = struct {
                 .function_ref => v == .function_ref,
                 .callable => |signature| if (signature.pure) v == .pure_handle else v == .proc_handle,
                 .@"union" => |members| for (members) |m| {
-                    if (self.holds(v, m)) break true;
+                    if (self.matchesMember(v, m)) break true;
                 } else false,
                 .enumeration => v == .tag and v.tag.declaration == t,
                 .result => |item| switch (v) {
@@ -25295,7 +25301,10 @@ const Machine = struct {
             .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, mode, replacement),
             .@"union" => |members| {
                 if (mode != .lexical) {
-                    if (self.holds(value, wanted)) return null;
+                    for (members) |member| {
+                        if (!self.matchesMember(value, member)) continue;
+                        return self.checkSchema(value, member, path, depth + 1, mode, replacement);
+                    }
                     return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
                 }
                 if (value != .str or schemaAdmitsText(view, wanted)) {
