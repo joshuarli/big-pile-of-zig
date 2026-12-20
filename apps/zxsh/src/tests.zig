@@ -6816,6 +6816,29 @@ test "a module function in an inferred callable list retains its import" {
     }
 }
 
+test "a local namespace alias respects private exports and shadowing" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "helper.xsh",
+        .data = "##! Helper.\npure hidden() -> Int { 1 }\n## Answer.\nexport pure answer() -> Int { hidden() }\n",
+    });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_MODULE_PATH", root);
+    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
+    for ([_][]const u8{
+        "use helper\npure f() -> Int {\n  let h = helper\n  h.hidden()\n}\nprint f()\n",
+        "use helper\npure f(helper: Int) -> Int {\n  let h = helper\n  h.answer()\n}\nprint f(1)\n",
+    }) |source| {
+        const result = (try zxsh.prepareScript(arena, testing.io, &env, path, source, .run)).prepared;
+        try testing.expect(result == .rejected);
+    }
+}
+
 test "an imported module can export a function named require" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -12494,15 +12517,21 @@ test "loaded pure initializers see initialized imports in dependency order" {
         \\use lib as answers
         \\## Computed answer.
         \\export let value: Int = answers.answer()
+        \\## Reads the same export through a local namespace.
+        \\export pure read() -> Int {
+        \\  let tools = answers
+        \\  tools.answer()
+        \\}
     });
     const path = try tmp.dir.realPathFileAlloc(testing.io, "plugin.xsh", arena);
     const p = try zxsh.prepare(arena, "test.xsh",
-        \\type Plugin = module { export let value: Int }
+        \\type Plugin = module { export let value: Int, export pure read() -> Int }
         \\let plugin = module.load(Path(args[0]))?.require(Plugin)?
         \\print ${plugin.value}
+        \\print plugin.read()
     , .run);
     try testing.expect(p == .program);
-    try runDynamicModuleUnderAllocator(testing.allocator, p, path, "42\n");
+    try runDynamicModuleUnderAllocator(testing.allocator, p, path, "42\n42\n");
 }
 
 test "module initialization retains read failures and retries without a stale handle" {
