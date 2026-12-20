@@ -4308,6 +4308,7 @@ const Parser = struct {
         var tail: std.ArrayList(ast.Command) = .empty;
         var last = scanned.end;
         if (mode == .byte_pipeline or mode == .pipeline_statement) while (self.tok.tag == .pipe) {
+            if (scanned.command.duplication) |dup| return self.unsupported(dup.span, "descriptor duplication in a pipeline");
             self.advance();
             if (!self.isIdent("run")) {
                 const message = "byte pipeline segments must start with `run`";
@@ -4322,6 +4323,7 @@ const Parser = struct {
                 }
             }
             const segment = try self.scanCommand(.run, next, next.end, mode);
+            if (segment.command.duplication) |dup| return self.unsupported(dup.span, "descriptor duplication in a pipeline");
             try tail.append(self.arena, segment.command);
             last = segment.end;
         };
@@ -4363,6 +4365,7 @@ const Parser = struct {
         var cpumax: ?*ast.Expr = null;
         var overlays: std.ArrayList(ast.Overlay) = .empty;
         var redirects: std.ArrayList(ast.Redirect) = .empty;
+        var duplication: ?ast.Duplication = null;
         var grouped = false;
         var closed = false;
         while (true) {
@@ -4530,8 +4533,24 @@ const Parser = struct {
                 end = value.span;
                 continue;
             }
+            if (kind == .run and words.items.len != 0 and (c == '<' or c == '>') and pos + 1 < text_all.len and text_all[pos + 1] == '&') {
+                const at: Span = .{ .start = pos, .end = pos + 2 };
+                if (mode == .spawn or self.run_stream_form or duplication != null or redirects.items.len != 0)
+                    return self.unsupported(at, "combined descriptor redirections");
+                pos = at.end;
+                while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
+                if (pos == text_all.len or !std.ascii.isDigit(text_all[pos])) return self.unsupported(at, "this descriptor source");
+                const fd = text_all[pos];
+                pos += 1;
+                if (pos < text_all.len and !isWordEnd(text_all[pos]) and text_all[pos] != ')' and text_all[pos] != '|')
+                    return self.unsupported(at, "this descriptor source");
+                end = .{ .start = at.start, .end = pos };
+                duplication = .{ .span = end, .kind = if (c == '<' and fd == '0') .stdin_from_stdin else if (c == '>' and fd == '2') .stdout_from_stderr else .unsupported };
+                continue;
+            }
             if (kind == .run and words.items.len != 0) if (redirectOperator(text_all[pos..])) |operator| {
                 const at: Span = .{ .start = pos, .end = pos + operator.len };
+                if (duplication != null) return self.unsupported(at, "combined descriptor redirections");
                 if (self.run_stream_form) return self.unsupported(at, "redirections and pipelines");
                 for (redirects.items) |prior| if (prior.stream == operator.stream) return self.unsupported(at, "redirections and pipelines");
                 pos = at.end;
@@ -4600,6 +4619,7 @@ const Parser = struct {
             .cpumax = cpumax,
             .overlays = try overlays.toOwnedSlice(self.arena),
             .redirects = try redirects.toOwnedSlice(self.arena),
+            .duplication = duplication,
         }, .end = end };
     }
 

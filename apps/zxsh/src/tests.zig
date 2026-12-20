@@ -7720,6 +7720,9 @@ test "run completion options diagnose the effect once at their operand" {
         .{ .run = "spawn run --accept=[0] true", .at = "[0]", .subject = "explicit process completion validation" },
         .{ .run = "run.status --timeout=10ms true", .at = "10ms", .subject = "a status form's process timeout" },
         .{ .run = "run.status cat < missing", .at = "< missing", .subject = "a status form's redirection" },
+        .{ .run = "run.status cat <& 0", .at = "<& 0", .subject = "a status form's redirection" },
+        .{ .run = "run true >&2", .at = ">&2", .subject = "a status form's redirection" },
+        .{ .run = "run true >&9", .at = ">&9", .subject = "a status form's redirection" },
     };
     for (cases) |case| {
         const source = try std.fmt.allocPrint(state.allocator(), "proc f() [process] {{\n  let _ = {s}\n}}\n", .{case.run});
@@ -7735,6 +7738,72 @@ test "run completion options diagnose the effect once at their operand" {
             },
         }
     }
+}
+
+test "direct run duplicates standard descriptors and rejects absent startup streams" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "open.xsh", .data =
+        \\let input = run.text /bin/cat <& 0
+        \\let sent = run.text /bin/sh -c "echo redirected" >&2
+        \\assert sent == ""
+        \\let status = run.status /bin/sh -c "echo status; exit 7" >&2
+        \\assert status.exited_with(7)
+        \\let captured = run.capture --text /bin/sh -c "echo parent; echo child >&2" >&2
+        \\assert captured.stdout == "" and captured.stderr == "child\n"
+        \\print $input
+    });
+    const open = try std.process.run(arena, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "printf hello | \"$0\" open.xsh", tool },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, open.term);
+    try testing.expectEqualStrings("hello\n", open.stdout);
+    try testing.expectEqualStrings("redirected\nstatus\nparent\n", open.stderr);
+
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "closed.xsh", .data =
+        \\let input = try run.status /bin/true <&0
+        \\let output = try run.status /bin/true >&2
+        \\if let Err(e) = input { print $e.kind }
+        \\if let Err(e) = output { print $e.kind }
+    });
+    const closed = try std.process.run(arena, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "exec \"$0\" closed.xsh 0<&- 2>&-", tool },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, closed.term);
+    try testing.expectEqualStrings("redirection\nredirection\n", closed.stdout);
+}
+
+test "descriptor duplication refuses unsupported sources, combinations and forged modes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "run true >&9\n",
+        "let s = try run.status true >&9\n",
+        "run true >&-\n",
+        "spawn run true >&2\n",
+        "run cat <&0 > result\n",
+        "run true >&2 | run true > result\n",
+        "let status = run.status true | run cat >&2\n",
+        "let s = run.stream --bytes cat <&0\n",
+    }) |source| try expectFirstCode(arena, source, "zxsh.unsupported");
+    var m = try Mutable.init(arena, try prepared(arena, "run true >&2\n"));
+    const inst = &m.code[m.find(0, .run)];
+    var flags: ir.RunFlags = @bitCast(inst.b);
+    try testing.expectEqual(.stdout_from_stderr, flags.duplication);
+    flags.stdin = .file;
+    inst.b = @bitCast(flags);
+    try expectRejected(arena, m.program(), "bad run descriptor duplication");
+    flags.stdin = .none;
+    flags.duplication = .invalid;
+    inst.b = @bitCast(flags);
+    try expectRejected(arena, m.program(), "bad run descriptor duplication");
 }
 
 test "try run status accepts completion options but rejects plain status" {

@@ -563,7 +563,8 @@ pub const RunFlags = packed struct(u32) {
     /// Each overlay is a name operand and a value operand after the redirections.
     overlays: u8 = 0,
     redirect_order: u6 = 0,
-    unused: u9 = 0,
+    duplication: enum(u2) { none, stdin_from_stdin, stdout_from_stderr, invalid } = .none,
+    unused: u7 = 0,
 
     pub const Redirect = enum(u2) { none, file, append, bytes };
     pub const Stream = enum(u2) { none, stdin, stdout, stderr };
