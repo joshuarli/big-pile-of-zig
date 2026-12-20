@@ -31,7 +31,7 @@ The owner set these priorities after the qualification at `b8fc5f7b`. They overr
 3. Rebase the staged upstream changes and integrate them into a provisional retarget branch. Measure execution of unchanged Repomod as well as diagnostic counts.
 4. Retarget without waiting for all 3,722 unsupported historical outcomes to close. Preserve the historical ratchets and account explicitly for every changed contract.
 5. Improve root-cause classification of the unsupported corpus, especially generic test failures. Keep fixing semantic families instead of individual fixtures.
-6. Bind the `zxsh`, `zxsht` and `xsh-test-helper` digests into qualifying receipts. Native receipts currently record only the candidate tool's digest.
+6. Keep all three candidate digests bound to [native promotion](commands.md). A changed `zxsh`, `zxsht` or `xsh-test-helper` invalidates the pair.
 7. Continue cross-worktree build caching (BPOZ-182) and selective CI (BPOZ-329). Keep broad runtime optimization deferred.
 
 Maintain native Linux-first qualification, verified IR, strict regression protection and real fleet dogfooding. Avoid architectural churn and permanent parallel compatibility implementations.
