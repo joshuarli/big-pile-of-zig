@@ -314,17 +314,22 @@ fn readProcFile(arena: std.mem.Allocator, dir_fd: std.posix.fd_t, rel_path: []co
     return .{ .text = data.items };
 }
 
-fn linuxBootTimeMs(arena: std.mem.Allocator, dir_fd: std.posix.fd_t) error{ OutOfMemory, Unexpected }!i64 {
-    const text = switch (try readProcFile(arena, dir_fd, "stat", 1 << 20)) {
+const BootTime = union(enum) { ms: i64, errno: std.posix.E, message: []const u8 };
+
+fn linuxBootTimeMs(stat: ProcRead) BootTime {
+    const text = switch (stat) {
         .text => |text| text,
-        else => return error.Unexpected,
+        .errno => |code| return .{ .errno = code },
+        .too_large => return .{ .message = "/proc/stat exceeds 1 MiB" },
     };
+    if (!std.unicode.utf8ValidateSlice(text)) return .{ .message = "stream did not contain valid UTF-8" };
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| if (std.mem.startsWith(u8, line, "btime ")) {
-        const seconds = std.fmt.parseInt(i64, std.mem.trim(u8, line[6..], " \t"), 10) catch return error.Unexpected;
-        return seconds *| 1000;
+        const seconds = std.fmt.parseInt(i64, std.mem.trim(u8, line[6..], " \t\r"), 10) catch
+            return .{ .message = "could not parse /proc/stat btime" };
+        return .{ .ms = seconds *| 1000 };
     };
-    return error.Unexpected;
+    return .{ .message = "could not find /proc/stat btime" };
 }
 
 const LinuxStat = struct { command: []const u8, status: []const u8, parent_pid: i64, counters: [14]i64 };
@@ -390,7 +395,10 @@ pub fn linuxTickRate() i64 {
 pub fn linuxRows(arena: std.mem.Allocator, io: std.Io, root: []const u8, boot: ?i64, failure: ?*SampleFailure) ![]Row {
     var dir = try std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true });
     defer dir.close(io);
-    const boot_time_ms = boot orelse try linuxBootTimeMs(arena, dir.handle);
+    const boot_time_ms = boot orelse switch (linuxBootTimeMs(try readProcFile(arena, dir.handle, "stat", 1 << 20))) {
+        .ms => |ms| ms,
+        else => return error.Unexpected,
+    };
     const page_size: i64 = @intCast(std.heap.pageSize());
     const ticks = linuxTickRate();
     var rows: std.ArrayList(Row) = .empty;
@@ -478,6 +486,8 @@ fn linuxRowFromStat(arena: std.mem.Allocator, dir_fd: std.posix.fd_t, name: []co
 /// line and sorted task IDs survive between pulls. No procfs handle escapes.
 pub const Threads = struct {
     const Owner = struct { pid: i32, uid: u32 };
+    /// Strings in owner borrow the cursor's arena until the next owner or
+    /// deinit. status and name borrow the scratch storage supplied to step.
     pub const Thread = struct { owner: Row, id: i32, status: []const u8, name: []const u8 };
     owners: []Owner,
     index: usize = 0,
@@ -487,37 +497,55 @@ pub const Threads = struct {
     owner: Row = undefined,
     tasks: []const i32 = &.{},
 
-    fn ownerInfo(dir: std.Io.Dir, pid: i32) Owner {
-        var buf: [16]u8 = undefined;
-        const name = std.fmt.bufPrintSentinel(&buf, "{d}", .{pid}, 0) catch unreachable;
+    fn ownerInfo(pid: i32) Owner {
+        var buf: [24]u8 = undefined;
+        const name = std.fmt.bufPrintSentinel(&buf, "/proc/{d}", .{pid}, 0) catch unreachable;
         var meta: std.os.linux.Statx = undefined;
-        const code = std.posix.errno(std.c.statx(dir.handle, name, 0, .{ .UID = true }, &meta));
-        return .{ .pid = pid, .uid = if (code == .SUCCESS) meta.uid else 0 };
+        const code = std.posix.errno(std.c.statx(std.posix.AT.FDCWD, name, 0, .{ .UID = true }, &meta));
+        // XSH uses zero for missing metadata. This observation is never an
+        // authorization check, and the owner may exit before the first pull.
+        return .{ .pid = pid, .uid = if (code == .SUCCESS and meta.mask.UID) meta.uid else 0 };
     }
 
-    pub fn init(heap: std.mem.Allocator, io: std.Io, pid: ?i32) !Threads {
-        var dir = try std.Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = pid == null });
-        defer dir.close(io);
+    // Pinned Linux XSH flattens read_dir errors for both owners and tasks.
+    // Zig reports a directory read failure for the batch, so keep entries
+    // already read and stop that iterator. Cancellation must still propagate.
+    fn nextId(entries: *std.Io.Dir.Iterator, io: std.Io) error{Canceled}!?i32 {
+        while (entries.next(io) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            else => null,
+        }) |entry| {
+            return std.fmt.parseInt(i32, entry.name, 10) catch continue;
+        }
+        return null;
+    }
+
+    /// The shared boot clock reports process-list failures. Opening /proc
+    /// for enumeration can separately fail for process-threads.
+    pub fn init(heap: std.mem.Allocator, io: std.Io, pid: ?i32) !union(enum) { entries: Threads, boot_errno: std.posix.E, boot_message: []const u8 } {
         var local = std.heap.ArenaAllocator.init(heap);
-        errdefer local.deinit();
-        const boot = try linuxBootTimeMs(local.allocator(), dir.handle);
+        defer local.deinit();
+        const boot = switch (linuxBootTimeMs(try readProcFile(local.allocator(), std.posix.AT.FDCWD, "/proc/stat", 1 << 20))) {
+            .ms => |ms| ms,
+            .errno => |code| return .{ .boot_errno = code },
+            .message => |msg| return .{ .boot_message = msg },
+        };
         var owners: std.ArrayList(Owner) = .empty;
         defer owners.deinit(heap);
         if (pid) |id| {
-            try owners.append(heap, ownerInfo(dir, id));
+            try owners.append(heap, ownerInfo(id));
         } else {
+            var dir = try std.Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true });
+            defer dir.close(io);
             var entries = dir.iterate();
-            while (try entries.next(io)) |entry| {
-                const id = std.fmt.parseInt(i32, entry.name, 10) catch continue;
-                try owners.append(heap, ownerInfo(dir, id));
-            }
+            while (try nextId(&entries, io)) |id| try owners.append(heap, ownerInfo(id));
             std.mem.sort(Owner, owners.items, {}, struct {
                 fn lessThan(_: void, a: Owner, b: Owner) bool {
                     return a.pid < b.pid;
                 }
             }.lessThan);
         }
-        return .{ .owners = try owners.toOwnedSlice(heap), .boot_ms = boot, .ticks = linuxTickRate(), .local = local };
+        return .{ .entries = .{ .owners = try owners.toOwnedSlice(heap), .boot_ms = boot, .ticks = linuxTickRate(), .local = .init(heap) } };
     }
 
     pub fn deinit(self: *Threads, heap: std.mem.Allocator) void {
@@ -541,7 +569,10 @@ pub const Threads = struct {
     }
 
     /// Advance one owner or task so the caller can check cancellation even
-    /// when many processes disappear before their turn.
+    /// when many processes disappear before their turn. As in XSH, an
+    /// unreadable stat or task directory skips that row. A null result means
+    /// no row this step. Call hasMore before each step to detect exhaustion.
+    /// Supply an arena for scratch and copy borrowed strings before reset.
     pub fn step(self: *Threads, scratch: std.mem.Allocator, io: std.Io) error{ OutOfMemory, Canceled }!?Thread {
         var buf: [64]u8 = undefined;
         if (self.tasks.len != 0) {
@@ -567,15 +598,44 @@ pub const Threads = struct {
         defer dir.close(io);
         var ids: std.ArrayList(i32) = .empty;
         var entries = dir.iterate();
-        while (entries.next(io) catch |err| switch (err) {
-            error.Canceled => return error.Canceled,
-            else => null,
-        }) |entry| {
-            const id = std.fmt.parseInt(i32, entry.name, 10) catch continue;
-            try ids.append(arena, id);
-        }
+        while (try nextId(&entries, io)) |id| try ids.append(arena, id);
         std.mem.sort(i32, ids.items, {}, std.sort.asc(i32));
         self.tasks = ids.items;
         return null;
     }
 };
+
+test "Linux process.threads boot time preserves host and parse failures" {
+    const expect = std.testing.expectEqualStrings;
+    try std.testing.expectEqual(std.posix.E.ACCES, linuxBootTimeMs(.{ .errno = .ACCES }).errno);
+    try expect("could not find /proc/stat btime", linuxBootTimeMs(.{ .text = "cpu 1 2\n" }).message);
+    try expect("could not parse /proc/stat btime", linuxBootTimeMs(.{ .text = "btime bad\n" }).message);
+    try expect("stream did not contain valid UTF-8", linuxBootTimeMs(.{ .text = "btime 1\n\xff" }).message);
+    try std.testing.expectEqual(@as(i64, 42000), linuxBootTimeMs(.{ .text = "cpu 1 2\nbtime 42\n" }).ms);
+}
+
+test "Linux process.threads keeps observed owners on directory failure and propagates cancellation" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const fake = struct {
+        fn partial(_: ?*anyopaque, reader: *std.Io.Dir.Reader, buffer: []std.Io.Dir.Entry) std.Io.Dir.Reader.Error!usize {
+            if (reader.state != .reset) return error.AccessDenied;
+            reader.state = .reading;
+            buffer[0] = .{ .name = "2147483647", .kind = .directory, .inode = 1 };
+            return 1;
+        }
+
+        fn canceled(_: ?*anyopaque, _: *std.Io.Dir.Reader, _: []std.Io.Dir.Entry) std.Io.Dir.Reader.Error!usize {
+            return error.Canceled;
+        }
+    };
+    var vtable = std.testing.io.vtable.*;
+    const io: std.Io = .{ .userdata = std.testing.io.userdata, .vtable = &vtable };
+    vtable.dirRead = fake.partial;
+    var threads = (try Threads.init(std.testing.allocator, io, null)).entries;
+    defer threads.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(usize, 1), threads.owners.len);
+    try std.testing.expectEqual(std.math.maxInt(i32), threads.owners[0].pid);
+    try std.testing.expectEqual(@as(u32, 0), threads.owners[0].uid);
+    vtable.dirRead = fake.canceled;
+    try std.testing.expectError(error.Canceled, Threads.init(std.testing.allocator, io, null));
+}

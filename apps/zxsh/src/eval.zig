@@ -25881,22 +25881,23 @@ const Machine = struct {
     fn openThreads(self: *Machine, pid: ?i64, result_type: ir.Type, span: u32) Error!Slot {
         if (pid) |id| if (id <= 0 or id > std.math.maxInt(i32)) return self.failureValue("pid must be a positive process id", "pid-range", span);
         if (comptime builtin.os.tag != .linux) return self.failureValue("process.threads requires Linux", "unsupported-platform", span);
-        const cursor = try self.heap.create(StreamCursor);
-        const threads = self.heap.create(ThreadStream) catch |err| {
-            self.heap.destroy(cursor);
-            return err;
-        };
         const now_ms = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds());
-        const entries = host_process.Threads.init(self.heap, self.host.io, if (pid) |id| @intCast(id) else null) catch |err| {
-            self.heap.destroy(threads);
-            self.heap.destroy(cursor);
-            return switch (err) {
-                error.OutOfMemory, error.Canceled => |failure| failure,
-                else => self.failureValue("the process table could not be read", "process-threads", span),
+        const opened = host_process.Threads.init(self.heap, self.host.io, if (pid) |id| @intCast(id) else null) catch |err|
+            return self.installFileError("process-threads", err, span);
+        const cursor = stream: {
+            var entries = switch (opened) {
+                .entries => |entries| entries,
+                .boot_errno => |code| return self.hostFailure("process-list", null, code, span),
+                .boot_message => |msg| return self.failureValue(msg, "process-list", span),
             };
+            errdefer entries.deinit(self.heap);
+            const result = try self.heap.create(StreamCursor);
+            errdefer self.heap.destroy(result);
+            const threads = try self.heap.create(ThreadStream);
+            threads.* = .{ .entries = entries, .fields = self.streamRecordFields(result_type), .now_ms = now_ms };
+            result.* = .{ .refs = 1, .origin = span, .source = .{ .threads = threads } };
+            break :stream result;
         };
-        threads.* = .{ .entries = entries, .fields = self.streamRecordFields(result_type), .now_ms = now_ms };
-        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .threads = threads } };
         return self.successValue(.{ .stream = cursor });
     }
 
