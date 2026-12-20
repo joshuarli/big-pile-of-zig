@@ -114,6 +114,12 @@ exits. Different slots can run at the same time in different checkouts.
 Focused builds default to the checkout's `.work/zig-global` when
 `ZIG_GLOBAL_CACHE_DIR` is unset. Never share that directory concurrently.
 
+Use a free staged slot when switching to a checkout that has never built
+in that slot. When returning to a checkout with warm Zig artifacts, use
+its existing local cache if the staged slot is busy. Both routes reuse the
+apps, SQLite and C translations on return visits. A queued build can spend
+longer waiting for a slot than it spends compiling and running the test.
+
 `test-unit-<module>` names the same package-owned lane that
 `test-unit -Dmodule=<module>` selects; `fuzz-http` likewise names the HTTP
 corpus lane selected by `fuzz -Dmodule=http`. They exist so one build
