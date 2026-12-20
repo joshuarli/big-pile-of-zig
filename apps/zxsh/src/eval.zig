@@ -14045,7 +14045,8 @@ const Machine = struct {
         if (self.linuxFake()) |fake| if (try self.linuxFakeCall(scratch, fake, call, args, result_type, span)) |value| return value;
         if (self.unixFake()) |fake| if (try self.unixFakeCall(fake, call, args, result_type, span)) |value| return value;
         switch (call) {
-            .process_argv_words => return self.argvWords(args.get(0).?.str.bytes, span),
+            .process_argv_words => return self.splitWords(.argv, args.get(0).?.str.bytes, span),
+            .shlex_split => return self.splitWords(.shlex, args.get(0).?.str.bytes, span),
             .test_mock => return self.installMock(args, span),
             .test_calls => return self.recordedCalls(if (args.get(1)) |op| op.str.bytes else "", result_type),
             .test_linux_fake, .test_unix_fake => return self.installHostFake(call, args, span),
@@ -15801,7 +15802,8 @@ const Machine = struct {
         return self.rootObservationRecord(result_type, &values);
     }
 
-    fn argvWords(self: *Machine, text: []const u8, span: u32) Error!Slot {
+    fn splitWords(self: *Machine, mode: enum { argv, shlex }, text: []const u8, span: u32) Error!Slot {
+        const kind = if (mode == .argv) "argv-words" else "shlex-split";
         const syntax = "|<>;&$`*?[](){}";
         const list: Slot = .{ .list = try self.newList(&.{}, 0) };
         defer self.release(list);
@@ -15812,7 +15814,11 @@ const Machine = struct {
         var started = false;
         while (input.nextCodepointSlice()) |part| {
             const scalar = std.unicode.utf8Decode(part) catch unreachable;
-            if (quote == .none and isWhiteSpace(scalar)) {
+            const separator = switch (mode) {
+                .argv => isWhiteSpace(scalar),
+                .shlex => scalar == ' ' or scalar == '\t' or scalar == '\r' or scalar == '\n',
+            };
+            if (quote == .none and separator) {
                 if (started) try self.appendString(list.list, word.items);
                 word.clearRetainingCapacity();
                 started = false;
@@ -15828,18 +15834,21 @@ const Machine = struct {
                 continue;
             }
             const escaped = quote != .single and scalar == '\\';
-            const literal = if (escaped) input.nextCodepointSlice() orelse return self.failureValue("trailing escape", "argv-words", span) else part;
-            const rejected = quote == .none or (quote == .double and !escaped);
+            const literal = if (escaped) input.nextCodepointSlice() orelse return self.failureValue("trailing escape", kind, span) else part;
+            if (mode == .shlex and quote == .double and escaped and literal[0] != '"' and literal[0] != '\\') try word.append(self.heap, '\\');
+            const rejected = mode == .argv and (quote == .none or (quote == .double and !escaped));
             const rejected_chars: []const u8 = if (quote == .none) syntax else "$`";
             if (rejected and literal.len == 1 and std.mem.indexOfScalar(u8, rejected_chars, literal[0]) != null) {
                 const message = try std.fmt.allocPrint(self.arena, "shell syntax character `{s}` is not accepted", .{literal});
-                return self.failureValue(message, "argv-words", span);
+                return self.failureValue(message, kind, span);
             }
             try word.appendSlice(self.heap, literal);
         }
         switch (quote) {
-            .single => return self.failureValue("unterminated single quote", "argv-words", span),
-            .double => return self.failureValue("unterminated double quote", "argv-words", span),
+            .single, .double => {
+                const message = if (mode == .shlex) "unterminated quote" else if (quote == .single) "unterminated single quote" else "unterminated double quote";
+                return self.failureValue(message, kind, span);
+            },
             .none => {},
         }
         if (started) try self.appendString(list.list, word.items);

@@ -502,6 +502,7 @@ pub const Call = enum(u32) {
     json_encode_lines,
     json_write_lines,
     shlex_quote,
+    shlex_split,
     shlex_join,
     mime_lookup_ext,
     mime_lookup_path,
@@ -2289,6 +2290,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "pretty", .arg = .bool, .optional = true },
     } },
     .shlex_quote = .{ .owner = .module, .module = "shlex", .name = "quote", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "value", .arg = .str }} },
+    .shlex_split = .{ .owner = .module, .module = "shlex", .name = "split", .output = .str_list, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .shlex_join = .{ .owner = .module, .module = "shlex", .name = "join", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "argv", .arg = .str_list }} },
     .elf_inspect = .{ .owner = .module, .module = "elf", .name = "inspect", .output = .elf_info, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .diff_unified = .{ .owner = .module, .module = "diff", .name = "unified", .output = .diff_result, .effects = fs, .params = &.{

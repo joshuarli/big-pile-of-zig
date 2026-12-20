@@ -1351,6 +1351,7 @@ local/map-producing-sort	local:cases/map-producing-sort.xsh	[]
 local/float-sort	xsh:tests/xsh/float-sort.xsh	["tests/xsh/float-sort.xsh"]	{}	xsht-test
 local/path-kind	xsh:tests/xsh/stdlib/path_kind.xsh	["tests/xsh/stdlib/path_kind.xsh"]	{}	xsht-test
 local/stdlib-bytes	xsh:tests/xsh/stdlib/bytes.xsh	["tests/xsh/stdlib/bytes.xsh"]	{}	xsht-test
+local/stdlib-shlex	xsh:tests/xsh/stdlib/shlex.xsh	["tests/xsh/stdlib/shlex.xsh"]	{}	xsht-test
 local/json-declared-keys	local:cases/json-declared-keys.xsh	[]
 local/map-producing-sort-invalid	local:cases/map-producing-sort-invalid.xsh	[]
 local/map-producing-sort-generic-invalid	local:cases/map-producing-sort-generic-invalid.xsh	[]
