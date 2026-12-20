@@ -3763,6 +3763,58 @@ test "the verifier rejects invalid enum payload projections" {
     try expectRejected(arena, mutated.program(), "bad enum field");
 }
 
+test "match fallback follows a statement conditional without a separator" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try zxsh.prepare(arena, "t.xsh",
+        \\pure parse(perms: Str, enabled: Bool) -> Str {
+        \\  var result = ""
+        \\  for p in perms {
+        \\    match p {
+        \\      "a" => result = f"{result}a"
+        \\      "x" => if enabled { result = f"{result}x" } else => return f"bad {p}"
+        \\    }
+        \\  }
+        \\  result
+        \\}
+        \\assert parse("ax", true) == "ax"
+        \\assert parse("ax", false) == "a"
+        \\assert parse("az", true) == "bad z"
+        \\var count = 0
+        \\match 1 { 1 => if false { count = 1 } else { count = 2 } else => count = 3 }
+        \\assert count == 2
+        \\let item: Int? = 4
+        \\match 2 { 1 => if let n = item { count = n } else => count = 5 }
+        \\assert count == 5
+        \\match 1 { 1 => if let 5 = count { count = 6 } else => count = 7 }
+        \\assert count == 6
+        \\
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    var mutated = try Mutable.init(arena, program.program.ir);
+    mutated.code[mutated.find(0, .branch)].c = mutated.functions[0].code.len;
+    try expectRejected(arena, mutated.program(), "branch target out of bounds");
+}
+
+test "match fallback preserves required separators and conditional branches" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "var n = 0; match 1 { 1 => if true { n = 1 } else => n = 2, 2 => n = 3 }\n", "parse.match-else-arm");
+    const invalid = [_][]const u8{
+        "var n = 0; match 1 { 1 => n = 1 else => n = 2 }\n",
+        "let x = match 1 { 1 => 2 else => 3 }\n",
+        "let x = match 1 { 1 => if true { 2 } else => 3 }\n",
+        "if true { print \"x\" } else => print \"bad\"\n",
+    };
+    for (invalid) |source| switch (try zxsh.prepare(arena, "invalid.xsh", source, .run)) {
+        .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+        .program => return error.TestUnexpectedResult,
+    };
+}
+
 test "the verifier requires a source span for unmatched statement matches" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
