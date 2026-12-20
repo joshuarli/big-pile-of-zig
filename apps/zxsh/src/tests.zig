@@ -7213,6 +7213,53 @@ test "inferred mixed Result failures use unknown success names" {
     }
 }
 
+test "set.from checks collect yields against the expected element" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const bad = "let bad: Set[Str] = set.from(collect { yield 7 })\n";
+    const result = try zxsh.prepare(arena, "collect.xsh", bad, .run);
+    try testing.expect(result == .rejected);
+    const errors = result.rejected.diagnostics;
+    try testing.expectEqual(@as(usize, 1), errors.len);
+    try testing.expectEqualStrings("check.type-mismatch", errors[0].code);
+    try testing.expectEqualStrings("expected Str, found Int", errors[0].label);
+    try testing.expectEqualStrings("7", bad[errors[0].span.start..errors[0].span.end]);
+    const ran = try runCounted(arena,
+        \\let names: Set[Str] = set.from(collect { yield "amy"; yield "amy" })
+        \\assert names.len() == 1
+        \\let empty: Set[Int] = set.from(collect {})
+        \\assert empty.is_empty()
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "generic collect method retains the result error boundary" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\error OnlyRows = Missing
+        \\stream numbers() [] -> Stream[Int] { yield 11 }
+        \\stream failing() [error] -> Stream[Int] { yield 11; yield "bad row".parse_int()? }
+        \\proc narrow(rows) -> Result[Int, OnlyRows] { Ok(rows.collect().len()) }
+        \\
+    ;
+    try expectDiagnostic(arena, source ++ "let _ = narrow(failing())\n", "check.type-mismatch");
+    try expectDiagnostic(arena, source ++ "let _ = narrow(numbers())\n", "check.type-mismatch");
+    const ran = try runCounted(arena, source ++
+        \\proc broad(rows) -> Result[Int, Error] { Ok(rows.collect().len()) }
+        \\let count = narrow([6, 8, 9]) ?? 0
+        \\assert count == 3
+        \\assert broad(numbers())? == 1
+        \\assert broad(failing()) is Err(_)
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "typed direct stream collection reports only its producer contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
