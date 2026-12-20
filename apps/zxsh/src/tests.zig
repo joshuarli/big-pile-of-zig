@@ -446,6 +446,20 @@ test "erased Record accepts inferred fields at return and argument boundaries" {
     try testing.expectEqualStrings("{\"item\":5}\n{\"item\":\"ok\"}\n", ran.stdout);
 }
 
+test "a trailing comma terminates the rest parameter but cannot introduce another parameter" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\proc count(...words: List[Str],
+        \\) { print (words.len()) }
+        \\count("a", "b")
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2\n", ran.stdout);
+    try expectFirstCode(arena, "proc invalid(...words: List[Str], n: Int) {}\n", "zxsh.unsupported");
+}
+
 test "generic splices constrain list parameters and typed rest arguments" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

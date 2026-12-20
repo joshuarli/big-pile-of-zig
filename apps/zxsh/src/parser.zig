@@ -1644,10 +1644,10 @@ const Parser = struct {
             }
             try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty, .default = default, .rest = rest });
             self.skipNewlines();
-            if (rest and self.tok.tag != .rparen) return self.unsupported(self.tok.span, "a non-final rest parameter");
             if (self.tok.tag == .comma) {
                 self.advance();
                 self.skipNewlines();
+                if (rest and self.tok.tag != .rparen) return self.unsupported(self.tok.span, "a non-final rest parameter");
                 continue;
             }
             if (self.tok.tag != .rparen) return self.expectedExpression();
