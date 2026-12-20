@@ -2771,6 +2771,7 @@ const WorkList = struct {
         item.worker.environment = .{ .base = env, .parallel_depth = parent.parallel_depth };
         item.worker.machine = .{
             .arena = arena, .heap = heap, .host = parent.host, .p = parent.p, .capture_return = true,
+            .shared_temp_paths = parent.tempPathCounter(),
             .cwd = try arena.dupe(u8, parent.cwd), .process_cwd = parent.process_cwd,
             .inherited_deadline = if (parent.nearestWithin()) |scope| scope.when else null,
             .parallel_depth = parent.parallel_depth + 1,
@@ -2865,7 +2866,8 @@ const Machine = struct {
     failure_identity: ?[]const u8 = null,
     named_failure_labels: std.AutoHashMapUnmanaged(ErrorVariantIdentity, []const u8) = .empty,
     /// How many temporary paths the running test has named.
-    temp_paths: u32 = 0,
+    temp_paths: std.atomic.Value(u64) = .init(0),
+    shared_temp_paths: ?*std.atomic.Value(u64) = null,
     children: std.ArrayList(*ChildModule) = .empty,
     module_parent: ?*Machine = null,
     module_cycle: bool = false,
@@ -4278,7 +4280,10 @@ const Machine = struct {
                 worker.arena.deinit();
             }
         }
-        for (workers) |*worker| worker.machine.host.trace = null;
+        for (workers) |*worker| {
+            worker.machine.host.trace = null;
+            worker.machine.shared_temp_paths = self.tempPathCounter();
+        }
         const threads = try self.heap.alloc(std.Thread, count - 1);
         defer self.heap.free(threads);
         var started: usize = 0;
@@ -17796,6 +17801,7 @@ const Machine = struct {
         host.source = image.program.source;
         child.machine.* = .{
             .arena = child.arena_state.allocator(), .heap = self.heap, .host = host, .p = image.program.ir,
+            .shared_temp_paths = self.tempPathCounter(),
             .module_parent = self, .module_image = image, .initializing = snapshot == null,
         };
         errdefer child.machine.deinit();
@@ -25163,14 +25169,18 @@ const Machine = struct {
         return null;
     }
 
+    fn tempPathCounter(self: *Machine) *std.atomic.Value(u64) {
+        return self.shared_temp_paths orelse &self.temp_paths;
+    }
+
     fn scriptPath(self: *Machine, root: []const u8, name: []const u8) error{OutOfMemory}![]const u8 {
         const safe = try self.arena.dupe(u8, if (trimWhitespace(name).len == 0) "tmp" else name);
         for (safe) |*c| switch (c.*) {
             '/', '\\', ':', 0 => c.* = '_',
             else => {},
         };
-        self.temp_paths += 1;
-        const file = try std.fmt.allocPrint(self.arena, "{s}-{d}", .{ safe, self.temp_paths });
+        const sequence = self.tempPathCounter().fetchAdd(1, .monotonic) + 1;
+        const file = try std.fmt.allocPrint(self.arena, "{s}-{d}", .{ safe, sequence });
         return std.fs.path.join(self.arena, &.{ root, file });
     }
 

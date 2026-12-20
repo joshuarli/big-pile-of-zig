@@ -14539,6 +14539,29 @@ test "nested unsupported diagnostics refuse the enclosing test" {
     try testing.expect(outcomes[3] == .passed);
 }
 
+test "test temporary paths share the parent sequence across parallel workers" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test workers { |ctx|
+        \\  let source = "echo $0"
+        \\  let parent = test.expect(ctx, source, status: 0)?.stdout
+        \\  let paths = [1, 2] |> par-map(jobs: 2) { |_|
+        \\    test.expect(ctx, source, status: 0)?.stdout
+        \\  }
+        \\  assert parent not in paths
+        \\  assert paths[0] != paths[1]
+        \\  assert test.temp_path(ctx).name() == "tmp-4"
+        \\}
+    , root, .fromSeconds(60));
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
 test "test temporary helpers name and create resources like xsh" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
