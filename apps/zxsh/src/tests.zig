@@ -6866,6 +6866,7 @@ test "local bindings may share standard module names unless they hide a module r
         "for map in [1] {\n}\n",
         "proc f(path: Int) {\n}\n",
         "let map = {get: 1}\nlet value = map.get\n",
+        "type Row = {value: Int}\nlet csv: Row? = Row(value: 1)\nprint f\"{csv?.value ?? 0}\"\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
@@ -6877,6 +6878,14 @@ test "local bindings may share standard module names unless they hide a module r
             const at = r.source.position(r.diagnostics[0].span.start);
             try testing.expectEqual(@as(u32, 1), at.line);
             try testing.expectEqual(@as(u32, 1), at.column);
+        },
+    }
+    switch (try zxsh.prepare(arena, "t.xsh", "type Row = {decode: Int}\nlet csv: Row? = Row(decode: 1)\nprint f\"{csv?.decode ?? 0}\"\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.standard-module-shadow", r.diagnostics[0].code);
+            try testing.expectEqualStrings("csv?.decode", r.source.slice(r.diagnostics[0].span));
         },
     }
     switch (try zxsh.prepare(arena, "t.xsh", "let net = {request: 1}\nlet value = net.request\n", .run)) {

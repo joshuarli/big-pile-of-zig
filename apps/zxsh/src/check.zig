@@ -14531,6 +14531,7 @@ const Checker = struct {
                 return .bool;
             },
             .field => |f| {
+                try self.checkShadowedModuleRead(f.target, f.name, e.span);
                 if (f.access == .guarded) return self.checkGuardedSelection(e, f.target);
                 if (f.target.kind == .name and std.mem.eql(u8, f.target.kind.name, "fs") and
                     std.mem.eql(u8, f.name, "ls") and self.lookup("fs") == null)
@@ -14539,7 +14540,6 @@ const Checker = struct {
                         "Use the standard module call `fs.children(...)`; standard API members are not first-class callable values.");
                     return .poison;
                 }
-                try self.checkShadowedModuleRead(f.target, f.name, e.span);
                 if (self.envTypedNamespace(e)) |namespace| return self.checkEnvTypedRead(e, namespace);
                 if (f.target.kind == .name) {
                     if (self.unknownModuleNamespace(f)) {
