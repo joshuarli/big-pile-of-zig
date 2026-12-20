@@ -16369,6 +16369,17 @@ const Checker = struct {
         return self.checkExpr(e);
     }
 
+    fn mapEntryValue(self: *Checker, expr: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
+        if (expected) |ty| {
+            if (expr.kind == .record and self.facts.table.desc(ty) == .map) {
+                try self.checkArgAs(expr, ty);
+                return ty;
+            }
+            if (expr.kind == .list or expr.kind == .map) self.list_expected = ty;
+        }
+        return self.checkExprExpected(expr, expected);
+    }
+
     fn mapLiteralType(self: *Checker, entries: []const ast.MapEntry, expected: ?Type, span: Span) error{OutOfMemory}!Type {
         const expected_map = if (expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
         const want = if (expected_map) |ty| self.facts.table.desc(ty).map else null;
@@ -16387,11 +16398,8 @@ const Checker = struct {
                         try self.err("check.map-key-type", message, pair.key.span, message);
                         invalid_key = true;
                     }
-                    if (want) |map| {
-                        if (map.key == .uint and actual_key == .int) try self.noteUintKeyValidation(pair.key.span);
-                        if (pair.value.kind == .list or pair.value.kind == .map or pair.value.kind == .record) self.list_expected = map.value;
-                    }
-                    actual_value = try self.checkExprExpected(pair.value, if (want) |map| map.value else null);
+                    if (want) |map| if (map.key == .uint and actual_key == .int) try self.noteUintKeyValidation(pair.key.span);
+                    actual_value = try self.mapEntryValue(pair.value, if (want) |map| map.value else null);
                     break :blk pair.span;
                 },
                 .field => |field| blk: {
@@ -16400,10 +16408,7 @@ const Checker = struct {
                         const message = "a Path cannot contain NUL, so this label cannot be a Path key";
                         try self.err("check.type-mismatch", message, field.span, message);
                     }
-                    if (want) |map| {
-                        if (field.value.kind == .list or field.value.kind == .map or field.value.kind == .record) self.list_expected = map.value;
-                    }
-                    actual_value = try self.checkExprExpected(field.value, if (want) |map| map.value else null);
+                    actual_value = try self.mapEntryValue(field.value, if (want) |map| map.value else null);
                     break :blk field.span;
                 },
                 .spread => |spread| blk: {

@@ -9440,6 +9440,38 @@ fn expectDiagnostic(arena: std.mem.Allocator, source: []const u8, code: []const 
     return error.TestUnexpectedResult;
 }
 
+test "computed and labeled map entries use the declared map value type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\type Object = Map[Str, Any]
+        \\let app = {purl: "pkg"}
+        \\let results: Map[Str, Object] = {
+        \\  [app.purl]: {size: {bytes: 10, kind: "unpacked"}},
+        \\  spare: {size: {bytes: 4}},
+        \\}
+        \\assert "size" in results.get("pkg")?
+        \\assert "size" in results.get("spare")?
+        \\let counts: Map[Str, Map[Str, Int]] = {[app.purl]: {bytes: 10}}
+        \\assert counts.get("pkg")?.get("bytes")? == 10
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    const invalid = [_][]const u8{
+        "let m: Map[Str, Map[Str, Int]] = {[\"one\"]: {v: \"x\"}}\n",
+        "let m: Map[Str, Map[Int, Int]] = {[\"one\"]: {v: 2}}\n",
+        "let m: Map[Str, Map[Str, Int]] = {[1]: {v: 2}}\n",
+        "let row = {v: 2}\nlet m: Map[Str, Map[Str, Int]] = {[\"one\"]: row}\n",
+    };
+    for (invalid) |source| try expectDiagnostic(arena, source, "check.type-mismatch");
+    try expectDiagnostic(arena,
+        \\let value: Any = 7
+        \\let m: Map[Str, Map[Str, Int]] = {["one"]: {v: value}}
+    , "check.dynamic-boundary");
+}
+
 test "map comprehensions use the contextual value type without widening bound maps" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -19313,6 +19345,26 @@ test "grouped map updates release intermediate maps and lists" {
     const program = try zxsh.prepare(arena.allocator(), "map-update.xsh", source, .run);
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "nullable record arguments infer empty list fields from concrete parameters" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const body =
+        \\pure parsed(spec: Spec) -> Int { spec.needed.len() }
+        \\pure sample() -> Int {
+        \\  let tool = {interpreter: null, needed: [], soname: null}
+        \\  parsed(tool)
+        \\}
+        \\assert sample() == 0
+        \\
+    ;
+    const ran = try runCounted(arena, "type Spec = {interpreter: Str?, needed: List[Str], soname: Str?}\n" ++ body, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectDiagnostic(arena, "type Spec = {interpreter: Str, needed: List[Str], soname: Str?}\n" ++ body, "check.type-mismatch");
+    try expectDiagnostic(arena, "type Spec = {interpreter: Str?, needed: List[Str], soname: Str}\n" ++ body, "check.type-mismatch");
 }
 
 test "empty inferred record fields close from input and later uses" {
