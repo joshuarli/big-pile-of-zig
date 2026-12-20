@@ -85,6 +85,7 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from functools import cache, cached_property
 from pathlib import Path
 from typing import Literal, NoReturn
@@ -2111,6 +2112,14 @@ def recorded_outcomes(tests: Path) -> dict[str, dict[str, str]]:
     return recorded
 
 
+class Ratchet(StrEnum):
+    HELD = 'held'
+    NEW = 'new'
+    LOST = 'lost'
+    BAD_DROP = 'bad-drop'
+    UNINITIALIZED = 'uninitialized'
+
+
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
            milestone: str | None, scope: NativeScope, tests: Path, drop: frozenset[str] = frozenset()) -> int:
     """Runs every native test file of the inventory through `zxsht test`
@@ -2209,7 +2218,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     witnessed = milestone is None or witness_report(tool, target, run_dir, receipt, milestone, recorded)
     counts['ratchet'] = ratchet
     receipt.write(counts)
-    return 1 if disagreed or ratchet != 'held' or not closing or not witnessed else 0
+    return 1 if disagreed or ratchet != Ratchet.HELD or not closing or not witnessed else 0
 
 
 WITNESS_SUFFIX = '.witnesses.txt'
@@ -2392,7 +2401,8 @@ def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str
         counts.update(files=len(recorded), tests=len(verdicts))
         if files or any(run['counts'][key] != value for key, value in counts.items()):
             raise ValueError('incomplete native coverage or inconsistent totals')
-        if run['counts']['ratchet'] != ('uninitialized' if initial else 'new') or run['counts']['slow_in_reference']:
+        required = Ratchet.UNINITIALIZED if initial else Ratchet.NEW
+        if Ratchet(run['counts']['ratchet']) != required or run['counts']['slow_in_reference']:
             raise ValueError('need a complete native gain without losses or slow reference cases')
         if previous is not None and verdicts != previous:
             raise ValueError('native runs disagree')
@@ -2466,11 +2476,11 @@ def promote_native(target: str, names: list[str]) -> int:
     initial = requires_initial_promotion(baseline)
     protected = inherited_matches(baseline, recorded) if initial else set(read_lines(baseline))
     ids = promotion_ids(runs, expected, recorded, protected, initial=initial)
-    return int(passing_ratchet(ids, sorted(recorded), [], True, baseline, platform_name=LINUX) != 'held')
+    return int(passing_ratchet(ids, sorted(recorded), [], True, baseline, platform_name=LINUX) != Ratchet.HELD)
 
 
 def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], update: bool,
-                    baseline_path: Path = PASSING, drop: frozenset[str] = frozenset(), platform_name: str = 'macos-arm64') -> str:
+                    baseline_path: Path = PASSING, drop: frozenset[str] = frozenset(), platform_name: str = 'macos-arm64') -> Ratchet:
     """Fails when a test id that matched its recorded outcome in the
     committed baseline no longer does. --update-baseline records new ones,
     and is refused on a partial run or when the run lost any id not named
@@ -2498,14 +2508,14 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
     for case_id in unlost:
         print(f'zxsh-parity: ratchet: --drop {case_id} is not an id this run lost')
     if unlost:
-        return 'bad-drop'
+        return Ratchet.BAD_DROP
     if set(lost) - drop:
-        return 'lost'
+        return Ratchet.LOST
     if not update:
         if missing_baseline:
             print(f'zxsh-parity: ratchet: no baseline recorded at {baseline_path}')
-            return 'uninitialized'
-        return 'held' if not gained else 'new'
+            return Ratchet.UNINITIALIZED
+        return Ratchet.HELD if not gained else Ratchet.NEW
     if only:
         die('--update-baseline needs a full native run, without --native-only')
     baseline_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2513,7 +2523,7 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
                        '# `scripts/zxsh-parity.py` via --update-baseline or --promote-native; never edit by hand.\n'
                        + ''.join(f'{case_id}\n' for case_id in sorted(as_recorded)), encoding='utf-8')
     print(f'zxsh-parity: ratchet: wrote {len(as_recorded)} ids to {baseline_path}')
-    return 'held'
+    return Ratchet.HELD
 
 
 def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], milestone: str | None) -> bool:
@@ -3962,6 +3972,7 @@ def promotion_controls(directory: Path) -> dict:
         'inventory': {'case_set': 'other'}, 'reference': {'reference': {}}, 'fixture': {'execution': 'native'},
         'partial': {'cases': []}, 'duplicate': {'cases': [case, case]}, 'counts': {'counts': dict(counts, passed=2)},
         'missing': {'cases': [dict(case, tests={})]}, 'loss': {'counts': dict(counts, ratchet='lost')},
+        'unknown-ratchet': {'counts': dict(counts, ratchet='unknown')},
         'unstable': {'cases': [dict(case, tests={**case['tests'], 'f::c': 'differ', 'f::d': 'spurious'})]},
         'skip': {'cases': [dict(case, tests={**case['tests'], 'f::a': 'skipped', 'f::b': 'passed'})]},
     }.items():
