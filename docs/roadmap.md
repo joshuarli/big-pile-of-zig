@@ -48,7 +48,7 @@ Two clean runs at `0862441a` agreed on every verdict. Both matched all 5,986 Lin
 
 The standalone sweep at this build matched 589 executions, 295 rejections and 1,034 test files run as scripts. It found 180 unsupported files and seven unmeasured files among 2,105, with no differences or invalid results. Filesystem writeback timeouts and an intermittent traceroute response affected other runs. Keep those cases enabled.
 
-The separate tooling lane reached 1,396 of 1,396 passes on unchanged Repomod at `37f8acd2` in ReleaseSafe, matching retained Rust. The event gate confirmed every expected ID completed with no skips, timeouts or failures. The previous run at `b63e60de` passed 1,394. Preserving pending shutdown across Result recovery fixed the interrupted rebuild, and reusing the existing bounded regex cache brought fleet validation within its original deadline. Recheck the integrated runner on [complete archives](#handoff-2026-12-19).
+The integrated ReleaseSafe runner at `85d1a9ce` passed all 1,396 unchanged Repomod cases twice on separate complete Stuff `3bc0b34c` archives, matching retained Rust. The event gate verified every ID and reported zero failures, skips, timeouts, cancellations or unscored cases. Keep using [complete archives](#handoff-2026-12-19) for each batch. The tooling lane first reached 1,396 passes at `37f8acd2`, up from 1,394 at `b63e60de`. Preserving pending shutdown across Result recovery fixed the interrupted rebuild, and reusing the existing bounded regex cache brought fleet validation within its original deadline. Parallel cancellation remains a separate paired check.
 
 ### Handoff (2026-12-19)
 
