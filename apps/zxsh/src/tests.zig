@@ -11937,6 +11937,23 @@ test "workers evaluate supported pure host calls" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "native test cleanup removes inaccessible directories without following links" {
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "root/locked");
+    try tmp.dir.writeFile(io, .{ .sub_path = "outside", .data = "retained" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "root/locked/file", .data = "discard" });
+    try tmp.dir.symLink(io, "../..", "root/locked/escape", .{ .is_directory = true });
+    const root = try tmp.dir.realPathFileAlloc(io, "root", testing.allocator);
+    defer testing.allocator.free(root);
+    try testing.expectEqual(0, std.c.fchmodat(tmp.dir.handle, "root/locked", 0, 0));
+    defer _ = std.c.fchmodat(tmp.dir.handle, "root/locked", 0o700, 0);
+    try @import("temp_root.zig").removeTestRoot(testing.allocator, root);
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "root", .{}));
+    try testing.expectEqual(8, (try tmp.dir.statFile(io, "outside", .{})).size);
+}
+
 test "workers remove independent temporary roots and transfer decoded records" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -2296,6 +2296,11 @@ fn makeTempRoot(run: Run, test_name: []const u8, number: usize) ![]const u8 {
             },
             else => return e,
         };
+        errdefer std.Io.Dir.cwd().deleteDir(run.io, path) catch {};
+        const root = try std.Io.Dir.cwd().openDir(run.io, path, .{ .iterate = true, .follow_symlinks = false });
+        defer root.close(run.io);
+        const mode = (try root.stat(run.io)).permissions.toMode();
+        if (mode & 0o2000 != 0) try root.setPermissions(run.io, .fromMode(mode & ~@as(std.posix.mode_t, 0o2000)));
         return path;
     }
 }
@@ -2607,7 +2612,7 @@ const worker_grace: std.Io.Timeout = .{ .duration = .{ .raw = .fromSeconds(10), 
 fn lostResult(run: Run, slot: *Slot, root: []const u8) !TestResult {
     slot.running = null;
     retire(run, slot);
-    if (!run.keep_temp) std.Io.Dir.cwd().deleteTree(run.io, root) catch |e| {
+    if (!run.keep_temp) removeTestDirectory(run.io, root) catch |e| {
         std.log.err("cannot remove test temporary directory {s}: {s}", .{ root, @errorName(e) });
     };
     return .{ .verdict = .failed, .failure = "test worker exited without a result" };
@@ -2930,7 +2935,16 @@ fn removeTestDirectory(io: std.Io, root: []const u8) !void {
         else => return err,
     };
     if (stat.kind != .directory and stat.kind != .sym_link) return error.NotDir;
-    try cwd.deleteTree(io, root);
+    cwd.deleteTree(io, root) catch |err| switch (err) {
+        error.AccessDenied, error.PermissionDenied, error.NameTooLong, error.ProcessFdQuotaExceeded => {
+            if (stat.kind != .directory) return err;
+            @import("temp_root.zig").removeTestRoot(std.heap.page_allocator, root) catch |failure| switch (failure) {
+                error.Os => return err,
+                else => return failure,
+            };
+        },
+        else => return err,
+    };
 }
 
 /// An evaluator blocked inside an OS operation cannot be joined safely. Once
@@ -2946,7 +2960,7 @@ fn abandonTest(run: Run, channel: std.c.fd_t, root: []const u8, clock: *zxsh.eva
         .limit_ns = @intCast(clock.limit().?.nanoseconds),
         .elapsed_ns = elapsedNanos(run.io, started),
     }) catch |e| std.log.err("cannot report forced timeout: {s}", .{@errorName(e)});
-    if (!run.keep_temp) std.Io.Dir.cwd().deleteTree(run.io, root) catch |e| {
+    if (!run.keep_temp) removeTestDirectory(run.io, root) catch |e| {
         std.log.err("cannot remove test temporary directory {s}: {s}", .{ root, @errorName(e) });
     };
     std.c._exit(1);
