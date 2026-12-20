@@ -16928,14 +16928,18 @@ const Checker = struct {
         }
     }
 
+    fn closedPureSignature(self: *Checker, target: u32) error{OutOfMemory}!?Type {
+        const decl = self.facts.funcs[target].decl;
+        if (decl.kind != .pure) return null;
+        for (decl.params) |parameter| if (parameter.default != null) return null;
+        return try self.declarationSignature(target);
+    }
+
     fn inferClosedPureList(self: *Checker, items: []const *ast.Expr) error{OutOfMemory}!?Type {
         var signature: ?Type = null;
         for (items) |item| {
             const target = self.callableAliasTarget(unparen(item)) orelse return null;
-            const info = self.facts.funcs[target];
-            if (info.decl.kind != .pure) return null;
-            for (info.decl.params) |parameter| if (parameter.default != null) return null;
-            const current = (try self.declarationSignature(target)) orelse return null;
+            const current = (try self.closedPureSignature(target)) orelse return null;
             if (signature) |first| {
                 if (current != first) return null;
             } else signature = current;
@@ -17523,7 +17527,13 @@ const Checker = struct {
             (expected == null or self.facts.table.desc(expected.?) != .map)) {
             try self.redundantParens(m.receiver, .postfix);
             const key = try self.checkExpr(m.args[0]);
-            const value = try self.checkExpr(m.args[1]);
+            const entry = unparen(m.args[1]);
+            const signature = if (entry.kind == .name) blk: {
+                const target = self.callableAliasTarget(entry) orelse break :blk null;
+                if (self.facts.funcs[target].module != self.module) break :blk null;
+                break :blk try self.closedPureSignature(target);
+            } else null;
+            const value = try self.checkExprExpected(m.args[1], signature);
             if (key == .poison or value == .poison) return .poison;
             if (self.facts.table.isOpen(key) or self.facts.table.isOpen(value) or value == .unit or value == .null)
                 return self.unsupportedTypeExpr(e, "an unresolved map entry");
