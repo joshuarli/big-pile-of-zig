@@ -571,7 +571,7 @@ const ProjectionRequirement = struct {
         extrema_source,
         reduce_source,
         shape_source,
-        collect_source,
+        collect_source: enum { transport, list_only },
         integer_arithmetic: struct {
             operation: enum { multiply, divide, remainder },
             inferred_operand: enum { left, right },
@@ -21133,7 +21133,7 @@ const Checker = struct {
             }
             const argument = unparen(m.args[0]);
             if (expected) |item| {
-                if (argument.kind == .list) self.list_expected = try self.listOf(item);
+                if (argument.kind == .list or argument.kind == .collect) self.list_expected = try self.listOf(item);
             }
             const input = try self.checkExpr(m.args[0]);
             if (input == .poison) return .poison;
@@ -25145,7 +25145,10 @@ const Checker = struct {
 
     fn collectValueItem(self: *Checker, id: u32, iterable: *const ast.Expr, ty: Type) error{OutOfMemory}!?Type {
         if (self.facts.table.desc(ty) == .variable) {
-            const item = (try self.inferProjection(ty, iterable.span, .collect_source)) orelse return null;
+            // A deferred .collect() receiver has no proof of an infallible
+            // producer. Only the list overload can satisfy a narrow error return.
+            const list_only = self.facts.method_collections.contains(id) and try self.excludesErrorPropagation();
+            const item = (try self.inferProjection(ty, iterable.span, .{ .collect_source = if (list_only) .list_only else .transport })) orelse return null;
             try self.facts.aggregate_sources.put(self.arena, unparen(iterable).id, {});
             try self.facts.value_collections.put(self.arena, id, {});
             return item;
@@ -25202,12 +25205,17 @@ const Checker = struct {
         return self.rejectErrorPropagation(span);
     }
 
-    fn rejectErrorPropagation(self: *Checker, span: Span) error{OutOfMemory}!bool {
+    fn excludesErrorPropagation(self: *Checker) error{OutOfMemory}!bool {
         const returned = self.facts.table.desc(self.ctx.ret);
         if (self.ctx.in_recovery or self.ctx.retry_attempt != null or returned != .typed_result or
             self.facts.table.isOpen(returned.typed_result.failure)) return false;
         const failure = try self.facts.table.errorValue(self.arena);
-        if (self.facts.table.assignable(failure, returned.typed_result.failure)) return false;
+        return !self.facts.table.assignable(failure, returned.typed_result.failure);
+    }
+
+    fn rejectErrorPropagation(self: *Checker, span: Span) error{OutOfMemory}!bool {
+        if (!try self.excludesErrorPropagation()) return false;
+        const returned = self.facts.table.desc(self.ctx.ret);
         const label = try self.diags.fmt("cannot propagate Error from function returning {s}", .{try self.typeName(returned.typed_result.failure)});
         try self.err("check.try-error", "incompatible propagated error", span, label);
         return true;
@@ -28200,7 +28208,8 @@ const Checker = struct {
             const same_slice = selection == .slice and requirement.selection == .text_slice;
             if (requirement.types.receiver != receiver or (std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection) and !same_slice)) continue;
             switch (selection) {
-                .present_payload, .guarded_optional, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .shape_source, .collect_source, .map_key_list => return requirement.types.field_type,
+                .present_payload, .guarded_optional, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .shape_source, .map_key_list => return requirement.types.field_type,
+                .collect_source => |policy| if (requirement.selection.collect_source == policy) return requirement.types.field_type,
                 .guarded_field => |field| if (std.mem.eql(u8, field, requirement.selection.guarded_field)) return requirement.types.field_type,
                 .recovered_field => |field| if (std.mem.eql(u8, field, requirement.selection.recovered_field)) return requirement.types.field_type,
                 .guarded_result_field => |field| if (std.mem.eql(u8, field.name, requirement.selection.guarded_result_field.name) and field.failure == requirement.selection.guarded_result_field.failure) return requirement.types.field_type,
@@ -29457,6 +29466,11 @@ const Checker = struct {
             return false;
         }
         if (requirement.selection == .collect_source) {
+            if (requirement.selection.collect_source == .list_only and !self.isList(receiver)) {
+                const label = try self.diags.fmt("expected List[<type needs an annotation>], found {s}", .{try self.typeName(receiver)});
+                try self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = at, .label = label });
+                return false;
+            }
             const source = self.collectSource(receiver) orelse {
                 if (receiver == .any) {
                     const message = "unchecked Any used as a generic function argument must be validated; validate with `.require(Type)` or use a checked type pattern";
