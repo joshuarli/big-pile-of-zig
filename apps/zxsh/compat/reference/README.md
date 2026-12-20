@@ -18,9 +18,9 @@ cargo build --locked --profile verification --target x86_64-unknown-linux-musl \
   -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper
 ```
 
-from a clean worktree at the pin, then run
-`TMPDIR=/tmp ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS`
-from the repository root as the non-root container user `compat` (uid 1000).
+from a clean worktree at the pin, then follow the
+[Linux fixture instructions](../../../../docs/commands.md) for scratch space,
+the non-root test run and receipt generation.
 The `065c8f98` record was requalified on 2026-12-17 from a fresh build at the
 pin because the earlier recorded Linux hashes could not be reproduced by
 rebuilding the exact revision in the pinned image; the fresh non-root run

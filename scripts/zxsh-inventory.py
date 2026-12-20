@@ -68,7 +68,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from zxsh_native import DARWIN, LINUX, LINUX_TRIPLE, NativeScope, host_platform, reference_worktree, sha256, verify_reference
+from zxsh_native import DARWIN, LINUX, LINUX_TRIPLE, NativeScope, check_linux_scratch, host_platform, reference_worktree, sha256, verify_reference
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPAT = ROOT / 'apps' / 'zxsh' / 'compat'
@@ -485,6 +485,8 @@ def main() -> int:
                     raise ValueError(f'{options.reference_provenance} provenance is missing {field}')
             if provenance['revision'] != target:
                 raise ValueError(f'{options.reference_provenance} names {provenance["revision"]}, not target {target}')
+            if options.linux_events:
+                check_linux_scratch(provenance['environment'])
         scope = None
         ids_path = None
         if options.xsht is not None:

@@ -95,7 +95,7 @@ if sys.version_info < (3, 11):
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from zxsh_native import DARWIN, LINUX, LINUX_TRIPLE, NativeScope, host_platform, reference_worktree, require_musl, verify_reference
+from zxsh_native import DARWIN, LINUX, LINUX_TRIPLE, NativeScope, check_linux_scratch, host_platform, reference_worktree, require_musl, verify_reference
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'apps' / 'zxsh'
@@ -3988,6 +3988,11 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
         failures += not ok
     checkout = staging_checkout()
     staging = (
+        ('missing-reference-scratch', lambda: check_linux_scratch({}), 'Linux reference requires an absolute'),
+        ('relative-reference-scratch', lambda: check_linux_scratch({'native_run': {'tmpdir': 'scratch'}}),
+         'Linux reference requires an absolute'),
+        ('system-reference-scratch', lambda: check_linux_scratch({'native_run': {'tmpdir': '/var/../tmp/run'}}),
+         'Linux reference scratch must be outside /tmp'),
         ('socket-path-too-long', lambda: check_native_socket_path(directory / ('a' * 100)),
          'native staging path cannot fit Unix sockets'),
         ('outside-checkout', lambda: new_native_run_dir(checkout.parent, LINUX),

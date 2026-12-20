@@ -39,7 +39,6 @@
         "command": "TMPDIR=/home/josh/repos/big-pile-of-zig/.work/tmp/provisional-6aa5a740 ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS",
         "cwd": "repository root",
         "home": "/home/compat",
-        "scratch": "writable directory on the workspace filesystem outside /tmp",
         "tmpdir": "/home/josh/repos/big-pile-of-zig/.work/tmp/provisional-6aa5a740",
         "umask": "0022",
         "user": "compat (uid 1000, gid 1000)"

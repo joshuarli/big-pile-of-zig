@@ -14,6 +14,15 @@ LINUX_TRIPLE = 'x86_64-unknown-linux-musl'
 TARGET_HOSTS = {LINUX: ('Linux', 'x86_64'), DARWIN: ('Darwin', 'arm64')}
 
 
+def check_linux_scratch(environment: dict) -> None:
+    run = environment.get('native_run') if isinstance(environment, dict) else None
+    scratch = run.get('tmpdir') if isinstance(run, dict) else None
+    if not isinstance(scratch, str) or not Path(scratch).is_absolute():
+        raise ValueError('Linux reference requires an absolute environment.native_run.tmpdir')
+    if Path(scratch).resolve().is_relative_to('/tmp'):
+        raise ValueError('Linux reference scratch must be outside /tmp')
+
+
 @dataclass(frozen=True)
 class NativeScope:
     compat: Path
