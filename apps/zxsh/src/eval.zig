@@ -14484,15 +14484,18 @@ const Machine = struct {
         defer buffer.deinit();
         const detail = if (failure.os) |err| try fileErrorDetail(buffer.allocator(), err) else null;
         const raw = if (detail) |host_error| host_error.message else failure.message;
-        const shown = try self.ownStr(try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ @tagName(failure.kind), raw }));
-        errdefer self.release(shown);
-        const message = try self.ownStr(try self.heap.dupe(u8, raw));
-        errdefer self.release(message);
-        const view: ir.types.View = .{ .descs = self.p.types };
-        const fields = try self.heap.dupe(Slot, &.{ message, .none, .none, .none });
-        errdefer self.heap.free(fields);
-        const typed = try self.heap.create(TypedError);
-        typed.* = .{ .refs = 1, .family = view.desc(result_type).typed_result.failure, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = shown.str };
+        const typed = build: {
+            const shown = try self.ownStr(try std.fmt.allocPrint(self.heap, "{s}: {s}", .{ @tagName(failure.kind), raw }));
+            errdefer self.release(shown);
+            const message = try self.ownStr(try self.heap.dupe(u8, raw));
+            errdefer self.release(message);
+            const view: ir.types.View = .{ .descs = self.p.types };
+            const fields = try self.heap.dupe(Slot, &.{ message, .none, .none, .none });
+            errdefer self.heap.free(fields);
+            const value = try self.heap.create(TypedError);
+            value.* = .{ .refs = 1, .family = view.desc(result_type).typed_result.failure, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = shown.str };
+            break :build value;
+        };
         defer self.release(.{ .typed_error = typed });
         const result = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(result);

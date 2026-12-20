@@ -1,6 +1,7 @@
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const types = @import("types.zig");
+const host = @import("host.zig");
 const ir = zxsh.ir;
 const verify = zxsh.verify;
 const process = @import("process");
@@ -380,6 +381,7 @@ test "archive error creation has a single owner at each allocation failure" {
     defer state.deinit();
     const program = try zxsh.prepare(state.allocator(), "t.xsh",
         \\assert archive.extract(b"", p"unused", .Tar, members: [p"../escape"]) is Err(_)
+        \\assert archive.decompress_bytes(p"/dev/null/missing.gz") is Err(_)
     , .run);
     try testing.expect(program == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
@@ -13127,7 +13129,6 @@ test "builtin error families cannot be redeclared" {
 }
 
 test "archive operands and failure descriptors require exact built-in layouts" {
-    const host = @import("host.zig");
     const codec = @import("archive_codec.zig");
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -13169,7 +13170,6 @@ test "archive operands and failure descriptors require exact built-in layouts" {
 }
 
 test "every archive call fails with the one ArchiveError family" {
-    const host = @import("host.zig");
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();

@@ -383,7 +383,7 @@ const Run = struct {
     fn abortOutOfMemory(self: *Run) void {
         if (self.stage_name) |name| {
             const dir: std.Io.Dir = .{ .handle = self.holder };
-            // Rollback after OOM is best effort and cannot allocate diagnostics.
+            // ziglint-ignore: Z026 -- failed rollback can leave staging files, but must preserve OutOfMemory.
             dir.deleteTreeMinStackSize(self.io, name) catch {};
         }
         var index = self.created.items.len;
