@@ -37,7 +37,7 @@ pub const automatic_alpn = [_][]const u8{ "h2", "http/1.1" };
 
 /// A cancellation hook for one connection. It runs on the task driving the
 /// TLS state, never concurrently with it, and at least every 100 ms while a
-/// read waits or, on Linux, a write waits. True ends the pending operation with
+/// read or write waits. True ends the pending operation with
 /// `error.Canceled`. `context` must outlive the connection, because the hook
 /// stays installed for its lifetime.
 pub const Cancel = struct {
@@ -101,10 +101,10 @@ pub const Connection = struct {
         /// accepts; the caller decides what protocol that means. The slice is
         /// borrowed for the connection's lifetime.
         alpn: []const []const u8 = &automatic_alpn,
-        /// Absolute monotonic deadline for the handshake, reads and Linux writes.
+        /// Absolute monotonic deadline for the handshake, reads and writes.
         deadline: time.OptionalTimestamp = .none,
         /// Consulted between handshake steps, between application reads, and
-        /// while waiting for input or, on Linux, output. `context` must outlive
+        /// while waiting for input or output. `context` must outlive
         /// the connection.
         cancel: ?Cancel = null,
     };
@@ -181,7 +181,7 @@ pub const Connection = struct {
         return self.inner.writeError();
     }
 
-    /// Set the absolute monotonic deadline for reads and, on Linux, writes.
+    /// Set the absolute monotonic deadline for reads and writes.
     /// Clears the previous expiry.
     pub fn setDeadline(self: *Connection, deadline: time.OptionalTimestamp) void {
         // The released TLS adapter retains an optional i96. Widening a compact
