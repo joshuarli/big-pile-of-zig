@@ -125,4 +125,13 @@ pub fn build(b: *std.Build) void {
     test_paths.addOptionPath("xsh_test_helper", test_helper.getEmittedBin());
     tests.root_module.addOptions("test_paths", test_paths);
     b.step("test", "Run zxsh tests").dependOn(&b.addRunArtifact(tests).step);
+
+    const focused = b.step("test-focused", "Run zxsh tests matching -Dtest-filter");
+    const filter = b.option([]const u8, "test-filter", "Test name substring for test-focused") orelse "";
+    if (filter.len == 0) {
+        focused.dependOn(&b.addFail("test-focused requires a nonempty -Dtest-filter=<substring>").step);
+    } else {
+        const selected = b.addTest(.{ .root_module = tests.root_module, .filters = &.{filter} });
+        focused.dependOn(&b.addRunArtifact(selected).step);
+    }
 }

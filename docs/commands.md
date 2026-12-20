@@ -83,6 +83,19 @@ global cache. Use the ordinary build for debugging with absolute source
 paths, since the links follow the last checkout built. Tests and gates
 use their usual commands.
 
+For a focused ZXSH edit, select app tests by a case-sensitive name substring.
+Use the same target and native fixture settings as the full app test run.
+
+```sh
+./zig build --build-file apps/zxsh/build.zig -Dtarget=x86_64-linux-musl -Dnative-tests=true -j1 --summary all test-focused -Dtest-filter='a list fallback fixes'
+```
+
+`test-focused` rejects missing or empty filters and fails with
+`NoMatchingZxshTests` if no named test matches. The count includes one
+unnamed test that loads the test modules and checks for matches. A new
+filter creates a separate test binary in the local Zig cache. The ordinary
+`test` step always runs the full suite, even when passed `-Dtest-filter`.
+
 `test-unit-<module>` names the same package-owned lane that
 `test-unit -Dmodule=<module>` selects; `fuzz-http` likewise names the HTTP
 corpus lane selected by `fuzz -Dmodule=http`. They exist so one build
