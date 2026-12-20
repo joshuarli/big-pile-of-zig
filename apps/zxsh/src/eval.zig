@@ -18685,7 +18685,7 @@ const Machine = struct {
         if (self.hook_frame != null) {
             self.forwardOverdueHook();
             if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) return error.ShutdownPending;
-        }
+        } else if (self.shutdown_handled and !self.hook_escalated and shutdown.escalated() and self.activeAction() != null) return error.ShutdownPending;
         try self.checkWorkerStop();
         try self.checkWithin();
         try self.checkTestDeadline();
