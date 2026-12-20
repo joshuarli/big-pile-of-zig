@@ -20375,7 +20375,13 @@ const Checker = struct {
         } else {
             _ = try self.bindNamedArguments(e, params, wanted, switch (call) {
                 .json_write_lines, .json_declared_keys => .{ .runtime_list = signature.params[1].arg },
-                else => .runtime,
+                else => for (signature.params) |param| {
+                    if (param.labeled) break .runtime;
+                    switch (param.arg) {
+                        .path, .int, .optional_int, .bool, .str, .bytes, .duration => {},
+                        else => break .runtime,
+                    }
+                } else .{ .host_scalars = signature.params },
             }, args, named);
             self.finishTextArguments(before, args, named, params);
             if (call == .root_write and self.diags.items.items.len == before)
@@ -30423,7 +30429,7 @@ const Checker = struct {
         e: *const ast.Expr,
         params: []const ast.Param,
         types_wanted: []const Type,
-        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, runtime_list: host.Arg, runtime_untyped, stream: FuncInfo },
+        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, runtime_list: host.Arg, host_scalars: []const host.Param, runtime_untyped, stream: FuncInfo },
         args: []const *ast.Expr,
         named: []const ast.NamedArg,
     ) error{OutOfMemory}!enum { checked, invalid } {
@@ -30484,7 +30490,9 @@ const Checker = struct {
                             break :fields;
                         }
                         const wanted = types_wanted[index];
-                        if (self.facts.table.isOpen(wanted) or self.facts.table.isOpen(field.ty)) {
+                        if (defaults == .host_scalars) {
+                            if (!defaults.host_scalars[index].arg.matches(view, field.ty)) try self.mismatch(args[pi].span, wanted, field.ty);
+                        } else if (self.facts.table.isOpen(wanted) or self.facts.table.isOpen(field.ty)) {
                             try self.unifyTypes(wanted, field.ty, args[pi].span);
                         } else if (!(view.present(wanted) == .uint and field.ty == .int) and !view.recordUintConvertible(field.ty, wanted)) {
                             try self.mismatch(args[pi].span, wanted, field.ty);
@@ -30519,7 +30527,7 @@ const Checker = struct {
                 }
                 if (defaults == .runtime_list and index == 1) {
                     try self.checkHostList(args[pi], types_wanted[index], defaults.runtime_list);
-                } else if (defaults == .runtime or defaults == .runtime_list) {
+                } else if (defaults == .runtime or defaults == .runtime_list or defaults == .host_scalars) {
                     try self.checkUintArgAs(args[pi], types_wanted[index]);
                 } else if (defaults != .runtime_untyped and !try self.checkBoundParameter(args[pi], types_wanted[index], inference, index, e.span)) {
                     return .invalid;
@@ -30561,7 +30569,7 @@ const Checker = struct {
             const diagnostics_start = self.diags.items.items.len;
             if (defaults == .runtime_list and index == 1) {
                 try self.checkHostList(arg.value, types_wanted[index], defaults.runtime_list);
-            } else if (defaults == .runtime or defaults == .runtime_list) {
+            } else if (defaults == .runtime or defaults == .runtime_list or defaults == .host_scalars) {
                 try self.checkUintArgAs(arg.value, types_wanted[index]);
             } else if (defaults != .runtime_untyped) {
                 if (!try self.checkBoundParameter(arg.value, types_wanted[index], inference, index, e.span)) return .invalid;
