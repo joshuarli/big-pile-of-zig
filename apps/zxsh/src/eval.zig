@@ -12565,6 +12565,12 @@ const Machine = struct {
 
     fn linuxSocketCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, kind: []const u8, span: u32) Error!Slot {
         const linux = std.os.linux;
+        if (call == .linux_netlink_open) {
+            const protocol = std.math.cast(u32, args.int(0)) orelse return self.socketInvalid(scratch, "protocol {d} is out of range", .{args.int(0)}, span);
+            const raw = args.optionalInt(1) orelse 0;
+            const groups = std.math.cast(u32, raw) orelse return self.socketInvalid(scratch, "groups {d} is out of range", .{raw}, span);
+            return self.socketStatus(LinuxSocket.openNetlink(protocol, groups), kind, span);
+        }
         if (call == .linux_socket) {
             const family = std.math.cast(u16, args.int(0)) orelse return self.socketInvalid(scratch, "address family {d} is out of range", .{args.int(0)}, span);
             const socket_type = std.math.cast(u32, args.int(1)) orelse return self.socketInvalid(scratch, "socket type {d} is out of range", .{args.int(1)}, span);
@@ -12575,6 +12581,32 @@ const Machine = struct {
         const fd = std.math.cast(i32, args.int(0)) orelse -1;
         if (fd < 0) return self.failureValue("fd must be a non-negative descriptor number", "invalid-argument", span);
         switch (call) {
+            .linux_netlink_request => {
+                const message_type = std.math.cast(u16, args.int(1)) orelse return self.socketInvalid(scratch, "message_type {d} is out of range", .{args.int(1)}, span);
+                const flags = std.math.cast(u16, args.int(2)) orelse return self.socketInvalid(scratch, "flags {d} is out of range", .{args.int(2)}, span);
+                const data = args.get(3).?.bytes.bytes;
+                const raw = args.optionalInt(4) orelse 0;
+                const seq = std.math.cast(u32, raw) orelse return self.socketInvalid(scratch, "seq {d} is out of range", .{raw}, span);
+                const timeout = std.math.cast(u64, args.optionalInt(5) orelse 5000) orelse return self.failureValue("timeout_ms must be non-negative", "invalid-argument", span);
+                const limit = @import("sys").linux.netlink.max_datagram;
+                if (data.len > limit) return self.socketInvalid(scratch, "netlink payload is limited to {d} bytes", .{limit}, span);
+                const messages = switch (try LinuxSocket.exchange(scratch, self.host.io, fd, message_type, flags, data, seq, timeout)) {
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                    .messages => |messages| messages,
+                };
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+                const replies = try self.newList(&.{}, messages.len);
+                defer self.release(.{ .list = replies });
+                for (messages) |message| {
+                    const payload = try self.storageBytes(message.payload);
+                    defer self.release(payload);
+                    const header = message.header;
+                    const record = try self.newRecord(fields, &.{ .{ .int = header.flags }, payload, .{ .int = header.port }, .{ .int = header.seq }, .{ .int = header.kind } });
+                    replies.items.appendAssumeCapacity(.{ .record = record });
+                }
+                return self.successValue(share(.{ .list = replies }));
+            },
             .linux_bind, .linux_connect => {
                 const address = switch (try self.socketAddressInput(scratch, args.get(1).?, kind, span)) {
                     .address => |address| address,
@@ -14997,20 +15029,26 @@ const Machine = struct {
                 return .{ .record = try self.newRecord(view.desc(result_type).record, &values) };
             },
             .linux_socket, .linux_bind, .linux_listen, .linux_connect, .linux_sendto, .linux_shutdown, .linux_getsockname, .linux_accept, .linux_recvfrom, .linux_getpeername, .linux_setsockopt_int, .linux_getsockopt_int, .linux_setsockopt_bytes, .linux_getsockopt_bytes, .linux_set_socket_timeout, .linux_netlink_open, .linux_netlink_request, .linux_netlink_route_request, .linux_genl_family_id, .linux_ioctl => {
-                const name = call.signature().name;
-                const operation = switch (call) {
-                    .linux_setsockopt_int, .linux_setsockopt_bytes => "setsockopt",
-                    .linux_getsockopt_int, .linux_getsockopt_bytes => "getsockopt",
-                    else => name,
+                const kind: []const u8 = switch (call) {
+                    .linux_setsockopt_int, .linux_setsockopt_bytes => "linux-setsockopt",
+                    .linux_getsockopt_int, .linux_getsockopt_bytes => "linux-getsockopt",
+                    inline .linux_socket, .linux_bind, .linux_listen, .linux_connect, .linux_sendto, .linux_shutdown, .linux_getsockname, .linux_accept, .linux_recvfrom, .linux_getpeername, .linux_set_socket_timeout, .linux_netlink_open, .linux_netlink_request, .linux_netlink_route_request, .linux_genl_family_id, .linux_ioctl => |op| comptime blk: {
+                        var label = @tagName(op)[0..@tagName(op).len].*;
+                        for (&label) |*byte| if (byte.* == '_') {
+                            byte.* = '-';
+                        };
+                        const stable = label;
+                        break :blk &stable;
+                    },
+                    else => unreachable,
                 };
-                var label: [32]u8 = undefined;
-                const canonical = label[0..operation.len];
-                for (canonical, operation) |*output, byte| output.* = if (byte == '_') '-' else byte;
-                if (builtin.os.tag == .linux) switch (call) {
-                    .linux_netlink_open, .linux_netlink_request, .linux_netlink_route_request, .linux_genl_family_id, .linux_ioctl => {},
-                    else => return self.linuxSocketCall(scratch, call, args, result_type, try std.fmt.allocPrint(scratch, "linux-{s}", .{canonical}), span),
+                const available = switch (call) {
+                    .linux_netlink_open, .linux_netlink_request => self.linuxFake() == null,
+                    .linux_netlink_route_request, .linux_genl_family_id, .linux_ioctl => false,
+                    else => true,
                 };
-                const message = try std.fmt.allocPrint(scratch, "linux-{s} requires Linux", .{canonical});
+                if (builtin.os.tag == .linux and available) return self.linuxSocketCall(scratch, call, args, result_type, kind, span);
+                const message = try std.fmt.allocPrint(scratch, "{s} requires Linux", .{kind});
                 return self.linuxUnavailable(call, message, "unsupported", span);
             },
             .unix_tty => {

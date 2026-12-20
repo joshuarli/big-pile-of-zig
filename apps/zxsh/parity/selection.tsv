@@ -4741,6 +4741,8 @@ local/bpoz284-sigpipe-child-disposition	local:cases/bpoz284/sigpipe-child-dispos
 local/bpoz285-identity-records	local:cases/bpoz285/identity-records.xsh	[]
 local/bpoz285-unix-id	local:cases/bpoz285/unix-id.xsh	[]
 local/unix-id-annotation	local:cases/unix-id-annotation.xsh	[]
+local/netlink-replies	xsh:tests/xsh/stdlib/linux_net.xsh	["--exact-id","tests/xsh/stdlib/linux_net.xsh::test_netlink_error_replies_become_errno","--exact-id","tests/xsh/stdlib/linux_net.xsh::test_netlink_acknowledgement_ends_a_request","--exact-id","tests/xsh/stdlib/linux_net.xsh::test_netlink_dump_status_in_the_done_message_becomes_errno"]	{}	xsht-test
+local/ss-unix-inodes	xsh:core/tests/test-ss.xsh	["--exact-id","core/tests/test-ss.xsh::test_ss_unix_sockets_print_inodes_as_ports"]	{}	xsht-test
 local/optional-try-diagnostic	local:cases/optional-try-diagnostic.xsh	[]
 local/bpoz285-user-lookup-missing	local:cases/bpoz285/user-lookup-missing.xsh	[]
 local/bpoz285-user-by-uid-missing	local:cases/bpoz285/user-by-uid-missing.xsh	[]

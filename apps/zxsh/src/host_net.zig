@@ -71,6 +71,90 @@ pub fn rootBundleRejection(gpa: std.mem.Allocator, pem: []const u8) error{OutOfM
 
 pub const LinuxSocket = struct {
     const linux = std.os.linux;
+
+    pub fn openNetlink(protocol: u32, groups: u32) usize {
+        const result = open(linux.AF.NETLINK, linux.SOCK.RAW, protocol);
+        if (linux.errno(result) != .SUCCESS) return result;
+        const fd: i32 = @intCast(result);
+        const address: linux.sockaddr.nl = .{ .pid = 0, .groups = groups };
+        const bound = linux.bind(fd, @ptrCast(&address), @sizeOf(linux.sockaddr.nl));
+        if (linux.errno(bound) == .SUCCESS) return result;
+        _ = linux.close(fd);
+        return bound;
+    }
+
+    const netlink = @import("sys").linux.netlink;
+    var next_sequence = std.atomic.Value(u32).init(1);
+    pub const Reply = union(enum) { messages: []const netlink.Message, errno: std.posix.E };
+
+    /// Unlike the strict peer collector, XSH skips unrelated multicast messages
+    /// and returns the exact kernel errno. All reply storage belongs to scratch.
+    pub fn exchange(scratch: std.mem.Allocator, io: std.Io, fd: i32, kind: u16, flags: u16, data: []const u8, sequence: u32, timeout_ms: u64) error{OutOfMemory}!Reply {
+        if (data.len > netlink.max_datagram) return .{ .errno = .MSGSIZE };
+        const seq = if (sequence == 0) @max(1, next_sequence.fetchAdd(1, .monotonic)) else sequence;
+        const frame = try scratch.alloc(u8, netlink.header_len + data.len);
+        netlink.encodeHeader(frame, kind, flags, seq, 0, data.len) catch return .{ .errno = .MSGSIZE };
+        @memcpy(frame[netlink.header_len..], data);
+        const kernel: linux.sockaddr.nl = .{ .pid = 0, .groups = 0 };
+        while (true) {
+            const sent = linux.sendto(fd, frame.ptr, frame.len, linux.MSG.NOSIGNAL, @ptrCast(&kernel), @sizeOf(linux.sockaddr.nl));
+            switch (linux.errno(sent)) {
+                .SUCCESS => break,
+                .INTR => continue,
+                else => |code| return .{ .errno = code },
+            }
+        }
+        const started = std.Io.Clock.Timestamp.now(io, .awake);
+        var replies: std.ArrayList(netlink.Message) = .empty;
+        var buffer: std.ArrayList(u8) = .empty;
+        while (true) {
+            const elapsed = started.durationTo(.now(io, .awake)).raw.toMilliseconds();
+            const remaining = timeout_ms -| @as(u64, @intCast(@max(0, elapsed)));
+            var poll_fd: std.posix.pollfd = .{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 };
+            const ready = std.c.poll(@ptrCast(&poll_fd), 1, @intCast(@min(remaining, std.math.maxInt(i32))));
+            if (ready == 0) return .{ .errno = .TIMEDOUT };
+            if (ready < 0) {
+                const code = std.c.errno(ready);
+                if (code == .INTR) continue;
+                return .{ .errno = code };
+            }
+            var probe: [1]u8 = undefined;
+            const size = linux.recvfrom(fd, &probe, 1, linux.MSG.PEEK | linux.MSG.TRUNC | linux.MSG.DONTWAIT, null, null);
+            if (linux.errno(size) == .INTR) continue;
+            if (linux.errno(size) != .SUCCESS) return .{ .errno = linux.errno(size) };
+            if (size == 0) return .{ .errno = .BADMSG };
+            try buffer.resize(scratch, size);
+            const n = linux.recvfrom(fd, buffer.items.ptr, size, linux.MSG.TRUNC | linux.MSG.DONTWAIT, null, null);
+            if (linux.errno(n) == .INTR) continue;
+            if (linux.errno(n) != .SUCCESS) return .{ .errno = linux.errno(n) };
+            if (n > size) return .{ .errno = .MSGSIZE };
+            var bytes = buffer.items[0..n];
+            var finished = false;
+            while (bytes.len >= netlink.header_len) {
+                const header = netlink.decodeHeader(bytes) catch return .{ .errno = .BADMSG };
+                const body = bytes[netlink.header_len..header.len];
+                bytes = bytes[@min(bytes.len, std.mem.alignForward(usize, header.len, 4))..];
+                if (header.seq != seq or header.kind == netlink.constants.value("NLMSG_NOOP").?) continue;
+                if (header.kind == netlink.constants.value("NLMSG_DONE").? or header.kind == netlink.constants.value("NLMSG_ERROR").?) {
+                    if (body.len >= 4) {
+                        const status = std.mem.readInt(i32, body[0..4], .little);
+                        if (status < 0) {
+                            const code = std.math.cast(u16, @abs(status)) orelse return .{ .errno = .BADMSG };
+                            return .{ .errno = @enumFromInt(code) };
+                        }
+                    } else if (header.kind == netlink.constants.value("NLMSG_ERROR").?) return .{ .errno = .BADMSG };
+                    finished = true;
+                } else {
+                    const multi: u16 = @intCast(netlink.constants.value("NLM_F_MULTI").?);
+                    const ack: u16 = @intCast(netlink.constants.value("NLM_F_ACK").?);
+                    if (header.flags & multi == 0 and flags & ack == 0) finished = true;
+                    try replies.append(scratch, .{ .header = header, .payload = try scratch.dupe(u8, body) });
+                }
+            }
+            if (finished) return .{ .messages = replies.items };
+            if (remaining == 0) return .{ .errno = .TIMEDOUT };
+        }
+    }
     const ip = std.Io.net;
     const endian = builtin.cpu.arch.endian();
     pub const max_receive = 64 * 1024 * 1024;
