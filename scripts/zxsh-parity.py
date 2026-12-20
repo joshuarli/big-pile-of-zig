@@ -440,6 +440,7 @@ DEV_FIXTURES = {
                  'bench/codemode/harness/service.mjs', 'bench/codemode/harness_xsh/fixture_host.py'),
     'dev/tests/test-aeneas-mutate.xsh': ('xsht-config.ini',),
     'dev/tests/test-device-numbers.xsh': ('xsht-config.ini',),
+    'dev/tests/test-jq-score.xsh': ('showcase/jq.xsh',),
     'dev/tests/test-locale-metadata.xsh': ('src/modules/locale/data.json',),
     'dev/tests/test-performance-abstraction.xsh': (
         'dev/performance/abstraction/local-return-b.xsh', 'dev/performance/abstraction/record-b.xsh',
@@ -635,7 +636,9 @@ class TargetTree:
         if entry == TEST_BENCH:
             staged.update(self.closure('dev/main.xsh'))
             for path in ('dev/main.xsh', 'dev/images.lock', 'dev/performance/anchors.json', 'Cargo.toml',
-                         'rust-toolchain.toml', 'xsht-config.ini'):
+                         'rust-toolchain.toml', 'xsht-config.ini', 'dev/tests/test-consolidation-fixtures.xsh',
+                         'dev/tests/test-consolidation-harness.xsh', 'dev/tests/test-consolidation-prepare.xsh',
+                         'dev/tests/test-stdlib-port.xsh'):
                 staged[path] = self.staged(path)
         if entry == TEST_CHECK_INVENTORY:
             staged.update((path, self.staged(path)) for path in self.paths if
@@ -3413,6 +3416,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
     dev_fixtures = (
         ('dev/tests/test-aeneas-mutate.xsh', 'test_replaces_every_occurrence_of_a_literal_and_keeps_the_rest'),
         ('dev/tests/test-device-numbers.xsh', 'test_prints_the_major_and_minor_of_a_device_node'),
+        ('dev/tests/test-jq-score.xsh', 'test_the_showcase_jq_scores_against_a_small_corpus'),
         ('dev/tests/test-performance-corpus-spans.xsh', 'test_apply_spans_erases_the_selected_sites_in_every_file_and_prints_nothing'),
         ('dev/tests/test-performance-corpus-tools.xsh', 'test_command_lines_refuse_as_argparse_does'),
         ('dev/tests/test-performance-corpus-erase-sites.xsh', 'test_an_erasure_that_breaks_the_check_is_reported_with_its_first_error'),
@@ -3421,6 +3425,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         (TEST_FROZEN_WITNESSES, 'test_nominal_and_membership_probe_pairs_only_erase_the_target_annotation'),
         (TEST_FROZEN_WITNESSES, 'test_frozen_tables_keep_the_accepted_denominators_and_effect_partition'),
         (TEST_BENCH, 'test_anchors_round_trip_byte_for_byte'),
+        (TEST_BENCH, 'test_dry_run_prints_native_harness_and_qualified_commands'),
         ('dev/tests/test-performance-matrix.xsh', 'test_matrix_references_and_family_coverage'),
         ('dev/tests/test-performance-matrix.xsh', 'test_laputa_provenance_matches_a_faithful_checkout'),
         ('dev/tests/test-performance-matrix.xsh', 'test_warm_rebuild_oracle_rejects_build'),
