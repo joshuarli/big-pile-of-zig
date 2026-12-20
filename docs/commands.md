@@ -80,8 +80,8 @@ including uncommitted changes. A second invocation using the same scratch
 directory fails while the first holds its lock.
 Keep the sources fixed during a build and give each worktree its own
 global cache. Use the ordinary build for debugging with absolute source
-paths, since the links follow the last checkout built. Tests and gates
-use their usual commands.
+paths, since the links follow the last checkout built. Gates use their
+usual commands.
 
 For a focused ZXSH edit, select app tests by a case-sensitive name substring.
 Use the same target and native fixture settings as the full app test run.
@@ -95,6 +95,24 @@ Use the same target and native fixture settings as the full app test run.
 unnamed test that loads the test modules and checks for matches. A new
 filter creates a separate test binary in the local Zig cache. The ordinary
 `test` step always runs the full suite, even when passed `-Dtest-filter`.
+
+To reuse focused Linux Debug builds across worktrees, give each existing
+build slot a separate persistent scratch directory. Use the same absolute
+`scratch` path in all checkouts. Run this inside the assigned slot, with
+`slot` set to its number.
+
+```sh
+ZIG_GLOBAL_CACHE_DIR="$PWD/.work/zig-global" python3 -I scripts/zxsh-build-cache.py \
+    "$scratch/focused-$slot" --test-filter 'a list fallback fixes'
+```
+
+The filter selects the focused command above. It does not install artifacts.
+The wrapper stages the app build files alongside the C inputs so relative
+dependencies resolve inside that slot. Keep focused slots separate from
+the native installation scratch directory. A slot stays locked until Zig
+exits. Different slots can run at the same time in different checkouts.
+Focused builds default to the checkout's `.work/zig-global` when
+`ZIG_GLOBAL_CACHE_DIR` is unset. Never share that directory concurrently.
 
 `test-unit-<module>` names the same package-owned lane that
 `test-unit -Dmodule=<module>` selects; `fuzz-http` likewise names the HTTP
