@@ -1128,11 +1128,15 @@ given positive size. `json.lines()` and `json.stream()` decode
 newline-delimited JSON into `List[Any]`. These adapters begin a
 structured pipeline. `json.get(value, path)` reads record or map
 fields by Str key and list items by Int index. It returns a Result
-containing the value or a path error. `json.encode(value, pretty: false)`
-returns a `Result[Str]`. It encodes compatible scalars, lists, sets and
-objects; object keys are sorted, and `pretty: true` adds two-space
-indentation. Unsupported dynamic values and non-finite floats return a
-codec error.
+containing the value or a path error. JSON numbers with a fraction or
+exponent decode as floats, including negative zero.
+`json.encode(value)` returns a `Result[Str]`. It encodes compatible
+scalars, lists, sets and objects. Keys are sorted by default. The first
+occurrence of each key in `field_order` sets its position ahead of unlisted
+keys in the outer object. Use `ensure_ascii: true` for Unicode escapes and
+`spaced: true` for spaces after commas and colons. `pretty: true` takes
+precedence over `spaced` and uses two-space indentation. Unsupported
+dynamic values and non-finite floats return a codec error.
 The `codec.decode_all`, `codec.decode_all_bytes`, and `codec.read_all`
 calls deliver JSON Lines, YAML documents, and CSV or TSV rows as streams.
 Each item is a `Result[Any, CodecError]`. Invalid JSON lines and CSV or

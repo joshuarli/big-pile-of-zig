@@ -5907,7 +5907,7 @@ const Machine = struct {
     }
 
     fn parseJsonLines(self: *Machine, input: []const u8, span: u32) (Error || error{Failed})!Slot {
-        var lines = json_codec.Lines.init(self.heap, input, .{});
+        var lines = json_codec.Lines.init(self.heap, input, .{ .preserve_floats = true });
         const list = try self.newList(&.{}, 0);
         errdefer self.release(.{ .list = list });
         while (true) {
