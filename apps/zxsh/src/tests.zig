@@ -1023,6 +1023,26 @@ test "map membership constrains an indexed list before its first assignment" {
     try expectFirstCode(state.allocator(), prefix ++ " [3]" ++ suffix, "check.type-mismatch");
 }
 
+test "declared enum Result supplies conditional schema targets" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\enum Route: Str { East = "east", West = "west" }
+        \\pure stored(text: Str) -> Result[Route, Error] {
+        \\  let found = json.get(json.decode(text)?, ["route"], null)
+        \\  if found == null { Ok(.East) } else { found.require(Str)?.require() }
+        \\}
+        \\assert stored("{}")? == East
+        \\assert stored("{\"route\":\"west\"}")? == West
+        \\match stored("{\"route\":\"north\"}") {
+        \\  Err(_) => assert true
+        \\  Ok(_) => assert false
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "declared Result supplies enum variants in both if let completion arms" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

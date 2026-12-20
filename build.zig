@@ -150,14 +150,11 @@ pub fn build(b: *std.Build) void {
     parity_run.addArg("--trace-tool");
     parity_run.addFileArg(zxsht);
     parity_run.step.dependOn(&parity_controls.step);
-    const parity_sweep = b.addSystemCommand(parity_command);
-    parity_sweep.addArgs(&.{ "--sweep", "--candidate-from-build", "--candidate" });
-    parity_sweep.setCwd(b.path("."));
-    parity_sweep.addFileArg(zxsh);
-    parity_sweep.addArg("--trace-tool");
-    parity_sweep.addFileArg(zxsht);
-    parity_sweep.step.dependOn(&parity_run.step);
-    parity_step.dependOn(&parity_sweep.step);
+    const sweep_step = b.step("zxsh-sweep", "Compare scripts and core checks independently of native compatibility");
+    sweep_step.dependOn(addSweep(b, parity_command, zxsh, zxsht));
+    const parity_sweep = addSweep(b, parity_command, zxsh, zxsht);
+    parity_sweep.dependOn(&parity_run.step);
+    parity_step.dependOn(parity_sweep);
 
     const progress_step = b.step("zxsh-progress", "Check zxsh's native passes and per-file gaps against the committed baselines");
     const progress_native = b.addSystemCommand(parity_command);
@@ -170,7 +167,7 @@ pub fn build(b: *std.Build) void {
     const progress_frontier = addFrontier(b, parity_command, zxsht);
     progress_frontier.dependOn(&progress_native.step);
     progress_step.dependOn(progress_frontier);
-    parity_sweep.step.dependOn(progress_frontier);
+    parity_sweep.dependOn(progress_frontier);
 
     const lint_proof_step = b.step("lint-proof", "Prove root lint reports injected violations");
     const lint_proof_run = b.addSystemCommand(&.{"./scripts/lint-proof.sh"});
@@ -385,6 +382,16 @@ pub fn build(b: *std.Build) void {
     verify.dependOn(&verify_run.step);
 
     b.default_step.dependOn(check);
+}
+
+fn addSweep(b: *std.Build, command: []const []const u8, zxsh: std.Build.LazyPath, zxsht: std.Build.LazyPath) *std.Build.Step {
+    const run = b.addSystemCommand(command);
+    run.addArgs(&.{ "--sweep", "--candidate-from-build", "--candidate" });
+    run.setCwd(b.path("."));
+    run.addFileArg(zxsh);
+    run.addArg("--trace-tool");
+    run.addFileArg(zxsht);
+    return &run.step;
 }
 
 fn addFrontier(b: *std.Build, command: []const []const u8, zxsht: std.Build.LazyPath) *std.Build.Step {

@@ -1396,8 +1396,9 @@ def run_class(target: str, reference_provenance: dict | None, source: SourceStat
 
 def candidate_record(tool: Path, origin: CandidateOrigin, mode: ReceiptMode) -> dict[str, str]:
     record = {'path': str(tool), 'sha256': digest(tool), 'origin': origin}
-    if mode in ('native', 'frontier') and origin == 'build':
-        record['zxsh_sha256'] = digest(tool.with_name('zxsh'))
+    if mode in ('native', 'frontier', 'sweep') and origin == 'build':
+        sibling = 'zxsht' if mode == 'sweep' else 'zxsh'
+        record[f'{sibling}_sha256'] = digest(tool.with_name(sibling))
         record['xsh_test_helper_sha256'] = digest(tool.with_name('xsh-test-helper'))
     return record
 
@@ -2488,22 +2489,41 @@ def inherited_matches(baseline: Path, recorded: dict[str, dict[str, str]]) -> se
     return surviving
 
 
+def read_receipt(name: str, *modes: ReceiptMode) -> dict:
+    match = re.fullmatch(r'[0-9]{8}T[0-9]{6}Z-([a-z]+)-[0-9]+', name)
+    if not match or match[1] not in modes:
+        raise ValueError(f'expected a {" or ".join(modes)} run ID')
+    path = SCRATCH / 'receipts' / f'{name}.json'
+    if path.is_symlink():
+        raise ValueError('receipt symlink')
+    raw = path.read_bytes()
+    run = json.loads(raw, object_pairs_hook=unique_entries)
+    if run['run'] != name or run['mode'] != match[1]:
+        raise ValueError('receipt name or mode mismatch')
+    print(f'zxsh-parity: {name} sha256 {hashlib.sha256(raw).hexdigest()}')
+    return run
+
+
+def artifact_hashes(run: dict, target: str) -> tuple[str, str, str]:
+    candidate = run['candidate']
+    if (run['target'] != target or run['class'] != 'qualifying' or run['bpoz']['dirty'] is not False
+            or candidate['origin'] != 'build'):
+        raise ValueError('expected qualifying build for the current target')
+    if run['mode'] == 'sweep':
+        hashes = candidate['sha256'], candidate['zxsht_sha256'], candidate['xsh_test_helper_sha256']
+    else:
+        hashes = candidate['zxsh_sha256'], candidate['sha256'], candidate['xsh_test_helper_sha256']
+    if not all(re.fullmatch('[0-9a-f]{64}', value) for value in hashes):
+        raise ValueError('invalid artifact digest')
+    return hashes
+
+
 def promote_native(target: str, names: list[str]) -> int:
     scope = NativeScope(APP / 'compat', LINUX, target)
     execution = os.environ.get('ZXSH_PARITY_EXECUTION', '')
     if not execution.startswith('linux-x86-64-fixture:') or source_state(ROOT).changes:
         raise ValueError('promotion requires the Linux fixture and a clean checkout')
-    runs = []
-    for name in names:
-        if not re.fullmatch(r'[0-9]{8}T[0-9]{6}Z-native-[0-9]+', name):
-            raise ValueError('expected a native run ID')
-        path = SCRATCH / 'receipts' / f'{name}.json'
-        raw = path.read_bytes()
-        run = json.loads(raw, object_pairs_hook=unique_entries)
-        if run['run'] != name or path.is_symlink():
-            raise ValueError('receipt name mismatch or symlink')
-        print(f'zxsh-parity: {name} sha256 {hashlib.sha256(raw).hexdigest()}')
-        runs.append(run)
+    runs = [read_receipt(name, 'native') for name in names]
     revision = runs[0]['bpoz']['revision']
     if not re.fullmatch('[0-9a-f]{40}', revision):
         raise ValueError('invalid qualification revision')
@@ -4031,11 +4051,16 @@ def promotion_controls(directory: Path) -> dict:
             controls[f'promotion-{label}'] = (True, True)
         else:
             controls[f'promotion-{label}'] = (False, True)
+    original = artifact_hashes(dict(first, mode='native'), 'pin')
     for binary in binaries.iterdir():
         binary.write_bytes(b'changed')
         changed = candidate_record(tool, 'build', 'native')
         frontier_candidate = candidate_record(tool, 'build', 'frontier')
         controls[f'frontier-{binary.name}-drift'] = (frontier_candidate == changed != expected['candidate'], True)
+        sweep_candidate = candidate_record(binaries / 'zxsh', 'build', 'sweep')
+        sweep_hashes = artifact_hashes(dict(first, mode='sweep', candidate=sweep_candidate), 'pin')
+        frontier_hashes = artifact_hashes(dict(first, mode='frontier', candidate=frontier_candidate), 'pin')
+        controls[f'sweep-{binary.name}-drift'] = (sweep_hashes == frontier_hashes != original, True)
         controls[f'promotion-{binary.name}-drift'] = (check(dict(second, candidate=changed)), set())
         binary.write_text(binary.name, encoding='utf-8')
     for label, changes in {
@@ -4163,6 +4188,8 @@ def main() -> int:
     parser.add_argument('--native', type=Path, metavar='ZXSHT',
                         help='run native tests, or with --self-test run native preparation controls, with this zxsht')
     parser.add_argument('--promote-native', nargs=2, metavar='RUN', help='protect repeated Linux matches from two complete qualifying receipts')
+    parser.add_argument('--verify-artifacts', nargs=2, metavar=('NATIVE', 'OTHER'),
+                        help='compare qualifying native and frontier or sweep binary hashes')
     parser.add_argument('--native-only', action='append', default=[], metavar='PREFIX')
     parser.add_argument('--frontier', type=Path, metavar='ZXSHT', help='count what zxsht check refuses per native file')
     parser.add_argument('--update-baseline', action='store_true',
@@ -4183,6 +4210,19 @@ def main() -> int:
     DIAGNOSTICS = options.diagnostics
     pins = load_pins()
     target = pins['target']
+    if options.verify_artifacts:
+        if len(sys.argv) != 4:
+            die('--verify-artifacts takes only a native and a frontier or sweep run ID')
+        try:
+            first, second = options.verify_artifacts
+            native_run = read_receipt(first, 'native')
+            other = read_receipt(second, 'frontier', 'sweep')
+            if artifact_hashes(native_run, target) != artifact_hashes(other, target):
+                die('candidate artifacts differ')
+            print('zxsh-parity: all three candidate hashes match')
+            return 0
+        except (KeyError, TypeError, OSError, ValueError) as error:
+            die(f'cannot compare artifacts: {error}')
     if options.promote_native:
         if len(sys.argv) != 4:
             die('--promote-native takes only two native run IDs')
@@ -4287,6 +4327,8 @@ def main() -> int:
         candidate = tool
     mode: ReceiptMode = 'self-test' if options.self_test else 'sweep' if options.sweep else 'selection'
     if mode == 'sweep':
+        if options.candidate_from_build and options.trace_tool and options.trace_tool.resolve() != candidate.with_name('zxsht'):
+            die('a build sweep requires the zxsht beside its zxsh')
         case_set = hashlib.sha256('\n'.join(sweep_paths(target)).encode()).hexdigest()
     else:
         case_set = digest(options.selection)
