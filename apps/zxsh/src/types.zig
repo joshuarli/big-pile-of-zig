@@ -749,13 +749,28 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     /// Why the descriptors are not a table interning could have built, or
-    /// null: the predefined entries first, every component an earlier
-    /// non-poison type, optionals not nested, record fields sorted and
-    /// unique. Components that precede their types make the table acyclic.
+    /// null: the predefined entries first, optionals not nested, record
+    /// fields sorted and unique. Components precede their owners except
+    /// for enum payloads consisting of lists of the owning enum.
     pub fn malformed(self: Self) ?[]const u8 {
         if (self.descs.len < predefined.len) return "the type table lacks the predefined types";
         for (self.descs[0..predefined.len]) |d| if (d != .scalar) return "a predefined type is not scalar";
         return self.malformedFrom(predefined.len);
+    }
+
+    fn selfList(self: Self, ty: Type, owner: usize) bool {
+        var index: usize = @intFromEnum(ty);
+        for (0..max_type_depth) |_| {
+            if (index <= owner or index >= self.descs.len) return false;
+            const inner = switch (self.descs[index]) {
+                .list => |element| @intFromEnum(element),
+                else => return false,
+            };
+            if (inner == owner) return true;
+            if (inner >= index) return false;
+            index = inner;
+        }
+        return false;
     }
 
     /// The first problem `malformed` reports among the compound types from
@@ -785,6 +800,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     if (e.payloads) |payloads| {
                         if (payloads.len != e.variants.len or e.wire_values != null) return "an enum with invalid payloads";
                         for (payloads) |payload| for (payload) |ty| {
+                            if (self.selfList(ty, i)) continue;
                             if (!earlier(ty, i) or ty == .unit or self.isOpaqueReference(ty)) return "an enum with an invalid payload type";
                         };
                     }

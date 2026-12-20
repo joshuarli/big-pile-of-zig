@@ -5003,6 +5003,16 @@ const Checker = struct {
         return .poison;
     }
 
+    fn selfListDepth(field: *const ast.TypeExpr, name: []const u8) usize {
+        var inner = field;
+        var depth: usize = 0;
+        while (inner.module == null and !inner.optional and inner.args.len == 1 and std.mem.eql(u8, inner.name, "List")) {
+            inner = inner.args[0];
+            depth += 1;
+        }
+        return if (inner.module == null and !inner.optional and inner.args.len == 0 and std.mem.eql(u8, inner.name, name)) depth else 0;
+    }
+
     /// The type a declaration names, resolved once, in the declaring
     /// module. `at` is the reference that asked, where a cycle is reported.
     fn resolveDecl(self: *Checker, index: u32, at: Span) error{OutOfMemory}!Type {
@@ -5089,15 +5099,37 @@ const Checker = struct {
                 const payloads = try self.arena.alloc([]const Type, syntax.len);
                 for (syntax, payloads) |fields, *payload| {
                     const items = try self.arena.alloc(Type, fields.len);
-                    for (fields, items) |field, *item| {
+                    var count: usize = 0;
+                    for (fields) |field| {
+                        if (selfListDepth(field, name) != 0) continue;
+                        const item = &items[count];
+                        count += 1;
                         item.* = try self.resolveType(field);
                         if (item.* == .poison) return .poison;
                         const desc = self.facts.table.desc(self.facts.table.view().present(item.*));
                         if (item.* == .unit or self.facts.table.isOpen(item.*) or desc == .function_ref or desc == .callable or desc == .failure or desc == .module_handle or desc == .loaded_module) return self.unsupportedType(field, "this enum payload type");
                     }
-                    payload.* = items;
+                    payload.* = items[0..count];
                 }
                 ty = try self.facts.table.payloadEnumeration(self.arena, self.module, name, variants, payloads);
+                if (ty == .poison) return .poison;
+                for (syntax, payloads) |fields, *payload| {
+                    if (fields.len == payload.len) continue;
+                    const complete = try self.arena.alloc(Type, fields.len);
+                    var next: usize = 0;
+                    for (fields, complete) |field, *item| {
+                        const depth = selfListDepth(field, name);
+                        if (depth == 0) {
+                            item.* = payload.*[next];
+                            next += 1;
+                        } else {
+                            item.* = ty;
+                            for (0..depth) |_| item.* = try self.facts.table.list(self.arena, item.*);
+                            if (item.* == .poison) return .poison;
+                        }
+                    }
+                    payload.* = complete;
+                }
             } else ty = try self.facts.table.enumeration(self.arena, self.module, name, variants, value.wire_values);
         } else if (value.record) |fields| {
             var typed: std.ArrayList(types.Field) = .empty;

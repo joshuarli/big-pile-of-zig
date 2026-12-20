@@ -130,6 +130,7 @@ fn descriptorContainsModuleReference(descriptor: ir.types.Desc, earlier: []const
         } else false,
         .enumeration => |enumeration| payloads: {
             if (enumeration.payloads) |variants| for (variants) |fields| for (fields) |field| {
+                if (@intFromEnum(field) >= earlier.len) continue;
                 if (earlier[@intFromEnum(field)]) break :payloads true;
             };
             break :payloads false;
@@ -158,6 +159,7 @@ fn descriptorContainsNominal(descriptor: ir.types.Desc, earlier: []const bool) b
         },
         .enumeration => |enumeration| payloads: {
             if (enumeration.payloads) |variants| for (variants) |fields| for (fields) |field| {
+                if (@intFromEnum(field) >= earlier.len) continue;
                 if (earlier[@intFromEnum(field)]) break :payloads true;
             };
             break :payloads false;

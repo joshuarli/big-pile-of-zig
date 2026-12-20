@@ -9430,6 +9430,7 @@ fn typeContainsAny(table: @import("types.zig").Table, ty: Type, depth: usize) bo
         } else false,
         .enumeration => |enum_type| payloads: {
             if (enum_type.payloads) |variants| for (variants) |fields| for (fields) |payload| {
+                if (@intFromEnum(payload) > @intFromEnum(ty)) continue;
                 if (typeContainsAny(table, payload, depth + 1)) break :payloads true;
             };
             break :payloads false;
@@ -9456,6 +9457,7 @@ fn typeHasUnsignedConstraint(table: @import("types.zig").Table, ty: Type, depth:
         } else false,
         .enumeration => |enum_type| payloads: {
             if (enum_type.payloads) |variants| for (variants) |fields| for (fields) |payload| {
+                if (@intFromEnum(payload) > @intFromEnum(ty)) continue;
                 if (typeHasUnsignedConstraint(table, payload, depth + 1)) break :payloads true;
             };
             break :payloads false;

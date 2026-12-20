@@ -10,6 +10,27 @@ const grep = @import("xsht_grep.zig");
 
 const testing = std.testing;
 
+test "enum forward payloads may only be lists of the declaring enum" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var table = try types.Table.init(arena);
+    var fields = [_]types.Type{.int};
+    const payloads = [_][]const types.Type{&fields};
+    const tree = try table.payloadEnumeration(arena, 0, "Tree", &.{"Branches"}, &payloads);
+    const row = try table.list(arena, tree);
+    fields[0] = try table.list(arena, row);
+    try testing.expect(table.view().malformed() == null);
+    fields[0] = tree;
+    try testing.expect(table.view().malformed() != null);
+    fields[0] = try table.list(arena, .str);
+    try testing.expect(table.view().malformed() != null);
+    fields[0] = try table.optional(arena, tree);
+    try testing.expect(table.view().malformed() != null);
+    fields[0] = @enumFromInt(table.view().descs.len);
+    try testing.expect(table.view().malformed() != null);
+}
+
 test "unchecked dynamic operands require validation before interpretation" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
