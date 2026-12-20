@@ -1724,12 +1724,8 @@ def native_case_verdict(expected: str, event: dict | None, preparation_refusals:
     outcome = event['outcome']
     if outcome == expected:
         return expected
-    if outcome == 'failed':
-        detail = event.get('detail', '')
-        if isinstance(detail, list):
-            detail = bytes(detail).decode('utf-8', 'replace')
-        if 'err[zxsh.unsupported]' in detail:
-            return 'unsupported'
+    if outcome == 'failed' and 'err[zxsh.unsupported]' in failure_detail(event):
+        return 'unsupported'
     return 'differ'
 
 
@@ -3088,11 +3084,12 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         ('assertion failed: "err[check.type-mismatch]" in checked.stderr: err[check.unknown-name]', 'differ'),
     ]
     for detail, expected in text_detail_cases:
-        event = {'case_id': 'control::test', 'outcome': 'failed', 'detail': detail}
-        found = native_case_verdict('passed', event, set())
-        ok = found == expected
-        print(f'{"ok  " if ok else "FAIL"} control native-text-detail-{expected}: {found}')
-        failures += not ok
+        for field, value in [('detail', detail), ('reason', {'kind': 'test_failure', 'detail': detail})]:
+            event = {'case_id': 'control::test', 'outcome': 'failed', field: value}
+            found = native_case_verdict('passed', event, set())
+            ok = found == expected
+            print(f'{"ok  " if ok else "FAIL"} control native-text-{field}-{expected}: {found}')
+            failures += not ok
     interrupted = directory / 'interrupted'
     (interrupted / 'work/tmp/xsh-test-123-456-0-test').mkdir(parents=True)
     path = 'control.xsh'
@@ -3119,7 +3116,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     ok = captures == [(roots / 'xsh-test-123-456-0-test', finished[0])]
     print(f'{"ok  " if ok else "FAIL"} control native-nested-runner: {captures}')
     failures += not ok
-    return len(cases) + 6 + len(preparation_cases) + len(binary_detail_cases) + len(text_detail_cases), failures
+    return len(cases) + 6 + len(preparation_cases) + len(binary_detail_cases) + 2 * len(text_detail_cases), failures
 
 
 def native_watchdog_controls(directory: Path) -> tuple[int, int]:
