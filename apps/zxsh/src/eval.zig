@@ -2085,7 +2085,7 @@ const TraceDiagnostic = struct { span: u32, detail: RuntimeTrace.Failure };
 
 const CleanupFailure = struct {
     diagnostic: ?*const TraceDiagnostic = null,
-    module_cycle: bool = false,
+    initializer_failure: ?*const ResultFailure = null,
     failure: Failure,
     rendered: ?[]const u8,
     secondary: []const u8,
@@ -2873,7 +2873,7 @@ const Machine = struct {
     shared_temp_paths: ?*std.atomic.Value(u64) = null,
     children: std.ArrayList(*ChildModule) = .empty,
     module_parent: ?*Machine = null,
-    module_cycle: bool = false,
+    initializer_failure: ?*const ResultFailure = null,
     module_root: ?*Machine = null,
     module_image: ?*ModuleImage = null,
     module_depth: usize = 0,
@@ -18412,7 +18412,7 @@ const Machine = struct {
         const identity = self.failureIdentity() catch return error.OutOfMemory;
         var captured: CleanupFailure = .{
             .diagnostic = diagnostic,
-            .module_cycle = primary == .result_failure and primary.result_failure.kind == .module_cycle,
+            .initializer_failure = if (self.initializing and primary == .result_failure) try self.initializerFailure(primary.result_failure) else null,
             .failure = if (worker) |active_worker|
                 try self.captureWorkerFault(active_worker, primary, identity)
             else if (primary == .result_failure and primary.result_failure.cli_stop != null and self.handlesCliStop())
@@ -20824,6 +20824,19 @@ const Machine = struct {
         task.state = .running;
     }
 
+    fn initializerFailure(self: *Machine, failure: *const ResultFailure) error{OutOfMemory}!?*const ResultFailure {
+        if (failure.kind == .module_cycle) return &comptime moduleCycle().failure;
+        if (!std.mem.eql(u8, failure.kindName(), "fs-read")) return null;
+        const saved = try self.arena.create(ResultFailure);
+        saved.* = .{
+            .detail = .fromText(try self.arena.dupe(u8, (try failure.detail.display(self.arena)).bytes)),
+            .kind_label = "fs-read",
+            .errno = failure.errno,
+            .facets = failure.facets,
+        };
+        return saved;
+    }
+
     fn resumeModule(self: *Machine) (Error || error{Failed, WithinExpired})!Step {
         const task = &self.delegation.?;
         const owner = task.child.machine;
@@ -20832,8 +20845,8 @@ const Machine = struct {
         defer if (task.state != .running) self.endDelegation();
         if (task.state == .expired) return error.WithinExpired;
         if (task.state == .failed) {
-            if (task.action == .initialize and owner.module_cycle) {
-                self.store(dest, try self.boxFailure(moduleCycle().failure));
+            if (task.action == .initialize and owner.initializer_failure != null) {
+                self.store(dest, try self.boxFailure(owner.initializer_failure.?.*));
                 return .next;
             }
             return self.moduleExecutionFailure(owner, inst.span);
@@ -21092,7 +21105,7 @@ const Machine = struct {
                         }
                         if (self.frames.items.len == 0) {
                             self.releaseCapturedPayload(failure);
-                            self.module_cycle = failure.module_cycle;
+                            self.initializer_failure = failure.initializer_failure;
                             self.failure = failure.failure;
                             self.failure_rendered = failure.rendered;
                             self.diagnostic = failure.diagnostic;
