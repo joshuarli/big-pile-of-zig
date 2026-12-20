@@ -1465,7 +1465,7 @@ const TypeDecl = struct {
     module: u32,
     exported: bool,
     /// `cyclic` once its own declaration reported the cycle it is part of.
-    state: enum { pending, active, ready, cyclic } = .pending,
+    state: enum { pending, active, ready, cyclic, recursive_callable } = .pending,
     ty: Type = .poison,
     /// A record schema's fields in declaration order; null for an alias.
     schema: ?[]const SchemaField = null,
@@ -1684,6 +1684,7 @@ const Checker = struct {
     type_decls: std.ArrayList(TypeDecl) = .empty,
     type_parameters: []const []const u8 = &.{},
     resolving_stream_signature: bool = false,
+    recursive_callable_signature: bool = false,
     stream_annotation: bool = false,
     within_body: ?*const ast.Block = null,
     stream_result_iterator: ?u32 = null,
@@ -2454,6 +2455,7 @@ const Checker = struct {
         try self.declareImports(module);
         for (self.facts.funcs) |*info| {
             if (info.module != index) continue;
+            self.recursive_callable_signature = false;
             self.resolving_stream_signature = true;
             self.signature_stream_span = null;
             var untyped = false;
@@ -2477,6 +2479,7 @@ const Checker = struct {
             }
             info.stream_signature = self.signature_stream_span;
             self.resolving_stream_signature = false;
+            if (self.recursive_callable_signature) info.body_checked = true;
         }
         for (stmts) |stmt| switch (stmt.kind) {
             .func => |f| if (f.exported) try self.checkPublicSignature(f.params, f.ret),
@@ -5035,6 +5038,7 @@ const Checker = struct {
         if (self.resolving == 1 and self.cycle_ref == null and decl.state != .ready) self.cycle_ref = .{ .span = at, .name = name };
         switch (decl.state) {
             .ready => return decl.ty,
+            .recursive_callable => return .poison,
             .cyclic, .active => {
                 self.cycle_seen = true;
                 return .poison;
@@ -5118,6 +5122,10 @@ const Checker = struct {
                         const item = &items[count];
                         count += 1;
                         item.* = try self.resolveType(field);
+                        if (item.* == .poison and field.callable_type != null and self.cycle_seen) {
+                            self.type_decls.items[index].state = .recursive_callable;
+                            return .poison;
+                        }
                         if (item.* == .poison) return .poison;
                         const desc = self.facts.table.desc(self.facts.table.view().present(item.*));
                         if (item.* == .unit or self.facts.table.isOpen(item.*) or desc == .function_ref or desc == .callable or desc == .failure or desc == .module_handle or desc == .loaded_module) return self.unsupportedType(field, "this enum payload type");
@@ -5701,6 +5709,15 @@ const Checker = struct {
         };
     }
 
+    fn resolveAnnotationDecl(self: *Checker, index: u32, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
+        const ty = try self.resolveDecl(index, t.span);
+        if (self.type_decls.items[index].state == .recursive_callable) {
+            if (self.resolving_stream_signature) self.recursive_callable_signature = true;
+            return self.unsupportedType(t, "a recursive callable enum payload");
+        }
+        return ty;
+    }
+
     fn resolveType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
         const result = try self.resolveTypeInner(t);
         if (try self.refuseDepth(t.span)) return .poison;
@@ -5996,7 +6013,7 @@ const Checker = struct {
                 return .poison;
             }
             if (self.type_decls.items[index].stmt.kind.type_decl.value.module_contract != null) return self.unsupportedType(t, "a module type in this position");
-            return self.resolveDecl(index, t.span);
+            return self.resolveAnnotationDecl(index, t);
         }
         if (self.module_types[self.module].get(t.name)) |index| {
             if (self.type_decls.items[index].stmt.kind.type_decl.parameters.len != 0) {
@@ -6013,7 +6030,7 @@ const Checker = struct {
                 return .poison;
             }
             if (self.type_decls.items[index].stmt.kind.type_decl.value.module_contract != null) return self.unsupportedType(t, "a module type in this position");
-            return self.resolveDecl(index, t.span);
+            return self.resolveAnnotationDecl(index, t);
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (t.args.len == 0) if (try host.standardRecord(t.name, &self.facts.table, self.arena)) |record| return record;
