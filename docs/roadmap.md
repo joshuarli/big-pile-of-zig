@@ -27,14 +27,20 @@ Keep broad runtime optimization deferred.
 The owner set these priorities after the qualification at `b8fc5f7b`. They override the closure order below and the default ticket order until the owner changes them.
 
 1. Preserve the latest native baseline. Qualify each clean integration batch twice before promoting new reproducible matches.
-2. Prepare a concrete modern XSH target now. Refresh the drift report, qualify a provisional Rust reference and record its native inventory. Prefer a revision that supports current Buildlib and Repomod.
-3. Compare `retarget/provisional-6aa5a740` with `main`. Measure execution of unchanged Repomod as well as diagnostic counts.
+2. Qualify `retarget/provisional-6aa5a740` against the retained Linux Rust build. Keep the historical target for evidence and unchanged contracts. Integrate the new pin once repeated native and frontier runs agree and all surviving protections hold.
+3. Run unchanged Repomod on Stuff `3bc0b34c` and track all 1,396 IDs, including timeouts and unscored IDs. Keep unchanged Buildlib in every integration gate.
 4. Retarget without waiting for all 2,599 unsupported historical outcomes to close. Preserve the historical ratchets and account explicitly for every changed contract.
 5. Improve root-cause classification of the unsupported corpus, especially generic test failures. Keep fixing semantic families instead of individual fixtures.
 6. Keep all three candidate digests bound to [native promotion](commands.md). A changed `zxsh`, `zxsht` or `xsh-test-helper` invalidates the pair.
 7. Continue cross-worktree build caching (BPOZ-182) and selective CI (BPOZ-329). Keep broad runtime optimization deferred.
 
 Maintain native Linux-first qualification, verified IR, strict regression protection and real fleet dogfooding. Avoid architectural churn and permanent parallel compatibility implementations.
+
+### Retarget measurements (2026-12-20)
+
+The first complete run at `0862441a` matched 5,986 paired cases. Only Darwin was unmeasured. All 376 controls and the Buildlib workload passed. Native matches included 14,691 passes and 335 skips, covering all 14,561 surviving protected IDs. Of 17,829 IDs, 2,738 were unsupported, 59 differed and six were rejected. None were spurious, missing or extra. Compatibility remains open. The first frontier counted 936 gaps across 1,235 files, with 1,131 check-clean and 858 passing all tests. A repeat affected by filesystem writeback timeouts cannot establish either ratchet.
+
+The separate tooling branch reached 1,179 passing IDs on unchanged Repomod at `170c0415` in Debug. There were 36 failed IDs, five timed-out IDs and 176 unscored IDs. Three file failures are outside the ID counts. Run both tools on [complete archives](#handoff-2026-12-19) and compare by ID. Only a complete run counts, even when preparation succeeds on every focused file.
 
 ### Handoff (2026-12-19)
 
