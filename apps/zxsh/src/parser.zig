@@ -533,7 +533,7 @@ const Parser = struct {
                 const yielded = try self.newStmt(start.join(end), .{ .yield = .{ .value = value, .splice = splice } });
                 return self.parseStatementModifier(yielded);
             }
-            if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
+            if (std.mem.eql(u8, word, "fail") and self.startsFailureStatement()) {
                 self.advance();
                 const saved_head = self.failure_head;
                 defer self.failure_head = saved_head;
@@ -1100,6 +1100,16 @@ const Parser = struct {
         if (probe.next().tag != .ident) return false;
         const tag = probe.next().tag;
         return tag == .lparen or tag == .lbrace;
+    }
+
+    fn startsFailureStatement(self: *Parser) bool {
+        var probe = self.lex;
+        const next = probe.next();
+        if (next.span.start == self.tok.span.end or assignmentOp(next.tag) != null) return false;
+        return switch (next.tag) {
+            .newline, .eof, .semicolon, .rbrace => false,
+            else => !self.binaryAfterName(&probe, next, false),
+        };
     }
 
     fn operandFollowsOnLine(self: *Parser) bool {
@@ -4391,8 +4401,9 @@ const Parser = struct {
             if (try self.parseRunForm(next.end)) |next_form| {
                 if (next_form.end != next.end) {
                     if (mode == .pipeline_statement) return self.unsupported(next, "a qualified run after a plain pipeline head");
-                    const message = "segments after a capturing pipeline head must be plain `run`";
-                    return self.fail("check.pipeline-capture", message, next, message);
+                    const right = try self.scanCommand(.run, next, next_form.end, mode);
+                    const message = "only the first byte pipeline segment may choose a capture form";
+                    return self.fail("check.pipeline-capture", message, self.run_capture_head.?.join(right.end), message);
                 }
             }
             const segment = try self.scanCommand(.run, next, next.end, mode);
@@ -4445,7 +4456,7 @@ const Parser = struct {
             if (pos >= text_all.len) break;
             const c = text_all[pos];
             if (c == ';' or c == '}' or (c == ',' and pos == end.end and self.endsMatchArmBody())) break;
-            if (c == '{' and self.field_before_block and (mode == .spawn or self.run_capture_head != null)) break;
+            if (c == '{' and !grouped) break;
             if (c == '\n' or (c == '\r' and pos + 1 < text_all.len and text_all[pos + 1] == '\n')) {
                 if (!grouped) break;
                 pos += if (c == '\r') @as(u32, 2) else 1;
@@ -4902,9 +4913,6 @@ const Parser = struct {
                     pos.* += 1;
                 },
                 '{' => {
-                    if (!grouped and pos.* == start) {
-                        return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument");
-                    }
                     try buffer.append(self.arena, c);
                     pos.* += 1;
                 },
@@ -7855,7 +7863,7 @@ const Parser = struct {
                 try self.enter(t.span);
                 defer self.leave();
                 self.advance();
-                if (self.tok.tag == .rparen and std.mem.indexOfScalar(u8, self.source.text[t.span.end..self.tok.span.start], '\n') == null) {
+                if (!typed_argument and self.tok.tag == .rparen and std.mem.indexOfScalar(u8, self.source.text[t.span.end..self.tok.span.start], '\n') == null) {
                     const span = t.span.join(self.tok.span);
                     self.advance();
                     const block = try self.arena.create(ast.Block);

@@ -172,9 +172,9 @@ fn constantSizeWithinLimit(value: ConstValue, units: *usize, depth: usize) bool 
     return units.* <= 1_048_576;
 }
 
-/// A fixed list can be supplied by its default, but one script argument cannot fill it.
-pub fn defaultMainList(param: ast.Param, ty: Type, view: types.View) bool {
-    return !param.rest and param.default != null and view.desc(ty) == .list;
+/// Script arguments cannot supply these parameters, but their defaults can.
+pub fn defaultOnlyMainParam(param: ast.Param, ty: Type, view: types.View) bool {
+    return !param.rest and param.default != null and (ty == .int or ty == .bool or view.desc(ty) == .list);
 }
 
 /// A `proc main` the script calls after its top-level statements because
@@ -3594,7 +3594,7 @@ const Checker = struct {
     fn untypedProcMainParam(decl: *const ast.Func) ?ast.Param {
         if (decl.kind != .proc or decl.cli or !std.mem.eql(u8, decl.name, "main")) return null;
         for (decl.params) |param| {
-            if (param.ty == null) return param;
+            if (param.ty == null and param.default == null) return param;
         }
         return null;
     }
@@ -3896,7 +3896,7 @@ const Checker = struct {
                 try self.unsupported(param.span, "this main rest parameter type");
                 return;
             }
-            if (t == .poison or self.mainTextParameter(t, param.default != null) or defaultMainList(param, t, self.facts.table.view())) continue;
+            if (t == .poison or self.mainTextParameter(t, param.default != null) or defaultOnlyMainParam(param, t, self.facts.table.view())) continue;
             return self.missingMainSpread(info.decl);
         }
         // XSH locates an out-of-range status at the script's first
@@ -27796,7 +27796,7 @@ const Checker = struct {
             const script_args = source.kind == .name and std.mem.eql(u8, source.kind.name, "args") and terminalMainCall(self.module_statements) == e;
             for (info.params, info.decl.params) |ty, param| {
                 if ((param.rest and self.isList(ty) and (self.itemOf(ty) == .str or self.itemOf(ty) == item)) or (!param.rest and self.mainTextParameter(ty, param.default != null))) continue;
-                if (script_args and defaultMainList(param, ty, self.facts.table.view())) continue;
+                if (script_args and defaultOnlyMainParam(param, ty, self.facts.table.view())) continue;
                 if (script_args and !param.rest and param.default == null) {
                     try self.missingMainSpread(info.decl);
                     return .poison;

@@ -630,10 +630,9 @@ const Lowerer = struct {
         for (decl.params[0..fixed]) |param| if (param.default == null) {
             required += 1;
         };
-        // Dispatch stops at a fixed list. Passing a script argument there fails
-        // the arity check before any defaults run or a string-to-list cast is emitted.
+        // Compact dispatch rejects excess script arguments before evaluating defaults.
         const bindable = for (decl.params[0..fixed], 0..) |param, i| {
-            if (!direct_call and check.defaultMainList(param, params[i], self.facts.table.view())) break i;
+            if (!direct_call and check.defaultOnlyMainParam(param, params[i], self.facts.table.view())) break i;
         } else fixed;
         const mode: u32 = if (direct_call)
             ir.main_call_arity | (if (has_rest) ir.main_rest_arity else @as(u32, 0)) | @as(u32, @intCast(fixed))

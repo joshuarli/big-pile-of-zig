@@ -2628,6 +2628,38 @@ test "main can use a default list but cannot bind one script argument to it" {
     try testing.expect(std.mem.indexOf(u8, supplied.stderr, "runtime.compact-unsupported-main") != null);
 }
 
+test "a command stops before a block and requires an expression between parentheses" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectFirstCode(state.allocator(), "let x = spawn run true {}\n", "parse.expected-terminator");
+    try expectFirstCode(state.allocator(), "run true ()\n", "parse.expected-expression");
+}
+
+test "fail distinguishes subtraction from a negative failure operand" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectFirstCode(state.allocator(), "fail - 1 because 2\n", "parse.expected-terminator");
+    try expectFirstCode(state.allocator(), "fail -1 because 2\n", "parse.fail-because");
+}
+
+test "qualified pipeline tails diagnose the entire capture" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source = "let x = run printf a | run.text cat";
+    const result = try zxsh.prepare(state.allocator(), "pipe.xsh", source, .run);
+    const d = result.rejected.diagnostics[0];
+    try testing.expectEqualStrings("check.pipeline-capture", d.code);
+    try testing.expectEqualStrings("run printf a | run.text cat", source[d.span.start..d.span.end]);
+}
+
+test "script arguments leave an inferred integer default intact" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(), "proc main(value = 7) -> UInt { return value }\nmain(@args)\n", &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 7), ran.status);
+}
+
 test "path display fixes respect argument quoting, text boundaries and explicit padding" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
