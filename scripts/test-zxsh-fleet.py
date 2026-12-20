@@ -14,6 +14,56 @@ compare = fleet['comparable']
 
 
 class Fleet(unittest.TestCase):
+    def test_dist_requires_matching_locked_build_and_distinct_runtime(self) -> None:
+        exe = Path(sys.executable)
+        build = dict(xsh_commit=fleet['RUST'], target=fleet['DIST_TARGET'], profile='dist', rustc='rustc 1.95',
+                     argv=fleet['DIST_ARGS'], cargo_lock_sha256='a' * 64, sha256=fleet['digest'](exe))
+        reference = dict(sha256='b' * 64, provenance=dict(build=dict(cargo_lock_sha256='a' * 64)))
+        receipt = dict(reference=reference)
+        tool = fleet['production_tool']
+        self.assertEqual(tool(exe, build, receipt)['bytes'], exe.stat().st_size)
+        for invalid in (dict(xsh_commit='b' * 40), dict(profile='verification'), dict(argv=['cargo', 'build']),
+                        dict(target='wrong'), dict(rustc=''), dict(cargo_lock_sha256='c' * 64), dict(sha256='d' * 64)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                tool(exe, build | invalid, receipt)
+        with self.assertRaises(ValueError):
+            tool(exe, build, dict(reference=reference | dict(sha256=build['sha256'])))
+
+    def test_cache_must_be_from_this_process_and_trusted_after_promotion(self) -> None:
+        check = fleet['check_cache']
+        cold = dict(lookup='miss', store='stored', proof='none')
+        promoted = dict(lookup='hit', store='none', proof='promoted')
+        trusted = promoted | dict(proof='trusted')
+        receipt = dict(receipt='xsh-prepared-cache', version=1, policy='default', pid=9, entry=trusted)
+        row = dict(pid=9, cache_bytes=100, cache_receipt=receipt)
+        check(row | dict(cache_receipt=receipt | dict(entry=cold)), -2)
+        check(row | dict(cache_receipt=receipt | dict(entry=promoted)), -1)
+        check(row, 0)
+        for invalid in (dict(pid=10), dict(canceled=True), dict(entry=promoted), dict(preparations=[cold])):
+            with self.assertRaises(ValueError):
+                check(row | dict(cache_receipt=receipt | invalid), 0)
+        with self.assertRaises(ValueError):
+            check(row | dict(cache_receipt=None), 0)
+
+    def test_throughput_uses_total_time_and_pairs_whole_batches(self) -> None:
+        fast = dict(cpu_ns=1000000000, wall_ns=2000000000)
+        slow = dict(cpu_ns=3000000000, wall_ns=6000000000)
+        totals = fleet['throughput'](dict(reference=[fast, slow], candidate=[slow, slow]))
+        self.assertEqual(totals['reference']['invocations'], 8)
+        self.assertEqual(totals['reference']['per_wall_second'], 1)
+        self.assertEqual(totals['reference']['per_cpu_second'], 2)
+        self.assertEqual(totals['cpu_ratio'], dict(median=2, minimum=1, maximum=3))
+
+    def test_repeated_operations_check_actual_results(self) -> None:
+        row = dict(status=0, stderr='', problems=[], stdout='code=false\ngroups={"code":false}\n')
+        self.assertEqual(compare('paths', row), row['stdout'])
+        self.assertEqual(compare('aggregate', dict(status=1, stderr='not ok: ci-filter failure\n',
+                                                   problems=[], stdout='')), '')
+        for case, changed in [('paths', 'code=true\n'), ('aggregate', ''), ('languages', '[]'),
+                              ('workflows', '{"paths":[],"problems":[]}')]:
+            with self.assertRaises(ValueError):
+                compare(case, row | dict(stdout=changed))
+
     def test_interrupted_runner_reaps_orphan_and_stops_before_next_sample(self) -> None:
         script = Path(fleet['__file__']).resolve()
         exe = Path(sys.executable)
