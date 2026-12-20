@@ -165,13 +165,12 @@ pub fn build(b: *std.Build) void {
     progress_native.setCwd(b.path("."));
     progress_native.addFileArg(zxsht);
     if (parity_milestone) |name| progress_native.addArgs(&.{ "--milestone", name });
-    const progress_frontier = b.addSystemCommand(parity_command);
-    progress_frontier.addArg("--frontier");
-    progress_frontier.setCwd(b.path("."));
-    progress_frontier.addFileArg(zxsht);
-    progress_frontier.step.dependOn(&progress_native.step);
-    progress_step.dependOn(&progress_frontier.step);
-    parity_sweep.step.dependOn(&progress_frontier.step);
+    const frontier_step = b.step("zxsh-frontier", "Compare per-file gaps with the recorded ZXSH frontier");
+    frontier_step.dependOn(addFrontier(b, parity_command, zxsht));
+    const progress_frontier = addFrontier(b, parity_command, zxsht);
+    progress_frontier.dependOn(&progress_native.step);
+    progress_step.dependOn(progress_frontier);
+    parity_sweep.step.dependOn(progress_frontier);
 
     const lint_proof_step = b.step("lint-proof", "Prove root lint reports injected violations");
     const lint_proof_run = b.addSystemCommand(&.{"./scripts/lint-proof.sh"});
@@ -386,6 +385,14 @@ pub fn build(b: *std.Build) void {
     verify.dependOn(&verify_run.step);
 
     b.default_step.dependOn(check);
+}
+
+fn addFrontier(b: *std.Build, command: []const []const u8, zxsht: std.Build.LazyPath) *std.Build.Step {
+    const run = b.addSystemCommand(command);
+    run.addArgs(&.{ "--candidate-from-build", "--frontier" });
+    run.setCwd(b.path("."));
+    run.addFileArg(zxsht);
+    return &run.step;
 }
 
 fn addCrossTest(
