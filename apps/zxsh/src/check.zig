@@ -296,7 +296,6 @@ pub const Builtin = enum {
     nonempty_last,
     record_get,
     json_get,
-    json_encode,
     json_decode,
     json_edit,
     error_fail,
@@ -17517,11 +17516,6 @@ const Checker = struct {
             _ = try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
             return self.facts.table.result(self.arena, .any);
         }
-        if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and
-            std.mem.eql(u8, m.name, "encode") and self.lookup("json") == null)
-        {
-            return self.checkJsonEncode(e, m);
-        }
         if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and self.lookup("json") == null) {
             if (std.mem.eql(u8, m.name, "set")) return self.checkJsonEdit(e, m, 3);
             if (std.mem.eql(u8, m.name, "remove")) return self.checkJsonEdit(e, m, 2);
@@ -26379,46 +26373,6 @@ const Checker = struct {
         try self.facts.call_plans.put(self.arena, e.id, plan);
         self.facts.builtins[e.id] = .json_edit;
         return self.facts.table.result(self.arena, .any);
-    }
-
-    fn checkJsonEncode(self: *Checker, e: *const ast.Expr, m: @FieldType(ast.Expr.Kind, "method")) error{OutOfMemory}!Type {
-        const count = m.args.len + m.named.len;
-        if (count < 1 or count > 2) {
-            const message = "incorrect standard API arity";
-            try self.err("check.arity", message, e.span, message);
-            return .poison;
-        }
-        const plan = try self.arena.alloc(ArgSource, count);
-        var positional: u32 = 0;
-        var named: u32 = 0;
-        for (plan, 0..) |*source, slot| {
-            const use_named = named < m.named.len and (positional == m.args.len or m.named[named].span.start < m.args[positional].span.start);
-            const arg = if (use_named) m.named[named].value else m.args[positional];
-            const span = if (use_named) m.named[named].span else arg.span;
-            if (use_named) {
-                const expected = if (slot == 0) "value" else "pretty";
-                if (!std.mem.eql(u8, m.named[named].name, expected)) {
-                    const message = "unexpected named parameter";
-                    try self.err("check.named-arg", message, span, message);
-                }
-                source.* = .{ .named = named };
-                named += 1;
-            } else {
-                source.* = .{ .positional = positional };
-                positional += 1;
-            }
-            if (slot == 0) {
-                const input = try self.checkExpr(arg);
-                if (self.facts.table.isOpen(input)) return self.unsupportedTypeExpr(e, "json.encode with an unresolved input type");
-                if (!self.facts.table.view().isJsonCompatible(input)) {
-                    const message = "value is not JSON-compatible; convert Path, Bytes, Status, Result, and errors explicitly";
-                    try self.err("check.json-compatible", message, span, message);
-                }
-            } else try self.checkArgAsAt(arg, .bool, span);
-        }
-        try self.facts.call_plans.put(self.arena, e.id, plan);
-        self.facts.builtins[e.id] = .json_encode;
-        return self.facts.table.result(self.arena, .str);
     }
 
     fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {

@@ -488,6 +488,7 @@ pub const Call = enum(u32) {
     unix_tty_mode,
     unix_set_tty_attrs,
     json_read,
+    json_encode,
     json_write,
     json_encode_lines,
     json_write_lines,
@@ -2237,6 +2238,13 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .linux_poweroff = .{ .owner = .module, .module = "linux", .name = "poweroff", .output = .unit, .effects = process, .params = &.{} },
     .linux_reboot = .{ .owner = .module, .module = "linux", .name = "reboot", .output = .unit, .effects = process, .params = &.{} },
     .json_read = .{ .owner = .module, .module = "json", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
+    .json_encode = .{ .owner = .module, .module = "json", .name = "encode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "value", .arg = .json_value },
+        .{ .name = "pretty", .arg = .bool, .optional = true },
+        .{ .name = "ensure_ascii", .arg = .bool, .optional = true },
+        .{ .name = "spaced", .arg = .bool, .optional = true },
+        .{ .name = "field_order", .arg = .str_list, .optional = true },
+    } },
     .json_write = .{ .owner = .module, .module = "json", .name = "write", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "value", .arg = .json_value },

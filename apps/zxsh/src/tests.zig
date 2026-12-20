@@ -18235,6 +18235,28 @@ test "record keys require a record input and a string list destination" {
     try expectRejected(arena, changed.program(), "bad record_keys");
 }
 
+test "json.encode orders only outer fields and emits ASCII surrogate pairs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let item = {z: 1, a: ["é", "😄"], b: {z: 2, a: 1}, c: 3}
+        \\print (json.encode(item, ensure_ascii: true, spaced: true, field_order: ["z", "c", "z"])?)
+        \\let counts: Map[Int] = {x: 1, a: 2}
+        \\print (json.encode(counts, pretty: true, spaced: true, field_order: ["x"])?)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings(
+        \\{"z": 1, "c": 3, "a": ["\u00e9", "\ud83d\ude04"], "b": {"a": 1, "z": 2}}
+        \\{
+        \\  "x": 1,
+        \\  "a": 2
+        \\}
+        \\
+    , ran.stdout);
+}
+
 test "the verifier checks JSON encode operands and failure origin" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -18242,14 +18264,14 @@ test "the verifier checks JSON encode operands and failure origin" {
     const p = try prepared(arena, "let raw = b\"a\"\nlet encoded = json.encode([2, 7])\n");
     {
         var m = try Mutable.init(arena, p);
-        const encode = m.find(0, .json_encode);
-        m.code[encode].b = m.code[m.find(0, .const_str)].a;
-        try expectRejected(arena, m.program(), "bad JSON encode");
+        const encode = m.find(0, .host_call);
+        m.extra[m.code[encode].b + 1] = m.code[m.find(0, .const_str)].a;
+        try expectRejected(arena, m.program(), "bad host call argument");
     }
     {
         var m = try Mutable.init(arena, p);
-        m.code[m.find(0, .json_encode)].span = ir.none;
-        try expectRejected(arena, m.program(), "bad JSON encode");
+        m.code[m.find(0, .host_call)].span = ir.none;
+        try expectRejected(arena, m.program(), "bad host call");
     }
 }
 

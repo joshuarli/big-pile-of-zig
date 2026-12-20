@@ -32,6 +32,8 @@ message storage, so the slice survives the parse.
   integer only when it is finite, integral, and exactly representable as
   `i64`. Thus `-0.0` becomes `0`, `1e2` becomes `100`, and
   `1.0000000000000000000001` becomes `1`; `0.1` stays a float.
+  ZXSH enables `Options.preserve_floats` to retain the float type and the
+  sign of negative zero for literals with a fraction or exponent.
 - A non-finite result such as `1e999` is `error.Overflow`.
 
 ## Budgets

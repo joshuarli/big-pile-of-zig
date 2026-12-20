@@ -2001,7 +2001,7 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
         .program => |program| {
             for (program.ir.code, 0..) |instruction, pc| switch (instruction.op) {
                 .call, .closed_call, .proc_call, .pure_call, .cli_call => {},
-                .module_load, .module_call, .host_call, .json_lines, .json_get, .json_encode, .json_decode, .json_edit => {},
+                .module_load, .module_call, .host_call, .json_lines, .json_get, .json_decode, .json_edit => {},
                 .spawn => return refuse(io, env, err, "trace events for spawned processes are not supported by zxsh yet"),
                 .stream_open => {
                     for (program.ir.trace_stages) |stage| {

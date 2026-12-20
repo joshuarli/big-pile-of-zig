@@ -4187,12 +4187,19 @@ const Machine = struct {
         return .{ .list = result };
     }
 
+    const JsonOptions = struct {
+        pretty: bool = false,
+        ensure_ascii: bool = false,
+        spaced: bool = false,
+        field_order: []const Slot = &.{},
+    };
+
     const JsonEncoder = struct {
         const EncodeError = Error || error{ CodecFailure, UnsupportedSlot };
         const max_output = 128 * 1024 * 1024;
 
         output: *std.Io.Writer.Allocating,
-        json: std.json.Stringify,
+        options: JsonOptions,
         heap: std.mem.Allocator,
         types: ir.types.View,
         problem: []const u8 = "",
@@ -4221,7 +4228,54 @@ const Machine = struct {
             if (value.len > max_output - self.payload) return self.limit("codec payload exceeds 128 MiB");
             self.payload += value.len;
             if (value.len > 16 * 1024 * 1024) return self.limit("codec string exceeds 16 MiB");
-            if (key) try self.json.objectField(value) else try self.json.write(value);
+            const writer = &self.output.writer;
+            try std.json.Stringify.encodeJsonString(value, .{ .escape_unicode = self.options.ensure_ascii }, writer);
+            if (key) try writer.writeAll(if (self.options.pretty or self.options.spaced) ": " else ":");
+        }
+
+        fn separator(self: *JsonEncoder, depth: usize, index: usize) EncodeError!void {
+            if (index != 0) try self.output.writer.writeAll(if (self.options.spaced and !self.options.pretty) ", " else ",");
+            if (self.options.pretty) {
+                try self.output.writer.writeByte('\n');
+                try self.output.writer.splatByteAll(' ', 2 * depth);
+            }
+        }
+
+        const Order = struct {
+            object: Slot,
+            ranks: std.StringHashMapUnmanaged(usize) = .empty,
+
+            fn key(self: Order, index: usize) []const u8 {
+                return switch (self.object) {
+                    .record => |record| record.names[index].name,
+                    .map => |map| map.items.items[index * 2].str.bytes,
+                    else => unreachable,
+                };
+            }
+
+            fn less(self: Order, a: usize, b: usize) bool {
+                const left = self.key(a);
+                const right = self.key(b);
+                const first = self.ranks.get(left) orelse std.math.maxInt(usize);
+                const second = self.ranks.get(right) orelse std.math.maxInt(usize);
+                return if (first == second) std.mem.lessThan(u8, left, right) else first < second;
+            }
+        };
+
+        fn orderedFields(self: *JsonEncoder, object: Slot, len: usize, depth: usize) EncodeError!?[]usize {
+            if (depth != 0 or self.options.field_order.len == 0) {
+                return if (object == .map) try sortedMapIndices(self.heap, object.map.items.items) else null;
+            }
+            var ordering: Order = .{ .object = object };
+            defer ordering.ranks.deinit(self.heap);
+            for (self.options.field_order, 0..) |item, index| {
+                const entry = try ordering.ranks.getOrPut(self.heap, item.str.bytes);
+                if (!entry.found_existing) entry.value_ptr.* = index;
+            }
+            const indices = try self.heap.alloc(usize, len);
+            for (indices, 0..) |*index, i| index.* = i;
+            std.mem.sortUnstable(usize, indices, ordering, Order.less);
+            return indices;
         }
 
         fn container(self: *JsonEncoder, depth: usize, len: usize) EncodeError!void {
@@ -4232,15 +4286,15 @@ const Machine = struct {
         fn number(self: *JsonEncoder, value: f64) EncodeError!void {
             if (!std.math.isFinite(value)) return self.unsupported("non-finite Float values are not JSON-compatible");
             var buffer: [80]u8 = undefined;
-            try self.json.print("{s}", .{codecFloat(&buffer, value)});
+            try self.output.writer.print("{s}", .{codecFloat(&buffer, value)});
         }
 
         fn write(self: *JsonEncoder, value: Slot, depth: usize) EncodeError!void {
             try self.event();
             switch (value) {
-                .none => try self.json.write(null),
-                .boolean => |item| try self.json.write(item),
-                .int => |item| try self.json.write(item),
+                .none => try self.output.writer.writeAll("null"),
+                .boolean => |item| try self.output.writer.writeAll(if (item) "true" else "false"),
+                .int => |item| try self.output.writer.print("{d}", .{item}),
                 .float => |item| try self.number(item),
                 .str => |item| try self.text(item.bytes, false),
                 .tag => |item| {
@@ -4251,38 +4305,37 @@ const Machine = struct {
                 },
                 .list, .set => |list| {
                     try self.container(depth, list.items.items.len);
-                    try self.json.beginArray();
-                    for (list.items.items) |item| try self.write(item, depth + 1);
-                    try self.event();
-                    try self.json.endArray();
-                },
-                .record => |record| {
-                    try self.container(depth, record.names.len);
-                    try self.json.beginObject();
-                    for (record.names, record.values) |field, item| {
-                        try self.event();
-                        try self.text(field.name, true);
+                    try self.output.writer.writeByte('[');
+                    for (list.items.items, 0..) |item, index| {
+                        try self.separator(depth + 1, index);
                         try self.write(item, depth + 1);
                     }
                     try self.event();
-                    try self.json.endObject();
+                    if (list.items.items.len != 0) try self.separator(depth, 0);
+                    try self.output.writer.writeByte(']');
                 },
-                .map => |map| {
-                    const entries = map.items.items;
-                    try self.container(depth, entries.len / 2);
-                    for (0..entries.len / 2) |i| {
-                        if (entries[2 * i] != .str) return self.unsupported("JSON objects require Str map keys");
+                .record, .map => {
+                    const len = if (value == .record) value.record.names.len else value.map.items.items.len / 2;
+                    try self.container(depth, len);
+                    if (value == .map) {
+                        for (0..len) |i| {
+                            if (value.map.items.items[2 * i] != .str) return self.unsupported("JSON objects require Str map keys");
+                        }
                     }
-                    const sorted = try sortedMapIndices(self.heap, entries);
-                    defer self.heap.free(sorted);
-                    try self.json.beginObject();
-                    for (sorted) |index| {
+                    const sorted = try self.orderedFields(value, len, depth);
+                    defer if (sorted) |indices| self.heap.free(indices);
+                    try self.output.writer.writeByte('{');
+                    const object: Order = .{ .object = value };
+                    for (0..len) |i| {
+                        const index = if (sorted) |indices| indices[i] else i;
                         try self.event();
-                        try self.text(entries[2 * index].str.bytes, true);
-                        try self.write(entries[2 * index + 1], depth + 1);
+                        try self.separator(depth + 1, i);
+                        try self.text(object.key(index), true);
+                        try self.write(if (value == .record) value.record.values[index] else value.map.items.items[index * 2 + 1], depth + 1);
                     }
                     try self.event();
-                    try self.json.endObject();
+                    if (len != 0) try self.separator(depth, 0);
+                    try self.output.writer.writeByte('}');
                 },
                 else => {
                     self.problem = slotTypeName(value);
@@ -4307,11 +4360,15 @@ const Machine = struct {
     }
 
     fn encodeJson(self: *Machine, value: Slot, pretty: bool, span: u32) Error!Slot {
+        return self.encodeFormattedJson(value, .{ .pretty = pretty }, span);
+    }
+
+    fn encodeFormattedJson(self: *Machine, value: Slot, options: JsonOptions, span: u32) Error!Slot {
         var output: std.Io.Writer.Allocating = .init(self.heap);
         defer output.deinit();
         var encoder: JsonEncoder = .{
             .output = &output,
-            .json = .{ .writer = &output.writer, .options = .{ .whitespace = if (pretty) .indent_2 else .minified } },
+            .options = options,
             .heap = self.heap,
             .types = .{ .descs = self.p.types },
         };
@@ -5144,7 +5201,7 @@ const Machine = struct {
 
     fn jsonSequenceItem(self: *Machine, cursor: *StreamCursor, frame: codec_sequence.Frame, span: u32) Error!Slot {
         var diagnostic: json_codec.Diagnostics = .{};
-        var document = json_codec.parseToEvents(self.heap, frame.bytes, .{ .xsh_stream_diagnostics = true }, &diagnostic) catch |err| {
+        var document = json_codec.parseToEvents(self.heap, frame.bytes, json_options, &diagnostic) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             const state = cursor.source.codec_sequence;
             defer if (diagnostic.kind == .limit) self.closeCodecSequence(cursor);
@@ -5560,6 +5617,12 @@ const Machine = struct {
                 if (!std.unicode.utf8ValidateSlice(bytes)) return self.contextualCodecError(.Encoding, context, .{ .offset = source_mod.invalidUtf8Offset(bytes) }, "invalid UTF-8", span);
                 return self.decodeJson(bytes, context, span);
             },
+            .json_encode => return self.encodeFormattedJson(args.get(0).?, .{
+                .pretty = args.flag(1, false),
+                .ensure_ascii = args.flag(2, false),
+                .spaced = args.flag(3, false),
+                .field_order = if (args.get(4)) |fields| fields.list.items.items else &.{},
+            }, span),
             .json_write => {
                 const encoded = try self.encodeJson(args.get(1).?, args.flag(2, false), span);
                 if (encoded != .result_ok) return encoded;
@@ -5822,8 +5885,10 @@ const Machine = struct {
         };
     }
 
+    const json_options: json_codec.Options = .{ .xsh_stream_diagnostics = true, .preserve_floats = true };
+
     fn decodeJson(self: *Machine, input: []const u8, context: CodecContext, span: u32) Error!Slot {
-        const options: json_codec.Options = .{ .xsh_stream_diagnostics = true };
+        const options = json_options;
         if (input.len > options.input_limit) return self.contextualCodecError(.Limit, context, .{}, "codec input exceeds 64 MiB", span);
         var diagnostic: json_codec.Diagnostics = .{};
         var document = json_codec.parseToEvents(self.heap, input, options, &diagnostic) catch |err| {
@@ -5842,7 +5907,7 @@ const Machine = struct {
     }
 
     fn parseJsonLines(self: *Machine, input: []const u8, span: u32) (Error || error{Failed})!Slot {
-        var lines = json_codec.Lines.init(self.heap, input, .{});
+        var lines = json_codec.Lines.init(self.heap, input, .{ .preserve_floats = true });
         const list = try self.newList(&.{}, 0);
         errdefer self.release(.{ .list = list });
         while (true) {
@@ -13927,7 +13992,7 @@ const Machine = struct {
                 return self.ownStr(try self.heap.dupe(u8, text));
             },
             .archive_create => return self.archiveCreate(scratch, args, result_type, span),
-            .json_read, .json_write, .json_encode_lines, .json_write_lines => return self.jsonHostCall(call, args, span),
+            .json_read, .json_encode, .json_write, .json_encode_lines, .json_write_lines => return self.jsonHostCall(call, args, span),
             .elf_inspect => return self.elfInspect(scratch, args, result_type, span),
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
@@ -20963,7 +21028,6 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .list = list });
                 },
                 .json_lines => self.store(&s[inst.a], try self.parseJsonLines(s[inst.b].str.bytes, inst.span)),
-                .json_encode => self.store(&s[inst.a], try self.encodeJson(s[inst.b], s[inst.c].boolean, inst.span)),
                 .json_decode => self.store(&s[inst.a], try self.decodeJson(s[inst.b].str.bytes, .{ .format = "json" }, inst.span)),
                 .json_get => self.store(&s[inst.a], try self.jsonPathGet(s[inst.b], s[inst.c].list.items.items, if (inst.d == ir.none) null else s[inst.d])),
                 .json_edit => self.store(&s[inst.a], try self.editJson(s[inst.b], s[inst.c].list.items.items, if (inst.d == ir.none) null else s[inst.d], inst.span)),
