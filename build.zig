@@ -124,9 +124,13 @@ pub fn build(b: *std.Build) void {
     _ = zxsh_bin.addCopyFile(parity_dep.artifact("xsh-test-helper").getEmittedBin(), "xsh-test-helper");
     const fleet = b.step("zxsh-buildlib", "Run Buildlib's full check plan with the parity binaries");
     if (b.option([]const u8, "zxsh-buildlib", "Buildlib checkout to exercise during zxsh-parity")) |checkout| {
+        const scratch = b.pathResolve(&.{ checkout, ".work", "tmp" });
+        const prepare = b.addSystemCommand(&.{ "mkdir", "-p", scratch });
         const run = b.addSystemCommand(&.{ "python3", "benchmarks/xsh_check.py", "--runtime", "zxsh", "--area", "all", "--xsh" });
+        run.step.dependOn(&prepare.step);
         run.setCwd(.{ .cwd_relative = checkout });
         run.setEnvironmentVariable("PYTHONPATH", "src");
+        run.setEnvironmentVariable("TMPDIR", scratch);
         run.addFileArg(zxsh);
         run.addArg("--xsht");
         run.addFileArg(zxsht);

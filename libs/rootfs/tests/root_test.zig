@@ -133,22 +133,50 @@ const Race = struct {
     outside: []const u8,
     stop: std.atomic.Value(bool) = .init(false),
     swaps: std.atomic.Value(u64) = .init(0),
+    /// Opens the opener has finished. The swapper holds each state until two
+    /// more finish: the first may have begun before the state changed, the
+    /// second begins wholly inside it.
+    opens: std.atomic.Value(u64) = .init(0),
+
+    fn settle(ctx: *Race) void {
+        const target = ctx.opens.load(.acquire) + 2;
+        while (ctx.opens.load(.acquire) < target and !ctx.stop.load(.acquire)) {
+            std.Thread.yield() catch {};
+        }
+    }
 
     fn swapper(ctx: *Race) void {
         while (!ctx.stop.load(.acquire)) {
+            ctx.settle(); // `gate` is a directory
             ctx.dir.rename("gate", ctx.dir, "gate.real", testing.io) catch {
                 pause();
                 continue;
             };
-            ctx.dir.symLink(testing.io, ctx.outside, "gate", .{}) catch {};
-            _ = ctx.swaps.fetchAdd(1, .monotonic);
-            pause();
+            if (ctx.dir.symLink(testing.io, ctx.outside, "gate", .{})) {
+                _ = ctx.swaps.fetchAdd(1, .monotonic);
+                ctx.settle(); // `gate` is a symlink to the outside directory
+            } else |_| {}
             ctx.dir.deleteFile(testing.io, "gate") catch {};
             ctx.dir.rename("gate.real", ctx.dir, "gate", testing.io) catch {};
-            pause();
         }
     }
 };
+
+/// One open of `gate/target` through the root. True when it opened the inside
+/// file (and read INSIDE, never SECRET), false when the root refused it.
+fn openGateTarget(alloc: std.mem.Allocator, root: Root) !bool {
+    var file = root.openFile("gate/target") catch |err| switch (err) {
+        error.AccessDenied, error.BadPathName, error.FileNotFound, error.NotDir, error.SymLinkLoop => return false,
+        else => return err,
+    };
+    defer file.close(testing.io);
+    var buffer: [64]u8 = undefined;
+    var reader = file.reader(testing.io, &buffer);
+    const bytes = try reader.interface.allocRemaining(alloc, .limited(64));
+    defer alloc.free(bytes);
+    try std.testing.expectEqualStrings("INSIDE", bytes);
+    return true;
+}
 
 test "a symlink swap race cannot escape the root" {
     const alloc = testing.allocator;
@@ -172,31 +200,26 @@ test "a symlink swap race cannot escape the root" {
         race.dir.rename("gate.real", race.dir, "gate", testing.io) catch {};
     }
 
+    // The swapper holds the directory and the symlink until the opener has
+    // tried each, so both outcomes are observed whatever the scheduler does.
+    // Keep going past the minimum until they have been, or fail at the deadline.
+    const min_iterations = 800;
+    const deadline_ns: i96 = 20 * std.time.ns_per_s;
+    const started = std.Io.Timestamp.now(testing.io, .awake);
     var observed_inside: usize = 0;
     var refusals: usize = 0;
     var iteration: usize = 0;
-    while (iteration < 800) : (iteration += 1) {
-        {
-            var file = inside.root.openFile("gate/target") catch |err| switch (err) {
-                error.AccessDenied, error.BadPathName, error.FileNotFound, error.NotDir, error.SymLinkLoop => {
-                    refusals += 1;
-                    continue;
-                },
-                else => return err,
-            };
-            defer file.close(testing.io);
-            var buffer: [64]u8 = undefined;
-            var reader = file.reader(testing.io, &buffer);
-            const bytes = try reader.interface.allocRemaining(alloc, .limited(64));
-            defer alloc.free(bytes);
-            try std.testing.expectEqualStrings("INSIDE", bytes);
+    while (iteration < min_iterations or observed_inside == 0 or refusals == 0 or race.swaps.load(.monotonic) == 0) : (iteration += 1) {
+        if (iteration >= min_iterations and std.Io.Timestamp.durationTo(started, std.Io.Timestamp.now(testing.io, .awake)).nanoseconds > deadline_ns) {
+            std.debug.print(
+                "symlink swap race: after {d} opens in {d}s the swapper completed {d} swaps; {d} opens read the inside file and {d} were refused, so both outcomes were not observed\n",
+                .{ iteration, @divTrunc(deadline_ns, std.time.ns_per_s), race.swaps.load(.monotonic), observed_inside, refusals },
+            );
+            return error.TestUnexpectedResult;
         }
-        observed_inside += 1;
+        if (try openGateTarget(alloc, inside.root)) observed_inside += 1 else refusals += 1;
+        _ = race.opens.fetchAdd(1, .release);
     }
-
-    try std.testing.expect(race.swaps.load(.monotonic) > 0);
-    try std.testing.expect(observed_inside > 0);
-    try std.testing.expect(refusals > 0);
 }
 
 test "rooted mkdir rename unlink and link operations" {

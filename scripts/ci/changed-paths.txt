@@ -1,0 +1,23 @@
+# The one table that maps a change's paths to the CI job groups it must run
+# (buildlib's ci-filter action reads it; ci.yml gates its jobs on it).
+#
+# @groups names the job groups. Each other line is PATTERN GROUPS:
+#   PATTERN  a shell glob over the repository-relative path; * also crosses /
+#   GROUPS   * for every group, - for none, or a comma-separated list
+# The first rule that matches a path decides it. A path that matches no rule runs every group, so a
+# new kind of file runs everything until a rule below names it.
+#
+# code: the Linux qualification shards, the lint and the evidence check. Every one of them builds or
+# runs the whole tree (libs, apps, tools, vendor, support, tests, scripts, the build files, the
+# toolchain pin, provenance.json and the workflows), so the table does not split them further.
+@groups code
+
+# Prose and tickets that no job builds, tests, lints or runs. Nothing reads them: scripts/zxsh-parity.py
+# already excludes docs and TODO.md when it asks whether the tree moved. Every other path, the workflows,
+# this table, the scripts CI calls, Makefile, build.zig*, zig, toolchain/ and provenance.json included,
+# runs everything because no rule names it.
+TODO.md                          -
+AGENTS.md                        -
+CLAUDE.md                        -
+README.md                        -
+docs/*.md                        -
