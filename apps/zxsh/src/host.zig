@@ -444,6 +444,7 @@ pub const Call = enum(u32) {
     process_rlimit,
     process_rlimits,
     process_set_rlimit,
+    process_threads,
     process_affinity,
     process_set_affinity,
     process_scheduler,
@@ -812,7 +813,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_threads, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -1906,6 +1907,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "hard", .arg = .optional_int, .optional = true },
         .{ .name = "pid", .arg = .int, .optional = true },
     } },
+    .process_threads = .{ .owner = .module, .module = "process", .name = "threads", .output = .process_threads, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_affinity = .{ .owner = .module, .module = "process", .name = "affinity", .output = .int_list, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_set_affinity = .{ .owner = .module, .module = "process", .name = "set_affinity", .output = .unit, .effects = process, .params = &.{ .{ .name = "pid", .arg = .int }, .{ .name = "cpus", .arg = .int_list } } },
     .process_scheduler = .{ .owner = .module, .module = "process", .name = "scheduler", .output = .process_scheduler, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
@@ -3173,6 +3175,23 @@ const process_spawned_fields = [_]ShapeField{
     .{ .name = "pid", .item = .int },
 };
 
+const process_thread_fields = [_]ShapeField{
+    .{ .name = "argv", .item = .str },
+    .{ .name = "argv0", .item = .str },
+    .{ .name = "command", .item = .str },
+    .{ .name = "owner_pid", .item = .int },
+    .{ .name = "parent_pid", .item = .int },
+    .{ .name = "pid", .item = .int },
+    .{ .name = "runtime_seconds", .item = .int },
+    .{ .name = "start_time", .item = .str },
+    .{ .name = "start_time_ms", .item = .int },
+    .{ .name = "status", .item = .str },
+    .{ .name = "thread_id", .item = .int },
+    .{ .name = "thread_name", .item = .str },
+    .{ .name = "uid", .item = .int },
+    .{ .name = "user", .item = .str },
+};
+
 pub const process_scheduler_fields = [_]ShapeField{
     .{ .name = "deadline_ns", .item = .int },
     .{ .name = "period_ns", .item = .int },
@@ -3687,6 +3706,7 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
         const record = try shapeType(fields, table, arena);
         return record;
     }
+    if (std.mem.eql(u8, name, "ProcessThread")) return try shapeType(&process_thread_fields, table, arena);
     if (std.mem.eql(u8, name, "ProcessEntry")) {
         const entry = try shapeType(&process_entry_fields, table, arena);
         return entry;
@@ -3876,6 +3896,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .rlimit => shapeType(&rlimit_fields, table, arena),
         .rlimits => table.list(arena, try shapeType(&rlimit_fields, table, arena)),
         .process_spawned => shapeType(&process_spawned_fields, table, arena),
+        .process_threads => table.stream(arena, try shapeType(&process_thread_fields, table, arena)),
         .process_scheduler => shapeType(&process_scheduler_fields, table, arena),
         .process_scheduler_range => shapeType(&process_scheduler_range_fields, table, arena),
         .process_io_priority => shapeType(&process_io_priority_fields, table, arena),
@@ -4011,6 +4032,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .rlimit => matchesShape(&rlimit_fields, view, ty),
         .rlimits => view.desc(ty) == .list and matchesShape(&rlimit_fields, view, view.desc(ty).list),
         .process_spawned => matchesShape(&process_spawned_fields, view, ty),
+        .process_threads => view.desc(ty) == .stream and matchesShape(&process_thread_fields, view, view.desc(ty).stream),
         .process_scheduler => matchesShape(&process_scheduler_fields, view, ty),
         .process_scheduler_range => matchesShape(&process_scheduler_range_fields, view, ty),
         .process_io_priority => matchesShape(&process_io_priority_fields, view, ty),

@@ -21254,6 +21254,68 @@ test "Linux path resolution rejects a procfs pipe descriptor as a filesystem pat
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "Linux process.threads streams task identity and enforces pid bounds" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let me = process.current_pid()?
+        \\let rows: List[ProcessThread] = process.threads(me)? |> collect()
+        \\assert rows[0].pid == me and rows[0].thread_id == me and rows[0].owner_pid == me
+        \\assert rows[0].command != "" and rows[0].thread_name != "" and rows[0].status != ""
+        \\assert rows[0].argv0 != "" and rows[0].argv != "" and rows[0].user != ""
+        \\assert rows[0].parent_pid >= 0 and rows[0].start_time.count_chars() == 20 and rows[0].start_time_ms > 0 and rows[0].uid >= 0 and rows[0].runtime_seconds >= 0
+        \\assert process.threads()? |> any .owner_pid == me
+        \\assert (process.threads(2147483647)? |> count()) == 0
+        \\for id in [-1, 0, 2147483648] {
+        \\  if let Err(e) = process.threads(id) { print ${e.message} } else { assert false }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    const failure = "pid must be a positive process id\n";
+    try testing.expectEqualStrings(failure ++ failure ++ failure, ran.stdout);
+}
+
+test "Linux process.threads supports a local stream capture in a procedure tail" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc first_id(pid: Int) [process, error] -> Int? {
+        \\  if let Ok(threads) = process.threads(pid: pid) {
+        \\    let rows: List[ProcessThread] = threads |> collect()
+        \\    if rows.is_empty() { null } else { rows[0].thread_id }
+        \\  } else { null }
+        \\}
+        \\let me = process.current_pid()?
+        \\assert first_id(me) == me
+        \\assert first_id(0) == null
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Linux process.threads requires process permission and an integer pid" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "proc pick() [error] -> Int { process.threads()? |> count() }\n", "check.effect-violation");
+    try expectDiagnostic(arena, "print ${process.threads(\"wrong\")? |> count()}\n", "check.type-mismatch");
+}
+
+test "Linux process.threads verifier rejects another stream record layout" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var threads = try Mutable.init(arena, try prepared(arena, "let n = process.threads(1)? |> count()\n"));
+    var files = try Mutable.init(arena, try prepared(arena, "let n = linux.open_files(1)? |> count()\n"));
+    files.code[files.find(0, .host_call)].c = threads.code[threads.find(0, .host_call)].c;
+    try expectRejected(arena, files.program(), "bad host call");
+}
+
 test "Linux process.list and linux.run_in_namespaces work" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
