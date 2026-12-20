@@ -409,7 +409,15 @@ TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 DEV_FIXTURES = {
-    'dev/tests/test-performance-matrix.xsh': ('dev/performance/oracle_mutants/build_oracle.sh',),
+    'dev/tests/test-aeneas-mutate.xsh': ('xsht-config.ini',),
+    'dev/tests/test-device-numbers.xsh': ('xsht-config.ini',),
+    'dev/tests/test-performance-corpus-erase-sites.xsh': ('dev/performance/corpus/erase_sites.xsh',),
+    'dev/tests/test-performance-corpus-spans.xsh': (
+        'dev/performance/corpus/apply_spans.xsh', 'dev/performance/corpus/append_probes.xsh'),
+    'dev/tests/test-performance-corpus-tools.xsh': (
+        'dev/performance/corpus/compare_tree.xsh', 'dev/performance/corpus/typing/cohort.xsh',
+        'dev/performance/corpus/typing/validate.xsh', 'dev/performance/corpus/typing/view_digest.xsh'),
+    'dev/tests/test-performance-corpus-frozen-witnesses.xsh': ('dev/performance/corpus/frozen_witnesses.xsh',),
     'dev/tests/test-performance-worker-dag.xsh': (
         'dev/performance/worker_dag/driver.xsh', 'dev/performance/worker_dag/worker.xsh'),
     'dev/tests/test-performance-pinned-launch.xsh': ('dev/performance/pinned_launch/launch.sh',),
@@ -562,6 +570,17 @@ class TargetTree:
                 staged.update(self.source_fixtures(path, test_dir))
         for path in DEV_FIXTURES.get(entry, ()):
             staged[path] = self.staged(path)
+            if path.endswith('.xsh'):
+                staged.update(self.closure(path))
+        if entry == 'dev/tests/test-performance-corpus-frozen-witnesses.xsh':
+            staged.update((path, self.staged(path)) for path in self.directories['dev/performance/corpus/witnesses/'])
+        if entry == 'dev/tests/test-performance-matrix.xsh':
+            matrix = self.read('dev/performance/matrix.xsh') or b''
+            for name in re.findall(rb'"((?:bench|core|dev)/[^"\s:]+\.xsh)(?::\d+)?"', matrix):
+                path = name.decode()
+                if path in self.paths:
+                    staged[path] = self.staged(path)
+            staged.update((path, self.staged(path)) for path in self.directories['dev/performance/oracle_mutants/'])
         if entry == REPOSITORY_CONTRACTS:
             staged.update((path, self.staged(path)) for path in self.paths if
                           path in REPOSITORY_CONTRACT_FIXTURES or
@@ -606,9 +625,10 @@ class TargetTree:
                 if literal.startswith(prefix):
                     literal = literal[len(prefix):]
                     break
-            parent = '{ctx.file.parent()}/'
-            if literal.startswith(parent):
-                literal = posixpath.normpath(posixpath.join(test_dir, literal[len(parent):]))
+            for parent, base in (('{ctx.file.parent()}/', test_dir), ('{ctx.file.parent().parent()}/', posixpath.dirname(test_dir))):
+                if literal.startswith(parent):
+                    literal = posixpath.normpath(posixpath.join(base, literal[len(parent):]))
+                    break
             from_core = CORE_DIR.match(literal)
             if from_core:
                 base = posixpath.dirname(test_dir)
@@ -3213,10 +3233,18 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         print(result.stderr.decode('utf-8', 'replace'))
     failures += not ok
     dev_fixtures = (
+        ('dev/tests/test-aeneas-mutate.xsh', 'test_replaces_every_occurrence_of_a_literal_and_keeps_the_rest'),
+        ('dev/tests/test-device-numbers.xsh', 'test_prints_the_major_and_minor_of_a_device_node'),
+        ('dev/tests/test-performance-corpus-spans.xsh', 'test_apply_spans_erases_the_selected_sites_in_every_file_and_prints_nothing'),
+        ('dev/tests/test-performance-corpus-tools.xsh', 'test_command_lines_refuse_as_argparse_does'),
+        ('dev/tests/test-performance-corpus-erase-sites.xsh', 'test_an_erasure_that_breaks_the_check_is_reported_with_its_first_error'),
+        ('dev/tests/test-performance-corpus-frozen-witnesses.xsh', 'test_nominal_and_membership_probe_pairs_only_erase_the_target_annotation'),
         (TEST_BENCH, 'test_anchors_round_trip_byte_for_byte'),
         ('dev/tests/test-performance-matrix.xsh', 'test_matrix_references_and_family_coverage'),
         ('dev/tests/test-performance-matrix.xsh', 'test_laputa_provenance_matches_a_faithful_checkout'),
-        ('dev/tests/test-performance-matrix.xsh', 'test_python_owned_oracles_reject_mutants'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_warm_rebuild_oracle_rejects_build'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_parallel_archive_oracle_rejects_dropped_archive'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_service_oracle_rejects_stale_pid'),
         ('dev/tests/test-performance-worker-dag.xsh', 'test_closure_shape_and_inputs_are_fixed'),
         ('dev/tests/test-performance-pinned-launch.xsh', 'test_execs_only_a_runtime_with_the_pinned_length_and_digest'),
         ('dev/tests/test-performance-fingerprint.xsh', 'test_harness_runs_end_to_end_through_a_perf_seam'),
