@@ -768,7 +768,7 @@ const Lowerer = struct {
             } else ir.none;
             rest.* = param.rest;
         }
-        var effects: ?u8 = null;
+        var effects = info.inferred_callable_effects;
         if (info.decl.effects) |declared| {
             var bits: u8 = 0;
             for (declared) |effect| bits |= @as(u8, 1) << @intCast(@intFromEnum(effect));
@@ -1006,6 +1006,7 @@ const Lowerer = struct {
             break;
         };
         function.callable_names = names;
+        function.callable_effects = info.inferred_callable_effects;
         if (info.decl.kind == .pure or info.decl.effects != null) {
             var effects: u8 = 0;
             if (info.decl.effects) |items| for (items) |item| {
@@ -2609,7 +2610,9 @@ const Lowerer = struct {
             for (parameters, 0..) |parameter, position| {
                 if (std.mem.eql(u8, parameter.name, call.named[0].name)) plan[position] = .{ .named = 0 };
             }
-        } else if (call.args.len == 1) plan[0] = .{ .positional = 0 };
+        } else {
+            for (plan[0..call.args.len], 0..) |*source, position| source.* = .{ .positional = @intCast(position) };
+        }
         return plan;
     }
 
@@ -4452,7 +4455,7 @@ const Lowerer = struct {
         return self.facts.eager_result_uses.contains(operand.id);
     }
 
-    fn closedCall(self: *Lowerer, e: *const ast.Expr, receiver_ref: check.Ref, plan: []const check.ArgSource) Error!u32 {
+    fn closedCall(self: *Lowerer, e: *const ast.Expr, receiver_ref: check.Ref, plan: ?[]const check.ArgSource) Error!u32 {
         const receiver = try self.read(receiver_ref, e.span);
         const narrowed_type = self.facts.table.view().present(self.slots.items[receiver]);
         const value = if (narrowed_type != self.slots.items[receiver]) narrowed: {
@@ -4464,7 +4467,8 @@ const Lowerer = struct {
             try self.copyInto(slot, receiver);
             break :snapshot slot;
         };
-        const args = try self.arguments(e.kind.call.args, e.kind.call.named, plan);
+        const call = e.patternArguments().?;
+        const args = try self.arguments(call.args, call.named, plan);
         var operands: std.ArrayList(u32) = .empty;
         try operands.append(self.arena, value);
         try operands.appendSlice(self.arena, args);
@@ -4527,11 +4531,7 @@ const Lowerer = struct {
         if (self.facts.closed_calls.get(e.id)) |receiver_ref| return self.closedCall(e, receiver_ref, self.facts.call_plans.get(e.id).?);
         if (self.facts.callback_receivers.get(e.id)) |receiver_ref| {
             const specialized = if (self.instance) |instance| instance.calls.contains(e.id) else false;
-            if (!specialized) {
-                const call = e.kind.call;
-                const plan: []const check.ArgSource = if (call.named.len == 1) &.{.{ .named = 0 }} else if (call.args.len == 1) &.{.{ .positional = 0 }} else &.{};
-                return self.closedCall(e, receiver_ref, plan);
-            }
+            if (!specialized) return self.closedCall(e, receiver_ref, self.facts.call_plans.get(e.id));
         }
         if (self.facts.dynamic_projections.get(e.id)) |module| {
             const receiver = try self.read(module, e.span);
@@ -6208,7 +6208,7 @@ const Lowerer = struct {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
-                if (self.facts.builtins[inner.id] == .process_run or self.facts.builtins[inner.id] == .result_context) {
+                if (self.facts.builtins[inner.id] == .process_run or self.facts.builtins[inner.id] == .result_context or self.facts.closed_calls.contains(inner.id)) {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }

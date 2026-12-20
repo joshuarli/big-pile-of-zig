@@ -1240,7 +1240,7 @@ const ResultFailure = struct {
     annotations: ?*FailureAnnotations = null,
     typed_string: bool = false,
     typed_null: bool = false,
-    nested_result: ?Slot = null,
+    typed_payload: ?Slot = null,
     recovered_variant: ?ErrorVariantIdentity = null,
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
     cli_stop: ?CliExit = null,
@@ -1643,7 +1643,7 @@ fn carriesResource(value: Slot) bool {
         .stream, .process_handle, .net_job, .tcp_listener, .tcp_connection => return true,
         .result_ok => |ok| return if (ok) |payload| carriesResource(payload.value) else false,
         .result_fail => |failure| {
-            if (failure.nested_result) |nested| if (carriesResource(nested)) return true;
+            if (failure.typed_payload) |nested| if (carriesResource(nested)) return true;
             return errorCarriesResource(failure.typed, failure.annotations);
         },
         .typed_error => |typed| typed.fields,
@@ -3201,7 +3201,7 @@ const Machine = struct {
                 },
                 .result_ok => |ok| if (ok) |box| .{ @as(*const [1]Slot, &box.value), @intFromPtr(box) } else .{ &.{}, 0 },
                 .result_fail => |failure| result: {
-                    if (failure.nested_result) |nested| try remaining.append(self.heap, nested);
+                    if (failure.typed_payload) |nested| try remaining.append(self.heap, nested);
                     if (failure.typed) |typed| try remaining.append(self.heap, .{ .typed_error = typed });
                     if (failure.annotations) |notes| if (notes.cause) |*cause| break :result .{ @as(*const [1]Slot, cause), @intFromPtr(failure) };
                     break :result .{ &.{}, 0 };
@@ -3480,7 +3480,7 @@ const Machine = struct {
                 failure.refs -= 1;
                 if (failure.refs == 0) {
                     if (failure.typed) |value| self.release(.{ .typed_error = value });
-                    if (failure.nested_result) |value| self.release(value);
+                    if (failure.typed_payload) |value| self.release(value);
                     if (failure.annotations) |annotations| self.releaseAnnotations(annotations);
                     if (failure.detail == .text) self.release(.{ .str = failure.detail.text });
                     if (failure.owned_module_path) |path| self.release(.{ .str = path });
@@ -3726,7 +3726,7 @@ const Machine = struct {
         if (annotations) |value| value.refs += 1;
         const path = if (prior.owned_module_path) |value| share(.{ .str = value }).str else null;
         const context = if (prior.owned_module_context) |value| share(.{ .str = value }).str else null;
-        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .nested_result = if (prior.nested_result) |value| share(value) else null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .payload_span = prior.payload_span, .calls = calls, .traced_completion = prior.traced_completion, .rendered_trace = prior.rendered_trace, .refs = 1 };
+        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .typed_payload = if (prior.typed_payload) |value| share(value) else null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .payload_span = prior.payload_span, .calls = calls, .traced_completion = prior.traced_completion, .rendered_trace = prior.rendered_trace, .refs = 1 };
         failure.plan_shutdown = prior.plan_shutdown;
         failure.test_kind = prior.test_kind;
         return failure;
@@ -4100,11 +4100,11 @@ const Machine = struct {
                 const traced = if (failure.rendered_trace) |rendered| try self.arena.dupe(u8, rendered) else null;
                 const typed = if (failure.typed) |typed| (try self.transferSlot(.{ .typed_error = typed }, span)).typed_error else null;
                 errdefer if (typed) |payload| self.release(.{ .typed_error = payload });
-                const nested_result = if (failure.nested_result) |nested| try self.transferSlot(nested, span) else null;
-                errdefer if (nested_result) |nested| self.release(nested);
+                const typed_payload = if (failure.typed_payload) |nested| try self.transferSlot(nested, span) else null;
+                errdefer if (typed_payload) |nested| self.release(nested);
                 const annotations = if (failure.annotations) |metadata| try self.transferAnnotations(metadata, span) else null;
                 copy.* = failure.*;
-                copy.nested_result = nested_result;
+                copy.typed_payload = typed_payload;
                 copy.refs = 1;
                 copy.detail = detail;
                 copy.owned_module_path = path;
@@ -21818,7 +21818,7 @@ const Machine = struct {
                     break :blk typed.fields;
                 },
                 .result_fail => |failure| {
-                    if (failure.nested_result) |nested| try self.include(nested, level + 1);
+                    if (failure.typed_payload) |nested| try self.include(nested, level + 1);
                     if (failure.typed) |typed| try self.include(.{ .typed_error = typed }, level + 1);
                     if (failure.annotations) |notes| if (notes.cause) |cause| try self.include(cause, level + 1);
                     return;
@@ -23124,7 +23124,7 @@ const Machine = struct {
                     failure.* = switch (s[inst.b]) {
                         .none => .{ .detail = .{ .text = .{ .bytes = "", .obj = null } }, .typed_string = true, .typed_null = true, .refs = 1 },
                         .str => .{ .detail = .{ .text = share(s[inst.b]).str }, .typed_string = true, .refs = 1 },
-                        .result_ok, .result_fail => .{ .detail = FailureDetail.fromText(""), .nested_result = share(s[inst.b]), .refs = 1 },
+                        .result_ok, .result_fail, .pure_handle, .proc_handle => .{ .detail = FailureDetail.fromText(""), .typed_payload = share(s[inst.b]), .refs = 1 },
                         .typed_error => |value| try self.typedErrorFailure(value),
                         else => unreachable,
                     };
@@ -23144,7 +23144,7 @@ const Machine = struct {
                     const view: ir.types.View = .{ .descs = self.p.types };
                     const value: Slot = if (ty == .null and failure.typed_null)
                         .none
-                    else if (failure.nested_result) |nested|
+                    else if (failure.typed_payload) |nested|
                         nested
                     else if (view.present(ty) == .str)
                         if (failure.typed_null) .none else .{ .str = failure.detail.text }
@@ -24954,7 +24954,7 @@ const Machine = struct {
                     .result_ok => |success| if (success) |value| self.holds(value.value, result.item) else self.holds(.unit, result.item),
                     .result_fail => |failure| if (result.failure == .null)
                         failure.typed_null
-                    else if (failure.nested_result) |nested|
+                    else if (failure.typed_payload) |nested|
                         self.holds(nested, result.failure)
                     else if (view.present(result.failure) == .str)
                         failure.typed_string and (!failure.typed_null or view.isOptional(result.failure))
@@ -29211,9 +29211,9 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .pure_handle => |target| target == b.pure_handle,
         .proc_handle => |target| target == b.proc_handle,
         .result_ok => |v| valuesEqual(if (v) |value| value.value else .unit, if (b.result_ok) |other| other.value else .unit),
-        .result_fail => |v| if (v.nested_result) |nested|
-            if (b.result_fail.nested_result) |other| valuesEqual(nested, other) and annotationsEqual(v.annotations, b.result_fail.annotations) else false
-        else if (b.result_fail.nested_result != null)
+        .result_fail => |v| if (v.typed_payload) |nested|
+            if (b.result_fail.typed_payload) |other| valuesEqual(nested, other) and annotationsEqual(v.annotations, b.result_fail.annotations) else false
+        else if (b.result_fail.typed_payload != null)
             false
         else
             v.typed_null == b.result_fail.typed_null and annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),

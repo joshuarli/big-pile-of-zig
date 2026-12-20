@@ -44,13 +44,13 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     defer gpa.free(typed_errors);
     @memset(typed_errors, false);
     const type_view: ir.types.View = .{ .descs = p.types, .typed_errors = typed_errors };
-    const module_references = try gpa.alloc(bool, p.types.len);
-    defer gpa.free(module_references);
+    const opaque_references = try gpa.alloc(bool, p.types.len);
+    defer gpa.free(opaque_references);
     const nominal_references = try gpa.alloc(bool, p.types.len);
     defer gpa.free(nominal_references);
     for (p.types, 0..) |descriptor, i| {
         typed_errors[i] = type_view.descriptorContainsTypedError(descriptor);
-        module_references[i] = descriptorContainsModuleReference(descriptor, module_references[0..i]);
+        opaque_references[i] = descriptorContainsOpaqueReference(descriptor, opaque_references[0..i]);
         nominal_references[i] = descriptorContainsNominal(descriptor, nominal_references[0..i]);
     }
     for (p.functions, 0..) |f, fi| {
@@ -61,7 +61,7 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
             return fail(index, f.code.len - 1, "control falls off the end of the function");
         }
         for (0..f.code.len) |ii| {
-            if (try checkInst(gpa, p, f, ii, typed_errors, module_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
+            if (try checkInst(gpa, p, f, ii, typed_errors, opaque_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
         }
         if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (deferTemporaryUse(p, f)) |at| return fail(index, at, "defer temporary used outside its action");
@@ -117,9 +117,12 @@ fn invalidTraceStage(gpa: std.mem.Allocator, p: ir.Program, view: ir.types.View)
     return null;
 }
 
-fn descriptorContainsModuleReference(descriptor: ir.types.Desc, earlier: []const bool) bool {
+fn descriptorContainsOpaqueReference(descriptor: ir.types.Desc, earlier: []const bool) bool {
     return switch (descriptor) {
-        .module_handle, .loaded_module, .module_callable => true,
+        .module_handle, .loaded_module, .module_callable, .callable => true,
+        .@"union" => |members| for (members) |member| {
+            if (earlier[@intFromEnum(member)]) break true;
+        } else false,
         .nominal_record => |nominal_type| earlier[@intFromEnum(nominal_type.base)],
         .cli_reset_list => |option| earlier[@intFromEnum(option.list())],
         .list, .nonempty, .stream, .result, .optional => |child| earlier[@intFromEnum(child)],
@@ -836,7 +839,7 @@ fn isAssertionFamily(view: ir.types.View, id: u32) bool {
     return family == .error_family and @import("types.zig").isAssertionErrorFamily(family.error_family);
 }
 
-fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, module_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
+fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, opaque_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
     const inst = p.code[f.code.start + offset];
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
@@ -1464,7 +1467,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (callee.worker_slots != null or (signature.pure and callee.kind != .pure) or (!signature.pure and callee.kind != .proc)) return "bad callable kind";
             if (s.table().supportsPureErasure(signature) and callee.call_entrypoints == null) return "missing Pure entry points";
             const unit_completion = callee.kind == .proc and callee.ret == .unit and switch (s.table().desc(signature.ret)) { .result => |payload| payload == .unit, else => false };
-            if (callee.params != signature.params.len or callee.callable_names.len != signature.params.len or (callee.ret != signature.ret and !unit_completion)) return "bad callable signature";
+            if (callee.params != signature.params.len or callee.callable_names.len != signature.params.len or (!unit_completion and !s.table().callableReturnFits(callee.ret, signature.ret))) return "bad callable signature";
             if (signature.effects) |effects| if (callee.callable_effects == null or callee.callable_effects.? & ~effects != 0) return "bad callable effects";
             for (signature.params, callee.callable_names, 0..) |param, name, index| {
                 if (!std.mem.eql(u8, param.name, name) or p.slot_types[callee.slots.start + index] != param.ty) return "bad callable parameter";
@@ -1586,7 +1589,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 if (mode != .require or source != .any or dst == .any or s.table().moduleCallType(dst, .parameter) == null) return "bad Any requirement";
             } else if (inst.d != ir.none and inst.d != ir.schema_unwrapped) return "bad Any requirement";
             const failure = s.table().desc(source) == .failure or s.table().desc(source) == .error_family;
-            if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record) and !failure) or dst == .unit or s.table().isOpaqueReference(dst) or module_references[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";
+            if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record) and !failure) or dst == .unit or s.table().isOpaqueReference(dst) or opaque_references[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";
             break :blk;
         },
         .text_convert => {
@@ -2180,7 +2183,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (!s.table().valid(member) or s.table().desc(member) == .nonempty) return "bad is_type member";
             const module_test = from == .any and s.table().desc(member) == .module_handle;
             const nominal_member = s.table().isUnion(from) and s.table().nominal(member) != null;
-            if ((!module_test and (s.table().isOpaqueReference(member) or module_references[@intFromEnum(member)])) or
+            if ((!module_test and (s.table().isOpaqueReference(member) or opaque_references[@intFromEnum(member)])) or
                 (nominal_references[@intFromEnum(member)] and !nominal_member)) return "bad is_type member";
             switch (s.table().desc(from)) {
                 .@"union" => |members| if (std.mem.indexOfScalar(ir.Type, members, member) == null) return "is_type tests for a type that is not a member",
