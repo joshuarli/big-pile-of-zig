@@ -15837,6 +15837,12 @@ const Checker = struct {
 
     fn valuePipelineType(self: *Checker, expression: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
         if (!self.runnableNamedStageCallback(pipeline.named_callback)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        if (pipeline.stage.stopOn() != null) if (pipeline.named_callback) |callback| {
+            const target = self.callableAliasTarget(callback) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            const decl = self.facts.funcs[target].decl;
+            if (decl.kind != .pure or decl.params.len != 1 or try self.declarationSignature(target) == null)
+                return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        };
         const statements = pipeline.body.stmts;
         const observes = pipeline.stage == .each or pipeline.stage == .tee;
         if (statements.len == 0 and !observes) return self.unsupportedTypeExpr(expression, "the `|>` operator");
