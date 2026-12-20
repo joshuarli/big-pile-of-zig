@@ -17082,7 +17082,10 @@ const Checker = struct {
         var needs_uint_check = false;
         for (items[1..]) |item| {
             if (item.kind == .list) self.list_expected = inferred;
-            const actual = try self.listItemType(item, null, scope);
+            const actual = if (isErrorConstructor(item) and self.facts.table.desc(inferred) == .result and !self.facts.table.isOpen(inferred))
+                try self.checkExprExpected(item, inferred)
+            else
+                try self.listItemType(item, null, scope);
             if (inferred == .uint and actual == .int) {
                 needs_uint_check = true;
                 continue;
@@ -25750,7 +25753,8 @@ const Checker = struct {
                 const branch = if (self.ctx.result_branch) |site| if (site.expression == e.id) site.span else null else null;
                 if (branch != null or argument_expr.kind == .method or argument_expr.kind == .call or argument_expr.kind == .field or
                     argument_expr.kind == .if_expr or argument_expr.kind == .if_let_expr or
-                    argument_expr.kind == .binary or argument_expr.kind == .string or argument_expr.kind == .int or argument_expr.kind == .name)
+                    argument_expr.kind == .binary or argument_expr.kind == .string or argument_expr.kind == .int or
+                    argument_expr.kind == .null or argument_expr.kind == .name)
                 {
                     const failure = try self.checkExpr(call.args[0]);
                     if (failure == .poison) return .poison;
@@ -25781,7 +25785,7 @@ const Checker = struct {
                         try self.rejectResultBranch(e.span, join, wanted, wanted_desc.result, failure);
                         return .poison;
                     }
-                    if (argument_expr.kind == .string or argument_expr.kind == .int) {
+                    if (argument_expr.kind == .string or argument_expr.kind == .int or argument_expr.kind == .null) {
                         const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
                             try self.typeName(wanted), try self.typeName(wanted_desc.result), try self.typeName(failure),
                         });

@@ -4697,6 +4697,52 @@ test "CRLF end positions exclude the carriage return" {
     try testing.expectEqual(@as(u32, 2), position.column);
 }
 
+test "conventional forms infer the missing success type only for fresh list errors" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let xs = [Ok(1), Err(error.failure("x")), Err(error.failure("y"))]
+        \\for r in xs { match r { Ok(v) => print $v; Err(e) => print ${e.message} } }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\nx\ny\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    for ([_][]const u8{
+        "let bad: Result[Unit] = Err(error.failure(\"x\"))\nlet xs = [Ok(1), bad]\n",
+        "let xs = [Ok(1), Err(error.failure(\"x\")), Ok(())]\n",
+        "let xs = [Ok(1), Err(\"x\")]\n",
+        "let xs = [Ok(1), Err(null)]\n",
+        "let x: Result[Int] = Err(null)\n",
+    }) |source| try expectDiagnostic(arena, source, "check.type-mismatch");
+}
+
+test "conventional forms distinguish declared type closes from expression comparisons" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let xs: List[List[Int>>=[[1]]
+        \\print ${xs[0][0] > 0} ${1 >= 0}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("true true\n", ran.stdout);
+    const wrong_close = "type arguments close with `]`, not `>`";
+    for ([_][3][]const u8{
+        .{ "let any: Any = [1]\nlet listed = any is List[Int>\n", wrong_close, "]" },
+        .{ "let any: Any = [[1]]\nlet listed = any is List[List[Int>>\n", wrong_close, "]]" },
+        .{ "let xs: List[Int>> = [1]\n", "`>>` closes two type argument lists, but only one is open", "" },
+        .{ "let xs: List[Int>=[1]\n", wrong_close, "] =" },
+    }) |case| {
+        const result = try zxsh.prepare(arena, "bad.xsh", case[0], .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqualStrings("parse.expected-token", result.rejected.diagnostics[0].code);
+        try testing.expectEqualStrings(case[1], result.rejected.diagnostics[0].message);
+        if (case[2].len != 0) try testing.expectEqualStrings(case[2], result.rejected.diagnostics[0].fix_edit.?.replacement);
+    }
+}
+
 test "empty parentheses are Unit in expressions, result payloads and match arms" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
