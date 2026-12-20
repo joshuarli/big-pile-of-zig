@@ -3771,6 +3771,18 @@ test "the verifier checks returned stream construction" {
     try expectRejected(arena, m.program(), "bad result stream success");
 }
 
+test "fatal collection reports the pure source expression before the caller" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure collect_values(values: Result[List[Int]]) -> List[Int] { values |> collect }
+        \\proc bad() [error] -> Result[List[Int]] { fail "outer" }
+        \\print ${collect_values(bad()).len()}
+    , &.{});
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[runtime.error]: outer\n  t.xsh:1:63\n") != null);
+    try testing.expectEqual(@as(usize, 0), ran.stats.live_bytes);
+}
+
 test "the verifier confines fatal propagation to pure functions" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
