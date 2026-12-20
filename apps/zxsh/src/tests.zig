@@ -1324,6 +1324,32 @@ test "text and byte repetition preserve slices and reject oversized results" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "unit result fallback skips the handler on success and propagates typed failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Step = Bad(message: Str)
+        \\pure step(fail: Bool) -> Result[Unit, Step] {
+        \\  if fail { return Err(Step.Bad("stopped")) }
+        \\}
+        \\pure length(fail: Bool) -> Int {
+        \\  step(fail) ?? { |_|
+        \\    step(true)
+        \\    step(false)?
+        \\  }
+        \\  1
+        \\}
+        \\print ${length(false)}
+        \\let caught = try { length(true) }
+        \\print ${caught is Err(_)}
+        \\print ${length(true)}
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("1\ntrue\n", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "Step.Bad: stopped") != null);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "plain propagation and fallback evaluate the receiver once and skip the alternative" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -8585,10 +8585,14 @@ const Lowerer = struct {
         };
         self.body.items[branch].c = self.here();
         if (dst == ir.none) return dst;
-        const origin = if (is_result) try self.spanPair(lhs_expr.span, lhs_expr.span) else try self.span(lhs_expr.span);
         const payload = self.facts.table.view().fallbackPayload(source_type).?;
         const held = if (payload == self.slots.items[dst]) dst else try self.temp(payload);
-        try self.emit(.{ .op = if (is_result) .result_value else .unwrap, .a = held, .b = lhs, .span = origin });
+        if (is_result and payload == .unit) {
+            try self.emit(.{ .op = .const_unit, .a = held });
+        } else {
+            const origin = if (is_result) try self.spanPair(lhs_expr.span, lhs_expr.span) else try self.span(lhs_expr.span);
+            try self.emit(.{ .op = if (is_result) .result_value else .unwrap, .a = held, .b = lhs, .span = origin });
+        }
         if (held != dst) try self.copyInto(dst, held);
         if (skip) |jump| self.patchTarget(jump, self.here());
         return dst;
