@@ -21586,6 +21586,7 @@ test "raw trace follows the signal hook through shutdown and escalation" {
             .cwd = .{ .dir = tmp.dir },
         });
         try testing.expectEqual(std.process.Child.Term{ .exited = if (repeat) 128 + @intFromEnum(std.posix.SIG.USR1) else 0 }, result.term);
+        try testing.expectEqual(@as(usize, @intFromBool(repeat)), std.mem.count(u8, result.stderr, "signal USR1 escalated cleanup after USR1"));
         var events = std.mem.tokenizeScalar(u8, result.stderr, '\n');
         for ([_][]const u8{ "signal.received", "signal.hook.enter", "signal.escalate", "signal.hook.exit", "signal.forward" }) |kind| {
             if (!repeat and std.mem.eql(u8, kind, "signal.escalate")) continue;

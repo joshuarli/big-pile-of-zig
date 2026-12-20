@@ -20414,11 +20414,9 @@ const Machine = struct {
                         if (cleanup_hook) {
                             if (self.decidedEntryOutcome()) |outcome| {
                                 if (!job.hook_return and status != 0) {
+                                    if (!self.hook_escalated) try self.host.err.print("signal {s} hook ended cleanup with status {d}\n", .{ ir.hookSignalName(self.running_hook), status });
                                     self.unwinds.items[outcome].mode = .{ .halt = status };
-                                    const target = self.activeAction().?;
-                                    const action = self.unwinds.items[target];
-                                    const base = if (self.frames.items.len == action.owner + 1) action.action_base else self.frames.items[self.frames.items.len - 1].cleanup_base;
-                                    try self.beginUnwind(.{ .interrupt_action = target }, base);
+                                    try self.interruptAction(self.activeAction().?);
                                 }
                             } else {
                                 self.shutdown_exit = status;
@@ -20709,6 +20707,19 @@ const Machine = struct {
 
     const SignalEvent = enum { received, enter, exit, escalate, forward };
 
+    fn interruptAction(self: *Machine, target: usize) Error!void {
+        const action = self.unwinds.items[target];
+        const base = if (self.frames.items.len == action.owner + 1) action.action_base else self.frames.items[self.frames.items.len - 1].cleanup_base;
+        try self.beginUnwind(.{ .interrupt_action = target }, base);
+    }
+
+    fn reportEscalation(self: *Machine) Error!void {
+        self.hook_escalated = true;
+        const primary = ir.hookSignalFromNumber(shutdown.primary.load(.acquire)) orelse return;
+        const second = ir.hookSignalFromNumber(shutdown.escalation.load(.acquire)) orelse return;
+        try self.host.err.print("signal {s} escalated cleanup after {s}\n", .{ ir.hookSignalName(second), ir.hookSignalName(primary) });
+    }
+
     fn traceSignal(self: *Machine, event: SignalEvent, signal: ir.HookSignal, at: u32) Error!void {
         const trace = self.host.trace orelse return;
         if (!trace.raw or trace.format == .flamegraph or at == ir.none) return;
@@ -20891,9 +20902,15 @@ const Machine = struct {
             if (self.hook_frame != null) {
                 self.forwardOverdueHook();
                 if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) {
-                    self.hook_escalated = true;
+                    try self.reportEscalation();
                     try self.traceSignal(.escalate, self.running_hook, self.shutdownSpan());
                     return .{ .exit = .{ .status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire)), .span = self.frames.items[self.frames.items.len - 1].call_span } };
+                }
+            } else if (self.shutdown_handled and !self.hook_escalated and shutdown.escalated()) {
+                if (self.activeAction()) |target| {
+                    try self.reportEscalation();
+                    try self.interruptAction(target);
+                    return .next;
                 }
             }
             const frame = &self.frames.items[self.frames.items.len - 1];
