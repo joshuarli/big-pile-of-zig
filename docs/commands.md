@@ -509,9 +509,23 @@ of native compatibility. Require both comparisons to pass, both receipts to
 qualify and all three binary hashes to match the native runs. A directly
 supplied runner produces exploratory evidence only.
 
-To protect new Linux matches while compatibility still fails, run the full
-`./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
-twice in the same clean checkout and fixture. Keep the build cache intact.
+For each integration batch, activate the [Buildlib environment](#buildlib-fleet-checks)
+and prepare the [Repomod fixture](#repomod-fleet-checks). Run the full gate
+twice in the same clean Linux checkout and fixture. Keep the build cache intact.
+
+```sh
+./zig build zxsh-qualify -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe \
+  -Dzxsh-buildlib="$BUILDLIB_REPO" -Dzxsh-repomod="$STUFF_REPO" \
+  -Dzxsh-repomod-tools="$REPOMOD_TOOLS"
+```
+
+The `zxsh-qualify` step requires all three checkout and fixture options before
+running `zxsh-parity` with both fleet gates. Check each result independently.
+For cold CLI samples and child lifecycle checks,
+use the [experimental comparison](zxsh-fleet.md). Rust remains the default.
+
+To protect new Linux matches while compatibility still fails, follow the
+promotion procedure below.
 Use the two native run IDs printed by the gate, oldest first, without
 the `.json` extension.
 
@@ -546,8 +560,9 @@ the host. Use the Linux fixture configured for `zxsh-parity` and run
   -Dzxsh-repomod="$STUFF_REPO" -Dzxsh-repomod-tools="$REPOMOD_TOOLS"
 ```
 
-Pass both options to `zxsh-parity` to include the same gate alongside
-any selected Buildlib check. Selecting either option requires the other.
+Use `zxsh-qualify` for integration. Focused `zxsh-parity` runs can also include
+Repomod alongside any selected Buildlib check. Selecting either Repomod
+option requires the other.
 This opt-in check uses the ReleaseSafe parity binaries and leaves the
 production Rust runtime unchanged. Each run exports the full pinned
 tree into a new directory and removes the export on exit. The printed
