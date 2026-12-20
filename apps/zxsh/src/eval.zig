@@ -25790,6 +25790,7 @@ const Machine = struct {
         const io = self.host.io;
         var child = handle.child orelse return;
         handle.child = null;
+        defer child.deinit(io);
         self.clearSpawnInput(handle);
         handle.unlink();
         defer self.settleObservation(handle);
@@ -25800,9 +25801,13 @@ const Machine = struct {
         if (child.tryWait() == null) {
             const grace: std.Io.Timeout = .{ .deadline = timeoutDeadline(io, grace_ms).? };
             const finished = child.waitChecking(io, grace, handle.relay.checkpoint()) catch null;
-            if (finished == null) _ = child.killGroup(io) catch null;
+            if (finished == null) {
+                _ = child.killGroup(io) catch null;
+                return;
+            }
         }
-        child.deinit(io);
+        // Background jobs may ignore SIGINT even after their group leader exits.
+        if (child.status.pgid != null and (handle.relay.signal != 0 or self.shutdown_handled)) child.status.sendGroupKill();
     }
 
     fn stopLiveHandles(self: *Machine) void {

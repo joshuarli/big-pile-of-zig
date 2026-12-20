@@ -24213,6 +24213,33 @@ test "shutdown during time.measure unwinds through try and temporary cleanup" {
     try testing.expectEqualStrings("cleanup\n", ran.stderr);
 }
 
+test "interrupt cleanup stops background jobs after their group leader exits" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "hook.xsh", .data =
+        \\on SIGINT [process] { exit 42 }
+        \\let script = r"""trap 'exit 0' INT
+        \\(sleep 1; echo escaped) &
+        \\kill -INT "$PPID"
+        \\wait
+        \\"""
+        \\let child = spawn process.command_argv("sh", ["sh", "-c", script])?
+        \\let _ = wait child?
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const ran = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "hook.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 42 }, ran.term);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "a failed signal hook interrupting a command exits through error cleanup" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
