@@ -84,6 +84,7 @@ import sys
 import tempfile
 import time
 import tomllib
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -171,6 +172,33 @@ SWEEP_WALL_CLOCK = {
 SWEEP_CONCURRENT_STDERR = {
     'docs/snippets/spec/35-spawn-wait.xsh',
 }
+BACKUP_SCRIPT = 'docs/snippets/tour/07-backup.xsh'
+TAR_PARENT = (b'tar: ', b"Removing leading `/' from member names", b'\n',
+              b'tar: ', b'/var/lib/app: Cannot stat', b': No such file or directory', b'\n')
+TAR_CHILD = (b'tar (child): ', b'/backups/app.tgz: Cannot open', b': No such file or directory', b'\n',
+             b'tar (child): ', b'Error is not recoverable: exiting now', b'\n')
+TAR_BROKEN_PIPE = b'tar: /backups/app.tgz: Cannot write: Broken pipe\n'
+
+
+def backup_stderr(data: bytes) -> bytes:
+    # GNU tar and its compressor share stderr until the parent reports the child status.
+    offsets = {(0, 0, 0)}
+    for _ in range(len(TAR_PARENT) + len(TAR_CHILD)):
+        following = set()
+        for parent, child, pos in offsets:
+            if parent < len(TAR_PARENT) and data.startswith(TAR_PARENT[parent], pos):
+                following.add((parent + 1, child, pos + len(TAR_PARENT[parent])))
+            if child < len(TAR_CHILD) and data.startswith(TAR_CHILD[child], pos):
+                following.add((parent, child + 1, pos + len(TAR_CHILD[child])))
+        offsets = following
+    for _, _, pos in offsets:
+        if data.startswith(TAR_BROKEN_PIPE, pos):
+            pos += len(TAR_BROKEN_PIPE)
+        if data.startswith(b'tar: Child returned status 2\n', pos):
+            return b''.join(TAR_PARENT + TAR_CHILD) + data[pos:]
+    return data
+
+
 WALL_CLOCK_LINE = re.compile(rb'^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d [A-Z]{3,5} \d{4}$', re.MULTILINE)
 
 
@@ -436,10 +464,16 @@ TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 DEV_FIXTURES = {
+    'tests/xsh/tooling-trace.xsh': (
+        'tests/fixtures/runtime/observed-module.xsh',
+        'tests/fixtures/runtime/par-map-rendezvous.xsh',
+        'tests/fixtures/runtime/trace-many-calls.xsh',
+    ),
     TEST_ROUTE: ('bench/codemode/harness_xsh/tests/muse-reply.jsonl', 'bench/codemode/harness/fixtures.py',
                  'bench/codemode/harness/service.mjs', 'bench/codemode/harness_xsh/fixture_host.py'),
     'dev/tests/test-aeneas-mutate.xsh': ('xsht-config.ini',),
     'dev/tests/test-device-numbers.xsh': ('xsht-config.ini',),
+    'dev/tests/test-jq-score.xsh': ('showcase/jq.xsh',),
     'dev/tests/test-locale-metadata.xsh': ('src/modules/locale/data.json',),
     'dev/tests/test-performance-abstraction.xsh': (
         'dev/performance/abstraction/local-return-b.xsh', 'dev/performance/abstraction/record-b.xsh',
@@ -456,6 +490,7 @@ DEV_FIXTURES = {
     'dev/tests/test-performance-worker-dag.xsh': (
         'dev/performance/worker_dag/driver.xsh', 'dev/performance/worker_dag/worker.xsh'),
     'dev/tests/test-performance-pinned-launch.xsh': ('dev/performance/pinned_launch/launch.sh',),
+    'dev/tests/test-performance-profile-bench.xsh': ('bench/stdlib-port/cold_trivial.xsh',),
     'dev/tests/test-performance-fingerprint.xsh': (
         'dev/performance/cli/fingerprint.xsh', 'dev/performance/fingerprint/confined-read.xsh',
         'dev/performance/fingerprint/confined-stream.xsh', 'dev/performance/fingerprint/path-hash.xsh',
@@ -634,7 +669,9 @@ class TargetTree:
         if entry == TEST_BENCH:
             staged.update(self.closure('dev/main.xsh'))
             for path in ('dev/main.xsh', 'dev/images.lock', 'dev/performance/anchors.json', 'Cargo.toml',
-                         'rust-toolchain.toml', 'xsht-config.ini'):
+                         'rust-toolchain.toml', 'xsht-config.ini', 'dev/tests/test-consolidation-fixtures.xsh',
+                         'dev/tests/test-consolidation-harness.xsh', 'dev/tests/test-consolidation-prepare.xsh',
+                         'dev/tests/test-stdlib-port.xsh'):
                 staged[path] = self.staged(path)
         if entry == TEST_CHECK_INVENTORY:
             staged.update((path, self.staged(path)) for path in self.paths if
@@ -1043,6 +1080,7 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
     overflow = False
 
     def drain(wait: float) -> None:
+        nonlocal overflow
         for key, _ in selector.select(wait):
             stream = key.fileobj
             try:
@@ -1054,6 +1092,9 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
                 continue
             room = OUTPUT_LIMIT + 1 - len(buffers[stream])
             buffers[stream] += chunk[:max(room, 0)]
+            if not overflow and len(buffers[stream]) > OUTPUT_LIMIT:
+                problems.append(f'{names[stream]} exceeded {OUTPUT_LIMIT} bytes while running')
+                overflow = True
 
     try:
         for stream in buffers:
@@ -1061,11 +1102,6 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
             selector.register(stream, selectors.EVENT_READ)
         while True:
             drain(0.02)
-            for stream, data in buffers.items():
-                if len(data) > OUTPUT_LIMIT:
-                    problems.append(f'{names[stream]} exceeded {OUTPUT_LIMIT} bytes while running')
-                    overflow = True
-                    break
             now = time.monotonic()
             if child.poll() is not None and exited_at is None:
                 exited_at = now
@@ -1086,11 +1122,19 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
                 problems.append('left processes running after forced cleanup')
         else:
             settled = time.monotonic() + SETTLE
-            while group_alive(child.pid) and time.monotonic() < settled:
+            while not overflow and group_alive(child.pid) and time.monotonic() < settled:
                 drain(0.02)
-            if group_alive(child.pid):
+            # Capture and archive probes deliberately outlive the leader in
+            # separate groups. Keep them inside the original watchdog.
+            sibling_deadline = min(deadline, time.monotonic() + 3 * SETTLE)
+            siblings = session_groups(child.pid)
+            while siblings and not overflow and not group_alive(child.pid) and time.monotonic() < sibling_deadline:
+                drain(0.05)
+                siblings = session_groups(child.pid)
+            if group_alive(child.pid) or siblings:
                 problems.append('left processes running after exit')
-                stop_session(child)
+                if not stop_session(child):
+                    problems.append('left processes running after forced cleanup')
         end = time.monotonic() + SETTLE
         while selector.get_map() and time.monotonic() < end:
             drain(0.02)
@@ -1109,7 +1153,7 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
     ended_at = exited_at if exited_at is not None else now
     return ProcessOutput(status, bytes(buffers[child.stdout][:OUTPUT_LIMIT]),
                          bytes(buffers[child.stderr][:OUTPUT_LIMIT]), ended_at - started,
-                         timed_out and cleanup_verified)
+                         timed_out and cleanup_verified and not overflow)
 
 
 def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], workdir: Path, timeout: float,
@@ -1368,6 +1412,8 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
             observation.stdout = WALL_CLOCK_LINE.sub(b'<wall clock>', observation.stdout)
     if concurrent_stderr and sorted(ref.stderr) == sorted(cand.stderr):
         cand.stderr = ref.stderr
+    if case.source == 'xsh:' + BACKUP_SCRIPT and backup_stderr(ref.stderr) == backup_stderr(cand.stderr):
+        cand.stderr = ref.stderr
     cli_command = case.args[0] if case.mode == 'xsht-cli' and case.args else None
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
                  tests=case.mode == 'xsht-test' or cli_command == 'test',
@@ -1605,7 +1651,7 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
     for path in SWEEP_UNMEASURED:
         if path not in paths:
             die(f'unmeasured sweep file {path} is not in the sweep at {target}')
-    for path in SWEEP_WALL_CLOCK | SWEEP_CONCURRENT_STDERR:
+    for path in SWEEP_WALL_CLOCK | SWEEP_CONCURRENT_STDERR | {BACKUP_SCRIPT}:
         if path not in paths:
             die(f'sweep file {path}, compared under a named rule, is not in the sweep at {target}')
     for path in paths:
@@ -1775,6 +1821,58 @@ def captured_differences(reference: Path, captures: list[tuple[Path, dict]]) -> 
     return differences_by_id, elapsed
 
 
+def same_nested_diagnostics(before: Path, after: Path) -> bool:
+    """Compare entire invocation sequences under fresh per-test roots."""
+    def sequence(root: Path) -> list[tuple]:
+        records = json.loads((root / 'zxsh-invocations.json').read_text(encoding='utf-8'))
+        rows = []
+        for record in records:
+            source = Path(record['source'])
+            if not source.is_absolute() or source.is_symlink() or not source.is_file() or record.get('preparation_refused'):
+                return []
+            relative = source.resolve(strict=True).relative_to(root.resolve(strict=True))
+            script = source.read_bytes().replace(os.fsencode(root), b'<test>').replace(os.fsencode(root.parent.parent), b'<cwd>')
+            inputs = json.dumps([record['argv'], record['environment'], record['expected_status'],
+                                 record['expected_stderr'], record['inherited_environment_changed']],
+                                sort_keys=True).replace(str(root), '<test>').replace(str(root.parent.parent), '<cwd>')
+            diagnostics = primary_diagnostics(bytes.fromhex(record['stderr_hex']), root)
+            if any(not path.startswith('<test>/') or path == f'<test>/{relative}'
+                   for _, path, _, _ in diagnostics):
+                return []
+            rows.append((relative, script, inputs, record['termination'], record['status'], diagnostics))
+        return rows
+
+    try:
+        candidate = sequence(before)
+        return any(row[-1] for row in candidate) and candidate == sequence(after)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def replay_nested_test(reference: Path, runner: Path, case_id: str, files: dict[str, Staged],
+                       base: Path, original: Path) -> bool:
+    """Replay the fixture writes in order with Rust handling every nested script."""
+    path = case_id.split('::', 1)[0]
+    base.mkdir()
+    tool = base / 'zxsht'
+    os.link(runner, tool)
+    (base / 'zxsh').symlink_to(reference)
+    xsht = reference.with_name('xsht')
+    (base / 'xsht').symlink_to(xsht)
+    events = base / 'events.jsonl'
+    linked = linked_fixture_tools(fixture_tools_needed(files, fixture_tools()), fixture_tools())
+    result = observe_tool(tool, ['test', '--keep-temp', '--events-jsonl', str(events), '--exact-id', case_id],
+                          Case(f'native/{path}', f'xsh:{path}', []), files, base / 'work',
+                          NATIVE_REFERENCE_TIMEOUT, tools={'xsh': reference, 'xsht': xsht, **linked})
+    if result.problems or not result.exited(0) or result.runner_pid is None:
+        return False
+    finished = finished_cases(events)
+    if list(finished) != [case_id] or finished[case_id]['outcome'] != 'passed':
+        return False
+    captures = completed_captures(base / 'work' / 'tmp', list(finished.values()), result.runner_pid)
+    return bool(captures and len(captures) == 1 and same_nested_diagnostics(original, captures[0][0]))
+
+
 def captured_preparation_refusals(captures: list[tuple[Path, dict]]) -> set[str]:
     refused: set[str] = set()
     for root, case in captures:
@@ -1803,6 +1901,7 @@ TEST_ROOT = re.compile(r"""(?<![^\s"'])/(?:[^/\s"']+/)*xsh-test-\d+-\d+-\d+-[^/\
 
 LINUX_MOLD_RECORDED_SKIP = 'dev/tests/test-lifecycle.xsh::test_docker_image_and_container_failures_are_staged'
 LINUX_EXT_RECORDED_SKIP = 'core/tests/test-gnu-rm.xsh::test_gnu_rm_ext3_perf_log'
+LINUX_SUPERVISOR_RECORDED_SKIP = 'dev/tests/test-gates.xsh::test_bounded_gate_timeout_consumes_leader_and_descendant_cleanup'
 # Recorded as skipped because the recording host refused unprivileged user or
 # pid namespaces; a host that allows them is scored by the live reference.
 LINUX_NAMESPACE_RECORDED_SKIPS = frozenset({
@@ -1974,7 +2073,7 @@ def live_reference_needed(case_id: str, expected: str | None, verdict: str,
         return True
     if platform != LINUX:
         return False
-    if expected == 'skipped' and (case_id in (LINUX_MOLD_RECORDED_SKIP, LINUX_EXT_RECORDED_SKIP)
+    if expected == 'skipped' and (case_id in (LINUX_MOLD_RECORDED_SKIP, LINUX_EXT_RECORDED_SKIP, LINUX_SUPERVISOR_RECORDED_SKIP)
                                   or case_id in LINUX_NAMESPACE_RECORDED_SKIPS):
         return bool(candidate and candidate['outcome'] == 'passed')
     fixture = (LINUX_ENVIRONMENT_FAILURES.get(case_id, (None, None))[0]
@@ -2031,6 +2130,9 @@ def recorded_failure_controls() -> tuple[int, int]:
         ('ext-failure', LINUX_EXT_RECORDED_SKIP, 'skipped', failed('assertion failed'), LINUX, False),
         ('ext-other-platform', LINUX_EXT_RECORDED_SKIP, 'skipped', passed, DARWIN, False),
         ('unrelated-skip', 'other.xsh::test', 'skipped', passed, LINUX, False),
+        ('supervised-pass', LINUX_SUPERVISOR_RECORDED_SKIP, 'skipped', passed, LINUX, True),
+        ('supervised-failure', LINUX_SUPERVISOR_RECORDED_SKIP, 'skipped', failed('child survived'), LINUX, False),
+        ('supervised-other-platform', LINUX_SUPERVISOR_RECORDED_SKIP, 'skipped', passed, DARWIN, False),
         *((f'namespace-skip-{case_id.rsplit("::", 1)[1]}-{suffix}', case_id, 'skipped', candidate, platform, expected)
           for case_id in sorted(LINUX_NAMESPACE_RECORDED_SKIPS)
           for suffix, candidate, platform, expected in (
@@ -2108,7 +2210,7 @@ def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], b
             continue
         verdicts[case_id] = 'spurious'
         for detail in details:
-            print(f'zxsh-parity: spurious: {case_id}: {detail}')
+            print(f'zxsh-parity: diagnostic replay mismatch: {case_id}: {detail}')
     return verdicts, spurious, spent
 
 
@@ -2243,6 +2345,19 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         observation = run.candidate
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
         candidate_events = finished_cases(base / 'events.jsonl')
+        replayed = []
+        if spurious and observation.runner_pid is not None:
+            captures = completed_captures(base / 'work' / 'tmp', list(candidate_events.values()), observation.runner_pid)
+            for index, (root, event) in enumerate(captures or []):
+                case_id = event['case_id']
+                if verdicts.get(case_id) != 'spurious':
+                    continue
+                started = time.monotonic()
+                if replay_nested_test(reference, tools['xsht'], case_id, files, base / f'replay-{index}', root):
+                    print(f'zxsh-parity: {case_id}: fresh Rust nested diagnostic sequence matched')
+                    replayed.append(case_id)
+                    verdicts[case_id] = 'passed'
+                spent += time.monotonic() - started
         doubted = sorted(case_id for case_id, verdict in verdicts.items()
                          if live_reference_needed(case_id, expected.get(case_id), verdict,
                                                   candidate_events.get(case_id), scope.platform))
@@ -2268,6 +2383,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
             print_outcome(path, outcome)
         entry = receipt.record(f'native/{path}', outcome)
         entry['tests'] = verdicts
+        if replayed:
+            entry['nested_diagnostic_replays'] = replayed
         needs_environment = {case_id: linux_environment_reason(case_id) for case_id, verdict in verdicts.items()
                              if verdict == 'needs_environment'}
         if needs_environment:
@@ -2665,6 +2782,52 @@ def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], m
     return complete
 
 
+GENERIC_TEST_GAP = 'test: FAIL without a diagnostic'
+
+
+class FrontierFailure(StrEnum):
+    UNSUPPORTED = 'unsupported'
+    NESTED_REFUSAL = 'nested-refusal'
+    MISSING_EXECUTABLE = 'missing-executable'
+    MISSING_FILE = 'missing-file'
+    STATUS_KIND = 'status-kind'
+    VALIDATION = 'validation'
+    EXPECT_STATUS = 'test.expect-status'
+    EXPECT_OUTPUT = 'test.expect-output'
+    ASSERTION = 'assertion'
+    TIMEOUT = 'timeout'
+    UNKNOWN = 'unclassified'
+
+
+def frontier_failure(event: dict[str, object] | None) -> FrontierFailure:
+    """Only the terminal event for this ID can classify a failed test."""
+    if not event or event.get('schema') != 1:
+        return FrontierFailure.UNKNOWN
+    if event.get('outcome') == 'timed_out':
+        return FrontierFailure.TIMEOUT
+    reason = event.get('reason')
+    if event.get('outcome') != 'failed' or not isinstance(reason, dict) or reason.get('kind') != 'test_failure':
+        return FrontierFailure.UNKNOWN
+    kind = reason.get('failure_kind')
+    if isinstance(kind, str) and kind != FrontierFailure.TIMEOUT:
+        with contextlib.suppress(ValueError):
+            return FrontierFailure(kind)
+    return FrontierFailure.UNKNOWN
+
+
+def generic_failure_counts(labels: dict[str, list[str]],
+                           cases: Iterable[tuple[str, FrontierFailure]]) -> dict[str, Counter[FrontierFailure]]:
+    """Keep the single historical gap per file, even for mixed failure kinds."""
+    counts: dict[str, Counter[FrontierFailure]] = {
+        path: Counter() for path in sorted(labels) if GENERIC_TEST_GAP in labels[path]
+    }
+    for case_id, kind in cases:
+        path = case_id.partition('::')[0]
+        if path in counts:
+            counts[path][kind] += 1
+    return counts
+
+
 def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_tool: Path | None = None,
          test_timeout: float = TEST_TIMEOUT, reference_timeout: float = NATIVE_REFERENCE_TIMEOUT,
          receipt: Receipt | None = None) -> tuple[list[str], list[str], bool]:
@@ -2712,8 +2875,22 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
         found: list[str] = []
         return collect(child, limit, found), found
 
-    candidate_options = ['--stop-on-unsupported']
-    output, problems = run_tests(tool, test_timeout, candidate_options, env)
+    def candidate_tests(limit: float, environ: dict[str, str]) -> tuple[ProcessOutput, list[str], dict[str, FrontierFailure]]:
+        options = ['--stop-on-unsupported']
+        if receipt is None:
+            return (*run_tests(tool, limit, options, environ), {})
+        with tempfile.TemporaryDirectory(dir=workdir.parent) as directory:
+            events = Path(directory).resolve() / 'events.jsonl'
+            options.extend(['--events-jsonl', str(events)])
+            output, problems = run_tests(tool, limit, options, environ | {'ZXSH_FRONTIER_FAILURES': '1'})
+            try:
+                cases = {case_id: frontier_failure(event) for case_id, event in finished_cases(events).items()}
+            except (OSError, ValueError, KeyError, TypeError):
+                # An interrupted stream cannot supply reliable annotations.
+                cases = {}
+            return output, problems, cases
+
+    output, problems, failure_kinds = candidate_tests(test_timeout, env)
     if output.watchdog_only and reference_tool is not None:
         discard(workdir)
         stage(workdir, tree.native_files(path))
@@ -2725,7 +2902,7 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
                   f'tests rerun with a {limit:.2f}s limit')
             discard(workdir)
             stage(workdir, tree.native_files(path))
-            output, problems = run_tests(tool, limit, candidate_options, environment(tool, tool.with_name('zxsh')))
+            output, problems, failure_kinds = candidate_tests(limit, environment(tool, tool.with_name('zxsh')))
     status, stdout = output.status, output.stdout
     if receipt is not None:
         sections: dict[str, bytearray] = {}
@@ -2746,7 +2923,8 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
         termination = None if status is None else Termination('signal' if status < 0 else 'exit', abs(status))
         for test_id, section in sections.items():
             observation = Observation(termination, bytes(section), output.stderr, {}, problems, output.wall_seconds, output.watchdog_only)
-            receipt.record(test_id, Outcome('differ', ['frontier test failed'], candidate=observation))
+            entry = receipt.record(test_id, Outcome('differ', ['frontier test failed'], candidate=observation))
+            entry['failure_kind'] = failure_kinds.get(test_id, FrontierFailure.UNKNOWN)
     if problems:
         return [], [f'CRASH {problems[0]}'], False
     if status is None:
@@ -2762,13 +2940,13 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
     for line in result.stdout.decode('utf-8', 'replace').splitlines():
         if line.startswith(path + '::') and re.search(r' \.\.\. (?:FAILED|ok|skipped:.*)$', line):
             if failed and not diagnostic:
-                test_kinds.add('test: FAIL without a diagnostic')
+                test_kinds.add(GENERIC_TEST_GAP)
             failed = line.endswith(' ... FAILED')
             failures += int(failed)
             diagnostic = False
         elif line.startswith('test result: '):
             if failed and not diagnostic:
-                test_kinds.add('test: FAIL without a diagnostic')
+                test_kinds.add(GENERIC_TEST_GAP)
             failed = False
             summary = re.fullmatch(r'test result: ok\. (\d+) passed; 0 failed; 0 skipped', line)
             passed = result.returncode == 0 and summary is not None and int(summary.group(1)) > 0
@@ -2785,10 +2963,10 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
                 test_kinds.add(f'test: {label}')
                 diagnostic = True
     if failed and not diagnostic:
-        test_kinds.add('test: FAIL without a diagnostic')
+        test_kinds.add(GENERIC_TEST_GAP)
     if result.returncode != (1 if failures else 0):
         test_kinds.add(f'CRASH unexpected exit {result.returncode}')
-    if missing and any(kind == 'test: FAIL without a diagnostic' or kind.startswith(('test: ERR ', 'CRASH'))
+    if missing and any(kind == GENERIC_TEST_GAP or kind.startswith(('test: ERR ', 'CRASH'))
                        for kind in test_kinds):
         die(f'frontier: {fixture_tool_failure(path, missing)}')
     return [], sorted(test_kinds), passed
@@ -2837,6 +3015,8 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
           f'{len(shrank)} files fewer, {len(grew)} files more')
     print(f'zxsh-parity: frontier: {sum(result[2] for result in results.values())} files with all tests passed')
     if receipt is not None:
+        failures = ((case['id'], case['failure_kind']) for case in receipt.data['cases'])
+        receipt.data['generic_failure_counts'] = generic_failure_counts(now, failures)
         receipt.write({'files': len(paths), 'gaps': sum(len(k) for k in now.values()),
                        'failed_tests': len(receipt.data['cases'])})
     blocked = sorted(path for path in regressed_clean if not (update and allowed_clean_regressions and path in allowed_clean_regressions))
@@ -3107,6 +3287,52 @@ def provenance_controls(directory: Path, target: str) -> tuple[int, int]:
     return len(table) + 1, failures
 
 
+def nested_replay_controls(directory: Path) -> tuple[int, int]:
+    def write(root: Path, change: str) -> None:
+        root.mkdir(parents=True, exist_ok=True)
+        script = root / 'script.xsh'
+        script.write_text('print "changed"' if change == 'source' else f'print "{root}"', encoding='utf-8')
+        line = 2 if change == 'location' else 1
+        diagnostic = f'err[check.type-mismatch]: mismatch\n  {root}/generated.xsh:{line}:4\n'
+        if change == 'primary':
+            diagnostic = diagnostic.replace('generated.xsh', 'script.xsh')
+        record = {'source': str(script), 'argv': ['--'], 'expected_status': 2, 'expected_stderr': [],
+                  'environment': [{'name': 'FLAG', 'value': 'changed' if change == 'environment' else 'same'}],
+                  'inherited_environment_changed': False, 'termination': 'exit',
+                  'status': 1 if change == 'status' else 2,
+                  'stderr_hex': '' if change == 'missing' else diagnostic.encode().hex()}
+        rows = [record, {**record, 'argv': ['--', 'another']}]
+        if change == 'order':
+            rows.reverse()
+        if change == 'length':
+            rows.pop()
+        if change == 'removed':
+            script.unlink()
+        if change == 'relative':
+            record['source'] = script.name
+        if change == 'outside':
+            record['source'] = str(Path(__file__).resolve())
+        if change == 'symlink':
+            link = root / 'link.xsh'
+            link.symlink_to(script)
+            record['source'] = str(link)
+        (root / 'zxsh-invocations.json').write_text(json.dumps(rows), encoding='utf-8')
+
+    original = directory / 'before/tmp/test'
+    replay = directory / 'after/tmp/test'
+    write(original, 'matching')
+    changes = ('matching', 'location', 'missing', 'source', 'status', 'order', 'length', 'environment',
+               'removed', 'relative', 'outside', 'primary', 'symlink')
+    failures = 0
+    for change in changes:
+        write(original, 'primary' if change == 'primary' else 'matching')
+        write(replay, change)
+        ok = same_nested_diagnostics(original, replay) == (change == 'matching')
+        print(f'{"ok  " if ok else "FAIL"} control nested-replay-{change}')
+        failures += not ok
+    return len(changes), failures
+
+
 def capture_controls(directory: Path) -> tuple[int, int]:
     directory.mkdir(parents=True)
     cases = [('matching', 6, False, True, 2), ('wrong-line', 12, True, True, 2),
@@ -3314,7 +3540,33 @@ def native_watchdog_controls(directory: Path) -> tuple[int, int]:
     finally:
         if pid is not None and not grandchild_gone:
             kill_group(pid)
-    return len(cases) + 1, failures
+    sibling = ('import subprocess; subprocess.Popen(["sleep", "600"], process_group=0, '
+               'stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)')
+    problems: list[str] = []
+    with subprocess.Popen([sys.executable, '-I', '-c', sibling], start_new_session=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+        result = collect(child, 3.0, problems)
+        try:
+            gone = not session_groups(child.pid)
+        except (OSError, ValueError) as error:
+            problems.append(f'cannot verify sibling cleanup: {error}')
+            gone = False
+        if not gone:
+            stop_session(child)
+    ok = result.status == 0 and problems == ['left processes running after exit'] and gone
+    print(f'{"ok  " if ok else "FAIL"} control leftover-group: {problems}, gone={gone}')
+    failures += not ok
+    writer = (f'import time, sys; time.sleep({SETTLE + 0.25}); '
+              f'sys.stdout.buffer.write(b"x" * {OUTPUT_LIMIT + 1})')
+    leader = f'import subprocess, sys; subprocess.Popen([sys.executable, "-I", "-c", {writer!r}], process_group=0)'
+    problems = []
+    with subprocess.Popen([sys.executable, '-I', '-c', leader], start_new_session=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+        result = collect(child, 8.0, problems)
+    ok = (result.status == 0 and not result.watchdog_only and len(result.stdout) == OUTPUT_LIMIT
+          and f'stdout exceeded {OUTPUT_LIMIT} bytes while running' in problems and not session_groups(child.pid))
+    print(f'{"ok  " if ok else "FAIL"} control late-sibling-overflow: {problems}')
+    return len(cases) + 3, failures + (not ok)
 
 
 def frontier_watchdog_controls(directory: Path) -> tuple[int, int]:
@@ -3358,30 +3610,64 @@ def frontier_evidence_controls(directory: Path, target: str) -> tuple[int, int]:
 
     candidate = fake(directory, 'zxsht',
                      'if [ "$1" = check ]; then exit 0; fi\n'
+                     '[ "$ZXSH_FRONTIER_FAILURES" = 1 ] && [ "$4" = --events-jsonl ] || exit 42\n'
+                     'cat >"$5" <<EOF\n'
+                     '{"schema":1,"event":"case_finished","case_id":"$2::other","outcome":"failed",'
+                     '"reason":{"kind":"test_failure","failure_kind":"unsupported"}}\n'
+                     '{"schema":1,"event":"case_finished","case_id":"$2::broken","outcome":"failed",'
+                     '"reason":{"kind":"test_failure","failure_kind":"test.expect-status"}}\n'
+                     '{"schema":1,"event":"case_finished","case_id":"$2::slow","outcome":"timed_out"}\n'
+                     'EOF\n'
                      'echo "$2::broken ... FAILED"\n'
+                     'echo "$2::unmatched ... FAILED"\n'
                      'echo "$2::slow ... TIMEOUT 2s"\n'
-                     'echo "$2::other ... ok"\n'
                      'echo "failures:"\n'
                      'echo "---- $2::broken ----"\n'
-                     'echo "assertion detail"\n'
+                     'echo "err[zxsh.unsupported]: nested detail"\n'
+                     'echo "---- $2::unmatched ----"\n'
+                     'echo "AssertionError.Failed: assertion failed: nested assertion"\n'
                      'echo "---- $2::slow ----"\n'
                      'echo "timeout detail"\n'
-                     'echo "test result: FAILED. 1 passed; 2 failed; 0 skipped"\n'
-                     'echo "stderr detail" >&2\nexit 1\n')
-    receipt = Receipt('frontier-control', target, candidate, None, candidate, 'control', 'supplied')
-    _, labels, _ = gaps(candidate, Tree(), path, directory / 'work', receipt=receipt)
-    entry = receipt.data['cases'][0]
+                     'echo "test result: FAILED. 0 passed; 3 failed; 0 skipped"\n'
+                     'echo "err[zxsh.unsupported]: stderr detail" >&2\nexit 1\n')
+    baseline = directory / 'frontier.tsv'
+    baseline.write_text(f'{path}\t1\ttest: FAIL without a diagnostic\n', encoding='utf-8')
+    with patch.dict(globals(), SCRATCH=directory), patch.object(TargetTree, 'at', return_value=Tree()):
+        receipt = Receipt('frontier-control', target, candidate, None, candidate, 'control', 'supplied')
+        result = frontier(candidate, target, directory, False, [path], baseline, receipt=receipt)
+        data = json.loads((directory / 'receipts' / f'{receipt.run_id}.json').read_text(encoding='utf-8'))
+    entry, unmatched, timeout_entry = data['cases']
     evidence = Path(entry['evidence'])
-    timeout_entry = receipt.data['cases'][1]
-    ok = (labels == ['test: FAIL without a diagnostic']
+    ok = (result == 0 and data['counts'] == {'files': 1, 'gaps': 1, 'failed_tests': 3}
+          and data['generic_failure_counts'] == {path: {'test.expect-status': 1, 'unclassified': 1, 'timeout': 1}}
           and entry['id'] == f'{path}::broken'
-          and timeout_entry['id'] == f'{path}::slow'
-          and b'assertion detail' in (evidence / 'candidate.stdout').read_bytes()
+          and entry['verdict'] == unmatched['verdict'] == timeout_entry['verdict'] == 'differ'
+          and entry['failure_kind'] == 'test.expect-status'
+          and unmatched['id'] == f'{path}::unmatched' and unmatched['failure_kind'] == 'unclassified'
+          and timeout_entry['id'] == f'{path}::slow' and timeout_entry['failure_kind'] == 'timeout'
+          and b'nested detail' in (evidence / 'candidate.stdout').read_bytes()
           and b'stderr detail' in (evidence / 'candidate.stderr').read_bytes()
           and b'timeout detail' in (Path(timeout_entry['evidence']) / 'candidate.stdout').read_bytes())
     print(f'{"ok  " if ok else "FAIL"} control frontier-failure-evidence')
-    discard(receipt.evidence)
-    return 1, int(not ok)
+    failures = int(not ok)
+    failed = {'schema': 1, 'outcome': 'failed'}
+    reason = {'kind': 'test_failure', 'failure_kind': 'unsupported'}
+    controls = {
+        'refused': (failed | {'reason': reason}, 'unsupported'),
+        'legacy': (failed | {'reason': {'kind': 'test_failure', 'detail': 'err[zxsh.unsupported]: quoted'}}, 'unclassified'),
+        'unknown': (failed | {'reason': reason | {'failure_kind': 'new_kind'}}, 'unclassified'),
+        'malformed': (failed | {'reason': reason | {'failure_kind': []}}, 'unclassified'),
+        'wrong-reason': (failed | {'reason': reason | {'kind': 'test_skip'}}, 'unclassified'),
+        'wrong-outcome': (failed | {'reason': reason, 'outcome': 'passed'}, 'unclassified'),
+        'wrong-schema': (failed | {'reason': reason, 'schema': 2}, 'unclassified'),
+        'timeout-tag': (failed | {'reason': reason | {'failure_kind': 'timeout'}}, 'unclassified'),
+        'missing': (None, 'unclassified'),
+    }
+    for name, (event, expected) in controls.items():
+        actual = frontier_failure(event)
+        print(f'{"ok  " if actual == expected else "FAIL"} control frontier-failure-{name}: {actual}')
+        failures += actual != expected
+    return 1 + len(controls), failures
 
 
 def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int, int]:
@@ -3392,6 +3678,9 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         ('tests/xsh/parser-diagnostics.xsh', 'tests/fixtures/sema/named-argument-pun-missing.xsh'),
         ('tests/xsh/tooling-fmt.xsh', 'tests/fixtures/runtime/cli-args.xsh'),
         ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/run-trace-argv.xsh'),
+        ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/observed-module.xsh'),
+        ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/par-map-rendezvous.xsh'),
+        ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/trace-many-calls.xsh'),
         ('tests/xsh/tooling-commands.xsh', 'tests/fixtures/runtime/cli-trace.xsh'),
         (TEST_HOST_TRACE, 'formal/corpus/host/cases/argv/argv-union.xsh'),
         (TEST_HOST_TRACE, 'formal/corpus/host/exit-status.jsonl'),
@@ -3449,6 +3738,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
     dev_fixtures = (
         ('dev/tests/test-aeneas-mutate.xsh', 'test_replaces_every_occurrence_of_a_literal_and_keeps_the_rest'),
         ('dev/tests/test-device-numbers.xsh', 'test_prints_the_major_and_minor_of_a_device_node'),
+        ('dev/tests/test-jq-score.xsh', 'test_the_showcase_jq_scores_against_a_small_corpus'),
         ('dev/tests/test-performance-corpus-spans.xsh', 'test_apply_spans_erases_the_selected_sites_in_every_file_and_prints_nothing'),
         ('dev/tests/test-performance-corpus-tools.xsh', 'test_command_lines_refuse_as_argparse_does'),
         ('dev/tests/test-performance-corpus-erase-sites.xsh', 'test_an_erasure_that_breaks_the_check_is_reported_with_its_first_error'),
@@ -3457,6 +3747,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         (TEST_FROZEN_WITNESSES, 'test_nominal_and_membership_probe_pairs_only_erase_the_target_annotation'),
         (TEST_FROZEN_WITNESSES, 'test_frozen_tables_keep_the_accepted_denominators_and_effect_partition'),
         (TEST_BENCH, 'test_anchors_round_trip_byte_for_byte'),
+        (TEST_BENCH, 'test_dry_run_prints_native_harness_and_qualified_commands'),
         ('dev/tests/test-performance-matrix.xsh', 'test_matrix_references_and_family_coverage'),
         ('dev/tests/test-performance-matrix.xsh', 'test_laputa_provenance_matches_a_faithful_checkout'),
         ('dev/tests/test-performance-matrix.xsh', 'test_warm_rebuild_oracle_rejects_build'),
@@ -3464,6 +3755,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         ('dev/tests/test-performance-matrix.xsh', 'test_service_oracle_rejects_stale_pid'),
         ('dev/tests/test-performance-worker-dag.xsh', 'test_closure_shape_and_inputs_are_fixed'),
         ('dev/tests/test-performance-pinned-launch.xsh', 'test_execs_only_a_runtime_with_the_pinned_length_and_digest'),
+        ('dev/tests/test-performance-profile-bench.xsh', 'test_profile_case_reports_pairs_and_ratios'),
         ('dev/tests/test-performance-fingerprint.xsh', 'test_harness_runs_end_to_end_through_a_perf_seam'),
         ('dev/tests/test-util-linux-check.xsh', 'test_positive_boundaries_are_real_declared_selectors'),
         (TEST_CHECK_WORKFLOWS, 'test_the_repository_workflows_are_valid'),
@@ -3804,6 +4096,29 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         if not ok:
             failures += 1
     top_cpu = 'docs/snippets/tour/14-top-cpu.xsh'
+    suffix = b'tar: Child returned status 2\nerr: `tar` exited 2\n'
+    canonical = b''.join(TAR_PARENT + TAR_CHILD) + suffix
+    interleaved = b''.join(TAR_PARENT[:1] + TAR_CHILD + TAR_PARENT[1:]) + suffix
+    pipe = interleaved.removesuffix(suffix) + TAR_BROKEN_PIPE + suffix
+    backup_controls = (
+        ('interleaved', interleaved, True),
+        ('broken-pipe', pipe, True),
+        ('missing-parent', b''.join(TAR_CHILD) + TAR_BROKEN_PIPE + suffix, False),
+        ('missing-child', b''.join(TAR_PARENT) + TAR_BROKEN_PIPE + suffix, False),
+        ('before-child-end', b''.join(TAR_PARENT + TAR_CHILD[:-1]) + TAR_BROKEN_PIPE + TAR_CHILD[-1] + suffix, False),
+        ('duplicate-pipe', pipe.replace(TAR_BROKEN_PIPE, TAR_BROKEN_PIPE * 2), False),
+        ('early-pipe', TAR_BROKEN_PIPE + interleaved, False),
+        ('wrong-destination', pipe.replace(b'app.tgz: Cannot write', b'other: Cannot write'), False),
+        ('wrong-status', pipe.replace(b'status 2', b'status 1'), False),
+        ('lost', interleaved[1:], False),
+        ('reordered', b''.join(TAR_CHILD[::-1] + TAR_PARENT) + suffix, False),
+        ('shell', interleaved.replace(b'exited 2', b'exited 3'), False),
+        ('duplicate', interleaved + suffix, False),
+    )
+    for name, data, match in backup_controls:
+        ok = (backup_stderr(data) == canonical) == match
+        print(f'{"ok  " if ok else "FAIL"} control backup-{name}')
+        failures += not ok
     unmeasured = sweep_unmeasured(top_cpu)
     ok = (top_cpu in sweep_paths(target) and unmeasured is not None
           and unmeasured['id'] == 'xsh/docs/snippets/tour/14-top-cpu'
@@ -3817,6 +4132,9 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     scopes, scope_failures = native_scope_controls(target, run_dir / 'native-scopes', reference)
     failures += scope_failures
     captures, capture_failures = capture_controls(run_dir / 'capture-controls')
+    nested_count, nested_failures = nested_replay_controls(run_dir / 'nested-replay-controls')
+    captures += nested_count
+    capture_failures += nested_failures
     failures += capture_failures
     watchdogs, watchdog_failures = native_watchdog_controls(run_dir / 'watchdog-controls')
     failures += watchdog_failures
@@ -3841,7 +4159,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     recorded_failures, recorded_failure_failures = recorded_failure_controls()
     failures += recorded_failure_failures
     count = (len(table) + 1 + ratchets + scopes + captures + watchdogs + frontier_watchdogs + frontier_evidence + selections + witnesses + provenances
-             + fixtures + trace_tools + fixture_tool_count + removals + recorded_failures)
+             + fixtures + trace_tools + fixture_tool_count + removals + recorded_failures + len(backup_controls))
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
         count += preparations

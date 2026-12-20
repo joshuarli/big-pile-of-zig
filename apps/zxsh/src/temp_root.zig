@@ -43,6 +43,22 @@ pub fn removeNamed(gpa: Allocator, parent_fd: posix.fd_t, name: [*:0]const u8, r
     };
 }
 
+/// Retry removal of a private native test directory after ordinary tree
+/// removal failed. Grant access only through no-follow directory handles.
+pub fn removeTestRoot(gpa: Allocator, path: []const u8) !void {
+    const parent_path = try posix.toPosixPath(std.fs.path.dirname(path) orelse ".");
+    const name = try posix.toPosixPath(std.fs.path.basename(path));
+    var failure: Failure = .{};
+    const parent = try failure.open(c.AT.FDCWD, &parent_path);
+    defer _ = c.close(parent);
+    const root = failure.openGranting(parent, &name) catch |err| {
+        if (err == error.Os and failure.errno == .NOENT) return;
+        return err;
+    };
+    defer _ = c.close(root.fd);
+    if (try failure.removeNamedRoot(gpa, parent, &name, root.fd) != .removed) return error.Changed;
+}
+
 const Error = Allocator.Error || error{ Os, Changed };
 
 const tree_flags: c.O = .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true };

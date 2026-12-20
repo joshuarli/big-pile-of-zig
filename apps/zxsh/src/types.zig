@@ -754,6 +754,7 @@ fn ViewFor(comptime Descriptor: type) type {
                 .callable => return true,
                 .module_handle, .loaded_module, .function_ref, .failure => return depth == 0,
                 .optional, .list, .nonempty, .result => |inner| current = inner,
+                .map => |m| current = m.value,
                 else => return false,
             }
         }
@@ -873,7 +874,8 @@ fn ViewFor(comptime Descriptor: type) type {
                 .set => |t| if (!t.isSetItem() or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or
-                    (self.isOpaqueReference(m.value) and self.desc(m.value) != .failure)) return "a map of invalid types",
+                    (self.isOpaqueReference(m.value) and self.desc(m.value) != .failure and
+                        !(self.desc(m.value) == .callable and self.desc(m.value).callable.pure))) return "a map of invalid types",
                 .cli_reset_list => |option| if (!earlier(option.list(), i) or self.desc(option.list()) != .list or
                     (option.members[1] != .null and option.members[1] != .bool)) return "invalid resettable CLI list",
                 .optional => |t| {
@@ -1136,7 +1138,7 @@ fn ViewFor(comptime Descriptor: type) type {
             .int => .int,
             .str => .str,
             .bool => .bool,
-            .any => if (position == .parameter) .any else null,
+            .any => .any,
             .path => if (position == .parameter) .path else null,
             else => switch (self.rawDesc(t)) {
                 .list => |element| if (element == .int) .int_list else null,

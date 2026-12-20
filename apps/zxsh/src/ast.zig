@@ -346,6 +346,15 @@ pub const Expr = struct {
         return binary.op.isMembership() and binary.rhs.kind == .list and binary.rhs.kind.list.len == 0;
     }
 
+    /// Constructor patterns share payload syntax but resolve their names
+    /// differently for Tree(...), k.Tree(...) and .Tree(...).
+    pub fn patternArguments(self: *const Expr) ?struct { args: []const *Expr, named: []const NamedArg } {
+        return switch (self.kind) {
+            inline .call, .method, .variant_payload => |pattern| .{ .args = pattern.args, .named = pattern.named },
+            else => null,
+        };
+    }
+
     pub fn eachUsesCallback(self: *const Expr) bool {
         if (self.kind != .pipeline or self.kind.pipeline.stage != .each) return false;
         const pipeline = self.kind.pipeline;
@@ -377,7 +386,7 @@ pub const Expr = struct {
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         if_let_expr: *Stmt,
         scope: *Stmt,
-        result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr, inferred: ?Span = null },
+        result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr, inferred: ?Span = null, qualifier: ?Span = null },
         result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
         scalar_match: struct { subject: *Expr, arms: []const ScalarMatchArm, pattern_condition: bool = false, pattern_test: bool = false },
         block: *Block,

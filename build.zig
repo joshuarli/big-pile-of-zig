@@ -102,6 +102,17 @@ pub fn build(b: *std.Build) void {
     zxsh_build.dependOn(&b.addInstallArtifact(zxsht_exe, .{}).step);
     zxsh_build.dependOn(&b.addInstallArtifact(test_helper_exe, .{}).step);
 
+    const experimental = b.step("zxsh-experimental", "Package Linux x86-64 musl ZXSH for opt-in fleet trials");
+    const linux = b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = "x86_64-linux-musl" }) catch unreachable);
+    const trial = b.dependency("zxsh", .{ .target = linux, .optimize = .ReleaseSafe, .@"native-tests" = false });
+    const package = b.addSystemCommand(&.{ "python3", "-I", "scripts/zxsh-experimental.py", "pack", builtin.zig_version_string });
+    package.setCwd(b.path("."));
+    package.addArg("zig-out/experimental");
+    inline for (.{ "zxsh", "zxsht", "xsh-test-helper" }) |name| {
+        package.addFileArg(trial.artifact(name).getEmittedBin());
+    }
+    experimental.dependOn(&package.step);
+
     const zxsh_cross = b.step("zxsh-cross", "Cross-compile zxsh and its test tools for aarch64-linux-musl and x86_64-linux-musl");
     for ([_][]const u8{ "aarch64-linux-musl", "x86_64-linux-musl" }) |triple| {
         const query = std.Target.Query.parse(.{ .arch_os_abi = triple }) catch unreachable;

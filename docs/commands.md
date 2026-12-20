@@ -114,6 +114,12 @@ exits. Different slots can run at the same time in different checkouts.
 Focused builds default to the checkout's `.work/zig-global` when
 `ZIG_GLOBAL_CACHE_DIR` is unset. Never share that directory concurrently.
 
+Use a free staged slot when switching to a checkout that has never built
+in that slot. When returning to a checkout with warm Zig artifacts, use
+its existing local cache if the staged slot is busy. Both routes reuse the
+apps, SQLite and C translations on return visits. A queued build can spend
+longer waiting for a slot than it spends compiling and running the test.
+
 `test-unit-<module>` names the same package-owned lane that
 `test-unit -Dmodule=<module>` selects; `fuzz-http` likewise names the HTTP
 corpus lane selected by `fuzz -Dmodule=http`. They exist so one build
@@ -508,6 +514,21 @@ twice on the same clean revision to verify the generated frontier independently
 of native compatibility. Require both comparisons to pass, both receipts to
 qualify and all three binary hashes to match the native runs. A directly
 supplied runner produces exploratory evidence only.
+
+In a frontier receipt, `generic_failure_counts` breaks down files labelled
+`test: FAIL without a diagnostic` by the number of failed cases of each
+kind. The runner can print several statuses before the matching diagnostic
+blocks. A single file label can therefore cover several kinds of failure.
+Look up the exact ID in `cases` and read its `failure_kind` and retained
+`evidence` directory. The frontier requests a typed `reason.failure_kind`
+on the candidate's terminal test events and matches them by exact ID.
+`test.expect-status` records a status mismatch even if the nested script
+printed an unsupported diagnostic. `nested-refusal` records the runner's
+refusal of a nested invocation. The runner can also reach that outcome
+from a child exiting with status 2 and printing an unsupported diagnostic.
+Missing or unknown event data stays `unclassified`. These annotations
+describe the observed failure without changing verdicts, gap counts or
+protected IDs.
 
 For each integration batch, activate the [Buildlib environment](#buildlib-fleet-checks)
 and prepare the [Repomod fixture](#repomod-fleet-checks). Run the full gate

@@ -15,11 +15,106 @@ docker exec --user 1000:1000 --workdir "$PWD" bpoz-linux-fixtures \
 
 The script checks executable digests and archives pinned commits into the printed
 `.work/tmp` directory. It calls the unchanged XSH entry points directly. This
-excludes production launcher selection, warm caches, remote services and fleet
-writes. Each process has a fresh home, project and temp directory. Keep
+excludes production launcher selection, remote services and fleet writes.
+By default, each process has a fresh home, project and temp directory. Keep
 `inputs.json`, `samples.jsonl` and `summary.json` together. Samples retain raw
 streams, child status, filesystem inventory and resource counters. A nonzero
 exit or missing summary invalidates a comparison.
+
+## Repeated fleet operations
+
+To compare the same Rust revision with its production build settings, add both
+dist arguments. `--xsh` still authenticates the verification binary against the
+selection receipt. Only the dist binary runs as the reference in this mode.
+Use a trusted build record with `xsh_commit`, `cargo_lock_sha256`, `rustc`,
+`target`, `profile`, `sha256`, `libc`, `cflags`, `rustflags` and the Cargo
+argument array `argv`. The runner checks for the locked `6aa5a740` Linux
+x86-64-v3 musl dist build, including its compiler flags and feature
+selection. Consumer release pins remain untouched.
+
+```sh
+python3 -I scripts/zxsh-fleet.py --receipt "$SELECTION" --xsh "$XSH" \
+  --stuff "$STUFF_REPO" --buildlib "$BUILDLIB_REPO" --compare-zxsh "$ZXSH" \
+  --production-xsh "$DIST_XSH" --production-receipt "$DIST_BUILD_JSON"
+```
+
+Repomod inventories four workflows and seven composite actions in the archived
+Buildlib tree. It then checks language tags with the XSH tag deliberately omitted
+to exercise a warning. Buildlib's CI filter maps `TODO.md` through its checked-in
+path table and reports a failed `ci-filter` dependency from `CI_NEEDS`. Every
+invocation checks status and both output streams, including the expected exit 1.
+
+Each case reuses a private home per interpreter. Two setup launches (pairs −2
+and −1) populate the Rust prepared cache and promote its proof. The next six
+pairs require trusted hits in the Rust process receipts. Both interpreters get
+the same number of fresh processes. Aggregate throughput divides 24 operations
+per interpreter by summed process CPU or elapsed time. Setup and harness work
+are excluded. The paired aggregate ratio uses summed CPU across the four
+operations at each repetition.
+
+### Published Linux trial against production Rust
+
+On 2026-12-20 the [downloaded experimental archive](zxsh-experimental.md)
+ran the same four operations as Rust dist `6aa5a740` on the same archived
+inputs as the repeated baseline below. Six independent homes per tool and
+operation each saw a cold launch, a proof promotion and a third launch.
+The Rust receipts confirmed 24 cold fills, 24 promotions and 24 trusted hits.
+ZXSH used no prepared cache. All 72 pairs agreed. Another 24 pairs agreed
+on Buildlib readiness, exit 7, timeout and SIGTERM, with no live descendants.
+
+Median CPU milliseconds and peak RSS MiB show Rust / ZXSH. Cold means an
+empty prepared cache. The OS page cache was left intact.
+
+| Operation | Cold CPU | Warm CPU | Cold RSS | Warm RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Repomod workflows | 1354.06 / 735.80 | 77.18 / 730.14 | 534.37 / 476.10 | 28.44 / 476.26 |
+| Repomod language tags | 1616.38 / 755.72 | 102.30 / 764.19 | 537.76 / 475.66 | 45.81 / 476.10 |
+| Buildlib paths | 9.23 / 4.30 | 2.72 / 4.32 | 27.40 / 21.21 | 21.21 / 21.21 |
+| Buildlib failed job | 9.17 / 4.32 | 2.63 / 4.39 | 27.05 / 21.21 | 21.21 / 21.21 |
+
+Across 24 operations per state, Rust / ZXSH completed 1.33 / 2.66 operations
+per CPU-second cold and 21.53 / 2.66 warm. Observed wall rates were
+1.34 / 2.66 and 21.42 / 2.65 operations per second. The executable sizes
+were 31,893,720 / 69,615,240 bytes. The two Repomod operations accounted
+for over 99% of ZXSH CPU time. In a separate busy-host probe, six
+`zxsht check` invocations on the Repomod CLI alone used 741–766 ms CPU
+and 472–474 MiB peak RSS. Empty script launches took under 1 ms CPU.
+Preparing the large import closure merits investigation before execution
+optimization. The check probe is a proxy and cannot apportion allocations
+among compiler stages. Small RSS readings include the launcher's peak.
+
+### Repeated process baseline
+
+On 2026-12-20 runner `933058e1` used Stuff `3bc0b34c` and Buildlib `57aabfcf`.
+All 32 pairs agreed, including the eight setup pairs. All 24 measured Rust
+processes reported trusted hits. ZXSH wrote no prepared files.
+
+| Interpreter | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Rust dist `6aa5a740` | 31,893,720 | `ba0864278d8b3cf0c172eaa71455e6bb598548827221e74d14a691ec0bec1711` |
+| ZXSH ReleaseSafe `ac6f0b0a` | 69,594,464 | `7ad1354a0a934a1ac1d7f22ddfa30ab1eb0bbb1104d85b0ad84637f722872e65` |
+
+Median CPU and peak RSS are Rust / ZXSH. Ratios give paired ZXSH CPU divided
+by Rust CPU. The identical small RSS readings can reflect the Python launcher
+before exec and cannot establish equal interpreter memory use.
+
+| Operation | CPU ms | RSS MiB | Median ratio (range) | Rust cache bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Repomod workflow inventory | 85.52 / 828.86 | 23.89 / 472.78 | 9.71 (9.55–10.16) | 2,023,004 |
+| Repomod language tags | 113.52 / 840.36 | 41.14 / 473.28 | 7.39 (7.23–7.64) | 9,946,839 |
+| Buildlib path selection | 3.17 / 4.87 | 21.82 / 21.82 | 1.58 (1.31–1.66) | 117,577 |
+| Buildlib failed job | 3.50 / 4.92 | 21.82 / 21.82 | 1.47 (1.23–1.52) | 117,577 |
+
+ZXSH used **8.21× the CPU** across the four operations (paired range
+8.00–8.36). Rust completed 19.49 operations per CPU-second and ZXSH 2.37.
+Observed wall rates were 14.11 and 2.33 operations per second respectively.
+Host contention leaves absolute throughput undecided. The workload and Rust
+profile also differ from the cold baseline, so these runs cannot isolate the
+effect of caching alone.
+
+Local run `zxsh-fleet-rk9brq81` used selection `20261220T100605Z-selection-626859`.
+SHA-256 of its 64-row `samples.jsonl` was
+`b9865f1f9c734e70c02530243efb0b262a3147b31e6da01f0639a7a982bff0fd`.
 
 ## Cold process baseline
 

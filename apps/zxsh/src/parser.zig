@@ -1215,14 +1215,16 @@ const Parser = struct {
     }
 
     fn parseType(self: *Parser) Error!*ast.TypeExpr {
-        return self.parseTypeArguments(false);
+        return self.parseTypeArguments(.expression);
     }
 
     fn parseDeclaredType(self: *Parser) Error!*ast.TypeExpr {
-        return self.parseTypeArguments(true);
+        return self.parseTypeArguments(.declaration);
     }
 
-    fn parseTypeArguments(self: *Parser, declared: bool) Error!*ast.TypeExpr {
+    const TypeContext = enum { expression, declaration, declared_argument };
+
+    fn parseTypeArguments(self: *Parser, context: TypeContext) Error!*ast.TypeExpr {
         if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected type name", self.tok.span, "expected type name");
         const span = self.tok.span;
         if (eqlAny(self.text(span), &.{ "proc", "pure" })) return self.parseCallableType();
@@ -1244,16 +1246,37 @@ const Parser = struct {
             defer self.leave();
             self.advance();
             while (true) {
-                try args.append(self.arena, try self.parseTypeArguments(declared));
+                try args.append(self.arena, try self.parseTypeArguments(if (context == .expression) .expression else .declared_argument));
                 if (self.tok.tag == .comma) {
                     self.advance();
                     continue;
                 }
                 break;
             }
-            end = if (declared and self.tok.tag == .gt) blk: {
-                const close = self.tok.span;
-                self.advance();
+            const close = self.tok.span;
+            const paired = self.tok.tag == .gt and close.end < self.lex.limit and self.source.text[close.end] == '>';
+            var angle = close;
+            if (paired) angle.end += 1;
+            if (self.tok.tag == .ge or (context == .expression and self.tok.tag == .gt)) {
+                try self.diags.add(.{
+                    .code = "parse.expected-token",
+                    .message = "type arguments close with `]`, not `>`",
+                    .span = angle,
+                    .label = "write `]` here",
+                    .note = "the rule: type arguments are written in square brackets, as in `List[Int]` and `Map[Str, Int]`",
+                    .help = "close the type arguments with `]`",
+                    .fix_edit = .{ .span = angle, .replacement = if (paired) "]]" else if (self.tok.tag == .ge) "] =" else "]" },
+                });
+                return error.Reported;
+            }
+            end = if (self.tok.tag == .gt) blk: {
+                if (paired) {
+                    if (context != .declared_argument)
+                        return self.fail("parse.expected-token", "`>>` closes two type argument lists, but only one is open", angle, "write `>` here");
+                    // The second close belongs to the enclosing type, even in `>>=`.
+                    self.tok = .{ .tag = .rbracket, .span = .{ .start = close.end, .end = angle.end } };
+                    self.lex.pos = angle.end;
+                } else self.advance();
                 break :blk close;
             } else (try self.expect(.rbracket, "`]`")).span;
         }
@@ -2528,12 +2551,7 @@ const Parser = struct {
                                 self.key_item = saved_item;
                                 self.explicit_item = saved_explicit;
                             }
-                            const parsed = try self.parsePostfix();
-                            if (parsed.kind == .variant_payload) {
-                                const payload = parsed.kind.variant_payload;
-                                parsed.kind = .{ .call = .{ .callee = payload.name, .callee_span = parsed.span, .args = payload.args, .named = payload.named } };
-                            }
-                            break :pattern parsed;
+                            break :pattern try self.parsePostfix();
                         } else return self.unsupported(self.tok.span, "this match pattern");
                         try self.appendScalarMatchPattern(&patterns, pattern);
                     }
@@ -3477,10 +3495,6 @@ const Parser = struct {
                 self.field_before_block = saved;
                 self.key_item = saved_item;
                 self.explicit_item = saved_explicit;
-                if (pattern.kind == .variant_payload) {
-                    const payload = pattern.kind.variant_payload;
-                    pattern.kind = .{ .call = .{ .callee = payload.name, .callee_span = pattern.span, .args = payload.args, .named = payload.named } };
-                }
                 try patterns.append(self.arena, pattern);
                 if (self.tok.tag == .lbrace and (pattern.kind == .field or pattern.kind == .variant)) {
                     try field_patterns.append(self.arena, (try self.parseBindingFields(null)).fields);
@@ -4703,7 +4717,7 @@ const Parser = struct {
         if (startsTypedArgument(t, start) or guarded_word) {
             self.typed_argument_group = t[start] == '(';
             defer self.typed_argument_group = false;
-            const parsed = try self.parseEmbedded(start, @intCast(t.len), if (t[start] == '(') .command_argument else .prefix);
+            const parsed = try self.parseEmbedded(start, @intCast(t.len), if (t[start] == '(') .command_argument else .command_word);
             try self.rejectCommandCall(parsed);
             var typed = parsed;
             if (typed.kind == .@"try") {
@@ -4962,7 +4976,7 @@ const Parser = struct {
     /// Parses one expression from `start`, stopping at `limit`. With
     /// `.prefix`, the expression is a typed command argument and ends
     /// at the first space outside brackets.
-    fn parseEmbedded(self: *Parser, start: u32, limit: u32, mode: enum { prefix, prefix_before_try, command_argument, splice_group, unary_prefix, full, format }) Error!*ast.Expr {
+    fn parseEmbedded(self: *Parser, start: u32, limit: u32, mode: enum { prefix, prefix_before_try, command_argument, command_word, splice_group, unary_prefix, full, format }) Error!*ast.Expr {
         const saved_lex = self.lex;
         const saved_tok = self.tok;
         const saved_depth = self.bracket_depth;
@@ -4979,6 +4993,7 @@ const Parser = struct {
             .prefix => try self.parsePostfix(),
             .prefix_before_try => try self.parsePostfixOn(try self.parsePrimary(), .before_try),
             .command_argument => try self.parsePostfixOn(try self.parsePrimary(), .command_argument),
+            .command_word => try self.parsePostfixOn(try self.parsePrimary(), .command_word),
             .splice_group => try self.parsePrimary(),
             .unary_prefix => try self.parseUnary(.all),
             .full, .format => try self.parseExpr(),
@@ -6442,7 +6457,7 @@ const Parser = struct {
         return error.Reported;
     }
 
-    const Postfix = enum { all, before_try, command_argument };
+    const Postfix = enum { all, before_try, command_argument, command_word };
 
     fn parseUnary(self: *Parser, postfix: Postfix) Error!*ast.Expr {
         const start = self.tok.span;
@@ -6562,6 +6577,7 @@ const Parser = struct {
                     return e;
                 },
                 .dot => {
+                    if ((postfix == .command_argument or postfix == .command_word) and self.tok.span.start != e.span.end) return e;
                     var dot_probe = self.lex;
                     if ((self.bracket_depth > 0 or self.index_recovery) and dot_probe.next().tag == .dot) return e;
                     const dot = self.tok.span;
@@ -7183,7 +7199,7 @@ const Parser = struct {
         self.field_before_block = saved;
         self.key_item = saved_item;
         self.explicit_item = saved_explicit;
-        if (head.kind != .variant and head.kind != .field) return self.unsupported(head.span, "this `is` pattern");
+        if (head.kind != .variant and head.kind != .variant_payload and head.kind != .field) return self.unsupported(head.span, "this `is` pattern");
         var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
         var fields: ?[]const ast.BindingField = null;
         var end = head.span;
@@ -7419,6 +7435,7 @@ const Parser = struct {
                 const variant = parts[0];
                 return self.newExpr(value.span.join(close.span), .{ .result_match = .{
                     .value = value,
+                    .qualifier = if (head.kind == .field) head.kind.field.target.span else null,
                     .module = module,
                     .family = family,
                     .variant = variant,

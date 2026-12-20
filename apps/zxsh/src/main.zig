@@ -14,6 +14,18 @@ const min_main_stack = 2 * 1024 * 1024;
 
 const help = @embedFile("xsht_reference/xsh-help.txt");
 
+extern "c" fn strerror(c_int) [*:0]const u8;
+
+fn launcherOutput(out: *@import("CheckedStdout.zig"), err: *std.Io.Writer, text: []const u8) !u8 {
+    if (out.absent) return 0;
+    try out.interface.writeAll(text);
+    const code = out.flushChecked() orelse return 0;
+    const number = @intFromEnum(code);
+    err.print("xsh: failed to write stdout: {s} (os error {d})\n", .{ std.mem.span(strerror(number)), number }) catch return 1;
+    err.flush() catch return 1;
+    return 1;
+}
+
 fn optionError(option: []const u8) ?[]const u8 {
     const word = std.meta.stringToEnum(enum {
         @"-i", @"--interactive", @"--pid1", @"--trace", @"--raw", @"--trace-format",
@@ -150,21 +162,13 @@ noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Envi
             try err.interface.flush();
             return 2;
         }
-        if (show_help) {
-            try script_out.interface.writeAll(help);
-            try script_out.interface.flush();
-            return 0;
-        }
+        if (show_help) return launcherOutput(&script_out, &err.interface, help);
         if (rest.len != 1) {
             try err.interface.print("xsh: {s} does not take arguments\n", .{rest[0]});
             try err.interface.flush();
             return 2;
         }
-        if (version) {
-            try script_out.interface.writeAll("xsh 0.0.1\n");
-            try script_out.interface.flush();
-            return 0;
-        }
+        if (version) return launcherOutput(&script_out, &err.interface, "xsh 0.0.1\n");
     }
     const leading_separator = rest.len != 0 and std.mem.eql(u8, rest[0], "--");
     if (leading_separator) rest = rest[1..];

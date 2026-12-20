@@ -21,6 +21,24 @@ BUILDLIB = '57aabfcf3b933e810193cf271f84a95f17e5ae0f'
 RUST = '6aa5a740ab1fb218bad6ec161c96edbfda9d99c8'
 FIXTURE = 'bpoz-linux-fixtures'
 PAIRS = 6
+DIST_TARGET = 'x86_64-unknown-linux-musl'
+DIST_RUSTFLAGS = (
+    '-Zlocation-detail=none -Zunstable-options -Cpanic=immediate-abort '
+    '-C target-cpu=x86-64-v3 -C target-feature=+crt-static '
+    '-C link-arg=--defsym=__isoc23_sscanf=sscanf -C link-arg=--defsym=__isoc23_strtol=strtol '
+    '-C link-arg=--build-id=sha1'
+)
+DIST_ARGS = [
+    'cargo', 'build', '--locked', '--profile', 'dist', '-Z', 'build-std=std', '--target', DIST_TARGET,
+    '-p', 'xsh', '-p', 'xshi', '--no-default-features', '--features', 'xsh/net xsh/ssh xsh/tools xsh/allocator-bun',
+    '--bin', 'xsh', '--bin', 'xshi',
+]
+WARM_CASES = ('workflows', 'languages', 'paths', 'aggregate')
+ACTION_FILES = [
+    *[f'.github/workflows/{job}.yml' for job in ('ci', 'lint', 'release', 'setup')],
+    *[f'{action}/action.yml' for action in ('ci-filter', 'forge-restore', 'forge-save', 'kache-restore',
+                                          'kache-save', 'release-gate', 'setup')],
+]
 TITLES = json.dumps({'rows': {'acme/demo': [
     {'number': i, 'title': 'messy title' if i % 2 else 'fix: handle empty input', 'url': 'url', 'draft': False}
     for i in range(1, 65)]}, 'errors': {}}).encode()
@@ -76,10 +94,40 @@ def tools(receipt: dict, rust: Path, candidate: Path | None) -> dict:
     return result
 
 
+def production_tool(path: Path, build: dict, receipt: dict) -> dict:
+    path = path.resolve(strict=True)
+    locked = receipt['reference']['provenance']['build']['cargo_lock_sha256']
+    argv = build['argv']
+    if (build['xsh_commit'] != RUST or build['target'] != DIST_TARGET or build['profile'] != 'dist'
+            or build['libc'] != 'musl' or build['cflags'] != '-march=x86-64-v3' or build['rustflags'] != DIST_RUSTFLAGS
+            or not re.fullmatch('[0-9a-f]{64}', locked) or build['cargo_lock_sha256'] != locked
+            or not isinstance(build['rustc'], str) or not build['rustc'].strip()
+            or not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv)
+            or [arg for arg in argv if not re.fullmatch(r'-j[1-9]\d*|--offline', arg)] != DIST_ARGS):
+        raise ValueError('expected a locked Linux dist build at the parity Rust revision')
+    sha = digest(path)
+    if (not os.access(path, os.X_OK) or sha != build['sha256'] or sha == receipt['reference']['sha256']
+            or sha == receipt.get('candidate', {}).get('sha256')):
+        raise ValueError('expected a distinct Rust dist executable matching its receipt')
+    return dict(path=str(path), sha256=sha, revision=RUST, bytes=path.stat().st_size, build=build)
+
+
 def workload(case: str, source: Path, cwd: Path) -> tuple[list[str], bytes]:
+    buildlib = source / 'buildlib'
+    cli = str(source / 'stuff/xsh/repomod/cli.xsh')
+    if case == 'workflows':
+        request = dict(operation='files', checkout=str(buildlib), repository='laputa-systems/buildlib',
+                       fork=False, changed=[])
+        return [cli, 'rule', 'workflows'], json.dumps(request).encode()
+    if case == 'languages':
+        return [cli, 'rule', 'check', '--rule', 'language-tags', '--repository', 'laputa-systems/buildlib',
+                '--checkout', str(buildlib), '--tag', 'python'], b''
+    if case in ('paths', 'aggregate'):
+        args = ['paths', str(buildlib / 'ci-filter/example-table.txt'), 'TODO.md'] if case == 'paths' else ['aggregate']
+        return [str(buildlib / 'src/buildlib/xsh/ci_filter.xsh'), '--', *args], b''
     if case in REPOMOD:
         args, data = REPOMOD[case]
-        return [str(source / 'stuff/xsh/repomod/cli.xsh'), *args], data
+        return [cli, *args], data
     command = json.dumps(['/bin/sh', '-c', CHECKS[case][0]])
     config = ('[project]\njobs = 1\n[project.env]\nPILOT_SELECTED = "exact bytes"\n'
               '[profiles.alternate]\nchecks = ["child"]\n[checks.child]\n'
@@ -97,16 +145,30 @@ def unique_fields(pairs: list[tuple[str, object]]) -> dict:
 
 def comparable(case: str, row: dict) -> str:
     """Keep raw samples. Remove only validated per-invocation report metadata."""
-    status = {'missing': 1, 'exit7': 1, 'timeout': 1, 'term': -signal.SIGTERM}.get(case, 0)
+    status = {'missing': 1, 'exit7': 1, 'timeout': 1, 'term': -signal.SIGTERM, 'aggregate': 1}.get(case, 0)
     stderr = {'missing': "repomod: no owned substitute for 'no-such-fleet-tool'\n",
-              'term': 'buildlib: interrupted; stopping checks\n'}.get(case, '')
+              'term': 'buildlib: interrupted; stopping checks\n', 'aggregate': 'not ok: ci-filter failure\n'}.get(case, '')
     if row['status'] != status or row['stderr'] != stderr or row['problems']:
         raise ValueError('unexpected termination, stderr or lifecycle')
     if case == 'term':
         if row['stdout'] or not row['signaled']:
             raise ValueError('expected interrupted check with no report')
         return ''
+    if case in ('paths', 'aggregate'):
+        if row['stdout'] != ('code=false\ngroups={"code":false}\n' if case == 'paths' else ''):
+            raise ValueError('wrong CI action output')
+        return row['stdout']
     report = json.loads(row['stdout'], object_pairs_hook=unique_fields)
+    if case == 'workflows':
+        if report != dict(paths=ACTION_FILES, problems=[]):
+            raise ValueError('unexpected workflow inventory')
+        return row['stdout']
+    if case == 'languages':
+        finding, = report
+        if (finding['rule'] != 'language-tags' or finding['repository'] != 'laputa-systems/buildlib' or
+                finding['message'] != 'XSH source is present but the catalog has no xsh tag'):
+            raise ValueError('unexpected language findings')
+        return row['stdout']
     if case in REPOMOD:
         if case == 'missing' and report != []:
             raise ValueError('unexpected substitute')
@@ -154,7 +216,7 @@ def reap_leftovers() -> list[int]:
 
 
 def prepared_bytes(cwd: Path, expected: set[str]) -> int:
-    # Fresh HOME per run. Keep cache writes distinct from project and temporary files.
+    # Keep cache writes distinct from project and temporary files.
     total = 0
     for path in (cwd / '.cache/xsh/prepared').glob('*'):
         if not path.is_symlink() and path.is_file() and re.fullmatch(
@@ -164,12 +226,34 @@ def prepared_bytes(cwd: Path, expected: set[str]) -> int:
     return total
 
 
-def sample(case: str, source: Path, tool: dict, cwd: Path) -> dict:
-    cwd.mkdir()
-    (cwd / 'tmp').mkdir()
+def check_cache(row: dict, pair: int) -> None:
+    receipt = row['cache_receipt']
+    if (not isinstance(receipt, dict) or receipt['receipt'] != 'xsh-prepared-cache' or receipt['version'] != 1 or
+            receipt['pid'] != row['pid'] or receipt['policy'] != 'default' or receipt.get('canceled') or
+            row['cache_bytes'] <= 0):
+        raise ValueError('missing or invalid Rust prepared cache receipt')
+    entries = [receipt['entry'], *receipt.get('preparations', [])]
+    for entry in entries:
+        if pair == -2:
+            if entry['lookup'] != 'miss' or entry['store'] != 'stored':
+                raise ValueError('expected a cold Rust cache fill')
+        elif entry['lookup'] != 'hit' or entry['proof'] != ('promoted' if pair == -1 else 'trusted'):
+            raise ValueError('expected a Rust prepared cache hit')
+
+
+def sample(case: str, source: Path, tool: dict, cwd: Path, pair: int) -> dict:
+    repeated = case in WARM_CASES
+    if not repeated or pair == -2:
+        cwd.mkdir()
+        (cwd / 'tmp').mkdir()
     argv, data = workload(case, source, cwd)
     env = dict(PATH='/usr/local/bin:/usr/bin:/bin', HOME=str(cwd), TMPDIR=str(cwd / 'tmp'),
                LC_ALL='C.UTF-8', REPOMOD_CATALOG=str(source / 'stuff/fleet/catalog.toml'))
+    receipt = cwd.with_name(f'{cwd.name}-{pair}.receipt')
+    if repeated:
+        env['XSH_PREPARED_CACHE_RECEIPT'] = str(receipt)
+    if case == 'aggregate':
+        env['CI_NEEDS'] = '{"ci-filter":{"result":"failure"}}'
     marker = cwd / 'child.pid'
     problems = []
     signaled = False
@@ -213,7 +297,7 @@ def sample(case: str, source: Path, tool: dict, cwd: Path) -> dict:
         stdout, stderr = out.read(1 << 20), err.read(1 << 20)
         if out.read(1) or err.read(1):
             problems.append('output limit exceeded')
-    expected = {'tmp'} if case in REPOMOD else {'tmp', 'buildlib.toml'}
+    expected = {'tmp', 'buildlib.toml'} if case in CHECKS else {'tmp'}
     if case in ('timeout', 'term'):
         expected.add('child.pid')
         if not marker.exists() or not marker.read_text().strip().isdigit():
@@ -222,10 +306,31 @@ def sample(case: str, source: Path, tool: dict, cwd: Path) -> dict:
     files = sorted(str(p.relative_to(cwd)) for p in cwd.rglob('*'))
     if files != sorted(expected):
         problems.append(f'unexpected files: {files}')
+    cache = json.loads(receipt.read_bytes(), object_pairs_hook=unique_fields) if repeated and receipt.exists() else None
     return dict(status=proc.returncode, signaled=signaled, problems=problems, files=files, cwd=str(cwd),
+                pid=proc.pid, cache_receipt=cache,
                 started=started, ended=ended, wall_ns=wall, cpu_ns=round((usage.ru_utime + usage.ru_stime) * 1e9),
                 maxrss_bytes=usage.ru_maxrss * 1024, inblock=usage.ru_inblock, oublock=usage.ru_oublock,
                 cache_bytes=cache_bytes, stdin_bytes=len(data), stdout=stdout.decode(), stderr=stderr.decode())
+
+
+def cpu_ratio(rows: dict) -> dict:
+    ratios = [z['cpu_ns'] / r['cpu_ns'] for z, r in zip(rows['candidate'], rows['reference'], strict=True)]
+    return dict(median=median(ratios), minimum=min(ratios), maximum=max(ratios))
+
+
+def throughput(rows: dict) -> dict:
+    """A pair contains one invocation of each operation per role, excluding setup."""
+    result = {}
+    for role, samples in rows.items():
+        cpu = sum(row['cpu_ns'] for row in samples)
+        wall = sum(row['wall_ns'] for row in samples)
+        count = len(samples) * len(WARM_CASES)
+        result[role] = dict(invocations=count, cpu_ns=cpu, wall_ns=wall,
+                            per_cpu_second=count * 1e9 / cpu, per_wall_second=count * 1e9 / wall)
+    if 'candidate' in rows:
+        result['cpu_ratio'] = cpu_ratio(rows)
+    return result
 
 
 def measure(root: Path) -> int:
@@ -240,20 +345,28 @@ def measure(root: Path) -> int:
             raise ValueError('executable changed in fixture')
     summary = {}
     differences = []
+    warm = 'production_receipt_sha256' in meta
+    totals = {role: [dict(cpu_ns=0, wall_ns=0) for _ in range(PAIRS)] for role in roles}
     with (root / 'samples.jsonl').open('x') as stream:
-        for case in (*REPOMOD, *CHECKS):
+        for case in (WARM_CASES if warm else (*REPOMOD, *CHECKS)):
             rows = {role: [] for role in roles}
             errors = []
-            for i in range(PAIRS):
+            for i in range(-2 if warm else 0, PAIRS):
                 outputs = []
                 for role in list(roles)[::1 if i % 2 == 0 else -1]:
                     if interrupted or (root / 'stop').exists():
                         return 1
-                    row = sample(case, root / 'source', roles[role], root / 'work' / f'{case}-{i}-{role}')
-                    rows[role].append(row)
+                    cwd = root / 'work' / (f'{case}-{role}' if warm else f'{case}-{i}-{role}')
+                    row = sample(case, root / 'source', roles[role], cwd, i)
+                    if i >= 0:
+                        rows[role].append(row)
+                        for metric in totals[role][i]:
+                            totals[role][i][metric] += row[metric]
                     print(json.dumps(dict(case=case, pair=i, role=role, **row)), file=stream, flush=True)
                     try:
                         outputs.append(comparable(case, row))
+                        if warm and role == 'reference':
+                            check_cache(row, i)
                     except (ValueError, TypeError, KeyError) as problem:
                         errors.append(f'{case} {i} {role}: {problem}')
                 if len(set(outputs)) > 1:
@@ -265,10 +378,12 @@ def measure(root: Path) -> int:
             stats = {role: {k: median(row[k] for row in samples) for k in ('cpu_ns', 'wall_ns', 'maxrss_bytes', 'cache_bytes')}
                      for role, samples in rows.items()}
             if 'candidate' in roles:
-                ratios = [z['cpu_ns'] / r['cpu_ns'] for z, r in zip(rows['candidate'], rows['reference'], strict=True)]
-                stats['cpu_ratio'] = dict(median=median(ratios), minimum=min(ratios), maximum=max(ratios))
+                stats['cpu_ratio'] = cpu_ratio(rows)
             summary[case] = stats
             print(case, stats, flush=True)
+    if warm and not differences:
+        summary['aggregate_throughput'] = throughput(totals)
+        print('aggregate_throughput', summary['aggregate_throughput'], flush=True)
     (root / 'pending.json').write_text(json.dumps(dict(**meta, cases=summary, differences=differences), indent=2) + '\n')
     return int(bool(differences))
 
@@ -293,12 +408,22 @@ def main() -> int:
                             ('stuff', 'Stuff Git repository'), ('buildlib', 'Buildlib Git repository')]:
         parser.add_argument('--' + name, type=Path, required=True, help=help_text)
     parser.add_argument('--compare-zxsh', type=Path, help='also run this experimental candidate')
+    parser.add_argument('--production-xsh', type=Path, help='measure repeated fleet operations with Rust dist instead of cold probes')
+    parser.add_argument('--production-receipt', type=Path, help='dist build JSON required with --production-xsh')
     args = parser.parse_args(sys.argv[1:] or ['-h'])
+    if bool(args.production_xsh) != bool(args.production_receipt):
+        parser.error('--production-xsh and --production-receipt must be supplied together')
     script = Path(__file__).resolve()
     subprocess.run(['git', 'ls-files', '--error-unmatch', script], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--', script], check=True)
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
-    selected = tools(json.loads(args.receipt.read_bytes()), args.xsh, args.compare_zxsh)
+    receipt = json.loads(args.receipt.read_bytes(), object_pairs_hook=unique_fields)
+    selected = tools(receipt, args.xsh, args.compare_zxsh)
+    extra = {}
+    if args.production_xsh:
+        build = json.loads(args.production_receipt.read_bytes(), object_pairs_hook=unique_fields)
+        extra = dict(verification=selected['reference'], production_receipt_sha256=digest(args.production_receipt))
+        selected['reference'] = production_tool(args.production_xsh, build, receipt)
     scratch = Path('.work/tmp').resolve()
     scratch.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='zxsh-fleet-', dir=scratch))
@@ -312,7 +437,7 @@ def main() -> int:
     if load not in (0, 75):
         raise RuntimeError('cannot establish host load')
     meta = dict(tools=selected, script_revision=revision, script_sha256=digest(script), fixture=FIXTURE,
-                stuff=STUFF, buildlib=BUILDLIB, pairs=PAIRS, receipt_sha256=digest(args.receipt), busy=load == 75)
+                stuff=STUFF, buildlib=BUILDLIB, pairs=PAIRS, receipt_sha256=digest(args.receipt), busy=load == 75, **extra)
     (root / 'inputs.json').write_text(json.dumps(meta, indent=2) + '\n')
     if interrupted:
         return 1
