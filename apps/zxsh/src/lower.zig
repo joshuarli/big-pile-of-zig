@@ -178,8 +178,9 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     for (l.parallel_callbacks.items) |callback| {
         const parent = program.functions[callback.parent];
         const instruction = program.code[parent.code.start + callback.instruction];
-        if (!try @import("verify.zig").workerCode(arena, program, instruction.d)) {
-            try diags.add(.{ .code = "zxsh.unsupported", .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
+        if (try @import("verify.zig").workerRefusal(arena, program, instruction.d)) |refusal| {
+            const note = try diags.fmt("worker reaches `{s}` in `{s}`", .{ refusal.operation, refusal.function });
+            try diags.add(.{ .code = "zxsh.unsupported", .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = callback.span, .label = "unsupported", .note = note });
             return error.Reported;
         }
     }

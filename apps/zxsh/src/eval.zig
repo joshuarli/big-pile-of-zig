@@ -9904,17 +9904,19 @@ const Machine = struct {
     fn netAwait(self: *Machine, operation: *net_transport.Operation) error{ Failed, WithinExpired, ShutdownPending }!void {
         const transport = self.net_runtime.?;
         while (transport.poll(&.{operation}) == null) {
-            if (self.parallel_worker != null and shutdown.requested() and !self.shutdown_handled and !self.inCleanup() and !self.unwindingDeadline()) {
-                const span = operation.span;
-                transport.release(operation);
-                self.shutdown_handled = true;
-                return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "network work was canceled by a signal", .span = span } });
-            }
-            self.checkInputWait() catch |err| {
+            self.checkNetWait(operation.span) catch |err| {
                 transport.release(operation);
                 return err;
             };
         }
+    }
+
+    fn checkNetWait(self: *Machine, span: u32) error{ Failed, WithinExpired, ShutdownPending }!void {
+        if (self.parallel_worker != null and shutdown.requested() and !self.shutdown_handled and !self.inCleanup() and !self.unwindingDeadline()) {
+            self.shutdown_handled = true;
+            return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "network work was canceled by a signal", .span = span } });
+        }
+        try self.checkInputWait();
     }
 
     /// A finished transfer's response or failure; a program that never reads
@@ -10001,7 +10003,7 @@ const Machine = struct {
             for (active.items) |entry| try waiting.append(scratch, entry.operation);
             const finished = while (true) {
                 if (transport.poll(waiting.items)) |index| break index;
-                try self.checkInputWait();
+                try self.checkNetWait(span);
             };
             const entry = active.swapRemove(finished);
             defer transport.release(entry.operation);
@@ -10054,6 +10056,9 @@ const Machine = struct {
         if (netField(record, "ca_certificate")) |value| options.ca_certificate = try self.netPath(scratch, value, "ca_certificate", span);
         options.cert_file = self.activeEnv().get("SSL_CERT_FILE");
         options.cert_dir = self.activeEnv().get("SSL_CERT_DIR");
+        if (self.parallel_worker != null and options.tls_verify and (options.ca_certificate != null or options.cert_file != null or options.cert_dir != null)) {
+            return self.fail(.{ .dynamic_unsupported = .{ .message = "custom trust paths in a parallel network request are not supported by zxsh yet", .span = span } });
+        }
         return options;
     }
 

@@ -911,6 +911,7 @@ const fs: []const ast.Effect = &.{.fs};
 const process: []const ast.Effect = &.{.process};
 const descriptor_io: []const ast.Effect = &.{ .process, .net };
 const net: []const ast.Effect = &.{.net};
+const cancellable_lookup = @import("builtin").os.tag == .linux and @import("builtin").abi.isMusl();
 const ssh_io: []const ast.Effect = &.{};
 
 const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
@@ -2097,7 +2098,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .ssh_close = .{ .owner = .module, .module = "ssh", .name = "close", .output = .unit, .failure = .ssh, .impure = true, .effects = ssh_io, .worker_supported = true, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
     .ssh_exec = .{ .owner = .module, .module = "ssh", .name = "exec", .output = .ssh_exec, .failure = .ssh, .impure = true, .effects = ssh_io, .worker_supported = true, .params = &.{ .{ .name = "session", .arg = .ssh_session }, .{ .name = "command", .arg = .str }, .{ .name = "options", .arg = .record } } },
     .ssh_certainty = .{ .owner = .module, .module = "ssh", .name = "certainty", .output = .ssh_certainty, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "error", .arg = .ssh_error }} },
-    .net_request = .{ .owner = .module, .module = "net", .name = "request", .output = .net_response, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
+    .net_request = .{ .owner = .module, .module = "net", .name = "request", .output = .net_response, .effects = net, .worker_supported = cancellable_lookup, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_download = .{ .owner = .module, .module = "net", .name = "download", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_upload = .{ .owner = .module, .module = "net", .name = "upload", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .test_mock = .{ .owner = .module, .module = "test", .name = "mock", .output = .unit, .effects = &.{}, .worker_supported = true, .params = &.{
@@ -2135,7 +2136,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .net_start = .{ .owner = .module, .module = "net", .name = "start", .output = .net_job, .effects = net, .worker_supported = true, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_job_wait = .{ .owner = .net_job_method, .module = "NetJob", .name = "wait", .output = .net_response, .effects = net, .worker_supported = true, .params = &.{} },
     .net_job_cancel = .{ .owner = .net_job_method, .module = "NetJob", .name = "cancel", .output = .unit, .effects = net, .worker_supported = true, .params = &.{} },
-    .net_request_many = .{ .owner = .module, .module = "net", .name = "request_many", .output = .net_responses, .effects = net, .params = &.{.{ .name = "batch", .arg = .record }} },
+    .net_request_many = .{ .owner = .module, .module = "net", .name = "request_many", .output = .net_responses, .effects = net, .worker_supported = cancellable_lookup, .params = &.{.{ .name = "batch", .arg = .record }} },
     .net_download_many = .{ .owner = .module, .module = "net", .name = "download_many", .output = .net_transfers, .effects = net, .params = &.{.{ .name = "batch", .arg = .record }} },
     .net_pool = .{ .owner = .module, .module = "net", .name = "pool", .output = .net_pool, .effects = net, .params = &.{
         .{ .name = "name", .arg = .str, .optional = true },

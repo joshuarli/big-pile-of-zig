@@ -191,6 +191,12 @@ fn verifyCallEntrypoints(p: ir.Program, view: ir.types.View, function: ir.Functi
 /// Checks the direct call graph. Workers must also check each resolved
 /// closed_call and proc_call target with workerCode before entering it.
 pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfMemory}!bool {
+    return try workerRefusal(gpa, p, root) == null;
+}
+
+const WorkerRefusal = struct { function: []const u8, operation: []const u8 };
+
+pub fn workerRefusal(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfMemory}!?WorkerRefusal {
     var seen = try std.DynamicBitSetUnmanaged.initEmpty(gpa, p.functions.len);
     defer seen.deinit(gpa);
     var pending: std.ArrayList(u32) = .empty;
@@ -207,19 +213,19 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 }
             },
             .host_call => {
-                const call = std.enums.fromInt(host.Call, inst.c) orelse return false;
-                if (!call.signature().worker_supported) return false;
+                const call = std.enums.fromInt(host.Call, inst.c) orelse return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) };
+                if (!call.signature().worker_supported) return .{ .function = p.functions[index].name, .operation = @tagName(call) };
             },
-            .process_call => if (std.enums.fromInt(ir.ProcessCall, inst.c) == null) return false,
+            .process_call => if (std.enums.fromInt(ir.ProcessCall, inst.c) == null) return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
             .io_stdin_bytes, .fs_cwd, .process_script_path, .path_stream, .path_lines_open,
             .test_stop, .test_timeout, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .main_arity,
-            .pure_call, .run_stream, .tempdir_enter => return false,
+            .pure_call, .run_stream, .tempdir_enter => return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
             else => {},
         };
     }
-    return true;
+    return null;
 }
 
 fn streamHeight(p: ir.Program, index: u32, active: []bool, heights: []u8, depth: usize) ?u8 {

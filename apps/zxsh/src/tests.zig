@@ -11377,6 +11377,22 @@ test "workers verify record callbacks and guard hidden writes" {
     try testing.expect(std.mem.indexOf(u8, refused.stderr, "err[zxsh.unsupported]: external effects or nested workers") != null);
 }
 
+test "parallel requests refuse custom trust paths before opening them" {
+    if (@import("builtin").os.tag != .linux or !@import("builtin").abi.isMusl()) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let rows = ["a", "b"] |> par-map(jobs: 2) { |item|
+        \\  let reply = net.request({method: "GET", url: f"http://127.0.0.1:1/{item}"})?
+        \\  reply.body
+        \\} |> collect()
+        \\
+    , &.{.{ "SSL_CERT_FILE", "unavailable" }});
+    try testing.expectEqual(@as(u8, 2), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: custom trust paths") != null);
+    try testing.expectEqual(@as(usize, 0), ran.stats.live_bytes);
+}
+
 test "a worker refuses external effects reached through a proc" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -11391,6 +11407,7 @@ test "a worker refuses external effects reached through a proc" {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
             try testing.expectEqualStrings("external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", r.diagnostics[0].message);
+            try testing.expectEqualStrings("worker reaches `io_stdin_bytes` in `slurp`", r.diagnostics[0].note.?);
         },
     }
 }
