@@ -1169,10 +1169,11 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     return Observation(termination, stdout, stderr, effects, problems)
 
 
-def reference_invalid(reference: Observation, missing_module: bool = False) -> list[str]:
+def reference_invalid(reference: Observation, missing_module: bool = False, *, expected_signal: int | None = None) -> list[str]:
     """Why the reference run cannot serve as an oracle, if it cannot."""
     reasons = [f'reference {problem}' for problem in reference.problems]
-    if reference.termination is not None and reference.termination.kind == 'signal':
+    if (reference.termination is not None and reference.termination.kind == 'signal'
+            and reference.termination.value != expected_signal):
         reasons.append(f'reference crashed: killed by signal {reference.termination.value}')
     if reference.exited(101) and b'panicked at' in reference.stderr:
         reasons.append('reference crashed: it panicked')
@@ -1727,7 +1728,9 @@ def captured_differences(reference: Path, captures: list[tuple[Path, dict]]) -> 
             if status is None or problems:
                 raise ValueError(f'{case["case_id"]}: diagnostic replay failed: {problems}')
             termination = Termination('signal', -status) if status < 0 else Termination('exit', status)
-            invalid = reference_invalid(Observation(termination, b'', stderr, {}, problems))
+            expected_signal = (record['status'] if record['termination'] == 'signal'
+                               and record['expected_status'] == 128 + record['status'] else None)
+            invalid = reference_invalid(Observation(termination, b'', stderr, {}, problems), expected_signal=expected_signal)
             wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
             if wire_log.exists():
                 invalid.append('reference invoked an interpreter through PATH: ' + wire_log.read_text(encoding='utf-8').strip())
@@ -2497,14 +2500,15 @@ def inherited_matches(baseline: Path, recorded: dict[str, dict[str, str]]) -> se
     return surviving
 
 
-def read_receipt(name: str, *modes: ReceiptMode) -> dict:
+def read_receipt(name: str, *modes: Literal['native', 'frontier', 'sweep'], directory: Path = SCRATCH / 'receipts') -> dict:
     match = re.fullmatch(r'[0-9]{8}T[0-9]{6}Z-([a-z]+)-[0-9]+', name)
     if not match or match[1] not in modes:
         raise ValueError(f'expected a {" or ".join(modes)} run ID')
-    path = SCRATCH / 'receipts' / f'{name}.json'
-    if path.is_symlink():
-        raise ValueError('receipt symlink')
-    raw = path.read_bytes()
+    path = directory / f'{name}.json'
+    with open(path, 'rb', opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as receipt:
+        if not stat.S_ISREG(os.fstat(receipt.fileno()).st_mode):
+            raise ValueError('expected a regular receipt file')
+        raw = receipt.read()
     run = json.loads(raw, object_pairs_hook=unique_entries)
     if run['run'] != name or run['mode'] != match[1]:
         raise ValueError('receipt name or mode mismatch')
@@ -2524,6 +2528,13 @@ def artifact_hashes(run: dict, target: str) -> tuple[str, str, str]:
     if not all(re.fullmatch('[0-9a-f]{64}', value) for value in hashes):
         raise ValueError('invalid artifact digest')
     return hashes
+
+
+def verify_artifacts(target: str, first: str, second: str, directory: Path = SCRATCH / 'receipts') -> None:
+    native_run = read_receipt(first, 'native', directory=directory)
+    other = read_receipt(second, 'frontier', 'sweep', directory=directory)
+    if artifact_hashes(native_run, target) != artifact_hashes(other, target):
+        raise ValueError('candidate artifacts differ')
 
 
 def promote_native(target: str, names: list[str]) -> int:
@@ -3110,6 +3121,21 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         ok = False
     print(f'{"ok  " if ok else "FAIL"} control capture-modified-path: {"incomplete" if ok else "accepted"}')
     failures += not ok
+    reference = fake(base, 'signal', 'kill -TERM "$$"\n')
+    signal_cases = [('expected', 'signal', 15, 143, True), ('unexpected', 'signal', 15, 1, False),
+                    ('wrong-signal', 'signal', 9, 143, False), ('exit', 'exit', 143, 143, False)]
+    for label, kind, code, wanted, allowed in signal_cases:
+        invocation = dict(record, termination=kind, status=code, expected_status=wanted, stderr_hex='',
+                          expected_stderr=[], inherited_environment_changed=False)
+        (root / 'zxsh-invocations.json').write_text(json.dumps([invocation]), encoding='utf-8')
+        try:
+            differences, _ = captured_differences(reference, [(root, {'case_id': 'control::test', 'outcome': 'passed'})])
+        except ValueError as error:
+            ok = not allowed and 'killed by signal 15' in str(error)
+        else:
+            ok = allowed and not differences
+        print(f'{"ok  " if ok else "FAIL"} control capture-signal-{label}')
+        failures += not ok
     preparation_cases = [
         ('passed', 'passed', [{'preparation_refused': True}], 'unsupported'),
         ('failed', 'failed', [{'preparation_refused': True}], 'unsupported'),
@@ -3175,7 +3201,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     ok = captures == [(roots / 'xsh-test-123-456-0-test', finished[0])]
     print(f'{"ok  " if ok else "FAIL"} control native-nested-runner: {captures}')
     failures += not ok
-    return len(cases) + 6 + len(preparation_cases) + len(binary_detail_cases) + 2 * len(text_detail_cases), failures
+    return len(cases) + len(signal_cases) + 6 + len(preparation_cases) + len(binary_detail_cases) + 2 * len(text_detail_cases), failures
 
 
 def native_watchdog_controls(directory: Path) -> tuple[int, int]:
@@ -4017,6 +4043,41 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     return len(table), failures
 
 
+def artifact_controls(directory: Path, first: dict, zxsh: Path) -> dict:
+    native_id = first['run']
+    sweep_id = native_id.replace('-native-', '-sweep-')
+    native_path = directory / f'{native_id}.json'
+    native_path.write_text(json.dumps(dict(first, mode='native')), encoding='utf-8')
+    sweep_path = directory / f'{sweep_id}.json'
+    candidate = candidate_record(zxsh, 'build', 'sweep')
+    sweep = dict(first, run=sweep_id, mode='sweep', candidate=candidate)
+
+    def accepts() -> bool:
+        try:
+            verify_artifacts('pin', native_id, sweep_id, directory)
+        except (ValueError, OSError):
+            return False
+        return True
+
+    results = {}
+    for label, changes in {
+        'same': {}, 'dirty': {'bpoz': {'dirty': True}}, 'pin': {'target': 'other'},
+        'exploratory': {'class': 'exploratory'}, 'wrong-mode': {'mode': 'frontier'}, 'wrong-name': {'run': native_id},
+        'supplied': {'candidate': dict(candidate, origin='supplied')},
+        'invalid': {'candidate': dict(candidate, sha256='')},
+        'different': {'candidate': dict(candidate, zxsht_sha256=candidate['sha256'])},
+    }.items():
+        sweep_path.write_text(json.dumps({**sweep, **changes}), encoding='utf-8')
+        results[f'artifacts-{label}'] = (accepts(), label == 'same')
+    sweep_path.unlink()
+    target = directory / 'linked-receipt'
+    target.write_text(json.dumps(sweep), encoding='utf-8')
+    sweep_path.symlink_to(target.name)
+    results['artifacts-symlink'] = (accepts(), False)
+    sweep_path.unlink()
+    return results
+
+
 def promotion_controls(directory: Path) -> dict:
     binaries = directory / 'candidate'
     binaries.mkdir()
@@ -4062,6 +4123,7 @@ def promotion_controls(directory: Path) -> dict:
         else:
             controls[f'promotion-{label}'] = (False, True)
     original = artifact_hashes(dict(first, mode='native'), 'pin')
+    controls.update(artifact_controls(directory, first, binaries / 'zxsh'))
     for binary in binaries.iterdir():
         binary.write_bytes(b'changed')
         changed = candidate_record(tool, 'build', 'native')
@@ -4224,11 +4286,7 @@ def main() -> int:
         if len(sys.argv) != 4:
             die('--verify-artifacts takes only a native and a frontier or sweep run ID')
         try:
-            first, second = options.verify_artifacts
-            native_run = read_receipt(first, 'native')
-            other = read_receipt(second, 'frontier', 'sweep')
-            if artifact_hashes(native_run, target) != artifact_hashes(other, target):
-                die('candidate artifacts differ')
+            verify_artifacts(target, *options.verify_artifacts)
             print('zxsh-parity: all three candidate hashes match')
             return 0
         except (KeyError, TypeError, OSError, ValueError) as error:
