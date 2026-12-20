@@ -4874,17 +4874,17 @@ const Lowerer = struct {
                     try self.copyInto(saved, target);
                     return self.mapLookup(.map_index, saved, x.index, self.typeOf(e), try self.span(e.span));
                 }
-                if (self.slots.items[target] == .erased_record) {
+                if (self.facts.record_indexes.get(e.id)) |field| {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = field, .span = try self.span(e.span) });
+                    return dst;
+                }
+                if (self.slots.items[target] == .erased_record or self.facts.table.view().isRecord(self.slots.items[target])) {
                     const saved = try self.temp(.erased_record);
                     try self.copyInto(saved, target);
                     const key = try self.expr(x.index);
                     const dst = try self.temp(.any);
                     try self.emit(.{ .op = .record_read, .a = dst, .b = saved, .c = key, .span = try self.span(e.span) });
-                    return dst;
-                }
-                if (self.facts.record_indexes.get(e.id)) |field| {
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = field, .span = try self.span(e.span) });
                     return dst;
                 }
                 const index = try self.expr(x.index);

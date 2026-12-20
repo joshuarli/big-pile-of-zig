@@ -14838,8 +14838,9 @@ const Checker = struct {
                                 return view.desc(target).record[index].ty;
                             }
                         }
+                        if (self.facts.table.view().containsTypedError(target)) return self.unsupportedTypeExpr(e, "dynamic lookup on a record containing a typed error or Result");
+                        return .any;
                     }
-                    try self.unsupported(e.span, "dynamic record indexing");
                     return .poison;
                 }
                 const collection = self.facts.table.desc(target);
