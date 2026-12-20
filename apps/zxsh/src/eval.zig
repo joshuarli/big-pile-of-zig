@@ -4771,6 +4771,218 @@ const Machine = struct {
         return self.successValue(try self.ownStr(try self.heap.dupe(u8, output.written())));
     }
 
+    const YamlParser = @import("yaml").Parser;
+    const YamlCost = struct { events: usize = 0, bytes: usize = 0 };
+    const YamlNode = struct {
+        event: YamlParser.Event,
+        index: usize,
+        children: std.ArrayList(usize) = .empty,
+        before: YamlCost,
+        target: ?usize = null,
+    };
+
+    fn yamlProblem(self: *Machine, kind: codec_sequence.Kind, mark: YamlParser.Mark, message: []const u8, span: u32) Error!Slot {
+        return self.contextualCodecError(kind, .{ .format = "yaml" }, .{
+            .line = mark.line + 1, .column = mark.column + 1, .offset = mark.offset,
+        }, message, span);
+    }
+
+    fn yamlCompose(self: *Machine, scratch: std.mem.Allocator, text: []const u8, source: bool, result_type: ir.Type, span: u32) Error!Slot {
+        if (text.len > codec_sequence.input_limit) return self.contextualCodecError(.Limit, .{ .format = "yaml" }, .{}, "codec input exceeds 64 MiB", span);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.item(view.item(view.desc(result_type).typed_result.item))).record;
+        var parser = YamlParser.init(scratch, text);
+        defer parser.deinit();
+        parser.scanner.max_depth = 128;
+        const docs = try self.newList(&.{}, 0);
+        defer self.release(.{ .list = docs });
+        var stack: std.ArrayList(YamlNode) = .empty;
+        var anchors: std.StringHashMapUnmanaged(usize) = .empty;
+        var costs: std.ArrayList(YamlCost) = .empty;
+        var total: YamlCost = .{};
+        var last_end: YamlParser.Mark = .{};
+        var replayed: usize = 0;
+        var output: usize = 9;
+        while (true) {
+            const event = parser.next() catch |err| {
+                if (err == error.OutOfMemory) return error.OutOfMemory;
+                const mark = parser.diagnostic.mark;
+                const message = if (mark.offset < text.len and (text[mark.offset] == ']' or text[mark.offset] == '}') and
+                    (stack.items.len == 0 or !yamlFlow(stack.items[stack.items.len - 1].event)))
+                    "unexpected end of flow collection" else parser.diagnostic.message;
+                return self.yamlProblem(if (err == error.DepthLimit) .Limit else .Syntax, mark, message, span);
+            };
+            var end = event.end;
+            var node: YamlNode = .{ .event = event, .before = total, .index = costs.items.len };
+            switch (event.data) {
+                .stream_start => continue,
+                .stream_end => return self.successValue(share(.{ .list = docs })),
+                .document_start => |doc| {
+                    if (doc.version) |v| {
+                        if (v.major != 1 or v.minor != 2) return self.yamlProblem(.Syntax, event.start, "expected YAML version 1.2", span);
+                    }
+                    if (docs.items.items.len >= codec_sequence.item_limit) return self.yamlProblem(.Limit, event.start, "too many YAML documents", span);
+                    try docs.items.ensureUnusedCapacity(self.heap, 1);
+                    docs.items.appendAssumeCapacity(.{ .list = try self.newList(&.{}, 0) });
+                    output += 9;
+                    continue;
+                },
+                .document_end => {
+                    anchors.clearRetainingCapacity();
+                    costs.clearRetainingCapacity();
+                    continue;
+                },
+                .mapping_end, .sequence_end => {
+                    node = stack.pop().?;
+                    if (!yamlFlow(node.event)) end = last_end;
+                    total.events += 1;
+                },
+                .alias => |name| {
+                    const target = anchors.get(name) orelse return self.yamlProblem(.Syntax, event.start, try std.fmt.allocPrint(scratch, "found undefined alias '{s}'", .{name}), span);
+                    const cost = costs.items[target];
+                    if (cost.events == 0) return self.yamlProblem(.Syntax, event.start, try std.fmt.allocPrint(scratch, "recursive alias '{s}'", .{name}), span);
+                    replayed += cost.events;
+                    total.events += cost.events;
+                    total.bytes += cost.bytes;
+                    if (replayed > 10_000 or total.bytes > codec_sequence.output_limit) return self.yamlProblem(.Limit, event.start, "YAML alias replay limit exceeded", span);
+                    if (!source) {
+                        last_end = end;
+                        try stack.items[stack.items.len - 1].children.append(scratch, target);
+                        continue;
+                    }
+                    node.target = target;
+                },
+                .scalar, .mapping_start, .sequence_start => {
+                    if (yamlProperties(event).anchor) |name| try anchors.put(scratch, name, node.index);
+                    total.events += 1;
+                    if (event.data == .scalar) {
+                        const scalar = event.data.scalar;
+                        if (scalar.token_start == null and (scalar.properties.anchor != null or scalar.properties.tag != null)) {
+                            end = yamlEmptyPosition(scratch, text, end);
+                        }
+                        node.event.start = scalar.token_start orelse end;
+                        const len = event.data.scalar.value.len;
+                        total.bytes += len;
+                        if (len > 16 * 1024 * 1024 or total.bytes > codec_sequence.output_limit) return self.yamlProblem(.Limit, event.start, "YAML scalar byte limit exceeded", span);
+                    }
+                },
+            }
+            const nodes = docs.items.items[docs.items.items.len - 1].list;
+            if (node.index == costs.items.len) {
+                if (stack.items.len != 0) try stack.items[stack.items.len - 1].children.append(scratch, node.index);
+                try costs.append(scratch, .{});
+                try nodes.items.append(self.heap, .none);
+                if (event.data == .mapping_start or event.data == .sequence_start) {
+                    try stack.append(scratch, node);
+                    continue;
+                }
+            }
+            costs.items[node.index] = .{ .events = total.events - node.before.events, .bytes = total.bytes - node.before.bytes };
+            last_end = end;
+            const value = try self.yamlNodeRecord(fields, node, end);
+            nodes.items.items[node.index] = value;
+            output += codecItemCost(value);
+            if (output > codec_sequence.output_limit) return self.yamlProblem(.Limit, event.start, "YAML composition exceeds output limit", span);
+        }
+    }
+
+    fn yamlEmptyPosition(scratch: std.mem.Allocator, text: []const u8, after_properties: YamlParser.Mark) YamlParser.Mark {
+        var scanner = @import("yaml").Scanner.init(scratch, text);
+        defer scanner.deinit();
+        scanner.mark = after_properties;
+        while (scanner.mark.offset < text.len) {
+            switch (scanner.ch(0)) {
+                ' ', '\t' => scanner.skip(),
+                '\r', '\n' => scanner.skipBreak(),
+                '#' => while (scanner.mark.offset < text.len and scanner.ch(0) != '\r' and scanner.ch(0) != '\n') scanner.skip(),
+                else => break,
+            }
+        }
+        return scanner.mark;
+    }
+
+    fn yamlProperties(event: YamlParser.Event) YamlParser.Event.Properties {
+        return switch (event.data) {
+            .mapping_start, .sequence_start => |collection| collection.properties,
+            .scalar => |scalar| scalar.properties,
+            .alias => .{},
+            else => unreachable,
+        };
+    }
+
+    fn yamlFlow(event: YamlParser.Event) bool {
+        return switch (event.data) {
+            .mapping_start, .sequence_start => |collection| collection.flow,
+            else => unreachable,
+        };
+    }
+
+    fn yamlNodeRecord(self: *Machine, fields: []const ir.types.Field, node: YamlNode, end: YamlParser.Mark) Error!Slot {
+        const start = node.event.start;
+        const props = yamlProperties(node.event);
+        const data = node.event.data;
+        const children = node.children.items;
+        const style: []const u8 = switch (data) {
+            .mapping_start, .sequence_start => if (yamlFlow(node.event)) "flow" else "block",
+            .scalar => |s| switch (s.style) {
+                .single_quoted => "single",
+                .double_quoted => "double",
+                else => @tagName(s.style),
+            },
+            .alias => "",
+            else => unreachable,
+        };
+        const kind: []const u8 = switch (data) {
+            .mapping_start => "mapping",
+            .sequence_start => "sequence",
+            .scalar => "scalar",
+            .alias => "alias",
+            else => unreachable,
+        };
+        const text = switch (data) {
+            .scalar => |s| s.value,
+            .alias => |name| name,
+            else => "",
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        var values: [12]Slot = @splat(.none);
+        defer for (values) |value| self.release(value);
+        for (fields, values[0..fields.len]) |field, *value| {
+            const Field = enum { anchor, column, end_column, end_line, entries, items, kind, line, style, tag, target, text };
+            switch (std.meta.stringToEnum(Field, field.name).?) {
+                .column => value.* = .{ .int = start.column + 1 },
+                .line => value.* = .{ .int = start.line + 1 },
+                .end_column => value.* = .{ .int = end.column + 1 },
+                .end_line => value.* = .{ .int = end.line + 1 },
+                .entries => {
+                    const entries = try self.newList(&.{}, if (data == .mapping_start) children.len / 2 else 0);
+                    value.* = .{ .list = entries };
+                    if (data == .mapping_start) {
+                        const pair = view.desc(view.item(field.ty)).record;
+                        var i: usize = 0;
+                        while (i < children.len) : (i += 2) {
+                            entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(pair, &.{
+                                .{ .int = @intCast(children[i]) }, .{ .int = @intCast(children[i + 1]) },
+                            }) });
+                        }
+                    }
+                },
+                .items => {
+                    const items = try self.newList(&.{}, if (data == .sequence_start) children.len else 0);
+                    value.* = .{ .list = items };
+                    if (data == .sequence_start) for (children) |index| items.items.appendAssumeCapacity(.{ .int = @intCast(index) });
+                },
+                .kind => value.* = try self.ownStr(try self.heap.dupe(u8, kind)),
+                .text => value.* = try self.ownStr(try self.heap.dupe(u8, text)),
+                .style => value.* = try self.ownStr(try self.heap.dupe(u8, style)),
+                .anchor => if (props.anchor) |name| { value.* = try self.ownStr(try self.heap.dupe(u8, name)); },
+                .tag => if (props.tag) |tag| { value.* = try self.ownStr(try self.heap.dupe(u8, tag)); },
+                .target => if (node.target) |target| { value.* = .{ .int = @intCast(target) }; },
+            }
+        }
+        return .{ .record = try self.newRecord(fields, values[0..fields.len]) };
+    }
+
     fn yamlCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         switch (call) {
             .yaml_decode => return self.yamlDecode(scratch, args.get(0).?.str.bytes, span),
@@ -14261,6 +14473,7 @@ const Machine = struct {
             .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
             .toml_declared_keys => return self.contextualCodecResult(try self.tomlCall(call, scratch, args, span), .{ .format = "toml" }, span),
             .toml_decode, .toml_encode, .toml_read, .toml_write => return self.tomlCall(call, scratch, args, span),
+            .yaml_compose, .yaml_source => return self.yamlCompose(scratch, args.get(0).?.str.bytes, call == .yaml_source, result_type, span),
             .yaml_decode, .yaml_encode, .yaml_read, .yaml_write => return self.yamlCall(call, scratch, args, span),
             .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
             .csv_decode, .csv_encode, .csv_read, .csv_write => return self.csvCall(call, scratch, args, span),

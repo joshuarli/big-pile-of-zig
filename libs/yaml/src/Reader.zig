@@ -233,7 +233,7 @@ fn emitScalarWith(r: *Reader, token: Scanner.Token, props: ?Props) Error!void {
 /// The event of a scalar token and the properties before it, if any.
 fn scalarEvent(token: Scanner.Token, props: ?Props) Event {
     const scalar = token.data.scalar;
-    return .{ .start = startOf(props, token.start), .end = token.end, .data = .{ .scalar = .{ .properties = propertiesOf(props), .value = scalar.value, .style = scalar.style } } };
+    return .{ .start = startOf(props, token.start), .end = token.end, .data = .{ .scalar = .{ .token_start = token.start, .properties = propertiesOf(props), .value = scalar.value, .style = scalar.style } } };
 }
 
 /// An empty scalar with properties and nothing after them, the node now
@@ -1622,7 +1622,7 @@ pub fn same(a: Event, b: Event) bool {
         .document_start => |d| sameDocumentStart(d, b.data.document_start),
         .document_end => |d| d.explicit == b.data.document_end.explicit,
         .alias => |name| std.mem.eql(u8, name, b.data.alias),
-        .scalar => |s| sameProperties(s.properties, b.data.scalar.properties) and
+        .scalar => |s| std.meta.eql(s.token_start, b.data.scalar.token_start) and sameProperties(s.properties, b.data.scalar.properties) and
             std.mem.eql(u8, s.value, b.data.scalar.value) and s.style == b.data.scalar.style,
         .sequence_start => |c| sameProperties(c.properties, b.data.sequence_start.properties) and c.flow == b.data.sequence_start.flow,
         .mapping_start => |c| sameProperties(c.properties, b.data.mapping_start.properties) and c.flow == b.data.mapping_start.flow,

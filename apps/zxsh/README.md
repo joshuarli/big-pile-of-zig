@@ -1141,6 +1141,17 @@ keys in the outer object. Use `ensure_ascii: true` for Unicode escapes and
 `spaced: true` for spaces after commas and colons. `pretty: true` takes
 precedence over `spaced` and uses two-space indentation. Unsupported
 dynamic values and non-finite floats return a codec error.
+
+`yaml.compose(text)?` yields a list of documents. Each document is a list
+of `YamlNode` records with the root at index zero. Sequences store child
+indexes in `items`, and mappings store ordered key and value indexes in
+`entries`, including duplicate keys. Aliases reuse the definition's index.
+`yaml.source(text)?` yields the same structure with `YamlSourceNode`
+records that include anchor, tag and target fields. Each alias has its
+own record pointing to its definition.
+Both calls use one-based lines and character columns with exclusive ends.
+Malformed input and resource limits produce typed `CodecError` failures.
+
 The `codec.decode_all`, `codec.decode_all_bytes`, and `codec.read_all`
 calls deliver JSON Lines, YAML documents, and CSV or TSV rows as streams.
 Each item is a `Result[Any, CodecError]`. Invalid JSON lines and CSV or

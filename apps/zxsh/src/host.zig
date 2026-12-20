@@ -524,6 +524,8 @@ pub const Call = enum(u32) {
     toml_encode,
     toml_read,
     toml_write,
+    yaml_compose,
+    yaml_source,
     yaml_decode,
     yaml_encode,
     yaml_read,
@@ -808,7 +810,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -2362,6 +2364,8 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .toml_read = .{ .owner = .module, .module = "toml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .toml_write = .{ .owner = .module, .module = "toml", .name = "write", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "value", .arg = .any }, .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true } } },
+    .yaml_compose = .{ .owner = .module, .module = "yaml", .name = "compose", .output = .yaml_documents, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
+    .yaml_source = .{ .owner = .module, .module = "yaml", .name = "source", .output = .yaml_source_documents, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .yaml_decode = .{ .owner = .module, .module = "yaml", .name = "decode", .output = .any, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .yaml_encode = .{ .owner = .module, .module = "yaml", .name = "encode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "value", .arg = .any }} },
     .yaml_read = .{ .owner = .module, .module = "yaml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
@@ -3575,6 +3579,28 @@ const elf_info_fields = [_]ShapeField{
     .{ .name = "type", .item = .str },
 };
 
+const yaml_node_fields = [_]ShapeField{
+    .{ .name = "column", .item = .int },
+    .{ .name = "end_column", .item = .int },
+    .{ .name = "end_line", .item = .int },
+    .{ .name = "entries", .wrap = .list, .shape = &.{
+        .{ .name = "key", .item = .int },
+        .{ .name = "value", .item = .int },
+    } },
+    .{ .name = "items", .item = .int, .wrap = .list },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "line", .item = .int },
+    .{ .name = "style", .item = .str },
+    .{ .name = "text", .item = .str },
+};
+
+const yaml_source_fields = [_]ShapeField{
+    .{ .name = "anchor", .item = .str, .wrap = .optional },
+} ++ yaml_node_fields[0..8].* ++ [_]ShapeField{
+    .{ .name = "tag", .item = .str, .wrap = .optional },
+    .{ .name = "target", .item = .int, .wrap = .optional },
+} ++ yaml_node_fields[8..].*;
+
 const diff_result_fields = [_]ShapeField{
     .{ .name = "files", .item = .int },
     .{ .name = "hunks", .item = .int },
@@ -3680,6 +3706,8 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
         const shape = try shapeType(&poll_fields, table, arena);
         return shape;
     }
+    if (std.mem.eql(u8, name, "YamlNode")) return try shapeType(&yaml_node_fields, table, arena);
+    if (std.mem.eql(u8, name, "YamlSourceNode")) return try shapeType(&yaml_source_fields, table, arena);
     if (std.mem.eql(u8, name, "DiffResult")) {
         const record = try shapeType(&diff_result_fields, table, arena);
         return record;
@@ -3852,6 +3880,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .elf_info => shapeType(&elf_info_fields, table, arena),
         .mime_info => table.optional(arena, try host_mime.infoType(table, arena)),
         .mime_parse => host_mime.parseType(table, arena),
+        .yaml_documents, .yaml_source_documents => table.list(arena, try table.list(arena, try shapeType(if (output == .yaml_documents) &yaml_node_fields else &yaml_source_fields, table, arena))),
         .diff_result => shapeType(&diff_result_fields, table, arena),
         .patch_result => shapeType(&patch_result_fields, table, arena),
         .record => .erased_record,
@@ -3988,6 +4017,8 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .elf_info => matchesShape(&elf_info_fields, view, ty),
         .mime_info => view.isOptional(ty) and host_mime.matchesInfo(view, view.present(ty)),
         .mime_parse => host_mime.matchesParse(view, ty),
+        .yaml_documents, .yaml_source_documents => view.desc(ty) == .list and view.desc(view.item(ty)) == .list and
+            matchesShape(if (output == .yaml_documents) &yaml_node_fields else &yaml_source_fields, view, view.item(view.item(ty))),
         .diff_result => matchesShape(&diff_result_fields, view, ty),
         .patch_result => matchesShape(&patch_result_fields, view, ty),
         .record => ty == .erased_record,

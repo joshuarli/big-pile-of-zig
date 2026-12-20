@@ -19717,6 +19717,29 @@ test "nested xsht tests defer argument handling to the child tool" {
     };
 }
 
+test "YAML composition shares aliases while source retains occurrence marks" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let row = "[&x !!str 'true', *x, &x [a], *x]"
+        \\let nodes: List[YamlNode] = yaml.compose(text: row)?[0]
+        \\assert nodes[0].items == [1, 1, 2, 2]
+        \\let source: List[YamlSourceNode] = yaml.source(row)?[0]
+        \\assert source[0].items == [1, 2, 3, 5]
+        \\assert source[1].tag == "tag:yaml.org,2002:str"
+        \\assert source[1].anchor == "x" and source[1].column == 11
+        \\assert source[2].target == 1 and source[5].target == 3
+        \\assert row[source[2].column - 1..source[2].end_column - 1] == "*x"
+        \\let empty = yaml.source("a: &a # empty\nb: *a")?[0]
+        \\assert empty[2].line == 2 and empty[2].column == 1 and empty[3].line == 2
+        \\assert empty[4].target == 2 and empty[0].end_column == 6
+        \\test.error_kind(yaml.source("--- &a x\n--- *a"), "CodecError.Syntax")
+        \\test.error_kind(yaml.compose("&loop [*loop]"), "CodecError.Syntax")
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "TOML calendar values decode as strings" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
