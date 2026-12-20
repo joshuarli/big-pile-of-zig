@@ -2,21 +2,21 @@
 
 ## Status
 
-Updated 2026-12-19. Resume with [Upstream convergence](#upstream-convergence-2026-12-19), its [handoff](#handoff-2026-12-19) and [Working the campaign](#working-the-campaign).
+Updated 2026-12-20. Resume with [Upstream convergence](#upstream-convergence-2026-12-19), its [handoff](#handoff-2026-12-19) and [Working the campaign](#working-the-campaign).
 
-ZXSH continues Z5–Z7 on native Linux x86-64 musl first. The Zig ownership consumer lane stays paused. Keep XSH at `065c8f98` until the owner approves a pin change. Restore the [qualified Linux release](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-reference-b885384d17d7ab6c83df5121c7bbee2c48da5014d3b567712c93fd42160c2760) with `python3 -I scripts/zxsh-inventory.py --restore-linux-reference` before following the [fixture instructions](commands.md). The owner approved same-pin requalification and retention. The receipt digest selects the release. Independently rebuilt binaries have different hashes. BPOZ-328 tracks the sandbox and profile deadline failures in the retained reference.
+ZXSH continues Z5–Z7 on native Linux x86-64 musl first. The Zig ownership consumer lane stays paused. The owner approved `6aa5a740` for qualification and integration when verified. Keep `065c8f98` on `main` while the provisional branch is under test. Restore the [qualified Linux release](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-reference-b885384d17d7ab6c83df5121c7bbee2c48da5014d3b567712c93fd42160c2760) with `python3 -I scripts/zxsh-inventory.py --restore-linux-reference` before following the [fixture instructions](commands.md). The owner approved same-pin requalification and retention. The receipt digest selects the release. Independently rebuilt binaries have different hashes. BPOZ-328 tracks the sandbox and profile deadline failures in the retained reference.
 
 **Owner steering (2026-12-19).** Protect reproducible native gains independently of compatibility and release qualification. Prioritize spurious passes, then work remaining disagreements by semantic family. Run the [Buildlib workload](commands.md#buildlib-fleet-checks) during Linux qualification. Compare Repomod on fixed inputs. Upstream convergence is the next strategic milestone. Keep runtime optimization focused on algorithmic blockers and improve the development loop.
 
-Two qualifying Linux runs at `b8fc5f7b` agreed on all 17,166 native verdicts. The regression baseline protects 13,384 matches (13,117 passes and 267 matching skips). The latest promotion added 83 IDs with zero losses. All 344 controls passed twice. Compatibility remains red with 60 differences and 3,722 unsupported cases. No files were rejected and there were no missing, extra or spurious passes.
+Two clean Linux runs at `454250e9` agreed on all 17,166 native verdicts and passed all 352 controls. Promotion `4399f355` added 1,149 IDs with zero losses. The baseline now protects 14,533 matches (14,214 passes and 319 matching skips). The 60 previous differences closed. There were no rejections, missing IDs, extra IDs or spurious passes. The 2,633 unsupported cases still block compatibility.
 
-Both runs matched 5,944 of 5,945 paired cases. The Darwin kernel case needs its own host. The pinned Rust worker race (BPOZ-319) did not recur in these two runs. [XSH #829](https://github.com/laputa-systems/xsh/pull/829) fixed temporary path collisions upstream at `ca65a078d`. Keep this case enabled at the frozen pin.
+Both paired selections matched 5,942 of 5,945 cases. The Darwin case needs its own host. Both runs disagreed on the source excerpt for `collect-result-source-failure`. One also differed on `bpoz174-within/stream-read`, the other on `bpoz258/par-map-worker-scripts` (BPOZ-319). [XSH #829](https://github.com/laputa-systems/xsh/pull/829) fixed temporary path collisions upstream. Keep the case enabled. Buildlib `57aabfcf` failed its cold-install tree comparison in both combined runs. The same binaries passed the standalone workload (381 passed, 30 skipped).
 
-The standalone sweep on the same binaries had zero differences and zero invalid results across 2,074 files. It matched 561 executions, 313 rejections and 1,003 test files run as scripts. It refused 190 files and left seven unmeasured (BPOZ-301).
+The standalone sweep at `b8fc5f7b` had zero differences and zero invalid results across 2,074 files. It matched 561 executions, 313 rejections and 1,003 test files run as scripts. It refused 190 files and left seven unmeasured (BPOZ-301).
 
 Use `./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-buildlib="$BUILDLIB_REPO"` in the configured fixture with the [Buildlib environment](commands.md#buildlib-fleet-checks) active. When the native gate blocks the frontier or sweep, run `sh scripts/zxsh-parity-gate.sh --frontier PATH/TO/zxsht` and `sh scripts/zxsh-parity-gate.sh --sweep --candidate PATH/TO/zxsh --trace-tool PATH/TO/zxsht`. Verify both SHA-256 hashes against the qualifying receipts. Supplied binaries give exploratory receipts.
 
-Two standalone frontier runs on the qualifying binaries agreed on 979 gaps, 1,071 check-clean files and 802 files passing all tests across 1,170 files. No check-clean file regressed. The generated baseline records the newly visible gaps in 25 files. Prioritize mixed migrations in `tooling-lint-migrations.xsh`, return analysis in `checker-control-flow.xsh` and nested module checks in `block-parameters.xsh`.
+Two standalone frontier runs at `b8fc5f7b` agreed on 979 gaps, 1,071 check-clean files and 802 files passing all tests across 1,170 files. No check-clean file regressed. The generated baseline records the newly visible gaps in 25 files. Prioritize mixed migrations in `tooling-lint-migrations.xsh`, return analysis in `checker-control-flow.xsh` and nested module checks in `block-parameters.xsh`.
 
 Parked branches (on origin, unmerged, worktrees removed): `lane/base-decoders` @ `34c9a667` (string base decoding; rebase onto `main` and re-verify before merging), `lane/builtin-registration-metadata` @ `7230eaf1` (worker host-call admission refactor; rebase and re-verify), `lane/zxsh-type-corpus` @ `ac65cbbb` (WIP type-corpus harness; retry only if wanted again), `recovery/devin-925c6b1f-z5core` @ `4832b0da` (recovered timeout-lane fragments; salvage only, never merge wholesale).
 
@@ -26,10 +26,10 @@ Keep broad runtime optimization deferred.
 
 The owner set these priorities after the qualification at `b8fc5f7b`. They override the closure order below and the default ticket order until the owner changes them.
 
-1. Run a fresh full qualification on current `main`. Close the remaining 60 native disagreements and promote new reproducible matches.
+1. Preserve the latest native baseline. Qualify each clean integration batch twice before promoting new reproducible matches.
 2. Prepare a concrete modern XSH target now. Refresh the drift report, qualify a provisional Rust reference and record its native inventory. Prefer a revision that supports current Buildlib and Repomod.
-3. Rebase the staged upstream changes and integrate them into a provisional retarget branch. Measure execution of unchanged Repomod as well as diagnostic counts.
-4. Retarget without waiting for all 3,722 unsupported historical outcomes to close. Preserve the historical ratchets and account explicitly for every changed contract.
+3. Compare `retarget/provisional-6aa5a740` with `main`. Measure execution of unchanged Repomod as well as diagnostic counts.
+4. Retarget without waiting for all 2,633 unsupported historical outcomes to close. Preserve the historical ratchets and account explicitly for every changed contract.
 5. Improve root-cause classification of the unsupported corpus, especially generic test failures. Keep fixing semantic families instead of individual fixtures.
 6. Keep all three candidate digests bound to [native promotion](commands.md). A changed `zxsh`, `zxsht` or `xsh-test-helper` invalidates the pair.
 7. Continue cross-worktree build caching (BPOZ-182) and selective CI (BPOZ-329). Keep broad runtime optimization deferred.
@@ -40,17 +40,17 @@ Maintain native Linux-first qualification, verified IR, strict regression protec
 
 **Batch on `main`.** Merge `510dba16` joins the 23 zxsh commits ending at `a30d0f7f` with the prose-only CI skip and the rootfs race fix. Root check and lint, the rootfs tests and the CI path tests passed on the merge. At `a30d0f7f`, all 968 app tests passed. An exploratory Debug replay covered 2,929 tests in 254 files with zero differences, zero lost IDs and 428 new IDs. It does not count as qualification.
 
-**Qualification is still due.** A full run on `510dba16` was stopped after about two minutes to apply this steering. It produced no result. Nothing was promoted, so the 60 differences and 3,722 unsupported cases above remain the last qualified counts. Run the full gate twice from one clean checkout, then promote with the [documented command](commands.md). Full runs become unreliable above a load average of about 30.
+**Qualification update (2026-12-20).** The two `454250e9` runs supersede the interrupted `510dba16` run. See [Status](#status) for current counts. The three-executable receipt checks landed after promotion. Keep the retained reference and historical baselines intact when qualifying the new target.
 
 **Lanes on origin, unmerged.**
 
 | Branch | State | Next step |
 | --- | --- | --- |
-| `lane/zx-scopelint47` @ `1455c9c8` | `where` then `first()` stops at the first match on lists. 970 app tests passed. | Run the targeted native replay and standards review, then merge. |
-| `lane/zx-awk46` @ `a882d2de` | Failing tests for `return` and `fail` inside `try` blocks. No implementation. | Implement the plan below. |
-| `lane/zx-unit` @ `a9275174` | Staged upstream syntax, Path joins, failure propagation and regex look-around on frozen core `a30d0f7f`. 975 app tests passed. | Use as the starting point for the provisional retarget branch. |
+| `lane/zx-scopelint47` @ `1455c9c8` | `where` then `first()` stops at the first match on lists. 970 app tests passed. | Focused replay and review passed. Verify the complete lane. |
+| `lane/zx-awk46` @ `381ae8a9` | Implemented exits from `try` and corrected the pure collection failure excerpt. 978 app tests passed. | Verify the complete lane. |
+| `lane/zx-unit` @ `a9275174` | Staged upstream syntax, Path joins, failure propagation and regex look-around on frozen core `a30d0f7f`. 975 app tests passed. | Included in the provisional branch. |
 
-On the Repomod snapshots [described below](#fleet-compatibility-2026-12-19), `lane/zx-unit` reports 57 diagnostics on 149 files and 384 on 411. Both still fail checking, so execution is unmeasured. Of the 384, 198 are assignments whose target type could not be checked.
+`retarget/provisional-6aa5a740` retains the `lane/zx-unit` Repomod check counts of 57 diagnostics on 149 files and 384 on 411. Configured file roots now discover all 544 and 1,396 IDs in Rust order. Execute `xsht test -j 2 xsh/repomod/` and `zxsht test -j 2 xsh/repomod/` from separate complete Stuff archives. The [check-only exports](#fleet-compatibility-2026-12-19) omit runtime data including `mirror/alpine.toml` and `fleet/registries.toml`. Include Ruff, the policy version of ast-grep and workflow-lint on PATH.
 
 **Exits from `try`.** The verifier rejects `ret` inside a recovery range. Copy the returned value before cleanup, leave each scope and recovery as loop transfers do, and jump to a return placed after the outermost `try`. Propagate a Unit Result only after leaving, or the `try` will catch it. Skip the success value when the block always leaves. Keep refusing returns that combine `try` with a retry attempt, a parallel worker or a parameter default until each has a paired case. Pinned Rust confirmed the expected output for conditional exits, typed failures, value snapshots, nested `try` blocks and pure functions. `errdefer` is unconfirmed because that probe failed checking.
 
