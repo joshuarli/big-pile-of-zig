@@ -860,12 +860,12 @@ fn ViewFor(comptime Descriptor: type) type {
                     if (!earlier(r.item, i) or !earlier(r.failure, i)) return "a typed result of invalid types";
                     const failure = self.desc(r.failure);
                     const supported_failure = switch (failure) {
-                        .error_family, .result, .typed_result => true,
+                        .error_family, .result, .typed_result, .callable => true,
                         .optional => |inner| inner == .str,
                         else => r.failure == .str or r.failure == .null,
                     };
                     if (!supported_failure) return "a typed result of invalid types";
-                    if (self.isOpaqueReference(r.item)) return "a typed result of invalid types";
+                    if (self.isOpaqueReference(r.item) and self.desc(r.item) != .callable) return "a typed result of invalid types";
                 },
                 .error_family => |family| {
                     if (family.name.len == 0 or family.variants.len == 0) return "an unnamed error family or empty variant set";
@@ -895,7 +895,13 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .failure => {},
-                .list, .nonempty => |t| if (!earlier(t, i) or (self.isOpaqueReference(t) and self.desc(t) != .callable)) return "a list of an invalid item type",
+                .list, .nonempty => |t| {
+                    if (!earlier(t, i)) return "a list of an invalid item type";
+                    switch (self.desc(t)) {
+                        .callable, .list, .nonempty => {},
+                        else => if (self.isOpaqueReference(t)) return "a list of an invalid item type",
+                    }
+                },
                 .set => |t| if (!t.isSetItem() or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or
@@ -916,7 +922,11 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .record => |fields| for (fields, 0..) |f, fi| {
-                    if (!earlier(f.ty, i) or f.ty == .unit or (self.isOpaqueReference(f.ty) and self.desc(f.ty) != .function_ref and self.desc(f.ty) != .callable)) return "a record field of an invalid type";
+                    if (!earlier(f.ty, i) or f.ty == .unit) return "a record field of an invalid type";
+                    switch (self.desc(f.ty)) {
+                        .function_ref, .callable, .list, .nonempty => {},
+                        else => if (self.isOpaqueReference(f.ty)) return "a record field of an invalid type",
+                    }
                     if (fi != 0 and std.mem.order(u8, fields[fi - 1].name, f.name) != .lt) return "record fields are not sorted and unique";
                 },
                 .@"union" => |members| {
@@ -925,7 +935,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     for (members, 0..) |m, mi| {
                         if (!earlier(m, i)) return "invalid union member";
                         if (!self.integerBase(m).isScalar() and !isFilesystemAuthorityUnion(members)) {
-                            if (has_record or (self.nominal(m) == null and self.desc(m) != .enumeration)) return "invalid non-scalar union member";
+                            if (has_record or (self.desc(m) != .record and self.desc(m) != .enumeration)) return "invalid non-scalar union member";
                             has_record = true;
                         }
                         if (std.mem.indexOfScalar(Type, members[0..mi], m) != null) return "a union lists a member twice";
@@ -1279,6 +1289,23 @@ fn ViewFor(comptime Descriptor: type) type {
         return std.mem.indexOfScalar(Type, self.desc(u).@"union", t) != null;
     }
 
+    pub fn callableReturnFits(self: Self, from: Type, to: Type) bool {
+        const source = self.desc(from);
+        const target = self.desc(to);
+        if (source == .typed_result and target == .result and self.desc(source.typed_result.failure) == .error_family)
+            return self.fitsValidatedBase(source.typed_result.item, target.result);
+        return self.fitsValidatedBase(from, to);
+    }
+
+    fn callableFits(self: Self, actual: Callable, expected: Callable) bool {
+        if (actual.pure != expected.pure or actual.params.len != expected.params.len) return false;
+        if (expected.effects) |allowed| if (actual.effects == null or actual.effects.? & ~allowed != 0) return false;
+        for (actual.params, expected.params) |left, right| {
+            if (left.ty != right.ty or !std.mem.eql(u8, left.name, right.name)) return false;
+        }
+        return self.callableReturnFits(actual.ret, expected.ret);
+    }
+
     fn fitsValidatedBase(self: Self, from: Type, to: Type) bool {
         if (from == to or (from == .rel_path and to == .path)) return true;
         if (self.nominal(to) != null) return false;
@@ -1286,6 +1313,7 @@ fn ViewFor(comptime Descriptor: type) type {
         const target = self.desc(to);
         return switch (source) {
             .bounded => |r| r.base == to or (r.base == .uint and to == .int),
+            .callable => |signature| target == .callable and self.callableFits(signature, target.callable),
             .list => |element| target == .list and self.fitsValidatedBase(element, target.list),
             .nonempty => |element| switch (target) {
                 .list, .nonempty => |base| self.fitsValidatedBase(element, base),
@@ -1369,16 +1397,8 @@ fn ViewFor(comptime Descriptor: type) type {
             self.desc(target.typed_result.item) == .optional and self.desc(target.typed_result.item).optional == source.typed_result.item) return true;
         if (source == .callable and self.present(to) == .pure_handle) return self.supportsPureErasure(source.callable);
         if (source == .callable and self.present(to) == .proc_handle) return self.supportsProcErasure(source.callable);
-        if (source == .callable and wanted == .callable) {
-            const actual = source.callable;
-            const expected = wanted.callable;
-            if (actual.pure != expected.pure or actual.ret != expected.ret or actual.params.len != expected.params.len) return false;
-            if (expected.effects) |allowed| if (actual.effects == null or actual.effects.? & ~allowed != 0) return false;
-            for (actual.params, expected.params) |left, right| {
-                if (left.ty != right.ty or !std.mem.eql(u8, left.name, right.name)) return false;
-            }
-            return true;
-        }
+        if (source == .callable and wanted == .callable) return self.callableFits(source.callable, wanted.callable);
+        if ((source == .list or source == .nonempty) and (target == .list or target == .nonempty) and self.fitsValidatedBase(from, to)) return true;
         if (source == .error_family and wanted == .failure) return true;
         if (source == .failure and target == .optional and wanted == .failure) return true;
         if (to == .any and self.desc(from) == .loaded_module) return true;

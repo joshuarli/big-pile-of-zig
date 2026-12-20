@@ -14203,6 +14203,104 @@ test "typed error projection failure is controlled when the runtime variant is w
     try testing.expect(std.mem.indexOf(u8, stderr, "typed error field projection used the wrong variant") != null);
 }
 
+test "a callable bound checks inferred effects through helper calls" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc exists(path: Path) -> Result[Bool] { path.exists() }
+        \\proc wrapped(path: Path) -> Result[Bool] { exists(path) }
+        \\
+    ;
+    try expectFirstCode(arena, source ++ "let f: proc(path: Path) [error] -> Result[Bool] = wrapped\n", "check.effect-violation");
+    const ran = try runCounted(arena, source ++ "let f: proc(path: Path) [fs, error] -> Result[Bool] = wrapped\nassert f(p\".\")?\n", &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "generic callbacks validate arithmetic after substitution" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\pure inc(value) -> Int { value + 1 }
+        \\pure apply(callback, value) { callback(value) }
+        \\
+    ;
+    const ran = try runCounted(arena, source ++ "assert apply(inc, 2) == 3\n", &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(arena, source ++ "let result = apply(inc, false)\n", "check.operator-type");
+    const pair =
+        \\pure choose(label: Str, value) { value }
+        \\pure invoke(callback, label, value) { callback(label, value) }
+        \\
+    ;
+    const selected = try runCounted(arena, pair ++ "assert invoke(choose, \"id\", 8) == 8\n", &.{});
+    try testing.expectEqualStrings("", selected.stderr);
+    try testing.expectEqual(@as(u8, 0), selected.status);
+    try expectFirstCode(arena, pair ++ "let result = invoke(choose, false, 8)\n", "check.callable-mismatch");
+}
+
+test "callable fields retain argument and failure contracts through narrowing" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\error Missing = Empty(name: Str)
+        \\type Stage = proc(name: Str) [error] -> Result[Str]
+        \\type Strict = proc(name: Str) [error] -> Result[Str, Missing]
+        \\type Holder = {stage: Stage}
+        \\proc validate(name: Str) [error] -> Result[Str, Missing] {
+        \\  fail .Empty(name) when name == ""
+        \\  Ok(name)
+        \\}
+        \\proc read(holder: Holder?, name: Str) [error] -> Result[Str] {
+        \\  if holder == null { Ok("none") } else { holder.stage(name) }
+        \\}
+        \\let strict: Strict = validate
+        \\let stage: Stage = strict
+        \\assert read(Holder(stage), "value")? == "value"
+        \\assert read(Holder(stage), "") is Err(_)
+        \\assert read(null, "")? == "none"
+        \\
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectFirstCode(arena, source ++ "let narrow: Strict = stage\n", "check.type-mismatch");
+}
+
+test "typed Result keeps distinct callable signatures in both arms" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\type Scale = pure(n: Int) -> Int
+        \\type Count = pure(text: Str) -> Int
+        \\pure twice(n: Int) -> Int { n * 2 }
+        \\pure size(text: Str) -> Int { text.byte_len() }
+        \\pure apply(value: Result[Count, Scale]) -> Int {
+        \\  guard let count = value else { |scale| return scale(3) }
+        \\  count("abc")
+        \\}
+        \\assert apply(Ok(size)) == 3
+        \\assert apply(Err(twice)) == 6
+        \\
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    var m = try Mutable.init(arena, try prepared(arena, source));
+    for (m.code) |*inst| {
+        if (inst.op != .result_error) continue;
+        inst.op = .result_ok;
+        try expectRejected(arena, m.program(), "bad result success");
+        return;
+    }
+    return error.TestUnexpectedResult;
+}
+
 test "the verifier confines typed failure propagation outside entry" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -20202,7 +20300,7 @@ test "closed callable map rejects wrong entries and forged Any schemas" {
         \\type Callback = pure(value: Int) -> Int
         \\let input: Any = [1]
         \\let callbacks = input.require(Map[Callback])?
-    , "zxsh.unsupported");
+    , "check.callable-type");
 }
 
 test "Any cannot forge a callable list signature" {
@@ -20216,7 +20314,7 @@ test "Any cannot forge a callable list signature" {
     , .run);
     try testing.expect(result == .rejected);
     for (result.rejected.diagnostics) |diagnostic| {
-        if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported") and std.mem.indexOf(u8, diagnostic.message, "schema containing callable values") != null) return;
+        if (std.mem.eql(u8, diagnostic.code, "check.callable-type") and std.mem.indexOf(u8, diagnostic.message, "a callable value does not carry its signature") != null) return;
     }
     return error.TestUnexpectedResult;
 }
@@ -20229,6 +20327,7 @@ test "verifier rejects a forged callable list schema" {
         \\type Callback = pure(value: Int) -> Int
         \\pure add(value: Int) -> Int { value + 1 }
         \\let callbacks: List[Callback] = [add]
+        \\let holder = {values: callbacks}
         \\let input: Any = [1]
         \\let checked = input.require(List[Int])?
         \\print ${callbacks[0](checked[0])}
@@ -20236,6 +20335,8 @@ test "verifier rejects a forged callable list schema" {
     var changed = try Mutable.init(arena, program);
     const list = changed.code[changed.find(0, .list_new)].a;
     changed.code[changed.find(0, .any_require)].a = list;
+    try expectRejected(arena, changed.program(), "bad Any requirement");
+    changed.code[changed.find(0, .any_require)].a = changed.code[changed.find(0, .record_new)].a;
     try expectRejected(arena, changed.program(), "bad Any requirement");
 }
 
