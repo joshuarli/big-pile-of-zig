@@ -354,6 +354,7 @@ pub const Op = enum(u16) {
     status_test,
     /// a = dst Str, b = Status: "exit", "signal" or "exec"
     status_kind,
+    status_segments,
     /// a = dst Stream[Str], b = extra index (count, Str slots): argv
     run_stream,
     /// b = assertion pool index. Always fails with `AssertionError.Failed`;
@@ -699,6 +700,14 @@ pub const Function = struct {
     /// Return type of the enclosing function, for worker propagation.
     worker_return: ?Type = null,
     worker_recovery: ?Type = null,
+    worker_fatal: bool = false,
+
+    pub fn propagatesFatally(self: Function, view: anytype) bool {
+        if (self.worker_slots != null) return self.worker_fatal;
+        if (self.kind != .pure) return false;
+        const result = view.desc(self.ret);
+        return result != .result and result != .typed_result;
+    }
 };
 
 /// Public entry-module exports used when this verified program is loaded as a

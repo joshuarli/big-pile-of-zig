@@ -183,7 +183,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     }
     if (std.mem.eql(u8, command, "grammar")) return xsht_reference.grammar(arena, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "highlight")) return highlight(arena, io, &out.interface, &err.interface, args);
-    if (std.mem.eql(u8, command, "ast")) return astDump(arena, io, env, &out.interface, &err.interface, args);
+    if (std.mem.eql(u8, command, "ast")) return inspectSyntax(arena, io, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "grep") or std.mem.eql(u8, command, "refactor")) return searchScripts(arena, io, env, &out.interface, &err.interface, args, std.mem.eql(u8, command, "refactor"));
     if (std.mem.eql(u8, command, "desugar")) return desugar(arena, io, env, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "lint")) {
@@ -684,7 +684,7 @@ fn highlight(arena: std.mem.Allocator, io: std.Io, out: *std.Io.Writer, err: *st
     return 0;
 }
 
-fn astDump(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
+fn inspectSyntax(arena: std.mem.Allocator, io: std.Io, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
     const script = (try scriptOperand(err, "ast", args)) orelse return 2;
     const text = std.Io.Dir.cwd().readFileAlloc(io, script, arena, .limited(zxsh.max_source_bytes)) catch |failure| {
         try writeReadFailure(err, "xsht", script, failure);
@@ -697,8 +697,8 @@ fn astDump(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
         try zxsh.diag.renderAll(err, source, diagnostics.ordered());
         return 2;
     }
-    if (try @import("xsht_ast.zig").render(arena, out, source, program)) return 0;
-    return refuse(io, env, err, "`xsht ast` arena output is not supported by zxsh yet");
+    try @import("xsht_ast.zig").render(out, script, source, program);
+    return 0;
 }
 
 fn searchScripts(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8, refactor: bool) !u8 {

@@ -85,6 +85,7 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from functools import cache, cached_property
 from pathlib import Path
 from typing import Literal, NoReturn
@@ -109,8 +110,8 @@ PASSING = PROGRESS / 'passing.txt'
 CHECK_TIMEOUT = 60.0
 TEST_TIMEOUT = 60.0
 UNSUPPORTED_SUFFIX = ' is not supported by zxsh yet'
-REFUSED_CALL = 'json.declared_keys("{}")'
-REFUSED_NAMED_CALL = 'json.declared_keys(text: "{}")'
+REFUSED_CALL = 'yaml.compose("{}")'
+REFUSED_NAMED_CALL = 'yaml.compose(text: "{}")'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
 # Per stream, enforced while the process runs.
@@ -1069,6 +1070,8 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     wires = workdir.parent / f'{workdir.name}-path'
     wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
     tripwires(wires, wire_log)
+    if case.mode == 'xsht-test':
+        (wires / 'xsht').symlink_to(binary.resolve())
     for name, tool in (tools or {}).items():
         (wires / name).symlink_to(tool)
     env = {
@@ -2111,12 +2114,23 @@ def recorded_outcomes(tests: Path) -> dict[str, dict[str, str]]:
     return recorded
 
 
+class Ratchet(StrEnum):
+    HELD = 'held'
+    NEW = 'new'
+    LOST = 'lost'
+    BAD_DROP = 'bad-drop'
+    UNINITIALIZED = 'uninitialized'
+
+
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
            milestone: str | None, scope: NativeScope, tests: Path, drop: frozenset[str] = frozenset()) -> int:
     """Runs every native test file of the inventory through `zxsht test`
     and compares each test id's outcome with the outcome the reference
     recorded on this target. A file zxsh refuses as unsupported counts
     its tests as unsupported; any other disagreement fails the run."""
+    baseline = scope.path('progress', 'passing.txt')
+    if update and scope.platform == LINUX and requires_initial_promotion(baseline):
+        die('a new Linux pin requires --promote-native with two qualifying runs')
     recorded = recorded_outcomes(tests)
     paths = sorted(p for p in recorded if not only or any(p.startswith(prefix) for prefix in only))
     # A refused file counts every test; a test failing on a refused nested
@@ -2201,13 +2215,12 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     slow_paths = ' (' + ', '.join(slow_files) + ')' if slow_files else ''
     print(f'zxsh-parity: native files slow in the reference: {len(slow_files)}{slow_paths}')
     disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'] or counts['spurious'])
-    ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed,
-                              scope.path('progress', 'passing.txt'), drop, scope.platform)
+    ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed, baseline, drop, scope.platform)
     closing = closing_report(recorded, as_recorded, milestone)
     witnessed = milestone is None or witness_report(tool, target, run_dir, receipt, milestone, recorded)
     counts['ratchet'] = ratchet
     receipt.write(counts)
-    return 1 if disagreed or ratchet != 'held' or not closing or not witnessed else 0
+    return 1 if disagreed or ratchet != Ratchet.HELD or not closing or not witnessed else 0
 
 
 WITNESS_SUFFIX = '.witnesses.txt'
@@ -2352,7 +2365,8 @@ def read_lines(path: Path) -> list[str]:
     return [line for line in path.read_text(encoding='utf-8').splitlines() if line and not line.startswith('#')]
 
 
-def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str, str]], baseline: set[str]) -> set[str]:
+def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str, str]], baseline: set[str],
+                  *, initial: bool = False) -> set[str]:
     previous = None
     finished = None
     for run in runs:
@@ -2389,7 +2403,8 @@ def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str
         counts.update(files=len(recorded), tests=len(verdicts))
         if files or any(run['counts'][key] != value for key, value in counts.items()):
             raise ValueError('incomplete native coverage or inconsistent totals')
-        if run['counts']['ratchet'] != 'new' or run['counts']['slow_in_reference']:
+        required = Ratchet.UNINITIALIZED if initial else Ratchet.NEW
+        if Ratchet(run['counts']['ratchet']) != required or run['counts']['slow_in_reference']:
             raise ValueError('need a complete native gain without losses or slow reference cases')
         if previous is not None and verdicts != previous:
             raise ValueError('native runs disagree')
@@ -2407,6 +2422,20 @@ def unique_entries(pairs: list[tuple[str, object]]) -> dict:
     if len(values) != len(pairs):
         raise ValueError('duplicate JSON key in native receipt')
     return values
+
+
+def requires_initial_promotion(baseline: Path) -> bool:
+    return not baseline.exists() and any(baseline.parent.parent.glob('*/passing.txt'))
+
+
+def inherited_matches(baseline: Path, recorded: dict[str, dict[str, str]]) -> set[str]:
+    protected = set()
+    for prior in sorted(baseline.parent.parent.glob('*/passing.txt')):
+        protected.update(read_lines(prior))
+    surviving = protected.intersection(key for tests in recorded.values() for key in tests)
+    for key in sorted(protected - surviving):
+        print(f'zxsh-parity: historical ID absent from current inventory: {key}')
+    return surviving
 
 
 def promote_native(target: str, names: list[str]) -> int:
@@ -2446,12 +2475,14 @@ def promote_native(target: str, names: list[str]) -> int:
     }
     recorded = recorded_outcomes(tests)
     baseline = scope.path('progress', 'passing.txt')
-    ids = promotion_ids(runs, expected, recorded, set(read_lines(baseline)))
-    return int(passing_ratchet(ids, sorted(recorded), [], True, baseline, platform_name=LINUX) != 'held')
+    initial = requires_initial_promotion(baseline)
+    protected = inherited_matches(baseline, recorded) if initial else set(read_lines(baseline))
+    ids = promotion_ids(runs, expected, recorded, protected, initial=initial)
+    return int(passing_ratchet(ids, sorted(recorded), [], True, baseline, platform_name=LINUX) != Ratchet.HELD)
 
 
 def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], update: bool,
-                    baseline_path: Path = PASSING, drop: frozenset[str] = frozenset(), platform_name: str = 'macos-arm64') -> str:
+                    baseline_path: Path = PASSING, drop: frozenset[str] = frozenset(), platform_name: str = 'macos-arm64') -> Ratchet:
     """Fails when a test id that matched its recorded outcome in the
     committed baseline no longer does. --update-baseline records new ones,
     and is refused on a partial run or when the run lost any id not named
@@ -2479,14 +2510,14 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
     for case_id in unlost:
         print(f'zxsh-parity: ratchet: --drop {case_id} is not an id this run lost')
     if unlost:
-        return 'bad-drop'
+        return Ratchet.BAD_DROP
     if set(lost) - drop:
-        return 'lost'
+        return Ratchet.LOST
     if not update:
         if missing_baseline:
             print(f'zxsh-parity: ratchet: no baseline recorded at {baseline_path}')
-            return 'uninitialized'
-        return 'held' if not gained else 'new'
+            return Ratchet.UNINITIALIZED
+        return Ratchet.HELD if not gained else Ratchet.NEW
     if only:
         die('--update-baseline needs a full native run, without --native-only')
     baseline_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2494,7 +2525,7 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
                        '# `scripts/zxsh-parity.py` via --update-baseline or --promote-native; never edit by hand.\n'
                        + ''.join(f'{case_id}\n' for case_id in sorted(as_recorded)), encoding='utf-8')
     print(f'zxsh-parity: ratchet: wrote {len(as_recorded)} ids to {baseline_path}')
-    return 'held'
+    return Ratchet.HELD
 
 
 def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], milestone: str | None) -> bool:
@@ -3396,7 +3427,7 @@ def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple
     that zxsh refuses. REFUSED_CALL is that call, and both authored case files spell it as an escaped byte
     string. Rust checks it clean in a [net, error] proc, an [io, error] proc and an unannotated proc, so it
     needs no effect; every linux.* call, which Z6 owns, requires the process effect and fails the [net, error]
-    proc. When zxsh supports json.declared_keys, change both call forms, the two case files and the
+    proc. When zxsh supports yaml.compose, change both call forms, the two case files and the
     exact-id witness to another effect-free call that Rust can also execute successfully."""
     return native_case_controls(reference, tool, base, 'cases/bpoz202/check-preparation.xsh', {
         'refused_net': 'unsupported',
@@ -3911,6 +3942,26 @@ def promotion_controls(directory: Path) -> dict:
 
     controls = {'promotion-mixed': (check(second), {'f::a', 'f::b'}),
                 'promotion-lost': (check(second, 'old::id'), set())}
+    prior = directory / 'history' / 'prior' / 'passing.txt'
+    prior.parent.mkdir(parents=True)
+    prior.write_text('f::a\nretired::test\n', encoding='utf-8')
+    current = directory / 'history' / 'current' / 'passing.txt'
+    controls['promotion-first-only'] = ((requires_initial_promotion(current), requires_initial_promotion(prior)), (True, False))
+    inherited = inherited_matches(current, recorded)
+    controls['promotion-surviving'] = (inherited, {'f::a'})
+    fresh = [dict(run, counts=dict(counts, ratchet='uninitialized')) for run in (first, second)]
+    controls['promotion-initial'] = (promotion_ids(fresh, expected, recorded, inherited, initial=True), {'f::a', 'f::b'})
+    for label, runs, protected in (
+        ('initial-loss', fresh, inherited | {'f::c'}),
+        ('initial-empty', fresh, set()),
+        ('initial-mixed', [first, fresh[1]], inherited),
+    ):
+        try:
+            promotion_ids(runs, expected, recorded, protected, initial=True)
+        except ValueError:
+            controls[f'promotion-{label}'] = (True, True)
+        else:
+            controls[f'promotion-{label}'] = (False, True)
     for binary in binaries.iterdir():
         binary.write_bytes(b'changed')
         changed = candidate_record(tool, 'build', 'native')
@@ -3923,6 +3974,7 @@ def promotion_controls(directory: Path) -> dict:
         'inventory': {'case_set': 'other'}, 'reference': {'reference': {}}, 'fixture': {'execution': 'native'},
         'partial': {'cases': []}, 'duplicate': {'cases': [case, case]}, 'counts': {'counts': dict(counts, passed=2)},
         'missing': {'cases': [dict(case, tests={})]}, 'loss': {'counts': dict(counts, ratchet='lost')},
+        'unknown-ratchet': {'counts': dict(counts, ratchet='unknown')},
         'unstable': {'cases': [dict(case, tests={**case['tests'], 'f::c': 'differ', 'f::d': 'spurious'})]},
         'skip': {'cases': [dict(case, tests={**case['tests'], 'f::a': 'skipped', 'f::b': 'passed'})]},
     }.items():

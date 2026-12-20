@@ -2515,7 +2515,7 @@ const Parser = struct {
                                 self.explicit_item = saved_explicit;
                             }
                             const parsed = try self.parsePostfix();
-                            if (side == null and parsed.kind == .variant_payload) {
+                            if (parsed.kind == .variant_payload) {
                                 const payload = parsed.kind.variant_payload;
                                 parsed.kind = .{ .call = .{ .callee = payload.name, .callee_span = parsed.span, .args = payload.args, .named = payload.named } };
                             }
@@ -4255,7 +4255,7 @@ const Parser = struct {
             self.run_capture_head = outer;
             self.run_stream_form = outer_stream;
         }
-        const mode: CommandScan = if (form.kind == .capture and form.kind.capture != .status) .byte_pipeline else .ordinary;
+        const mode: CommandScan = if (form.kind == .capture) .byte_pipeline else .ordinary;
         const scanned = try self.scanCommand(.run, head, form.end, mode);
         const pipeline = try self.parseRunTail(scanned, mode);
         const last = pipeline.end;
@@ -7713,7 +7713,8 @@ const Parser = struct {
                     return self.newExpr(t.span.join(name), .{ .variant = self.text(name) });
                 }
                 if (t.tag == .dot and self.fold_item) return self.fail("check.stream-item", "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`", t.span, "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`");
-                if (t.tag == .dot and !failure_variant) if (self.explicit_item) |binding| {
+                const fallback_variant = self.item_used != null and t.span.end < self.lex.limit and std.ascii.isAlphabetic(self.source.text[t.span.end]);
+                if (t.tag == .dot and !failure_variant and !fallback_variant) if (self.explicit_item) |binding| {
                     const message = if (std.mem.eql(u8, binding, "_"))
                         "this block discards its parameter with `_`; name it instead of using `.`"
                     else

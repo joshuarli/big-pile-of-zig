@@ -70,6 +70,10 @@ pub fn priority(which: Which, who: u32) Outcome {
     return .{ .value = value };
 }
 
+pub fn setPriority(which: Which, who: u32, value: i32) std.posix.E {
+    return std.posix.errno(setpriority(@intFromEnum(which), who, value));
+}
+
 pub fn niceBy(increment: i32) Outcome {
     if (builtin.os.tag == .linux) {
         const adjusted = if (increment > -40 and increment < 40) switch (priority(.process, 0)) {
@@ -77,7 +81,7 @@ pub fn niceBy(increment: i32) Outcome {
             .errno => |code| return .{ .errno = code },
         } else increment;
         const value: c_int = @intCast(std.math.clamp(adjusted, -20, 19));
-        const code = std.posix.errno(setpriority(@intFromEnum(Which.process), 0, value));
+        const code = setPriority(.process, 0, value);
         return if (code == .SUCCESS) .{ .value = value } else .{ .errno = code };
     }
     errnoPtr().* = 0;
