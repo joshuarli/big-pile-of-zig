@@ -5999,6 +5999,7 @@ local/parallel-download	local:cases/parallel-download.xsh	[]	{}	linux-musl-scrip
 local/parallel-current-user	local:cases/parallel-current-user.xsh	[]
 local/parallel-net-interrupt	local:cases/parallel-net-interrupt.xsh	[]
 local/parallel-net-jobs	local:cases/parallel-net-jobs.xsh	[]	{}	linux-musl-script
+local/parallel-cwd	local:cases/parallel-cwd.xsh	[]
 local/computed-cli	local:cases/computed-cli.xsh	[]
 local/erased-list-fields	local:cases/erased-list-fields.xsh	[]
 local/assigned-set-relpath	local:cases/assigned-set-relpath.xsh	[]
