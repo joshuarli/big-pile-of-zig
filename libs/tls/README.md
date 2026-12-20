@@ -11,9 +11,12 @@ This checkout selects pure-Zig crypto by default. The root build permits
 libcrypto profiles as Debug test oracles. See `PRODUCTION_READINESS.md` for
 qualification evidence.
 
-Native supports ML-KEM-768 and ML-KEM-1024. RSA signing requires a libcrypto
-backend, and encrypted PEM is unsupported. A native server can use
-ECDSA P-256/P-384, Ed25519, or ML-DSA credentials.
+Native supports ML-KEM-768 and ML-KEM-1024. A native server can use
+ECDSA P-256/P-384, Ed25519, or ML-DSA credentials. The separate
+`signature.RsaServerKey` signer supports RSA-PSS SHA-256 with an
+RSA encryption leaf and a matching full-width 2048, 3072 or 4096-bit
+PKCS#1 or PKCS#8 PEM key. The generic native loader still rejects RSA.
+Encrypted PEM is unsupported.
 
 The nonblocking socket client can opt into a joint offer with
 `offer_tls12`. It selects the engine from ServerHello and keeps the

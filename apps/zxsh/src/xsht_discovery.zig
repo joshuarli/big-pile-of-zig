@@ -144,15 +144,27 @@ pub const Discovery = struct {
         const configured = if (doc) |found| iniText(found.global("test_roots")) else null;
         var roots = std.mem.splitScalar(u8, configured orelse "tests", '\n');
         var files: std.ArrayList([]const u8) = .empty;
-        while (roots.next()) |root| {
+        while (roots.next()) |raw| {
+            const root = std.mem.trim(u8, raw, " \t\r");
             if (root.len == 0) continue;
             const stat = std.Io.Dir.cwd().statFile(self.io, root, .{}) catch |failure| switch (failure) {
                 error.FileNotFound => continue,
                 else => return failure,
             };
-            if (stat.kind == .directory) try self.collect(root, .scripts, &files);
+            if (stat.kind == .directory) {
+                try self.collect(root, .scripts, &files);
+            } else if (stat.kind == .file and std.mem.eql(u8, std.fs.path.extension(root), ".xsh")) {
+                try files.append(self.arena, root);
+            }
         }
-        return files.items;
+        var seen: std.StringHashMapUnmanaged(void) = .empty;
+        var count: usize = 0;
+        for (files.items) |path| {
+            if ((try seen.getOrPut(self.arena, path)).found_existing) continue;
+            files.items[count] = path;
+            count += 1;
+        }
+        return files.items[0..count];
     }
 
     fn nearestConfig(self: *Discovery, path: []const u8) !?ini.Document {

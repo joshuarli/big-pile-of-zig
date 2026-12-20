@@ -102,7 +102,7 @@ const Work = union(enum) {
     alternation: u32,
     repetition: Ast.Repetition,
     group: struct { capture: ?Capture, saved: Flags },
-    lookaround: struct { kind: @FieldType(Hir.Lookaround, "kind"), negated: bool, index: u32 },
+    lookaround: struct { kind: @FieldType(Hir.Lookaround, "kind"), negated: bool, index: u32, saved: Flags },
 };
 
 /// A class being evaluated: its code points, and under `v` its strings of other than one.
@@ -152,6 +152,7 @@ const Translator = struct {
     children: std.ArrayList(Hir.Index) = .empty,
     /// Lookarounds met so far: the next one's number.
     lookarounds: u32 = 0,
+    lookaround_depth: u32 = 0,
 
     fn fail(t: *Translator, span: Ast.Span, reason: Reason) error{Invalid} {
         if (t.diagnostic) |d| d.* = .{ .span = span, .reason = reason };
@@ -223,6 +224,8 @@ const Translator = struct {
                 }
             },
             .lookaround => |l| {
+                t.flags = l.saved;
+                t.lookaround_depth -= 1;
                 const sub = results.pop().?;
                 try results.append(t.arena, try t.add(.{ .lookaround = .{ .kind = l.kind, .negated = l.negated, .sub = sub, .index = l.index } }));
             },
@@ -317,7 +320,10 @@ const Translator = struct {
                 const saved = t.flags;
                 var capture: ?Capture = null;
                 switch (g.kind) {
-                    .capture => |c| capture = .{ .index = c.index, .name = c.name },
+                    .capture => |c| {
+                        if (t.regex_lite and t.lookaround_depth > 0) return t.unsupported(n.span, .unsupported_lookaround_capture);
+                        capture = .{ .index = c.index, .name = c.name };
+                    },
                     .non_capturing => |f| t.flags.apply(f),
                 }
                 try work.append(t.arena, .{ .group = .{ .capture = capture, .saved = saved } });
@@ -341,10 +347,11 @@ const Translator = struct {
                 // Numbered as met, which is preorder: a lookaround inside another comes after it.
                 const number = t.lookarounds;
                 t.lookarounds += 1;
+                t.lookaround_depth += 1;
                 try work.append(t.arena, .{ .lookaround = .{ .kind = switch (l.direction) {
                     .ahead => .ahead,
                     .behind => .behind,
-                }, .negated = l.negated, .index = number } });
+                }, .negated = l.negated, .index = number, .saved = t.flags } });
                 try work.append(t.arena, .{ .visit = l.sub });
             },
             .backreference => return t.unsupported(n.span, .unsupported_backreference),

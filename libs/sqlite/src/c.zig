@@ -4,6 +4,10 @@
 //! is passed as `-1` without forming a misaligned function pointer.
 pub const Db = opaque {};
 pub const Stmt = opaque {};
+pub const Context = opaque {};
+pub const Value = opaque {};
+pub const ScalarFn = *const fn (*Context, c_int, [*c]?*Value) callconv(.c) void;
+pub const DIRECTONLY: c_int = 0x000080000;
 pub const ProgressFn = *const fn (?*anyopaque) callconv(.c) c_int;
 
 pub const OK = 0;
@@ -72,6 +76,8 @@ pub extern fn sqlite3_extended_errcode(db: *Db) c_int;
 pub extern fn sqlite3_errmsg(db: *Db) [*:0]const u8;
 pub extern fn sqlite3_errstr(code: c_int) [*:0]const u8;
 pub extern fn sqlite3_busy_timeout(db: *Db, ms: c_int) c_int;
+pub extern fn sqlite3_create_function(db: *Db, name: [*:0]const u8, argc: c_int, flags: c_int, data: ?*anyopaque, scalar: ?ScalarFn, step: ?ScalarFn, final: ?*const fn (*Context) callconv(.c) void) c_int;
+pub extern fn sqlite3_result_error(ctx: *Context, message: [*:0]const u8, len: c_int) void;
 pub extern fn sqlite3_db_config(db: *Db, op: c_int, ...) c_int;
 pub const DBCONFIG_DQS_DML = 1013;
 pub const DBCONFIG_DQS_DDL = 1014;

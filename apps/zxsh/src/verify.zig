@@ -130,6 +130,7 @@ fn descriptorContainsModuleReference(descriptor: ir.types.Desc, earlier: []const
         } else false,
         .enumeration => |enumeration| payloads: {
             if (enumeration.payloads) |variants| for (variants) |fields| for (fields) |field| {
+                if (@intFromEnum(field) >= earlier.len) continue;
                 if (earlier[@intFromEnum(field)]) break :payloads true;
             };
             break :payloads false;
@@ -158,6 +159,7 @@ fn descriptorContainsNominal(descriptor: ir.types.Desc, earlier: []const bool) b
         },
         .enumeration => |enumeration| payloads: {
             if (enumeration.payloads) |variants| for (variants) |fields| for (fields) |field| {
+                if (@intFromEnum(field) >= earlier.len) continue;
                 if (earlier[@intFromEnum(field)]) break :payloads true;
             };
             break :payloads false;
@@ -411,7 +413,7 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
             if (retry) {
                 if (inst.d != ir.retry_propagation or boundary.?.a != inst.c) return @intCast(i);
             } else if (inst.d == ir.fatal_propagation) {
-                if (boundary != null or inst.op != .result_unwrap or f.kind != .pure) return @intCast(i);
+                if (boundary != null or f.kind != .pure) return @intCast(i);
             } else if (inst.d != ir.none and (inst.d != 1 or boundary == null)) return @intCast(i);
         },
         .assert_capture => {
@@ -421,7 +423,9 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
         .require_uint_schema => if (inst.c == @intFromEnum(ir.MapKeyCheck.recovery) and boundary == null) return @intCast(i),
         .path_convert, .text_convert => {
             if (boundary != null and boundary.?.c == ir.retry_recovery) return @intCast(i);
-            if (inst.d != (if (boundary == null) ir.none else 1)) return @intCast(i);
+            if (inst.d == ir.fatal_propagation) {
+                if (boundary != null or f.kind != .pure) return @intCast(i);
+            } else if (inst.d != (if (boundary == null) ir.none else 1)) return @intCast(i);
         },
         .par_map => {
             if (inst.d >= p.functions.len) return @intCast(i);
@@ -592,7 +596,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             for (p.extra[worker_slots.start..worker_slots.end()], 0..) |slot, j| {
                 if (slot >= f.slots.len or (j != 0 and slot >= item)) return at(index, "bad worker capture");
             }
-        } else if (f.worker_return != null or f.worker_recovery != null) return at(index, "worker return on non-worker");
+        } else if (f.worker_return != null or f.worker_recovery != null or f.worker_fatal) return at(index, "worker return on non-worker");
         for (p.slot_types[f.slots.start..][0..f.params]) |t| {
             const descriptor = table.desc(t);
             if (descriptor == .stream and ((f.kind != .proc and f.kind != .pure and f.kind != .stream) or !table.isStreamItem(descriptor.stream))) return at(index, "a stream parameter");
@@ -801,6 +805,13 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
     const inst = p.code[f.code.start + offset];
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
+    if (inst.d == ir.fatal_propagation) switch (inst.op) {
+        .result_propagate, .result_unwrap, .path_convert, .text_convert => {
+            const returned = s.table().desc(f.ret);
+            if (!pure or returned == .result or returned == .typed_result) return "fatal propagation requires a plain pure return";
+        },
+        else => {},
+    };
     if (f.worker_slots != null and ir.escapesWorker(inst)) return "a worker propagates control out of its callback";
     if (writes(inst)) |destination| {
         if (s.typeOf(destination)) |ty| if (s.table().desc(ty) == .nonempty) switch (inst.op) {
@@ -869,7 +880,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .recovery_end => {},
         .resource_enter => {
             const ty = s.typeOf(inst.a) orelse return "bad resource entry";
-            if (pure or inst.span == ir.none or (ty != .sqlite_db and ty != .ssh_session and ty != .fs_root and ty != .fs_lock)) return "bad resource entry";
+            if (pure or inst.span == ir.none or (ty != .sqlite_db and ty != .ssh_session and ty != .fs_root and ty != .fs_lock and ty != .tcp_listener and ty != .tcp_connection)) return "bad resource entry";
         },
         .env_enter, .env_set => {
             const value = s.typeOf(inst.a) orelse return "bad environment scope";
@@ -1178,7 +1189,6 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 }
                 return null;
             }
-            if (inst.op == .result_unwrap and inst.d == ir.fatal_propagation) return if (pure) null else "fatal propagation outside a pure function";
             if (inst.op == .result_unwrap and s.table().desc(t) == .typed_result) {
                 const ret = s.table().desc(enclosing_return);
                 const failure = s.table().desc(t).typed_result.failure;
@@ -1190,12 +1200,13 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     const recovery_desc = s.table().desc(recovery);
                     break :blk if (recovery_desc == .result) s.table().desc(failure) == .error_family else recovery_desc.typed_result.failure == failure;
                 } else false;
-                const worker_failure = f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and outward_failure and (enclosing_return == .unit or ret == .result);
+                const worker_failure = f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and outward_failure and (enclosing_return == .unit or ret == .result or f.worker_fatal);
                 const process_to_error = f.kind == .proc and f.worker_slots == null and inst.d == ir.none and ret == .result and s.table().isProcessResult(t);
-                if (!entry_failure and !plain_proc_failure and !recovered_failure and !worker_recovery and !worker_failure and !process_to_error and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
+                const pure_failure = inst.d == ir.fatal_propagation and outward_failure;
+                if (!entry_failure and !plain_proc_failure and !pure_failure and !recovered_failure and !worker_recovery and !worker_failure and !process_to_error and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
             }
             if (inst.op == .result_unwrap and inst.d == ir.none and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
-            if (inst.op == .result_unwrap and f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result and s.table().desc(enclosing_return) != .typed_result) return "worker propagation requires an enclosing Result or entry";
+            if (inst.op == .result_unwrap and f.worker_slots != null and !f.worker_fatal and f.worker_recovery == null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result and s.table().desc(enclosing_return) != .typed_result) return "worker propagation requires an enclosing Result, entry or plain pure function";
             if (inst.op == .result_unwrap and inst.d == ir.none and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
         },
         .is_result_error_variant => {
@@ -1258,7 +1269,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     break :blk if (recovery_desc == .result) s.table().desc(source.typed_result.failure) == .error_family else recovery_desc.typed_result.failure == source.typed_result.failure;
                 } else false;
                 const broad_return = target == .result and (s.table().desc(source.typed_result.failure) == .error_family or source.typed_result.failure == .str);
-                if ((inst.d != ir.none and !recovered_failure) or (source.typed_result.item != .unit and !(f.kind == .entry and enclosing_return == .unit)) or (!broad_return and !outward_failure and !recovered_failure and !worker_recovery and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
+                const pure_failure = (inst.d == ir.fatal_propagation or (f.worker_fatal and inst.d == ir.none)) and (nominal or text);
+                if ((inst.d != ir.none and !recovered_failure and !pure_failure) or (source.typed_result.item != .unit and !(f.kind == .entry and enclosing_return == .unit)) or (!broad_return and !outward_failure and !pure_failure and !recovered_failure and !worker_recovery and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
                 return null;
             }
             if (source != .result or (source.result != .unit and f.kind != .entry)) return "bad result propagation";
@@ -1268,7 +1280,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 } else false;
                 if (!in_action) return "untyped error cannot propagate to a typed return";
             }
-            if (f.worker_slots != null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result or entry";
+            if (f.worker_slots != null and !f.worker_fatal and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result, entry or plain pure function";
             if (inst.d == ir.none and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
         .enum_new => {
@@ -1366,12 +1378,6 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .json_decode => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad JSON decode result");
             if (result != .result or result.result != .any or !s.is(inst.b, .str) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad JSON decode";
-        },
-        .json_encode => {
-            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad JSON encode result");
-            const input = s.typeOf(inst.b) orelse return "bad JSON encode input";
-            if (result != .result or result.result != .str or !s.table().isJsonCompatible(input) or
-                !s.is(inst.c, .bool) or inst.span >= p.spans.len) return "bad JSON encode";
         },
         .json_edit => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad JSON edit result");
@@ -1523,6 +1529,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .str_parse_int, .str_parse_uint => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad integer parse output");
             if (!s.is(inst.b, .str)) return "bad integer parse input";
+            if (inst.d != ir.none and (inst.span != ir.none or inst.d >= p.spans.len)) return "bad integer parse source";
             if (inst.c != ir.none and !((inst.op == .str_parse_int and inst.c == ir.parse_decimal) or (inst.op == .str_parse_uint and inst.c == ir.parse_positive))) return "bad integer parse mode";
             if (inst.span == ir.none) {
                 if (result != .result or result.result != .int) return "bad integer parse result";
@@ -1877,7 +1884,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const result = s.typeOf(inst.a) orelse return "bad captured pipeline result";
             switch (std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad captured pipeline form") {
-                .status => return "bad captured pipeline form",
+                .status => if (result != .process_status) return "bad pipeline status result",
                 .text => if (result != .str) return "bad captured pipeline result",
                 .bytes => if (result != .bytes) return "bad captured pipeline result",
                 .capture_text, .capture_bytes => |form| {
@@ -1912,6 +1919,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (inst.d != ir.none and !s.is(inst.d, .int)) return "bad status test code";
         },
         .status_kind => if (!s.is(inst.a, .str) or !s.is(inst.b, .process_status)) return "bad status kind",
+        .status_segments => if (!s.list(inst.a) or s.item(inst.a) != .erased_record or !s.is(inst.b, .process_status) or inst.span == ir.none) return "bad status segments",
         .run_stream => {
             if (pure) return "a pure function runs a command";
             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
@@ -1928,7 +1936,6 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .assert, .assert_capture => {
             if (inst.op == .assert and s.table().desc(f.ret) == .typed_result and !s.table().observesAssertionFailure(f.ret)) return "an assertion cannot propagate into a typed return";
-            if (inst.op == .assert and pure and !s.table().observesAssertionFailure(f.ret)) return "a pure function asserts without a Result";
             if (inst.op == .assert_capture) {
                 const result = s.typeOf(inst.a) orelse return "bad assertion result";
                 const result_desc = s.table().desc(result);
@@ -2172,7 +2179,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (!s.is(inst.a, .command) or args.len != ir.process_command_operands or inst.span == ir.none) return "bad process plan";
             if (!s.table().isArgvWord(s.typeOf(args[0]) orelse return "bad process plan arguments")) return "bad process plan arguments";
             if (args[4] != ir.none and !s.is(args[4], .bytes) and !s.is(args[4], .path)) return "bad process plan arguments";
-            const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool } };
+            const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool }, .{ 16, .bool } };
             for (optional) |entry| if (args[entry[0]] != ir.none and !s.is(args[entry[0]], entry[1])) return "bad process plan arguments";
             if (args[14] != ir.none) {
                 const accept = s.table().desc(s.typeOf(args[14]) orelse return "bad process plan accept");
@@ -2483,6 +2490,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const worker = p.functions[inst.d];
             const inputs = worker.worker_slots orelse return "bad par-map worker";
             if (worker.worker_return != (if (f.kind == .stream) ir.Type.unit else f.worker_return orelse f.ret)) return "bad par-map enclosing return";
+            if (worker.worker_fatal != (worker.worker_recovery == null and f.propagatesFatally(s.table()))) return "bad par-map failure policy";
             const slots = p.extra[inputs.start..inputs.end()];
             const item = p.slot_types[worker.slots.start + slots[0]];
             if (source == .stream) {
@@ -2912,7 +2920,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
-        .reduce_key, .text_lines, .json_lines, .json_decode, .fs_open_root, .fs_lock_field, .status_kind, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => blk: {
+        .reduce_key, .text_lines, .json_lines, .json_decode, .fs_open_root, .fs_lock_field, .status_kind, .status_segments, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -2922,7 +2930,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[2] = inst.d;
             break :blk buffer[0..if (inst.d == ir.none) 2 else 3];
         },
-        .list_take, .bytes_chunks, .json_encode, .list_repeat, .list_range, .list_shuffle, .map_merge => blk: {
+        .list_take, .bytes_chunks, .list_repeat, .list_range, .list_shuffle, .map_merge => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
@@ -3016,8 +3024,8 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .const_proc_handle, .proc_call, .glob_literal => inst.a,
-        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_pipeline_capture, .run_stream, .status_test, .status_kind, .spawn, .spawn_env_list, .process_call => inst.a,
-        .assert_compare_detail, .assert_join_detail, .assert_skip_detail, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => inst.a,
+        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_pipeline_capture, .run_stream, .status_test, .status_kind, .status_segments, .spawn, .spawn_env_list, .process_call => inst.a,
+        .assert_compare_detail, .assert_join_detail, .assert_skip_detail, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => inst.a,
         .list_to_queue, .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_lock_field, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .host_call, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .time_millis, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,

@@ -201,7 +201,7 @@ pub const Parser = struct {
     }
 
     fn numberValue(self: *Parser, text: []const u8) t.Error!void {
-        const event = classifyNumber(text) catch return self.fail(.overflow, if (hasFractionOrExponent(text)) "number out of range" else "integer exceeds i64");
+        const event = classifyNumber(text, self.options.preserve_floats) catch return self.fail(.overflow, if (hasFractionOrExponent(text)) "number out of range" else "integer exceeds i64");
         try self.deliver(event);
         self.markValue();
     }
@@ -303,7 +303,7 @@ fn hasFractionOrExponent(text: []const u8) bool {
     return std.mem.indexOfAny(u8, text, ".eE") != null;
 }
 
-fn classifyNumber(text: []const u8) t.Error!t.Event {
+fn classifyNumber(text: []const u8, preserve_floats: bool) t.Error!t.Event {
     if (!hasFractionOrExponent(text)) {
         const exact = std.fmt.parseInt(i128, text, 10) catch return error.Overflow;
         if (exact < std.math.minInt(i64) or exact > std.math.maxInt(i64)) return error.Overflow;
@@ -311,7 +311,7 @@ fn classifyNumber(text: []const u8) t.Error!t.Event {
     }
     const value = std.fmt.parseFloat(f64, text) catch return error.Overflow;
     if (!std.math.isFinite(value)) return error.Overflow;
-    if (@trunc(value) == value and
+    if (!preserve_floats and @trunc(value) == value and
         value >= @as(f64, @floatFromInt(std.math.minInt(i64))) and
         value < 9223372036854775808.0)
     {

@@ -8,6 +8,9 @@ for pid in [-1, 4294967296, 999999] {
   if let Err(failure) = process.group_id(pid: pid) { print (failure.message) }
 }
 let base = process.priority()?
+process.set_priority(pid: 0, value: base, which: "process")?
+if let Err(failure) = process.set_priority(0, 4294967296) { print (failure.message) }
+if let Err(failure) = process.set_priority(-1, base) { print (failure.message) }
 print (base == process.priority(0, "process")?)
 print (process.priority(pid: 0, which: "group")? <= 20)
 print (process.priority(pid: 0, which: "user")? <= 20)

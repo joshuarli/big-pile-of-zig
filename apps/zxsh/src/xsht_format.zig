@@ -104,7 +104,8 @@ pub fn format(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]c
 
 fn isTopLevelSection(statement: *const ast.Stmt) bool {
     return switch (statement.kind) {
-        .@"if", .@"while", .@"for" => true,
+        .@"if" => |branch| desugar_expansion or postfixGuard(branch) == null,
+        .@"while", .@"for" => true,
         .expr => |expr| expr.kind == .scalar_match,
         else => false,
     };
@@ -835,7 +836,7 @@ fn writeBlockMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
     const block_params: []const Span = if (params == null) block.parameters else &.{};
     const has_block_params = block_params.len != 0;
     if (block.stmts.len == 0 and !header_params and !has_block_params and !comment) {
-        try out.writeAll("{}");
+        try out.writeAll(if (std.mem.startsWith(u8, raw, "(")) "()" else "{}");
         return true;
     }
     const multiline = force_broken or block.stmts.len > 1 or std.mem.indexOfScalar(u8, raw, '\n') != null or comment;
@@ -1213,7 +1214,7 @@ fn writeScalarMatch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
         } else if (arm.value.kind == .block) {
             const block = arm.value.kind.block;
             const explicit = std.mem.startsWith(u8, source.slice(block.span), "{");
-            if (!explicit or (block.stmts.len == 1 and block.stmts[0].kind == .assert and
+            if ((!explicit and block.stmts.len != 0) or (block.stmts.len == 1 and block.stmts[0].kind == .assert and
                 !containsComment(source.slice(block.span))))
             {
                 if (block.stmts.len != 1 or !try writeStmt(arena, out, source, block.stmts[0], width, arm_indent)) return false;
@@ -2124,6 +2125,13 @@ test "format preserves a multiline call with positional and named arguments" {
     try std.testing.expectEqualStrings(text, (try format(arena.allocator(), source, 80)).?);
 }
 
+test "format keeps Unit literals distinct from empty braces and argument lists" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const source = try zxsh.Source.init(arena.allocator(), "format.xsh", "let a=Ok(())\nlet b=Ok()\nlet c=()\n");
+    try std.testing.expectEqualStrings("let a = Ok(())\nlet b = Ok()\nlet c = ()\n", (try format(arena.allocator(), source, 80)).?);
+}
+
 test "format keeps pipeline stages, branches and command words stable" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
@@ -2163,6 +2171,10 @@ test "format keeps pipeline stages, branches and command words stable" {
         .{
             .input = "let value = loop {\nbreak 4 when false\nbreak 5\n}\n",
             .expected = "let value = loop {\n  break 4 when false\n  break 5\n}\n",
+        },
+        .{
+            .input = "print a\nexit 3 if true\nprint b\nprint c unless true\nprint d\n",
+            .expected = "print a\nexit 3 when true\nprint b\nprint c unless true\nprint d\n",
         },
         .{
             .input = "let values = [\n1,\n2,\n]\n",

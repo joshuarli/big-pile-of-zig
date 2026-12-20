@@ -94,6 +94,7 @@ docs/snippets/guide/06-cleanup.xsh	example	-
 docs/snippets/guide/07-cli.xsh	example	-
 docs/snippets/guide/08-hosts.xsh	example	-
 docs/snippets/guide/09-python-port.xsh	example	-
+docs/snippets/guide/10-typescript-port.xsh	example	-
 docs/snippets/guide/rejected/01-inline-record.xsh	rejected	parse.expected-ident
 docs/snippets/guide/rejected/02-not-negation.xsh	rejected	parse.not-prefix
 docs/snippets/spec/01-line-continuation.xsh	example	-
@@ -122,6 +123,7 @@ docs/snippets/spec/22-try-match-setup.xsh	example	-
 docs/snippets/spec/23-try-block.xsh	example	-
 docs/snippets/spec/24-retry.xsh	example	-
 docs/snippets/spec/25-ctx.xsh	example	-
+docs/snippets/spec/25-pure-statement-propagation.xsh	example	-
 docs/snippets/spec/26-definitions.xsh	example	-
 docs/snippets/spec/27-callable-alias.xsh	example	-
 docs/snippets/spec/27-generic-values.xsh	example	-
@@ -129,6 +131,7 @@ docs/snippets/spec/28-effects.xsh	example	-
 docs/snippets/spec/28-generic-procs.xsh	example	-
 docs/snippets/spec/29-command-statements.xsh	example	-
 docs/snippets/spec/30-scopes.xsh	example	-
+docs/snippets/spec/31-conversion-context.xsh	example	-
 docs/snippets/spec/31-run-block.xsh	example	-
 docs/snippets/spec/32-run-options.xsh	example	-
 docs/snippets/spec/33-redirections.xsh	example	-
@@ -211,7 +214,6 @@ docs/snippets/spec/rejected/24-run-argv-empty.xsh	rejected	check.run-target
 docs/snippets/spec/rejected/24-union-members.xsh	rejected	check.union-type
 docs/snippets/spec/rejected/24-union-narrow.xsh	rejected	check.match-value-exhaustive,check.pattern-type,check.type-mismatch,check.union-narrow
 docs/snippets/spec/rejected/25-inferred-variant-arm.xsh	rejected	parse.inferred-variant-arm
-docs/snippets/spec/rejected/25-pure-statement-propagation.xsh	rejected	check.try-context
 docs/snippets/spec/rejected/26-atomically-destination.xsh	rejected	check.type-mismatch
 docs/snippets/spec/rejected/26-fail-variant-family.xsh	rejected	check.inferred-variant
 docs/snippets/spec/rejected/26-non-exhaustive-match.xsh	rejected	check.non-exhaustive-match
@@ -220,12 +222,11 @@ docs/snippets/spec/rejected/27-for-index-binding.xsh	rejected	parse.for-index
 docs/snippets/spec/rejected/27-within-yield.xsh	rejected	check.yield
 docs/snippets/spec/rejected/28-callable-mismatch.xsh	rejected	check.callable-mismatch,check.callable-type
 docs/snippets/spec/rejected/28-index-out-of-range.xsh	rejected	check.index-out-of-range
-docs/snippets/spec/rejected/29-condition-propagation-rejected.xsh	rejected	check.try-context,check.type-mismatch
+docs/snippets/spec/rejected/29-condition-propagation-rejected.xsh	rejected	check.type-mismatch
 docs/snippets/spec/rejected/29-try-run-status.xsh	rejected	check.try-result
 docs/snippets/spec/rejected/30-conversion-pair.xsh	rejected	check.conversion
 docs/snippets/spec/rejected/30-non-empty-unvalidated.xsh	rejected	check.type-mismatch,check.unknown-method,check.validated-literal
 docs/snippets/spec/rejected/30-removed-abort.xsh	rejected	check.removed-abort
-docs/snippets/spec/rejected/31-conversion-context.xsh	rejected	check.try-context
 docs/snippets/spec/rejected/31-rel-path-unvalidated.xsh	rejected	check.type-mismatch,check.validated-literal
 docs/snippets/spec/rejected/32-text-pattern-rejected.xsh	rejected	check.text-pattern
 docs/snippets/spec/rejected/33-nominal-type-forged.xsh	rejected	check.pattern-type,check.schema,check.type-mismatch,check.union-type

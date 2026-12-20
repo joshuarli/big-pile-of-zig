@@ -468,7 +468,7 @@ local/bpoz129-record-require	local:cases/bpoz129-record-require.xsh	[]
 local/bpoz129-record-require-missing	local:cases/bpoz129-record-require-missing.xsh	[]
 local/bpoz129-record-require-type	local:cases/bpoz129-record-require-type.xsh	[]
 xsh/docs/snippets/spec/rejected/12-any-navigation	xsh:docs/snippets/spec/rejected/12-any-navigation.xsh	[]
-xsh/docs/snippets/spec/rejected/25-pure-statement-propagation	xsh:docs/snippets/spec/rejected/25-pure-statement-propagation.xsh	[]
+xsh/docs/snippets/spec/25-pure-statement-propagation	xsh:docs/snippets/spec/25-pure-statement-propagation.xsh	[]
 local/bpoz130-pure-assert	local:cases/bpoz130-pure-assert.xsh	[]
 local/bpoz130-proc-assert	local:cases/bpoz130-proc-assert.xsh	[]
 local/bpoz130-fn	local:cases/bpoz130-fn.xsh	[]
@@ -947,6 +947,11 @@ local/try-in-defer	local:cases/try-in-defer.xsh	[]
 local/bpoz153-defer-proof-negative	local:cases/bpoz153-defer-proof-negative.xsh	[]
 local/bpoz153-defer-proof-success	local:cases/bpoz153-defer-proof-success.xsh	[]
 local/bpoz153-defer-proof-cleanup	local:cases/bpoz153-defer-proof-cleanup.xsh	[]
+local/defer-after-write	local:cases/defer-after-write.xsh	[]
+local/defer-before-write	local:cases/defer-before-write.xsh	[]
+local/defer-record-tail	local:cases/defer-record-tail.xsh	[]
+local/defer-logical-tail	local:cases/defer-logical-tail.xsh	[]
+local/defer-record-other	local:cases/defer-record-other.xsh	[]
 local/bpoz153-defer-exit-status	local:cases/bpoz153-defer-exit-status.xsh	[]
 local/bpoz153-defer-exit-result	local:cases/bpoz153-defer-exit-result.xsh	[]
 local/proof-stream-negative	local:cases/proof-stream-negative.xsh	[]
@@ -1348,6 +1353,15 @@ local/map-producing-list	local:cases/map-producing-list.xsh	[]
 local/map-production-unused	local:cases/map-production-unused.xsh	[]
 local/map-returning-effect-denied	local:cases/map-returning-effect-denied.xsh	[]
 local/map-producing-sort	local:cases/map-producing-sort.xsh	[]
+local/float-sort	xsh:tests/xsh/float-sort.xsh	["tests/xsh/float-sort.xsh"]	{}	xsht-test
+local/path-kind	xsh:tests/xsh/stdlib/path_kind.xsh	["tests/xsh/stdlib/path_kind.xsh"]	{}	xsht-test
+local/stdlib-bytes	xsh:tests/xsh/stdlib/bytes.xsh	["tests/xsh/stdlib/bytes.xsh"]	{}	xsht-test
+local/stdlib-shlex	xsh:tests/xsh/stdlib/shlex.xsh	["tests/xsh/stdlib/shlex.xsh"]	{}	xsht-test
+local/stdlib-utils	xsh:tests/xsh/stdlib/utils.xsh	["tests/xsh/stdlib/utils.xsh"]	{}	xsht-test
+local/stdlib-compression	xsh:tests/xsh/stdlib/compression.xsh	["tests/xsh/stdlib/compression.xsh"]	{}	xsht-test
+local/stdlib-path	xsh:tests/xsh/stdlib/path.xsh	["tests/xsh/stdlib/path.xsh"]	{}	xsht-test
+local/stdlib-write-atomic	xsh:tests/xsh/stdlib/fs_root_write_atomic.xsh	["tests/xsh/stdlib/fs_root_write_atomic.xsh"]	{}	xsht-test
+local/json-declared-keys	local:cases/json-declared-keys.xsh	[]
 local/map-producing-sort-invalid	local:cases/map-producing-sort-invalid.xsh	[]
 local/map-producing-sort-generic-invalid	local:cases/map-producing-sort-generic-invalid.xsh	[]
 local/typed-string-result	local:cases/typed-string-result.xsh	[]
@@ -2011,6 +2025,8 @@ local/default-cycle-stream-overflow	local:cases/default-cycle-stream-overflow.xs
 local/result-match-expr-order	local:cases/result-match-expr-order.xsh	[]
 local/result-match-expr-bindings	local:cases/result-match-expr-bindings.xsh	[]
 local/result-match-expr-domain	local:cases/result-match-expr-domain.xsh	[]
+local/nested-result-arm	local:cases/nested-result-arm.xsh	[]
+local/error-enum-field	local:cases/error-enum-field.xsh	[]
 local/result-match-expr-mismatch	local:cases/result-match-expr-mismatch.xsh	[]
 local/result-match-expr-exhaustive	local:cases/result-match-expr-exhaustive.xsh	[]
 local/default-stream-order	local:cases/default-stream-order.xsh	[]
@@ -2256,6 +2272,7 @@ local/generic-pattern-bindings	local:cases/generic-pattern-bindings.xsh	[]
 local/generic-pattern-bindings-invalid	local:cases/generic-pattern-bindings-invalid.xsh	[]
 local/generic-pattern-failure-invalid	local:cases/generic-pattern-failure-invalid.xsh	[]
 local/run-resolved-argv0	local:cases/run-resolved-argv0.xsh	[]
+local/spawn-argv0	local:cases/spawn-argv0.xsh	[]
 local/enum-backed-nominal	local:cases/enum-backed-nominal.xsh	[]
 local/enum-backed-duplicate	local:cases/enum-backed-duplicate.xsh	[]
 local/enum-backed-missing	local:cases/enum-backed-missing.xsh	[]
@@ -4297,6 +4314,7 @@ local/bpoz254-worker-propagation-unit-result	local:cases/bpoz254/worker-propagat
 local/bpoz254-worker-propagation-unit-result-entry	local:cases/bpoz254/worker-propagation-unit-result-entry.xsh	[]
 local/bpoz254-worker-propagation-result-proc	local:cases/bpoz254/worker-propagation-result-proc.xsh	[]
 local/bpoz254-worker-propagation-pure	local:cases/bpoz254/worker-propagation-pure.xsh	[]
+local/bpoz254-worker-propagation-pure-failure	local:cases/bpoz254/worker-propagation-pure-failure.xsh	[]
 local/bpoz254-handler-return	local:cases/bpoz254/handler-return.xsh	[]
 local/bpoz254-handler-binding	local:cases/bpoz254/handler-binding.xsh	[]
 local/bpoz254-handler-return-mismatch	local:cases/bpoz254/handler-return-mismatch.xsh	[]
@@ -4722,6 +4740,10 @@ local/bpoz284-range-capacity-repropagate	local:cases/bpoz284/range-capacity-repr
 local/bpoz284-sigpipe-child-disposition	local:cases/bpoz284/sigpipe-child-disposition.xsh	[]
 local/bpoz285-identity-records	local:cases/bpoz285/identity-records.xsh	[]
 local/bpoz285-unix-id	local:cases/bpoz285/unix-id.xsh	[]
+local/unix-id-annotation	local:cases/unix-id-annotation.xsh	[]
+local/netlink-replies	xsh:tests/xsh/stdlib/linux_net.xsh	["--exact-id","tests/xsh/stdlib/linux_net.xsh::test_netlink_error_replies_become_errno","--exact-id","tests/xsh/stdlib/linux_net.xsh::test_netlink_acknowledgement_ends_a_request","--exact-id","tests/xsh/stdlib/linux_net.xsh::test_netlink_dump_status_in_the_done_message_becomes_errno"]	{}	xsht-test
+local/ss-unix-inodes	xsh:core/tests/test-ss.xsh	["--exact-id","core/tests/test-ss.xsh::test_ss_unix_sockets_print_inodes_as_ports"]	{}	xsht-test
+local/optional-try-diagnostic	local:cases/optional-try-diagnostic.xsh	[]
 local/bpoz285-user-lookup-missing	local:cases/bpoz285/user-lookup-missing.xsh	[]
 local/bpoz285-user-by-uid-missing	local:cases/bpoz285/user-by-uid-missing.xsh	[]
 local/bpoz285-group-by-gid-missing	local:cases/bpoz285/group-by-gid-missing.xsh	[]
@@ -5122,7 +5144,15 @@ local/bpoz303-trap-and-wait	local:cases/bpoz303/helper.py	["trap-and-wait"]	{}	x
 local/bpoz303-unknown	local:cases/bpoz303/helper.py	["unknown"]	{}	xsh-test-helper
 local/bpoz303-fifo-zero-width	local:cases/bpoz303/helper.py	["fifo-write-acked","fifo","input","0","1"]	{}	xsh-test-helper
 local/bpoz291-test-list	local:cases/bpoz291/tool.xsh	["test","--list"]	{}	xsht-cli
+local/bpoz291-test-file-root	local:cases/bpoz291/tool.xsh	["test","extra/"]	{}	xsht-cli
 local/bpoz291-test-list-json	local:cases/bpoz291/tool.xsh	["test","--list-json","alpha"]	{}	xsht-cli
+local/bpoz291-test-progress-list	local:cases/bpoz291/tool.xsh	["test","--progress","--list-json"]	{}	xsht-cli
+local/bpoz291-test-progress-run	local:cases/bpoz291/tool.xsh	["test","--progress","extra/one.xsh"]	{}	xsht-cli
+local/bpoz291-test-progress-empty	local:cases/bpoz291/tool.xsh	["test","--progress","--list-json","absent"]	{}	xsht-cli
+local/bpoz291-test-progress-filter	local:cases/bpoz291/tool.xsh	["test","--progress","--list-json","alpha"]	{}	xsht-cli
+local/bpoz291-test-union	local:cases/bpoz291/tool.xsh	["test","--list-json","alpha","extra/","checks/listing.xsh::alpha"]	{}	xsht-cli
+local/bpoz291-test-exact-union	local:cases/bpoz291/tool.xsh	["test","--list","--exact","extra/one.xsh::direct","checks/listing.xsh::alpha"]	{}	xsht-cli
+local/bpoz291-test-exact-partial	local:cases/bpoz291/tool.xsh	["test","--list","--exact","extra/one.xsh::direct","checks/listing.xsh::missing"]	{}	xsht-cli
 local/bpoz291-test-list-exact	local:cases/bpoz291/tool.xsh	["test","--list","--exact","checks/listing.xsh::zebra"]	{}	xsht-cli
 local/bpoz291-test-list-conflict	local:cases/bpoz291/tool.xsh	["test","--list","--list-json"]	{}	xsht-cli
 local/bpoz291-test-exact-missing	local:cases/bpoz291/tool.xsh	["test","--exact","checks/listing.xsh::missing"]	{}	xsht-cli
@@ -5159,6 +5189,7 @@ local/bpoz291-grep-loop	local:cases/bpoz291-fmt/grep-loop.xsh	["grep","for NAME 
 local/bpoz291-grep-loop-missing	local:cases/bpoz291-fmt/grep-loop.xsh	["grep","for absent in ITEMS","{file}"]	{}	xsht-cli
 local/bpoz291-ast-commands	local:cases/bpoz291/ast-commands.xsh	["ast","{file}"]	{}	xsht-cli
 local/bpoz291-ast-empty	local:cases/bpoz291/ast-empty.xsh	["ast","{file}"]	{}	xsht-cli
+local/bpoz291-ast-declarations	local:cases/bpoz291/ast-declarations.xsh	["ast","{file}"]	{}	xsht-cli
 local/bpoz302-compare-identical	local:cases/bpoz302-compare/entry.xsh	["check","--compare-with","original","--candidate-root","candidate","candidate/main.xsh","candidate/main.xsh"]	{}	xsht-cli
 local/bpoz302-compare-no-contract	local:cases/bpoz302-compare/entry.xsh	["check","--compare-with","original","--candidate-root","candidate","candidate/empty.xsh"]	{}	xsht-cli
 local/bpoz302-annotate-signature	local:cases/bpoz302-fixes/annotate-signature.xsh	["check","--annotate","{file}"]	{}	xsht-cli
@@ -5573,6 +5604,8 @@ local/bpoz290/test-result-values	local:cases/bpoz290/test-result-values.xsh	["te
 local/bpoz290/infer-erased-record-list	local:cases/bpoz290/infer-erased-record-list.xsh	[]
 local/bpoz290/else-if-let-variant	local:cases/bpoz290/else-if-let-variant.xsh	[]
 local/bpoz290/fail-variant-in-fallback	local:cases/bpoz290/fail-variant-in-fallback.xsh	[]
+local/fallback-enum-argument	local:cases/fallback-enum-argument.xsh	[]
+local/fallback-bare-item	local:cases/fallback-bare-item.xsh	[]
 local/bpoz290/env-scope-migration	local:cases/bpoz290/env-scope-migration.xsh	[]
 local/bpoz290/legacy-fs-root-mkdir	local:cases/bpoz290/legacy-fs-root-mkdir.xsh	[]
 local/bpoz290/raw-quoted-field-label	local:cases/bpoz290/raw-quoted-field-label.xsh	[]
@@ -5961,3 +5994,12 @@ local/bpoz330/top-defer-primary	local:cases/bpoz330/top-defer-primary.xsh	[]
 local/bpoz330/check-top-defer-primary	local:cases/bpoz330/top-defer-primary.xsh	[]	{}	xsht-check
 local/bpoz329/retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]
 local/bpoz329/check-retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]	{}	xsht-check
+local/tree-test	local:cases/tree-test.xsh	[]
+local/type-declarations	local:cases/type-declarations.xsh	[]
+local/plain-result-nested	local:cases/plain-result-nested.xsh	[]
+local/process-env-clear	local:cases/process-env-clear.xsh	[]
+local/process-outcome	local:cases/process-outcome.xsh	[]
+local/process-segments	local:cases/process-segments.xsh	[]
+local/tcp-listen	local:cases/tcp-listen.xsh	[]
+local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.xsh::test_curl_tls_verification","--exact-id","core/tests/test-curl.xsh::test_curl_https_with_an_empty_trust_store_fails_unless_told_otherwise"]	{}	xsht-test
+local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test

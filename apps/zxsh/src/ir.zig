@@ -32,9 +32,9 @@ pub const recovery_exit: u32 = 1;
 pub const defer_on_error: u32 = 1;
 /// Result propagation that fails the program even where the enclosing pure function returns no Result.
 pub const fatal_propagation: u32 = 3;
-/// A `process_command` operand list: target, argv, cwd, env, stdin, stdout,
-/// stderr, stdout_append, stderr_append and timeout; `none` marks an omitted one.
-pub const process_command_operands = 16;
+/// Operand order follows process.command_argv, including trailing same_group
+/// and env_clear. An omitted option is encoded as none.
+pub const process_command_operands = 17;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 
@@ -354,6 +354,7 @@ pub const Op = enum(u16) {
     status_test,
     /// a = dst Str, b = Status: "exit", "signal" or "exec"
     status_kind,
+    status_segments,
     /// a = dst Stream[Str], b = extra index (count, Str slots): argv
     run_stream,
     /// b = assertion pool index. Always fails with `AssertionError.Failed`;
@@ -483,7 +484,6 @@ pub const Op = enum(u16) {
     text_lines,
     json_lines,
     json_get,
-    json_encode,
     json_decode,
     json_edit, // d is the replacement slot, or none for remove.
     pipeline_list,
@@ -700,6 +700,14 @@ pub const Function = struct {
     /// Return type of the enclosing function, for worker propagation.
     worker_return: ?Type = null,
     worker_recovery: ?Type = null,
+    worker_fatal: bool = false,
+
+    pub fn propagatesFatally(self: Function, view: anytype) bool {
+        if (self.worker_slots != null) return self.worker_fatal;
+        if (self.kind != .pure) return false;
+        const result = view.desc(self.ret);
+        return result != .result and result != .typed_result;
+    }
 };
 
 /// Public entry-module exports used when this verified program is loaded as a

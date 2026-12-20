@@ -107,7 +107,8 @@ under directories and applies their nearest `[format]` settings.
 `zxsht help` and `zxsht grammar` use the command reference and grammar emitted
 by Rust XSH at `2c92eebef`. `zxsht highlight` uses the Zig lexer and emits JSON
 Lines. `zxsht grep` compares supported expression patterns against parsed
-source. `zxsht ast` reports parse errors. The Rust arena dump remains unsupported.
+source. `zxsht ast SCRIPT` reports parse errors or lists top-level declarations
+with byte ranges and source excerpts. Filtered and JSON queries remain unsupported.
 
 `zxsht trace FILE` runs the prepared script and reports preparation errors
 with exit 2. In the default text format a checker error includes the empty
@@ -317,6 +318,10 @@ and 8,192 items) and nothing is live at the end.
   Level-six gzip uses one final data block for archives up to 65,535 bytes.
   Larger archives use the streaming encoder. Compressed bytes can still
   vary with the encoder and input.
+- Linux TCP listeners bind numeric IPv4 or IPv6 addresses. Accepted sockets
+  support receive, send and a TLS 1.3 server handshake with an unencrypted
+  PEM key and certificate chain. Scope cleanup closes the socket and attempts
+  a nonblocking TLS close notification. Hostname binds remain unsupported.
 - HTTPS requests offer TLS 1.3 and TLS 1.2 in one handshake. Explicit PEM
   anchors from `ca_certificate` or `SSL_CERT_FILE` authenticate an issuer
   by subject and signature, including a self-signed end entity. Intermediate
@@ -424,9 +429,8 @@ and 8,192 items) and nothing is live at the end.
   declared Result return can end in an `if` whose branches supply either
   the success value or a Result of the declared type.
   A `UInt` can fill an `Int?` position directly. `bit_and`, `bit_or` and
-  `clear_bits` accept `Int` and `UInt` operands. Negative operands normally
-  fail with `integer-bitset`. The pinned scalar path for pure integer
-  functions accepts signed operands for `bit_and` and `bit_or`.
+  `clear_bits` accept `Int` and `UInt` operands. Negative operands fail
+  with `integer-bitset`, including in pure functions.
   `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
   empty pattern inserts the replacement at Unicode scalar boundaries.
   `Str.percent_decode(plus_as_space: true)` converts plus signs to spaces
@@ -489,6 +493,10 @@ and 8,192 items) and nothing is live at the end.
   The checker interns closed types in the indexed program and
   keeps open inference types separately. Types may nest up to 256 levels;
   deeper types are refused before lowering. The verifier checks the closed table.
+  Enum construction refuses payload paths deeper than 256 runtime frames
+  across declarations, counting the tag and its payload storage separately.
+  It also refuses more than 1,000,000 expanded items. A shared child counts
+  once per occurrence because equality and worker copies visit each occurrence.
 - Lists: literals (an empty one takes its type from a declaration or a
   sibling list item, including through nested lists and record fields),
   `+`, `+=`, `==`, `xs[i]` with negative indexes from
@@ -1128,11 +1136,15 @@ given positive size. `json.lines()` and `json.stream()` decode
 newline-delimited JSON into `List[Any]`. These adapters begin a
 structured pipeline. `json.get(value, path)` reads record or map
 fields by Str key and list items by Int index. It returns a Result
-containing the value or a path error. `json.encode(value, pretty: false)`
-returns a `Result[Str]`. It encodes compatible scalars, lists, sets and
-objects; object keys are sorted, and `pretty: true` adds two-space
-indentation. Unsupported dynamic values and non-finite floats return a
-codec error.
+containing the value or a path error. JSON numbers with a fraction or
+exponent decode as floats, including negative zero.
+`json.encode(value)` returns a `Result[Str]`. It encodes compatible
+scalars, lists, sets and objects. Keys are sorted by default. The first
+occurrence of each key in `field_order` sets its position ahead of unlisted
+keys in the outer object. Use `ensure_ascii: true` for Unicode escapes and
+`spaced: true` for spaces after commas and colons. `pretty: true` takes
+precedence over `spaced` and uses two-space indentation. Unsupported
+dynamic values and non-finite floats return a codec error.
 The `codec.decode_all`, `codec.decode_all_bytes`, and `codec.read_all`
 calls deliver JSON Lines, YAML documents, and CSV or TSV rows as streams.
 Each item is a `Result[Any, CodecError]`. Invalid JSON lines and CSV or
@@ -1342,7 +1354,9 @@ and can supply simulated terminal attributes.
   child's actual exit status when waited on. On macOS, `--cpumax=` validates
   the positive limit. On Linux, it applies a cgroup v2 CPU quota. A plan built
   by `process.command_argv` keeps its working directory, environment and
-  deadline. Plan construction checks each environment list entry at runtime.
+  deadline. With `env_clear: true`, command execution starts with an empty
+  environment and applies explicit entries before looking up the executable.
+  Plan construction checks each environment list entry at runtime.
   A non-path entry or a path containing `:` fails before the plan can run.
   `wait handle` consumes a live handle and returns its `Status` in
   a `Result`, including a nonzero exit status. `wait handles` consumes a list

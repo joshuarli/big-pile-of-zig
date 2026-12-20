@@ -93,8 +93,10 @@ journaling and synchronous writes keep SQLite's defaults. WAL is an explicit
 
 `PRAGMA compile_options` was compared with XSH 2c92eebef, whose rusqlite
 bundles the same SQLite 3.54.1. Both report the same thread-safety, limit,
-page, cache, journal, WAL and synchronous defaults. The remaining
-differences have no effect on the SQL surface the XSH module exposes:
+page, cache, journal, WAL and synchronous defaults. ZXSH selects
+`load_extension_error = .not_authorized` so both SQL arities report the
+denial at execution. The default reports a missing function at preparation.
+Neither setting links an extension loader.
 
 | Option | XSH | This build |
 | --- | --- | --- |

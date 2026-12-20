@@ -53,7 +53,7 @@ pub const Kind = union(enum) {
     /// Children are a slice of `children`.
     alternation: Slice,
     concat: Slice,
-    /// ECMAScript: `(?=...)`, `(?!...)`, `(?<=...)`, `(?<!...)`.
+    /// ECMAScript and extended regex-lite: `(?=...)`, `(?!...)`, `(?<=...)`, `(?<!...)`.
     lookaround: Lookaround,
     /// ECMAScript: `\1` or `\k<name>`.
     backreference: Backreference,
@@ -199,6 +199,36 @@ pub fn node(ast: *const Ast, index: Index) Node {
 
 pub fn childrenOf(ast: *const Ast, slice: Slice) []const Index {
     return ast.children[slice.start..][0..slice.len];
+}
+
+/// In regex-lite each consuming atom matches one scalar. The parser emits
+/// children before parents, so even a long repetition chain needs no recursion.
+pub fn scalarWidth(ast: *const Ast, kind: Kind, prior: []const ?usize) ?usize {
+    const std = @import("std");
+    switch (kind) {
+        .empty, .flags, .assertion, .lookaround => return 0,
+        .literal, .byte, .dot, .perl, .unicode, .bracketed => return 1,
+        .backreference => return null,
+        .group => |g| return prior[@backingInt(g.sub)],
+        .repetition => |r| {
+            const width = prior[@backingInt(r.sub)] orelse return null;
+            if (width == 0) return 0;
+            if (r.min != r.max) return null;
+            return std.math.mul(usize, width, r.min) catch null;
+        },
+        .concat => |slice| {
+            var total: usize = 0;
+            for (ast.childrenOf(slice)) |child|
+                total = std.math.add(usize, total, prior[@backingInt(child)] orelse return null) catch return null;
+            return total;
+        },
+        .alternation => |slice| {
+            const alternatives = ast.childrenOf(slice);
+            const width = prior[@backingInt(alternatives[0])] orelse return null;
+            for (alternatives[1..]) |child| if (prior[@backingInt(child)] != width) return null;
+            return width;
+        },
+    }
 }
 
 pub fn itemsOf(ast: *const Ast, slice: ItemSlice) []const ClassItem {

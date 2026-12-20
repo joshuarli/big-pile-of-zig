@@ -1103,7 +1103,7 @@ const Parser = struct {
             const fields = (try self.parseBindingFields(null)).fields;
             const ty = if (self.tok.tag == .colon) blk: {
                 self.advance();
-                break :blk try self.parseType();
+                break :blk try self.parseDeclaredType();
             } else null;
             _ = try self.expect(.eq, "`=` in binding");
             const value = try self.parseExpr();
@@ -1131,7 +1131,7 @@ const Parser = struct {
         var ty: ?*ast.TypeExpr = null;
         if (self.tok.tag == .colon) {
             self.advance();
-            ty = try self.parseType();
+            ty = try self.parseDeclaredType();
         }
         _ = try self.expect(.eq, "`=` in binding");
         const value = try self.parseExpr();
@@ -1215,6 +1215,14 @@ const Parser = struct {
     }
 
     fn parseType(self: *Parser) Error!*ast.TypeExpr {
+        return self.parseTypeArguments(false);
+    }
+
+    fn parseDeclaredType(self: *Parser) Error!*ast.TypeExpr {
+        return self.parseTypeArguments(true);
+    }
+
+    fn parseTypeArguments(self: *Parser, declared: bool) Error!*ast.TypeExpr {
         if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected type name", self.tok.span, "expected type name");
         const span = self.tok.span;
         if (eqlAny(self.text(span), &.{ "proc", "pure" })) return self.parseCallableType();
@@ -1234,14 +1242,18 @@ const Parser = struct {
         if (self.tok.tag == .lbracket) {
             self.advance();
             while (true) {
-                try args.append(self.arena, try self.parseType());
+                try args.append(self.arena, try self.parseTypeArguments(declared));
                 if (self.tok.tag == .comma) {
                     self.advance();
                     continue;
                 }
                 break;
             }
-            end = (try self.expect(.rbracket, "`]`")).span;
+            end = if (declared and self.tok.tag == .gt) blk: {
+                const close = self.tok.span;
+                self.advance();
+                break :blk close;
+            } else (try self.expect(.rbracket, "`]`")).span;
         }
         var optional = false;
         if (self.tok.tag == .qq and self.tok.span.start == end.end) return self.unsupported(self.tok.span, "a repeated `?` in a type");
@@ -1611,7 +1623,7 @@ const Parser = struct {
                     if (self.tok.tag == .rparen) return self.expectedExpression();
                     return error.Reported;
                 }
-                ty = try self.parseType();
+                ty = try self.parseDeclaredType();
             } else if (!std.mem.eql(u8, word, "cli") and !std.mem.eql(u8, word, "pure") and !std.mem.eql(u8, word, "proc") and !std.mem.eql(u8, word, "stream")) {
                 return self.unsupported(pspan, "an untyped parameter");
             }
@@ -1644,10 +1656,10 @@ const Parser = struct {
             }
             try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty, .default = default, .rest = rest });
             self.skipNewlines();
-            if (rest and self.tok.tag != .rparen) return self.unsupported(self.tok.span, "a non-final rest parameter");
             if (self.tok.tag == .comma) {
                 self.advance();
                 self.skipNewlines();
+                if (rest and self.tok.tag != .rparen) return self.unsupported(self.tok.span, "a non-final rest parameter");
                 continue;
             }
             if (self.tok.tag != .rparen) return self.expectedExpression();
@@ -1660,7 +1672,7 @@ const Parser = struct {
         var ret: ?*ast.TypeExpr = null;
         if (self.tok.tag == .arrow) {
             self.advance();
-            ret = try self.parseType();
+            ret = try self.parseDeclaredType();
         }
         const cli_metadata = if (std.mem.eql(u8, word, "cli") and self.isIdent("with")) blk: {
             self.advance();
@@ -1926,7 +1938,7 @@ const Parser = struct {
         const declaration = self.export_start orelse start;
         self.export_start = null;
         try self.legacyEnum(declaration, start, eq);
-        const value = if (self.isIdent("module") or self.isIdent("exact")) try self.parseModuleContract() else if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseType();
+        const value = if (self.isIdent("module") or self.isIdent("exact")) try self.parseModuleContract() else if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseDeclaredType();
         if (self.tok.tag == .pipe and value.module == null and value.args.len == 0 and !value.optional) {
             var end = value.span;
             var alternatives: usize = 0;
@@ -2515,7 +2527,7 @@ const Parser = struct {
                                 self.explicit_item = saved_explicit;
                             }
                             const parsed = try self.parsePostfix();
-                            if (side == null and parsed.kind == .variant_payload) {
+                            if (parsed.kind == .variant_payload) {
                                 const payload = parsed.kind.variant_payload;
                                 parsed.kind = .{ .call = .{ .callee = payload.name, .callee_span = parsed.span, .args = payload.args, .named = payload.named } };
                             }
@@ -3560,15 +3572,8 @@ const Parser = struct {
         const value = if (kind == .@"break" and !self.isIdent("when") and !self.isIdent("unless") and follows) try self.parseExpr() else null;
         const transfer = try self.newStmt(if (value) |v| start.join(v.span) else start, if (value) |v| .{ .break_value = v } else if (kind == .@"break") .@"break" else .@"continue");
         const inverted = self.isIdent("unless");
-        if (!self.isIdent("when") and !inverted) {
-            if (kind == .@"break") if (self.loop_break) |flag| {
-                flag.* = true;
-            };
-            return transfer;
-        }
         const guarded = try self.parseStatementModifier(transfer);
-        const cond = guarded.kind.@"if".cond;
-        if (kind == .@"break" and ast.literalBool(cond) != inverted) if (self.loop_break) |flag| {
+        if (kind == .@"break" and (guarded == transfer or ast.literalBool(guarded.kind.@"if".cond) != inverted)) if (self.loop_break) |flag| {
             flag.* = true;
         };
         return guarded;
@@ -4012,7 +4017,13 @@ const Parser = struct {
 
     fn parseStatementModifier(self: *Parser, statement: *ast.Stmt) Error!*ast.Stmt {
         const inverted = self.isIdent("unless");
-        if (!self.isIdent("when") and !inverted) return statement;
+        // Bare return and break read a leading if as their value expression.
+        const if_guard = self.isIdent("if") and switch (statement.kind) {
+            .@"return" => |value| value != null,
+            .break_value, .@"continue", .exit, .@"fail" => true,
+            else => false,
+        };
+        if (!self.isIdent("when") and !inverted and !if_guard) return statement;
         self.advance();
         const cond = try self.parseCondition();
         switch (self.tok.tag) {
@@ -4256,7 +4267,7 @@ const Parser = struct {
             self.run_capture_head = outer;
             self.run_stream_form = outer_stream;
         }
-        const mode: CommandScan = if (form.kind == .capture and form.kind.capture != .status) .byte_pipeline else .ordinary;
+        const mode: CommandScan = if (form.kind == .capture) .byte_pipeline else .ordinary;
         const scanned = try self.scanCommand(.run, head, form.end, mode);
         const pipeline = try self.parseRunTail(scanned, mode);
         const last = pipeline.end;
@@ -7632,7 +7643,7 @@ const Parser = struct {
                     switch (try @import("regex_literal.zig").validate(self.arena, pattern)) {
                         .valid => {},
                         .unsupported, .unclosed_class => {
-                            const reason = (try @import("regex").refusal(self.arena, pattern)) orelse
+                            const reason = (try @import("regex_literal.zig").refusal(self.arena, pattern)) orelse
                                 return self.unsupported(t.span, "this regex pattern");
                             const message = try std.fmt.allocPrint(self.arena, "invalid regex literal: {s}", .{reason});
                             return self.fail("check.regex-literal", message, t.span, "invalid regular expression");
@@ -7714,7 +7725,8 @@ const Parser = struct {
                     return self.newExpr(t.span.join(name), .{ .variant = self.text(name) });
                 }
                 if (t.tag == .dot and self.fold_item) return self.fail("check.stream-item", "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`", t.span, "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`");
-                if (t.tag == .dot and !failure_variant) if (self.explicit_item) |binding| {
+                const fallback_variant = self.item_used != null and t.span.end < self.lex.limit and std.ascii.isAlphabetic(self.source.text[t.span.end]);
+                if (t.tag == .dot and !failure_variant and !fallback_variant) if (self.explicit_item) |binding| {
                     const message = if (std.mem.eql(u8, binding, "_"))
                         "this block discards its parameter with `_`; name it instead of using `.`"
                     else
@@ -7754,6 +7766,13 @@ const Parser = struct {
                 try self.enter(t.span);
                 defer self.leave();
                 self.advance();
+                if (self.tok.tag == .rparen and std.mem.indexOfScalar(u8, self.source.text[t.span.end..self.tok.span.start], '\n') == null) {
+                    const span = t.span.join(self.tok.span);
+                    self.advance();
+                    const block = try self.arena.create(ast.Block);
+                    block.* = .{ .span = span, .stmts = &.{} };
+                    return self.newExpr(span, .{ .block = block });
+                }
                 self.bracket_depth += 1;
                 self.skipNewlines();
                 const inner = expr: {

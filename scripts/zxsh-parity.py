@@ -42,7 +42,7 @@ target from apps/zxsh/compat/pins.json, and the run qualifies. A supplied
 with any change, untracked files included, also makes it exploratory, and so
 does a candidate the build graph did not produce: build.zig passes
 --candidate-from-build when its own artifact is the candidate (or the
---native zxsht), so a qualifying receipt names the exact tree it ran from.
+--native or --frontier zxsht), so a qualifying receipt names the exact tree it ran from.
 
 Each run writes a receipt (revisions, case-set and binary digests, host and
 execution class, per-case verdicts) to .work/tmp/zxsh-parity/receipts/, and
@@ -85,6 +85,7 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from functools import cache, cached_property
 from pathlib import Path
 from typing import Literal, NoReturn
@@ -95,7 +96,7 @@ if sys.version_info < (3, 11):
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from zxsh_native import DARWIN, LINUX, LINUX_TRIPLE, NativeScope, host_platform, reference_worktree, require_musl, verify_reference
+from zxsh_native import DARWIN, LINUX, LINUX_TRIPLE, NativeScope, check_linux_scratch, host_platform, reference_worktree, require_musl, verify_reference
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'apps' / 'zxsh'
@@ -109,8 +110,8 @@ PASSING = PROGRESS / 'passing.txt'
 CHECK_TIMEOUT = 60.0
 TEST_TIMEOUT = 60.0
 UNSUPPORTED_SUFFIX = ' is not supported by zxsh yet'
-REFUSED_CALL = 'json.declared_keys("{}")'
-REFUSED_NAMED_CALL = 'json.declared_keys(text: "{}")'
+REFUSED_CALL = 'yaml.compose("{}")'
+REFUSED_NAMED_CALL = 'yaml.compose(text: "{}")'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
 # Per stream, enforced while the process runs.
@@ -206,6 +207,8 @@ class Observation:
     problems: list[str] = field(default_factory=list)
     wall_seconds: float = 0.0
     watchdog_only: bool = False
+
+    runner_pid: int | None = None
 
     def exited(self, status: int) -> bool:
         return self.termination == Termination('exit', status)
@@ -409,18 +412,15 @@ TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 DEV_FIXTURES = {
-    'dev/tests/test-performance-matrix.xsh': (
-        'core/wc.xsh', 'core/sort.xsh', 'core/awk.xsh', 'core/lib/search.xsh',
-        'core/lib/dhcp_frame.xsh', 'core/lib/text_input.xsh',
-        'bench/consolidation/xsh/directory.xsh', 'bench/consolidation/xsh/json.xsh',
-        'bench/consolidation/run.py', 'bench/consolidation/fixtures.py',
-        *(f'dev/performance/{path}' for path in (
-            'inference_measurement.py', 'inference_workloads.xsh', 'profile_bench.py', 'closure_rows.xsh',
-            'qualified_bench.xsh', 'compression/shootout.xsh', 'core_cases.py', 'workloads.py',
-            'fingerprint.xsh', 'par_map/artifact-hashes.xsh', 'worker_dag.xsh', 'test_matrix.py',
-            'fresh_source.py', 'results.py', 'laputa_plan.xsh', 'oracle_mutants/build_oracle.sh',
-            'oracle_mutants/parallel_assertions.xsh', 'oracle_mutants/service_oracle.py')),
-    ),
+    'dev/tests/test-aeneas-mutate.xsh': ('xsht-config.ini',),
+    'dev/tests/test-device-numbers.xsh': ('xsht-config.ini',),
+    'dev/tests/test-performance-corpus-erase-sites.xsh': ('dev/performance/corpus/erase_sites.xsh',),
+    'dev/tests/test-performance-corpus-spans.xsh': (
+        'dev/performance/corpus/apply_spans.xsh', 'dev/performance/corpus/append_probes.xsh'),
+    'dev/tests/test-performance-corpus-tools.xsh': (
+        'dev/performance/corpus/compare_tree.xsh', 'dev/performance/corpus/typing/cohort.xsh',
+        'dev/performance/corpus/typing/validate.xsh', 'dev/performance/corpus/typing/view_digest.xsh'),
+    'dev/tests/test-performance-corpus-frozen-witnesses.xsh': ('dev/performance/corpus/frozen_witnesses.xsh',),
     'dev/tests/test-performance-worker-dag.xsh': (
         'dev/performance/worker_dag/driver.xsh', 'dev/performance/worker_dag/worker.xsh'),
     'dev/tests/test-performance-pinned-launch.xsh': ('dev/performance/pinned_launch/launch.sh',),
@@ -573,6 +573,17 @@ class TargetTree:
                 staged.update(self.source_fixtures(path, test_dir))
         for path in DEV_FIXTURES.get(entry, ()):
             staged[path] = self.staged(path)
+            if path.endswith('.xsh'):
+                staged.update(self.closure(path))
+        if entry == 'dev/tests/test-performance-corpus-frozen-witnesses.xsh':
+            staged.update((path, self.staged(path)) for path in self.directories['dev/performance/corpus/witnesses/'])
+        if entry == 'dev/tests/test-performance-matrix.xsh':
+            matrix = self.read('dev/performance/matrix.xsh') or b''
+            for name in re.findall(rb'"((?:bench|core|dev)/[^"\s:]+\.xsh)(?::\d+)?"', matrix):
+                path = name.decode()
+                if path in self.paths:
+                    staged[path] = self.staged(path)
+            staged.update((path, self.staged(path)) for path in self.directories['dev/performance/oracle_mutants/'])
         if entry == REPOSITORY_CONTRACTS:
             staged.update((path, self.staged(path)) for path in self.paths if
                           path in REPOSITORY_CONTRACT_FIXTURES or
@@ -617,9 +628,10 @@ class TargetTree:
                 if literal.startswith(prefix):
                     literal = literal[len(prefix):]
                     break
-            parent = '{ctx.file.parent()}/'
-            if literal.startswith(parent):
-                literal = posixpath.normpath(posixpath.join(test_dir, literal[len(parent):]))
+            for parent, base in (('{ctx.file.parent()}/', test_dir), ('{ctx.file.parent().parent()}/', posixpath.dirname(test_dir))):
+                if literal.startswith(parent):
+                    literal = posixpath.normpath(posixpath.join(base, literal[len(parent):]))
+                    break
             from_core = CORE_DIR.match(literal)
             if from_core:
                 base = posixpath.dirname(test_dir)
@@ -1058,6 +1070,8 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     wires = workdir.parent / f'{workdir.name}-path'
     wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
     tripwires(wires, wire_log)
+    if case.mode == 'xsht-test':
+        (wires / 'xsht').symlink_to(binary.resolve())
     for name, tool in (tools or {}).items():
         (wires / name).symlink_to(tool)
     env = {
@@ -1293,7 +1307,8 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
         cand.stderr = ref.stderr
     cli_command = case.args[0] if case.mode == 'xsht-cli' and case.args else None
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
-                 tests=case.mode == 'xsht-test', lint=case.mode == 'xsht-lint' or cli_command == 'lint',
+                 tests=case.mode == 'xsht-test' or cli_command == 'test',
+                 lint=case.mode == 'xsht-lint' or cli_command == 'lint',
                  check=case.mode == 'xsht-check' or cli_command == 'check')
 
 
@@ -1327,7 +1342,7 @@ def run_class(target: str, reference_provenance: dict | None, source: SourceStat
 
 def candidate_record(tool: Path, origin: CandidateOrigin, mode: ReceiptMode) -> dict[str, str]:
     record = {'path': str(tool), 'sha256': digest(tool), 'origin': origin}
-    if mode == 'native' and origin == 'build':
+    if mode in ('native', 'frontier') and origin == 'build':
         record['zxsh_sha256'] = digest(tool.with_name('zxsh'))
         record['xsh_test_helper_sha256'] = digest(tool.with_name('xsh-test-helper'))
     return record
@@ -1601,13 +1616,15 @@ def primary_diagnostics(stderr: bytes, root: Path) -> set[tuple[str, str, int, i
     return found
 
 
-def completed_captures(roots: Path, finished: list[dict]) -> list[tuple[Path, dict]] | None:
+def completed_captures(roots: Path, finished: list[dict], runner_pid: int) -> list[tuple[Path, dict]] | None:
     captures = []
     for root in sorted(roots.iterdir()):
-        match = re.fullmatch(r'xsh-test-\d+-\d+-(\d+)-(.+)', root.name)
+        match = re.fullmatch(r'xsh-test-(\d+)-\d+-(\d+)-(.+)', root.name)
         if not match:
             raise ValueError(f'cannot map captured test root {root}')
-        index = int(match.group(1))
+        if int(match.group(1)) != runner_pid:
+            continue
+        index = int(match.group(2))
         if index >= len(finished):
             return None
         if finished[index]['outcome'] != 'timed_out':
@@ -1981,7 +1998,9 @@ def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], b
     incomplete = exact and observation.exited(2) and any(item['outcome'] == 'skipped' for item in finished)
     if rejection is not None or not (observation.exited(0) or observation.exited(1) or incomplete):
         return dict.fromkeys(expected, 'unsupported' if rejection == 'unsupported' else 'rejected'), {}, 0.0
-    captures = completed_captures(base / 'work' / 'tmp', finished)
+    if observation.runner_pid is None:
+        raise ValueError(f'{path}: missing native runner pid')
+    captures = completed_captures(base / 'work' / 'tmp', finished, observation.runner_pid)
     if captures is None:
         observation.problems.append('zxsht left a test root without a case_finished event')
         return dict.fromkeys(expected, 'rejected'), {}, 0.0
@@ -2095,12 +2114,23 @@ def recorded_outcomes(tests: Path) -> dict[str, dict[str, str]]:
     return recorded
 
 
+class Ratchet(StrEnum):
+    HELD = 'held'
+    NEW = 'new'
+    LOST = 'lost'
+    BAD_DROP = 'bad-drop'
+    UNINITIALIZED = 'uninitialized'
+
+
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
            milestone: str | None, scope: NativeScope, tests: Path, drop: frozenset[str] = frozenset()) -> int:
     """Runs every native test file of the inventory through `zxsht test`
     and compares each test id's outcome with the outcome the reference
     recorded on this target. A file zxsh refuses as unsupported counts
     its tests as unsupported; any other disagreement fails the run."""
+    baseline = scope.path('progress', 'passing.txt')
+    if update and scope.platform == LINUX and requires_initial_promotion(baseline):
+        die('a new Linux pin requires --promote-native with two qualifying runs')
     recorded = recorded_outcomes(tests)
     paths = sorted(p for p in recorded if not only or any(p.startswith(prefix) for prefix in only))
     # A refused file counts every test; a test failing on a refused nested
@@ -2185,13 +2215,12 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     slow_paths = ' (' + ', '.join(slow_files) + ')' if slow_files else ''
     print(f'zxsh-parity: native files slow in the reference: {len(slow_files)}{slow_paths}')
     disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'] or counts['spurious'])
-    ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed,
-                              scope.path('progress', 'passing.txt'), drop, scope.platform)
+    ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed, baseline, drop, scope.platform)
     closing = closing_report(recorded, as_recorded, milestone)
     witnessed = milestone is None or witness_report(tool, target, run_dir, receipt, milestone, recorded)
     counts['ratchet'] = ratchet
     receipt.write(counts)
-    return 1 if disagreed or ratchet != 'held' or not closing or not witnessed else 0
+    return 1 if disagreed or ratchet != Ratchet.HELD or not closing or not witnessed else 0
 
 
 WITNESS_SUFFIX = '.witnesses.txt'
@@ -2336,7 +2365,8 @@ def read_lines(path: Path) -> list[str]:
     return [line for line in path.read_text(encoding='utf-8').splitlines() if line and not line.startswith('#')]
 
 
-def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str, str]], baseline: set[str]) -> set[str]:
+def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str, str]], baseline: set[str],
+                  *, initial: bool = False) -> set[str]:
     previous = None
     finished = None
     for run in runs:
@@ -2373,7 +2403,8 @@ def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str
         counts.update(files=len(recorded), tests=len(verdicts))
         if files or any(run['counts'][key] != value for key, value in counts.items()):
             raise ValueError('incomplete native coverage or inconsistent totals')
-        if run['counts']['ratchet'] != 'new' or run['counts']['slow_in_reference']:
+        required = Ratchet.UNINITIALIZED if initial else Ratchet.NEW
+        if Ratchet(run['counts']['ratchet']) != required or run['counts']['slow_in_reference']:
             raise ValueError('need a complete native gain without losses or slow reference cases')
         if previous is not None and verdicts != previous:
             raise ValueError('native runs disagree')
@@ -2391,6 +2422,20 @@ def unique_entries(pairs: list[tuple[str, object]]) -> dict:
     if len(values) != len(pairs):
         raise ValueError('duplicate JSON key in native receipt')
     return values
+
+
+def requires_initial_promotion(baseline: Path) -> bool:
+    return not baseline.exists() and any(baseline.parent.parent.glob('*/passing.txt'))
+
+
+def inherited_matches(baseline: Path, recorded: dict[str, dict[str, str]]) -> set[str]:
+    protected = set()
+    for prior in sorted(baseline.parent.parent.glob('*/passing.txt')):
+        protected.update(read_lines(prior))
+    surviving = protected.intersection(key for tests in recorded.values() for key in tests)
+    for key in sorted(protected - surviving):
+        print(f'zxsh-parity: historical ID absent from current inventory: {key}')
+    return surviving
 
 
 def promote_native(target: str, names: list[str]) -> int:
@@ -2430,12 +2475,14 @@ def promote_native(target: str, names: list[str]) -> int:
     }
     recorded = recorded_outcomes(tests)
     baseline = scope.path('progress', 'passing.txt')
-    ids = promotion_ids(runs, expected, recorded, set(read_lines(baseline)))
-    return int(passing_ratchet(ids, sorted(recorded), [], True, baseline, platform_name=LINUX) != 'held')
+    initial = requires_initial_promotion(baseline)
+    protected = inherited_matches(baseline, recorded) if initial else set(read_lines(baseline))
+    ids = promotion_ids(runs, expected, recorded, protected, initial=initial)
+    return int(passing_ratchet(ids, sorted(recorded), [], True, baseline, platform_name=LINUX) != Ratchet.HELD)
 
 
 def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], update: bool,
-                    baseline_path: Path = PASSING, drop: frozenset[str] = frozenset(), platform_name: str = 'macos-arm64') -> str:
+                    baseline_path: Path = PASSING, drop: frozenset[str] = frozenset(), platform_name: str = 'macos-arm64') -> Ratchet:
     """Fails when a test id that matched its recorded outcome in the
     committed baseline no longer does. --update-baseline records new ones,
     and is refused on a partial run or when the run lost any id not named
@@ -2463,14 +2510,14 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
     for case_id in unlost:
         print(f'zxsh-parity: ratchet: --drop {case_id} is not an id this run lost')
     if unlost:
-        return 'bad-drop'
+        return Ratchet.BAD_DROP
     if set(lost) - drop:
-        return 'lost'
+        return Ratchet.LOST
     if not update:
         if missing_baseline:
             print(f'zxsh-parity: ratchet: no baseline recorded at {baseline_path}')
-            return 'uninitialized'
-        return 'held' if not gained else 'new'
+            return Ratchet.UNINITIALIZED
+        return Ratchet.HELD if not gained else Ratchet.NEW
     if only:
         die('--update-baseline needs a full native run, without --native-only')
     baseline_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2478,7 +2525,7 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
                        '# `scripts/zxsh-parity.py` via --update-baseline or --promote-native; never edit by hand.\n'
                        + ''.join(f'{case_id}\n' for case_id in sorted(as_recorded)), encoding='utf-8')
     print(f'zxsh-parity: ratchet: wrote {len(as_recorded)} ids to {baseline_path}')
-    return 'held'
+    return Ratchet.HELD
 
 
 def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], milestone: str | None) -> bool:
@@ -2729,7 +2776,7 @@ def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, Sta
         termination = Termination('signal', -output.status) if output.status < 0 else Termination('exit', output.status)
         if termination.kind == 'signal':
             problems.append(f'killed by signal {termination.value}')
-    return Observation(termination, output.stdout, output.stderr, {}, problems, output.wall_seconds, watchdog_only)
+    return Observation(termination, output.stdout, output.stderr, {}, problems, output.wall_seconds, watchdog_only, child.pid)
 
 
 def sweep_paths(target: str) -> list[str]:
@@ -3024,7 +3071,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     for label, termination, problems in [('signal', Termination('signal', 9), ['killed by signal 9']),
                                          ('timeout', None, ['timed out after 120s']),
                                          ('early-exit', Termination('exit', 1), [])]:
-        observation = Observation(termination, b'', b'', {}, problems)
+        observation = Observation(termination, b'', b'', {}, problems, runner_pid=123)
         verdicts, _, _ = native_file_verdicts(reference, path, expected, interrupted, observation)
         ok = verdicts == {f'{path}::test': 'rejected'}
         print(f'{"ok  " if ok else "FAIL"} control native-interrupted-{label}: {verdicts}')
@@ -3032,11 +3079,18 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     (interrupted / 'events.jsonl').write_text(json.dumps({'event': 'case_finished', 'case_id': f'{path}::test',
                                                          'outcome': 'timed_out'}), encoding='utf-8')
     verdicts, _, _ = native_file_verdicts(reference, path, expected, interrupted,
-                                          Observation(Termination('exit', 1), b'', b'', {}, []))
+                                          Observation(Termination('exit', 1), b'', b'', {}, [], runner_pid=123))
     ok = verdicts == {f'{path}::test': 'differ'}
     print(f'{"ok  " if ok else "FAIL"} control native-case-timeout: {verdicts}')
     failures += not ok
-    return len(cases) + 5 + len(preparation_cases) + len(binary_detail_cases) + len(text_detail_cases), failures
+    roots = interrupted / 'work/tmp'
+    (roots / 'xsh-test-124-999-0-nested').mkdir()
+    finished = [{'case_id': 'control::test', 'outcome': 'passed'}]
+    captures = completed_captures(roots, finished, 123)
+    ok = captures == [(roots / 'xsh-test-123-456-0-test', finished[0])]
+    print(f'{"ok  " if ok else "FAIL"} control native-nested-runner: {captures}')
+    failures += not ok
+    return len(cases) + 6 + len(preparation_cases) + len(binary_detail_cases) + len(text_detail_cases), failures
 
 
 def native_watchdog_controls(directory: Path) -> tuple[int, int]:
@@ -3235,10 +3289,18 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         print(result.stderr.decode('utf-8', 'replace'))
     failures += not ok
     dev_fixtures = (
+        ('dev/tests/test-aeneas-mutate.xsh', 'test_replaces_every_occurrence_of_a_literal_and_keeps_the_rest'),
+        ('dev/tests/test-device-numbers.xsh', 'test_prints_the_major_and_minor_of_a_device_node'),
+        ('dev/tests/test-performance-corpus-spans.xsh', 'test_apply_spans_erases_the_selected_sites_in_every_file_and_prints_nothing'),
+        ('dev/tests/test-performance-corpus-tools.xsh', 'test_command_lines_refuse_as_argparse_does'),
+        ('dev/tests/test-performance-corpus-erase-sites.xsh', 'test_an_erasure_that_breaks_the_check_is_reported_with_its_first_error'),
+        ('dev/tests/test-performance-corpus-frozen-witnesses.xsh', 'test_nominal_and_membership_probe_pairs_only_erase_the_target_annotation'),
         (TEST_BENCH, 'test_anchors_round_trip_byte_for_byte'),
         ('dev/tests/test-performance-matrix.xsh', 'test_matrix_references_and_family_coverage'),
         ('dev/tests/test-performance-matrix.xsh', 'test_laputa_provenance_matches_a_faithful_checkout'),
-        ('dev/tests/test-performance-matrix.xsh', 'test_python_owned_oracles_reject_mutants'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_warm_rebuild_oracle_rejects_build'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_parallel_archive_oracle_rejects_dropped_archive'),
+        ('dev/tests/test-performance-matrix.xsh', 'test_service_oracle_rejects_stale_pid'),
         ('dev/tests/test-performance-worker-dag.xsh', 'test_closure_shape_and_inputs_are_fixed'),
         ('dev/tests/test-performance-pinned-launch.xsh', 'test_execs_only_a_runtime_with_the_pinned_length_and_digest'),
         ('dev/tests/test-performance-fingerprint.xsh', 'test_harness_runs_end_to_end_through_a_perf_seam'),
@@ -3365,7 +3427,7 @@ def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple
     that zxsh refuses. REFUSED_CALL is that call, and both authored case files spell it as an escaped byte
     string. Rust checks it clean in a [net, error] proc, an [io, error] proc and an unannotated proc, so it
     needs no effect; every linux.* call, which Z6 owns, requires the process effect and fails the [net, error]
-    proc. When zxsh supports json.declared_keys, change both call forms, the two case files and the
+    proc. When zxsh supports yaml.compose, change both call forms, the two case files and the
     exact-id witness to another effect-free call that Rust can also execute successfully."""
     return native_case_controls(reference, tool, base, 'cases/bpoz202/check-preparation.xsh', {
         'refused_net': 'unsupported',
@@ -3880,9 +3942,30 @@ def promotion_controls(directory: Path) -> dict:
 
     controls = {'promotion-mixed': (check(second), {'f::a', 'f::b'}),
                 'promotion-lost': (check(second, 'old::id'), set())}
+    prior = directory / 'history' / 'prior' / 'passing.txt'
+    prior.parent.mkdir(parents=True)
+    prior.write_text('f::a\nretired::test\n', encoding='utf-8')
+    current = directory / 'history' / 'current' / 'passing.txt'
+    controls['promotion-first-only'] = ((requires_initial_promotion(current), requires_initial_promotion(prior)), (True, False))
+    inherited = inherited_matches(current, recorded)
+    controls['promotion-surviving'] = (inherited, {'f::a'})
+    fresh = [dict(run, counts=dict(counts, ratchet='uninitialized')) for run in (first, second)]
+    controls['promotion-initial'] = (promotion_ids(fresh, expected, recorded, inherited, initial=True), {'f::a', 'f::b'})
+    for label, runs, protected in (
+        ('initial-loss', fresh, inherited | {'f::c'}),
+        ('initial-empty', fresh, set()),
+        ('initial-mixed', [first, fresh[1]], inherited),
+    ):
+        try:
+            promotion_ids(runs, expected, recorded, protected, initial=True)
+        except ValueError:
+            controls[f'promotion-{label}'] = (True, True)
+        else:
+            controls[f'promotion-{label}'] = (False, True)
     for binary in binaries.iterdir():
         binary.write_bytes(b'changed')
         changed = candidate_record(tool, 'build', 'native')
+        controls[f'frontier-{binary.name}-drift'] = (candidate_record(tool, 'build', 'frontier'), changed)
         controls[f'promotion-{binary.name}-drift'] = (check(dict(second, candidate=changed)), set())
         binary.write_text(binary.name, encoding='utf-8')
     for label, changes in {
@@ -3892,6 +3975,7 @@ def promotion_controls(directory: Path) -> dict:
         'inventory': {'case_set': 'other'}, 'reference': {'reference': {}}, 'fixture': {'execution': 'native'},
         'partial': {'cases': []}, 'duplicate': {'cases': [case, case]}, 'counts': {'counts': dict(counts, passed=2)},
         'missing': {'cases': [dict(case, tests={})]}, 'loss': {'counts': dict(counts, ratchet='lost')},
+        'unknown-ratchet': {'counts': dict(counts, ratchet='unknown')},
         'unstable': {'cases': [dict(case, tests={**case['tests'], 'f::c': 'differ', 'f::d': 'spurious'})]},
         'skip': {'cases': [dict(case, tests={**case['tests'], 'f::a': 'skipped', 'f::b': 'passed'})]},
     }.items():
@@ -3956,7 +4040,14 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
         print(f'{"ok  " if ok else "FAIL"} control native-reference-{binary.name}-drift')
         failures += not ok
     checkout = staging_checkout()
+    check_linux_scratch({'native_run': {'tmpdir': '/home/compat/project/.work/tmp'}})
+    print('ok   control native-staging-workspace-reference-scratch')
     staging = (
+        ('missing-reference-scratch', lambda: check_linux_scratch({}), 'Linux reference requires an absolute'),
+        ('relative-reference-scratch', lambda: check_linux_scratch({'native_run': {'tmpdir': 'scratch'}}),
+         'Linux reference requires an absolute'),
+        ('system-reference-scratch', lambda: check_linux_scratch({'native_run': {'tmpdir': '/tmp/a/../run'}}),
+         'Linux reference scratch must be outside /tmp'),
         ('socket-path-too-long', lambda: check_native_socket_path(directory / ('a' * 100)),
          'native staging path cannot fit Unix sockets'),
         ('outside-checkout', lambda: new_native_run_dir(checkout.parent, LINUX),
@@ -3983,14 +4074,14 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
         remove_tree(setgid_parent)
     print(f'{"ok  " if ok else "FAIL"} control native-staging-setgid-parent')
     failures += not ok
-    return len(controls) + len(binaries) + len(staging) + 1, failures
+    return len(controls) + len(binaries) + len(staging) + 2, failures
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--candidate', type=Path)
     parser.add_argument('--candidate-from-build', action='store_true',
-                        help="the candidate or --native zxsht is this checkout's build artifact; set by build.zig")
+                        help="the candidate or native/frontier zxsht is this checkout's build artifact; set by build.zig")
     parser.add_argument('--reference', type=Path)
     parser.add_argument('--reference-provenance', type=Path)
     parser.add_argument('--selection', type=Path, default=SELECTION)
@@ -4040,8 +4131,8 @@ def main() -> int:
     if options.witnesses is not None and (options.native is None or options.milestone is not None or options.native_only
                                           or options.update_baseline or options.self_test):
         die('--witnesses needs --native, without --milestone, --native-only, --update-baseline or --self-test')
-    if options.candidate_from_build and options.candidate is None and options.native is None:
-        die('--candidate-from-build needs --candidate or --native')
+    if options.candidate_from_build and options.candidate is None and options.native is None and options.frontier is None:
+        die('--candidate-from-build needs --candidate, --native or --frontier')
     native_only = options.native is not None and not options.self_test
     scope = None
     if native_only or options.frontier is not None:
@@ -4061,7 +4152,8 @@ def main() -> int:
                 provenance = reference_provenance(target)
             tool = options.frontier.resolve()
             tests = native_inputs(scope, reference, tool, options.update_baseline)
-            receipt = Receipt('frontier', target, reference, provenance, tool, digest(tests), 'supplied')
+            receipt = Receipt('frontier', target, reference, provenance, tool, digest(tests),
+                              'build' if options.candidate_from_build else 'supplied')
             receipt.data['native_platform'] = scope.platform
             return frontier(tool, target, run_dir, options.update_baseline, native_paths(tests),
                             scope.path('progress', 'frontier.tsv'), set(options.allow_check_regression),

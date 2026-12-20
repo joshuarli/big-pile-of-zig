@@ -23,7 +23,7 @@ enum	enum.ssh.Certainty	NotSubmitted | Submitted	none
 error-family	error.ArchiveError	ArchiveError {message: Type::Str, format: Type::Optional(Box::new(Type::Enum(crate::enums::ARCHIVE_FORMAT))), entry: Type::Optional(Box::new(Type::Path)), offset: Type::Optional(Box::new(Type::UInt))} variants Corrupt | Truncated | Unsupported | NeedsSeek | Unsafe | Collision | Limit | Canceled | Options	-
 error-family	error.AssertionError	AssertionError {message: Type::Str} variants Failed	-
 error-family	error.CodecError	CodecError {message: Type::Str, format: Type::Str, input_path: Type::Optional(Box::new(Type::Path)), line: Type::Optional(Box::new(Type::UInt)), column: Type::Optional(Box::new(Type::UInt)), offset: Type::Optional(Box::new(Type::UInt)), value_path: Type::Optional(Box::new(Type::Str))} variants Syntax | Encoding | Schema | UnsupportedFormat | UnsupportedValue | Overflow | DuplicateKey | Limit | Options	-
-error-family	error.NetError	NetError {message: Type::Str, status: Type::Optional(Box::new(Type::Int))} variants Hardware | Dns | Connect | ConnectTimeout | Timeout | Tls | Certificate | TrustStore | EmptyReply | Status | Redirect | Unsupported | Write | Io | Other	-
+error-family	error.NetError	NetError {message: Type::Str, status: Type::Optional(Box::new(Type::Int))} variants Hardware | Dns | Connect | ConnectTimeout | Timeout | Tls | Certificate | TrustStore | Credentials | EmptyReply | Status | Redirect | Unsupported | Write | Io | Other	-
 error-family	error.ProcessError	ProcessError {message: Type::Str, status: Type::Optional(Box::new(Type::Status))} variants NotFound | PermissionDenied | NonzeroExit | UnexpectedExit | Signal | Timeout | Canceled | CaptureLimit | InvalidUtf8 | PipelineFailure | ExecFailure | Spawn | Io | Redirection | InvalidTarget | Unknown	-
 error-family	error.SqliteError	SqliteError {message: Type::Str, operation: Type::Str, code: Type::Optional(Box::new(Type::Int)), extended_code: Type::Optional(Box::new(Type::Int))} variants InvalidArgument | Closed | Busy | Constraint | Open | InvalidData | Canceled | Limit | Engine	-
 error-family	error.SshError	SshError {message: Type::Str, certainty: Type::Enum(crate::enums::SSH_CERTAINTY)} variants Options | HostKeyMismatch | HostKeyUnknown | HostKeyRevoked | HostKeyInvalid | TrustMaterial | Algorithm | Hardware | Key | Authentication | Rejected | Channel | Protocol | Transport | Timeout | Canceled | OutputLimit | Unusable | Busy | Session | Disabled	-
@@ -190,14 +190,17 @@ method	method.Bytes.byte_at	Bytes.byte_at(index: Int) -> Int?	none
 method	method.Bytes.chunks	Bytes.chunks(size: Int) -> List[Bytes]	none
 method	method.Bytes.compare	Bytes.compare(other: Bytes) -> {byte: Int, equal: Bool, left: Int, line: Int, right: Int}	none
 method	method.Bytes.count_lines	Bytes.count_lines() -> Int	none
+method	method.Bytes.decode_lossy	Bytes.decode_lossy() -> Str	none
 method	method.Bytes.dump	Bytes.dump(format: Str = default) -> Str	none
 method	method.Bytes.ends_with	Bytes.ends_with(suffix: Bytes) -> Bool	none
 method	method.Bytes.find	Bytes.find(needle: Bytes, start: Int = default) -> Int?	none
+method	method.Bytes.hex	Bytes.hex() -> Str	none
 method	method.Bytes.is_empty	Bytes.is_empty() -> Bool	none
 method	method.Bytes.len	Bytes.len() -> Int	none
 method	method.Bytes.lines	Bytes.lines() -> List[Bytes]	none
 method	method.Bytes.lower	Bytes.lower() -> Bytes	none
 method	method.Bytes.md5	Bytes.md5() -> Digest	none
+method	method.Bytes.repeat	Bytes.repeat(count: Int) -> Result[Bytes, Error]	none
 method	method.Bytes.sha1	Bytes.sha1() -> Digest	none
 method	method.Bytes.sha256	Bytes.sha256() -> Digest	none
 method	method.Bytes.sha512	Bytes.sha512() -> Digest	none
@@ -302,6 +305,7 @@ method	method.Path.hardlink	Path.hardlink(at: Path) -> Result[Unit, Error]	fs
 method	method.Path.is_dir	Path.is_dir() -> Result[Bool, Error]	fs
 method	method.Path.is_file	Path.is_file() -> Result[Bool, Error]	fs
 method	method.Path.is_symlink	Path.is_symlink() -> Result[Bool, Error]	fs
+method	method.Path.kind	Path.kind(follow_symlinks: Bool = default) -> Result[Str?, Error]	fs
 method	method.Path.lines	Path.lines() -> Result[Stream[Str], Error]	fs
 method	method.Path.metadata	Path.metadata() -> Result[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}, Error]	fs
 method	method.Path.mkdir	Path.mkdir(parents: Bool = default) -> Result[Unit, Error]	fs
@@ -319,6 +323,7 @@ method	method.Path.remove	Path.remove(missing_ok: Bool = default) -> Result[Unit
 method	method.Path.remove_dir	Path.remove_dir() -> Result[Unit, Error]	fs
 method	method.Path.rename	Path.rename(to: Path, overwrite: Bool = default) -> Result[Unit, Error]	fs
 method	method.Path.resolve	Path.resolve() -> Result[Path, Error]	fs
+method	method.Path.resolve_lenient	Path.resolve_lenient() -> Result[Path, Error]	fs
 method	method.Path.rglob	Path.rglob(pattern: Str) -> Result[List[Path], Error]	fs
 method	method.Path.starts_with	Path.starts_with(prefix: Path) -> Bool	none
 method	method.Path.strip_prefix	Path.strip_prefix(prefix: Path) -> Result[RelPath, Error]	none
@@ -335,6 +340,8 @@ method	method.Path.write	Path.write(data: Str, mode: Int) -> Result[Unit, Error]
 method	method.Path.write_atomic	Path.write_atomic(data: Bytes, durability: fs.Durability = default) -> Result[Unit, Error]	fs
 method	method.Path.write_atomic	Path.write_atomic(data: Str, durability: fs.Durability = default) -> Result[Unit, Error]	fs
 method	method.Path.write_lines	Path.write_lines(lines: List[Str]) -> Result[Unit, Error]	fs
+method	method.Path.write_new	Path.write_new(data: Bytes) -> Result[Unit, Error]	fs
+method	method.Path.write_new	Path.write_new(data: Str) -> Result[Unit, Error]	fs
 method	method.ProcessHandle.cancel	ProcessHandle.cancel(signal: Str = default, kill_after: Duration = default) -> Result[Unit, ProcessError]	process
 method	method.Record.get	Record.get(field: Str) -> Result[Any, Error]	none
 method	method.Record.keys	Record.keys() -> List[Str]	none
@@ -369,6 +376,9 @@ method	method.Str.base64_decode	Str.base64_decode() -> Result[Bytes, Error]	none
 method	method.Str.byte_at	Str.byte_at(index: Int) -> Int?	none
 method	method.Str.byte_len	Str.byte_len() -> Int	none
 method	method.Str.byte_slice	Str.byte_slice(offset: Int, length: Int = default) -> Str	none
+method	method.Str.close_matches	Str.close_matches(candidates: List[Str], cutoff: Float) -> List[Str]	none
+method	method.Str.close_matches	Str.close_matches(candidates: List[Str], limit: Int = default) -> List[Str]	none
+method	method.Str.close_matches	Str.close_matches(candidates: List[Str], limit: Int, cutoff: Float) -> List[Str]	none
 method	method.Str.count_chars	Str.count_chars() -> Int	none
 method	method.Str.count_lines	Str.count_lines() -> Int	none
 method	method.Str.count_words	Str.count_words() -> Int	none
@@ -379,12 +389,19 @@ method	method.Str.find	Str.find(needle: Str, start: Int = default) -> Int?	none
 method	method.Str.is_empty	Str.is_empty() -> Bool	none
 method	method.Str.lines	Str.lines() -> List[Str]	none
 method	method.Str.lower	Str.lower() -> Str	none
+method	method.Str.nfc	Str.nfc() -> Str	none
+method	method.Str.nfd	Str.nfd() -> Str	none
+method	method.Str.nfkc	Str.nfkc() -> Str	none
+method	method.Str.nfkd	Str.nfkd() -> Str	none
+method	method.Str.ord	Str.ord() -> Int?	none
 method	method.Str.parse_float	Str.parse_float() -> Result[Float, Error]	none
 method	method.Str.parse_int	Str.parse_int() -> Result[Int, Error]	none
 method	method.Str.parse_int_decimal	Str.parse_int_decimal() -> Result[Int, Error]	none
 method	method.Str.parse_uint	Str.parse_uint() -> Result[Int, Error]	none
 method	method.Str.parse_uint_positive	Str.parse_uint_positive() -> Result[Int, Error]	none
 method	method.Str.percent_decode	Str.percent_decode(plus_as_space: Bool = default) -> Result[Str, Error]	none
+method	method.Str.remove_combining	Str.remove_combining() -> Str	none
+method	method.Str.repeat	Str.repeat(count: Int) -> Result[Str, Error]	none
 method	method.Str.replace	Str.replace(from: Str, with: Str) -> Str	none
 method	method.Str.reverse	Str.reverse() -> Str	none
 method	method.Str.split	Str.split(separator: Str, maxsplit: Int = default) -> List[Str]	none
@@ -392,6 +409,7 @@ method	method.Str.squeeze	Str.squeeze(chars: Str = default) -> Str	none
 method	method.Str.starts_with	Str.starts_with(prefix: Str) -> Bool	none
 method	method.Str.translate	Str.translate(from: Str, to: Str) -> Str	none
 method	method.Str.trim	Str.trim() -> Str	none
+method	method.Str.trim_end	Str.trim_end() -> Str	none
 method	method.Str.upper	Str.upper() -> Str	none
 method	method.Str.words	Str.words() -> List[Str]	none
 method	method.Str.wrap	Str.wrap(width: Int) -> List[Str]	none
@@ -401,6 +419,7 @@ method	method.TcpConnection.close	TcpConnection.close() -> Result[Unit, NetError
 method	method.TcpConnection.recv	TcpConnection.recv(max_bytes: Int, timeout: Duration = default) -> Result[Bytes, NetError]	net
 method	method.TcpConnection.send	TcpConnection.send(data: Bytes, timeout: Duration = default) -> Result[Unit, NetError]	net
 method	method.TcpConnection.shutdown	TcpConnection.shutdown(how: net.Shutdown = default) -> Result[Unit, NetError]	net
+method	method.TcpConnection.tls_accept	TcpConnection.tls_accept(cert_chain: Path, key: Path, timeout: Duration = default) -> Result[Unit, NetError]	net
 method	method.TcpListener.accept	TcpListener.accept(timeout: Duration = default) -> Result[TcpConnection, NetError]	net
 method	method.TcpListener.close	TcpListener.close() -> Result[Unit, NetError]	net
 method	method.UdpSocket.close	UdpSocket.close() -> Result[Unit, NetError]	net
@@ -519,6 +538,7 @@ module	module.fs	fs.project_root(kind: Str, qualifier: Str, organization: Str, a
 module	module.fs	fs.remove_manifest(root: Path, manifest: List[Path], missing_ok: Bool = default, prune_dirs: Bool = default) -> Result[{missing: Int, pruned_dirs: Int, removed: Int}, Error]	fs,none
 module	module.fs	fs.rename_exchange(source: Path, dest: Path) -> Result[Unit, Error]	fs,none
 module	module.fs	fs.rename_noreplace(source: Path, dest: Path) -> Result[Unit, Error]	fs,none
+module	module.fs	fs.rewrite_locked(lock: FsLock, data: Bytes) -> Result[Unit, Error]	fs,none
 module	module.fs	fs.root_install_file(source_root: FsRoot, source: RelPath, dest_root: FsRoot, dest: RelPath, mode: Int, parents: Bool = default, overwrite: Bool = default) -> Result[Unit, Error]	fs,none
 module	module.fs	fs.root_install_file_sha256(source_root: FsRoot, source: RelPath, dest_root: FsRoot, dest: RelPath, mode: Int, parents: Bool = default, overwrite: Bool = default) -> Result[Digest, Error]	fs,none
 module	module.fs	fs.scan(path: Path, exclude: List[Path] = default, one_file_system: Bool = default) -> Result[Stream[{allocated: Int, apparent: Int, done: Bool, error: Str?, index: Int, kind: Str, modified: Int?, name: Bytes, nlink: Int, omitted: Bool, parent: Int, path: Path, state: Str}], Error]	fs,none
@@ -540,6 +560,7 @@ module	module.fs	fs.umask() -> Result[Int, Error]	fs,none
 module	module.fs	fs.unlock(lock: FsLock) -> Result[Unit, Error]	fs,none
 module	module.fs	fs.user_root(kind: Str) -> Result[FsRoot, Error]	fs,none
 module	module.fs	fs.walk(path: Path, gitignore: Bool = true, stat: Bool = true, hidden: Bool = false) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs,none
+module	module.fs	fs.watch(trees: List[Path], files: List[Path], timeout: Duration) -> Result[Stream[Bool], Error]	fs,none
 module	module.fs	fs.world_writable(mode: Int) -> Bool	fs,none
 module	module.fs	fs.xattr_get(path: Path, name: Str, follow_symlinks: Bool = default) -> Result[Bytes, Error]	fs,none
 module	module.fs	fs.xattr_list(path: Path, follow_symlinks: Bool = default) -> Result[List[Str], Error]	fs,none
@@ -581,17 +602,17 @@ module	module.io	io.write_stderr(text: Str) -> Result[Unit, Error]	io
 module	module.io	io.write_stderr_bytes(data: Bytes) -> Result[Unit, Error]	io
 module	module.io	io.write_stdout(text: Str) -> Result[Unit, Error]	io
 module	module.io	io.write_stdout_bytes(data: Bytes) -> Result[Unit, Error]	io
-module	module.json	json.declared_keys(text: Str, path: List[Str] = default) -> Result[List[Str], CodecError]	fs,none
+module	module.json	json.declared_keys(text: Str, path: List[Union[Str, Int]] = default) -> Result[List[Str], CodecError]	fs,none
 module	module.json	json.decode(s: Str) -> Result[Any, Error]	fs,none
-module	module.json	json.encode(value: Any, pretty: Bool = default) -> Result[Str, Error]	fs,none
+module	module.json	json.encode(value: Any, pretty: Bool = default, ensure_ascii: Bool = default, spaced: Bool = default, field_order: List[Str] = default) -> Result[Str, Error]	fs,none
 module	module.json	json.encode_lines(values: List[Any]) -> Result[Str, Error]	fs,none
 module	module.json	json.get(value: Any, path: List[Any]) -> Result[Any, Error]	fs,none
 module	module.json	json.get(value: Any, path: List[Any], fallback: Any) -> Any	fs,none
 module	module.json	json.read(path: Path) -> Result[Any, Error]	fs,none
 module	module.json	json.remove(value: Any, path: List[Any]) -> Result[Any, Error]	fs,none
 module	module.json	json.set(value: Any, path: List[Any], replacement: Any) -> Result[Any, Error]	fs,none
-module	module.json	json.write(path: Path, value: Any, pretty: Bool = default) -> Result[Unit, Error]	fs,none
-module	module.json	json.write_lines(path: Path, values: List[Any]) -> Result[Unit, Error]	fs,none
+module	module.json	json.write(path: Path, value: Any, pretty: Bool = default, ensure_ascii: Bool = default, spaced: Bool = default, field_order: List[Str] = default) -> Result[Unit, Error]	fs,none
+module	module.json	json.write_lines(path: Path, values: List[Any], ensure_ascii: Bool = default, field_order: List[Str] = default) -> Result[Unit, Error]	fs,none
 module	module.linux	linux.accept(fd: Int, nonblock: Bool = default) -> Result[{fd: Int, peer: {address: Str, family: Str, port: Int, raw: Bytes, scope_id: Int}}, Error]	fs,net,none,process
 module	module.linux	linux.add_default_ipv4_route(gateway: Str, interface: Str = default) -> Result[Unit, Error]	fs,net,none,process
 module	module.linux	linux.ata_identify(fd: Int, cdb_size: UInt = default) -> Result[{data: Bytes, device: UInt, error: UInt, lba_high: UInt, lba_low: UInt, lba_mid: UInt, sector_count: UInt, sense: Bytes, status: UInt}, Error]	fs,net,none,process
@@ -744,14 +765,14 @@ module	module.patch	patch.apply(root: Path, text: Str, strip_components: Int = d
 module	module.path	path.absolute(path: Path) -> Result[Path, Error]	none
 module	module.process	process.affinity(pid: Int = default) -> Result[List[Int], Error]	none,process
 module	module.process	process.argv_words(text: Str) -> Result[List[Str], Error]	none,process
-module	module.process	process.command_argv(target: Path, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none,process
-module	module.process	process.command_argv(target: Path, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none,process
-module	module.process	process.command_argv(target: Path, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none,process
-module	module.process	process.command_argv(target: Path, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none,process
-module	module.process	process.command_argv(target: Str, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none,process
-module	module.process	process.command_argv(target: Str, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none,process
-module	module.process	process.command_argv(target: Str, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none,process
-module	module.process	process.command_argv(target: Str, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none,process
+module	module.process	process.command_argv(target: Path, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none,process
+module	module.process	process.command_argv(target: Path, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none,process
+module	module.process	process.command_argv(target: Path, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none,process
+module	module.process	process.command_argv(target: Path, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none,process
+module	module.process	process.command_argv(target: Str, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none,process
+module	module.process	process.command_argv(target: Str, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none,process
+module	module.process	process.command_argv(target: Str, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none,process
+module	module.process	process.command_argv(target: Str, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none,process
 module	module.process	process.current_pid() -> Result[Int, Error]	none,process
 module	module.process	process.group_id(pid: Int = default) -> Result[Int, Error]	none,process
 module	module.process	process.io_priority(who: Int = default, which: Str = default) -> Result[{class: Str, level: Int}, Error]	none,process
@@ -767,7 +788,7 @@ module	module.process	process.ports(pid: Int) -> Result[Stream[{argv: Str, argv0
 module	module.process	process.priority(pid: Int = default, which: Str = default) -> Result[Int, Error]	none,process
 module	module.process	process.rlimit(resource: Str, pid: Int = default) -> Result[{hard: Int?, resource: Str, soft: Int?}, Error]	none,process
 module	module.process	process.rlimits(pid: Int = default) -> Result[List[{hard: Int?, resource: Str, soft: Int?}], Error]	none,process
-module	module.process	process.run(command: Command) -> Result[Status, ProcessError]	none,process
+module	module.process	process.run(command: Command, umask: Int = default) -> Result[Status, ProcessError]	none,process
 module	module.process	process.scheduler(pid: Int = default) -> Result[{deadline_ns: Int, period_ns: Int, policy: Str, priority: Int, reset_on_fork: Bool, runtime_ns: Int}, Error]	none,process
 module	module.process	process.scheduler_priorities(policy: Str) -> Result[{max: Int, min: Int}, Error]	none,process
 module	module.process	process.script_path() -> Result[Path, Error]	none,process
@@ -782,7 +803,7 @@ module	module.process	process.set_signal_action(signal: Str, action: Str) -> Res
 module	module.process	process.signal(signal: Str) -> Result[{name: Str, number: Int}, Error]	none,process
 module	module.process	process.signal_action(signal: Str) -> Result[Str, Error]	none,process
 module	module.process	process.signals() -> List[{name: Str, number: Int}]	none,process
-module	module.process	process.spawn(command: Command) -> Result[{argv: Str, command: Str, detach: Bool, ignore_hup: Bool, new_session: Bool, pid: Int}, Error]	none,process
+module	module.process	process.spawn(command: Command, umask: Int = default) -> Result[{argv: Str, command: Str, detach: Bool, ignore_hup: Bool, new_session: Bool, pid: Int}, Error]	none,process
 module	module.process	process.stats(pid: Int) -> Result[{rss_kb: Int, vsz_kb: Int}, Error]	none,process
 module	module.process	process.threads() -> Result[Stream[{argv: Str, argv0: Str, command: Str, owner_pid: Int, parent_pid: Int, pid: Int, runtime_seconds: Int, start_time: Str, start_time_ms: Int, status: Str, thread_id: Int, thread_name: Str, uid: Int, user: Str}], Error]	none,process
 module	module.process	process.threads(pid: Int) -> Result[Stream[{argv: Str, argv0: Str, command: Str, owner_pid: Int, parent_pid: Int, pid: Int, runtime_seconds: Int, start_time: Str, start_time_ms: Int, status: Str, thread_id: Int, thread_name: Str, uid: Int, user: Str}], Error]	none,process
@@ -800,6 +821,7 @@ module	module.set	set.empty() -> Set[T]	none
 module	module.set	set.from(items: List[T]) -> Set[T]	none
 module	module.shlex	shlex.join(argv: List[Str]) -> Str	none
 module	module.shlex	shlex.quote(value: Str) -> Str	none
+module	module.shlex	shlex.split(text: Str) -> Result[List[Str], Error]	none
 module	module.sqlite	sqlite.memory(busy_timeout: Duration = default) -> Result[SqliteDb, SqliteError]	fs
 module	module.sqlite	sqlite.open(path: Path, mode: sqlite.OpenMode = default, busy_timeout: Duration = default) -> Result[SqliteDb, SqliteError]	fs
 module	module.ssh	ssh.certainty(error: SshError) -> ssh.Certainty	none
@@ -808,6 +830,7 @@ module	module.ssh	ssh.connect(options: Record) -> Result[SshSession, SshError]	n
 module	module.ssh	ssh.connect_all(options: Record) -> Result[List[Result[SshSession, SshError]], SshError]	none
 module	module.ssh	ssh.exec(session: SshSession, command: Str, options: Record) -> Result[{exit_code: Int, missing: Bool, signal: Str, stderr: Bytes, stdout: Bytes}, SshError]	none
 module	module.ssh	ssh.info(session: SshSession) -> Result[{cipher_client_to_server: Str, cipher_server_to_client: Str, host: Str, host_key: Str, host_key_algorithm: Str, kex: Str, port: Int, usable: Bool, user: Str}, SshError]	none
+module	module.syntax	syntax.inspect(source: Str, include_groups: Bool) -> {diagnostics: List[{code: Str?, end: Int?, message: Str, severity: Str, start: Int?}], findings: List[{end: Int, import_binding: Str?, kind: Str, name: Str?, start: Int}]}	none
 module	module.system	system.execution_units() -> Result[{clock_ticks_per_second: Int, page_size_bytes: Int}, Error]	env,none
 module	module.system	system.format_long_double(text: Str, conversion: Str, precision: Int? = default, alternate: Bool = default) -> Result[{consumed: Int, range_error: Bool, text: Str}, Error]	env,none
 module	module.system	system.hostname() -> Result[Str, Error]	env,none
@@ -951,6 +974,7 @@ module	module.yaml	yaml.compose(text: Str) -> Result[List[List[{column: Int, end
 module	module.yaml	yaml.decode(text: Str) -> Result[Any, CodecError]	fs,none
 module	module.yaml	yaml.encode(value: Any) -> Result[Str, CodecError]	fs,none
 module	module.yaml	yaml.read(path: Path) -> Result[Any, Error]	fs,none
+module	module.yaml	yaml.source(text: Str) -> Result[List[List[{anchor: Str?, column: Int, end_column: Int, end_line: Int, entries: List[{key: Int, value: Int}], items: List[Int], kind: Str, line: Int, style: Str, tag: Str?, target: Int?, text: Str}]], CodecError]	fs,none
 module	module.yaml	yaml.write(path: Path, value: Any, overwrite: Bool = default) -> Result[Unit, Error]	fs,none
 module-function	module.applet.current_euid	applet.current_euid() -> Int	process
 module-function	module.applet.current_exe	applet.current_exe() -> Result[Path, Error]	process
@@ -1065,6 +1089,7 @@ module-function	module.fs.project_root	fs.project_root(kind: Str, qualifier: Str
 module-function	module.fs.remove_manifest	fs.remove_manifest(root: Path, manifest: List[Path], missing_ok: Bool = default, prune_dirs: Bool = default) -> Result[{missing: Int, pruned_dirs: Int, removed: Int}, Error]	fs
 module-function	module.fs.rename_exchange	fs.rename_exchange(source: Path, dest: Path) -> Result[Unit, Error]	fs
 module-function	module.fs.rename_noreplace	fs.rename_noreplace(source: Path, dest: Path) -> Result[Unit, Error]	fs
+module-function	module.fs.rewrite_locked	fs.rewrite_locked(lock: FsLock, data: Bytes) -> Result[Unit, Error]	fs
 module-function	module.fs.root_install_file	fs.root_install_file(source_root: FsRoot, source: RelPath, dest_root: FsRoot, dest: RelPath, mode: Int, parents: Bool = default, overwrite: Bool = default) -> Result[Unit, Error]	fs
 module-function	module.fs.root_install_file_sha256	fs.root_install_file_sha256(source_root: FsRoot, source: RelPath, dest_root: FsRoot, dest: RelPath, mode: Int, parents: Bool = default, overwrite: Bool = default) -> Result[Digest, Error]	fs
 module-function	module.fs.scan	fs.scan(path: Path, exclude: List[Path] = default, one_file_system: Bool = default) -> Result[Stream[{allocated: Int, apparent: Int, done: Bool, error: Str?, index: Int, kind: Str, modified: Int?, name: Bytes, nlink: Int, omitted: Bool, parent: Int, path: Path, state: Str}], Error]	fs
@@ -1086,6 +1111,7 @@ module-function	module.fs.umask	fs.umask() -> Result[Int, Error]	fs
 module-function	module.fs.unlock	fs.unlock(lock: FsLock) -> Result[Unit, Error]	fs
 module-function	module.fs.user_root	fs.user_root(kind: Str) -> Result[FsRoot, Error]	fs
 module-function	module.fs.walk	fs.walk(path: Path, gitignore: Bool = true, stat: Bool = true, hidden: Bool = false) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs
+module-function	module.fs.watch	fs.watch(trees: List[Path], files: List[Path], timeout: Duration) -> Result[Stream[Bool], Error]	fs
 module-function	module.fs.world_writable	fs.world_writable(mode: Int) -> Bool	none
 module-function	module.fs.xattr_get	fs.xattr_get(path: Path, name: Str, follow_symlinks: Bool = default) -> Result[Bytes, Error]	fs
 module-function	module.fs.xattr_list	fs.xattr_list(path: Path, follow_symlinks: Bool = default) -> Result[List[Str], Error]	fs
@@ -1127,17 +1153,17 @@ module-function	module.io.write_stderr	io.write_stderr(text: Str) -> Result[Unit
 module-function	module.io.write_stderr_bytes	io.write_stderr_bytes(data: Bytes) -> Result[Unit, Error]	io
 module-function	module.io.write_stdout	io.write_stdout(text: Str) -> Result[Unit, Error]	io
 module-function	module.io.write_stdout_bytes	io.write_stdout_bytes(data: Bytes) -> Result[Unit, Error]	io
-module-function	module.json.declared_keys	json.declared_keys(text: Str, path: List[Str] = default) -> Result[List[Str], CodecError]	none
+module-function	module.json.declared_keys	json.declared_keys(text: Str, path: List[Union[Str, Int]] = default) -> Result[List[Str], CodecError]	none
 module-function	module.json.decode	json.decode(s: Str) -> Result[Any, Error]	none
-module-function	module.json.encode	json.encode(value: Any, pretty: Bool = default) -> Result[Str, Error]	none
+module-function	module.json.encode	json.encode(value: Any, pretty: Bool = default, ensure_ascii: Bool = default, spaced: Bool = default, field_order: List[Str] = default) -> Result[Str, Error]	none
 module-function	module.json.encode_lines	json.encode_lines(values: List[Any]) -> Result[Str, Error]	none
 module-function	module.json.get	json.get(value: Any, path: List[Any]) -> Result[Any, Error]	none
 module-function	module.json.get	json.get(value: Any, path: List[Any], fallback: Any) -> Any	none
 module-function	module.json.read	json.read(path: Path) -> Result[Any, Error]	fs
 module-function	module.json.remove	json.remove(value: Any, path: List[Any]) -> Result[Any, Error]	none
 module-function	module.json.set	json.set(value: Any, path: List[Any], replacement: Any) -> Result[Any, Error]	none
-module-function	module.json.write	json.write(path: Path, value: Any, pretty: Bool = default) -> Result[Unit, Error]	fs
-module-function	module.json.write_lines	json.write_lines(path: Path, values: List[Any]) -> Result[Unit, Error]	none
+module-function	module.json.write	json.write(path: Path, value: Any, pretty: Bool = default, ensure_ascii: Bool = default, spaced: Bool = default, field_order: List[Str] = default) -> Result[Unit, Error]	fs
+module-function	module.json.write_lines	json.write_lines(path: Path, values: List[Any], ensure_ascii: Bool = default, field_order: List[Str] = default) -> Result[Unit, Error]	none
 module-function	module.linux.accept	linux.accept(fd: Int, nonblock: Bool = default) -> Result[{fd: Int, peer: {address: Str, family: Str, port: Int, raw: Bytes, scope_id: Int}}, Error]	net,process
 module-function	module.linux.add_default_ipv4_route	linux.add_default_ipv4_route(gateway: Str, interface: Str = default) -> Result[Unit, Error]	net,process
 module-function	module.linux.ata_identify	linux.ata_identify(fd: Int, cdb_size: UInt = default) -> Result[{data: Bytes, device: UInt, error: UInt, lba_high: UInt, lba_low: UInt, lba_mid: UInt, sector_count: UInt, sense: Bytes, status: UInt}, Error]	process
@@ -1290,14 +1316,14 @@ module-function	module.patch.apply	patch.apply(root: Path, text: Str, strip_comp
 module-function	module.path.absolute	path.absolute(path: Path) -> Result[Path, Error]	none
 module-function	module.process.affinity	process.affinity(pid: Int = default) -> Result[List[Int], Error]	process
 module-function	module.process.argv_words	process.argv_words(text: Str) -> Result[List[Str], Error]	none
-module-function	module.process.command_argv	process.command_argv(target: Path, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none
-module-function	module.process.command_argv	process.command_argv(target: Path, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none
-module-function	module.process.command_argv	process.command_argv(target: Path, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none
-module-function	module.process.command_argv	process.command_argv(target: Path, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none
-module-function	module.process.command_argv	process.command_argv(target: Str, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none
-module-function	module.process.command_argv	process.command_argv(target: Str, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none
-module-function	module.process.command_argv	process.command_argv(target: Str, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none
-module-function	module.process.command_argv	process.command_argv(target: Str, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Command	none
+module-function	module.process.command_argv	process.command_argv(target: Path, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none
+module-function	module.process.command_argv	process.command_argv(target: Path, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none
+module-function	module.process.command_argv	process.command_argv(target: Path, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none
+module-function	module.process.command_argv	process.command_argv(target: Path, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none
+module-function	module.process.command_argv	process.command_argv(target: Str, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none
+module-function	module.process.command_argv	process.command_argv(target: Str, argv: List[Path], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none
+module-function	module.process.command_argv	process.command_argv(target: Str, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Bytes, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none
+module-function	module.process.command_argv	process.command_argv(target: Str, argv: List[Str], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Path = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default, env_clear: Bool = default) -> Command	none
 module-function	module.process.current_pid	process.current_pid() -> Result[Int, Error]	process
 module-function	module.process.group_id	process.group_id(pid: Int = default) -> Result[Int, Error]	process
 module-function	module.process.io_priority	process.io_priority(who: Int = default, which: Str = default) -> Result[{class: Str, level: Int}, Error]	process
@@ -1313,7 +1339,7 @@ module-function	module.process.ports	process.ports(pid: Int) -> Result[Stream[{a
 module-function	module.process.priority	process.priority(pid: Int = default, which: Str = default) -> Result[Int, Error]	process
 module-function	module.process.rlimit	process.rlimit(resource: Str, pid: Int = default) -> Result[{hard: Int?, resource: Str, soft: Int?}, Error]	process
 module-function	module.process.rlimits	process.rlimits(pid: Int = default) -> Result[List[{hard: Int?, resource: Str, soft: Int?}], Error]	process
-module-function	module.process.run	process.run(command: Command) -> Result[Status, ProcessError]	process
+module-function	module.process.run	process.run(command: Command, umask: Int = default) -> Result[Status, ProcessError]	process
 module-function	module.process.scheduler	process.scheduler(pid: Int = default) -> Result[{deadline_ns: Int, period_ns: Int, policy: Str, priority: Int, reset_on_fork: Bool, runtime_ns: Int}, Error]	process
 module-function	module.process.scheduler_priorities	process.scheduler_priorities(policy: Str) -> Result[{max: Int, min: Int}, Error]	process
 module-function	module.process.script_path	process.script_path() -> Result[Path, Error]	process
@@ -1328,7 +1354,7 @@ module-function	module.process.set_signal_action	process.set_signal_action(signa
 module-function	module.process.signal	process.signal(signal: Str) -> Result[{name: Str, number: Int}, Error]	process
 module-function	module.process.signal_action	process.signal_action(signal: Str) -> Result[Str, Error]	process
 module-function	module.process.signals	process.signals() -> List[{name: Str, number: Int}]	none
-module-function	module.process.spawn	process.spawn(command: Command) -> Result[{argv: Str, command: Str, detach: Bool, ignore_hup: Bool, new_session: Bool, pid: Int}, Error]	process
+module-function	module.process.spawn	process.spawn(command: Command, umask: Int = default) -> Result[{argv: Str, command: Str, detach: Bool, ignore_hup: Bool, new_session: Bool, pid: Int}, Error]	process
 module-function	module.process.stats	process.stats(pid: Int) -> Result[{rss_kb: Int, vsz_kb: Int}, Error]	process
 module-function	module.process.threads	process.threads() -> Result[Stream[{argv: Str, argv0: Str, command: Str, owner_pid: Int, parent_pid: Int, pid: Int, runtime_seconds: Int, start_time: Str, start_time_ms: Int, status: Str, thread_id: Int, thread_name: Str, uid: Int, user: Str}], Error]	process
 module-function	module.process.threads	process.threads(pid: Int) -> Result[Stream[{argv: Str, argv0: Str, command: Str, owner_pid: Int, parent_pid: Int, pid: Int, runtime_seconds: Int, start_time: Str, start_time_ms: Int, status: Str, thread_id: Int, thread_name: Str, uid: Int, user: Str}], Error]	process
@@ -1346,6 +1372,7 @@ module-function	module.set.empty	set.empty() -> Set[T]	none
 module-function	module.set.from	set.from(items: List[T]) -> Set[T]	none
 module-function	module.shlex.join	shlex.join(argv: List[Str]) -> Str	none
 module-function	module.shlex.quote	shlex.quote(value: Str) -> Str	none
+module-function	module.shlex.split	shlex.split(text: Str) -> Result[List[Str], Error]	none
 module-function	module.sqlite.memory	sqlite.memory(busy_timeout: Duration = default) -> Result[SqliteDb, SqliteError]	fs
 module-function	module.sqlite.open	sqlite.open(path: Path, mode: sqlite.OpenMode = default, busy_timeout: Duration = default) -> Result[SqliteDb, SqliteError]	fs
 module-function	module.ssh.certainty	ssh.certainty(error: SshError) -> ssh.Certainty	none
@@ -1354,6 +1381,7 @@ module-function	module.ssh.connect	ssh.connect(options: Record) -> Result[SshSes
 module-function	module.ssh.connect_all	ssh.connect_all(options: Record) -> Result[List[Result[SshSession, SshError]], SshError]	none
 module-function	module.ssh.exec	ssh.exec(session: SshSession, command: Str, options: Record) -> Result[{exit_code: Int, missing: Bool, signal: Str, stderr: Bytes, stdout: Bytes}, SshError]	none
 module-function	module.ssh.info	ssh.info(session: SshSession) -> Result[{cipher_client_to_server: Str, cipher_server_to_client: Str, host: Str, host_key: Str, host_key_algorithm: Str, kex: Str, port: Int, usable: Bool, user: Str}, SshError]	none
+module-function	module.syntax.inspect	syntax.inspect(source: Str, include_groups: Bool) -> {diagnostics: List[{code: Str?, end: Int?, message: Str, severity: Str, start: Int?}], findings: List[{end: Int, import_binding: Str?, kind: Str, name: Str?, start: Int}]}	none
 module-function	module.system.execution_units	system.execution_units() -> Result[{clock_ticks_per_second: Int, page_size_bytes: Int}, Error]	env
 module-function	module.system.format_long_double	system.format_long_double(text: Str, conversion: Str, precision: Int? = default, alternate: Bool = default) -> Result[{consumed: Int, range_error: Bool, text: Str}, Error]	none
 module-function	module.system.hostname	system.hostname() -> Result[Str, Error]	env
@@ -1497,6 +1525,7 @@ module-function	module.yaml.compose	yaml.compose(text: Str) -> Result[List[List[
 module-function	module.yaml.decode	yaml.decode(text: Str) -> Result[Any, CodecError]	none
 module-function	module.yaml.encode	yaml.encode(value: Any) -> Result[Str, CodecError]	none
 module-function	module.yaml.read	yaml.read(path: Path) -> Result[Any, Error]	fs
+module-function	module.yaml.source	yaml.source(text: Str) -> Result[List[List[{anchor: Str?, column: Int, end_column: Int, end_line: Int, entries: List[{key: Int, value: Int}], items: List[Int], kind: Str, line: Int, style: Str, tag: Str?, target: Int?, text: Str}]], CodecError]	none
 module-function	module.yaml.write	yaml.write(path: Path, value: Any, overwrite: Bool = default) -> Result[Unit, Error]	fs
 record	record.ArchiveEntry	ArchiveEntry {device_major: UInt?, device_minor: UInt?, gid: UInt?, kind: archive.EntryKind, link_name: Path?, mode: UInt?, modified: Int?, path: Path, size: UInt?, uid: UInt?}	none
 record	record.DiffResult	DiffResult {files: Int, hunks: Int, text: Str}	none
@@ -1608,3 +1637,4 @@ record	record.UnixUtmp	UnixUtmp {addr: Str, exit_status: Int, host: Str, id: Str
 record	record.UnixWindowSize	UnixWindowSize {cols: Int, rows: Int, xpixel: Int, ypixel: Int}	none
 record	record.User	User {gid: Int, home: Path, name: Str, shell: Str, uid: Int}	none
 record	record.YamlNode	YamlNode {column: Int, end_column: Int, end_line: Int, entries: List[{key: Int, value: Int}], items: List[Int], kind: Str, line: Int, style: Str, text: Str}	none
+record	record.YamlSourceNode	YamlSourceNode {anchor: Str?, column: Int, end_column: Int, end_line: Int, entries: List[{key: Int, value: Int}], items: List[Int], kind: Str, line: Int, style: Str, tag: Str?, target: Int?, text: Str}	none

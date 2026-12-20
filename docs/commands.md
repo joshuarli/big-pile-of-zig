@@ -339,9 +339,16 @@ docker exec "$ZXSH_PARITY_FIXTURE_CONTAINER" sh -ec \
 ```
 
 From the clean checkout root, run the suite as the non-root container user
-`compat` (uid 1000), so fixture outcomes match the parity gate environment:
-`TMPDIR=/tmp ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS`,
-then pass the events and a provenance JSON recording the pinned revision, lockfile and
+`compat` (uid 1000). Set `scratch` to an absolute, writable directory outside
+`/tmp`, such as the workspace's `.work/tmp`. XSH's `dev/tests/test-consolidation-prepare.xsh`
+rejects artifacts under `/tmp`. Record the absolute directory outside
+`/tmp` in the reference provenance at `environment.native_run.tmpdir`.
+
+```sh
+TMPDIR="$scratch" ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS
+```
+
+Pass the events and a provenance JSON recording the pinned revision, lockfile and
 `Dockerfile.test` hashes, container image digest, toolchain and environment to
 `python3 -I scripts/zxsh-inventory.py --xsht ... --linux-events EVENTS --reference-provenance PROVENANCE.json`.
 Linux native receipts require that provenance and the `xsh-test-helper` hash;
@@ -403,6 +410,12 @@ The macOS arm64 profile measured about one minute of test execution.
 --update-baseline` and the same with `--frontier`; `docs/roadmap.md`
 "Progress ratchet" has the rules.
 
+Run `./zig build zxsh-frontier -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
+twice on the same clean revision to verify the generated frontier independently
+of native compatibility. Require both comparisons to pass, both receipts to
+qualify and all three binary hashes to match the native runs. A directly
+supplied runner produces exploratory evidence only.
+
 To protect new Linux matches while compatibility still fails, run the full
 `./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
 twice in the same clean checkout and fixture. Keep the build cache intact.
@@ -419,9 +432,13 @@ counts and every test verdict. It rehashes all three candidate binaries beside
 one another in the build cache. Both receipts must record the same `sha256`
 for `zxsht`, `zxsh_sha256` for `zxsh` and `xsh_test_helper_sha256` for
 `xsh-test-helper`. Older receipts without those fields cannot promote.
-The command writes only a strict
-superset of the current Linux `passing.txt` and prints both receipt hashes
-for the commit. It cannot drop IDs, update the frontier or qualify a release.
+For the first promotion at an approved new Linux pin, both runs must report
+`uninitialized`. The command requires a strict gain over the union of all
+previous Linux matches still present in the new inventory. Review the printed
+retired IDs against upstream changes. Historical files remain intact. Use this
+two-run procedure for a pin transition. Subsequent promotions write only a strict
+superset of the current Linux `passing.txt`. The command prints both receipt
+hashes for the commit. It cannot drop IDs, update the frontier or qualify a release.
 
 ### Buildlib fleet checks
 

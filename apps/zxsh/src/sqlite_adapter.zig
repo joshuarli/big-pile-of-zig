@@ -71,6 +71,7 @@ pub fn openOptions(mode: ?i64, busy_timeout_ms: ?u64, diagnostic: *sqlite.Diagno
         },
         .busy_timeout_ms = @intCast(millis),
         .double_quoted_strings = true,
+        .load_extension_error = .not_authorized,
         .diagnostic = diagnostic,
     };
 }

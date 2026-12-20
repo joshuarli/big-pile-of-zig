@@ -1,0 +1,1 @@
+test direct { assert true }
