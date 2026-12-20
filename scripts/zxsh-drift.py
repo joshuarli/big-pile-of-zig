@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Compare the pinned XSH compatibility target with a later XSH revision.
 
-The comparison is read-only. It expects exact detached oracle worktrees under
+The Git-only --check-distance exits 1 for a non-descendant or 250 or more
+new commits. The full comparison is read-only and expects detached oracles under
 .work/tmp/xsh-oracle/rev-REVISION and host verification builds of xsht in each
 worktree. stdout carries the report; diagnostics and usage errors use stderr.
 
-Exit status: 0 when a comparison was produced, including a comparison that
+Full comparison exit status: 0 when a comparison was produced, including a comparison that
 finds drift; 1 when required oracle input is missing, inconsistent or unreadable;
 2 for usage errors. When --json is present, stdout is one schema-1 JSON object.
 """
@@ -76,7 +77,7 @@ def git(repo: Path, *args: str) -> str:
 
 
 def resolve_revision(repo: Path, spelling: str) -> str:
-    result = command(['git', '-C', str(repo), 'rev-parse', '--verify', f'{spelling}^{{commit}}'], cwd=ROOT)
+    result = command(['git', '-C', str(repo), 'rev-parse', '--verify', '--end-of-options', f'{spelling}^{{commit}}'], cwd=ROOT)
     if result.returncode != 0:
         fail(f'{spelling} is not a commit in {repo}')
     return result.stdout.strip()
@@ -244,6 +245,18 @@ def grouped_ids(ids: list[str]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
+def check_distance(base: str, head: str) -> int:
+    pin = resolve_revision(XSH_REPO, base)
+    upstream = resolve_revision(XSH_REPO, head)
+    if git(XSH_REPO, 'merge-base', pin, upstream).strip() != pin:
+        fail(f'{pin} is not an ancestor of {upstream}. Inspect XSH history before retargeting')
+    distance = int(git(XSH_REPO, 'rev-list', '--count', f'{pin}..{upstream}'))
+    print(f'{pin}..{upstream} {distance} commits')
+    if distance >= 250:
+        fail('250-commit review threshold reached. Run the full comparison and qualify a new target')
+    return 0
+
+
 def compare(args: argparse.Namespace) -> dict:
     base_revision = resolve_revision(XSH_REPO, args.base)
     head_revision = resolve_revision(XSH_REPO, args.head)
@@ -317,27 +330,35 @@ def parser() -> argparse.ArgumentParser:
         description=description,
         epilog='''examples:
   python3 -I scripts/zxsh-drift.py
+  python3 -I scripts/zxsh-drift.py --check-distance
   python3 -I scripts/zxsh-drift.py --head origin/master --replay .work/tmp/xsh-oracle-check.log
   python3 -I scripts/zxsh-drift.py --base 065c8f98 --head 1cfc3c26 --json
 
-exit status: 0 comparison produced, 1 missing or inconsistent oracle input,
-2 usage error. The comparison itself never fails because drift exists.
+exit status: 0 comparison produced, 1 missing or inconsistent input,
+2 usage error. Only --check-distance fails for drift.
 Ctrl-C or SIGTERM stops the current oracle query, kills the child it started,
 writes no partial report, and exits by that signal.''',
         formatter_class=argparse.RawDescriptionHelpFormatter)
     default_base = json.loads(PINS.read_text(encoding='utf-8'))['target']
     result.add_argument('--base', default=default_base, help=f'base revision (default: the pinned target {default_base})')
     result.add_argument('--head', default='origin/master', help='head revision (default: origin/master in XSH_REPO)')
+    result.add_argument('--check-distance', action='store_true',
+                        help='Git only. Exit 1 on divergence or 250 or more new commits')
     result.add_argument('--replay', help='xsh-oracle.sh check log to classify against recorded foundation observations')
     result.add_argument('--json', action='store_true', help='write one stable schema-1 JSON object to stdout')
     return result
 
 
 def main() -> int:
-    args = parser().parse_args()
+    cli = parser()
+    args = cli.parse_args()
+    if args.check_distance and (args.json or args.replay is not None):
+        cli.error('--check-distance cannot be combined with --json or --replay')
     signal.signal(signal.SIGINT, interruption)
     signal.signal(signal.SIGTERM, interruption)
     try:
+        if args.check_distance:
+            return check_distance(args.base, args.head)
         result = compare(args)
     except Interrupted as error:
         print('zxsh-drift: interrupted; no comparison written', file=sys.stderr)
