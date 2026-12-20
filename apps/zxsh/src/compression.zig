@@ -8,6 +8,8 @@ const host_stat = @import("host_stat.zig");
 
 pub const Codec = enum {
     gzip,
+    zlib,
+    deflate_raw,
     bzip2,
     xz,
     lzma,
@@ -26,7 +28,7 @@ pub const Codec = enum {
 
     fn levels(codec: Codec) struct { i64, i64 } {
         return switch (codec) {
-            .gzip, .xz, .lzma => .{ 0, 9 },
+            .gzip, .zlib, .deflate_raw, .xz, .lzma => .{ 0, 9 },
             .bzip2 => .{ 1, 9 },
             .zstd => .{ compress.zstd.encode.WideLevel.min, compress.zstd.encode.WideLevel.max },
         };
@@ -35,6 +37,7 @@ pub const Codec = enum {
     fn recognizes(codec: Codec, header: []const u8, detected: bool) bool {
         return switch (codec) {
             .gzip => std.mem.startsWith(u8, header, "\x1f\x8b"),
+            .zlib, .deflate_raw => false,
             .bzip2 => std.mem.startsWith(u8, header, "BZh"),
             .xz => std.mem.startsWith(u8, header, "\xfd7zXZ\x00"),
             .lzma => lzmaHeader(header, detected),
@@ -46,6 +49,7 @@ pub const Codec = enum {
     fn emptyMessage(codec: Codec) []const u8 {
         return switch (codec) {
             .gzip => "unexpected end of file",
+            .zlib, .deflate_raw => "incomplete DEFLATE stream",
             .bzip2 => "decompression not finished but EOF reached",
             .xz => "premature eof",
             .lzma => "Truncated: failed to fill whole buffer",
@@ -194,6 +198,10 @@ const FdWriter = struct {
 fn parseFormats(value: []const u8, decode: bool, into: *std.ArrayList(Codec), gpa: std.mem.Allocator) error{OutOfMemory}!?[]const u8 {
     if (std.mem.eql(u8, value, "auto")) {
         try into.appendSlice(gpa, &Codec.all);
+    } else if (std.mem.eql(u8, value, "zlib")) {
+        try into.append(gpa, .zlib);
+    } else if (std.mem.eql(u8, value, "deflate-raw")) {
+        try into.append(gpa, .deflate_raw);
     } else {
         var names = std.mem.splitScalar(u8, value, ',');
         while (names.next()) |name| {
@@ -277,9 +285,12 @@ pub fn transform(gpa: std.mem.Allocator, request: Request, stdout: Stdout, stdin
     defer formats.deinit(gpa);
     if (try parseFormats(request.format, request.decode, &formats, gpa)) |message| return invalid(message);
     const codec = formats.items[0];
+    const explicit_deflate = codec == .zlib or codec == .deflate_raw;
+    if (explicit_deflate and request.pass_through) return invalid("explicit DEFLATE framing does not support pass-through");
     if (formats.items.len == 1) {
         const low, const high = codec.levels();
         if (request.level < low or request.level > high) {
+            if (explicit_deflate) return invalid("DEFLATE level must be between 0 and 9");
             return .{ .failure = .{ .message = try std.fmt.allocPrint(gpa, "Options: {s} level must be between {d} and {d}", .{ @tagName(codec), low, high }) } };
         }
     }
@@ -384,6 +395,24 @@ pub fn transform(gpa: std.mem.Allocator, request: Request, stdout: Stdout, stdin
 
 const GzipHeader = struct { name: []const u8, mtime: u32 };
 
+fn preferFixedLiterals(plain: []const u8, encoded: []u8, framed: bool) usize {
+    const flate = compress.flate.encode;
+    const start: usize = if (framed) compress.zlib.encode.header_len else 0;
+    const end = encoded.len - if (framed) @as(usize, compress.zlib.encode.trailer_len) else 0;
+    if (plain.len > flate.max_block_size or plain.len + 2 >= end - start) return encoded.len;
+    var bits: usize = 3 + flate.fixed_literal_codes[256].len;
+    for (plain) |byte| bits += flate.fixed_literal_codes[byte].len;
+    if ((bits + 7) / 8 >= end - start) return encoded.len;
+    var writer = flate.BitWriter.init(encoded[start..end]);
+    writer.writeBits(0b011, 3) catch unreachable;
+    for (plain) |byte| writer.writeCode(flate.fixed_literal_codes[byte]) catch unreachable;
+    writer.writeCode(flate.fixed_literal_codes[256]) catch unreachable;
+    writer.finish() catch unreachable;
+    const written = start + writer.pos;
+    std.mem.copyForwards(u8, encoded[written..], encoded[end..]);
+    return written + (encoded.len - end);
+}
+
 fn encodeInput(gpa: std.mem.Allocator, input: *FdReader, sink: *Sink, codec: Codec, level: i64, gzip_header: ?GzipHeader, size_known: bool) error{OutOfMemory}!Outcome {
     const plain = input.interface.allocRemaining(gpa, .unlimited) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -393,6 +422,14 @@ fn encodeInput(gpa: std.mem.Allocator, input: *FdReader, sink: *Sink, codec: Cod
     defer gpa.free(plain);
     const out = sink.writer();
     switch (codec) {
+        inline .zlib, .deflate_raw => |framing| {
+            const encoder = if (framing == .zlib) compress.zlib.encode else compress.flate.encode;
+            const target = try gpa.alloc(u8, encoder.maxCompressedLength(plain.len));
+            defer gpa.free(target);
+            const encoded = encoder.compress(plain, target, .{ .level = @enumFromInt(level) }) catch return errnoOutcome(.FBIG);
+            const len = if (level == 0) encoded else preferFixedLiterals(plain, target[0..encoded], framing == .zlib);
+            out.writeAll(target[0..len]) catch return .{ .failure = sink.writeFailure() };
+        },
         .gzip => {
             const flate_level: compress.flate.encode.Level = @enumFromInt(level);
             var header: compress.gzip.metadata.Header = .{ .xfl = if (level >= 9) 2 else if (level <= 1) 4 else 0 };
@@ -492,6 +529,25 @@ fn decodeInput(gpa: std.mem.Allocator, input: *FdReader, sink: *Sink, formats: [
         if (seconds != 0) header_time.* = seconds;
     }
     const message: []const u8 = switch (chosen) {
+        inline .zlib, .deflate_raw => |framing| {
+            const Reader = if (framing == .zlib) compress.zlib.Reader else compress.flate.Reader;
+            const window = try gpa.create(Reader.Buffer);
+            defer gpa.destroy(window);
+            var member: Reader = .init(in, window, null);
+            _ = member.reader.streamRemaining(out) catch |err| switch (err) {
+                error.WriteFailed => return .{ .failure = sink.writeFailure() },
+                error.ReadFailed => {
+                    if (input.errno) |code| return errnoOutcome(code);
+                    if ((member.err orelse error.Truncated) == error.Truncated) return invalid("incomplete DEFLATE stream");
+                    return invalid("deflate decompression error");
+                },
+            };
+            _ = in.peekByte() catch |err| switch (err) {
+                error.EndOfStream => return .ok,
+                error.ReadFailed => return errnoOutcome(input.errno orelse .IO),
+            };
+            return invalid("trailing bytes after DEFLATE stream");
+        },
         .gzip => message: {
             const window = try gpa.create(compress.gzip.Reader.Buffer);
             defer gpa.destroy(window);
