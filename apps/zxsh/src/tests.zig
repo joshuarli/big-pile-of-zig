@@ -11301,17 +11301,29 @@ test "codec read verification requires the runtime error family and payload layo
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    var p = try prepared(arena, "let _ = codec.read(\"toml\", p\"input\")\n");
+    for ([_][]const u8{
+        "let _ = codec.read(\"toml\", p\"input\")\n",
+        "let _ = toml.read(p\"input\")\n",
+        "let _ = toml.decode(\"bad key\")\n",
+        "let _ = toml.encode({a: 1})\n",
+    }) |source| try checkCodecFamily(arena, source);
+}
+
+fn checkCodecFamily(arena: std.mem.Allocator, source: []const u8) !void {
+    var p = try prepared(arena, source);
     const descriptors = try arena.dupe(ir.types.Desc, p.types);
     p.types = descriptors;
     for (descriptors) |*descriptor| {
         if (descriptor.* != .error_family or !std.mem.eql(u8, descriptor.error_family.name, "CodecError")) continue;
+        var duplicate = p;
+        duplicate.types = try std.mem.concat(arena, ir.types.Desc, &.{ descriptors, &.{descriptor.*} });
+        try expectRejected(arena, duplicate, "duplicate CodecError family");
         const variants = try arena.dupe(types.ErrorVariant, descriptor.error_family.variants);
         variants[0].fields = variants[0].fields[0..1];
         descriptor.error_family.variants = variants;
         try expectRejected(arena, p, "invalid CodecError layout");
         descriptor.error_family.name = "Other";
-        try expectRejected(arena, p, "missing CodecError for codec.read");
+        try expectRejected(arena, p, "missing CodecError for codec operation");
         return;
     }
     return error.TestUnexpectedResult;

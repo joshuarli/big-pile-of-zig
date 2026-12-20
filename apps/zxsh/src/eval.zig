@@ -4603,15 +4603,16 @@ const Machine = struct {
 
     fn tomlCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         switch (call) {
-            .toml_decode => return self.tomlDecode(scratch, args.get(0).?.str.bytes, span),
+            .toml_decode => return self.tomlDecode(scratch, args.get(0).?.str.bytes, .{ .format = "toml" }, span),
             .toml_encode => return self.tomlEncode(scratch, args.get(0).?, tomlSource(args.get(1)), span),
             .toml_declared_keys => return self.tomlKeys(scratch, args.get(0).?.str.bytes, args.get(1), span),
             .toml_read => {
-                const text = switch (try self.readCodecText(scratch, args.path(0), span)) {
+                const context: CodecContext = .{ .format = "toml", .path = args.get(0).? };
+                const text = switch (try self.readCodecTextWithContext(scratch, args.path(0), context, span)) {
                     .text => |text| text,
-                    .failed => |failed| return failed,
+                    .failed => |failed| return self.contextualCodecResult(failed, context, span),
                 };
-                return self.tomlDecode(scratch, text, span);
+                return self.tomlDecode(scratch, text, context, span);
             },
             .toml_write => {
                 const encoded = try self.tomlEncode(scratch, args.get(1).?, null, span);
@@ -4627,32 +4628,32 @@ const Machine = struct {
         }
     }
 
-    fn tomlFailure(self: *Machine, diagnostic: *const toml_lib.Diagnostics, span: u32) Error!Slot {
-        const kind: []const u8 = switch (diagnostic.kind) {
-            .syntax => "CodecError.Syntax",
-            .duplicate_key => "CodecError.DuplicateKey",
-            .overflow => "CodecError.Overflow",
-            .limit => "CodecError.Limit",
-            .unsupported_value => "CodecError.UnsupportedValue",
+    fn tomlFailure(self: *Machine, diagnostic: *const toml_lib.Diagnostics, context: CodecContext, span: u32) Error!Slot {
+        const kind: codec_sequence.Kind = switch (diagnostic.kind) {
+            .syntax => .Syntax,
+            .duplicate_key => .DuplicateKey,
+            .overflow => .Overflow,
+            .limit => .Limit,
+            .unsupported_value => .UnsupportedValue,
         };
-        return self.failureValue(diagnostic.message(), kind, span);
+        return self.contextualCodecError(kind, context, .{ .line = diagnostic.line, .column = diagnostic.column, .offset = diagnostic.span.start }, diagnostic.message(), span);
     }
 
     const TomlDocument = union(enum) { document: toml_lib.Document, failed: Slot };
 
-    fn tomlDocument(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!TomlDocument {
+    fn tomlDocument(self: *Machine, scratch: std.mem.Allocator, text: []const u8, context: CodecContext, span: u32) Error!TomlDocument {
         var diagnostic: toml_lib.Diagnostics = .empty;
         var events = toml_lib.parseToEvents(scratch, text, .{}, &diagnostic) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
-            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+            return .{ .failed = try self.tomlFailure(&diagnostic, context, span) };
         };
         defer events.deinit();
         for (events.items.items) |event| if (event == .float and !std.math.isFinite(event.float)) {
-            return .{ .failed = try self.failureValue("non-finite floats are not representable", "CodecError.Overflow", span) };
+            return .{ .failed = try self.contextualCodecError(.Overflow, context, .{}, "non-finite floats are not representable", span) };
         };
         const document = toml_lib.parseFromSliceLeaky(scratch, text, .{ .diagnostics = &diagnostic, .preserve_numeric_utc = true }) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
-            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+            return .{ .failed = try self.tomlFailure(&diagnostic, context, span) };
         };
         return .{ .document = document };
     }
@@ -4690,8 +4691,8 @@ const Machine = struct {
         };
     }
 
-    fn tomlDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!Slot {
-        const document = switch (try self.tomlDocument(scratch, text, span)) {
+    fn tomlDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, context: CodecContext, span: u32) Error!Slot {
+        const document = switch (try self.tomlDocument(scratch, text, context, span)) {
             .document => |document| document,
             .failed => |failed| return failed,
         };
@@ -4699,7 +4700,7 @@ const Machine = struct {
     }
 
     fn tomlKeys(self: *Machine, scratch: std.mem.Allocator, text: []const u8, path: ?Slot, span: u32) Error!Slot {
-        const document = switch (try self.tomlDocument(scratch, text, span)) {
+        const document = switch (try self.tomlDocument(scratch, text, .{ .format = "toml" }, span)) {
             .document => |document| document,
             .failed => |failed| return failed,
         };
@@ -4772,7 +4773,8 @@ const Machine = struct {
     }
 
     fn tomlEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, source: ?[]const u8, span: u32) Error!Slot {
-        if (source) |text| switch (try self.tomlDocument(scratch, text, span)) {
+        const context: CodecContext = .{ .format = "toml" };
+        if (source) |text| switch (try self.tomlDocument(scratch, text, context, span)) {
             .failed => |failed| return failed,
             .document => {},
         };
@@ -4791,14 +4793,14 @@ const Machine = struct {
             error.NestingTooDeep => return self.failureValue("codec nesting exceeds 127", "CodecError.Limit", span),
         };
         if (source) |text| {
-            const desired = switch (try self.tomlDocument(scratch, output.written(), span)) {
+            const desired = switch (try self.tomlDocument(scratch, output.written(), context, span)) {
                 .document => |document| document,
                 .failed => |failed| return failed,
             };
             var diagnostic: toml_lib.Diagnostics = .empty;
             const edited = toml_lib.encodeWithSource(scratch, text, desired.root, &diagnostic) catch |err| switch (err) {
                 error.OutOfMemory, error.WriteFailed => return error.OutOfMemory,
-                error.SyntaxError => return self.tomlFailure(&diagnostic, span),
+                error.SyntaxError => return self.tomlFailure(&diagnostic, context, span),
                 error.CannotRepresent => return self.failureValue("source-preserving encoding could not represent the requested edits", "CodecError.Schema", span),
             };
             return self.successValue(try self.ownStr(try self.heap.dupe(u8, edited)));
@@ -5675,7 +5677,7 @@ const Machine = struct {
             .csv => self.tableDecode(scratch, text, .csv, ',', true, span),
             .tsv => self.tableDecode(scratch, text, .tsv, '\t', true, span),
             .yaml => self.yamlDecode(scratch, text, span),
-            .toml => self.tomlDecode(scratch, text, span),
+            .toml => self.tomlDecode(scratch, text, context, span),
         };
     }
 
@@ -14576,8 +14578,8 @@ const Machine = struct {
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
             .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
-            .toml_declared_keys => return self.contextualCodecResult(try self.tomlCall(call, scratch, args, span), .{ .format = "toml" }, span),
-            .toml_decode, .toml_encode, .toml_read, .toml_write => return self.tomlCall(call, scratch, args, span),
+            .toml_encode => return self.contextualCodecResult(try self.tomlCall(call, scratch, args, span), .{ .format = "toml" }, span),
+            .toml_declared_keys, .toml_decode, .toml_read, .toml_write => return self.tomlCall(call, scratch, args, span),
             .yaml_compose, .yaml_source => return self.yamlCompose(scratch, args.get(0).?.str.bytes, call == .yaml_source, result_type, span),
             .yaml_decode, .yaml_encode, .yaml_read, .yaml_write => return self.yamlCall(call, scratch, args, span),
             .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
