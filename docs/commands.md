@@ -410,6 +410,12 @@ The macOS arm64 profile measured about one minute of test execution.
 --update-baseline` and the same with `--frontier`; `docs/roadmap.md`
 "Progress ratchet" has the rules.
 
+Run `./zig build zxsh-frontier -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
+twice on the same clean revision to verify the generated frontier independently
+of native compatibility. Require both comparisons to pass, both receipts to
+qualify and all three binary hashes to match the native runs. A directly
+supplied runner produces exploratory evidence only.
+
 To protect new Linux matches while compatibility still fails, run the full
 `./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe`
 twice in the same clean checkout and fixture. Keep the build cache intact.
