@@ -329,6 +329,12 @@ fn moduleInitializer(value: *const ast.Expr, facts: ?*const check.Facts) bool {
         else => return false,
     };
     if (call.kind != .method) return false;
+    const method = call.kind.method;
+    if (value.kind == .@"try" and method.receiver.kind == .path and method.args.len == 0 and
+        method.named.len == 0 and std.mem.eql(u8, method.name, "read_text"))
+    {
+        return if (facts) |resolved| resolved.builtins[call.id] == .path_read_text else true;
+    }
     if (std.mem.eql(u8, call.kind.method.name, "require")) {
         if (facts) |resolved| if (resolved.builtins[call.id] != .module_check) return false;
         const receiver = call.kind.method.receiver;
