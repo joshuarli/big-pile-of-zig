@@ -764,8 +764,19 @@ fn ViewFor(comptime Descriptor: type) type {
         return switch (self.desc(ty)) {
             .error_family => |family| isProcessErrorFamily(family),
             .enumeration => true,
-            .optional => |inner| inner.isScalar() or inner == .process_status or self.desc(inner) == .enumeration,
-            .list => |element| element == .uint,
+            .optional => |inner| inner == .process_status or self.desc(inner) == .enumeration or self.isErrorData(inner),
+            .record, .list, .nonempty => self.isErrorData(ty),
+            else => false,
+        };
+    }
+
+    fn isErrorData(self: Self, ty: Type) bool {
+        if (self.integerBase(ty).isScalar()) return true;
+        return switch (self.desc(ty)) {
+            .optional, .list, .nonempty => |inner| self.isErrorData(inner),
+            .record => |fields| for (fields) |part| {
+                if (!self.isErrorData(part.ty)) break false;
+            } else true,
             else => false,
         };
     }
