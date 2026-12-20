@@ -12,6 +12,7 @@ pub const KeyedRules = struct {
     collect_without_comprehensions: bool = false,
     item_shorthand: bool = false,
     proc_return: bool = false,
+    declare_export_signature: bool = false,
     set_: bool = false,
     text_pattern: bool = false,
     private_effects: bool = false,
@@ -303,6 +304,7 @@ pub const Discovery = struct {
             }
         }.has;
         var rules: KeyedRules = .{
+            .declare_export_signature = selected(only, "lint.declare-export-signature"),
             .collect_without_comprehensions = selected(only, "lint.prefer-collect") and
                 !selected(only, "lint.prefer-list-comp") and !selected(only, "lint.prefer-map-comp"),
             .item_shorthand = selected(only, "lint.prefer-item-shorthand") or try self.lintKeyEnabled(path, "prefer-item-shorthand", true),

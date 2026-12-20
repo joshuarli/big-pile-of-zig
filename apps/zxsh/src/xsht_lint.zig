@@ -6357,7 +6357,7 @@ pub const Findings = struct {
                 try self.defaultParameterAnnotations(f);
                 const index = self.analysis.facts.func_index.get(f) orelse return;
                 try self.missingEffects(stmt, f, index);
-                if (f.exported and !self.check_failed) try self.exportSignature(stmt, f, index);
+                if (f.exported and self.keyed.declare_export_signature and !self.check_failed) try self.exportSignature(stmt, f, index);
                 if (self.keyed.private_effects and !self.check_failed and !f.exported and f.kind != .@"test" and
                     !(f.kind == .proc and std.mem.eql(u8, f.name, "main")))
                 {

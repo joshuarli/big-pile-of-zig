@@ -17846,6 +17846,14 @@ test "lint leaves interpolation manual and fixes statement exits and configured 
     };
     for (inputs) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = case.before });
+        if (std.mem.eql(u8, case.rules, "lint.declare-export-signature")) {
+            const ordinary = try std.process.run(arena, testing.io, .{
+                .argv = &.{ tool, "lint", "main.xsh" },
+                .cwd = .{ .dir = tmp.dir },
+            });
+            try testing.expect(ordinary.term == .exited and ordinary.term.exited <= 1);
+            try testing.expect(std.mem.indexOf(u8, ordinary.stderr, case.rules) == null);
+        }
         for (0..2) |pass| {
             const fixed = try std.process.run(arena, testing.io, .{
                 .argv = &.{ tool, "lint", "--fix", "--only", case.rules, "main.xsh" },
