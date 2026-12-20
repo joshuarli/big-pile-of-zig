@@ -5931,11 +5931,17 @@ test "a forward constant must finish its own constructor inference before anothe
     const arena = state.allocator();
     const schema = "type Box[T] = {value: T}\n";
     for ([_][]const u8{
-        "const outer = Box(value: inner)\nconst inner = Box(value: 1)\n",
-        "const outer = Box(value: inner.value)\nconst inner = Box(value: 1)\n",
-        "const outer = Box(value: alias)\nconst alias = inner\nconst inner = Box(value: 1)\n",
-        "type Plain = {value: Int}\nconst outer = Plain(value: inner.value)\nconst inner = Box(value: 1)\n",
-    }) |source| try expectFirstCode(arena, try std.mem.concat(arena, u8, &.{ schema, source }), "check.const");
+        "const outer = Box(value: inner)\nconst inner = Box(value: 1)\nprint ${outer.value.value}\n",
+        "const outer = Box(value: inner.value)\nconst inner = Box(value: 1)\nprint ${outer.value}\n",
+        "const outer = Box(value: alias)\nconst alias = inner\nconst inner = Box(value: 1)\nprint ${outer.value.value}\n",
+        "type Plain = {value: Int}\nconst outer = Plain(value: inner.value)\nconst inner = Box(value: 1)\nprint ${outer.value}\n",
+    }) |source| {
+        const result = try runCounted(arena, try std.mem.concat(arena, u8, &.{ schema, source }), &.{});
+        try testing.expectEqual(@as(u8, 0), result.status);
+        try testing.expectEqualStrings("1\n", result.stdout);
+        try testing.expectEqual(@as(u64, 0), result.stats.live_bytes);
+    }
+    try expectFirstCode(arena, schema ++ "const outer: Box[List[Int]] = Box(value: inner)\nconst inner = []\n", "check.const");
     const ran = try runCounted(arena, schema ++
         \\const first = Box(value: later.value)
         \\const later: Box[Int] = Box(value: 4)

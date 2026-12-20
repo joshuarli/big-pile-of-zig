@@ -1664,7 +1664,6 @@ const Checker = struct {
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     const_default_module: ?u32 = null,
-    in_const_constructor: bool = false,
     unknown_expressions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     source: Source,
     diags: *diag.List,
@@ -11958,15 +11957,6 @@ const Checker = struct {
                 result = .{ .failed = .{ .span = expr.span, .message = "constant data exceeds the preparation limit", .size_limit_exceeded = true } };
             }
         }
-        if (result == .value and self.in_const_constructor and c.declared == null) {
-            // XSH settles a constructor group's type variables only after
-            // its outermost call. A forward declaration needs its type now.
-            var root = unparen(expr);
-            while (root.kind == .field) root = unparen(root.kind.field.target);
-            if (self.genericSchemaCall(root)) {
-                result = .{ .failed = .{ .span = c.stmt.span, .message = "const empty containers require a concrete type annotation" } };
-            }
-        }
         const done = &self.constants.items[index];
         switch (result) {
             .value => |v| {
@@ -12472,9 +12462,6 @@ const Checker = struct {
     }
 
     fn constRecordConstructor(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg, depth: u32) error{OutOfMemory}!ConstResult {
-        const outer = self.in_const_constructor;
-        self.in_const_constructor = true;
-        defer self.in_const_constructor = outer;
         const unsupported_form: ConstResult = .{ .failed = .{ .span = e.span, .code = "zxsh.unsupported", .message = "this constant form is not supported by zxsh yet" } };
         const outside: ConstResult = .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } };
         if (self.type_decls.items[index].stmt.kind.type_decl.parameters.len != 0) return self.constGenericConstructor(e, args, named, depth);
@@ -12596,9 +12583,6 @@ const Checker = struct {
         const runtime: ConstResult = .{ .failed = .{ .span = expression.span, .message = "const cannot reference a runtime binding" } };
         if (depth > max_const_depth) return null;
         if (inside and (expression.kind == .name or (expression.kind == .field and expression.kind.field.target.kind == .name))) {
-            const outer = self.in_const_constructor;
-            self.in_const_constructor = true;
-            defer self.in_const_constructor = outer;
             const prepared = try self.constExpr(expression, depth);
             return if (prepared == .failed) prepared else null;
         }
