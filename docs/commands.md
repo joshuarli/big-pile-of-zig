@@ -514,6 +514,27 @@ hashes for the commit. It cannot drop IDs, update the frontier or qualify a rele
 
 ### Repomod fleet checks
 
+Set `STUFF_REPO` to a checkout containing the pinned commit below and
+`REPOMOD_TOOLS` to the directory containing `ruff`, `ast-grep`,
+`workflow-lint` and the prepared `cache/`. The fixture container must
+see the tools, workspace and build cache at the same absolute paths as
+the host. Use the Linux fixture configured for `zxsh-parity` and run
+
+```sh
+./zig build zxsh-repomod -Dtarget=x86_64-linux-musl \
+  -Dzxsh-repomod="$STUFF_REPO" -Dzxsh-repomod-tools="$REPOMOD_TOOLS"
+```
+
+Pass both options to `zxsh-parity` to include the same gate alongside
+any selected Buildlib check. Selecting either option requires the other.
+This opt-in check uses the ReleaseSafe parity binaries and leaves the
+production Rust runtime unchanged. Each run exports the full pinned
+tree into a new directory and removes the export on exit. The printed
+`.work/tmp/zxsh-repomod.*` directory retains the Stuff revision, binary
+hashes, runner status, stdout, stderr and `events.jsonl` for inspection.
+The host needs Git, tar, jaq and sha256sum.
+
+To compare against Rust or reproduce the checks manually, follow these steps.
 Use Stuff `3bc0b34cddd332c4b0ceaaaa334e0fff2b743068` and the retained
 Linux reference at `6aa5a740`. Export the complete Stuff tree with
 `git archive` into separate workspace scratch directories for Rust and Zig.
