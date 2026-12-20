@@ -32,19 +32,18 @@ pub const Phase = enum {
     connect,
     /// A transport handshake, such as TLS.
     handshake,
-    /// A read on an established connection. A transport consults this while a
-    /// read waits, so a caller can stop a stream it is blocked on.
+    /// A read or blocked cleartext write on an established connection.
     transfer,
 };
 
 /// A caller hook between blocking steps. A connector calls it before each
-/// blocking step, and a read or handshake that waits in slices calls it between
-/// them. Returning false abandons the step: the dial reports `error.Stopped`,
-/// and a transfer read reports `error.Canceled` through the body's outcome.
+/// blocking step and between wait slices. Returning false abandons the step.
+/// DNS and TCP connect report `error.Stopped`. A canceled transfer latches
+/// `error.Canceled` as its read or write cause.
 ///
 /// A transport keeps the hook for the connection's lifetime, so `context` must
 /// outlive the connection. The flag behind it may change at any time, which is
-/// what lets another task stop a read.
+/// what lets another task stop a transfer.
 pub const Progress = struct {
     context: *anyopaque,
     /// Return false to abandon the attempt. A connector that sees false stops

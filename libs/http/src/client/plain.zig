@@ -12,8 +12,8 @@
 //! on a large payload waits for the whole payload regardless of how long the
 //! poll said the socket was ready.
 //!
-//! Name resolution is not bounded. `std.Io` has no lookup timeout, so the
-//! deadline starts once the host is a list of addresses.
+//! With a progress hook, DNS waits are sliced and respect the dial deadline.
+//! Stopping a lookup requires a cancellation point in the resolver backend.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -57,7 +57,7 @@ pub const Error = error{
     TimedOut,
     /// The progress hook returned false.
     Stopped,
-    /// The transfer hook asked for a stop during a read.
+    /// The transfer hook asked for a stop during a read or write.
     Canceled,
     /// Keepalive was requested on a target where the socket option is not
     /// implemented.
@@ -129,8 +129,7 @@ pub const Connection = struct {
     /// Batches the request head and body chunks into one write each.
     out: BufferedWriter,
     protocol: Protocol,
-    /// Consulted while a read waits, so a caller can stop a stream it is
-    /// blocked on. Borrowed from `Context.progress`.
+    /// Consulted during blocked transfers. Borrowed from `Context.progress`.
     cancel: ?transport.Progress,
     deadline: time.OptionalTimestamp,
     read_cause: ?anyerror,
@@ -305,7 +304,7 @@ fn readOnce(self: *Connection, buffers: [][]u8) Error!usize {
     }
 }
 
-/// How long one read may wait before the transfer hook is consulted again.
+/// Maximum wait between hook calls during reads and name resolution.
 const cancel_poll_ns: u64 = 100 * std.time.ns_per_ms;
 
 fn shouldCancel(self: *const Connection) bool {
@@ -317,10 +316,7 @@ fn shouldCancel(self: *const Connection) bool {
 /// so the caller consults the hook and waits again. A timeout or a cancel is
 /// reaped before the batch's stack storage dies.
 fn waitForRead(self: *Connection, batch: *Io.Batch) Error!bool {
-    const timeout: Io.Timeout = if (waitDeadline(self)) |value|
-        .{ .deadline = Io.Timestamp.fromNanoseconds(value.nanoseconds).withClock(.awake) }
-    else
-        .none;
+    const timeout = waitTimeout(self.deadline, self.cancel != null);
     batch.awaitConcurrent(self.io, timeout) catch |err| {
         batch.cancel(self.io);
         return switch (err) {
@@ -335,15 +331,10 @@ fn waitForRead(self: *Connection, batch: *Io.Batch) Error!bool {
     return true;
 }
 
-/// The earlier of the caller's deadline and one cancel slice, when the
-/// transfer hook is set.
-fn waitDeadline(self: *const Connection) ?time.Timestamp {
-    if (self.cancel == null) return self.deadline.get();
-    const now = @as(u64, @intCast(time.now(.awake).nanoseconds));
-    const slice = std.math.add(u64, now, cancel_poll_ns) catch std.math.maxInt(u64);
-    const at: time.Timestamp = .fromNanoseconds(slice);
-    const deadline = self.deadline.get() orelse return at;
-    return if (deadline.nanoseconds <= at.nanoseconds) deadline else at;
+fn waitTimeout(deadline: time.OptionalTimestamp, hooked: bool) Io.Timeout {
+    const limit: i96 = if (deadline.get()) |value| value.nanoseconds else if (hooked) std.math.maxInt(i96) else return .none;
+    const at = if (hooked) @min(limit, time.now(.awake).nanoseconds + cancel_poll_ns) else limit;
+    return .{ .deadline = Io.Timestamp.fromNanoseconds(at).withClock(.awake) };
 }
 
 fn writerDrain(
@@ -425,7 +416,8 @@ fn waitBeforeWrite(self: *Connection) Error!void {
         .revents = 0,
     }};
     while (true) {
-        const timeout = try pollTimeout(self.deadline, null);
+        if (shouldCancel(self)) return error.Canceled;
+        const timeout = try pollTimeout(self.deadline, self.cancel);
         const ready = posix.poll(&poll_fds, timeout) catch return error.SystemResources;
         if (ready != 0) return;
         if (expired(self.deadline)) return error.TimedOut;
@@ -516,7 +508,7 @@ fn dial(context: transport.Context) Error!Io.net.Stream {
     }
 
     var addresses: [max_addresses]IpAddress = undefined;
-    const count = try resolve(context.io, context.url.host, context.url.port, &addresses);
+    const count = try resolve(context, deadline, &addresses);
     if (count == 0) return error.UnknownHostName;
 
     var last: Error = error.UnknownHostName;
@@ -543,12 +535,10 @@ fn dial(context: transport.Context) Error!Io.net.Stream {
 /// Address literals bypass DNS. A name resolves to every address the lookup
 /// returns, in order; the caller's deadline and progress hook govern how many
 /// are tried.
-fn resolve(
-    io: Io,
-    host: []const u8,
-    port: u16,
-    out: []IpAddress,
-) Error!usize {
+fn resolve(context: transport.Context, deadline: time.OptionalTimestamp, out: []IpAddress) Error!usize {
+    const io = context.io;
+    const host = context.url.host;
+    const port = context.url.port;
     if (IpAddress.parse(host, port)) |address| {
         out[0] = address;
         return 1;
@@ -567,22 +557,30 @@ fn resolve(
         .port = port,
         .queue = &queue,
     };
-    var future = io.async(Lookup.run, .{&lookup});
-    defer {
-        future.cancel(io);
-        // A canceled lookup may still be parked on a full queue. Take what is
-        // left so it can observe the cancel and finish.
-        while (queue.getOneUncancelable(io)) |_| {} else |_| {}
-    }
+    var future = if (context.progress != null)
+        try io.concurrent(Lookup.run, .{&lookup})
+    else
+        io.async(Lookup.run, .{&lookup});
+    defer future.cancel(io);
 
     var count: usize = 0;
     while (count < out.len) {
-        const result = queue.getOne(io) catch |err| switch (err) {
+        var result: [1]HostName.LookupResult = undefined;
+        const received = queue.get(io, &result, @intFromBool(context.progress == null)) catch |err| switch (err) {
             // The lookup closes the queue after the last result.
             error.Closed => break,
             error.Canceled => return error.Stopped,
         };
-        switch (result) {
+        if (received == 0) {
+            if (expired(deadline)) return error.TimedOut;
+            if (!context.progress.?.run(.resolve)) return error.Stopped;
+            lookup.done.waitTimeout(io, waitTimeout(deadline, true)) catch |err| switch (err) {
+                error.Timeout => continue,
+                error.Canceled => return error.Stopped,
+            };
+            continue;
+        }
+        switch (result[0]) {
             .address => |address| {
                 out[count] = address;
                 count += 1;
@@ -610,9 +608,11 @@ const Lookup = struct {
     host_name: HostName,
     port: u16,
     queue: *Io.Queue(HostName.LookupResult),
+    done: Io.Event = .unset,
     failure: ?anyerror = null,
 
     fn run(self: *Lookup) void {
+        defer self.done.set(self.io);
         self.host_name.lookup(self.io, self.queue, .{ .port = self.port }) catch |err| {
             self.failure = err;
         };
@@ -898,14 +898,83 @@ test "a progress hook can stop the dial before it connects" {
 const StopState = struct {
     calls: usize = 0,
     last: ?transport.Phase = null,
+    allow: usize = 0,
 
     fn step(context: *anyopaque, phase: transport.Phase) bool {
         const self: *StopState = @ptrCast(@alignCast(context));
         self.calls += 1;
         self.last = phase;
-        return false;
+        return self.calls <= self.allow;
     }
 };
+
+test "DNS waits cancel the resolver on a progress stop or a dial deadline" {
+    const Stall = struct {
+        var cancellations: usize = 0;
+
+        fn lookup(
+            _: ?*anyopaque,
+            _: HostName,
+            queue: *Io.Queue(HostName.LookupResult),
+            _: HostName.LookupOptions,
+        ) HostName.LookupError!void {
+            defer queue.close(testing.io);
+            testing.io.sleep(.fromSeconds(3), .awake) catch |err| {
+                cancellations += 1;
+                return err;
+            };
+            return error.UnknownHostName;
+        }
+    };
+    var vtable = testing.io.vtable.*;
+    vtable.netLookup = Stall.lookup;
+    const url = try Url.parse(testing.allocator, "http://stall.invalid/");
+    defer url.deinit(testing.allocator);
+    var stop: StopState = .{ .allow = 2 };
+    var context: transport.Context = .{
+        .io = .{ .userdata = testing.io.userdata, .vtable = &vtable },
+        .gpa = testing.allocator,
+        .url = url,
+        .progress = .{ .context = &stop, .step = StopState.step },
+    };
+    Stall.cancellations = 0;
+    try testing.expectError(error.Stopped, dial(context));
+    try testing.expectEqual(@as(usize, 1), Stall.cancellations);
+    try testing.expectEqual(transport.Phase.resolve, stop.last.?);
+    try testing.expectEqual(@as(usize, 3), stop.calls);
+
+    stop.allow = std.math.maxInt(usize);
+    const now: u64 = @intCast(time.now(.awake).nanoseconds);
+    context.connect_deadline = try time.OptionalTimestamp.init(.fromNanoseconds(now + 50 * std.time.ns_per_ms));
+    try testing.expectError(error.TimedOut, dial(context));
+    try testing.expectEqual(@as(usize, 2), Stall.cancellations);
+}
+
+test "a transfer hook cancels a write stalled by a full socket" {
+    const address = try IpAddress.parseLiteral("127.0.0.1:0");
+    var listener = try address.listen(testing.io, .{ .mode = .stream });
+    defer listener.deinit(testing.io);
+    var text: [64]u8 = undefined;
+    const url = try parseFor(listener.socket.address.getPort(), &text, "http");
+    defer url.deinit(testing.allocator);
+    const conn = try Connection.open(.{ .io = testing.io, .gpa = testing.allocator, .url = url }, .{});
+    defer connectionDeinit(conn);
+    const peer = try listener.accept(testing.io);
+    defer peer.close(testing.io);
+    try stdx.posix.setsockopt(conn.stream.socket.handle, posix.SOL.SOCKET, posix.SO.SNDBUF, 4096);
+    try stdx.posix.setsockopt(peer.socket.handle, posix.SOL.SOCKET, posix.SO.RCVBUF, 4096);
+    var stop: StopState = .{ .allow = 1 };
+    conn.cancel = .{ .context = &stop, .step = StopState.step };
+    const now: u64 = @intCast(time.now(.awake).nanoseconds);
+    conn.deadline = try time.OptionalTimestamp.init(.fromNanoseconds(now + 3 * std.time.ns_per_s));
+    const payload = try testing.allocator.alloc(u8, 1024 * 1024);
+    defer testing.allocator.free(payload);
+    @memset(payload, 'x');
+    try testing.expectError(error.WriteFailed, conn.raw_writer.writeAll(payload));
+    try testing.expectEqual(error.Canceled, conn.write_cause.?);
+    try testing.expectEqual(transport.Phase.transfer, stop.last.?);
+    try testing.expectEqual(@as(usize, 2), stop.calls);
+}
 
 test "an expired deadline ends the dial before it resolves" {
     var text: [64]u8 = undefined;
