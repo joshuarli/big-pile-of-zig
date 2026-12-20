@@ -7721,6 +7721,7 @@ const Checker = struct {
                         ((kind == .record or kind == .record_spread or kind == .block) and opaqueRecordLiteralMessage(ret) != null) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
                     if (inferredRequire(stmt.kind.expr)) break :blk try self.checkExprExpected(stmt.kind.expr, return_item orelse ret);
+                    if (self.emptySetReturn(stmt.kind.expr, ret)) |item| break :blk try self.checkExprExpected(stmt.kind.expr, item);
                     if (self.closedReturnItem(stmt.kind.expr, ret)) |item| break :blk try self.checkExprExpected(stmt.kind.expr, item);
                     break :blk try self.checkExprExpected(stmt.kind.expr, if (ret == .pure_handle or contextual) ret else null);
                 };
@@ -8539,6 +8540,8 @@ const Checker = struct {
                             (node.kind == .@"try" and isErrorConstructor(unparen(node.kind.@"try"))) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
                         if (inferredRequire(v)) break :blk try self.checkExprExpected(v, self.resultItem(self.ctx.ret) orelse self.ctx.ret);
+                        if (self.emptySetReturn(v, self.ctx.ret)) |item| break :blk try self.checkExprExpected(v, item);
+                        if (stmt.spelling == .postfix_guard and v.kind == .paren and v.kind.paren.kind == .collect_stream) break :blk try self.checkOperand(v);
                         if (self.closedReturnItem(v, self.ctx.ret)) |item| break :blk try self.checkExprExpected(v, item);
                         break :blk try self.checkExprExpected(v, if (self.ctx.ret == .pure_handle or self.ctx.ret == .proc_handle or contextual_branch) self.ctx.ret else null);
                     };
@@ -12049,7 +12052,7 @@ const Checker = struct {
         if (e.kind == .list and self.isList(expected)) {
             if (e.kind.list.len == 0) return .{ .value = .{ .list = .{ .ty = expected, .values = &.{} } } };
             const item_type = self.itemOf(expected);
-            if (item_type == .path or item_type == .int) {
+            if (item_type == .path or item_type == .int or self.facts.table.desc(item_type) == .enumeration) {
                 const values = try self.arena.alloc(ConstValue, e.kind.list.len);
                 for (e.kind.list, values) |item, *out| {
                     const value = try self.constExprAs(item, item_type, depth + 1);
@@ -22614,6 +22617,12 @@ const Checker = struct {
         if (self.facts.table.desc(expected) != .map or block.stmts.len == 0) return;
         const tail = block.stmts[block.stmts.len - 1];
         if (tail.kind == .expr and tail.kind.expr.kind == .record and tail.kind.expr.kind.record.len == 0) try self.empty_map_types.put(self.arena, tail.kind.expr.id, expected);
+    }
+
+    fn emptySetReturn(self: *Checker, expression: *const ast.Expr, ret: Type) ?Type {
+        if (!setFromEmptyList(expression) and setConstructor(expression) != .empty) return null;
+        const item = self.resultItem(ret) orelse ret;
+        return if (self.setContext(item) != null) item else null;
     }
 
     fn expectReturnCollection(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
