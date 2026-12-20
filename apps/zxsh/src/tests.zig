@@ -5318,13 +5318,47 @@ test "the verifier checks cli call operands" {
     }
 }
 
-test "cli descriptors reject malformed GNU configuration and unsupported path constraints" {
+test "cli applet conflicts restore repeated options as empty lists" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let result = cli.applet(["-a", "x", "-b"], {
+        \\  a: {form: "-a V", repeated: true},
+        \\  b: {form: "-b", default: false, conflicts: "a"},
+        \\})?
+        \\assert result.a == []
+        \\assert result.b
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "cli path constraints report the first failed predicate" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let schema = {root: {kind: "Path", exists: true, file: true}}
+        \\match cli.parse(["--root", ""], schema) {
+        \\  Err(e) => assert e.message.starts_with("option --root expects an existing path: ")
+        \\  Ok(_) => assert false
+        \\}
+        \\assert cli.parse(["--root", "."], {root: {kind: "Path", dir: true}}) is Ok(_)
+        \\assert cli.parse(["--root", "."], schema) is Err(_)
+        \\assert cli.parse(["--root", "."], {root: {kind: "Path", file: false}}) is Ok(_)
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "cli descriptors reject malformed GNU configuration and path flags" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     for ([_][3][]const u8{
         .{ "let _ = cli.parse([], {gnu: {status: 256}})\n", "check.cli-descriptor", "`gnu` field `status` has an invalid Int value" },
-        .{ "let _ = cli.parse([], {root: {kind: \"Path\", exists: true}})\n", "zxsh.unsupported", "cli path existence constraints" },
+        .{ "let _ = cli.parse([], {root: {kind: \"Path\", exists: 1}})\n", "check.cli-descriptor", "exists" },
     }) |case| {
         switch (try zxsh.prepare(arena, "t.xsh", case[0], .run)) {
             .program => return error.TestUnexpectedResult,

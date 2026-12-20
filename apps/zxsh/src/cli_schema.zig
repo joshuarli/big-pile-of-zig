@@ -1,5 +1,6 @@
 const std = @import("std");
 const cli = @import("cli.zig");
+const host_stat = @import("host_stat.zig");
 
 pub const Datum = union(enum) {
     null,
@@ -157,6 +158,9 @@ pub const Spec = struct {
     max: ?i64 = null,
     positive: bool = false,
     nonzero: bool = false,
+    exists: bool = false,
+    file: bool = false,
+    dir: bool = false,
     default: ?Datum = null,
 
     pub const Shape = enum { plain, list, optional };
@@ -232,7 +236,7 @@ pub const Error = error{ OutOfMemory, Rejected, Unsupported };
 pub const Reader = struct {
     arena: std.mem.Allocator,
     problem: Problem = .{},
-    purpose: enum { parse, render_usage } = .parse,
+    cwd: ?[]const u8 = null,
 
     fn reject(self: *Reader, kind: Kind, comptime format: []const u8, args: anytype) Error {
         self.problem.kind = kind;
@@ -253,6 +257,10 @@ pub const Reader = struct {
             for (record) |pair| if (!std.mem.eql(u8, pair.name, "gnu")) try options.append(self.arena, pair);
             return .{ .specs = try self.specList(options.items), .gnu = config };
         }
+        return .{ .specs = try self.checkedSpecs(record, policy) };
+    }
+
+    fn checkedSpecs(self: *Reader, record: []const Pair, policy: Policy) Error![]const Spec {
         const specs = try self.specList(record);
         for (specs) |spec| {
             const long_help = for (spec.long) |long| {
@@ -263,7 +271,7 @@ pub const Reader = struct {
             if (policy == .strict) for (spec.short) |short| if (std.mem.eql(u8, short, "h")) return self.reject(.parse, "`-h` is reserved by cli.parse", .{});
         }
         self.problem.field = null;
-        return .{ .specs = specs };
+        return specs;
     }
 
     fn specList(self: *Reader, record: []const Pair) Error![]const Spec {
@@ -505,19 +513,16 @@ pub const Reader = struct {
             .max = try self.intField(name, fields, "max"),
             .positive = try self.flagField(name, fields, "positive", false),
             .nonzero = try self.flagField(name, fields, "nonzero", false),
+            .exists = try self.flagField(name, fields, "exists", false),
+            .file = try self.flagField(name, fields, "file", false),
+            .dir = try self.flagField(name, fields, "dir", false),
             .default = default,
             .optional_default = try self.defaultValue(name, Pair.find(fields, "optional_default"), declared.scalar, false),
         };
-        const exists = try self.flagField(name, fields, "exists", false);
-        const file = try self.flagField(name, fields, "file", false);
-        const dir = try self.flagField(name, fields, "dir", false);
-        if (self.purpose == .parse and (exists or file or dir)) return self.unsupported("cli path existence constraints");
         return spec;
     }
 
     pub fn renderUsage(self: *Reader, record: []const Pair, command_name: []const u8) Error![]const u8 {
-        self.purpose = .render_usage;
-        defer self.purpose = .parse;
         const parsed = try self.schema(record, .strict);
         return usage(self.arena, parsed.specs, command_name, .strict);
     }
@@ -601,7 +606,7 @@ pub const Reader = struct {
         if (Pair.find(fields, "options")) |value| {
             if (value != .record) return self.reject(.commands, "command `{s}` descriptor field `options` must be Record, found {s}", .{ name, value.typeName() });
             const owner = self.problem.field;
-            options = self.specList(value.record) catch |err| {
+            options = self.checkedSpecs(value.record, .strict) catch |err| {
                 self.problem.field = owner;
                 return err;
             };
@@ -683,7 +688,6 @@ pub const Reader = struct {
                 const other = byName(matches.specs, try matches.reader.argName(conflict)) orelse continue;
                 if (!matches.present[other]) continue;
                 const reset = matches.specs[other];
-                if (!matches.gnu and reset.repeated and reset.default == null) return matches.reader.unsupported("a cli conflict that resets a repeated option");
                 matches.output[other] = reset.default orelse if (reset.repeated) Datum{ .list = &.{} } else if (reset.flag) Datum{ .boolean = false } else .null;
                 matches.sources[other] = if (reset.default != null or (reset.flag and !reset.repeated)) "default" else "absent";
                 matches.lists[other] = .empty;
@@ -899,6 +903,28 @@ pub const Reader = struct {
             if (spec.max) |max| if (value.int > max) return self.reject(.parse, "option {s} expects value <= {d}", .{ try self.optionLabel(spec), max });
         }
         if (value == .duration and spec.positive and value.duration == 0) return self.reject(.parse, "option {s} expects a positive duration", .{try self.optionLabel(spec)});
+        if (value == .path and (spec.exists or spec.file or spec.dir)) {
+            const path = value.path;
+            const mode: ?u32 = if (path.len == 0) null else blk: {
+                const absolute = if (std.fs.path.isAbsolute(path))
+                    try self.arena.dupeSentinel(u8, path, 0)
+                else
+                    try std.mem.concatWithSentinel(self.arena, u8, &.{ self.cwd.?, "/", path }, 0);
+                break :blk switch (host_stat.at(std.c.AT.FDCWD, absolute, true)) {
+                    .stat => |stat| stat.mode,
+                    .errno => null,
+                };
+            };
+            const expected: []const u8 = if (spec.exists and mode == null)
+                "an existing path"
+            else if (spec.file and (mode == null or !std.posix.S.ISREG(mode.?)))
+                "a file path"
+            else if (spec.dir and (mode == null or !std.posix.S.ISDIR(mode.?)))
+                "a directory path"
+            else
+                return;
+            return self.reject(.parse, "option {s} expects {s}: {s}", .{ try self.optionLabel(spec), expected, path });
+        }
     }
 
     fn distinctAliases(self: *Reader, specs: []const Spec) Error!void {

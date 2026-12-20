@@ -17335,7 +17335,7 @@ const Machine = struct {
     fn cliCall(self: *Machine, slots: []Slot, inst: ir.Inst, result_type: ir.Type) (Error || error{Failed})!void {
         const operation: cli_schema.Operation = @enumFromInt(inst.c);
         const slots_used = self.operands(inst.b);
-        var reader: cli_schema.Reader = .{ .arena = self.arena };
+        var reader: cli_schema.Reader = .{ .arena = self.arena, .cwd = self.cwd };
         const view: ir.types.View = .{ .descs = self.p.types };
         const success = view.desc(result_type).result;
         const parsed = self.cliRun(&reader, operation, slots, slots_used, success) catch |err| switch (err) {
