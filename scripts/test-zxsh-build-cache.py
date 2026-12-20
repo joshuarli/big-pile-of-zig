@@ -39,6 +39,27 @@ class BuildCacheTest(unittest.TestCase):
             self.assertEqual((source / 'libs/input').read_text(), 'foreign')
             self.assertFalse((source / '.zxsh-inputs').exists())
 
+    def test_symlinked_marker_does_not_authorize_source_replacement(self) -> None:
+        build = runpy.run_path(str(Path(__file__).with_name('zxsh-build-cache.py')))['build']
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / 'libs').mkdir()
+            (root / 'vendor').mkdir()
+            cache = root / 'cache'
+            source = cache / 'source'
+            source.mkdir(parents=True)
+            (source / 'foreign').write_text('preserve')
+            target = root / 'marker'
+            target.touch()
+            marker = source / '.zxsh-inputs'
+            marker.symlink_to(target)
+            with patch.object(os, 'chdir'), patch.object(os, 'execv') as launch:
+                with self.assertRaises(ValueError):
+                    build(root, cache)
+                launch.assert_not_called()
+            self.assertEqual(marker.readlink(), target)
+            self.assertEqual((source / 'foreign').read_text(), 'preserve')
+
     def test_interrupted_copy_never_publishes_partial_inputs(self) -> None:
         build = runpy.run_path(str(Path(__file__).with_name('zxsh-build-cache.py')))['build']
 

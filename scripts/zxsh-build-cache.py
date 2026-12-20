@@ -5,6 +5,7 @@ import argparse
 import fcntl
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 from typing import Never
@@ -36,6 +37,13 @@ def stage(root: Path, relative: Path, previous: Path, destination: Path) -> None
         raise ValueError(f'expected a source file or directory at {source}')
 
 
+def has_source_marker(source: Path) -> bool:
+    try:
+        return stat.S_ISREG((source / '.zxsh-inputs').lstat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
 def build(root: Path, cache: Path) -> Never:
     if any(cache.is_relative_to(root / name) for name in ('libs', 'vendor')):
         raise ValueError('cache must be outside libs and vendor')
@@ -44,7 +52,7 @@ def build(root: Path, cache: Path) -> Never:
     lock = os.open(cache, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if source.is_symlink() or (source.exists() and not (source / '.zxsh-inputs').is_file()):
+        if source.is_symlink() or (source.exists() and not has_source_marker(source)):
             raise ValueError(f'unrecognized source directory {source}')
         with tempfile.TemporaryDirectory(dir=cache) as staging:
             staged = Path(staging) / 'source'
