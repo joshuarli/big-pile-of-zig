@@ -3706,7 +3706,10 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
         const record = try shapeType(fields, table, arena);
         return record;
     }
-    if (std.mem.eql(u8, name, "ProcessThread")) return try shapeType(&process_thread_fields, table, arena);
+    if (std.mem.eql(u8, name, "ProcessThread")) {
+        const thread = try shapeType(&process_thread_fields, table, arena);
+        return thread;
+    }
     if (std.mem.eql(u8, name, "ProcessEntry")) {
         const entry = try shapeType(&process_entry_fields, table, arena);
         return entry;

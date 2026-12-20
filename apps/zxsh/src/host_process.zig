@@ -523,6 +523,7 @@ pub const Threads = struct {
     pub fn deinit(self: *Threads, heap: std.mem.Allocator) void {
         self.local.deinit();
         heap.free(self.owners);
+        self.* = undefined;
     }
 
     pub fn hasMore(self: *const Threads) bool {
