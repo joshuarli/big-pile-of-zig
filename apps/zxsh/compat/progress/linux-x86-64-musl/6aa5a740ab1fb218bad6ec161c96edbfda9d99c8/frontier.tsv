@@ -271,7 +271,7 @@ core/tests/test-lsattr.xsh	0
 core/tests/test-lscpu.xsh	3	ERR parse.module-load	`match`	assignment whose target type could not be checked
 core/tests/test-lsipc.xsh	0
 core/tests/test-lslocks.xsh	5	test: FAIL without a diagnostic	test: `??` on an inferred type	test: `Err` with this failure payload	test: this Result error type	test: this match pattern
-core/tests/test-lsmem.xsh	3	test: FAIL without a diagnostic	test: assignment whose target type could not be checked	test: validated types
+core/tests/test-lsmem.xsh	0
 core/tests/test-lsmod.xsh	0
 core/tests/test-lsns.xsh	0
 core/tests/test-lspci.xsh	3	ERR parse.module-load	`match`	assignment whose target type could not be checked
@@ -572,7 +572,7 @@ dev/tests/test-compression-bun.xsh	0
 dev/tests/test-compression.xsh	0
 dev/tests/test-consolidation-fixtures.xsh	2	ERR check.spread-not-record	a proc call in a try block
 dev/tests/test-consolidation-harness.xsh	5	ERR check.field-access	ERR check.irrefutable-pattern-condition	ERR check.spread-not-record	ERR check.type-mismatch	this method
-dev/tests/test-consolidation-prepare.xsh	1	a value-producing Result match
+dev/tests/test-consolidation-prepare.xsh	0
 dev/tests/test-copied-product-smoke.xsh	3	ERR parse.module-load	`run`	assignment whose target type could not be checked
 dev/tests/test-core-cases.xsh	0
 dev/tests/test-coverage-report.xsh	0
@@ -652,18 +652,18 @@ showcase/tests/test-dedup.xsh	0
 showcase/tests/test-df.xsh	0
 showcase/tests/test-dot-env-run.xsh	0
 showcase/tests/test-ecount.xsh	0
-showcase/tests/test-env-diff.xsh	1	test: cli path existence constraints
+showcase/tests/test-env-diff.xsh	0
 showcase/tests/test-file-audit.xsh	0
 showcase/tests/test-file-report.xsh	0
-showcase/tests/test-flamegraph.xsh	2	test: FAIL without a diagnostic	test: an untyped entry parameter
+showcase/tests/test-flamegraph.xsh	0
 showcase/tests/test-git-digest.xsh	0
 showcase/tests/test-hosts-ping.xsh	0
 showcase/tests/test-hyperfine.xsh	0
 showcase/tests/test-jq.xsh	47	test: FAIL without a diagnostic	test: `Alt`	test: `ArithUpdate`	test: `ArrayC`	test: `Assign`	test: `BinOp`	test: `BindVar`	test: `Call`	test: `Comma`	test: `EnvFilter`	test: `EnvFunc`	test: `EnvVar`	test: `Err`	test: `Field`	test: `FilterFound`	test: `Fmt`	test: `Foreach`	test: `FuncDef`	test: `FuncFound`	test: `Handled`	test: `IfElse`	test: `Index`	test: `Iterate`	test: `JArr`	test: `JBool`	test: `JNum`	test: `JObj`	test: `JStr`	test: `Lit`	test: `Neg`	test: `ObjectC`	test: `Optional`	test: `PArray`	test: `PObjPat`	test: `PVar`	test: `Pipe`	test: `Reduce`	test: `Slice`	test: `StrExpr`	test: `StrInterp`	test: `StrLit`	test: `TryCatch`	test: `Update`	test: `VarRef`	test: a value conditional with no completing branch	test: this compound assignment	test: this match pattern
-showcase/tests/test-json-diff.xsh	2	test: FAIL without a diagnostic	test: cli path existence constraints
+showcase/tests/test-json-diff.xsh	0
 showcase/tests/test-loc.xsh	0
 showcase/tests/test-music-convert.xsh	0
-showcase/tests/test-parse-log.xsh	1	test: an untyped entry parameter
+showcase/tests/test-parse-log.xsh	0
 showcase/tests/test-path-audit.xsh	0
 showcase/tests/test-perf-collapse.xsh	0
 showcase/tests/test-px.xsh	4	test: FAIL without a diagnostic	test: `process.port`	test: `process.ports`	test: `process.stats`
@@ -678,7 +678,7 @@ showcase/tests/test-watch-run.xsh	0
 showcase/tests/test-webp-dir.xsh	0
 showcase/tests/test-xfetch.xsh	0
 tests/xsh/absence-lookups.xsh	0
-tests/xsh/api-tool.xsh	2	test: FAIL without a diagnostic	test: `xsht api`
+tests/xsh/api-tool.xsh	0
 tests/xsh/as-conversion.xsh	0
 tests/xsh/assert.xsh	0
 tests/xsh/assertion-merge.xsh	0
@@ -696,7 +696,7 @@ tests/xsh/block-parameters.xsh	3	test: FAIL without a diagnostic	test: `with` wi
 tests/xsh/block-strings.xsh	0
 tests/xsh/boolean-guards.xsh	0
 tests/xsh/bound-list-arguments.xsh	0
-tests/xsh/bounded-types.xsh	1	validated types
+tests/xsh/bounded-types.xsh	0
 tests/xsh/branch-mismatch.xsh	0
 tests/xsh/builtin-templates.xsh	1	test: FAIL without a diagnostic
 tests/xsh/bytes-length-scalar.xsh	0
@@ -706,7 +706,7 @@ tests/xsh/callable-aliases.xsh	0
 tests/xsh/callable-map.xsh	0
 tests/xsh/callable-union.xsh	2	ERR check.type-mismatch	a union of these types
 tests/xsh/capture-refresh.xsh	0
-tests/xsh/ceremonial-propagation.xsh	2	test: FAIL without a diagnostic	test: `?` after a command
+tests/xsh/ceremonial-propagation.xsh	1	test: formatting this syntax
 tests/xsh/check-compare.xsh	2	test: ERR runtime.error	test: FAIL without a diagnostic
 tests/xsh/checked-producer-contracts.xsh	0
 tests/xsh/checker-boundaries.xsh	1	test: FAIL without a diagnostic
@@ -731,7 +731,7 @@ tests/xsh/constant-key-projections.xsh	0
 tests/xsh/constant-resolution.xsh	0
 tests/xsh/constants.xsh	0
 tests/xsh/constructor-application-boundaries.xsh	0
-tests/xsh/context-scopes.xsh	9	test: FAIL without a diagnostic	test: a `cd` scope in a stream, worker or defer	test: a non-scalar error field	test: erasing a typed error or Result	test: this `env` overlay	test: this error cause	test: this stream binding	test: this stream producer body	test: this type
+tests/xsh/context-scopes.xsh	8	test: FAIL without a diagnostic	test: a `cd` scope in a stream, worker or defer	test: a non-scalar error field	test: erasing a typed error or Result	test: this `env` overlay	test: this stream binding	test: this stream producer body	test: this type
 tests/xsh/conventional-forms.xsh	0
 tests/xsh/conventional-result.xsh	1	test: FAIL without a diagnostic
 tests/xsh/coverage-decisions.xsh	1	test: FAIL without a diagnostic
@@ -767,7 +767,7 @@ tests/xsh/exported-effects.xsh	1	test: FAIL without a diagnostic
 tests/xsh/expression-boundaries.xsh	1	test: FAIL without a diagnostic
 tests/xsh/expression-continuations.xsh	0
 tests/xsh/expression-route-oracles.xsh	0
-tests/xsh/fail.xsh	1	a value-producing Result match
+tests/xsh/fail.xsh	0
 tests/xsh/fallback-blocks.xsh	0
 tests/xsh/fast-expression-eligibility.xsh	0
 tests/xsh/field-labels.xsh	0
@@ -783,7 +783,7 @@ tests/xsh/fresh-result-context.xsh	0
 tests/xsh/frontend-indexed.xsh	0
 tests/xsh/fs-path-frame-oracles.xsh	0
 tests/xsh/full-inference-argument-closure.xsh	0
-tests/xsh/full-inference-bodies.xsh	36	test: ERR check.local-inference	test: ERR check.type-mismatch	test: ERR check.unresolved-name	test: FAIL without a diagnostic	test: `*` on an inferred type	test: `?.` on this method	test: `??` on an inferred type	test: `map.empty`	test: a module used as a value	test: a spread of an inferred record type	test: a stream in a callable signature	test: a var store involving an inferred type	test: an empty list without a declared type	test: an inferred fallback with a different declared result type	test: an inferred method result passed to a generic function	test: an inferred optional collection constructor default	test: an inferred return variable absent from the parameters	test: an inferred value in a nullable branch	test: an inferred value in nullable storage	test: arithmetic or ordering on an inferred payload under a null guard	test: assignment whose target type could not be checked	test: calling a local value	test: destructuring an inferred type	test: indexing an inferred type	test: inferred mixed Result failure types	test: method `extend` on an inferred type	test: method `float` on an inferred type	test: method `push` on an inferred type	test: method `replace` on an inferred type	test: method `starts_with` on an inferred type	test: method `upper` on an inferred type	test: propagating this typed error	test: this `if let` pattern	test: this command environment value	test: this match subject	test: this stream producer body
+tests/xsh/full-inference-bodies.xsh	38	test: ERR check.infer-return	test: ERR check.local-inference	test: ERR check.type-mismatch	test: ERR check.unresolved-name	test: ERR check.unresolved-proc-command	test: FAIL without a diagnostic	test: `*` on an inferred type	test: `?.` on this method	test: `??` on an inferred type	test: `map.empty`	test: a module used as a value	test: a spread of an inferred record type	test: a stream in a callable signature	test: a var store involving an inferred type	test: an empty list without a declared type	test: an inferred fallback with a different declared result type	test: an inferred method result passed to a generic function	test: an inferred optional collection constructor default	test: an inferred return variable absent from the parameters	test: an inferred value in a nullable branch	test: an inferred value in nullable storage	test: arithmetic or ordering on an inferred payload under a null guard	test: assignment whose target type could not be checked	test: calling a local value	test: destructuring an inferred type	test: indexing an inferred type	test: inferred mixed Result failure types	test: method `extend` on an inferred type	test: method `float` on an inferred type	test: method `push` on an inferred type	test: method `replace` on an inferred type	test: method `starts_with` on an inferred type	test: method `upper` on an inferred type	test: propagating this typed error	test: this `if let` pattern	test: this command environment value	test: this match subject	test: this stream producer body
 tests/xsh/full-inference-callable-lists.xsh	0
 tests/xsh/full-inference-callable-relays.xsh	1	test: FAIL without a diagnostic
 tests/xsh/full-inference-callables.xsh	0
@@ -934,8 +934,8 @@ tests/xsh/match-else.xsh	1	test: FAIL without a diagnostic
 tests/xsh/match-exhaustive.xsh	0
 tests/xsh/mistakes.xsh	1	test: FAIL without a diagnostic
 tests/xsh/module-command-contracts.xsh	2	test: FAIL without a diagnostic	test: a module function called in command style
-tests/xsh/module-contract-parameters.xsh	10	test: ERR parse.module-load	test: FAIL without a diagnostic	test: `.require` on a statically imported module	test: a function used as a value	test: a module type in this position	test: a module used as a value	test: calling a dynamic module with a structural parameter	test: this dynamic module signature	test: this match subject	test: validated types
-tests/xsh/module-contract-types.xsh	14	test: ERR check.unresolved-name	test: ERR parse.module-load	test: FAIL without a diagnostic	test: a module contract with a widened return type	test: a module contract with widened parameter types	test: a module type in this position	test: a module used as a value	test: calling a stream before stream execution is supported	test: this dynamic module signature	test: this dynamic module value type	test: this match subject	test: this module contract entry	test: this type	test: validated types
+tests/xsh/module-contract-parameters.xsh	8	test: FAIL without a diagnostic	test: `.require` on a statically imported module	test: a function used as a value	test: a module type in this position	test: a module used as a value	test: calling a dynamic module with a structural parameter	test: this dynamic module signature	test: this match subject
+tests/xsh/module-contract-types.xsh	12	test: ERR check.unresolved-name	test: FAIL without a diagnostic	test: a module contract with a widened return type	test: a module contract with widened parameter types	test: a module type in this position	test: a module used as a value	test: calling a stream before stream execution is supported	test: this dynamic module signature	test: this dynamic module value type	test: this match subject	test: this module contract entry	test: this type
 tests/xsh/module-generalized-exports.xsh	12	test: FAIL without a diagnostic	test: a function used as a value	test: a module type in this position	test: a module used as a value	test: a union of these types	test: an inferred dynamic module export	test: calling a dynamic module with a structural parameter	test: calling a local value	test: calling an indexed value	test: this dynamic module signature	test: this dynamic module value type	test: this match subject
 tests/xsh/module-load-prepared-cache.xsh	8	test: FAIL without a diagnostic	test: a rejected dynamically loaded module	test: prepared image caching	test: this dynamic module signature	test: this match subject	test: this stream binding	test: this stream yield	test: this type
 tests/xsh/module-load-script-arguments.xsh	1	test: FAIL without a diagnostic
@@ -949,7 +949,7 @@ tests/xsh/negative-index.xsh	1	test: FAIL without a diagnostic
 tests/xsh/nested-accumulator-proof.xsh	0
 tests/xsh/nested-machine-bounds.xsh	1	test: FAIL without a diagnostic
 tests/xsh/nominal-types.xsh	1	test: FAIL without a diagnostic
-tests/xsh/non-empty.xsh	9	ERR check.membership-type	ERR check.pattern-type	ERR check.stream-input	ERR check.type-mismatch	ERR check.unknown-type	ERR check.validated-literal	a compound assignment to NonEmpty	a non-scalar schema argument	a union of these types
+tests/xsh/non-empty.xsh	7	ERR check.membership-type	ERR check.stream-input	ERR check.type-mismatch	ERR check.validated-literal	a compound assignment to NonEmpty	a non-scalar schema argument	a union of these types
 tests/xsh/numeric-aggregate-regressions.xsh	0
 tests/xsh/opaque-any.xsh	0
 tests/xsh/operand-order-collections.xsh	0
@@ -978,8 +978,8 @@ tests/xsh/private-error-alias.xsh	0
 tests/xsh/private-proc-effects.xsh	1	test: FAIL without a diagnostic
 tests/xsh/private-proc-returns.xsh	5	ERR check.assert-message	ERR check.membership-type	ERR check.type-mismatch	an inferred non-Unit Result return type	an inferred return type
 tests/xsh/private-pure-inference.xsh	0
-tests/xsh/process-failure-ownership.xsh	3	test: FAIL without a diagnostic	test: `run`	test: `try` before `run.stream`
-tests/xsh/process-stream-ownership.xsh	1	test: FAIL without a diagnostic
+tests/xsh/process-failure-ownership.xsh	1	test: FAIL without a diagnostic
+tests/xsh/process-stream-ownership.xsh	0
 tests/xsh/process-stream-proof.xsh	0
 tests/xsh/profile-compare.xsh	1	a nested `xsht profile` command
 tests/xsh/profile-module-reporting.xsh	1	this command environment value
@@ -1000,7 +1000,7 @@ tests/xsh/record-symbol-origins.xsh	2	test: a pattern guard with a non-value bra
 tests/xsh/record-update.xsh	0
 tests/xsh/record_binding.xsh	0
 tests/xsh/regex-literals.xsh	0
-tests/xsh/repeat.xsh	4	test: ERR parse.repeat-statement	test: FAIL without a diagnostic	test: `repeat`	test: this command argument
+tests/xsh/repeat.xsh	2	test: ERR parse.repeat-statement	test: `repeat`
 tests/xsh/require-result-map.xsh	2	a generic schema argument	this Result method receiver
 tests/xsh/resource-ownership.xsh	1	test: FAIL without a diagnostic
 tests/xsh/resource-scope-failure-tail.xsh	0
@@ -1013,10 +1013,10 @@ tests/xsh/retry.xsh	0
 tests/xsh/root-binding-publication.xsh	0
 tests/xsh/run-accept-cross-feature.xsh	1	test: FAIL without a diagnostic
 tests/xsh/run-accept-stream-capture.xsh	1	`run`
-tests/xsh/run-accept.xsh	1	test: FAIL without a diagnostic
-tests/xsh/run-argv.xsh	5	ERR check.pattern-type	ERR check.unknown-type	a non-scalar type pattern	splices	this command environment
+tests/xsh/run-accept.xsh	0
+tests/xsh/run-argv.xsh	3	a non-scalar type pattern	splices	this command environment
 tests/xsh/run-cpumax.xsh	0
-tests/xsh/run.xsh	2	`try` before `run.stream`	a statement pipeline without a single stdout redirection
+tests/xsh/run.xsh	0
 tests/xsh/runtime-products.xsh	1	an inferred non-Unit Result return type
 tests/xsh/runtime-type-contracts.xsh	0
 tests/xsh/scalar-arithmetic-depth.xsh	0
@@ -1054,20 +1054,20 @@ tests/xsh/statement-route-oracles.xsh	0
 tests/xsh/statement-value-contracts.xsh	0
 tests/xsh/stdin-cleanup-signal.xsh	0
 tests/xsh/stdlib/archive.xsh	0
-tests/xsh/stdlib/args.xsh	1	test: FAIL without a diagnostic
+tests/xsh/stdlib/args.xsh	0
 tests/xsh/stdlib/argument_label.xsh	2	ERR check.arity	named argument spreads
 tests/xsh/stdlib/auth.xsh	1	this dynamic module signature
 tests/xsh/stdlib/bytes.xsh	0
 tests/xsh/stdlib/bytes_files.xsh	0
 tests/xsh/stdlib/bytes_views.xsh	0
-tests/xsh/stdlib/cli.xsh	1	cli path existence constraints
+tests/xsh/stdlib/cli.xsh	0
 tests/xsh/stdlib/cli_commands_constants.xsh	0
 tests/xsh/stdlib/cli_constants.xsh	0
 tests/xsh/stdlib/cli_gnu.xsh	0
 tests/xsh/stdlib/codec-file-context.xsh	0
 tests/xsh/stdlib/codec-sequences.xsh	0
 tests/xsh/stdlib/codec-table.xsh	0
-tests/xsh/stdlib/codec-typed.xsh	1	validated types
+tests/xsh/stdlib/codec-typed.xsh	0
 tests/xsh/stdlib/codec.xsh	0
 tests/xsh/stdlib/compression.xsh	0
 tests/xsh/stdlib/config-codecs.xsh	0
@@ -1147,7 +1147,7 @@ tests/xsh/stdlib/process.xsh	4	`process.port`	`process.ports`	`process.stats`	th
 tests/xsh/stdlib/process_command_env.xsh	0
 tests/xsh/stdlib/process_creation_mask.xsh	2	ERR check.arity	`process.run` with named arguments
 tests/xsh/stdlib/process_frames.xsh	1	test: FAIL without a diagnostic
-tests/xsh/stdlib/process_prims.xsh	1	`process.set_group_id`
+tests/xsh/stdlib/process_prims.xsh	0
 tests/xsh/stdlib/process_sched.xsh	0
 tests/xsh/stdlib/process_script_path.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/process_usage.xsh	1	this method
@@ -1192,7 +1192,7 @@ tests/xsh/system-report-collect.xsh	1	this dynamic module signature
 tests/xsh/system-report.xsh	6	ERR check.json-compatible	ERR check.local-inference	ERR check.unknown-field	a record field of this type	an empty list without a declared type	this dynamic module signature
 tests/xsh/target-typed-variants.xsh	1	test: FAIL without a diagnostic
 tests/xsh/tempdir-scopes.xsh	1	test: FAIL without a diagnostic
-tests/xsh/tempdir.xsh	4	test: FAIL without a diagnostic	test: a `tempdir` scope in a stream, worker or defer	test: this command argument	test: this stream producer body
+tests/xsh/tempdir.xsh	1	test: FAIL without a diagnostic
 tests/xsh/test-declarations.xsh	0
 tests/xsh/test-import-context.xsh	1	test: FAIL without a diagnostic
 tests/xsh/test-selection-cli.xsh	1	test: FAIL without a diagnostic
@@ -1209,7 +1209,7 @@ tests/xsh/top-level-binding-publication-scaling.xsh	2	test: FAIL without a diagn
 tests/xsh/try-capture.xsh	0
 tests/xsh/try-run.xsh	1	test: FAIL without a diagnostic
 tests/xsh/typed-callable-verifier.xsh	3	an inferred return type	argument spreads	calling a local value
-tests/xsh/typed-callables.xsh	15	ERR check.callable-mismatch	ERR check.fallback-block-result	ERR check.type-mismatch	ERR check.unresolved-name	`Err`	a Result containing a callable	a callable value without an effect clause	a function used as a value	a named spread in this call	a union of these types	an inferred return type	calling a local value	this Result error type	this match subject	this method
+tests/xsh/typed-callables.xsh	16	ERR check.callable-mismatch	ERR check.fallback-block-result	ERR check.type-mismatch	ERR check.unresolved-name	ERR check.unresolved-proc-command	`Err`	a Result containing a callable	a callable value without an effect clause	a function used as a value	a named spread in this call	a union of these types	an inferred return type	calling a local value	this Result error type	this match subject	this method
 tests/xsh/typed-causes.xsh	1	test: FAIL without a diagnostic
 tests/xsh/typed-map-keys.xsh	1	test: FAIL without a diagnostic
 tests/xsh/typed-return-bindings.xsh	0
@@ -1226,7 +1226,7 @@ tests/xsh/union-types.xsh	10	ERR check.dynamic-boundary	ERR check.pattern-capita
 tests/xsh/unix-spawn-ownership.xsh	0
 tests/xsh/value-blocks.xsh	0
 tests/xsh/value-pipeline-holes.xsh	0
-tests/xsh/verifier-corpus-witnesses.xsh	3	assignment whose target type could not be checked	this grouped `is` pattern	validated types
+tests/xsh/verifier-corpus-witnesses.xsh	2	assignment whose target type could not be checked	this grouped `is` pattern
 tests/xsh/wait-until.xsh	0
 tests/xsh/wire-enums.xsh	1	test: FAIL without a diagnostic
 tests/xsh/with-resource.xsh	1	test: FAIL without a diagnostic
