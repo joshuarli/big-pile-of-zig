@@ -9610,7 +9610,7 @@ test "regex lookaround agrees across literals, dynamic compilation and cached se
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try expectFirstCode(arena, "let invalid = rx\"(?<=a+)b\"\n", "check.regex-literal");
-    for ([_][]const u8{ "(?=(x))x", "(?!(z))(a)", "(a+)\\1", "(?P<n>x)(?P=n)" }) |pattern| {
+    for ([_][]const u8{ "(?=(x))x", "(?!(z))(a)", "(a+)\\1", "^(a)(a+)+\\1b$", "^(a)(b?)*\\1$", "(?P<n>x)(?P=n)" }) |pattern| {
         const literal = try std.fmt.allocPrint(arena, "let r = rx\"{s}\"\n", .{pattern});
         try expectFirstCode(arena, literal, "zxsh.unsupported");
         const dynamic = try runCounted(arena, try std.fmt.allocPrint(arena, "let r = regex.compile(r\"{s}\")\nprint reached\n", .{pattern}), &.{});
