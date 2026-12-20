@@ -21536,6 +21536,25 @@ test "Any schema validation checks optional and map nominal payloads" {
     try testing.expect(std.mem.indexOf(u8, mixed_error, "expected Str key") != null);
 }
 
+test "record validation converts map fields without mutating the source" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\type Item = {name: Str}
+        \\type Envelope = {item: Item}
+        \\let raw: Any = {item: {["name"]: "abc", ["extra"]: "kept"}}
+        \\let checked = raw.require_stripped(Envelope)?
+        \\assert checked.item.name == "abc"
+        \\assert raw.require_exact(Envelope) is Err(_)
+        \\let numeric: Any = {[1]: "abc"}
+        \\assert numeric.require_stripped(Item) is Err(_)
+        \\
+    ;
+    const program = try zxsh.prepare(state.allocator(), "map-record.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 test "allocation failures release nominal map schema validation" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

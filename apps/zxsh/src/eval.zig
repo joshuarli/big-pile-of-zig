@@ -25162,6 +25162,21 @@ const Machine = struct {
         };
         switch (view.desc(wanted)) {
             .record => |fields| {
+                if (value == .map and mode != .type_pattern and replacement != null) {
+                    const items = value.map.items.items;
+                    const entries = try self.heap.alloc(JsonEntry, items.len / 2);
+                    defer self.heap.free(entries);
+                    for (entries, 0..) |*entry, i| {
+                        const key = items[2 * i];
+                        if (key != .str) return .{ .path = try path.format(self.arena), .ty = wanted, .detail = "expected string keys for Record, found non-string map key" };
+                        entry.* = .{ .name = key.str.bytes, .value = items[2 * i + 1] };
+                    }
+                    const record: Slot = .{ .record = try self.newJsonRecord(entries) };
+                    defer self.release(record);
+                    if (try self.checkSchema(record, wanted, path, depth, mode, replacement)) |failure| return failure;
+                    if (replacement.?.* == null) replacement.?.* = share(record);
+                    return null;
+                }
                 if (value != .record) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
                 for (fields) |field| {
                     const index = for (value.record.names, 0..) |actual, i| {
@@ -25324,7 +25339,7 @@ const Machine = struct {
             .@"union" => |members| {
                 if (mode != .lexical or value != .str or schemaAdmitsText(view, wanted)) {
                     for (members) |member| {
-                        if (mode != .lexical and view.isRecord(member) and !self.matchesMember(value, member)) continue;
+                        if (mode != .lexical and path.policy == .preserve and view.isRecord(member) and !self.matchesMember(value, member)) continue;
                         var candidate: ?Slot = null;
                         defer if (candidate) |slot| self.release(slot);
                         if (try self.checkSchema(value, member, path, depth + 1, if (mode == .lexical and value == .str) .require else mode, if (replacement != null) &candidate else null) != null) continue;
