@@ -27527,7 +27527,6 @@ const Machine = struct {
 
     fn commandCanceled(self: *Machine, signal: u8, span: u32) (Error || error{Failed})!void {
         if (self.pendingHook() != null) return;
-        self.shutdown_handled = true;
         return self.fail(.{ .process = .{ .kind = "canceled", .message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{signal}), .span = span } });
     }
 
