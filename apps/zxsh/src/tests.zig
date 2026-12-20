@@ -19369,6 +19369,84 @@ test "the verifier rejects set updates with a mismatched item" {
     try expectRejected(arena, forged_list.program(), "an operation cannot establish a NonEmpty value");
 }
 
+test "closed callable map preserves typed entries and aliases across updates" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure eleven() -> Int { 11 }
+        \\pure first(value: Int) -> Int { value + 1 }
+        \\pure second(value: Int) -> Int { value + 2 }
+        \\let named = map.empty().set("run", eleven)
+        \\let selected = named.get("run")?
+        \\assert selected() == 11
+        \\let alias = first
+        \\let table = map.empty().set("run", alias)
+        \\let a = table.get("run")?
+        \\let old = a
+        \\let replacement = table.set("run", second)
+        \\let b = replacement.get("run")?
+        \\assert a(1) == 2
+        \\assert old(2) == 3
+        \\assert b(value: 1) == 3
+        \\assert table.get("missing") is Err(_)
+        \\print "ok"
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "closed callable map inference requires a local pure signature and checks calls and updates" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const entry = "\nlet table = map.empty().set(\"run\", f)\n";
+    try expectDiagnostic(arena, "pure f(n) { n }" ++ entry, "zxsh.unsupported");
+    try expectDiagnostic(arena, "pure f(n: Int = 1) -> Int { n }" ++ entry, "zxsh.unsupported");
+    try expectDiagnostic(arena, "proc f() -> Int { 1 }" ++ entry, "zxsh.unsupported");
+    const table = "pure f(value: Int) -> Int { value }" ++ entry;
+    try expectDiagnostic(arena, table ++ "let selected = table.get(\"run\")?\nassert selected(\"text\") == 0\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "pure second(value: Str) -> Str { value }\n" ++ table ++ "let updated = table.set(\"run\", second)\n", "check.callable-mismatch");
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "imported.xsh", .data = "##! Import.\n## Test.\nexport pure f() -> Int { 4 }\n" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_MODULE_PATH", root);
+    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
+    const source = "use imported\nlet f = imported.f" ++ entry;
+    const result = (try zxsh.prepareScript(arena, testing.io, &env, path, source, .run)).prepared;
+    try testing.expect(result == .rejected);
+    try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+    try testing.expectEqualStrings("zxsh.unsupported", result.rejected.diagnostics[0].code);
+}
+
+test "closed callable map rejects wrong entries and forged Any schemas" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\pure eleven() -> Int { 11 }
+        \\let named = map.empty().set("run", eleven)
+        \\let input: Any = [1]
+        \\let checked = input.require(List[Int])?
+    );
+    var changed = try Mutable.init(arena, program);
+    const args = changed.code[changed.find(0, .map_set)].b;
+    changed.extra[args + 2] = changed.extra[args + 1];
+    try expectRejected(arena, changed.program(), "bad map_set");
+    var forged = try Mutable.init(arena, program);
+    forged.code[forged.find(0, .any_require)].a = forged.code[forged.find(0, .map_set)].a;
+    try expectRejected(arena, forged.program(), "bad Any requirement");
+    try expectDiagnostic(arena,
+        \\type Callback = pure(value: Int) -> Int
+        \\let input: Any = [1]
+        \\let callbacks = input.require(Map[Callback])?
+    , "zxsh.unsupported");
+}
+
 test "Any cannot forge a callable list signature" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
