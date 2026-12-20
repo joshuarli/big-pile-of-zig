@@ -2753,6 +2753,10 @@ const Checker = struct {
         const index = self.module_types[self.module].get(stmt.kind.type_decl.name) orelse return;
         if (self.type_decls.items[index].stmt != stmt) return;
         try self.checkModuleShadow(stmt.kind.type_decl.name, stmt.span);
+        if (stmt.kind.type_decl.bounds != null and stmt.kind.type_decl.parameters.len != 0) {
+            const message = try self.diags.fmt("`type {s}` has a range, so it takes no type parameters", .{stmt.kind.type_decl.name});
+            return self.err("check.schema", message, stmt.span, message);
+        }
         const parameters = stmt.kind.type_decl.parameters;
         if (parameters.len != 0) {
             var duplicate_reported = false;
@@ -3989,6 +3993,11 @@ const Checker = struct {
             return self.unsupported(span, "a record of a different shape here");
         }
         const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeNameBeside(expected, found), try self.typeNameBeside(found, expected) });
+        if (view.desc(present) == .bounded) return self.diags.add(.{
+            .code = "check.type-mismatch", .message = "type mismatch", .span = span, .label = label,
+            .note = "arithmetic on a bounded value returns its base type",
+            .help = "validate it with `.require(...)?` or `as`",
+        });
         const note: ?[]const u8 = if (view.isUnion(found) and view.within(expected, found)) blk: {
             const member = try self.typeName(expected);
             break :blk try self.diags.fmt("a union value is a {s} only after `value is {s}` or a `name is {s}` match arm proves it", .{ member, member, member });
@@ -4216,9 +4225,10 @@ const Checker = struct {
                 const validated = x.ty.module == null and !x.ty.optional and
                     ((x.ty.args.len == 0 and std.mem.eql(u8, x.ty.name, "RelPath")) or
                         (x.ty.args.len == 1 and std.mem.eql(u8, x.ty.name, "NonEmpty")));
-                const tested = scalarNamed(x.ty) orelse if (outcome and current == .any and self.facts.schema_type_tests.contains(cond.id) and
-                    (view.isRecord(self.facts.tested[cond.id]) or view.desc(self.facts.tested[cond.id]) == .map))
-                    self.facts.tested[cond.id]
+                const schema = if (outcome and self.facts.schema_type_tests.contains(cond.id)) self.facts.tested[cond.id] else .poison;
+                const tested = scalarNamed(x.ty) orelse if (view.desc(schema) == .bounded or
+                    (current == .any and (view.isRecord(schema) or view.desc(schema) == .map)))
+                    schema
                 else if (outcome and x.ty.module == null and !x.ty.optional and
                     (((current == .any and std.mem.eql(u8, x.ty.name, "List")) or (validated and (current == .any or view.desc(current) == .list or view.desc(current) == .nonempty or current == .path or current == .rel_path)))))
                     try self.resolveType(x.ty)
@@ -5190,6 +5200,19 @@ const Checker = struct {
             }
             return .poison;
         }
+        if (done.stmt.kind.type_decl.bounds) |r| {
+            const message: ?[]const u8 = if (ty != .int and ty != .uint)
+                try self.diags.fmt("`type {s}`: a range bounds an Int or a UInt, not {s}", .{ name, try self.typeName(ty) })
+            else if (ty == .uint and r.low < 0)
+                "a UInt is never negative"
+            else if (r.low > r.high or (!r.inclusive and r.low == r.high))
+                try self.diags.fmt("the range of `type {s}` holds no value: {d}..{s}{d} is empty", .{ name, r.low, if (r.inclusive) "=" else "", r.high })
+            else null;
+            if (message) |problem| {
+                try self.err("check.schema", problem, done.stmt.span, problem);
+                ty = .poison;
+            } else ty = try self.facts.table.bounded(self.arena, .{ .base = ty, .low = r.low, .high = if (r.inclusive) r.high else r.high - 1 });
+        }
         if (done.stmt.kind.type_decl.nominal) {
             if (done.stmt.kind.type_decl.parameters.len != 0 or value.record == null) {
                 const message = try self.diags.fmt("`nominal type {s}` must be a record schema without type parameters", .{name});
@@ -5516,7 +5539,7 @@ const Checker = struct {
                 try self.err("check.union-type", message, t.span, message);
                 return .poison;
             }
-            if (!member.isScalar() and !types.isFilesystemAuthorityUnion(members.items)) {
+            if (!self.facts.table.view().integerBase(member).isScalar() and !types.isFilesystemAuthorityUnion(members.items)) {
                 if (has_record or (self.facts.table.view().nominal(member) == null and member_desc != .enumeration)) {
                     try self.unsupported(t.span, "a union of these types");
                     return .poison;
@@ -9428,7 +9451,7 @@ const Checker = struct {
         if ((a.op == .add and self.facts.table.desc(binding.ty) == .map) or (a.op != .set and self.facts.table.view().isOptional(binding.ty)))
             return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
         if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
-            if (binding.ty == .path or binding.ty == .rel_path) return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
+            if (self.facts.table.desc(binding.ty) == .bounded or binding.ty == .path or binding.ty == .rel_path) return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
             return self.unsupported(stmt.span, "this compound assignment");
         }
         const found = try self.pathLiteralAs(a.value, value_ty, binding.ty);
@@ -12941,6 +12964,15 @@ const Checker = struct {
         };
         const before = self.diags.items.items.len;
         const actual = try self.constantValueType(l, declared);
+        if (declared) |want| if (self.facts.table.desc(want) == .bounded and self.constants.items[index].state == .ready) {
+            const folded = self.facts.constants.items[index];
+            const integer: ?i64 = switch (folded) {
+                .int => |n| n,
+                .uint => |n| std.math.cast(i64, n),
+                else => null,
+            };
+            if (integer != null and self.facts.table.desc(want).bounded.contains(integer.?)) return;
+        };
         const ty = if (declared) |want| try self.pathLiteralAs(l.value, actual, want) else actual;
         if (declared == null and l.value.kind == .record and self.facts.table.exceedsTypeSize(ty)) return self.reportUnpublishableInference(stmt.span);
         if (declared) |want| if (!(self.facts.table.view().present(want) == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
@@ -14192,7 +14224,7 @@ const Checker = struct {
                 }
                 const descriptor = self.facts.table.desc(value);
                 const supported = switch (descriptor) {
-                    .scalar, .list, .nonempty, .set, .result, .typed_result, .optional, .record, .nominal_record, .map, .callable, .function_ref, .enumeration => true,
+                    .scalar, .bounded, .list, .nonempty, .set, .result, .typed_result, .optional, .record, .nominal_record, .map, .callable, .function_ref, .enumeration => true,
                     else => false,
                 };
                 if (!supported) {
@@ -14612,10 +14644,10 @@ const Checker = struct {
                     return .bool;
                 }
                 const validated_test = view.desc(tested) == .nonempty or tested == .rel_path;
-                const validated_subject = validated_test and (value == .any or view.desc(value) == .list or view.desc(value) == .nonempty or value == .path or value == .rel_path);
+                const validated_subject = (view.desc(tested) == .bounded and (view.integerBase(value) == .int or view.integerBase(value) == .uint)) or validated_test and (value == .any or view.desc(value) == .list or view.desc(value) == .nonempty or value == .path or value == .rel_path);
                 if ((value == .any and tested != .null and tested != .unit and !tested.isScalar()) or validated_subject) {
                     const present = view.present(tested);
-                    const schema = present == .erased_record or present == .env_path_list or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration or view.desc(present) == .nonempty or view.desc(present) == .@"union" or present == .rel_path;
+                    const schema = view.desc(present) == .bounded or present == .erased_record or present == .env_path_list or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration or view.desc(present) == .nonempty or view.desc(present) == .@"union" or present == .rel_path;
                     if (!schema or view.isOpaqueReference(tested)) {
                         try self.unsupported(x.ty.span, "a non-scalar type pattern");
                         return .bool;
@@ -17547,6 +17579,11 @@ const Checker = struct {
         const target = try self.resolveType(m.conversion_target.?);
         if (receiver == .poison or target == .poison) return .poison;
         if (self.facts.table.isOpen(receiver)) return self.unsupportedTypeExpr(e, "an inferred numeric conversion operand");
+        const base = self.facts.table.view().integerBase(receiver);
+        if ((base == .int or base == .uint) and self.facts.table.desc(target) == .bounded) {
+            self.facts.builtins[e.id] = .any_require;
+            return if (propagated) target else self.facts.table.result(self.arena, target);
+        }
         if (receiver == .str and (target == .int or target == .uint or target == .float)) {
             self.facts.builtins[e.id] = switch (target) {
                 .int => .str_parse_int,
@@ -18749,7 +18786,7 @@ const Checker = struct {
             return .poison;
         }
         if (m.args.len == 0 and m.named.len == 0) {
-            if (receiver == .int and std.mem.eql(u8, m.name, "float")) {
+            if (self.facts.table.view().integerBase(receiver) == .int and std.mem.eql(u8, m.name, "float")) {
                 self.facts.builtins[e.id] = .int_float;
                 return .float;
             }
@@ -18909,7 +18946,7 @@ const Checker = struct {
             }
             if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
             const present = self.facts.table.view().present(wanted);
-            if (present != .null and present != .any and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and self.facts.table.desc(present) != .result and self.facts.table.desc(present) != .typed_result and !present.isScalar() and !self.genericSchema(m.args, present)) {
+            if (present != .null and present != .any and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and self.facts.table.desc(present) != .result and self.facts.table.desc(present) != .typed_result and !self.facts.table.view().integerBase(present).isScalar() and !self.genericSchema(m.args, present)) {
                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }
@@ -19540,7 +19577,7 @@ const Checker = struct {
             .message = try self.diags.fmt("`{s}` is not defined for {s}", .{ operator, try self.typeName(ty) }),
             .span = if (path) self.terminatedStatementSpan(span) else span,
             .label = "compound assignment requires Int or Float operands",
-            .note = if (path) "compound assignment never joins paths; write `target = target / name`" else null,
+            .note = if (path) "compound assignment never joins paths; write `target = target / name`" else if (self.facts.table.desc(ty) == .bounded) "assign the validated result" else null,
         });
     }
 
@@ -24056,6 +24093,10 @@ const Checker = struct {
             };
             break :rhs if (right_first) |ty| ty else try self.checkOperandExpected(b.rhs, right_expected);
         };
+        if (b.op != .fallback and !b.op.isMembership()) {
+            lhs = self.facts.table.view().integerBase(lhs);
+            rhs = self.facts.table.view().integerBase(rhs);
+        }
         if (before_fallback) |state| self.restoreProofState(state);
         if (equality) {
             lhs = try self.solver.substitute(lhs, &.{}, &.{});
@@ -27087,6 +27128,28 @@ const Checker = struct {
 
     fn pathLiteralAs(self: *Checker, expr: *const ast.Expr, actual: Type, expected: Type) error{OutOfMemory}!Type {
         const target = self.facts.table.view().present(expected);
+        const view = self.facts.table.view();
+        if ((actual == .int or actual == .uint) and (view.desc(target) == .bounded or view.isUnion(target)) and !view.assignable(actual, expected)) {
+            const literal = unparen(expr);
+            const n = ast.integerLiteral(literal) orelse return actual;
+            const choices = if (view.isUnion(target)) view.desc(target).@"union" else &[_]Type{target};
+            var ranges: std.Io.Writer.Allocating = .init(self.arena);
+            for (choices) |choice| {
+                if (view.desc(choice) != .bounded) continue;
+                const r = view.desc(choice).bounded;
+                if (r.contains(n)) {
+                    self.facts.types[literal.id] = choice;
+                    self.facts.types[expr.id] = choice;
+                    return choice;
+                }
+                if (ranges.written().len != 0) ranges.writer.writeAll(", ") catch return error.OutOfMemory;
+                ranges.writer.print("{d} to {d}", .{ r.low, r.high }) catch return error.OutOfMemory;
+            }
+            if (ranges.written().len == 0) return actual;
+            const message = if (view.isUnion(target)) try self.diags.fmt("{d} is outside all ranges", .{n}) else try self.diags.fmt("{d} is outside the range of `{s}`", .{ n, try self.typeName(target) });
+            try self.err("check.validated-literal", message, literal.span, try self.diags.fmt("write an integer from {s}", .{ranges.written()}));
+            return .poison;
+        }
         if (target == .rel_path) {
             const literal = unparen(expr);
             if (literal.kind == .fpath and actual == .path) {

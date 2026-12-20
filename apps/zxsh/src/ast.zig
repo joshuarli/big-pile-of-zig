@@ -4,6 +4,14 @@
 const std = @import("std");
 const Span = @import("source.zig").Span;
 
+pub const IntegerRange = struct {
+    low: i64,
+    high: i64,
+    first: Span,
+    last: Span,
+    inclusive: bool,
+};
+
 pub const SchemaPolicy = enum(u32) {
     preserve,
     exact,
@@ -97,6 +105,22 @@ pub fn literalBool(expr: *const Expr) ?bool {
         .boolean => |value| value,
         .paren => |inner| literalBool(inner),
         .unary => |unary| if (unary.op == .not) if (literalBool(unary.operand)) |value| !value else null else null,
+        else => null,
+    };
+}
+
+pub fn integerLiteral(expr: *const Expr) ?i64 {
+    return switch (expr.kind) {
+        .int => |n| n,
+        .uint => |n| std.math.cast(i64, n),
+        .paren => |inner| integerLiteral(inner),
+        .unary => |u| blk: {
+            if (u.op != .neg) return null;
+            var operand = u.operand;
+            while (operand.kind == .paren) operand = operand.kind.paren;
+            if (operand.kind != .int) return null;
+            break :blk std.math.negate(operand.kind.int) catch null;
+        },
         else => null,
     };
 }
@@ -853,7 +877,7 @@ pub const Stmt = struct {
         func: *Func,
         /// `use a.b` or `use a.b as alias`.
         use: struct { segments: []const []const u8, alias: []const u8, explicit_alias: bool },
-        type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, parameters: []const []const u8 = &.{}, exported: bool = false, nominal: bool = false },
+        type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, bounds: ?IntegerRange = null, parameters: []const []const u8 = &.{}, exported: bool = false, nominal: bool = false },
         @"break",
         break_value: *Expr,
         @"continue",

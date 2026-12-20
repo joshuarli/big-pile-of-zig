@@ -1126,7 +1126,9 @@ fn writeTypeDecl(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
         }
         return writeRecordSchema(arena, out, source, fields, width, indent, prefix_width);
     }
-    return writeTypeExpr(arena, out, source, declaration.value);
+    if (!try writeTypeExpr(arena, out, source, declaration.value)) return false;
+    if (declaration.bounds) |r| try out.print(" range {s}..{s}{s}", .{ source.slice(r.first), if (r.inclusive) "=" else "", source.slice(r.last) });
+    return true;
 }
 
 pub fn canonicalArmBody(arena: std.mem.Allocator, source: zxsh.Source, expr: *const ast.Expr) std.Io.Writer.Error!?[]const u8 {

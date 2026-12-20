@@ -51,6 +51,7 @@ const TypeShapeComparer = struct {
         const right_desc = right_facts.table.desc(right);
         if (std.meta.activeTag(left_desc) != std.meta.activeTag(right_desc)) return false;
         const same = switch (left_desc) {
+            .bounded => |r| std.meta.eql(r, right_desc.bounded),
             .scalar => left == right,
             .variable => |left_variable| try self.variableEqual(arena, left_variable, right_desc.variable),
             .module_handle => |left_handle| left_handle == right_desc.module_handle,

@@ -699,6 +699,7 @@ pub const Function = struct {
     worker_slots: ?Range = null,
     /// Into extra: call targets for the supported arities in ascending order.
     call_entrypoints: ?Range = null,
+    parameter_type_names: []const ?[]const u8 = &.{},
     callable_names: []const []const u8 = &.{},
     callable_effects: ?u8 = null,
     /// Return type of the enclosing function, for worker propagation.

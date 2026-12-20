@@ -1957,6 +1957,31 @@ const Parser = struct {
         return help.toOwnedSlice(self.arena);
     }
 
+    fn rangeBound(self: *Parser, name: Span) Error!struct { i64, Span } {
+        const start = self.tok.span;
+        const negative = self.tok.tag == .minus;
+        if (negative) self.advance();
+        const end = self.tok.span;
+        const span = start.join(end);
+        if (self.tok.tag == .number_other) {
+            const literal = try self.parsePrimary();
+            if (literal.kind == .uint) {
+                const size: i64 = @intCast(literal.kind.uint);
+                return .{ if (negative) -size else size, span };
+            }
+        } else if (self.tok.tag == .int) {
+            self.advance();
+            const digits = self.text(end);
+            if (negative and std.mem.eql(u8, digits, "9223372036854775808")) return .{ std.math.minInt(i64), span };
+            const n = parseInt(digits) orelse {
+                const message = try self.diags.fmt("a bound of `type {s}` is outside the 64-bit signed range", .{self.text(name)});
+                return self.fail("check.schema", message, span, message);
+            };
+            return .{ if (negative) -n else n, span };
+        }
+        return self.fail("parse.expected-token", "expected integer bound", span, "write an integer");
+    }
+
     fn parseTypeDecl(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
@@ -1992,6 +2017,20 @@ const Parser = struct {
             }
             try self.diags.add(.{ .code = "parse.enum-migration", .message = enum_migration, .span = declaration.join(end), .label = "use an explicit enum declaration", .help = try self.enumMigrationHelp(alternatives) });
             return error.Reported;
+        }
+        if (self.isIdent("range")) {
+            if (value.record != null) return self.fail("parse.expected-token", "unexpected range", self.tok.span, "a record has no range");
+            self.advance();
+            const low = try self.rangeBound(name_span);
+            const dots = try self.expect(.dotdot, "`..`");
+            const inclusive = self.tok.tag == .eq and self.tok.span.start == dots.span.end;
+            if (inclusive) self.advance();
+            const high = try self.rangeBound(name_span);
+            return self.newStmt(start.join(high[1]), .{ .type_decl = .{
+                .name = self.text(name_span), .name_span = name_span, .value = value,
+                .parameters = try parameters.toOwnedSlice(self.arena),
+                .bounds = .{ .low = low[0], .high = high[0], .first = low[1], .last = high[1], .inclusive = inclusive },
+            } });
         }
         if (self.tok.tag == .ident) return self.unsupported(self.tok.span, "validated types");
         return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value, .parameters = try parameters.toOwnedSlice(self.arena) } });

@@ -24169,3 +24169,31 @@ test "Linux path write to a full device preserves errno" {
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
+
+test "bounded integers reject unchecked values and excluded endpoints" {
+    var region = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer region.deinit();
+    try expectDiagnostic(region.allocator(), "type Byte = UInt range 0..256\nlet b: Byte = 256\nprint $b\n", "check.validated-literal");
+    try expectDiagnostic(region.allocator(), "type Port = Int range 1..=100\nlet n = 80\nlet p: Port = n\nprint $p\n", "check.type-mismatch");
+}
+
+test "bounded integers validate inputs and widen arithmetic" {
+    var region = std.heap.ArenaAllocator.init(testing.allocator);
+    defer region.deinit();
+    const ran = try runCounted(region.allocator(),
+        \\type Word = UInt range 0..256
+        \\type Offset = Int range -2..=2
+        \\type Packet = {word: Word}
+        \\const MAX: Word = 256 - 1
+        \\let number = 255
+        \\let word = number as Word
+        \\assert word == MAX
+        \\assert (word + 1).require(Word) is Err(_)
+        \\assert (-1).require(Word) is Err(_)
+        \\assert (-2).require(Offset) is Ok(_)
+        \\assert json.decode("{\"word\":256}")?.require(Packet) is Err(_)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}

@@ -24761,6 +24761,20 @@ const Machine = struct {
         };
     }
 
+    fn checkHandleArguments(self: *Machine, function: ir.Function, source: []const Slot, args: []const u32, span: u32) (Error || error{Failed})!void {
+        for (args, 0.., self.p.slot_types[function.slots.start..][0..args.len]) |arg, index, ty| {
+            var path: SchemaPath = .{};
+            if (try self.checkSchema(source[arg], ty, &path, 0, .require, null) != null) {
+                return self.fail(.{ .call_argument_type = .{
+                    .span = span,
+                    .found = slotTypeName(source[arg]),
+                    .expected = ty,
+                    .expected_name = if (index < function.parameter_type_names.len) function.parameter_type_names[index] else null,
+                } });
+            }
+        }
+    }
+
     fn callPureHandle(self: *Machine, caller: Frame, inst: ir.Inst) (Error || error{Failed})!void {
         const slots = self.operands(inst.b);
         const source = self.slotsOf(caller);
@@ -24771,12 +24785,7 @@ const Machine = struct {
         if (args.len < required or args.len > function.params) {
             return self.fail(.{ .call_arity = .{ .span = inst.span, .required = required, .fixed = function.params, .rest = false, .found = args.len } });
         }
-        for (args, self.p.slot_types[function.slots.start..][0..args.len]) |arg, ty| {
-            var path: SchemaPath = .{};
-            if (try self.checkSchema(source[arg], ty, &path, 0, .require, null) != null) {
-                return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
-            }
-        }
+        try self.checkHandleArguments(function, source, args, inst.span);
         const target = self.p.extra[targets.start + args.len - required];
         try self.checkCallTarget(target, inst.span);
         try self.newFrame(target, inst.a, inst.span);
@@ -24794,10 +24803,7 @@ const Machine = struct {
         const function = self.p.functions[target];
         const args = slots[1..];
         if (args.len != function.params) return self.fail(.{ .call_arity = .{ .span = inst.span, .required = function.params, .fixed = function.params, .rest = false, .found = args.len } });
-        for (args, self.p.slot_types[function.slots.start..][0..args.len]) |arg, ty| {
-            var path: SchemaPath = .{};
-            if (try self.checkSchema(source[arg], ty, &path, 0, .require, null) != null) return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
-        }
+        try self.checkHandleArguments(function, source, args, inst.span);
         try self.checkIndirectTarget(target, inst.span);
         try self.newFrame(target, inst.a, inst.span);
         const frame = &self.frames.items[self.frames.items.len - 1];
@@ -24916,6 +24922,7 @@ const Machine = struct {
                     .result_fail => |failure| if (failure.errorVariant()) |variant| variant.family == t else false,
                     else => false,
                 },
+                .bounded => |r| v == .int and r.contains(v.int),
                 .list => v == .list,
                 .nonempty => v == .list and v.list.items.items.len != 0,
                 .set => v == .set,
@@ -25003,6 +25010,8 @@ const Machine = struct {
                 .set => "Set",
                 else => try view.name(arena, self.ty),
             };
+            if (view.desc(self.ty) == .bounded and self.value == .int)
+                return std.fmt.allocPrint(arena, "schema check failed at {s}: expected {s}, found {d}", .{ self.path, name, self.value.int });
             return std.fmt.allocPrint(arena, "schema check failed at {s}: expected {s}, found {s}", .{ self.path, name, slotTypeName(self.value) });
         }
     };

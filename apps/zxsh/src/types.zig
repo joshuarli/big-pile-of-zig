@@ -252,7 +252,18 @@ pub const CliResetList = struct {
     }
 };
 
+pub const IntegerRange = struct {
+    base: Type,
+    low: i64,
+    high: i64,
+
+    pub fn contains(self: IntegerRange, n: i64) bool {
+        return self.low <= n and n <= self.high;
+    }
+};
+
 pub const Desc = union(enum) {
+    bounded: IntegerRange,
     scalar,
     variable: u32,
     /// An opaque child handle carrying its parent program's contract index.
@@ -285,6 +296,7 @@ pub const Desc = union(enum) {
 };
 
 pub const RuntimeDesc = union(enum) {
+    bounded: IntegerRange,
     cli_reset_list: CliResetList,
     scalar,
     module_handle: u32,
@@ -424,6 +436,10 @@ pub const Table = struct {
             else => {},
         }
         return size;
+    }
+
+    pub fn bounded(self: *Table, arena: std.mem.Allocator, r: IntegerRange) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .bounded = r });
     }
 
     fn intern(self: *Table, arena: std.mem.Allocator, d: Desc) error{OutOfMemory}!Type {
@@ -708,10 +724,18 @@ fn ViewFor(comptime Descriptor: type) type {
     typed_errors: []const bool = &.{},
     open_typed_errors: []const bool = &.{},
 
+    pub fn integerBase(self: Self, t: Type) Type {
+        return switch (self.desc(t)) {
+            .bounded => |r| r.base,
+            else => t,
+        };
+    }
+
     fn asDesc(d: Descriptor) Desc {
         if (Descriptor == Desc) return d;
         return switch (d) {
             .cli_reset_list => |option| .{ .cli_reset_list = option },
+            .bounded => |r| .{ .bounded = r },
             .scalar => .scalar,
             .failure => .failure,
             .module_handle => |contract| .{ .module_handle = contract },
@@ -797,6 +821,7 @@ fn ViewFor(comptime Descriptor: type) type {
                 }
             }.check;
             switch (asDesc(d)) {
+                .bounded => |r| if ((r.base != .int and r.base != .uint) or r.low > r.high or (r.base == .uint and r.low < 0)) return "invalid integer bounds",
                 .scalar => return "a compound type is marked scalar",
                 .variable => return "an unresolved inference type",
                 .module_handle, .loaded_module, .module_callable, .function_ref => {},
@@ -899,7 +924,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     var has_record = false;
                     for (members, 0..) |m, mi| {
                         if (!earlier(m, i)) return "invalid union member";
-                        if (!m.isScalar() and !isFilesystemAuthorityUnion(members)) {
+                        if (!self.integerBase(m).isScalar() and !isFilesystemAuthorityUnion(members)) {
                             if (has_record or (self.nominal(m) == null and self.desc(m) != .enumeration)) return "invalid non-scalar union member";
                             has_record = true;
                         }
@@ -980,7 +1005,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isJsonCompatible(self: Self, ty: Type) bool {
-        return switch (ty) {
+        return switch (self.integerBase(ty)) {
             .any, .null, .bool, .int, .uint, .float, .str, .erased_record, .poison => true,
             else => switch (self.desc(ty)) {
                 .list, .nonempty, .stream, .set, .optional => |element| self.isJsonCompatible(element),
@@ -1006,7 +1031,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isSortKey(self: Self, ty: Type) bool {
-        if (ty.isScalarSortKey()) return true;
+        if (self.integerBase(ty).isScalarSortKey()) return true;
         return switch (self.desc(ty)) {
             .record => |fields| for (fields) |field_value| {
                 if (!self.isSortKey(field_value.ty)) break false;
@@ -1099,6 +1124,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isArgvItem(self: Self, ty: Type) bool {
+        if (self.desc(ty) == .bounded) return true;
         return switch (ty) {
             .str, .path, .rel_path, .int, .uint, .bool, .duration => true,
             else => switch (self.desc(ty)) {
@@ -1111,14 +1137,14 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isDisplayable(self: Self, ty: Type) bool {
-        if (ty.isDisplayable()) return true;
+        if (self.integerBase(ty).isDisplayable()) return true;
         const descriptor = self.desc(ty);
         return descriptor == .enumeration and descriptor.enumeration.wire_values != null;
     }
 
     fn pureHandleArgumentFits(self: Self, ty: Type, depth: usize) bool {
         if (depth > max_type_depth) return false;
-        if (ty.isScalar() or ty == .null or ty == .pure_handle or ty == .any or ty == .erased_record) return true;
+        if (self.integerBase(ty).isScalar() or ty == .null or ty == .pure_handle or ty == .any or ty == .erased_record) return true;
         return switch (self.desc(ty)) {
             .list, .nonempty, .optional => |child| self.pureHandleArgumentFits(child, depth + 1),
             .record => |fields| for (fields) |member| {
@@ -1259,6 +1285,7 @@ fn ViewFor(comptime Descriptor: type) type {
         const source = self.desc(from);
         const target = self.desc(to);
         return switch (source) {
+            .bounded => |r| r.base == to or (r.base == .uint and to == .int),
             .list => |element| target == .list and self.fitsValidatedBase(element, target.list),
             .nonempty => |element| switch (target) {
                 .list, .nonempty => |base| self.fitsValidatedBase(element, base),
@@ -1436,6 +1463,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn equalityCompatible(self: Self, left: Type, right: Type) bool {
+        if (self.desc(left) == .bounded or self.desc(right) == .bounded) return self.equalityCompatible(self.integerBase(left), self.integerBase(right));
         if (self.isRecord(left) and self.isRecord(right)) return true;
         if (((left == .any and self.containsTypedError(right)) or (right == .any and self.containsTypedError(left))) and self.supportsTypedErrorEquality(left) and self.supportsTypedErrorEquality(right)) return true;
         return self.assignable(left, right) or self.assignable(right, left) or self.recordNumericEquality(left, right) or self.optionalIntegerEquality(left, right) or self.resultPathEquality(left, right) or self.resultOptionalTextEquality(left, right) or self.moduleCallableEquality(left, right);
@@ -1523,7 +1551,7 @@ fn ViewFor(comptime Descriptor: type) type {
         const pair = [2][2]Type{ .{ left, right }, .{ right, left } };
         for (pair) |sides| {
             if (!self.isOptional(sides[0]) or (sides[1] != .int and sides[1] != .uint)) continue;
-            const inner = self.present(sides[0]);
+            const inner = self.integerBase(self.present(sides[0]));
             if (inner == .int or inner == .uint) return true;
         }
         return false;
@@ -1655,6 +1683,7 @@ fn ViewFor(comptime Descriptor: type) type {
                             }
                         },
                         .enumeration => |e| try w.writeAll(e.name),
+                        .bounded => |r| try w.print("{s} range {d}..={d}", .{ if (r.base == .uint) "UInt" else "Int", r.low, r.high }),
                         .error_family => |e| {
                             if (names) |context| if (e.module) |module| if (module != context.current) {
                                 try w.writeAll(context.modules[module]);
@@ -1755,6 +1784,7 @@ pub const RuntimeView = ViewFor(RuntimeDesc);
 fn equalDesc(a: Desc, b: Desc) bool {
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     return switch (a) {
+        .bounded => |r| std.meta.eql(r, b.bounded),
         .scalar => false,
         .failure, .loaded_module => true,
         .variable => |v| v == b.variable,

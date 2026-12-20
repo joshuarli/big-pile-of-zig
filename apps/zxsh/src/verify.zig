@@ -728,6 +728,15 @@ const Slots = struct {
         return self.valid(slot) and self.p.slot_types[self.f.slots.start + slot] == t;
     }
 
+    fn signedOperand(self: Slots, slot: u32) bool {
+        return self.table().integerBase(self.typeOf(slot) orelse return false) == .int;
+    }
+
+    fn integer(self: Slots, slot: u32) bool {
+        const base = self.table().integerBase(self.typeOf(slot) orelse return false);
+        return base == .int or base == .uint;
+    }
+
     fn typeOf(self: Slots, slot: u32) ?ir.Type {
         if (!self.valid(slot)) return null;
         return self.p.slot_types[self.f.slots.start + slot];
@@ -1037,7 +1046,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const args = operands(p, inst.c) orelse return "bad string replacement operands";
             if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or args.len != 2 or !s.is(args[0], .str) or !s.is(args[1], .str)) return "bad string replacement";
         },
-        .int_float => if (!s.is(inst.a, .float) or !s.is(inst.b, .int)) return "bad int to float",
+        .int_float => if (!s.is(inst.a, .float) or !s.signedOperand(inst.b)) return "bad int to float",
         .float_ceil, .str_parse_float => {
             const target = s.table().desc(s.typeOf(inst.a) orelse return "bad numeric conversion output");
             const from: ir.Type = if (inst.op == .float_ceil) .float else .str;
@@ -1331,7 +1340,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .const_int => {
             const t = s.typeOf(inst.a) orelse return "bad const_int";
             if (inst.b >= p.ints.len) return "bad const_int";
-            if (t != .int) {
+            if (s.table().desc(t) == .bounded) {
+                if (!s.table().desc(t).bounded.contains(p.ints[inst.b])) return "bad bounded constant";
+            } else if (t != .int) {
                 const desc = s.table().desc(t);
                 if (desc != .enumeration or p.ints[inst.b] < 0 or p.ints[inst.b] >= desc.enumeration.variants.len) return "bad const_int";
                 if (desc.enumeration.payloads) |payloads| if (payloads[@intCast(p.ints[inst.b])].len != 0) return "bad enum constant";
@@ -1674,10 +1685,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .add, .sub, .mul, .div, .rem => {
             const t = s.typeOf(inst.a) orelse return "bad arithmetic destination";
             const duration_arithmetic = (t == .duration and ((inst.op == .add or inst.op == .sub) and s.is(inst.b, .duration) and s.is(inst.c, .duration) or inst.op == .mul and ((s.is(inst.b, .duration) and s.is(inst.c, .int)) or (s.is(inst.b, .int) and s.is(inst.c, .duration))) or inst.op == .div and s.is(inst.b, .duration) and s.is(inst.c, .int))) or (t == .int and inst.op == .div and s.is(inst.b, .duration) and s.is(inst.c, .duration));
-            const integer_arithmetic = t == .int and (s.is(inst.b, .int) or s.is(inst.b, .uint)) and (s.is(inst.c, .int) or s.is(inst.c, .uint));
+            const integer_arithmetic = t == .int and s.integer(inst.b) and s.integer(inst.c);
             if (!duration_arithmetic and !integer_arithmetic and (t != .float or inst.op == .rem or !s.is(inst.b, .float) or !s.is(inst.c, .float))) return "arithmetic on incompatible slots";
         },
-        .neg => if (!(s.is(inst.a, .int) and (s.is(inst.b, .int) or s.is(inst.b, .uint))) and !(s.is(inst.a, .float) and s.is(inst.b, .float))) return "bad numeric unary operand",
+        .neg => if (!(s.is(inst.a, .int) and s.integer(inst.b)) and !(s.is(inst.a, .float) and s.is(inst.b, .float))) return "bad numeric unary operand",
         .inc => if (!s.is(inst.a, .int) or !s.is(inst.b, .int)) return "bad Int unary operand",
         .range_bounds => if (!s.is(inst.b, .int) or !s.is(inst.c, .int)) return "range bounds must be Int",
         .concat => if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or !s.is(inst.c, .str)) return "concat on non-Str slots",
@@ -1687,7 +1698,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .lt, .le, .gt, .ge => {
             const t = s.typeOf(inst.b) orelse return "bad ordering operand";
-            if (!s.is(inst.a, .bool) or (t != .int and t != .uint and t != .duration and t != .float and t != .str) or !(s.is(inst.c, t) or (t == .uint and s.is(inst.c, .int)) or (t == .int and s.is(inst.c, .uint)))) return "bad ordering operands";
+            const compatible = if (s.integer(inst.b)) s.integer(inst.c) else (t == .duration or t == .float or t == .str) and s.is(inst.c, t);
+            if (!s.is(inst.a, .bool) or !compatible) return "bad ordering operands";
         },
         .display => if (!s.is(inst.a, .str) or !s.scalar(inst.b)) return "bad display",
         .jump => if (inst.a >= f.code.len) return "jump target out of bounds",
@@ -2172,12 +2184,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             }
         },
         .list_get, .list_get_try, .list_index => {
-            if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_get";
+            if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.signedOperand(inst.c)) return "bad list_get";
             if (inst.op == .list_index and inst.d != ir.none and inst.d != ir.list_index_from_end) return "bad list_index mode";
         },
         .list_get_result => {
             const output = s.typeOf(inst.a) orelse return "bad list_get_result";
-            if (!s.list(inst.b) or !s.is(inst.c, .int) or s.table().desc(output) != .result or s.table().desc(output).result != s.item(inst.b) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad list_get_result";
+            if (!s.list(inst.b) or !s.signedOperand(inst.c) or s.table().desc(output) != .result or s.table().desc(output).result != s.item(inst.b) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad list_get_result";
         },
         .list_place_get => {
             if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_place_get";

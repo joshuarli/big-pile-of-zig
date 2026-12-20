@@ -54,6 +54,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .function_ref => |declaration| .{ .function_ref = declaration },
         .callable => |signature| .{ .callable = signature },
         .list => |t| .{ .list = t },
+        .bounded => |r| .{ .bounded = r },
         .nonempty => |t| .{ .nonempty = t },
         .set => |t| .{ .set = t },
         .stream => |t| .{ .stream = t },
@@ -998,6 +999,13 @@ const Lowerer = struct {
         function.stream_defaults = stream_defaults;
         const names = try self.arena.alloc([]const u8, info.decl.params.len);
         for (info.decl.params, names) |param, *name| name.* = param.name;
+        for (instance.params) |ty| if (self.facts.table.desc(ty) == .bounded) {
+            const annotations = try self.arena.alloc(?[]const u8, instance.params.len);
+            for (info.decl.params, instance.params, annotations) |param, t, *annotation|
+                annotation.* = if (param.ty != null and self.facts.table.desc(t) == .bounded) param.ty.?.name else null;
+            function.parameter_type_names = annotations;
+            break;
+        };
         function.callable_names = names;
         if (info.decl.kind == .pure or info.decl.effects != null) {
             var effects: u8 = 0;
@@ -2805,7 +2813,11 @@ const Lowerer = struct {
     }
 
     fn constInt(self: *Lowerer, value: i64) Error!u32 {
-        const slot = try self.temp(.int);
+        return self.integerLiteral(.int, value);
+    }
+
+    fn integerLiteral(self: *Lowerer, ty: ir.Type, value: i64) Error!u32 {
+        const slot = try self.temp(ty);
         try self.ints.append(self.arena, value);
         try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
         return slot;
@@ -4460,6 +4472,10 @@ const Lowerer = struct {
     }
 
     fn exprValue(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (ast.integerLiteral(e)) |v| {
+            const ty = self.typeOf(e);
+            if (self.facts.table.desc(ty) == .bounded) return self.integerLiteral(ty, v);
+        }
         if (self.facts.range_collections.get(e.id)) |bounds| {
             const start = try self.temp(.int);
             if (bounds.start) |value| try self.copyInto(start, try self.expr(value)) else try self.copyInto(start, try self.constInt(0));
@@ -4757,6 +4773,14 @@ const Lowerer = struct {
                     return slot;
                 }
                 const ref = self.facts.refs[e.id];
+                if (ref == .constant) {
+                    const constant = self.facts.constants.items[ref.constant];
+                    const ty = self.typeOf(e);
+                    if (ty == .rel_path and (constant == .path or constant == .str))
+                        return self.constData(if (constant == .path) constant.path else constant.str, ty);
+                    if (self.facts.table.desc(ty) == .bounded and (constant == .int or constant == .uint))
+                        return self.integerLiteral(ty, if (constant == .int) constant.int else @intCast(constant.uint));
+                }
                 // A null constant is read at the optional type it was
                 // declared with.
                 if (ref == .constant and self.facts.constants.items[ref.constant] == .null) {
@@ -4769,6 +4793,8 @@ const Lowerer = struct {
                 const view = self.facts.table.view();
                 // A narrowed read of an optional or union binding.
                 const held = self.slots.items[slot];
+                if (view.desc(want) == .bounded and (held == .int or held == .uint))
+                    return self.requireSchema(slot, want, .require, e.span, e.span, false);
                 if (held == .any and held != want) {
                     const dst = try self.temp(want);
                     try self.emit(.{ .op = .any_require, .a = dst, .b = slot, .span = try self.spanPair(e.span, e.span) });
