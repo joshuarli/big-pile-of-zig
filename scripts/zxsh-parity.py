@@ -1070,6 +1070,8 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     wires = workdir.parent / f'{workdir.name}-path'
     wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
     tripwires(wires, wire_log)
+    if case.mode == 'xsht-test':
+        (wires / 'xsht').symlink_to(binary.resolve())
     for name, tool in (tools or {}).items():
         (wires / name).symlink_to(tool)
     env = {

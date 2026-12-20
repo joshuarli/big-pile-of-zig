@@ -1349,6 +1349,8 @@ local/map-production-unused	local:cases/map-production-unused.xsh	[]
 local/map-returning-effect-denied	local:cases/map-returning-effect-denied.xsh	[]
 local/map-producing-sort	local:cases/map-producing-sort.xsh	[]
 local/float-sort	xsh:tests/xsh/float-sort.xsh	["tests/xsh/float-sort.xsh"]	{}	xsht-test
+local/path-kind	xsh:tests/xsh/stdlib/path_kind.xsh	["tests/xsh/stdlib/path_kind.xsh"]	{}	xsht-test
+local/stdlib-bytes	xsh:tests/xsh/stdlib/bytes.xsh	["tests/xsh/stdlib/bytes.xsh"]	{}	xsht-test
 local/map-producing-sort-invalid	local:cases/map-producing-sort-invalid.xsh	[]
 local/map-producing-sort-generic-invalid	local:cases/map-producing-sort-generic-invalid.xsh	[]
 local/typed-string-result	local:cases/typed-string-result.xsh	[]
