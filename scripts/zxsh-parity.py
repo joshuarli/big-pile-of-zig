@@ -1092,9 +1092,10 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
             settled = time.monotonic() + SETTLE
             while group_alive(child.pid) and time.monotonic() < settled:
                 drain(0.02)
-            if group_alive(child.pid):
+            if group_alive(child.pid) or session_groups(child.pid):
                 problems.append('left processes running after exit')
-                stop_session(child)
+                if not stop_session(child):
+                    problems.append('left processes running after forced cleanup')
         end = time.monotonic() + SETTLE
         while selector.get_map() and time.monotonic() < end:
             drain(0.02)
@@ -3692,6 +3693,9 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     exited_143 = fake(controls, 'exit143', 'exit 143\n')
     crash = fake(controls, 'crash', 'kill -SEGV $$\n')
     hang = fake(controls, 'hang', 'exec sleep 600\n')
+    sibling = shlex.join([sys.executable, '-I', '-c',
+                          'import subprocess; subprocess.Popen(["sleep", "600"], process_group=0, '
+                          'stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)'])
     def file_mode(mode: str) -> Path:
         return fake(controls, f'mode-{mode}', f'touch observed && chmod {mode} observed\n')
 
@@ -3730,6 +3734,8 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
                              'invoked an interpreter through PATH'),
         'leftover-process': (reference, fake(controls, 'leftover', f'sleep 600 &\nexec "{reference}" "$@"\n'), probe, False,
                              'differ', 'left processes running'),
+        'leftover-group': (reference, fake(controls, 'sibling', f'{sibling}\nexec "{reference}" "$@"\n'), probe, False,
+                           'differ', 'left processes running'),
         'stray-effect': (reference, fake(controls, 'effect', f'touch stray\nexec "{reference}" "$@"\n'), probe, False,
                          'differ', 'effects differ'),
         'missing-case': (reference, reference, missing, False, 'invalid', 'missing'),
