@@ -18314,10 +18314,10 @@ const Machine = struct {
                 try self.renderFailure()
         else
             null;
-        const pull_owner = self.pullResultOwner(primary);
+        const worker_shutdown = worker != null and self.shutdown_handled and !self.inCleanup();
+        const pull_owner = if (worker_shutdown) null else self.pullResultOwner(primary);
         var frames = std.mem.reverseIterator(self.frames.items);
-        const recovery: ?usize = recovery: {
-            if (worker != null and self.shutdown_handled and !self.inCleanup()) break :recovery null;
+        const recovery: ?usize = if (worker_shutdown) null else recovery: {
             while (frames.next()) |frame| {
                 if (frame.recovery) |scope| {
                     if (self.catchesImplicitFailure(frame, scope, primary)) break :recovery scope.cleanup_base;
@@ -18355,7 +18355,7 @@ const Machine = struct {
             else => null,
         } else null;
         var candidates = std.mem.reverseIterator(self.frames.items);
-        const observer: ?usize = observer: {
+        const observer: ?usize = if (worker_shutdown) null else observer: {
             while (candidates.next()) |frame| {
                 if (frame.observes_result) break :observer frame.cleanup_base;
                 // A plain call has no Result for its caller to observe. An explicit
