@@ -13005,7 +13005,7 @@ const Machine = struct {
         var argv = try scratch.alloc([]const u8, words.len);
         for (words, 0..) |word, idx| argv[idx] = commandWordBytes(word);
 
-        var environment = try self.activeEnv().clone(self.heap);
+        var environment = try self.commandBaseEnvironment(self.heap, values);
         defer environment.deinit();
         if (values[3] == .record) for (values[3].record.names, values[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) {
@@ -13030,6 +13030,7 @@ const Machine = struct {
             try environment.put(field.name, text);
         };
 
+        try self.finishCommandEnvironment(&environment, values, span, null);
         const plan_cwd = if (values[2] == .path) try self.hostPath(scratch, values[2].path.bytes) else self.childCwd();
         const resolution = try self.resolveExec(scratch, plan_cwd orelse self.cwd, target, environment.get("PATH"));
         if (resolution != .path) {
@@ -16056,14 +16057,42 @@ const Machine = struct {
         return self.successValue(share(list));
     }
 
+    fn finishCommandEnvironment(self: *Machine, environment: *std.process.Environ.Map, values: []const Slot, span: u32, trace: ?*std.ArrayList(RuntimeTrace.Environment)) (Error || error{Failed})!void {
+        if (values[3] == .map) {
+            const entries = values[3].map.items.items;
+            var index: usize = 0;
+            while (index < entries.len) : (index += 2) {
+                if (entries[index] != .str) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "process.command_argv env expected string keys", .span = span } });
+                if (entries[index + 1] != .bytes) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "process.command_argv env expected byte values", .span = span } });
+                const name = entries[index].str.bytes;
+                if (name.len == 0 or std.mem.indexOfAny(u8, name, "=\x00") != null) {
+                    return self.fail(.{ .runtime_error = .{ .kind = "env-name", .message = "environment names cannot be empty or contain NUL or `=`", .span = span } });
+                }
+                const bytes = entries[index + 1].bytes.bytes;
+                if (std.mem.indexOfScalar(u8, bytes, 0) != null) {
+                    return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values cannot contain NUL", .span = span } });
+                }
+                try environment.put(name, bytes);
+                if (trace) |entries_trace| try entries_trace.append(self.heap, .{ .name = name, .value = bytes });
+            }
+        }
+        if (clearsEnvironment(values)) orderCommandEnvironment(environment);
+    }
+
+    fn commandBaseEnvironment(self: *Machine, allocator: std.mem.Allocator, plan: []const Slot) error{OutOfMemory}!std.process.Environ.Map {
+        if (clearsEnvironment(plan)) return std.process.Environ.Map.init(allocator);
+        return self.activeEnv().clone(allocator);
+    }
+
     fn commandEnvironment(self: *Machine, scratch: std.mem.Allocator, plan: []const Slot, span: u32) (Error || error{Failed})!std.process.Environ.Map {
-        var env = try self.activeEnv().clone(scratch);
+        var env = try self.commandBaseEnvironment(scratch, plan);
         if (plan[3] == .record) for (plan[3].record.names, plan[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
             var joined: std.ArrayList(u8) = .empty;
             defer joined.deinit(self.heap);
             try env.put(field.name, try self.environmentBytes(value, field.ty, &joined, span, .overlay));
         };
+        try self.finishCommandEnvironment(&env, plan, span, null);
         return env;
     }
 
@@ -25368,7 +25397,7 @@ const Machine = struct {
         for (words) |word| try argv.append(self.heap, commandWordBytes(word));
         var trace_env: std.ArrayList(RuntimeTrace.Environment) = .empty;
         defer trace_env.deinit(self.heap);
-        var environment = try self.activeEnv().clone(self.heap);
+        var environment = try self.commandBaseEnvironment(self.heap, values);
         defer environment.deinit();
         if (values[3] == .record) for (values[3].record.names, values[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) {
@@ -25400,24 +25429,7 @@ const Machine = struct {
             try environment.put(field.name, text);
             if (self.host.trace != null) try trace_env.append(self.heap, .{ .name = field.name, .value = environment.get(field.name).? });
         };
-        if (values[3] == .map) {
-            const entries = values[3].map.items.items;
-            var index: usize = 0;
-            while (index < entries.len) : (index += 2) {
-                if (entries[index] != .str) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "process.command_argv env expected string keys", .span = inst.span } });
-                if (entries[index + 1] != .bytes) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "process.command_argv env expected byte values", .span = inst.span } });
-                const name = entries[index].str.bytes;
-                if (name.len == 0 or std.mem.indexOfAny(u8, name, "=\x00") != null) {
-                    return self.fail(.{ .runtime_error = .{ .kind = "env-name", .message = "environment names cannot be empty or contain NUL or `=`", .span = inst.span } });
-                }
-                const bytes = entries[index + 1].bytes.bytes;
-                if (std.mem.indexOfScalar(u8, bytes, 0) != null) {
-                    return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values cannot contain NUL", .span = inst.span } });
-                }
-                try environment.put(name, bytes);
-                if (self.host.trace != null) try trace_env.append(self.heap, .{ .name = name, .value = bytes });
-            }
-        }
+        try self.finishCommandEnvironment(&environment, values, inst.span, if (self.host.trace != null) &trace_env else null);
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
@@ -28149,7 +28161,23 @@ fn commandEnvEqual(left: Slot, right: Slot) bool {
     return true;
 }
 
+fn orderCommandEnvironment(env: *std.process.Environ.Map) void {
+    const Order = struct {
+        keys: []const []const u8,
+
+        pub fn lessThan(self: @This(), a: usize, b: usize) bool {
+            return std.mem.lessThan(u8, self.keys[a], self.keys[b]);
+        }
+    };
+    env.array_hash_map.sortUnstable(Order{ .keys = env.keys() });
+}
+
+fn clearsEnvironment(plan: []const Slot) bool {
+    return plan[16] == .boolean and plan[16].boolean;
+}
+
 fn commandsEqual(left: []const Slot, right: []const Slot) bool {
+    if (clearsEnvironment(left) != clearsEnvironment(right)) return false;
     if (!std.mem.eql(u8, commandWordBytes(left[0]), commandWordBytes(right[0]))) return false;
     const left_args = left[1].list.items.items;
     const right_args = right[1].list.items.items;
