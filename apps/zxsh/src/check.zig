@@ -23754,6 +23754,10 @@ const Checker = struct {
             };
             if (b.op == .@"and") try self.assume(b.lhs, true);
             if (b.op == .@"or") try self.assume(b.lhs, false);
+            if (equality and right_first == null and b.rhs.kind == .record and self.facts.table.view().isRecord(lhs)) {
+                try self.checkArgAs(b.rhs, lhs);
+                break :rhs self.facts.types[b.rhs.id];
+            }
             if (b.op == .fallback and (b.rhs.kind == .list or b.rhs.kind == .record)) {
                 const view = self.facts.table.view();
                 const expected = view.fallbackPayload(lhs) orelse lhs;
