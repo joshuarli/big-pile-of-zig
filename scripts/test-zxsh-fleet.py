@@ -17,12 +17,14 @@ class Fleet(unittest.TestCase):
     def test_dist_requires_matching_locked_build_and_distinct_runtime(self) -> None:
         exe = Path(sys.executable)
         build = dict(xsh_commit=fleet['RUST'], target=fleet['DIST_TARGET'], profile='dist', rustc='rustc 1.95',
+                     libc='musl', cflags='-march=x86-64-v3', rustflags=fleet['DIST_RUSTFLAGS'],
                      argv=fleet['DIST_ARGS'], cargo_lock_sha256='a' * 64, sha256=fleet['digest'](exe))
         reference = dict(sha256='b' * 64, provenance=dict(build=dict(cargo_lock_sha256='a' * 64)))
         receipt = dict(reference=reference)
         tool = fleet['production_tool']
         self.assertEqual(tool(exe, build, receipt)['bytes'], exe.stat().st_size)
         for invalid in (dict(xsh_commit='b' * 40), dict(profile='verification'), dict(argv=['cargo', 'build']),
+                        dict(libc='other'), dict(cflags='-march=native'), dict(rustflags='-C target-cpu=native'),
                         dict(target='wrong'), dict(rustc=''), dict(cargo_lock_sha256='c' * 64), dict(sha256='d' * 64)):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 tool(exe, build | invalid, receipt)

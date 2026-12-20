@@ -15,11 +15,42 @@ docker exec --user 1000:1000 --workdir "$PWD" bpoz-linux-fixtures \
 
 The script checks executable digests and archives pinned commits into the printed
 `.work/tmp` directory. It calls the unchanged XSH entry points directly. This
-excludes production launcher selection, warm caches, remote services and fleet
-writes. Each process has a fresh home, project and temp directory. Keep
+excludes production launcher selection, remote services and fleet writes.
+By default, each process has a fresh home, project and temp directory. Keep
 `inputs.json`, `samples.jsonl` and `summary.json` together. Samples retain raw
 streams, child status, filesystem inventory and resource counters. A nonzero
 exit or missing summary invalidates a comparison.
+
+## Repeated fleet operations
+
+To compare the same Rust revision with its production build settings, add both
+dist arguments. `--xsh` still authenticates the verification binary against the
+selection receipt. Only the dist binary runs as the reference in this mode.
+Use a trusted build record with `xsh_commit`, `cargo_lock_sha256`, `rustc`,
+`target`, `profile`, `sha256`, `libc`, `cflags`, `rustflags` and the Cargo
+argument array `argv`. The runner
+checks for the locked `6aa5a740` x86_64 musl dist build, including its feature
+selection. Consumer release pins remain untouched.
+
+```sh
+python3 -I scripts/zxsh-fleet.py --receipt "$SELECTION" --xsh "$XSH" \
+  --stuff "$STUFF_REPO" --buildlib "$BUILDLIB_REPO" --compare-zxsh "$ZXSH" \
+  --production-xsh "$DIST_XSH" --production-receipt "$DIST_BUILD_JSON"
+```
+
+Repomod inventories four workflows and seven composite actions in the archived
+Buildlib tree. It then checks language tags with the XSH tag deliberately omitted
+to exercise a warning. Buildlib's CI filter maps `TODO.md` through its checked-in
+path table and reports a failed `ci-filter` dependency from `CI_NEEDS`. Every
+invocation checks status and both output streams, including the expected exit 1.
+
+Each case reuses a private home per interpreter. Two setup launches (pairs −2
+and −1) populate the Rust prepared cache and promote its proof. The next six
+pairs require trusted hits in the Rust process receipts. Both interpreters get
+the same number of fresh processes. Aggregate throughput divides 24 operations
+per interpreter by summed process CPU or elapsed time. Setup and harness work
+are excluded. The paired aggregate ratio uses summed CPU across the four
+operations at each repetition.
 
 ## Cold process baseline
 

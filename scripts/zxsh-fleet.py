@@ -22,6 +22,12 @@ RUST = '6aa5a740ab1fb218bad6ec161c96edbfda9d99c8'
 FIXTURE = 'bpoz-linux-fixtures'
 PAIRS = 6
 DIST_TARGET = 'x86_64-unknown-linux-musl'
+DIST_RUSTFLAGS = (
+    '-Zlocation-detail=none -Zunstable-options -Cpanic=immediate-abort '
+    '-C target-cpu=x86-64-v3 -C target-feature=+crt-static '
+    '-C link-arg=--defsym=__isoc23_sscanf=sscanf -C link-arg=--defsym=__isoc23_strtol=strtol '
+    '-C link-arg=--build-id=sha1'
+)
 DIST_ARGS = [
     'cargo', 'build', '--locked', '--profile', 'dist', '-Z', 'build-std=std', '--target', DIST_TARGET,
     '-p', 'xsh', '-p', 'xshi', '--no-default-features', '--features', 'xsh/net xsh/ssh xsh/tools xsh/allocator-bun',
@@ -93,6 +99,7 @@ def production_tool(path: Path, build: dict, receipt: dict) -> dict:
     locked = receipt['reference']['provenance']['build']['cargo_lock_sha256']
     argv = build['argv']
     if (build['xsh_commit'] != RUST or build['target'] != DIST_TARGET or build['profile'] != 'dist'
+            or build['libc'] != 'musl' or build['cflags'] != '-march=x86-64-v3' or build['rustflags'] != DIST_RUSTFLAGS
             or not re.fullmatch('[0-9a-f]{64}', locked) or build['cargo_lock_sha256'] != locked
             or not isinstance(build['rustc'], str) or not build['rustc'].strip()
             or not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv)
@@ -221,7 +228,7 @@ def prepared_bytes(cwd: Path, expected: set[str]) -> int:
 
 def check_cache(row: dict, pair: int) -> None:
     receipt = row['cache_receipt']
-    if (not receipt or receipt['receipt'] != 'xsh-prepared-cache' or receipt['version'] != 1 or
+    if (not isinstance(receipt, dict) or receipt['receipt'] != 'xsh-prepared-cache' or receipt['version'] != 1 or
             receipt['pid'] != row['pid'] or receipt['policy'] != 'default' or receipt.get('canceled') or
             row['cache_bytes'] <= 0):
         raise ValueError('missing or invalid Rust prepared cache receipt')
