@@ -7655,7 +7655,7 @@ const Checker = struct {
                 }
             }
             const completion_branch = (self.ctx.inferred_pure or self.ctx.inferred_proc) and mixedValueIf(stmt) or
-                self.ctx.inferred_proc and hasUnitAlternative(stmt);
+                self.ctx.inferred_proc and !self.facts.funcs[self.ctx.func.?].decl.cli and hasUnitAlternative(stmt);
             if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt) or completion_branch)) {
                 // An unanchored Err tail has neither a success type nor a return
                 // annotation from which to infer one.
@@ -9203,7 +9203,7 @@ const Checker = struct {
             const kind = unparen(a.value).kind;
             if (a.op == .set and self.setContext(ty) != null and (setFromEmptyList(a.value) or setConstructor(a.value) == .empty)) expected = ty;
             if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
-            if (a.op == .set and kind == .if_expr and (self.facts.table.desc(ty) == .enumeration or self.facts.table.desc(ty) == .map)) expected = ty;
+            if (a.op == .set and kind == .if_expr and (ty == .any or self.facts.table.desc(ty) == .enumeration or self.facts.table.desc(ty) == .map)) expected = ty;
             if (a.op == .set and (kind == .scalar_match or kind == .variant or kind == .variant_payload or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
         }
         const saved_accumulator_operand = self.integer_accumulator_operand;
@@ -16983,11 +16983,12 @@ const Checker = struct {
             };
             if (expected) |t| if (self.isList(t)) return t;
             if (expected == .poison) return .poison;
-            if (self.erased_record_literal_depth != 0 or (expected orelse .poison) == .any) return (try self.listOf(.any)).?;
+            if (expected == .any) return (try self.listOf(.any)).?;
             if (surrounding) |scope| {
                 try scope.noteEmpty(self.arena, e);
                 return self.facts.table.list(self.arena, try self.solver.fresh(e.span));
             }
+            if (self.erased_record_literal_depth != 0) return (try self.listOf(.any)).?;
             if (self.ctx.func) |function| {
                 const info = &self.facts.funcs[function];
                 if (!self.ctx.in_default) {
@@ -17096,6 +17097,10 @@ const Checker = struct {
             for (inference.empty.items) |empty| {
                 const part = empty.expression;
                 const item = try self.solver.substitute(self.itemOf(self.facts.types[part.id]), &.{}, &.{});
+                if (self.erased_record_literal_depth != 0 and self.facts.table.desc(item) == .variable) {
+                    try self.unifyTypes(item, .any, part.span);
+                    continue;
+                }
                 if (aggregate != null and freshEmptyListWithin(aggregate.?, part)) {
                     if (self.ctx.func) |function| {
                         try self.facts.funcs[function].empty_collection_initializers.append(self.arena, .{ .item = item, .span = part.span, .aggregate = aggregate.?.span });
@@ -22754,7 +22759,9 @@ const Checker = struct {
         try self.hoistConstants(block.stmts);
         for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkListedStmt(stmt, .command);
         const tail = block.stmts[block.stmts.len - 1];
-        if (isValueIf(tail) or mixedValueIf(tail)) return self.ifValueExpected(tail, position, expected);
+        if (isValueIf(tail) or mixedValueIf(tail) or (self.ctx.in_recovery and position == .expression and hasUnitAlternative(tail))) {
+            return self.ifValueExpected(tail, position, expected);
+        }
         if (scopeAtTail(tail) != null) return self.checkScopeTail(tail, expected);
         if (tail.kind == .result_match) if (tail.kind.result_match.value_form) |expression|
             return self.checkResultMatchValueForm(tail, expression, position, expected);
@@ -22797,6 +22804,7 @@ const Checker = struct {
         if (grouped_name) return self.checkOperand(expression);
         const found = try self.checkValueExpression(expression, position);
         if (position != .proc_completion and found == .unit) {
+            if (self.ctx.in_recovery) if (try self.liftImplicitUnitResult(expression)) |result| return result;
             if (try self.liftFsUnitResult(expression)) |result| return result;
         }
         return found;

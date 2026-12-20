@@ -4426,6 +4426,31 @@ test "the verifier restricts retry origin policy to retry recovery" {
     try expectRejected(arena, invalid_ordinary.program(), "bad recovery policy");
 }
 
+test "recovery branches preserve explicit Unit and nested Result boundaries" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const prefix =
+        \\proc config() -> Path { p"settings" }
+        \\proc plain() -> Unit { print "plain" }
+        \\proc emit() { print (codec.encode("json", 1)?); Ok() }
+        \\cli main(path = config(), machine = false) [error, io] with { name: "sample" } {
+        \\  let result = try {
+        \\    if machine { emit() } else {
+        \\
+    ;
+    const suffix =
+        \\    }
+        \\  }
+        \\  if let Err(problem) = result { exit 2 }
+        \\  Ok()
+        \\}
+        \\
+    ;
+    try expectDiagnostic(state.allocator(), prefix ++ "plain()\n" ++ suffix, "check.type-mismatch");
+    try expectDiagnostic(state.allocator(), prefix ++ "print \"fallback\"\n" ++ suffix, "check.type-mismatch");
+    try expectDiagnostic(state.allocator(), prefix ++ "Ok(Ok())\n" ++ suffix, "check.type-mismatch");
+}
+
 test "string methods distinguish canonical and compatibility normalization" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -5995,6 +5995,8 @@ local/bpoz330/check-top-defer-primary	local:cases/bpoz330/top-defer-primary.xsh	
 local/bpoz329/retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]
 local/bpoz329/check-retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]	{}	xsht-check
 local/tree-test	local:cases/tree-test.xsh	[]
+local/computed-cli	local:cases/computed-cli.xsh	[]
+local/erased-list-fields	local:cases/erased-list-fields.xsh	[]
 local/assigned-set-relpath	local:cases/assigned-set-relpath.xsh	[]
 local/inferred-keys	local:cases/inferred-keys.xsh	[]
 local/assignment-context	local:cases/assignment-context.xsh	[]
