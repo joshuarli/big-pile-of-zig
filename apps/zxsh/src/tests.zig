@@ -3651,7 +3651,7 @@ test "Int bitset methods widen UInt modes and masks without truncation" {
     try testing.expect(std.mem.indexOf(u8, negative.stderr, "integer-bitset") != null);
 }
 
-test "UInt in the function body excludes signed scalar bitset evaluation" {
+test "bitset methods reject negative Int operands in pure functions and procedures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -3661,7 +3661,8 @@ test "UInt in the function body excludes signed scalar bitset evaluation" {
         \\assert bits(n, -1) == -1
         \\
     , &.{});
-    try testing.expectEqual(@as(u8, 0), signed.status);
+    try testing.expectEqual(@as(u8, 3), signed.status);
+    try testing.expect(std.mem.indexOf(u8, signed.stderr, "integer-bitset") != null);
 
     for ([_][]const u8{
         "pure bits(a: UInt, b: Int) -> Int { a.bit_or(b) }\nlet result = bits(0, -1)\n",

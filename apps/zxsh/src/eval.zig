@@ -20605,18 +20605,6 @@ const Machine = struct {
         return .{ .exit = .{ .status = status, .span = frame.call_span, .hook_return = true } };
     }
 
-    // Only the pinned pure scalar route accepts signed bitsets. A UInt
-    // parameter, local (even unused), or return excludes the whole function.
-    fn acceptsSignedBitset(self: *const Machine, f: ir.Function) bool {
-        if (f.kind != .pure) return false;
-        const view: ir.types.View = .{ .descs = self.p.types };
-        if (view.present(f.ret) == .uint) return false;
-        for (self.p.slot_types[f.slots.start..f.slots.end()]) |ty| {
-            if (view.present(ty) == .uint) return false;
-        }
-        return true;
-    }
-
     fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         while (true) {
             if (self.shutdownRequested() and !self.propagatingInterruptedPlan()) {
@@ -20998,7 +20986,7 @@ const Machine = struct {
                     const value = s[inst.b].int;
                     const mask = s[inst.c].int;
                     const operation: ir.IntBitset = @enumFromInt(inst.d);
-                    if ((value < 0 or mask < 0) and (operation == .clear_bits or !self.acceptsSignedBitset(f))) return self.fail(.{ .runtime_error = .{
+                    if (value < 0 or mask < 0) return self.fail(.{ .runtime_error = .{
                         .kind = "integer-bitset",
                         .message = "bitset methods require non-negative Int operands",
                         .span = inst.span,
