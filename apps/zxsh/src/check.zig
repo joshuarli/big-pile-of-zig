@@ -7311,7 +7311,15 @@ const Checker = struct {
 
     fn hasInferredProcCompletion(self: *Checker, info: FuncInfo) error{OutOfMemory}!bool {
         const declaration = info.decl;
-        if (declaration.kind != .proc or declaration.ret != null or declaration.exported or declaration.cli) return false;
+        if (declaration.kind != .proc or declaration.ret != null or declaration.cli) return false;
+        if (declaration.exported) {
+            const body = declaration.body.stmts;
+            if (body.len != 1 or body[0].kind != .expr) return false;
+            return switch (unparen(body[0].kind.expr).kind) {
+                .int, .uint, .float, .duration, .boolean, .string, .path, .bytes, .method => true,
+                else => false,
+            };
+        }
         if (containsStatement(declaration.body, propagatingRunStatement)) return true;
         const stmts = declaration.body.stmts;
         if (stmts.len == 0) return false;
