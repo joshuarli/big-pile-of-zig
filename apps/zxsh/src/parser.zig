@@ -1215,14 +1215,16 @@ const Parser = struct {
     }
 
     fn parseType(self: *Parser) Error!*ast.TypeExpr {
-        return self.parseTypeArguments(false);
+        return self.parseTypeArguments(.expression);
     }
 
     fn parseDeclaredType(self: *Parser) Error!*ast.TypeExpr {
-        return self.parseTypeArguments(true);
+        return self.parseTypeArguments(.declaration);
     }
 
-    fn parseTypeArguments(self: *Parser, declared: bool) Error!*ast.TypeExpr {
+    const TypeContext = enum { expression, declaration, declared_argument };
+
+    fn parseTypeArguments(self: *Parser, context: TypeContext) Error!*ast.TypeExpr {
         if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected type name", self.tok.span, "expected type name");
         const span = self.tok.span;
         if (eqlAny(self.text(span), &.{ "proc", "pure" })) return self.parseCallableType();
@@ -1244,16 +1246,37 @@ const Parser = struct {
             defer self.leave();
             self.advance();
             while (true) {
-                try args.append(self.arena, try self.parseTypeArguments(declared));
+                try args.append(self.arena, try self.parseTypeArguments(if (context == .expression) .expression else .declared_argument));
                 if (self.tok.tag == .comma) {
                     self.advance();
                     continue;
                 }
                 break;
             }
-            end = if (declared and self.tok.tag == .gt) blk: {
-                const close = self.tok.span;
-                self.advance();
+            const close = self.tok.span;
+            const paired = self.tok.tag == .gt and close.end < self.lex.limit and self.source.text[close.end] == '>';
+            var angle = close;
+            if (paired) angle.end += 1;
+            if (self.tok.tag == .ge or (context == .expression and self.tok.tag == .gt)) {
+                try self.diags.add(.{
+                    .code = "parse.expected-token",
+                    .message = "type arguments close with `]`, not `>`",
+                    .span = angle,
+                    .label = "write `]` here",
+                    .note = "the rule: type arguments are written in square brackets, as in `List[Int]` and `Map[Str, Int]`",
+                    .help = "close the type arguments with `]`",
+                    .fix_edit = .{ .span = angle, .replacement = if (paired) "]]" else if (self.tok.tag == .ge) "] =" else "]" },
+                });
+                return error.Reported;
+            }
+            end = if (self.tok.tag == .gt) blk: {
+                if (paired) {
+                    if (context != .declared_argument)
+                        return self.fail("parse.expected-token", "`>>` closes two type argument lists, but only one is open", angle, "write `>` here");
+                    // The second close belongs to the enclosing type, even in `>>=`.
+                    self.tok = .{ .tag = .rbracket, .span = .{ .start = close.end, .end = angle.end } };
+                    self.lex.pos = angle.end;
+                } else self.advance();
                 break :blk close;
             } else (try self.expect(.rbracket, "`]`")).span;
         }
