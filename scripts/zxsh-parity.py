@@ -456,6 +456,7 @@ DEV_FIXTURES = {
     'dev/tests/test-performance-worker-dag.xsh': (
         'dev/performance/worker_dag/driver.xsh', 'dev/performance/worker_dag/worker.xsh'),
     'dev/tests/test-performance-pinned-launch.xsh': ('dev/performance/pinned_launch/launch.sh',),
+    'dev/tests/test-performance-profile-bench.xsh': ('bench/stdlib-port/cold_trivial.xsh',),
     'dev/tests/test-performance-fingerprint.xsh': (
         'dev/performance/cli/fingerprint.xsh', 'dev/performance/fingerprint/confined-read.xsh',
         'dev/performance/fingerprint/confined-stream.xsh', 'dev/performance/fingerprint/path-hash.xsh',
@@ -3427,6 +3428,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         ('dev/tests/test-performance-matrix.xsh', 'test_service_oracle_rejects_stale_pid'),
         ('dev/tests/test-performance-worker-dag.xsh', 'test_closure_shape_and_inputs_are_fixed'),
         ('dev/tests/test-performance-pinned-launch.xsh', 'test_execs_only_a_runtime_with_the_pinned_length_and_digest'),
+        ('dev/tests/test-performance-profile-bench.xsh', 'test_profile_case_reports_pairs_and_ratios'),
         ('dev/tests/test-performance-fingerprint.xsh', 'test_harness_runs_end_to_end_through_a_perf_seam'),
         ('dev/tests/test-util-linux-check.xsh', 'test_positive_boundaries_are_real_declared_selectors'),
         (TEST_CHECK_WORKFLOWS, 'test_the_repository_workflows_are_valid'),
