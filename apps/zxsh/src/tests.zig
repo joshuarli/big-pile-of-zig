@@ -15673,6 +15673,58 @@ test "a value conditional whose branches both return early completes its functio
     try testing.expectEqualStrings("1 2\n", ran.stdout);
 }
 
+test "grounded self-call binds a trailing default on a fallible procedure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc owner(raw: Str, group_only = false) [error] -> Result[Str, Error] {
+        \\  if raw == "legacy" {
+        \\    if let Ok(parsed) = owner("modern") { return parsed }
+        \\  }
+        \\  if group_only { "group" } else { raw }
+        \\}
+        \\print ${owner("legacy", true)?} ${owner("modern", true)?}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("modern group\n", ran.stdout);
+}
+
+test "grounded self-call evaluates the default once per omission" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc count() [io] -> Int { print "default"; 9 }
+        \\proc descend(n: Int, x = count()) [io] -> Int {
+        \\  return x when n == 0
+        \\  descend(n - 1)
+        \\}
+        \\print ${descend(2, 8)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("default\ndefault\n9\n", ran.stdout);
+}
+
+test "grounded self-call still checks supplied arguments and refuses unresolved recursion" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const cases = [_]struct { source: []const u8, code: []const u8 }{
+        .{ .source = "pure descend(n: Int, label = false) -> Bool { descend(\"wrong\") }\n", .code = "check.type-mismatch" },
+        .{ .source = "pure descend(n, label = false) -> Bool { descend(n) }\n", .code = "zxsh.unsupported" },
+        .{ .source = "pure descend(n: Int, label = false) { descend(n) }\n", .code = "zxsh.unsupported" },
+        .{ .source = "pure recur(value = recur()) -> Int { value }\n", .code = "check.infer-param" },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(state.allocator(), "t.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| try testing.expectEqualStrings(case.code, r.diagnostics[0].code),
+        }
+    }
+}
+
 test "return inference refuses an unanchored result and named recursion" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

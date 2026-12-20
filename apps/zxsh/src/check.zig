@@ -27438,9 +27438,13 @@ const Checker = struct {
             if (info.signature == .active and self.ctx.in_default and contract == null) {
                 if (try self.checkRecursiveDefaultCall(e, index, args, named)) |ty| return ty;
             }
+            // A grounded self-call can use the ordinary argument plan for a
+            // checked default. Keep full positional calls on the inference path.
+            const omits_default = !info.decl.cli and named.len == 0 and args.len < info.decl.params.len and
+                info.decl.params[args.len].default != null and !self.facts.expanded_calls.contains(e.id);
             if (info.signature == .active and !self.ctx.in_default and contract == null and
                 self.ctx.func != null and self.ctx.func.? == index and info.decl.ret != null and !self.facts.table.isOpen(info.ret) and
-                args.len + named.len == info.params.len and named.len != 0)
+                ((args.len + named.len == info.params.len and named.len != 0) or omits_default))
             {
                 const grounded = for (info.params, info.decl.params) |parameter, declaration| {
                     if (self.facts.table.isOpen(parameter) or declaration.rest) break false;
