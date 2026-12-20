@@ -88,6 +88,13 @@ def workload(case: str, source: Path, cwd: Path) -> tuple[list[str], bytes]:
     return [str(source / 'buildlib/src/buildlib/xsh/buildlib.xsh'), '--', 'check', 'alternate', '--json'], b''
 
 
+def unique_fields(pairs: list[tuple[str, object]]) -> dict:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError('duplicate JSON fields')
+    return fields
+
+
 def comparable(case: str, row: dict) -> str:
     """Keep raw samples. Remove only validated per-invocation report metadata."""
     status = {'missing': 1, 'exit7': 1, 'timeout': 1, 'term': -signal.SIGTERM}.get(case, 0)
@@ -99,7 +106,7 @@ def comparable(case: str, row: dict) -> str:
         if row['stdout'] or not row['signaled']:
             raise ValueError('expected interrupted check with no report')
         return ''
-    report = json.loads(row['stdout'])
+    report = json.loads(row['stdout'], object_pairs_hook=unique_fields)
     if case in REPOMOD:
         if case == 'missing' and report != []:
             raise ValueError('unexpected substitute')
@@ -114,6 +121,8 @@ def comparable(case: str, row: dict) -> str:
     if report['target'].pop('cwd') != row['cwd'] or report['ready'] is not (case == 'ready'):
         raise ValueError('wrong project or readiness')
     item, = report['results']
+    if item['name'] != 'child' or item['state'] != ('passed' if case == 'ready' else 'failed'):
+        raise ValueError('wrong check identity or state')
     duration = item.pop('duration_seconds')
     if type(duration) not in (int, float) or not math.isfinite(duration) or not 0 <= duration <= row['wall_ns'] / 1e9 + 0.01:
         raise ValueError('invalid check duration')
@@ -142,6 +151,17 @@ def reap_leftovers() -> list[int]:
                     pass
             time.sleep(0.005)
     raise RuntimeError('could not reap descendants')
+
+
+def prepared_bytes(cwd: Path, expected: set[str]) -> int:
+    # Fresh HOME per run. Keep cache writes distinct from project and temporary files.
+    total = 0
+    for path in (cwd / '.cache/xsh/prepared').glob('*'):
+        if not path.is_symlink() and path.is_file() and re.fullmatch(
+                r'[a-f0-9]{64}\.(xshexe|(?:cli|whole|manifest|command-\d+)\.xshprep)', path.name):
+            expected.update(('.cache', '.cache/xsh', '.cache/xsh/prepared', str(path.relative_to(cwd))))
+            total += path.stat().st_size
+    return total
 
 
 def sample(case: str, source: Path, tool: dict, cwd: Path) -> dict:
@@ -198,13 +218,14 @@ def sample(case: str, source: Path, tool: dict, cwd: Path) -> dict:
         expected.add('child.pid')
         if not marker.exists() or not marker.read_text().strip().isdigit():
             problems.append('child did not start')
+    cache_bytes = prepared_bytes(cwd, expected)
     files = sorted(str(p.relative_to(cwd)) for p in cwd.rglob('*'))
     if files != sorted(expected):
         problems.append(f'unexpected files: {files}')
     return dict(status=proc.returncode, signaled=signaled, problems=problems, files=files, cwd=str(cwd),
                 started=started, ended=ended, wall_ns=wall, cpu_ns=round((usage.ru_utime + usage.ru_stime) * 1e9),
                 maxrss_bytes=usage.ru_maxrss * 1024, inblock=usage.ru_inblock, oublock=usage.ru_oublock,
-                stdin_bytes=len(data), stdout=stdout.decode(), stderr=stderr.decode())
+                cache_bytes=cache_bytes, stdin_bytes=len(data), stdout=stdout.decode(), stderr=stderr.decode())
 
 
 def measure(root: Path) -> int:
@@ -241,7 +262,7 @@ def measure(root: Path) -> int:
                 differences.extend(errors)
                 print(errors, file=sys.stderr, flush=True)
                 continue
-            stats = {role: {k: median(row[k] for row in samples) for k in ('cpu_ns', 'wall_ns', 'maxrss_bytes')}
+            stats = {role: {k: median(row[k] for row in samples) for k in ('cpu_ns', 'wall_ns', 'maxrss_bytes', 'cache_bytes')}
                      for role, samples in rows.items()}
             if 'candidate' in roles:
                 ratios = [z['cpu_ns'] / r['cpu_ns'] for z, r in zip(rows['candidate'], rows['reference'], strict=True)]
