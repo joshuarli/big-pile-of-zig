@@ -2665,7 +2665,7 @@ fn isArgvSplice(s: Slots, slot: u32) bool {
 }
 
 fn isRunWord(s: Slots, slot: u32) bool {
-    return s.is(slot, .str) or s.is(slot, .path);
+    return s.table().isArgvWord(s.typeOf(slot) orelse return false);
 }
 
 fn verifyRunOperands(s: Slots, args: []const u32, flags: ir.RunFlags) ?[]const u8 {

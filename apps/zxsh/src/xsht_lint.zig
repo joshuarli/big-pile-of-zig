@@ -123,6 +123,7 @@ pub const Findings = struct {
     statement_path: bool = false,
     in_item_scope: bool = false,
     diagnostics: std.ArrayList(zxsh.diag.Diagnostic) = .empty,
+    any_lists: std.ArrayList(AnyList) = .empty,
     named_messages: std.ArrayList(struct { family: []const u8, variant: []const u8 }) = .empty,
     function: ?u32 = null,
     locals_read: []const u2 = &.{},
@@ -289,6 +290,7 @@ pub const Findings = struct {
         if (!prefer_conversion) try self.streamProducerSuggestions(analysis.entry.stmts);
         if (!prefer_conversion) try self.comprehensionSuggestions(analysis.entry.stmts);
         try self.visit(analysis.entry.stmts);
+        for (self.any_lists.items) |candidate| try candidate.report(self);
         if (!prefer_conversion) try self.deferBlockHelpers(analysis.entry.stmts);
         if (!prefer_conversion) try self.redundantClosesInSequence(analysis.entry.stmts);
         if (!prefer_conversion) {
@@ -2684,6 +2686,82 @@ pub const Findings = struct {
             .field => |field| chainHasCallOrIndex(field.target),
             else => false,
         };
+    }
+
+    const AnyList = struct {
+        annotation: Span,
+        binding: zxsh.check.Ref,
+        function: ?u32,
+        members: [4]Type = undefined,
+        count: usize = 0,
+        valid: bool = true,
+
+        const scalars = [_]Type{ .str, .path, .int, .uint, .float, .bool, .duration, .bytes };
+
+        fn rank(ty: Type) usize {
+            return std.mem.indexOfScalar(Type, &scalars, ty) orelse scalars.len;
+        }
+
+        fn spellable(facts: *const zxsh.check.Facts, ty: Type) bool {
+            return switch (facts.table.desc(ty)) {
+                .list => |item| spellable(facts, item),
+                .map => |map| map.key == .str and spellable(facts, map.value),
+                else => rank(ty) < scalars.len,
+            };
+        }
+
+        fn include(self: *AnyList, facts: *const zxsh.check.Facts, value: *const ast.Expr) bool {
+            const literal = unparenLocal(value);
+            if (literal.kind != .list) return false;
+            for (literal.kind.list) |item| {
+                var ty = facts.types[item.id];
+                if (item.kind == .spread) {
+                    const source = unparenLocal(item.kind.spread);
+                    if (source.kind == .name and std.meta.eql(facts.refs[source.id], self.binding)) continue;
+                    const desc = facts.table.desc(facts.types[source.id]);
+                    if (desc != .list) return false;
+                    ty = desc.list;
+                }
+                if (std.mem.indexOfScalar(Type, self.members[0..self.count], ty) != null) continue;
+                if (self.count == self.members.len or !spellable(facts, ty)) return false;
+                var i = self.count;
+                while (i > 0 and rank(self.members[i - 1]) > rank(ty)) : (i -= 1) self.members[i] = self.members[i - 1];
+                self.members[i] = ty;
+                self.count += 1;
+            }
+            return true;
+        }
+
+        fn report(self: AnyList, findings: *Findings) !void {
+            if (!self.valid or self.count < 2) return;
+            const members = self.members[0..self.count];
+            if (std.mem.indexOfScalar(Type, members, .int) != null and std.mem.indexOfScalar(Type, members, .uint) != null) return;
+            var names: [4][]const u8 = undefined;
+            for (members, 0..) |member, i| names[i] = try findings.analysis.facts.table.name(findings.arena, member);
+            const joined = try std.mem.join(findings.arena, ", ", names[0..self.count]);
+            try findings.add("lint.list-any-union", try std.fmt.allocPrint(findings.arena, "every element of this `List[Any]` is one of {d} types", .{self.count}), try std.fmt.allocPrint(findings.arena, "the closed type is `List[Union[{s}]]`", .{joined}), self.annotation, null);
+            findings.diagnostics.items[findings.diagnostics.items.len - 1].note = "a union keeps the element types checked: reads narrow with `is` or a type pattern, and a value of any other type is rejected. Uses that pass this list where `List[Any]` is expected need the same union type";
+        }
+    };
+
+    fn trackAnyList(self: *Findings, stmt: *const ast.Stmt) !void {
+        if (self.prefer_conversion or self.check_failed) return;
+        const facts = &self.analysis.facts;
+        const binding = facts.bindings.get(stmt) orelse return;
+        if (stmt.kind == .let) {
+            const ty = stmt.kind.let.ty orelse return;
+            if (ty.module != null or ty.optional or ty.args.len != 1 or !std.mem.eql(u8, ty.name, "List")) return;
+            const item = ty.args[0];
+            if (item.module != null or item.optional or item.args.len != 0 or !std.mem.eql(u8, item.name, "Any")) return;
+            var candidate: AnyList = .{ .annotation = ty.span, .binding = binding, .function = self.function };
+            if (candidate.include(facts, stmt.kind.let.value)) try self.any_lists.append(self.arena, candidate);
+        } else {
+            const write = stmt.kind.assign;
+            for (self.any_lists.items) |*candidate| {
+                if (!candidate.valid or (binding == .local and candidate.function != self.function) or !std.meta.eql(binding, candidate.binding)) continue;
+                candidate.valid = write.target == null and (write.op == .set or write.op == .add) and candidate.include(facts, write.value);
+            }
+        }
     }
 
     fn preferConst(self: *Findings, stmt: *const ast.Stmt) !void {
@@ -6310,11 +6388,13 @@ pub const Findings = struct {
                 try self.conditional(stmt.span, m.value, pattern, m.success.span, m.failure.span, fmt.containsComment(self.source.slice(stmt.span)), false);
             },
             .assign => |assignment| {
+                try self.trackAnyList(stmt);
                 if (!self.prefer_conversion) try self.preferListCompoundAssignment(stmt, assignment);
                 if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(assignment.value);
             },
             .let => |b| {
                 if (b.pipeline_input) return;
+                try self.trackAnyList(stmt);
                 if (!self.prefer_conversion) try self.preferEmptyMapLiteral(b);
                 if (!self.prefer_conversion) try self.redundantDiscard(stmt, b);
                 if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(b.value);

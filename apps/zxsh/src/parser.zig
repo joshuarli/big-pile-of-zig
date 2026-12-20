@@ -2641,6 +2641,16 @@ const Parser = struct {
                 constructor = .{ .side = selected, .span = constructor_start.join(close.span) };
             }
             var alternative_arms: std.ArrayList(ast.ScalarMatchArm) = .empty;
+            if (constructor == null and type_pattern != null and binding == null and alias == null) {
+                while (self.tok.tag == .pipe) {
+                    self.advance();
+                    if (!self.isIdent("_")) return self.unsupported(self.tok.span, "this match pattern");
+                    self.advance();
+                    if (!self.isIdent("is")) return self.unsupported(self.tok.span, "this match pattern");
+                    self.advance();
+                    try alternative_arms.append(self.arena, .{ .pattern = null, .type_pattern = try self.parseType(), .value = undefined });
+                }
+            }
             if (constructor != null and self.tok.tag == .pipe) {
                 if (binding != null or alias != null or error_fields != null or type_pattern != null) return self.unsupported(self.tok.span, "this match pattern");
                 while (self.tok.tag == .pipe) {
@@ -7225,6 +7235,17 @@ const Parser = struct {
                 const list = try self.parseListPattern(.test_only);
                 const yes = try self.newExpr(list.span, .{ .boolean = true });
                 try arms.append(self.arena, .{ .pattern = null, .structural_pattern = .{ .list = list }, .value = yes });
+            } else if ((self.tok.tag == .ident and eqlAny(self.text(self.tok.span), &.{ "Int", "Float", "UInt", "Bool", "Str", "Bytes", "Duration", "Path", "RelPath", "List" })) or (self.isIdent("_") and blk: {
+                var probe = self.lex;
+                const after = probe.next();
+                break :blk after.tag == .ident and std.mem.eql(u8, self.text(after.span), "is");
+            })) {
+                if (self.isIdent("_")) {
+                    self.advance();
+                    self.advance();
+                }
+                const ty = try self.parseType();
+                try arms.append(self.arena, .{ .pattern = null, .type_pattern = ty, .value = try self.newExpr(ty.span, .{ .boolean = true }) });
             } else {
                 const pattern = try self.parseUnary(.all);
                 const yes = try self.newExpr(pattern.span, .{ .boolean = true });
