@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import runpy
+import signal
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -12,6 +14,28 @@ compare = fleet['comparable']
 
 
 class Fleet(unittest.TestCase):
+    def test_interrupted_runner_reaps_orphan_and_stops_before_next_sample(self) -> None:
+        script = Path(fleet['__file__']).resolve()
+        exe = Path(sys.executable)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'work').mkdir()
+            entry = root / 'source/stuff/xsh/repomod/cli.xsh'
+            entry.parent.mkdir(parents=True)
+            entry.write_text(
+                'import os, signal, subprocess\n'
+                'subprocess.Popen(["sleep", "10"], start_new_session=True)\n'
+                'os.kill(os.getppid(), signal.SIGINT)\n')
+            meta = dict(script_sha256=fleet['digest'](script),
+                        tools=dict(reference=dict(path=str(exe), sha256=fleet['digest'](exe))))
+            (root / 'inputs.json').write_text(json.dumps(meta))
+            run = subprocess.run([exe, '-I', script, '--measure', root], capture_output=True, timeout=5)
+            self.assertEqual(run.returncode, -signal.SIGINT, run.stderr)
+            self.assertIn(b'interrupted', run.stderr)
+            row = json.loads((root / 'samples.jsonl').read_text())
+            self.assertIn('live descendants', row['problems'][0])
+            self.assertFalse((root / 'pending.json').exists())
+
     def test_opt_in_requires_matching_clean_build(self):
         executable = Path(sys.executable)
         receipt = dict(target=fleet['RUST'], mode='selection', **{'class': 'qualifying'},
