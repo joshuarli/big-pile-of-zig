@@ -9660,6 +9660,25 @@ test "callback loop control reports only the originating diagnostic" {
 }
 
 
+test "regex explicit Unicode classes and invalid dynamic class diagnostics" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\for character in ["é", "９", "𐐀", "²", "Ⅷ", "_"] {
+        \\  assert ! rx"(?u)\$\(eval\b".matches("$(eval" + character + " x)")
+        \\}
+        \\assert rx"(?u)\$\(eval\b".matches("$(eval\u{301} x)")
+        \\assert rx"(?u)\s+".replace("test\u{1f}lint", with: " ") == "test lint"
+        \\assert rx"(?u)\w+".find("!é²")[0] == {start: 1, end: 5, text: "é²"}
+        \\let pkg = regex.compile(r"(?ui)\A(?:^clang-\d+$)\z")?
+        \\assert pkg.matches("CLANG-٣")
+        \\assert ! pkg.matches("CLANG-²")
+        \\assert regex.compile(r"(?ui)\A(?:^[)\z") is Err(_)
+        \\assert regex.compile(r"(?u)\A(?:^[)\z") is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "regex lookaround agrees across literals, dynamic compilation and cached searches" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

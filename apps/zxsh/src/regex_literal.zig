@@ -1,7 +1,7 @@
 const std = @import("std");
 const regex = @import("regex");
 
-const options: regex.Options = .{ .lookaround = true, .finite_backreference = true };
+const options: regex.Options = .{ .lookaround = true, .finite_backreference = true, .python_classes = true };
 
 pub fn compile(gpa: std.mem.Allocator, pattern: []const u8) regex.CompileError!regex.Regex {
     return regex.Regex.compile(gpa, pattern, options);

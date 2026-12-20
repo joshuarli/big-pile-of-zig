@@ -10,6 +10,7 @@
 const std = @import("std");
 const utf8 = @import("../utf8.zig");
 const xenoglyph = @import("xenoglyph");
+const python = @import("../python_classes.zig");
 const Look = @import("../Hir.zig").Look;
 
 pub fn holds(look: Look, haystack: []const u8, at: usize) bool {
@@ -29,6 +30,13 @@ pub fn holds(look: Look, haystack: []const u8, at: usize) bool {
         .word_unicode => unicodeWordBefore(haystack, at) != unicodeWordAfter(haystack, at),
         .not_word_unicode => decodesBefore(haystack, at) and decodesAfter(haystack, at) and
             unicodeWordBefore(haystack, at) == unicodeWordAfter(haystack, at),
+        .word_python => python.isWord(decodeBefore(haystack, at)) != python.isWord(decodeAfter(haystack, at)),
+        .not_word_python => decodesBefore(haystack, at) and decodesAfter(haystack, at) and
+            python.isWord(decodeBefore(haystack, at)) == python.isWord(decodeAfter(haystack, at)),
+        .word_start_python => !python.isWord(decodeBefore(haystack, at)) and python.isWord(decodeAfter(haystack, at)),
+        .word_end_python => python.isWord(decodeBefore(haystack, at)) and !python.isWord(decodeAfter(haystack, at)),
+        .word_start_half_python => decodesBefore(haystack, at) and !python.isWord(decodeBefore(haystack, at)),
+        .word_end_half_python => decodesAfter(haystack, at) and !python.isWord(decodeAfter(haystack, at)),
         .word_ecma_folded => ecmaWordBefore(haystack, at) != ecmaWordAfter(haystack, at),
         .not_word_ecma_folded => ecmaWordBefore(haystack, at) == ecmaWordAfter(haystack, at),
         .word_start_ascii => !asciiWordBefore(haystack, at) and asciiWordAfter(haystack, at),

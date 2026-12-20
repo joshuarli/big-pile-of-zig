@@ -4,8 +4,9 @@ dialect: Dialect = .rust,
 /// Classes and `.` over code points, and Unicode classes and case folding; false: ASCII's.
 unicode: bool = true,
 /// Rust regex-lite semantics: match scalars with ASCII shorthands, boundaries and folding.
-/// The Rust `u` flag has no effect in this mode.
 regex_lite: bool = false,
+/// XSH opts in to Python classes and boundaries under an explicit `u` flag.
+regex_lite_python_classes: bool = false,
 /// XSH's lookahead and fixed-width lookbehind extension to regex-lite.
 regex_lite_lookaround: bool = false,
 regex_lite_finite_reference: bool = false,
