@@ -1324,6 +1324,11 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .list_extend, .a = list_result, .b = value });
             } else try self.appendPipelineItem(list_result, value);
         }
+        const matched = if (self.facts.map_pipelines.get(last.id).?.mode == .first_match) blk: {
+            const exit = self.here();
+            try self.emit(.{ .op = .jump });
+            break :blk exit;
+        } else ir.none;
         const full = if (take_count != null) blk: {
             try self.emit(.{ .op = .inc, .a = produced, .b = produced, .span = where });
             break :blk try self.pipelineLimit(produced, maximum);
@@ -1347,6 +1352,7 @@ const Lowerer = struct {
         } else if (bounded) try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
         try self.emit(.{ .op = .jump, .a = top });
         if (bounded) self.body.items[bound_branch].c = self.here();
+        if (matched != ir.none) self.body.items[matched].a = self.here();
         if (take_count != null) {
             self.body.items[empty].c = self.here();
             self.body.items[full].c = self.here();
@@ -6389,7 +6395,7 @@ const Lowerer = struct {
             },
             .pipeline => |pipeline| {
                 const completion = self.facts.map_pipelines.get(e.id).?;
-                if (completion.mode == .produce) return self.listPipeline(e, null);
+                if (completion.mode == .produce or completion.mode == .first_match) return self.listPipeline(e, null);
                 std.debug.assert(completion.mode == .count_empty);
                 const source = try self.expr(pipeline.iterable);
                 const length = try self.temp(.int);

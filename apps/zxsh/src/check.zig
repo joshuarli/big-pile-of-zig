@@ -593,7 +593,7 @@ const ProjectionSite = union(enum) { declaration: Span, application: Span, write
 const CallbackUse = union(enum) { value, pure_statement, proc_statement, propagation, proc_tail: Type };
 const CallbackForwarding = enum { direct, forwarded, effect_outside_scheme, refused };
 const ValuePosition = enum { expression, proc_completion, scope_body };
-pub const MapPipeline = struct { item: u32, mode: enum { complete, count_empty, produce } };
+pub const MapPipeline = struct { item: u32, mode: enum { complete, count_empty, produce, first_match } };
 pub const KeyStageLayout = struct { item: u32, keys: ?Type = null };
 pub const ParallelLayout = union(enum) { identity, single_worker: u32, workers: u32 };
 const PipelineKeyDomain = enum { sort, count };
@@ -15145,7 +15145,22 @@ const Checker = struct {
             // Callback stages need to stop as soon as first has an item.
             .shape_pipeline => |shape| if (shape.operator != .drop or isStructuredPipeline(unparen(shape.source)))
                 return self.unsupportedTypeExpr(expression, "this stage before pipeline first"),
-            .pipeline, .key_pipeline, .parallel_pipeline, .buffer_adapter =>
+            .pipeline => |pipeline| {
+                if (source != upstream or pipeline.stage != .where or (pipeline.suffix != .none and pipeline.suffix != .take))
+                    return self.unsupportedTypeExpr(expression, "this stage before pipeline first");
+                const iterable = pipeline.iterable;
+                const list = if (iterable.kind == .take_stream) iterable.kind.take_stream.source else iterable;
+                if (isStructuredPipeline(unparen(list)) or self.namedStreamProducer(list) != null)
+                    return self.unsupportedTypeExpr(expression, "this stage before pipeline first");
+                const filtered = try self.checkExpr(source);
+                if (filtered == .poison) return .poison;
+                if (!self.isList(self.facts.types[list.id]) or self.facts.range_collections.contains(list.id))
+                    return self.unsupportedTypeExpr(expression, "this stage before pipeline first");
+                // A trailing take consumes its own quota before first observes the list.
+                if (pipeline.suffix == .none) self.facts.map_pipelines.getPtr(source.id).?.mode = .first_match;
+                return self.facts.table.result(self.arena, self.itemOf(filtered));
+            },
+            .key_pipeline, .parallel_pipeline, .buffer_adapter =>
                 return self.unsupportedTypeExpr(expression, "this stage before pipeline first"),
             else => {},
         };
