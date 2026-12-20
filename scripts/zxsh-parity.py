@@ -3965,7 +3965,8 @@ def promotion_controls(directory: Path) -> dict:
     for binary in binaries.iterdir():
         binary.write_bytes(b'changed')
         changed = candidate_record(tool, 'build', 'native')
-        controls[f'frontier-{binary.name}-drift'] = (candidate_record(tool, 'build', 'frontier'), changed)
+        frontier_candidate = candidate_record(tool, 'build', 'frontier')
+        controls[f'frontier-{binary.name}-drift'] = (frontier_candidate == changed != expected['candidate'], True)
         controls[f'promotion-{binary.name}-drift'] = (check(dict(second, candidate=changed)), set())
         binary.write_text(binary.name, encoding='utf-8')
     for label, changes in {
