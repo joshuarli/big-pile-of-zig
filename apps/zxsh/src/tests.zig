@@ -1214,6 +1214,43 @@ test "Result comparisons diagnose the wrapped operand instead of the plain value
     }
 }
 
+test "a Result used as an environment overlay suggests unwrapping only a compatible payload" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "type Rec = {name: Str}\nproc get() -> Result[Rec, Error] { return {name: \"a\"} }\n",
+        "proc get() -> Result[Int, Error] { return 1 }\n",
+    }, 0..) |prefix, i| {
+        const source = try std.mem.concat(arena, u8, &.{ prefix, "let job = get()\nenv (job) { print hi }\n" });
+        const result = try zxsh.prepare(arena, "test.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+        const diagnostic = result.rejected.diagnostics[0];
+        try testing.expectEqualStrings("check.context-scope-input", diagnostic.code);
+        try testing.expectEqualStrings("job", result.rejected.source.slice(diagnostic.span));
+        if (i == 0) {
+            try testing.expectEqualStrings("unwrap it with `job?` (propagate), `job ?? fallback` (recover), or `match`", diagnostic.help.?);
+        } else try testing.expect(diagnostic.help == null);
+    }
+}
+
+test "a record Result beside its payload or null uses the value type name" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const prefix = "type Rec = {name: Str}\nproc get() -> Result[Rec, Error] { return {name: \"a\"} }\nlet job = get()\n";
+    for ([_][]const u8{ "let copy: Rec = job\n", "if job == null { print missing }\n" }, 0..) |suffix, i| {
+        const source = try std.mem.concat(arena, u8, &.{ prefix, suffix });
+        const result = try zxsh.prepare(arena, "test.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+        const diagnostic = result.rejected.diagnostics[0];
+        try testing.expectEqualStrings("check.type-mismatch", diagnostic.code);
+        try testing.expect(std.mem.indexOf(u8, if (i == 0) diagnostic.label else diagnostic.message, "Result[Record, Error]") != null);
+    }
+}
+
 test "arithmetic reports the Result operand on either side" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

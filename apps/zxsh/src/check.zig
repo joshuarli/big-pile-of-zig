@@ -5586,6 +5586,9 @@ const Checker = struct {
 
     fn typeNameBeside(self: *Checker, t: Type, other: Type) error{OutOfMemory}![]const u8 {
         const view = self.facts.table.view();
+        if (self.resultItem(t)) |item| {
+            if (view.isRecord(item) and !self.isResultType(other)) return self.valueTypeName(t);
+        }
         if (view.isRecord(t) and view.isRecord(other)) {
             var output: std.Io.Writer.Allocating = .init(self.diags.arena);
             output.writer.writeByte('{') catch return error.OutOfMemory;
@@ -9997,8 +10000,7 @@ const Checker = struct {
                 return false;
             }
             if (ty != .path and ty != .rel_path and ty != .str) {
-                const message = "cwd scope requires Path or Str";
-                try self.err("check.context-scope-input", message, record.span, message);
+                try self.rejectScopeInput(record.span, ty, .cwd);
                 return false;
             }
             return true;
@@ -10032,6 +10034,10 @@ const Checker = struct {
         if (record.kind != .record) {
             const ty = try self.checkExpr(record);
             if (ty == .poison) return false;
+            if (self.resultItem(ty) != null) {
+                try self.rejectScopeInput(record.span, ty, .env);
+                return false;
+            }
             const desc = self.facts.table.desc(ty);
             if (desc == .record) {
                 for (desc.record) |field| {
@@ -10070,6 +10076,24 @@ const Checker = struct {
     fn literalIsEnvAbsence(value: *const ast.Expr) bool {
         const literal = unparen(value);
         return literal.kind == .null or (literal.kind == .list and literal.kind.list.len == 0);
+    }
+
+    fn rejectScopeInput(self: *Checker, span: Span, ty: Type, scope: enum { cwd, env, within }) error{OutOfMemory}!void {
+        const message: []const u8 = switch (scope) {
+            .cwd => "cwd scope requires Path or Str",
+            .env => "environment overlay requires a Record or string-keyed Map",
+            .within => "`within` requires a Duration",
+        };
+        var finding: diag.Diagnostic = .{ .code = "check.context-scope-input", .message = message, .span = span, .label = message };
+        if (self.resultItem(ty)) |item| {
+            const fits = switch (scope) {
+                .cwd => item == .path or item == .rel_path or item == .str,
+                .env => item == .erased_record or self.facts.table.view().isRecord(item) or self.facts.table.desc(item) == .map,
+                .within => item == .duration,
+            };
+            if (fits) finding.help = try self.resultUnwrapHelp(self.operandSubject(span), item);
+        }
+        try self.diags.add(finding);
     }
 
     fn checkEnvOverlayValue(self: *Checker, value: *const ast.Expr, overlay: Span) error{OutOfMemory}!bool {
@@ -13960,8 +13984,7 @@ const Checker = struct {
                     if (self.facts.table.desc(ty) == .variable) {
                         try self.unifyTypes(.duration, ty, scope.limit.span);
                     } else {
-                        const message = "`within` requires a Duration";
-                        try self.err("check.context-scope-input", message, scope.limit.span, message);
+                        try self.rejectScopeInput(scope.limit.span, ty, .within);
                     }
                 }
                 const saved = self.ctx.within_scope;
@@ -24565,7 +24588,7 @@ const Checker = struct {
         if (other == .poison or self.isResultType(other) or table.isOpen(result) or table.isOpen(other)) return false;
         if (other != .null and !table.assignable(other, item)) return false;
         const subject = self.operandSubject(span);
-        const shown_result = try self.typeName(result);
+        const shown_result = try self.typeNameBeside(result, other);
         const message = if (other == .null)
             try self.diags.fmt("`{s}` is a {s}, not an optional", .{ subject, shown_result })
         else
