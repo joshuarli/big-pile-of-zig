@@ -346,6 +346,15 @@ pub const Expr = struct {
         return binary.op.isMembership() and binary.rhs.kind == .list and binary.rhs.kind.list.len == 0;
     }
 
+    /// Constructor patterns share payload syntax but resolve their names
+    /// differently for Tree(...), k.Tree(...) and .Tree(...).
+    pub fn patternArguments(self: *const Expr) ?struct { args: []const *Expr, named: []const NamedArg } {
+        return switch (self.kind) {
+            inline .call, .method, .variant_payload => |pattern| .{ .args = pattern.args, .named = pattern.named },
+            else => null,
+        };
+    }
+
     pub fn eachUsesCallback(self: *const Expr) bool {
         if (self.kind != .pipeline or self.kind.pipeline.stage != .each) return false;
         const pipeline = self.kind.pipeline;

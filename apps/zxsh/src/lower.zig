@@ -2481,8 +2481,16 @@ const Lowerer = struct {
         return converted;
     }
 
+    fn enumConstant(self: *Lowerer, ty: ir.Type, variant: u32) Error!u32 {
+        const slot = try self.temp(ty);
+        try self.ints.append(self.arena, variant);
+        try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+        return slot;
+    }
+
     fn enumPayload(self: *Lowerer, e: *const ast.Expr, variant: u32, args: []const *ast.Expr) Error!u32 {
         const ty = self.typeOf(e);
+        if (args.len == 0) return self.enumConstant(ty, variant);
         const fields = self.facts.table.desc(ty).enumeration.payloads.?[variant];
         const values = try self.arena.alloc(u32, args.len);
         // The constructor validates the payload after every operand has run.
@@ -4640,10 +4648,7 @@ const Lowerer = struct {
                 const index = for (variants, 0..) |variant, i| {
                     if (std.mem.eql(u8, variant, name)) break i;
                 } else unreachable;
-                const slot = try self.temp(ty);
-                try self.ints.append(self.arena, @intCast(index));
-                try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
-                return slot;
+                return self.enumConstant(ty, @intCast(index));
             },
             .variant_payload => |payload| {
                 if (self.facts.enum_constructors.get(e.id)) |variant| {
@@ -8135,12 +8140,9 @@ const Lowerer = struct {
                         for (failures[0..count]) |failed| self.body.items[failed].c = self.here();
                         continue;
                     };
-                    if (ordinal != null and (dynamic_enum != null or (shape != null and (shape.?.kind == .call or shape.?.kind == .method)))) {
-                        const args: []const *ast.Expr = if (shape) |value| switch (value.kind) {
-                            .call => |call| call.args,
-                            .method => |method| method.args,
-                            else => &.{},
-                        } else &.{};
+                    const payload = if (shape) |value| value.patternArguments() else null;
+                    if (ordinal != null and (dynamic_enum != null or payload != null)) {
+                        const args: []const *ast.Expr = if (payload) |fields| fields.args else &.{};
                         var checks = args.len + 2;
                         for (args) |arg| if (arg.kind == .list) {
                             checks += arg.kind.list.len;

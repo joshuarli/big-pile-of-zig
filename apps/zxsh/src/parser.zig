@@ -2528,12 +2528,7 @@ const Parser = struct {
                                 self.key_item = saved_item;
                                 self.explicit_item = saved_explicit;
                             }
-                            const parsed = try self.parsePostfix();
-                            if (parsed.kind == .variant_payload) {
-                                const payload = parsed.kind.variant_payload;
-                                parsed.kind = .{ .call = .{ .callee = payload.name, .callee_span = parsed.span, .args = payload.args, .named = payload.named } };
-                            }
-                            break :pattern parsed;
+                            break :pattern try self.parsePostfix();
                         } else return self.unsupported(self.tok.span, "this match pattern");
                         try self.appendScalarMatchPattern(&patterns, pattern);
                     }
@@ -3477,10 +3472,6 @@ const Parser = struct {
                 self.field_before_block = saved;
                 self.key_item = saved_item;
                 self.explicit_item = saved_explicit;
-                if (pattern.kind == .variant_payload) {
-                    const payload = pattern.kind.variant_payload;
-                    pattern.kind = .{ .call = .{ .callee = payload.name, .callee_span = pattern.span, .args = payload.args, .named = payload.named } };
-                }
                 try patterns.append(self.arena, pattern);
                 if (self.tok.tag == .lbrace and (pattern.kind == .field or pattern.kind == .variant)) {
                     try field_patterns.append(self.arena, (try self.parseBindingFields(null)).fields);
@@ -7183,7 +7174,7 @@ const Parser = struct {
         self.field_before_block = saved;
         self.key_item = saved_item;
         self.explicit_item = saved_explicit;
-        if (head.kind != .variant and head.kind != .field) return self.unsupported(head.span, "this `is` pattern");
+        if (head.kind != .variant and head.kind != .variant_payload and head.kind != .field) return self.unsupported(head.span, "this `is` pattern");
         var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
         var fields: ?[]const ast.BindingField = null;
         var end = head.span;

@@ -10239,10 +10239,9 @@ const Checker = struct {
             };
             if (match.pattern_test) if (arm.pattern) |original| {
                 const pattern = unparen(original);
-                const args: []const *ast.Expr = switch (pattern.kind) {
-                    .call => |call| call.args,
-                    .method => |method| method.args,
-                    else => &.{},
+                const args: []const *ast.Expr = if (pattern.patternArguments()) |payload| payload.args else &.{};
+                if (pattern.kind == .variant_payload) for (args) |arg| {
+                    if (arg.kind == .list) return self.unsupportedTypeExpr(arg, "a list inside a target-typed pattern test");
                 };
                 for (args) |arg| if (arg.kind == .name and !std.mem.eql(u8, arg.kind.name, "_")) {
                     const message = "pattern tests cannot bind names; use `_` or a non-binding pattern";
@@ -10830,9 +10829,36 @@ const Checker = struct {
         return true;
     }
 
+    fn rejectUnqualifiedEnumPattern(self: *Checker, subject: Type, name: []const u8, span: Span) error{OutOfMemory}!void {
+        if (try self.enumVariantFamily(name, span)) |local| {
+            const message = try self.diags.fmt("tag pattern `{s}` is for type `{s}`, but value has type `{s}`", .{ name, try self.typeName(local), try self.typeName(subject) });
+            return self.err("check.pattern-type", message, span, message);
+        }
+        const module = self.facts.table.desc(subject).enumeration.module;
+        const bindings = if (self.module == self.scope_module) self.scopes.items[0].items else self.module_top[self.module];
+        var alias: ?[]const u8 = null;
+        for (bindings) |binding| {
+            if (binding.ref != .module or binding.ref.module != module) continue;
+            const visible = self.lookup(binding.name) orelse continue;
+            if (visible.ref != .module or visible.ref.module != module) continue;
+            if (alias == null or std.mem.lessThan(u8, binding.name, alias.?)) alias = binding.name;
+        }
+        if (alias) |prefix| {
+            const message = try self.diags.fmt("enum constructor pattern `{s}` needs qualification", .{name});
+            const label = try self.diags.fmt("use `{s}.{s}(...)` to match this variant", .{ prefix, name });
+            return self.err("check.pattern-type", message, span, label);
+        }
+        const message = "constructor patterns require a Result value";
+        return self.err("check.pattern-type", message, span, message);
+    }
+
     fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool, pattern_condition: bool) error{OutOfMemory}!void {
         const pattern = unparen(original);
         const descriptor = self.facts.table.desc(subject.*);
+        if (pattern.kind == .variant_payload and descriptor != .enumeration and descriptor != .error_family) {
+            _ = try self.patternVariantMiss(pattern.kind.variant_payload.name, subject.*, pattern.span);
+            return;
+        }
         if (descriptor == .failure and pattern.kind == .variant) {
             _ = try self.patternVariantMiss(pattern.kind.variant, subject.*, pattern.span);
             return;
@@ -10941,6 +10967,7 @@ const Checker = struct {
             const name: []const u8 = switch (pattern.kind) {
                 .name => |value| value,
                 .variant => |value| value,
+                .variant_payload => |payload| payload.name,
                 .call => |call| call.callee,
                 .field => |field| field.name,
                 .method => |method| method.name,
@@ -10950,6 +10977,14 @@ const Checker = struct {
                 if (std.mem.eql(u8, variant, name)) break index;
             } else {
                 if (foreign_fields != null) return;
+                if (pattern.kind == .field) {
+                    const message = "unknown error variant pattern";
+                    return self.err("check.pattern-constructor", message, pattern.span, message);
+                }
+                if (pattern.kind == .variant or pattern.kind == .variant_payload) {
+                    _ = try self.patternVariantMiss(name, subject.*, pattern.span);
+                    return;
+                }
                 if (pattern_condition and pattern.kind == .call) {
                     const message = "constructor patterns require a Result value";
                     return self.err("check.pattern-type", message, pattern.span, message);
@@ -10961,13 +10996,15 @@ const Checker = struct {
                 return self.unsupported(pattern.span, "this enum match pattern");
             };
             const subject_fields: []const Type = if (descriptor.enumeration.payloads) |payloads| payloads[ordinal] else &.{};
+            if (pattern.kind == .call and descriptor.enumeration.module != self.module) {
+                try self.rejectUnqualifiedEnumPattern(subject.*, name, pattern.span);
+            }
             const fields = foreign_fields orelse subject_fields;
             const payload_count = fields.len;
             var total = true;
-            if (pattern.kind == .call or pattern.kind == .method) {
-                const args = if (pattern.kind == .call) pattern.kind.call.args else pattern.kind.method.args;
-                const named = if (pattern.kind == .call) pattern.kind.call.named else pattern.kind.method.named;
-                if (named.len != 0 or args.len != payload_count) return self.unsupported(pattern.span, "this enum match pattern");
+            if (pattern.patternArguments()) |payload| {
+                const args = payload.args;
+                if (payload.named.len != 0 or args.len != payload_count) return self.unsupported(pattern.span, "this enum match pattern");
                 var names: std.StringHashMapUnmanaged(void) = .empty;
                 var duplicate = false;
                 for (args, fields) |arg, expected| {
@@ -11073,6 +11110,10 @@ const Checker = struct {
                     try self.facts.scalar_pattern_bindings.put(self.arena, arm, try bindings.toOwnedSlice(self.arena));
                 }
             } else if (payload_count != 0) {
+                if (pattern.kind == .variant) {
+                    const message = try self.diags.fmt("variant `.{s}` has {d} payload value(s); match them as `.{s}(...)`", .{ name, payload_count, name });
+                    return self.err("check.pattern-arity", message, pattern.span, message);
+                }
                 if (pattern.kind == .name and try self.rejectNamedPattern(name, pattern.span, subject.*)) {
                     if (unguarded) self.rejected_pattern_catch_all = true;
                     return;
@@ -13636,8 +13677,8 @@ const Checker = struct {
                     const enumeration = self.facts.table.desc(want).enumeration;
                     for (enumeration.variants, 0..) |variant, index| {
                         if (!std.mem.eql(u8, variant, payload.name)) continue;
-                        const payloads = enumeration.payloads orelse return self.unsupportedTypeExpr(e, "this target-typed enum variant");
-                        return self.enumConstructorCall(e, try self.diags.fmt(".{s}", .{payload.name}), payload.args, payload.named, .{ .ty = want, .variant = @intCast(index), .fields = payloads[index] });
+                        const fields: []const Type = if (enumeration.payloads) |payloads| payloads[index] else &.{};
+                        return self.enumConstructorCall(e, try self.diags.fmt(".{s}", .{payload.name}), payload.args, payload.named, .{ .ty = want, .variant = @intCast(index), .fields = fields });
                     }
                     for (payload.args) |arg| _ = try self.checkExpr(arg);
                     return self.variantMiss(payload.name, expected orelse result_expected, e.span, true);
@@ -23615,7 +23656,14 @@ const Checker = struct {
             const actual = self.facts.table.view().present(want);
             const desc = self.facts.table.desc(actual);
             if (desc == .enumeration) {
-                for (desc.enumeration.variants) |variant| if (std.mem.eql(u8, name, variant)) return actual;
+                for (desc.enumeration.variants, 0..) |variant, index| {
+                    if (!std.mem.eql(u8, name, variant)) continue;
+                    const count = if (desc.enumeration.payloads) |payloads| payloads[index].len else 0;
+                    if (count == 0) return actual;
+                    const message = try self.diags.fmt("variant `.{s}` expects {d} argument(s); call it as `.{s}(...)`", .{ name, count, name });
+                    try self.err("check.arity", message, e.span, message);
+                    return .poison;
+                }
             }
         }
         return self.variantMiss(name, expected, e.span, false);
@@ -25747,6 +25795,9 @@ const Checker = struct {
             }
             if (wanted_desc == .result) {
                 const argument_expr = unparen(call.args[0]);
+                if (argument_expr.kind == .variant_payload or argument_expr.kind == .variant) {
+                    return self.checkArgType(call.args[0], try self.facts.table.errorValue(self.arena), .result_constructor);
+                }
                 const branch = if (self.ctx.result_branch) |site| if (site.expression == e.id) site.span else null else null;
                 if (branch != null or argument_expr.kind == .method or argument_expr.kind == .call or argument_expr.kind == .field or
                     argument_expr.kind == .if_expr or argument_expr.kind == .if_let_expr or

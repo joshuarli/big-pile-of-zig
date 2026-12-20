@@ -3773,6 +3773,70 @@ test "the verifier rejects invalid enum pattern tests" {
     }
 }
 
+test "imported enum payload patterns require a visible alias or a target-typed variant" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "kinds.xsh", .data =
+        \\##! File kinds.
+        \\## A file kind.
+        \\export enum Kind { File, Tree(Int) }
+    });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_MODULE_PATH", root);
+    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
+    const prefix = "use kinds as k\nlet value = k.Tree(3)\n";
+    for ([_][]const u8{
+        "match value {\n Tree(n) => print $n\n else => print \"other\"\n}\n",
+        "if let Tree(n) = value { print $n }\n",
+    }) |tail| {
+        const bad = try std.mem.concat(arena, u8, &.{ prefix, tail });
+        const rejected = (try zxsh.prepareScript(arena, testing.io, &env, path, bad, .run)).prepared;
+        try testing.expect(rejected == .rejected);
+        const problem = rejected.rejected.diagnostics[0];
+        try testing.expectEqualStrings("check.pattern-type", problem.code);
+        try testing.expectEqualStrings("use `k.Tree(...)` to match this variant", problem.label);
+    }
+    const good = prefix ++
+        \\assert value is .Tree(_)
+        \\assert value is .Tree(3)
+        \\assert ! (value is .Tree(4))
+        \\assert ! (k.File is .Tree(3))
+        \\if let .Tree(depth) = value { assert depth == 3 } else { assert false }
+        \\if let k.Tree(depth) = value { assert depth == 3 } else { assert false }
+        \\let file: k.Kind = .File()
+        \\assert file == k.File
+        \\enum State { One, Two }
+        \\let first: State = .One()
+        \\assert first == One
+    ;
+    const checked = (try zxsh.prepareScript(arena, testing.io, &env, path, good, .run)).prepared;
+    try testing.expect(checked == .program);
+    const status, const stderr = try execute(arena, checked.program.ir);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("", stderr);
+    var changed = try Mutable.init(arena, checked.program.ir);
+    changed.code[changed.find(0, .enum_field)].c = 0;
+    try expectRejected(arena, changed.program(), "bad enum field");
+}
+
+test "enum pattern diagnostics distinguish unknown, ambiguous and binding variants" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const prefix = "enum Kind { File, Tree(Int) }\nlet item = Tree(2)\n";
+    try expectFirstCode(arena, prefix ++ "let value: Kind = .Tree\n", "check.arity");
+    try expectFirstCode(arena, prefix ++ "let ok = item is .Tree\n", "check.pattern-arity");
+    try expectFirstCode(arena, prefix ++ "let ok = item is .Tree(depth)\n", "check.pattern-test-binding");
+    try expectFirstCode(arena, prefix ++ "let ok = item is .Missing(_)\n", "check.inferred-variant");
+    try expectFirstCode(arena, prefix ++ "let unknown: Any = item\nlet ok = unknown is .Tree(_)\n", "check.inferred-variant");
+    try expectFirstCode(arena, "let c: archive.Compression = .Gzip\nmatch c { archive.Compression.Nope => print \"no\"\n else => print \"other\" }\n", "check.pattern-constructor");
+    try expectFirstCode(arena, "proc check() -> Result[Unit] { return Err(.Failed(\"why\")) }\n", "check.inferred-variant");
+}
+
 test "the verifier rejects invalid enum payload projections" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
