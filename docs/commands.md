@@ -339,9 +339,15 @@ docker exec "$ZXSH_PARITY_FIXTURE_CONTAINER" sh -ec \
 ```
 
 From the clean checkout root, run the suite as the non-root container user
-`compat` (uid 1000), so fixture outcomes match the parity gate environment:
-`TMPDIR=/tmp ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS`,
-then pass the events and a provenance JSON recording the pinned revision, lockfile and
+`compat` (uid 1000). Set `scratch` to an absolute, writable directory in the
+workspace's `.work/tmp`. XSH's consolidation tests reject artifacts under
+`/tmp`. Record the actual directory in the reference provenance.
+
+```sh
+TMPDIR="$scratch" ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS
+```
+
+Pass the events and a provenance JSON recording the pinned revision, lockfile and
 `Dockerfile.test` hashes, container image digest, toolchain and environment to
 `python3 -I scripts/zxsh-inventory.py --xsht ... --linux-events EVENTS --reference-provenance PROVENANCE.json`.
 Linux native receipts require that provenance and the `xsh-test-helper` hash;

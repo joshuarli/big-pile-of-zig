@@ -8,43 +8,64 @@
     "skipped": 340,
     "timed_out": 0
   },
-  "events_sha256": "1d18012b5da2fa73334a470b8d6078e2c4376d0ef6e8b07534d0fc6c33c7443e",
+  "events_sha256": "d8ee9c3dc6bbadb1a678e2eb97ce6d9058928974859a2374018557be49a7eeb7",
   "platform": "linux-x86-64-musl",
   "provenance": {
     "build": {
       "cargo_lock_sha256": "e0765d6835cd83518014a265136dceee11d038600ab79793be6c399735e0e3c0",
       "command": "cargo build --locked --profile verification --target x86_64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper",
+      "container_image": "bpoz-xsh-test:065c8f98",
+      "container_image_digest": "sha256:1aeaffd7d0b87a93a9df1afa79432c7147386c8281bf73951cebb965c96884a0",
+      "container_platform": "linux/amd64",
+      "date": "2026-12-20",
       "dockerfile": "Dockerfile.test",
       "dockerfile_sha256": "75fa99cfa52516740402b84dc4bcfeb93a80ccb8498779468e4326fada4ec436",
       "environment": {
-        "HOME": "/home/josh"
+        "CARGO_BUILD_JOBS": "3",
+        "CARGO_INCREMENTAL": "0",
+        "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER": "rust-lld",
+        "HOME": "/root",
+        "TMPDIR": "/home/josh/repos/big-pile-of-zig/.work/tmp"
       },
       "profile": "verification",
-      "source": "clean detached git worktree at 6aa5a740ab1fb218bad6ec161c96edbfda9d99c8",
+      "source": "clean detached git checkout at 6aa5a740ab1fb218bad6ec161c96edbfda9d99c8",
       "target": "x86_64-unknown-linux-musl"
     },
     "environment": {
-      "host": "native Linux x86_64 (musl toolchain), not the qualification container",
+      "container_start_command": "sh -ec 'apk add --no-cache openssl=3.5.10-r0; exec tail -f /dev/null'",
+      "container_user": "compat (uid 1000, gid 1000)",
+      "libc": "musl 1.2.6-r3",
       "native_run": {
         "command": "TMPDIR=/home/josh/repos/big-pile-of-zig/.work/tmp/provisional-6aa5a740 ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS",
-        "container": "bpoz-linux-fixtures (bpoz-xsh-test:065c8f98 image, openssl 3.5.10-r0)",
-        "cwd": "repository root (detached worktree at 6aa5a740ab1fb218bad6ec161c96edbfda9d99c8)",
-        "user": "compat (uid 1000, gid 1000) in bpoz-linux-fixtures container"
-      }
+        "cwd": "repository root",
+        "home": "/home/compat",
+        "scratch": "writable directory on the workspace filesystem outside /tmp",
+        "tmpdir": "/home/josh/repos/big-pile-of-zig/.work/tmp/provisional-6aa5a740",
+        "umask": "0022",
+        "user": "compat (uid 1000, gid 1000)"
+      },
+      "os": "Alpine Linux 3.24.2",
+      "umask": "0022"
     },
     "revision": "6aa5a740ab1fb218bad6ec161c96edbfda9d99c8",
     "toolchain": {
-      "cargo": "cargo 1.99.0-nightly (3efb1f477 2026-07-17)",
+      "ar": "/usr/local/bin/llvm-ar",
+      "cargo": "cargo 1.102.0-nightly (c07ac2c4d 2026-11-06)",
+      "cc": "/usr/bin/clang-23",
       "host": "x86_64-unknown-linux-musl",
-      "llvm": "22.1.8",
-      "rustc": "rustc 1.99.0-nightly (9f36de775 2026-07-19)",
-      "rustc_commit": "9f36de775bc636c8e88c31a173c2bcb6995956a0"
+      "libclang_path": "/opt/llvm/lib",
+      "library_path": "/opt/llvm/lib",
+      "linker": "rust-lld",
+      "llvm": "23.1.5",
+      "ranlib": "/usr/bin/ranlib",
+      "rustc": "rustc 1.102.0-nightly (5b7b37aef 2026-11-08)",
+      "rustc_commit": "5b7b37aefcb5b2fba3c2392bc9065b9e4602d494"
     }
   },
   "revision": "6aa5a740ab1fb218bad6ec161c96edbfda9d99c8",
   "selected": 17829,
   "tests_sha256": "97ed2f301ae0a2636825c65d9dd99dae673d17c992edda13d297977fd27a9032",
-  "xsh_sha256": "bf3165ac79c1d7e64e13001709b9b496ef277032b09edc40d4bbea434d311a73",
-  "xsh_test_helper_sha256": "c319e3d80b2642a2e0014e3f543b49ce305e85d617bb7b1990cbaafe95b1a30e",
-  "xsht_sha256": "d69129d1b7b8789c97770f84a6b66f893e84ebe02826f14546454b61f02a1531"
+  "xsh_sha256": "3287e6b162d311e256074773ef5e2ba5c9d9f39dbeb1839d8ee1c9f248583e34",
+  "xsh_test_helper_sha256": "8e5b36950f1ba903715962e597c4e4c7a5d6a08c0ade6df095133446c276051b",
+  "xsht_sha256": "0ff6b21691ebf308fc036db54ca31915f60fc1f3eb64af1935e09b4791c7d5ab"
 }
