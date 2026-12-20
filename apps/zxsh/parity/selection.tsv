@@ -4740,6 +4740,8 @@ local/bpoz284-range-capacity-repropagate	local:cases/bpoz284/range-capacity-repr
 local/bpoz284-sigpipe-child-disposition	local:cases/bpoz284/sigpipe-child-disposition.xsh	[]
 local/bpoz285-identity-records	local:cases/bpoz285/identity-records.xsh	[]
 local/bpoz285-unix-id	local:cases/bpoz285/unix-id.xsh	[]
+local/unix-id-annotation	local:cases/unix-id-annotation.xsh	[]
+local/optional-try-diagnostic	local:cases/optional-try-diagnostic.xsh	[]
 local/bpoz285-user-lookup-missing	local:cases/bpoz285/user-lookup-missing.xsh	[]
 local/bpoz285-user-by-uid-missing	local:cases/bpoz285/user-by-uid-missing.xsh	[]
 local/bpoz285-group-by-gid-missing	local:cases/bpoz285/group-by-gid-missing.xsh	[]

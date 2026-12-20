@@ -3603,6 +3603,8 @@ const linux_records = [_]struct { name: []const u8, fields: []const ShapeField }
 };
 
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "UnixId")) return try shapeType(&unix_id_fields, table, arena);
+    if (std.mem.eql(u8, name, "UnixGroupId")) return try shapeType(&unix_group_id_fields, table, arena);
     if (std.mem.eql(u8, name, "ProcessEntry")) {
         const entry = try shapeType(&process_entry_fields, table, arena);
         return entry;

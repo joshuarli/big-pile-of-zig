@@ -22358,6 +22358,10 @@ const Checker = struct {
                 if (try self.liftImplicitUnitResult(inner)) |result| return self.checkPropagationType(result, e.span);
             }
             if (e.guarded_method_span == null and self.plainPostfixOperand(ty)) return self.plainPropagation(e, ty);
+            if (e.guarded_method_span == null and self.facts.table.view().isOptional(ty)) {
+                try self.rejectTryOnPlainValue(e.span, ty, inner, true);
+                return .poison;
+            }
             if (self.ctx.retry_attempt) |attempt| {
                 if (attempt.expected_item) |want| if (isErrorConstructor(operand)) {
                     const joined = try self.checkPropagationType(ty, e.span);
@@ -24293,7 +24297,8 @@ const Checker = struct {
     /// `check.try-result`: `?` on a value of type `ty`. A written `?` offers
     /// dropping it, as an edit unless its operand is parenthesized.
     fn rejectTryOnPlainValue(self: *Checker, span: Span, ty: Type, inner: ?*const ast.Expr, written: bool) error{OutOfMemory}!void {
-        const message = "`?` can be applied only to Result values";
+        const optional = self.facts.table.view().isOptional(ty);
+        const message = if (optional) "`?` does not apply to a value that may be null" else "`?` can be applied only to Result values";
         const shown = try self.typeName(ty);
         const called = if (inner) |operand| operand.kind == .call else false;
         var finding: diag.Diagnostic = .{
@@ -24301,7 +24306,10 @@ const Checker = struct {
             .message = message,
             .span = span,
             .label = try self.diags.fmt("this {s} has type {s}, not Result", .{ if (called) "call" else "value", shown }),
-            .note = try self.diags.fmt("the rule: `?` unwraps a Result, giving its value or handing its error to the caller; a value of type {s} holds no failure to unwrap", .{shown}),
+            .note = if (optional)
+                try self.diags.fmt("the rule: `?` unwraps a Result, giving its value or handing its error to the caller, and leaves a plain value as it is; a value of type {s} may be null, so handle the null with `??` or `?.`", .{shown})
+            else
+                try self.diags.fmt("the rule: `?` unwraps a Result, giving its value or handing its error to the caller; a value of type {s} holds no failure to unwrap", .{shown}),
         };
         const text = self.source.slice(span);
         if (written and text.len > 1 and text[text.len - 1] == '?') {
