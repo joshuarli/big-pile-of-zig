@@ -513,13 +513,19 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
     const table: ir.types.View = .{ .descs = p.types };
     if (table.malformed()) |reason| return .{ .function = 0, .inst = ir.none, .reason = reason };
     for (p.code) |inst| {
-        if (inst.op != .host_call or inst.c != @intFromEnum(host.Call.codec_read)) continue;
+        if (inst.op != .host_call) continue;
+        const call = std.enums.fromInt(host.Call, inst.c) orelse continue;
+        const signature = call.signature();
+        if (signature.failure != .codec and !signature.readsCodec()) continue;
         const codec = @import("host_codec_sequence.zig");
+        var found = false;
         for (p.types, 0..) |desc, index| {
             if (!codec.isErrorFamily(table, @enumFromInt(index))) continue;
+            if (found) return .{ .function = 0, .inst = ir.none, .reason = "duplicate CodecError family" };
             if (!codec.validErrorLayout(table, desc.error_family)) return .{ .function = 0, .inst = ir.none, .reason = "invalid CodecError layout" };
-            break;
-        } else return .{ .function = 0, .inst = ir.none, .reason = "missing CodecError for codec.read" };
+            found = true;
+        }
+        if (!found) return .{ .function = 0, .inst = ir.none, .reason = "missing CodecError for codec operation" };
         break;
     }
     if (p.cli == null and p.cli_entries.len != 0) return .{ .function = 0, .inst = ir.none, .reason = "cli entries without parameters" };

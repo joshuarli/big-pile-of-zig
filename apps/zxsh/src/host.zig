@@ -898,6 +898,12 @@ pub const Signature = struct {
     pub fn forbidsPure(signature: Signature) bool {
         return signature.impure or signature.effects.len != 0;
     }
+
+    pub fn readsCodec(signature: Signature) bool {
+        if (signature.owner != .module or !std.mem.eql(u8, signature.name, "read")) return false;
+        return std.mem.eql(u8, signature.module, "codec") or std.mem.eql(u8, signature.module, "toml") or
+            std.mem.eql(u8, signature.module, "csv") or std.mem.eql(u8, signature.module, "json");
+    }
 };
 
 pub fn codecSchemaCall(call: Call) bool {
@@ -2365,8 +2371,8 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .json_encode_lines = .{ .owner = .module, .module = "json", .name = "encode_lines", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "values", .arg = .any_list }} },
     .json_write_lines = .{ .owner = .module, .module = "json", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "values", .arg = .json_list } } },
     .toml_declared_keys = .{ .owner = .module, .module = "toml", .name = "declared_keys", .output = .str_list, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "path", .arg = .str_list, .optional = true } } },
-    .toml_decode = .{ .owner = .module, .module = "toml", .name = "decode", .output = .any, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
-    .toml_encode = .{ .owner = .module, .module = "toml", .name = "encode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{
+    .toml_decode = .{ .owner = .module, .module = "toml", .name = "decode", .output = .any, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
+    .toml_encode = .{ .owner = .module, .module = "toml", .name = "encode", .output = .str, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "value", .arg = .any },
         .{ .name = "source", .arg = .optional_str, .optional = true, .labeled = true },
     } },
@@ -3907,9 +3913,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
 pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     const payload = try outputType(signature.output, table, arena);
     if (!signature.fallible) return payload;
-    if (signature.owner == .module and std.mem.eql(u8, signature.name, "read") and
-        (std.mem.eql(u8, signature.module, "codec") or std.mem.eql(u8, signature.module, "csv") or std.mem.eql(u8, signature.module, "json")))
-        _ = try codec_sequence.errorType(table, arena);
+    if (signature.readsCodec()) _ = try codec_sequence.errorType(table, arena);
     return signature.failure.resultType(payload, table, arena);
 }
 
