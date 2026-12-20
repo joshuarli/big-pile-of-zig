@@ -1314,6 +1314,7 @@ def source_state(directory: Path) -> SourceState:
 
 
 CandidateOrigin = Literal['none', 'build', 'supplied']
+ReceiptMode = Literal['native', 'frontier', 'frontier-control', 'self-test', 'sweep', 'selection']
 
 
 def run_class(target: str, reference_provenance: dict | None, source: SourceState, origin: CandidateOrigin) -> str:
@@ -1324,11 +1325,19 @@ def run_class(target: str, reference_provenance: dict | None, source: SourceStat
     return 'qualifying' if qualifies else 'exploratory'
 
 
+def candidate_record(tool: Path, origin: CandidateOrigin, mode: ReceiptMode) -> dict[str, str]:
+    record = {'path': str(tool), 'sha256': digest(tool), 'origin': origin}
+    if mode == 'native' and origin == 'build':
+        record['zxsh_sha256'] = digest(tool.with_name('zxsh'))
+        record['xsh_test_helper_sha256'] = digest(tool.with_name('xsh-test-helper'))
+    return record
+
+
 class Receipt:
     """What a run compared, with what, and what it found. Written before the
     run directory is removed; failing evidence is copied beside it."""
 
-    def __init__(self, mode: str, target: str, reference: Path, reference_provenance: dict | None,
+    def __init__(self, mode: ReceiptMode, target: str, reference: Path, reference_provenance: dict | None,
                  candidate: Path | None, case_set: str, origin: CandidateOrigin):
         self.started = datetime.datetime.now(datetime.timezone.utc)
         self.run_id = self.started.strftime('%Y%m%dT%H%M%SZ') + f'-{mode}-{os.getpid()}'
@@ -1347,7 +1356,7 @@ class Receipt:
             'diagnostics': DIAGNOSTICS,
             'reference': {'path': str(reference), 'sha256': digest(reference), 'provenance': reference_provenance},
             'fixture_tools': describe_fixture_tools(fixture_tools()),
-            'candidate': None if candidate is None else {'path': str(candidate), 'sha256': digest(candidate), 'origin': origin},
+            'candidate': None if candidate is None else candidate_record(candidate, origin, mode),
             'counts': {},
             'cases': [],
         }
@@ -1390,6 +1399,11 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def staging_checkout() -> Path:
+    common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+    return (common.parent if common.name == '.git' else ROOT).resolve()
+
+
 def new_run_dir(directory: Path | None) -> Path:
     """Where run directories go: under the main checkout, also from a linked
     worktree, so that a path a test builds below its root is as long wherever
@@ -1401,9 +1415,7 @@ def new_run_dir(directory: Path | None) -> Path:
     if override := os.environ.get('ZXSH_PARITY_RUN_ROOT'):
         root = Path(override).resolve()
     else:
-        common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
-        main = common.parent if common.name == '.git' else ROOT
-        root = main / '.work' / 'tmp' / 'zxsh-parity'
+        root = staging_checkout() / '.work' / 'tmp' / 'zxsh-parity'
     root.mkdir(parents=True, exist_ok=True)
     return Path(tempfile.mkdtemp(prefix='run.', dir=root))
 
@@ -1429,8 +1441,7 @@ def check_native_socket_path(run_dir: Path) -> None:
 def new_native_run_dir(directory: Path | None, platform: str) -> Path:
     if platform != LINUX:
         return new_run_dir(directory)
-    common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
-    checkout = (common.parent if common.name == '.git' else ROOT).resolve()
+    checkout = staging_checkout()
     override = os.environ.get('ZXSH_PARITY_RUN_ROOT')
     parent = (directory or (Path(override) if override else checkout / '.work')).resolve()
     if not parent.is_relative_to(checkout):
@@ -2414,7 +2425,7 @@ def promote_native(target: str, names: list[str]) -> int:
         'fixture_tools': describe_fixture_tools(fixture_tools()),
         'host': {'system': platform.system(), 'release': platform.release(), 'machine': platform.machine()},
         'bpoz': {'revision': revision, 'tree': git(ROOT, 'rev-parse', revision + '^{tree}'), 'dirty': False, 'changes': []},
-        'candidate': {'path': str(tool), 'sha256': digest(tool), 'origin': 'build'},
+        'candidate': candidate_record(tool, 'build', 'native'),
         'reference': {'path': str(reference), 'sha256': digest(reference), 'provenance': reference_provenance(target)},
     }
     recorded = recorded_outcomes(tests)
@@ -3833,7 +3844,7 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     table['passing-drop-written'] = ('dropped' if dropped else 'kept', 'dropped')
     passing.write_text(kept, encoding='utf-8')
     table['passing-whole-file-lost'] = (quietly(lambda: passing_ratchet(set(), [], [], True, passing)), 'lost')
-    table.update(promotion_controls())
+    table.update(promotion_controls(directory))
     failures = 0
     for label, (outcome, expected) in table.items():
         ok = outcome == expected
@@ -3845,8 +3856,13 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     return len(table), failures
 
 
-def promotion_controls() -> dict:
-    expected = {'class': 'qualifying', 'candidate': {'origin': 'build', 'sha256': 'a'}, 'case_set': 'b',
+def promotion_controls(directory: Path) -> dict:
+    binaries = directory / 'candidate'
+    binaries.mkdir()
+    tool = binaries / 'zxsht'
+    for name in ('zxsht', 'zxsh', 'xsh-test-helper'):
+        (binaries / name).write_text(name, encoding='utf-8')
+    expected = {'class': 'qualifying', 'candidate': candidate_record(tool, 'build', 'native'), 'case_set': 'b',
                 'target': 'pin', 'bpoz': {'dirty': False}, 'reference': {'sha256': 'c'}, 'execution': 'fixture'}
     recorded = {'f': {'f::a': 'passed', 'f::b': 'skipped', 'f::c': 'passed', 'f::d': 'passed'}}
     counts = dict.fromkeys(('unsupported', 'rejected', 'needs_environment', 'upstream_race',
@@ -3864,9 +3880,15 @@ def promotion_controls() -> dict:
 
     controls = {'promotion-mixed': (check(second), {'f::a', 'f::b'}),
                 'promotion-lost': (check(second, 'old::id'), set())}
+    for binary in binaries.iterdir():
+        binary.write_bytes(b'changed')
+        changed = candidate_record(tool, 'build', 'native')
+        controls[f'promotion-{binary.name}-drift'] = (check(dict(second, candidate=changed)), set())
+        binary.write_text(binary.name, encoding='utf-8')
     for label, changes in {
         'reused': first, 'exploratory': {'class': 'exploratory'}, 'dirty': {'bpoz': {'dirty': True}},
         'candidate': {'candidate': {'origin': 'supplied'}}, 'pin': {'target': 'other'},
+        'legacy': {'candidate': {'path': str(tool), 'origin': 'build', 'sha256': digest(tool)}},
         'inventory': {'case_set': 'other'}, 'reference': {'reference': {}}, 'fixture': {'execution': 'native'},
         'partial': {'cases': []}, 'duplicate': {'cases': [case, case]}, 'counts': {'counts': dict(counts, passed=2)},
         'missing': {'cases': [dict(case, tests={})]}, 'loss': {'counts': dict(counts, ratchet='lost')},
@@ -3933,10 +3955,11 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
         binary.write_text(binary.name, encoding='utf-8')
         print(f'{"ok  " if ok else "FAIL"} control native-reference-{binary.name}-drift')
         failures += not ok
+    checkout = staging_checkout()
     staging = (
         ('socket-path-too-long', lambda: check_native_socket_path(directory / ('a' * 100)),
          'native staging path cannot fit Unix sockets'),
-        ('outside-checkout', lambda: new_native_run_dir(ROOT.parent, LINUX),
+        ('outside-checkout', lambda: new_native_run_dir(checkout.parent, LINUX),
          'native staging must be inside the Git checkout'),
     )
     for label, check, expected in staging:
@@ -3948,7 +3971,7 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
             ok = False
         print(f'{"ok  " if ok else "FAIL"} control native-staging-{label}')
         failures += not ok
-    setgid_parent = Path(tempfile.mkdtemp(prefix='m', dir=ROOT / '.work'))
+    setgid_parent = Path(tempfile.mkdtemp(prefix='m', dir=checkout / '.work'))
     try:
         setgid_parent.chmod(0o2700)
         try:
@@ -4077,8 +4100,11 @@ def main() -> int:
         case_set = digest(tests) + (' restricted to ' + ','.join(options.native_only) if options.native_only else '')
         if options.witnesses is not None:
             case_set = digest(tests) + f' witnesses of {options.witnesses}'
-        receipt = Receipt('native', target, reference, provenance, tool, case_set,
-                          'build' if options.candidate_from_build else 'supplied')
+        try:
+            receipt = Receipt('native', target, reference, provenance, tool, case_set,
+                              'build' if options.candidate_from_build else 'supplied')
+        except OSError as error:
+            die(f'native: {error}')
         receipt.data['native_platform'] = scope.platform
         try:
             run_dir = new_native_run_dir(options.run_root, scope.platform)
@@ -4097,7 +4123,7 @@ def main() -> int:
         die('--candidate is required')
     if options.self_test and tool is not None:
         candidate = tool
-    mode = 'self-test' if options.self_test else 'sweep' if options.sweep else 'selection'
+    mode: ReceiptMode = 'self-test' if options.self_test else 'sweep' if options.sweep else 'selection'
     if mode == 'sweep':
         case_set = hashlib.sha256('\n'.join(sweep_paths(target)).encode()).hexdigest()
     else:
