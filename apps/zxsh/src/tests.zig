@@ -13447,6 +13447,8 @@ test "guarded keys preserve absence through list emptiness" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const result = try runCounted(state.allocator(),
+        \\let text: Str? = ""
+        \\assert text?.is_empty() ?? false
         \\let row: Record? = {a: 1}
         \\let fields = row?.keys()
         \\assert fields == ["a"]

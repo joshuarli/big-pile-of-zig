@@ -18919,14 +18919,13 @@ const Checker = struct {
                 }
             }
         }
-        if (!propagated and m.args.len == 0 and m.named.len == 0 and (std.mem.eql(u8, m.name, "len") or std.mem.eql(u8, m.name, "is_empty"))) {
+        if (!propagated and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "len")) {
             if (guardedBuiltinReceiver(m)) |source| {
                 const view = self.facts.table.view();
                 if (view.isOptional(receiver) and view.isList(view.present(receiver))) {
-                    const empty = std.mem.eql(u8, m.name, "is_empty");
-                    self.facts.builtins[e.id] = if (empty) .list_is_empty else .list_len;
+                    self.facts.builtins[e.id] = .list_len;
                     try self.facts.guarded_method_receivers.put(self.arena, e.id, source);
-                    return self.facts.table.optional(self.arena, if (empty) .bool else .int);
+                    return self.facts.table.optional(self.arena, .int);
                 }
             }
         }
@@ -19800,7 +19799,7 @@ const Checker = struct {
     fn guardedBuiltinReceiver(method: anytype) ?*const ast.Expr {
         if (method.receiver.kind != .@"try") return null;
         const byte_length = std.mem.eql(u8, method.name, "byte_len") or std.mem.eql(u8, method.name, "count_bytes");
-        if (!byte_length and !std.mem.eql(u8, method.name, "replace") and !std.mem.eql(u8, method.name, "parse_int") and !std.mem.eql(u8, method.name, "parse_uint") and !std.mem.eql(u8, method.name, "parse_uint_positive") and !std.mem.eql(u8, method.name, "join") and !std.mem.eql(u8, method.name, "len") and !std.mem.eql(u8, method.name, "keys") and !std.mem.eql(u8, method.name, "is_empty") and !std.mem.eql(u8, method.name, "display")) return null;
+        if (!byte_length and !std.mem.eql(u8, method.name, "replace") and !std.mem.eql(u8, method.name, "parse_int") and !std.mem.eql(u8, method.name, "parse_uint") and !std.mem.eql(u8, method.name, "parse_uint_positive") and !std.mem.eql(u8, method.name, "join") and !std.mem.eql(u8, method.name, "len") and !std.mem.eql(u8, method.name, "keys") and !std.mem.eql(u8, method.name, "display")) return null;
         if (method.name_span.start <= method.receiver.span.end or method.name_span.start - method.receiver.span.end != 1) return null;
         return method.receiver.kind.@"try";
     }
@@ -22946,10 +22945,12 @@ const Checker = struct {
             try self.unsupported(e.span, "propagating this method error into a typed Result");
             return .poison;
         }
-        const guarded_keys = self.optional_record_receiver == e.id and std.mem.eql(u8, inner.kind.method.name, "keys") and guardedBuiltinReceiver(inner.kind.method) != null;
+        const guarded_keys = (self.optional_record_receiver == e.id or self.guarded_optional_receiver == e.id) and std.mem.eql(u8, inner.kind.method.name, "keys") and guardedBuiltinReceiver(inner.kind.method) != null;
         const ty = try self.methodType(inner, inner.kind.method, !guarded_keys, expected);
         self.facts.types[inner.id] = ty;
-        if (guarded_keys and self.facts.table.view().isOptional(ty)) return ty;
+        if (guarded_keys and self.facts.table.view().isOptional(ty)) {
+            return if (self.guarded_optional_receiver == e.id) self.facts.table.view().present(ty) else ty;
+        }
         if (ty == .poison and inner.kind.method.conversion) return .poison;
         if (self.facts.builtins[inner.id] == .any_require or (ty == .any and self.facts.builtins[inner.id] == .list_get)) {
             try self.requireMethodPropagation(e.span, inner.kind.method.conversion);
