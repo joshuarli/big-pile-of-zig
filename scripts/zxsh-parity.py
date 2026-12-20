@@ -4100,7 +4100,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     canonical = b''.join(TAR_PARENT + TAR_CHILD) + suffix
     interleaved = b''.join(TAR_PARENT[:1] + TAR_CHILD + TAR_PARENT[1:]) + suffix
     pipe = interleaved.removesuffix(suffix) + TAR_BROKEN_PIPE + suffix
-    for name, data, match in (
+    backup_controls = (
         ('interleaved', interleaved, True),
         ('broken-pipe', pipe, True),
         ('missing-parent', b''.join(TAR_CHILD) + TAR_BROKEN_PIPE + suffix, False),
@@ -4114,7 +4114,8 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         ('reordered', b''.join(TAR_CHILD[::-1] + TAR_PARENT) + suffix, False),
         ('shell', interleaved.replace(b'exited 2', b'exited 3'), False),
         ('duplicate', interleaved + suffix, False),
-    ):
+    )
+    for name, data, match in backup_controls:
         ok = (backup_stderr(data) == canonical) == match
         print(f'{"ok  " if ok else "FAIL"} control backup-{name}')
         failures += not ok
@@ -4158,7 +4159,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     recorded_failures, recorded_failure_failures = recorded_failure_controls()
     failures += recorded_failure_failures
     count = (len(table) + 1 + ratchets + scopes + captures + watchdogs + frontier_watchdogs + frontier_evidence + selections + witnesses + provenances
-             + fixtures + trace_tools + fixture_tool_count + removals + recorded_failures + 5)
+             + fixtures + trace_tools + fixture_tool_count + removals + recorded_failures + len(backup_controls))
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
         count += preparations
