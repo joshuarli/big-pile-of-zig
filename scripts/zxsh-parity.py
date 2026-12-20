@@ -1113,7 +1113,7 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
                 problems.append('left processes running after forced cleanup')
         else:
             settled = time.monotonic() + SETTLE
-            while group_alive(child.pid) and time.monotonic() < settled:
+            while not overflow and group_alive(child.pid) and time.monotonic() < settled:
                 drain(0.02)
             # Capture and archive probes deliberately outlive the leader in
             # separate groups. Keep them inside the original watchdog.
@@ -3483,7 +3483,18 @@ def native_watchdog_controls(directory: Path) -> tuple[int, int]:
             stop_session(child)
     ok = result.status == 0 and problems == ['left processes running after exit'] and gone
     print(f'{"ok  " if ok else "FAIL"} control leftover-group: {problems}, gone={gone}')
-    return len(cases) + 2, failures + (not ok)
+    failures += not ok
+    writer = (f'import time, sys; time.sleep({SETTLE + 0.25}); '
+              f'sys.stdout.buffer.write(b"x" * {OUTPUT_LIMIT + 1})')
+    leader = f'import subprocess, sys; subprocess.Popen([sys.executable, "-I", "-c", {writer!r}], process_group=0)'
+    problems = []
+    with subprocess.Popen([sys.executable, '-I', '-c', leader], start_new_session=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+        result = collect(child, 8.0, problems)
+    ok = (result.status == 0 and not result.watchdog_only and len(result.stdout) == OUTPUT_LIMIT
+          and f'stdout exceeded {OUTPUT_LIMIT} bytes while running' in problems and not session_groups(child.pid))
+    print(f'{"ok  " if ok else "FAIL"} control late-sibling-overflow: {problems}')
+    return len(cases) + 3, failures + (not ok)
 
 
 def frontier_watchdog_controls(directory: Path) -> tuple[int, int]:
