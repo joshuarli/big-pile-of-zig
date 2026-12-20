@@ -1,4 +1,4 @@
-//! `zxsht test [--events-jsonl PATH] [--timeout DURATION] [--jobs N] [FILE... | --exact-id ID...]` runs the native tests the
+//! `zxsht test [--events-jsonl PATH] [--timeout DURATION] [--jobs N] [FILE... | --exact-id ID... | --exact-ids-file FILE]` runs the native tests the
 //! files declare, or only the tests the IDs name; `zxsht check FILE...` checks them and runs nothing. Each file is checked as a whole first; each test then runs
 //! in a fresh evaluator after the file's top level, in a worker process, several at once.
 //!
@@ -7,8 +7,8 @@
 //! printed under `failures:`. A file zxsh refuses as unsupported, or cannot
 //! read, is rejected instead.
 //!
-//! Exit status: 0 when every test passed or was skipped, 1 when one failed,
-//! 2 when a file was rejected or the command line is wrong.
+//! Exit status 0 includes legacy skips. Failures return 1. Rejected files,
+//! bad arguments and incomplete exact-ID runs return 2.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -26,7 +26,7 @@ const zxsh = @import("zxsh.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
-const usage = "usage: zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [--jobs N] [FILE... | --exact-id ID...]\n       zxsht check [--summary] FILE...\n       zxsht lint [--only lint.dead-code] FILE...\n       zxsht lint --fix FILE\n       zxsht fmt FILE\n       zxsht trace FILE\n";
+const usage = "usage: zxsht test [--keep-temp] [--stop-on-unsupported] [--events-jsonl PATH] [--timeout DURATION] [--jobs N] [FILE... | --exact-id ID... | --exact-ids-file FILE]\n       zxsht check [--summary] FILE...\n       zxsht lint [--only lint.dead-code] FILE...\n       zxsht lint --fix FILE\n       zxsht fmt FILE\n       zxsht trace FILE\n";
 
 fn interruptNative(signal: std.posix.SIG) callconv(.c) void {
     const errno = std.c._errno();
@@ -238,6 +238,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     var jobs: ?usize = null;
     var files: std.ArrayList([]const u8) = .empty;
     var exact_ids: std.ArrayList([]const u8) = .empty;
+    var ids_file: ?[]const u8 = null;
     var options = true;
     var i: usize = 2;
     while (i < argv.len) : (i += 1) {
@@ -295,7 +296,15 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
             };
             continue;
         }
-        if (option == .exact_ids_file) return refuse(io, env, &err.interface, "`xsht test --exact-ids-file` is not supported by zxsh yet");
+        if (option == .exact_ids_file) {
+            i += 1;
+            if (i == argv.len or ids_file != null) {
+                try err.interface.writeAll("xsht: `--exact-ids-file` requires one file\n");
+                return 2;
+            }
+            ids_file = argv[i];
+            continue;
+        }
         if (option == .help) return refuse(io, env, &err.interface, "`xsht test --help` is not supported by zxsh yet");
         if (option == .coverage) {
             coverage = true;
@@ -346,7 +355,8 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         try err.interface.writeAll("xsht: `--api` requires `--cov`\n");
         return 2;
     }
-    if (exact and files.items.len == 0) {
+    if (try loadExactIds(arena, io, &err.interface, ids_file, &exact_ids, exact or files.items.len != 0)) |status| return status;
+    if (exact and files.items.len == 0 and exact_ids.items.len == 0) {
         try err.interface.writeAll("xsht: `--exact` requires FILTER\n");
         return 2;
     }
@@ -411,56 +421,63 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         .filters = project_filters orelse &.{},
         .exact_filter = exact,
     };
-    var project_files: std.ArrayList(NativeFile) = .empty;
-    const paths = try selectedTestPaths(arena, io, files.items, run.filters, exact);
+    return executeTests(run, files.items, project_filters != null, progress, &totals) catch |failure| switch (failure) {
+        error.EventWriteFailed => {
+            const cause = events.?.err orelse error.WriteFailed;
+            try err.interface.print("zxsht: cannot write test events {s}: {s}\n", .{ events_path.?, @errorName(cause) });
+            return 2;
+        },
+        else => return failure,
+    };
+}
+
+fn executeTests(options: Run, paths_in: []const []const u8, project: bool, progress: bool, totals: *Totals) !u8 {
+    var run = options;
+    var files: std.ArrayList(NativeFile) = .empty;
+    const paths = try selectedTestPaths(run.arena, run.io, paths_in, run.filters, run.exact_filter);
     if (progress) try reportTestPaths(run.err, paths.len);
-    if (project_filters != null) {
-        if (try prepareProjectTests(run, paths, &project_files, &totals, progress)) |status| return status;
+    if (try prepareProjectTests(run, paths, &files, totals, progress)) |status| return status;
+    var ledger: Ledger = undefined;
+    if (run.events) |sink| {
+        ledger = .{ .sink = sink, .io = run.io, .started = .now(run.io, .awake), .run_id = try std.fmt.allocPrint(run.arena, "{d}-{d}", .{ std.c.getpid(), run.run_nanos }) };
+        for (files.items) |file| {
+            for (file.selected) |selection| if (!try ledger.select(run, selection.id)) return 2;
+            if (file.invalid() and !try ledger.select(run, file.path)) return 2;
+        }
+        // Refusals without runnable cases retain the standalone file_rejected record.
+        if (ledger.cases.count() != 0 or (files.items.len == 0 and totals.rejected_files == 0)) {
+            try ledger.begin(run.jobs);
+            run.ledger = &ledger;
+        }
     }
-    const file_count = if (project_filters != null) project_files.items.len else paths.len;
-    var last_update: std.Io.Clock.Timestamp = .now(io, .awake);
-    for (0..file_count) |index| {
-        const file = if (project_filters != null) project_files.items[index] else blk: {
-            const loaded = readTestFile(run, paths[index], &totals) catch |e| switch (e) {
-                error.EventWriteFailed => {
-                    const cause = events.?.err orelse error.WriteFailed;
-                    try err.interface.print("zxsht: cannot write test events {s}: {s}\n", .{ events_path.?, @errorName(cause) });
-                    return 2;
-                },
-                else => return e,
-            };
-            if (progress) try checkedTests(io, run.err, &last_update, index + 1, file_count);
-            break :blk loaded orelse continue;
-        };
-        runFile(run, file, &totals) catch |e| switch (e) {
-            error.EventWriteFailed => {
-                const cause = events.?.err orelse error.WriteFailed;
-                try err.interface.print("zxsht: cannot write test events {s}: {s}\n", .{ events_path.?, @errorName(cause) });
-                return 2;
-            },
-            else => return e,
-        };
-        if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(io, null);
+    if (project or run.exact_ids.len != 0) {
+        var count: usize = 0;
+        for (files.items) |file| count += file.selected.len + @as(usize, @intFromBool(file.invalid()));
+        try run.out.print("running {d} tests\n", .{if (project) count else run.exact_ids.len});
+    }
+    for (files.items) |file| {
+        try runFile(run, file, totals);
+        if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(run.io, null);
         if (totals.invalid_selection) return 2;
         if (totals.forced or (run.fail_fast and totals.failed != 0)) break;
     }
     if (totals.failures.items.len != 0) {
-        try out.interface.writeAll("\nfailures:\n\n");
+        try run.out.writeAll("\nfailures:\n\n");
         for (totals.failures.items) |file| {
-            try out.interface.print("---- {s} ----\n{s}", .{ file.id, file.message });
-            if (!std.mem.endsWith(u8, file.message, "\n")) try out.interface.writeByte('\n');
-            try out.interface.writeByte('\n');
+            try run.out.print("---- {s} ----\n{s}", .{ file.id, file.message });
+            if (!std.mem.endsWith(u8, file.message, "\n")) try run.out.writeByte('\n');
+            try run.out.writeByte('\n');
         }
     }
-    const incomplete = exact_ids.items.len != 0 and totals.skipped != 0;
+    const incomplete = run.exact_ids.len != 0 and totals.skipped != 0;
     const verdict = if (totals.failed != 0 or totals.rejected_files != 0) "FAILED" else if (incomplete) "INCOMPLETE" else "ok";
-    try out.interface.print("test result: {s}. {d} passed; {d} failed; {d} skipped\n", .{ verdict, totals.passed, totals.failed, totals.skipped });
+    try run.out.print("test result: {s}. {d} passed; {d} failed; {d} skipped\n", .{ verdict, totals.passed, totals.failed, totals.skipped });
     if (totals.forced) {
-        try err.interface.writeAll("zxsht: native test thread remains running after 6s of cancellation; process shutdown is required\n");
-        return 1;
+        try run.err.writeAll("zxsht: native test thread remains running after 6s of cancellation; process shutdown is required\n");
     }
-    if (totals.rejected_files != 0) return 2;
-    return if (totals.failed != 0) 1 else if (incomplete) 2 else 0;
+    const status: u8 = if (totals.forced) 1 else if (totals.rejected_files != 0) 2 else if (totals.failed != 0) 1 else if (incomplete) 2 else 0;
+    if (run.ledger) |events| try events.end(status);
+    return status;
 }
 
 fn hasListOption(args: []const [:0]const u8) bool {
@@ -535,6 +552,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
     var options = true;
     var filters: std.ArrayList([]const u8) = .empty;
     var exact_ids: std.ArrayList([]const u8) = .empty;
+    var ids_file: ?[]const u8 = null;
     var index: usize = 0;
     while (index < args.len) : (index += 1) {
         const arg = args[index];
@@ -554,11 +572,12 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
                 return 0;
             },
             .file => try filters.append(arena, arg),
-            .exact_id, .events_jsonl, .jobs, .timeout, .coverage_json => |option| {
+            .exact_id, .exact_ids_file, .events_jsonl, .jobs, .timeout, .coverage_json => |option| {
                 index += 1;
                 if (index == args.len) {
                     try err.print("xsht: `xsht test {s}` requires {s}\n", .{ arg, switch (option) {
                         .exact_id => "ID",
+                        .exact_ids_file => "FILE",
                         .events_jsonl => "PATH",
                         .jobs => "N",
                         .timeout => "DURATION",
@@ -568,6 +587,13 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
                     return 2;
                 }
                 if (option == .exact_id) try exact_ids.append(arena, args[index]);
+                if (option == .exact_ids_file) {
+                    if (ids_file != null) {
+                        try err.writeAll("xsht: `--exact-ids-file` requires one file\n");
+                        return 2;
+                    }
+                    ids_file = args[index];
+                }
                 if (option == .events_jsonl) events = true;
                 if (option == .jobs and positiveCount(args[index]) == null) {
                     try err.writeAll("xsht: `--jobs` must be a positive integer\n");
@@ -575,7 +601,6 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
                 }
             },
             .stop_on_refusal, .keep_temp, .fail_fast, .nocapture => {},
-            .exact_ids_file => return refuse(io, env, err, "`xsht test --exact-ids-file` is not supported by zxsh yet"),
             .unknown => {
                 try err.print("xsht: unknown `xsht test` option '{s}'\n", .{arg});
                 return 2;
@@ -594,7 +619,8 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
         try err.print("xsht: `--events-jsonl` cannot combine with `{s}`\n", .{if (json) "--list-json" else "--list"});
         return 2;
     }
-    if (exact and filters.items.len == 0) {
+    if (try loadExactIds(arena, io, err, ids_file, &exact_ids, exact or filters.items.len != 0)) |status| return status;
+    if (exact and filters.items.len == 0 and exact_ids.items.len == 0) {
         try err.writeAll("xsht: `--exact` requires FILTER\n");
         return 2;
     }
@@ -625,6 +651,17 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
             error.OutOfMemory => return error.OutOfMemory,
             else => continue,
         };
+        if (exact_ids.items.len == 0) {
+            const display = if (std.mem.indexOfScalar(u8, path, '/') == null) try std.fmt.allocPrint(arena, "./{s}", .{path}) else path;
+            const checked_source = zxsh.prepareScript(arena, io, env, display, source, .tests) catch |failure| switch (failure) {
+                error.VerificationFailed => continue,
+                else => return failure,
+            };
+            if (checked_source == .prepared and checked_source.prepared == .rejected and !checked_source.prepared.rejected.hasUnsupported()) {
+                if (matchesFilters(filters.items, exact, path) and !(try seen.getOrPut(arena, path)).found_existing) try ids.append(arena, path);
+                continue;
+            }
+        }
         for (try test_select.declaredTests(arena, path, source)) |decl| {
             if (decl.kind != .@"test") continue;
             const id = try std.fmt.allocPrint(arena, "{s}::{s}", .{ path, decl.name });
@@ -1304,18 +1341,73 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
     return null;
 }
 
+fn readExactIds(arena: std.mem.Allocator, io: std.Io, path: []const u8) ![]const u8 {
+    // Opening a FIFO must not wait for a writer before we check its type.
+    const fd = std.c.open(try arena.dupeSentinel(u8, path, 0), .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true });
+    if (fd < 0) return error.OpenFailed;
+    const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = true } };
+    defer file.close(io);
+    const stat = try file.stat(io);
+    if (stat.kind != .file) return error.NotRegular;
+    const limit = 16 * 1024 * 1024;
+    if (stat.size > limit) return error.StreamTooLong;
+    var buffer: [4096]u8 = undefined;
+    var reader = file.readerStreaming(io, &buffer);
+    const bytes = try reader.interface.allocRemaining(arena, .limited(limit));
+    if (!std.unicode.utf8ValidateSlice(bytes)) return error.InvalidUtf8;
+    return bytes;
+}
+
+fn loadExactIds(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer, file: ?[]const u8, ids: *std.ArrayList([]const u8), conflict: bool) !?u8 {
+    const path = file orelse return null;
+    if (conflict or ids.items.len != 0) {
+        try err.writeAll("xsht: `--exact-ids-file` cannot combine with FILTER, `--exact`, or `--exact-id`\n");
+        return 2;
+    }
+    const bytes = readExactIds(arena, io, path) catch |cause| {
+        switch (cause) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NotRegular => try err.print("xsht: exact IDs file {s} must be a regular file\n", .{path}),
+            error.StreamTooLong => try err.print("xsht: exact IDs file {s} exceeds 16 MiB\n", .{path}),
+            else => try err.print("xsht: cannot read exact IDs file {s}: {s}\n", .{ path, @errorName(cause) }),
+        }
+        return 2;
+    };
+    const value = std.json.parseFromSliceLeaky(std.json.Value, arena, bytes, .{}) catch |cause| {
+        if (cause == error.OutOfMemory) return error.OutOfMemory;
+        try err.print("xsht: invalid exact IDs JSON in {s}: {s}\n", .{ path, @errorName(cause) });
+        return 2;
+    };
+    if (value == .array and value.array.items.len != 0) {
+        for (value.array.items) |id| {
+            if (id != .string) break;
+            try ids.append(arena, id.string);
+        } else return null;
+    }
+    try err.writeAll("xsht: exact IDs file must contain a nonempty JSON array of strings\n");
+    return 2;
+}
+
+const KeyOrder = struct {
+    keys: []const []const u8,
+    pub fn lessThan(order: @This(), lhs: usize, rhs: usize) bool {
+        return std.mem.lessThan(u8, order.keys[lhs], order.keys[rhs]);
+    }
+};
+
 /// Checks the IDs as `xsht test --exact-id` does before anything runs, then
 /// lists the files they name. A status is returned for an input error.
 fn selectExact(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, ids: []const []const u8, files: *std.ArrayList([]const u8)) !?u8 {
-    for (ids, 0..) |id, index| {
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    for (ids) |id| {
         if (id.len == 0) {
             try err.writeAll("xsht: exact test ID must not be empty\n");
             return 2;
         }
-        for (ids[0..index]) |earlier| if (std.mem.eql(u8, earlier, id)) {
+        if ((try seen.getOrPut(arena, id)).found_existing) {
             try err.print("xsht: duplicate exact test ID: {s}\n", .{id});
             return 2;
-        };
+        }
     }
     var texts: std.StringArrayHashMapUnmanaged(?[]const u8) = .empty;
     for (ids) |id| {
@@ -1327,13 +1419,7 @@ fn selectExact(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             else => null,
         };
     }
-    const Order = struct {
-        keys: []const []const u8,
-        pub fn lessThan(order: @This(), lhs: usize, rhs: usize) bool {
-            return std.mem.lessThan(u8, order.keys[lhs], order.keys[rhs]);
-        }
-    };
-    texts.sort(Order{ .keys = texts.keys() });
+    texts.sort(KeyOrder{ .keys = texts.keys() });
     var declared: std.StringHashMapUnmanaged([]const test_select.Declared) = .empty;
     for (texts.keys(), texts.values()) |path, maybe_text| {
         const text = maybe_text orelse continue;
@@ -2095,6 +2181,7 @@ const Run = struct {
     out: *std.Io.Writer,
     err: *std.Io.Writer,
     events: ?*std.Io.File.Writer,
+    ledger: ?*Ledger = null,
     executable: []const u8,
     env: *const std.process.Environ.Map,
     xsh_bin: []const u8,
@@ -2224,23 +2311,22 @@ fn positiveCount(text: []const u8) ?usize {
     return if (count == 0) null else count;
 }
 
-/// How many of a file's `count` tests run at once, as XSH schedules them:
-/// `--jobs` workers, or one per CPU up to 32, and on one file at most half
-/// of them, kept within 8 to 16.
-fn concurrency(jobs: ?usize, count: usize) usize {
+/// The whole run's worker budget, before the per-file limit.
+fn testJobs(jobs: ?usize, count: usize) usize {
     if (count <= 1) return 1;
     const cpus = std.Thread.getCpuCount() catch 1;
-    const workers = @min(jobs orelse std.math.clamp(cpus, 1, 32), count);
+    return @min(jobs orelse std.math.clamp(cpus, 1, 32), count);
+}
+
+/// At most half the workers per file, with that limit kept within 8 to 16.
+fn concurrency(jobs: ?usize, count: usize) usize {
+    const workers = testJobs(jobs, count);
     if (workers <= 1) return 1;
     return @min(workers, std.math.clamp(workers / 2, 8, 16));
 }
 
-/// Runs a file's tests in worker processes of zxsht, each test in a fresh
-/// evaluator, starting them in test id order as XSH does, and reports them
-/// in that order: a test's result line, event and failure entry wait for
-/// every test before it. Test roots are numbered in that order too, which
-/// is how the native runner pairs a root with its `case_finished` event.
-fn runTests(run: Run, path: []const u8, program: zxsh.ir.Program, totals: *Totals) !void {
+/// Freeze the selection once so the event inventory and admission agree.
+fn selectTests(run: Run, path: []const u8, program: zxsh.ir.Program) ![]const Selected {
     var selected: std.ArrayList(Selected) = .empty;
     for (program.functions, 0..) |f, index| {
         if (!entryTest(f)) continue;
@@ -2254,7 +2340,13 @@ fn runTests(run: Run, path: []const u8, program: zxsh.ir.Program, totals: *Total
             return std.mem.lessThan(u8, left.id, right.id);
         }
     }.lessThan);
-    const count = selected.items.len;
+    return selected.items;
+}
+
+/// Report results in admission order so the native runner can pair numbered
+/// test roots with their `case_finished` events.
+fn runTests(run: Run, path: []const u8, selected: []const Selected, totals: *Totals) !void {
+    const count = selected.len;
     if (count == 0) return;
     const results = try run.arena.alloc(?TestResult, count);
     @memset(results, null);
@@ -2272,15 +2364,16 @@ fn runTests(run: Run, path: []const u8, program: zxsh.ir.Program, totals: *Total
     var admitting = true;
     while (true) {
         if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) interruptWorkers(run, slots);
-        for (slots) |*slot| {
+        for (slots, 0..) |*slot, worker| {
             if (!admitting or admitted == count) break;
             if (slot.running != null) continue;
             if (slot.child == null) try spawnWorker(run, path, slot);
             const index = admitted;
             admitted += 1;
-            roots[index] = try makeTempRoot(run, selected.items[index].name);
+            if (run.ledger) |ledger| try ledger.start(selected[index].id, worker);
+            roots[index] = try makeTempRoot(run, selected[index].name);
             slot.running = index;
-            sendTest(slot.channel, selected.items[index].function, roots[index]) catch {
+            sendTest(slot.channel, selected[index].function, roots[index]) catch {
                 results[index] = try lostResult(run, slot, roots[index]);
             };
         }
@@ -2290,8 +2383,8 @@ fn runTests(run: Run, path: []const u8, program: zxsh.ir.Program, totals: *Total
             owners[waiting] = slot;
             waiting += 1;
         };
-        if (waiting == 0) break;
-        if (std.c.poll(polled.ptr, @intCast(waiting), 20) < 0) {
+        if (waiting == 0 and reported == admitted) break;
+        if (waiting != 0 and std.c.poll(polled.ptr, @intCast(waiting), 20) < 0) {
             if (std.c.errno(@as(c_int, -1)) == .INTR) continue;
             return error.SystemResources;
         }
@@ -2310,7 +2403,7 @@ fn runTests(run: Run, path: []const u8, program: zxsh.ir.Program, totals: *Total
         }
         while (reported < count) : (reported += 1) {
             const result = results[reported] orelse break;
-            try report(run, totals, selected.items[reported].id, result);
+            try report(run, totals, selected[reported].id, result);
             if (run.nocapture) try run.out.flush();
             if (run.fail_fast and totals.failed != 0) admitting = false;
         }
@@ -2322,20 +2415,20 @@ fn report(run: Run, totals: *Totals, id: []const u8, result: TestResult) !void {
         .passed => {
             totals.passed += 1;
             try run.out.print("{s} ... ok\n", .{id});
-            try event(run.events, .{ .event = "case_finished", .case_id = id, .outcome = "passed" });
+            if (run.ledger) |ledger| try ledger.finish(id, .passed, result.elapsed_ns, null, null);
         },
         .skipped => {
             totals.skipped += 1;
             if (result.skip_reason.len == 0) {
                 try run.out.print("{s} ... skipped\n", .{id});
             } else try run.out.print("{s} ... skipped: {s}\n", .{ id, result.skip_reason });
-            try event(run.events, .{ .event = "case_finished", .case_id = id, .outcome = "skipped", .detail = result.skip_reason });
+            if (run.ledger) |ledger| try ledger.finish(id, .skipped, result.elapsed_ns, result.skip_reason, null);
         },
         .failed => {
             totals.failed += 1;
             try run.out.print("{s} ... FAILED\n", .{id});
             try totals.failures.append(run.arena, .{ .id = id, .message = try failureEntry(run.arena, result, failureMessage(result.failure)) });
-            try event(run.events, .{ .event = "case_finished", .case_id = id, .outcome = "failed", .detail = returnedError(result.failure) orelse try std.mem.concat(run.arena, u8, &.{ result.stderr, result.failure }) });
+            if (run.ledger) |ledger| try ledger.finish(id, .failed, result.elapsed_ns, returnedError(result.failure) orelse try std.mem.concat(run.arena, u8, &.{ result.stderr, result.failure }), null);
         },
         .timed_out, .forced => {
             totals.failed += 1;
@@ -2344,7 +2437,7 @@ fn report(run: Run, totals: *Totals, id: []const u8, result: TestResult) !void {
             const cause = if (result.verdict == .forced) "test did not produce a result during bounded cancellation" else failureMessage(result.failure);
             const message = try std.fmt.allocPrint(run.arena, "TIMEOUT after {s}\n{s}", .{ limit, cause });
             try totals.failures.append(run.arena, .{ .id = id, .message = try failureEntry(run.arena, result, message) });
-            try event(run.events, .{ .event = "case_finished", .case_id = id, .outcome = "timed_out", .detail = limit });
+            if (run.ledger) |ledger| try ledger.finish(id, .timed_out, result.elapsed_ns, cause, limit);
         },
     }
 }
@@ -2719,6 +2812,11 @@ fn abandonTest(run: Run, channel: std.c.fd_t, root: []const u8, clock: *zxsh.eva
 const NativeFile = struct {
     path: []const u8,
     prepared: zxsh.ScriptPreparation,
+    selected: []const Selected = &.{},
+
+    fn invalid(self: NativeFile) bool {
+        return self.prepared == .prepared and self.prepared.prepared == .rejected and !self.prepared.prepared.rejected.hasUnsupported();
+    }
 };
 
 fn matchesTestFilter(run: Run, id: []const u8) bool {
@@ -2738,7 +2836,6 @@ fn entryTest(function: zxsh.ir.Function) bool {
 fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayList(NativeFile), totals: *Totals, progress: bool) !?u8 {
     const matched = try run.arena.alloc(bool, run.filters.len);
     @memset(matched, false);
-    var count: usize = 0;
     var last_update: std.Io.Clock.Timestamp = .now(run.io, .awake);
     for (paths, 0..) |path, checked| {
         if (progress) try checkedTests(run.io, run.err, &last_update, checked, paths.len);
@@ -2749,31 +2846,21 @@ fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayLis
                 if (std.mem.eql(u8, id.file, path)) break;
             } else continue;
         }
-        const file = (try readTestFile(run, path, totals)) orelse continue;
-        const before = count;
-        switch (file.prepared) {
-            .prepared => |prepared| switch (prepared) {
-                .program => |program| for (program.ir.functions) |function| {
-                    if (!entryTest(function)) continue;
-                    const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, function.name });
-                    if (!matchesTestFilter(run, id)) continue;
-                    count += 1;
-                    if (run.exact_filter) for (run.filters, matched) |filter, *found| {
-                        if (std.mem.eql(u8, id, filter)) found.* = true;
-                    };
-                },
-                .rejected => {
-                    count += 1;
-                    if (run.exact_filter) for (run.filters, matched) |filter, *found| {
-                        if (test_select.split(filter)) |id| {
-                            if (std.mem.eql(u8, id.file, path)) found.* = true;
-                        }
-                    };
-                },
-            },
-            .project_error => count += 1,
+        var file = (try readTestFile(run, path, totals)) orelse continue;
+        if (file.prepared == .prepared and file.prepared.prepared == .program) {
+            file.selected = try selectTests(run, path, file.prepared.prepared.program.ir);
+            if (file.selected.len == 0) continue;
         }
-        if (count != before) try files.append(run.arena, file);
+        if (run.exact_filter) for (run.filters, matched) |filter, *found| {
+            if (file.selected.len == 0) {
+                if (test_select.split(filter)) |id| {
+                    if (std.mem.eql(u8, id.file, path)) found.* = true;
+                }
+            } else for (file.selected) |selection| {
+                if (std.mem.eql(u8, selection.id, filter)) found.* = true;
+            }
+        };
+        try files.append(run.arena, file);
     }
     if (progress) try checkedTests(run.io, run.err, &last_update, paths.len, paths.len);
     if (run.exact_filter) for (run.filters, matched) |filter, found| {
@@ -2782,7 +2869,6 @@ fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayLis
             return 2;
         }
     };
-    try run.out.print("running {d} tests\n", .{count});
     return null;
 }
 
@@ -2848,9 +2934,12 @@ fn runFile(run: Run, file: NativeFile, totals: *Totals) !void {
             totals.failed += 1;
             try totals.failures.append(run.arena, .{ .id = path, .message = message.written() });
             try run.out.print("{s} ... FAILED\n", .{path});
-            try event(run.events, .{ .event = "case_finished", .case_id = path, .outcome = "failed", .detail = message.written() });
+            if (run.ledger) |ledger| {
+                try ledger.start(path, 0);
+                try ledger.finish(path, .failed, 0, message.written(), null);
+            }
         },
-        .program => |p| try runTests(run, path, p.ir, totals),
+        .program => try runTests(run, path, file.selected, totals),
     }
 }
 
@@ -2882,6 +2971,100 @@ fn selectedText(run: Run, path: []const u8, text: []const u8) ![]const u8 {
     }
     return test_select.withOnly(run.arena, text, try test_select.declaredTests(run.arena, path, text), names.items);
 }
+
+/// The supervisor owns the inventory and emits one terminal event per selection,
+/// including cases that fail-fast left unstarted.
+const Ledger = struct {
+    const State = enum { pending, running, finished };
+    const Terminal = enum { passed, failed, skipped, timed_out, not_executed };
+    const Reason = struct {
+        kind: enum { test_skip, test_failure, timeout, not_admitted },
+        detail: []const u8,
+        limit: ?[]const u8,
+    };
+    const Counts = struct {
+        passed: usize = 0,
+        failed: usize = 0,
+        skipped: usize = 0,
+        timed_out: usize = 0,
+        cancelled: usize = 0,
+        not_executed: usize = 0,
+    };
+
+    sink: *std.Io.File.Writer,
+    io: std.Io,
+    started: std.Io.Clock.Timestamp,
+    run_id: []const u8,
+    cases: std.StringArrayHashMapUnmanaged(State) = .empty,
+    counts: Counts = .{},
+
+    fn select(self: *Ledger, run: Run, id: []const u8) !bool {
+        const entry = try self.cases.getOrPut(run.arena, id);
+        if (entry.found_existing) {
+            try run.err.print("xsht: duplicate discovered test ID: {s}\n", .{id});
+            return false;
+        }
+        entry.value_ptr.* = .pending;
+        return true;
+    }
+
+    fn begin(self: *Ledger, jobs: ?usize) !void {
+        self.cases.sort(KeyOrder{ .keys = self.cases.keys() });
+        try event(self.sink, .{
+            .schema = 1, .run_id = self.run_id, .event = "run_started",
+            .selected = self.cases.keys(), .workers = testJobs(jobs, self.cases.count()),
+        });
+    }
+
+    fn start(self: *Ledger, id: []const u8, worker: usize) !void {
+        const state = self.cases.getPtr(id).?;
+        std.debug.assert(state.* == .pending);
+        try event(self.sink, .{
+            .schema = 1, .run_id = self.run_id, .event = "case_started",
+            .case_id = id, .worker = worker, .start_offset_ns = elapsedNanos(self.io, self.started),
+        });
+        state.* = .running;
+    }
+
+    fn finish(self: *Ledger, id: []const u8, outcome: Terminal, duration: u64, detail: ?[]const u8, limit: ?[]const u8) !void {
+        const state = self.cases.getPtr(id).?;
+        std.debug.assert(if (outcome == .not_executed) state.* == .pending else state.* == .running);
+        const reason: ?Reason = if (detail) |text| .{
+            .kind = switch (outcome) {
+                .passed => unreachable,
+                .skipped => .test_skip,
+                .failed => .test_failure,
+                .timed_out => .timeout,
+                .not_executed => .not_admitted,
+            },
+            .detail = text,
+            .limit = limit,
+        } else null;
+        try event(self.sink, .{
+            .schema = 1, .run_id = self.run_id, .event = "case_finished",
+            .case_id = id, .outcome = @tagName(outcome), .duration_ns = duration,
+            .reason = reason, .detail = limit orelse detail,
+        });
+        state.* = .finished;
+        switch (outcome) {
+            inline else => |terminal| @field(self.counts, @tagName(terminal)) += 1,
+        }
+    }
+
+    fn end(self: *Ledger, status: u8) !void {
+        for (self.cases.keys(), self.cases.values()) |id, state| switch (state) {
+            .pending => try self.finish(id, .not_executed, 0, "stopped after the first failure", null),
+            .running => return error.MissingTestResult,
+            .finished => {},
+        };
+        try event(self.sink, .{
+            .schema = 1, .run_id = self.run_id, .event = "run_finished",
+            .status = status, .reason = null, .counts = self.counts,
+            .selected = self.cases.count(), .completed = self.cases.count(),
+            .duration_ns = elapsedNanos(self.io, self.started),
+        });
+    }
+};
 
 fn event(sink: ?*std.Io.File.Writer, value: anytype) error{EventWriteFailed}!void {
     const file = sink orelse return;
