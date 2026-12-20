@@ -1383,7 +1383,7 @@ fn readExactIds(arena: std.mem.Allocator, io: std.Io, path: []const u8) ![]const
     const limit = 16 * 1024 * 1024;
     if (stat.size > limit) return error.StreamTooLong;
     var buffer: [4096]u8 = undefined;
-    var reader = file.readerStreaming(io, &buffer);
+    var reader = file.reader(io, &buffer);
     const bytes = try reader.interface.allocRemaining(arena, .limited(limit));
     if (!std.unicode.utf8ValidateSlice(bytes)) return error.InvalidUtf8;
     return bytes;
