@@ -139,6 +139,18 @@ pub fn build(b: *std.Build) void {
     } else {
         fleet.dependOn(&b.addFail("set -Dzxsh-buildlib to the Buildlib checkout path").step);
     }
+    const repomod = b.step("zxsh-repomod", "Run the full pinned Stuff Repomod suite with the parity binaries");
+    const stuff = b.option([]const u8, "zxsh-repomod", "Stuff checkout for the pinned Repomod fleet gate");
+    const repomod_tools = b.option([]const u8, "zxsh-repomod-tools", "Repomod fixture tools and cache directory");
+    if (stuff != null and repomod_tools != null) {
+        const run = b.addSystemCommand(&.{ "sh", "./scripts/zxsh-repomod-gate.sh", stuff.?, repomod_tools.? });
+        run.setCwd(b.path("."));
+        run.addFileArg(zxsht);
+        repomod.dependOn(&run.step);
+    } else {
+        repomod.dependOn(&b.addFail("set both -Dzxsh-repomod and -Dzxsh-repomod-tools").step);
+    }
+    if (stuff != null or repomod_tools != null) parity_step.dependOn(repomod);
     const parity_controls = b.addSystemCommand(parity_command);
     parity_controls.addArgs(&.{ "--self-test", "--candidate-from-build", "--native" });
     parity_controls.setCwd(b.path("."));
