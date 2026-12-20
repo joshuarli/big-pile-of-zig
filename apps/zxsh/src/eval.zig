@@ -26341,7 +26341,7 @@ const Machine = struct {
         const started = std.Io.Clock.Timestamp.now(self.host.io, .awake);
         try self.commandPlan(&local, .{ .op = .process_run, .a = 0, .b = 1, .d = @intFromBool(quiet), .span = span }, 1, null);
         const elapsed = started.durationTo(std.Io.Clock.Timestamp.now(self.host.io, .awake)).raw.nanoseconds;
-        if (local[0] == .result_fail) local[0].result_fail.plan_shutdown = false;
+        if (local[0] == .result_fail and self.shutdownRequested()) local[0].result_fail.plan_shutdown = false;
         if (local[0] != .result_ok) return local[0];
         defer self.release(local[0]);
         const after = childCpuNs();

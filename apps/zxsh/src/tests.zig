@@ -23182,7 +23182,7 @@ test "shutdown during time.measure unwinds through try and temporary cleanup" {
     defer tmp.cleanup();
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "measure.xsh", .data =
         \\proc work() -> Result[Unit, Error] {
-        \\  let command = process.command_argv("sh", ["sh", "-c", r"kill -TERM $PPID; sleep 2"])
+        \\  let command = process.command_argv("sh", ["sh", "-c", r"mkfifo ready && echo $$ >child.pid && kill -TERM $PPID && read line <ready"], timeout: 10s)
         \\  tempdir root {
         \\    let _ = time.measure(command)?
         \\  }
@@ -23203,6 +23203,10 @@ test "shutdown during time.measure unwinds through try and temporary cleanup" {
         .argv = &.{ tool, "measure.xsh" },
         .cwd = .{ .dir = tmp.dir },
     });
+    const recorded = try tmp.dir.readFileAlloc(testing.io, "child.pid", arena, .limited(32));
+    const pid = try std.fmt.parseInt(std.c.pid_t, std.mem.trim(u8, recorded, "\n"), 10);
+    try testing.expect(pid > 1);
+    try testing.expect(std.c.errno(std.c.kill(pid, @enumFromInt(0))) == .SRCH);
     try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
     try testing.expectEqualStrings("", ran.stdout);
     try testing.expectEqualStrings("cleanup\n", ran.stderr);
