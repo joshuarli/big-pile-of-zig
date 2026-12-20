@@ -17339,7 +17339,7 @@ test "search path extension is a manual hint only for the same variable" {
     try testing.expectEqualStrings(source, fixed);
 }
 
-test "lint fixes scoped interpolation, statement exits and configured stage wrappers" {
+test "lint leaves interpolation manual and fixes statement exits and configured stage wrappers" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -17354,9 +17354,22 @@ test "lint fixes scoped interpolation, statement exits and configured stage wrap
         \\print $title $joined $inert $missing $call $escaped
         \\
     ;
-    const inputs = [_]struct { rules: []const u8, before: []const u8, after: []const u8 }{
+    const spreads =
+        \\type Row = {name: Str, size: Int}
+        \\let base = {name: "x", size: 1}
+        \\let changed: Row = {...base, size: 2}
+        \\let size = 3
+        \\let shorthand: Row = {...base, size}
+        \\let named = {name: "y"}
+        \\let fresh: Row = {...named, size: 4}
+        \\assert changed.size == 2 and shorthand.size == 3 and fresh.size == 4
+        \\
+    ;
+    const inputs = [_]struct { rules: []const u8, before: []const u8, after: []const u8, manual: usize = 0 }{
+        .{ .rules = "lint.prefer-record-constructor", .before = spreads, .after = spreads, .manual = 1 },
         .{
             .rules = "lint.missing-f-prefix,lint.prefer-const",
+            .manual = 2,
             .before =
             \\let person = {name: "n"}
             \\let dir = p"/tmp"
@@ -17367,8 +17380,8 @@ test "lint fixes scoped interpolation, statement exits and configured stage wrap
             .after =
             \\const person = {name: "n"}
             \\const dir = p"/tmp"
-            \\let title = f"{person.name}"
-            \\let joined = fp"{dir}/part"
+            \\let title = "{person.name}"
+            \\let joined = p"{dir}/part"
             \\const inert = r"{person.name}"
             \\let missing = "{person.name} {unbound}"
             \\const call = "{person.name.len()}"
@@ -17402,12 +17415,14 @@ test "lint fixes scoped interpolation, statement exits and configured stage wrap
     };
     for (inputs) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = case.before });
-        for (0..2) |_| {
+        for (0..2) |pass| {
             const fixed = try std.process.run(arena, testing.io, .{
                 .argv = &.{ tool, "lint", "--fix", "--only", case.rules, "main.xsh" },
                 .cwd = .{ .dir = tmp.dir },
             });
-            try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, fixed.term);
+            const remaining = case.manual != 0 and (pass == 1 or std.mem.eql(u8, case.before, case.after));
+            try testing.expectEqual(std.process.Child.Term{ .exited = @intFromBool(remaining) }, fixed.term);
+            if (remaining) try testing.expectEqual(case.manual, std.mem.count(u8, fixed.stderr, case.rules[0..(std.mem.indexOfScalar(u8, case.rules, ',') orelse case.rules.len)]));
             try testing.expectEqualStrings(case.after, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
         }
     }

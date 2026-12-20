@@ -767,8 +767,7 @@ pub const Findings = struct {
             .label = try std.fmt.allocPrint(self.arena, "`{s}` is a binding in scope", .{name}),
             .span = span,
             .primary_marker = '^',
-            .fix_edit = edit,
-            .help = try std.fmt.allocPrint(self.arena, "use `{s}\"...\"` to interpolate -> {s}", .{ if (expr.kind == .path) "fp" else "f", replacement }),
+            .help = try std.fmt.allocPrint(self.arena, "use `{s}\"...\"` to interpolate (apply manually) -> {s}", .{ if (expr.kind == .path) "fp" else "f", replacement }),
         });
     }
 
@@ -8630,6 +8629,29 @@ pub const Findings = struct {
             else => return,
         };
         const is_plain_record = value.kind == .record;
+        if (!is_plain_record) {
+            const entries = switch (value.kind) {
+                .record_spread => |entries| entries,
+                .record_update => |entries| entries,
+                else => return,
+            };
+            if (entries.len > 1) {
+                var keys: std.StringHashMapUnmanaged(void) = .empty;
+                defer keys.deinit(self.arena);
+                for (entries) |entry| switch (entry) {
+                    .field => |field| {
+                        if (field.path_tail.len != 0 or (try keys.getOrPut(self.arena, field.name)).found_existing) return;
+                    },
+                    .spread => |spread| {
+                        const desc = self.analysis.facts.table.desc(self.analysis.facts.types[spread.value.id]);
+                        if (desc != .record) return;
+                        for (desc.record) |field| {
+                            if ((try keys.getOrPut(self.arena, field.name)).found_existing) return;
+                        }
+                    },
+                };
+            }
+        }
         var safe = is_plain_record and !fmt.containsComment(self.source.slice(value.span));
         if (schema.len != checked_fields.len) {
             safe = false;
