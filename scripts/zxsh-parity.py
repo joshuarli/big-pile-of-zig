@@ -1161,10 +1161,11 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     return Observation(termination, stdout, stderr, effects, problems)
 
 
-def reference_invalid(reference: Observation, missing_module: bool = False) -> list[str]:
+def reference_invalid(reference: Observation, missing_module: bool = False, *, expected_signal: int | None = None) -> list[str]:
     """Why the reference run cannot serve as an oracle, if it cannot."""
     reasons = [f'reference {problem}' for problem in reference.problems]
-    if reference.termination is not None and reference.termination.kind == 'signal':
+    if (reference.termination is not None and reference.termination.kind == 'signal'
+            and reference.termination.value != expected_signal):
         reasons.append(f'reference crashed: killed by signal {reference.termination.value}')
     if reference.exited(101) and b'panicked at' in reference.stderr:
         reasons.append('reference crashed: it panicked')
@@ -1719,7 +1720,9 @@ def captured_differences(reference: Path, captures: list[tuple[Path, dict]]) -> 
             if status is None or problems:
                 raise ValueError(f'{case["case_id"]}: diagnostic replay failed: {problems}')
             termination = Termination('signal', -status) if status < 0 else Termination('exit', status)
-            invalid = reference_invalid(Observation(termination, b'', stderr, {}, problems))
+            expected_signal = (record['status'] if record['termination'] == 'signal'
+                               and record['expected_status'] == 128 + record['status'] else None)
+            invalid = reference_invalid(Observation(termination, b'', stderr, {}, problems), expected_signal=expected_signal)
             wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
             if wire_log.exists():
                 invalid.append('reference invoked an interpreter through PATH: ' + wire_log.read_text(encoding='utf-8').strip())
@@ -3110,6 +3113,21 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         ok = False
     print(f'{"ok  " if ok else "FAIL"} control capture-modified-path: {"incomplete" if ok else "accepted"}')
     failures += not ok
+    reference = fake(base, 'signal', 'kill -TERM "$$"\n')
+    signal_cases = [('expected', 'signal', 15, 143, True), ('unexpected', 'signal', 15, 1, False),
+                    ('wrong-signal', 'signal', 9, 143, False), ('exit', 'exit', 143, 143, False)]
+    for label, kind, code, wanted, allowed in signal_cases:
+        invocation = dict(record, termination=kind, status=code, expected_status=wanted, stderr_hex='',
+                          expected_stderr=[], inherited_environment_changed=False)
+        (root / 'zxsh-invocations.json').write_text(json.dumps([invocation]), encoding='utf-8')
+        try:
+            differences, _ = captured_differences(reference, [(root, {'case_id': 'control::test', 'outcome': 'passed'})])
+        except ValueError as error:
+            ok = not allowed and 'killed by signal 15' in str(error)
+        else:
+            ok = allowed and not differences
+        print(f'{"ok  " if ok else "FAIL"} control capture-signal-{label}')
+        failures += not ok
     preparation_cases = [
         ('passed', 'passed', [{'preparation_refused': True}], 'unsupported'),
         ('failed', 'failed', [{'preparation_refused': True}], 'unsupported'),
@@ -3175,7 +3193,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
     ok = captures == [(roots / 'xsh-test-123-456-0-test', finished[0])]
     print(f'{"ok  " if ok else "FAIL"} control native-nested-runner: {captures}')
     failures += not ok
-    return len(cases) + 6 + len(preparation_cases) + len(binary_detail_cases) + 2 * len(text_detail_cases), failures
+    return len(cases) + len(signal_cases) + 6 + len(preparation_cases) + len(binary_detail_cases) + 2 * len(text_detail_cases), failures
 
 
 def native_watchdog_controls(directory: Path) -> tuple[int, int]:
