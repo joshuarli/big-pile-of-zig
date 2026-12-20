@@ -471,6 +471,7 @@ pub const FuncInfo = struct {
     cli_help: ?[]const u8 = null,
     signature: enum { declared, pending, active, inferred } = .declared,
     body_checked: bool = false,
+    unsupported_signature: bool = false,
     has_checked_unit_completion: bool = false,
     validates_uint_key: bool = false,
     ambiguous_lines: ?struct { span: Span, receiver: Type } = null,
@@ -2479,7 +2480,7 @@ const Checker = struct {
             }
             info.stream_signature = self.signature_stream_span;
             self.resolving_stream_signature = false;
-            if (self.recursive_callable_signature) info.body_checked = true;
+            info.unsupported_signature = self.recursive_callable_signature;
         }
         for (stmts) |stmt| switch (stmt.kind) {
             .func => |f| if (f.exported) try self.checkPublicSignature(f.params, f.ret),
@@ -5121,11 +5122,14 @@ const Checker = struct {
                         if (selfListDepth(field, name) != 0) continue;
                         const item = &items[count];
                         count += 1;
-                        item.* = try self.resolveType(field);
-                        if (item.* == .poison and field.callable_type != null and self.cycle_seen) {
-                            self.type_decls.items[index].state = .recursive_callable;
-                            return .poison;
+                        if (field.callable_type) |signature| {
+                            const result = signature.ret;
+                            if (result.module == null and result.args.len == 0 and !result.optional and std.mem.eql(u8, result.name, name)) {
+                                self.type_decls.items[index].state = .recursive_callable;
+                                return .poison;
+                            }
                         }
+                        item.* = try self.resolveType(field);
                         if (item.* == .poison) return .poison;
                         const desc = self.facts.table.desc(self.facts.table.view().present(item.*));
                         if (item.* == .unit or self.facts.table.isOpen(item.*) or desc == .function_ref or desc == .callable or desc == .failure or desc == .module_handle or desc == .loaded_module) return self.unsupportedType(field, "this enum payload type");
@@ -6134,7 +6138,7 @@ const Checker = struct {
         }
         const index = self.facts.func_index.get(func) orelse return;
         const info = &self.facts.funcs[index];
-        if (info.body_checked) return;
+        if (info.body_checked or info.unsupported_signature) return;
         info.body_checked = true;
         const saved_ctx = self.ctx;
         const saved_scopes = self.scopes;

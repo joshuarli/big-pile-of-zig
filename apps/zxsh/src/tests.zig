@@ -25,6 +25,10 @@ test "recursive callable enum payloads fail at use without cascading into the bo
         try testing.expectEqualStrings("zxsh.unsupported", diagnostic.code);
         try testing.expect(std.mem.indexOf(u8, diagnostic.message, "recursive callable enum payload") != null);
     }
+    const outer = try zxsh.prepare(arena, "test.xsh", "type Wrapper = {step: Step}\n" ++ declaration ++ "print 1\n", .run);
+    try testing.expect(outer == .rejected);
+    try testing.expectEqual(@as(usize, 1), outer.rejected.diagnostics.len);
+    try testing.expectEqualStrings("zxsh.unsupported", outer.rejected.diagnostics[0].code);
 }
 
 test "loop constructed recursive enum values stop before cleanup exceeds the depth limit" {
