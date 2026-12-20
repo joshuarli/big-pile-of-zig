@@ -19033,16 +19033,21 @@ const Checker = struct {
         if (receiver != .poison) {
             if (self.facts.table.view().isOptional(receiver)) return self.rejectOptionalMethod(e, m.name, receiver);
             if (receiver == .str and try self.rejectUnknownStrMethod(e.span, m.name)) return .poison;
-            if (self.isResultType(receiver)) {
-                const name = try self.valueTypeName(receiver);
-                var finding: diag.Diagnostic = .{
-                    .code = "check.unknown-method",
-                    .message = try self.diags.fmt("unknown method `{s}` on {s}", .{ m.name, name }),
-                    .span = e.span,
-                    .label = try self.diags.fmt("`{s}` is not defined for {s}", .{ m.name, name }),
-                };
-                if (try self.attachNestedResultTail(&finding, unparen(m.receiver).span) or std.mem.eql(u8, m.name, "is_ok")) {
-                    try self.diags.add(finding);
+            if (self.resultItem(receiver)) |item| {
+                if (!std.mem.eql(u8, m.name, "context") and !self.facts.table.isOpen(receiver)) {
+                    const name = switch (item) {
+                        .int, .uint, .float, .bool, .duration, .bytes, .str, .path => try self.valueTypeName(item),
+                        else => if (self.facts.table.desc(item) == .record and self.facts.table.view().nominal(item) == null)
+                            "Record"
+                        else
+                            return self.unsupportedTypeExpr(e, "this Result method receiver"),
+                    };
+                    var methods = ApiNames.init(try self.diags.fmt("method.{s}.", .{name}));
+                    while (methods.next()) |method| {
+                        if (std.mem.eql(u8, method, m.name)) return self.unsupportedTypeExpr(e, "this implicit Result propagation");
+                    }
+                    _ = try self.checkPropagationType(receiver, e.span);
+                    try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on {s}", .{ m.name, name }), e.span, try self.diags.fmt("`{s}` is not defined for {s}", .{ m.name, name }));
                     return .poison;
                 }
             }

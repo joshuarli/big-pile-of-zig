@@ -1324,6 +1324,21 @@ test "text and byte repetition preserve slices and reject oversized results" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "method lookup on a result reports the propagated receiver" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{ "\"4\".parse_int()", "env ({A: \"1\"}) { \"4\".parse_int() }?" }) |value| {
+        const source = try std.fmt.allocPrint(state.allocator(), "let count = {s}\nlet text = count.byte_len()\n", .{value});
+        switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("check.unknown-method", r.diagnostics[0].code);
+                try testing.expectEqualStrings("unknown method `byte_len` on Int", r.diagnostics[0].message);
+            },
+        }
+    }
+}
+
 test "unit result fallback skips the handler on success and propagates typed failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
