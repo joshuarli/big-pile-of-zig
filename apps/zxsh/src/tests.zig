@@ -507,6 +507,19 @@ test "inferred list literals widen to Any without weakening declared items" {
     try expectDiagnostic(state.allocator(), "let values = [true, 1]\n", "check.type-mismatch");
 }
 
+test "schema arguments require square brackets and record comparisons check list items" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectFirstCode(arena, "let a: Any = []\nlet b = a.require(Map[Str, Int>)?\n", "parse.expected-token");
+    try expectDiagnostic(arena,
+        \\type Counts = {covered: List[Int], uncovered: List[Int]}
+        \\pure counts() -> Counts { {covered: [3, 4], uncovered: []} }
+        \\assert counts() == {covered: ["wrong"], uncovered: []}
+        \\
+    , "check.type-mismatch");
+}
+
 test "generic command arguments validate words and input at each call" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

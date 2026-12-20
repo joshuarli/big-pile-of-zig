@@ -3577,7 +3577,9 @@ const Checker = struct {
     fn noteInferredFailure(self: *Checker, failure: InferredFailure, span: Span) error{OutOfMemory}!void {
         if (!self.ctx.inferred_proc or self.ctx.in_recovery) return;
         if (self.ctx.inferred_failure) |prior| {
-            if (prior != failure) try self.unsupported(span, "inferred mixed Result failure types");
+            if (prior == failure) return;
+            if (prior == .string or failure == .string) return self.unsupported(span, "inferred mixed Result failure types");
+            self.ctx.inferred_failure = .ordinary;
         } else self.ctx.inferred_failure = failure;
     }
 
@@ -7565,6 +7567,12 @@ const Checker = struct {
             return .{ .binding = stmt, .list = list };
         }
         return null;
+    }
+
+    fn requiresTarget(block: *const ast.Block) bool {
+        if (block.stmts.len == 0) return false;
+        const tail = block.stmts[block.stmts.len - 1];
+        return tail.kind == .expr and inferredRequire(tail.kind.expr);
     }
 
     fn inferredRequire(value: *const ast.Expr) bool {
@@ -14843,9 +14851,7 @@ const Checker = struct {
                 const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
                 const context = if (result_expected) |want| context: {
                     const ty = self.facts.table.view().present(want);
-                    const last = if (b.stmts.len == 0) null else b.stmts[b.stmts.len - 1];
-                    const needs_target = if (last) |tail| tail.kind == .expr and inferredRequire(tail.kind.expr) else false;
-                    break :context if (needs_target or self.isResultType(ty) or self.isList(ty) or self.facts.table.desc(ty) == .map or
+                    break :context if (requiresTarget(b) or self.isResultType(ty) or self.isList(ty) or self.facts.table.desc(ty) == .map or
                         self.facts.table.desc(ty) == .set or opaqueRecordLiteralMessage(want) != null) want else null;
                 } else null;
                 return self.blockValueExpected(b, if (completion) .proc_completion else .expression, context);
@@ -14996,6 +15002,7 @@ const Checker = struct {
                 const view = self.facts.table.view();
                 const want = if (result_expected) |ty|
                     if (ty == .any or ty == .erased_record or ty.isScalar() or view.isUnion(ty) or self.isList(ty) or view.desc(ty) == .map or
+                        (view.isOptional(ty) and (requiresTarget(i.then) or requiresTarget(i.otherwise))) or
                         (view.isRecord(ty) and (recordBlockMatches(i.then, view, ty) or recordBlockMatches(i.otherwise, view, ty) or
                             (spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)))) or
                         view.nominal(view.present(ty)) != null or view.desc(ty) == .result or view.desc(ty) == .typed_result or view.desc(ty) == .callable or view.desc(ty) == .enumeration)
@@ -22127,7 +22134,7 @@ const Checker = struct {
                 } else if (self.ctx.inferred_proc and !self.ctx.in_default and nominal) {
                     try self.noteInferredFailure(.nominal, at);
                     if (self.ctx.inferred_nominal_failure) |prior| {
-                        if (prior != result.failure) try self.unsupported(at, "inferred mixed Result failure types");
+                        if (prior != result.failure) self.ctx.inferred_failure = .ordinary;
                     } else self.ctx.inferred_nominal_failure = result.failure;
                 } else if ((plain_text or outward_failure) and self.ctx.kind == .pure and context != .result and context != .typed_result) {
                     try self.notePurePropagation(result.failure, at);
@@ -22359,15 +22366,10 @@ const Checker = struct {
             return self.checkPropagationType(ty, e.span);
         }
         if (inner.kind == .paren and operand.kind == .binary) {
-            if (operand.kind.binary.op != .fallback) {
-                const result = try self.checkOperand(operand);
-                self.facts.types[inner.id] = result;
-                if (self.plainPostfixOperand(result)) return self.plainPropagation(e, result);
-                return self.checkPropagationType(result, e.span);
-            }
-            try self.redundantParens(inner, .unary);
+            if (operand.kind.binary.op == .fallback) try self.redundantParens(inner, .unary);
             const result = try self.checkOperand(operand);
             self.facts.types[inner.id] = result;
+            if (self.plainPostfixOperand(result)) return self.plainPropagation(e, result);
             return self.checkPropagationType(result, e.span);
         }
         if (operand.kind == .result_match_values or operand.kind == .scalar_match) {
@@ -22375,6 +22377,7 @@ const Checker = struct {
             if (inner.kind != .paren) return .poison;
             const result = try self.checkOperand(operand);
             self.facts.types[inner.id] = result;
+            if (self.plainPostfixOperand(result)) return self.plainPropagation(e, result);
             return self.checkPropagationType(result, e.span);
         }
         if (operand.kind == .env_string or self.envTypedNamespace(operand) != null) return self.checkPropagationType(try self.checkExpr(operand), e.span);
@@ -22615,7 +22618,7 @@ const Checker = struct {
 
     fn expectReturnCollection(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
         if (expression.kind == .list) {
-            const target = self.resultItem(self.ctx.ret) orelse self.ctx.ret;
+            const target = self.facts.table.view().present(self.resultItem(self.ctx.ret) orelse self.ctx.ret);
             if (self.isList(target)) {
                 self.list_expected = target;
                 return;

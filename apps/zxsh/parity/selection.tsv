@@ -5995,6 +5995,8 @@ local/bpoz330/check-top-defer-primary	local:cases/bpoz330/top-defer-primary.xsh	
 local/bpoz329/retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]
 local/bpoz329/check-retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]	{}	xsht-check
 local/tree-test	local:cases/tree-test.xsh	[]
+local/nullable-context	local:cases/nullable-context.xsh	[]
+local/mixed-failure	local:cases/mixed-failure.xsh	[]
 local/type-declarations	local:cases/type-declarations.xsh	[]
 local/plain-result-nested	local:cases/plain-result-nested.xsh	[]
 local/process-env-clear	local:cases/process-env-clear.xsh	[]
