@@ -26785,8 +26785,11 @@ const Checker = struct {
                     try self.unifyTypes(self.facts.table.view().present(want), self.facts.table.view().present(actual), arg.span);
                     return actual;
                 }
-                if (site == .parameter and !self.facts.table.isOpen(want) and self.facts.table.view().isRecord(self.facts.table.view().present(want)) and self.facts.table.view().isRecord(actual)) {
-                    const result = try self.solver.unifyParameter(self.facts.table.view().present(want), actual, arg.span);
+                const current = self.facts.table.view();
+                const payload = current.present(want);
+                const open_list = current.desc(payload) == .list and current.desc(actual) == .list and current.desc(self.solver.resolve(current.item(actual))) == .variable;
+                if (site == .parameter and !self.facts.table.isOpen(want) and (open_list or (current.isRecord(payload) and current.isRecord(actual)))) {
+                    const result = try self.solver.unifyParameter(payload, actual, arg.span);
                     if (result == .conflict) try self.reportInferenceConflict(result.conflict, arg.span);
                     return actual;
                 }
