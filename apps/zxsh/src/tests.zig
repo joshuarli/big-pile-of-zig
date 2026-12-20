@@ -7244,6 +7244,26 @@ test "static module bindings preserve visible exports and check widened calls" {
             },
         }
     }
+    const bounded =
+        \\use implementation
+        \\type Port = Int range 1..=65535
+        \\type Plain = module {export pure identity(value: Int) -> Int}
+        \\type Checked = module {export pure identity(value: Port) -> Int}
+        \\let plain: Plain = implementation
+        \\let checked: Checked = plain
+        \\let restored: Plain = checked
+        \\print checked.identity(4)
+        \\print restored.identity(0)
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = bounded });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const accepted = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "main.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+        .environ_map = &env,
+    });
+    try testing.expectEqualStrings("", accepted.stderr);
+    try testing.expectEqualStrings("4\n0\n", accepted.stdout);
     const widened =
         \\use implementation
         \\type Api = module {export pure identity(value: Any) -> Int}
@@ -7262,7 +7282,6 @@ test "static module bindings preserve visible exports and check widened calls" {
         try expectRejected(arena, program, "bad Any requirement");
         break;
     } else return error.TestUnexpectedResult;
-    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
     const loaded =
         \\type Api = module {export pure identity(value: Any) -> Int}
         \\let api = module.load(p"implementation.xsh")?.require(Api)?

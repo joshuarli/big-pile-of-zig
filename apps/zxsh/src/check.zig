@@ -2947,6 +2947,7 @@ const Checker = struct {
                 if (matches) for (found.params, entry.params, found.syntax.params, entry.syntax.params) |got, want, got_param, want_param| {
                     const view = self.facts.table.view();
                     if (got_param.rest != want_param.rest) matches = false;
+                    if (got == view.integerBase(want) or (original != null and want == view.integerBase(got))) continue;
                     if (got != want and (containsAny(self.facts.table, got, 0) or containsAny(self.facts.table, want, 0))) {
                         if (!view.moduleParameterFits(want, view, got)) matches = false;
                     } else if (!self.facts.table.assignable(got, want)) matches = false;
@@ -2966,7 +2967,8 @@ const Checker = struct {
                 if (matches) {
                     if (found.ret != entry.ret) return self.unsupported(stmt.span, "a module contract with a widened return type");
                     for (found.params, entry.params) |got, want| {
-                        if (got != want and got != .any and want != .any) return self.unsupported(stmt.span, "a module contract with widened parameter types");
+                        const view = self.facts.table.view();
+                        if (got != .any and want != .any and view.integerBase(got) != view.integerBase(want)) return self.unsupported(stmt.span, "a module contract with widened parameter types");
                     }
                     continue;
                 }
