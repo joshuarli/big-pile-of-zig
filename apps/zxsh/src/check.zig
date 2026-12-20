@@ -11761,7 +11761,9 @@ const Checker = struct {
             }
         }
         if (cmd.kind == .run) {
-            if (nestedToolCommand(cmd.words)) |label| return self.unsupported(span, label);
+            if (!self.ctx.in_test) {
+                if (nestedToolCommand(cmd.words)) |label| return self.unsupported(span, label);
+            }
             if (cmd.overlays.len > std.math.maxInt(@FieldType(ir.RunFlags, "overlays"))) {
                 return self.unsupported(span, "this number of command environment overlays");
             }

@@ -21235,6 +21235,14 @@ test "nested xsht tests defer argument handling to the child tool" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
+    const suite = try zxsh.prepare(arena, "t_test.xsh",
+        \\test test_plain { |ctx| assert true }
+        \\test test_profile { |ctx|
+        \\  let out = run.capture --text "xsht" profile f.xsh
+        \\  assert out.status.ok
+        \\}
+    , .tests);
+    try testing.expect(suite == .program);
     const cases = [_]struct { source: []const u8, message: []const u8 }{
         .{ .source = "run xsht profile --json report.json f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
         .{ .source = "let out = run.text xsht profile f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
