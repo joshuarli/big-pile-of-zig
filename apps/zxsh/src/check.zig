@@ -14840,7 +14840,9 @@ const Checker = struct {
                 const collection = self.facts.table.desc(target);
                 if (collection == .map) {
                     const key = try self.pathLiteralAs(x.index, try self.checkExpr(x.index), collection.map.key);
-                    if (!self.mapKeyFits(collection.map.key, key)) try self.mismatch(x.index.span, collection.map.key, key);
+                    if (self.facts.table.desc(key) == .variable and x.index.kind == .index) {
+                        try self.unifyTypes(key, collection.map.key, x.index.span);
+                    } else if (!self.mapKeyFits(collection.map.key, key)) try self.mismatch(x.index.span, collection.map.key, key);
                     return collection.map.value;
                 }
                 if (target != .poison and self.facts.table.view().isOptional(target)) {
@@ -15027,7 +15029,7 @@ const Checker = struct {
                 const want = if (result_expected) |ty|
                     if (ty == .any or ty == .erased_record or ty.isScalar() or view.isUnion(ty) or self.isList(ty) or view.desc(ty) == .map or
                         (view.isOptional(ty) and (requiresTarget(i.then) or requiresTarget(i.otherwise))) or
-                        (view.isRecord(ty) and (recordBlockMatches(i.then, view, ty) or recordBlockMatches(i.otherwise, view, ty) or
+                        (view.isRecord(view.present(ty)) and (recordBlockMatches(i.then, view, view.present(ty)) or recordBlockMatches(i.otherwise, view, view.present(ty)) or
                             (spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)))) or
                         view.nominal(view.present(ty)) != null or view.desc(ty) == .result or view.desc(ty) == .typed_result or view.desc(ty) == .callable or view.desc(ty) == .enumeration)
                         ty
@@ -22658,6 +22660,12 @@ const Checker = struct {
         if (tail.kind == .expr and tail.kind.expr.kind == .record and tail.kind.expr.kind.record.len == 0) try self.empty_map_types.put(self.arena, tail.kind.expr.id, expected);
     }
 
+    fn emptySetTail(block: *const ast.Block) bool {
+        if (block.stmts.len == 0) return false;
+        const tail = block.stmts[block.stmts.len - 1];
+        return tail.kind == .expr and (setFromEmptyList(tail.kind.expr) or setConstructor(tail.kind.expr) == .empty);
+    }
+
     fn emptySetReturn(self: *Checker, expression: *const ast.Expr, ret: Type) ?Type {
         if (!setFromEmptyList(expression) and setConstructor(expression) != .empty) return null;
         const item = self.resultItem(ret) orelse ret;
@@ -23239,6 +23247,7 @@ const Checker = struct {
         }
         const matched_view = self.facts.table.view();
         const fallback_type = value_type orelse if ((self.isList(matched) and isEmptyListBlock(other)) or
+            (matched_view.desc(matched) == .set and emptySetTail(other)) or
             (matched_view.isRecord(matched) and !self.facts.table.isOpen(matched) and recordBlockMatches(other, matched_view, matched))) matched else null;
         try self.expectEmptyMapTail(other, matched);
         const fallback = if (diverges(other)) blk: {
@@ -23430,10 +23439,7 @@ const Checker = struct {
         defer self.ctx.result_branch = saved;
         var want = expected;
         const present = self.facts.table.view().present(prior);
-        if (want == null and self.facts.table.desc(present) == .set and block.stmts.len != 0) {
-            const tail = block.stmts[block.stmts.len - 1];
-            if (tail.kind == .expr and (setFromEmptyList(tail.kind.expr) or setConstructor(tail.kind.expr) == .empty)) want = present;
-        }
+        if (want == null and self.facts.table.desc(present) == .set and emptySetTail(block)) want = present;
         if (want == null and block.stmts.len != 0 and (self.isList(present) or self.facts.table.desc(present) == .enumeration)) {
             const tail = block.stmts[block.stmts.len - 1];
             if (isValueIf(tail) or (tail.kind == .expr and switch (tail.kind.expr.kind) {
