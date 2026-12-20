@@ -171,6 +171,30 @@ SWEEP_WALL_CLOCK = {
 SWEEP_CONCURRENT_STDERR = {
     'docs/snippets/spec/35-spawn-wait.xsh',
 }
+BACKUP_SCRIPT = 'docs/snippets/tour/07-backup.xsh'
+TAR_PARENT = (b'tar: ', b"Removing leading `/' from member names", b'\n',
+              b'tar: ', b'/var/lib/app: Cannot stat', b': No such file or directory', b'\n')
+TAR_CHILD = (b'tar (child): ', b'/backups/app.tgz: Cannot open', b': No such file or directory', b'\n',
+             b'tar (child): ', b'Error is not recoverable: exiting now', b'\n')
+
+
+def backup_stderr(data: bytes) -> bytes:
+    # GNU tar and its compressor share stderr until the parent reports the child status.
+    offsets = {(0, 0, 0)}
+    for _ in range(len(TAR_PARENT) + len(TAR_CHILD)):
+        following = set()
+        for parent, child, pos in offsets:
+            if parent < len(TAR_PARENT) and data.startswith(TAR_PARENT[parent], pos):
+                following.add((parent + 1, child, pos + len(TAR_PARENT[parent])))
+            if child < len(TAR_CHILD) and data.startswith(TAR_CHILD[child], pos):
+                following.add((parent, child + 1, pos + len(TAR_CHILD[child])))
+        offsets = following
+    for _, _, pos in offsets:
+        if data.startswith(b'tar: Child returned status 2\n', pos):
+            return b''.join(TAR_PARENT + TAR_CHILD) + data[pos:]
+    return data
+
+
 WALL_CLOCK_LINE = re.compile(rb'^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d [A-Z]{3,5} \d{4}$', re.MULTILINE)
 
 
@@ -1047,6 +1071,7 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
     overflow = False
 
     def drain(wait: float) -> None:
+        nonlocal overflow
         for key, _ in selector.select(wait):
             stream = key.fileobj
             try:
@@ -1058,6 +1083,9 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
                 continue
             room = OUTPUT_LIMIT + 1 - len(buffers[stream])
             buffers[stream] += chunk[:max(room, 0)]
+            if not overflow and len(buffers[stream]) > OUTPUT_LIMIT:
+                problems.append(f'{names[stream]} exceeded {OUTPUT_LIMIT} bytes while running')
+                overflow = True
 
     try:
         for stream in buffers:
@@ -1065,11 +1093,6 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
             selector.register(stream, selectors.EVENT_READ)
         while True:
             drain(0.02)
-            for stream, data in buffers.items():
-                if len(data) > OUTPUT_LIMIT:
-                    problems.append(f'{names[stream]} exceeded {OUTPUT_LIMIT} bytes while running')
-                    overflow = True
-                    break
             now = time.monotonic()
             if child.poll() is not None and exited_at is None:
                 exited_at = now
@@ -1096,7 +1119,7 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
             # separate groups. Keep them inside the original watchdog.
             sibling_deadline = min(deadline, time.monotonic() + 3 * SETTLE)
             siblings = session_groups(child.pid)
-            while siblings and not group_alive(child.pid) and time.monotonic() < sibling_deadline:
+            while siblings and not overflow and not group_alive(child.pid) and time.monotonic() < sibling_deadline:
                 drain(0.05)
                 siblings = session_groups(child.pid)
             if group_alive(child.pid) or siblings:
@@ -1121,7 +1144,7 @@ def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> Pro
     ended_at = exited_at if exited_at is not None else now
     return ProcessOutput(status, bytes(buffers[child.stdout][:OUTPUT_LIMIT]),
                          bytes(buffers[child.stderr][:OUTPUT_LIMIT]), ended_at - started,
-                         timed_out and cleanup_verified)
+                         timed_out and cleanup_verified and not overflow)
 
 
 def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], workdir: Path, timeout: float,
@@ -1380,6 +1403,8 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
             observation.stdout = WALL_CLOCK_LINE.sub(b'<wall clock>', observation.stdout)
     if concurrent_stderr and sorted(ref.stderr) == sorted(cand.stderr):
         cand.stderr = ref.stderr
+    if case.source == 'xsh:' + BACKUP_SCRIPT and backup_stderr(ref.stderr) == backup_stderr(cand.stderr):
+        cand.stderr = ref.stderr
     cli_command = case.args[0] if case.mode == 'xsht-cli' and case.args else None
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
                  tests=case.mode == 'xsht-test' or cli_command == 'test',
@@ -1617,7 +1642,7 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
     for path in SWEEP_UNMEASURED:
         if path not in paths:
             die(f'unmeasured sweep file {path} is not in the sweep at {target}')
-    for path in SWEEP_WALL_CLOCK | SWEEP_CONCURRENT_STDERR:
+    for path in SWEEP_WALL_CLOCK | SWEEP_CONCURRENT_STDERR | {BACKUP_SCRIPT}:
         if path not in paths:
             die(f'sweep file {path}, compared under a named rule, is not in the sweep at {target}')
     for path in paths:
@@ -1794,9 +1819,9 @@ def same_nested_diagnostics(before: Path, after: Path) -> bool:
         rows = []
         for record in records:
             source = Path(record['source'])
-            relative = source.resolve().relative_to(root.resolve())
-            if source.is_symlink() or record.get('preparation_refused'):
+            if not source.is_absolute() or source.is_symlink() or not source.is_file() or record.get('preparation_refused'):
                 return []
+            relative = source.resolve(strict=True).relative_to(root.resolve(strict=True))
             script = source.read_bytes().replace(os.fsencode(root), b'<test>').replace(os.fsencode(root.parent.parent), b'<cwd>')
             inputs = json.dumps([record['argv'], record['environment'], record['expected_status'],
                                  record['expected_stderr'], record['inherited_environment_changed']],
@@ -1808,8 +1833,11 @@ def same_nested_diagnostics(before: Path, after: Path) -> bool:
             rows.append((relative, script, inputs, record['termination'], record['status'], diagnostics))
         return rows
 
-    candidate = sequence(before)
-    return any(row[-1] for row in candidate) and candidate == sequence(after)
+    try:
+        candidate = sequence(before)
+        return any(row[-1] for row in candidate) and candidate == sequence(after)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def replay_nested_test(reference: Path, runner: Path, case_id: str, files: dict[str, Staged],
@@ -3206,16 +3234,26 @@ def nested_replay_controls(directory: Path) -> tuple[int, int]:
             rows.reverse()
         if change == 'length':
             rows.pop()
+        if change == 'removed':
+            script.unlink()
+        if change == 'relative':
+            record['source'] = script.name
+        if change == 'outside':
+            record['source'] = str(Path(__file__).resolve())
+        if change == 'symlink':
+            link = root / 'link.xsh'
+            link.symlink_to(script)
+            record['source'] = str(link)
         (root / 'zxsh-invocations.json').write_text(json.dumps(rows), encoding='utf-8')
 
     original = directory / 'before/tmp/test'
     replay = directory / 'after/tmp/test'
     write(original, 'matching')
-    changes = ('matching', 'location', 'missing', 'source', 'status', 'order', 'length', 'environment', 'primary')
+    changes = ('matching', 'location', 'missing', 'source', 'status', 'order', 'length', 'environment',
+               'removed', 'relative', 'outside', 'primary', 'symlink')
     failures = 0
     for change in changes:
-        if change == 'primary':
-            write(original, change)
+        write(original, 'primary' if change == 'primary' else 'matching')
         write(replay, change)
         ok = same_nested_diagnostics(original, replay) == (change == 'matching')
         print(f'{"ok  " if ok else "FAIL"} control nested-replay-{change}')
@@ -3938,6 +3976,19 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         if not ok:
             failures += 1
     top_cpu = 'docs/snippets/tour/14-top-cpu.xsh'
+    suffix = b'tar: Child returned status 2\nerr: `tar` exited 2\n'
+    canonical = b''.join(TAR_PARENT + TAR_CHILD) + suffix
+    interleaved = b''.join(TAR_PARENT[:1] + TAR_CHILD + TAR_PARENT[1:]) + suffix
+    for name, data, match in (
+        ('interleaved', interleaved, True),
+        ('lost', interleaved[1:], False),
+        ('reordered', b''.join(TAR_CHILD[::-1] + TAR_PARENT) + suffix, False),
+        ('shell', interleaved.replace(b'exited 2', b'exited 3'), False),
+        ('duplicate', interleaved + suffix, False),
+    ):
+        ok = (backup_stderr(data) == canonical) == match
+        print(f'{"ok  " if ok else "FAIL"} control backup-{name}')
+        failures += not ok
     unmeasured = sweep_unmeasured(top_cpu)
     ok = (top_cpu in sweep_paths(target) and unmeasured is not None
           and unmeasured['id'] == 'xsh/docs/snippets/tour/14-top-cpu'
@@ -3978,7 +4029,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     recorded_failures, recorded_failure_failures = recorded_failure_controls()
     failures += recorded_failure_failures
     count = (len(table) + 1 + ratchets + scopes + captures + watchdogs + frontier_watchdogs + frontier_evidence + selections + witnesses + provenances
-             + fixtures + trace_tools + fixture_tool_count + removals + recorded_failures)
+             + fixtures + trace_tools + fixture_tool_count + removals + recorded_failures + 5)
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
         count += preparations
