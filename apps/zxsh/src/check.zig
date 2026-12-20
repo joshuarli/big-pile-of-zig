@@ -8758,6 +8758,21 @@ const Checker = struct {
             if (l.name) |name| _ = try self.declare(name, .poison, false, l.name_span);
             return;
         };
+        if (self.ctx.func != null and !l.mutable and !l.exported and l.ty == null and l.fields == null and l.name != null) {
+            const value = unparen(l.value);
+            if (value.kind == .name) if (self.bindingInScope(value.kind.name)) |source| {
+                if (source.ref == .module and source.contract == null) {
+                    const name = l.name.?;
+                    try self.checkBindingName(name, l.name_span);
+                    try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{
+                        .name = name, .ref = source.ref, .ty = .poison, .mutable = false, .declaration_span = l.name_span,
+                    });
+                    self.facts.refs[value.id] = source.ref;
+                    try self.facts.bindings.put(self.arena, stmt, source.ref);
+                    return;
+                }
+            };
+        }
         if (try self.bindCallableAlias(stmt)) return;
         if (try self.bindPolyCallable(stmt)) return;
         const saved_stream_annotation = self.stream_annotation;
