@@ -1137,6 +1137,22 @@ test "constructor patterns diagnose a call with an unknown return type without o
     try testing.expectEqual(@as(usize, 2), patterns);
 }
 
+test "text and byte repetition preserve slices and reject oversized results" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\assert b"x\0\xffy"[1..3].repeat(3)? == b"\0\xff\0\xff\0\xff"
+        \\assert "é".repeat(count: 3)? == "ééé"
+        \\assert b"xy".repeat(-2)? == b""
+        \\assert "".repeat(9223372036854775807)? == ""
+        \\test.error_kind(b"xy".repeat(9223372036854775807), "bytes-repeat")
+        \\test.error_kind("é".repeat(9223372036854775807), "str-repeat")
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "constructor patterns on plain values report the subject type without cascading to arm bindings" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -14022,7 +14022,7 @@ const Machine = struct {
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
             .fs_tempdir => return self.temporaryRoot(span, null),
             .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_write, .root_mkdir, .root_symlink, .root_readlink, .root_chmod, .root_remove, .root_rename, .root_read_regular, .root_write_atomic, .root_children, .root_filesystem_stats, .root_fsync, .root_syncfs, .root_tempdir => return self.rootedHostCall(call, args, result_type, span),
-            .fs_stat, .root_stat => {
+            .fs_stat, .root_stat, .path_kind => {
                 const raw = args.path(@intFromBool(call == .root_stat));
                 const stat = if (call == .root_stat) rooted: {
                     const root = args.get(0).?.fs_root.root orelse return self.inactiveRoot(span);
@@ -14045,8 +14045,12 @@ const Machine = struct {
                     };
                 } else switch (hostStat(-1, if (raw.len == 0) "" else try self.hostPath(scratch, raw), args.flag(1, false))) {
                     .stat => |value| value,
-                    .errno => |code| return self.hostFailure("fs-stat", try lossyUtf8(scratch, raw), code, span),
+                    .errno => |code| {
+                        if (call == .path_kind and (code == .NOENT or code == .NOTDIR)) return self.successValue(.none);
+                        return self.hostFailure("fs-stat", try lossyUtf8(scratch, raw), code, span);
+                    },
                 };
+                if (call == .path_kind) return self.successValue(staticText(hostKind(stat.mode, true)));
                 return self.statObservationRecord(stat, result_type);
             },
             .unix_fd_stat => {
@@ -15037,6 +15041,42 @@ const Machine = struct {
                 };
                 return self.ownStr(rendered);
             },
+            .bytes_decode_lossy => return self.ownStr(try lossyUtf8(self.heap, args.get(0).?.bytes.bytes)),
+            .bytes_hex => return self.ownStr(try digest_lib.hash.hexLower(self.heap, args.get(0).?.bytes.bytes)),
+            .str_trim_end => {
+                const text = args.get(0).?.str.bytes;
+                var it = std.unicode.Utf8View.initUnchecked(text).iterator();
+                var end: usize = 0;
+                while (it.nextCodepoint()) |c| {
+                    if (!isWhiteSpace(c)) end = it.i;
+                }
+                return self.ownStr(try self.heap.dupe(u8, text[0..end]));
+            },
+            .str_ord => {
+                var it = std.unicode.Utf8View.initUnchecked(args.get(0).?.str.bytes).iterator();
+                const scalar = it.nextCodepoint() orelse return .none;
+                return if (it.nextCodepoint() == null) .{ .int = scalar } else .none;
+            },
+            .bytes_repeat, .str_repeat => {
+                const source = textBytes(args.get(0).?);
+                const count: usize = @intCast(@max(args.int(1), 0));
+                const kind = if (call == .str_repeat) "str-repeat" else "bytes-repeat";
+                const message = "repeated value exceeds available capacity";
+                const size = std.math.mul(usize, source.len, count) catch return self.failureValue(message, kind, span);
+                if (size > std.math.maxInt(isize)) return self.failureValue(message, kind, span);
+                const bytes = self.heap.alloc(u8, size) catch return self.failureValue(message, kind, span);
+                if (size != 0) {
+                    @memcpy(bytes[0..source.len], source);
+                    var used = source.len;
+                    while (used < size) {
+                        const n = @min(used, size - used);
+                        @memcpy(bytes[used..][0..n], bytes[0..n]);
+                        used += n;
+                    }
+                }
+                const text = try self.ownStr(bytes);
+                return self.successValue(if (call == .str_repeat) text else .{ .bytes = text.str });
+            },
             .bytes_lower => {
                 const text = try self.ownStr(try std.ascii.allocLowerString(self.heap, args.get(0).?.bytes.bytes));
                 return .{ .bytes = text.str };
@@ -15170,7 +15210,7 @@ const Machine = struct {
             .tui_reset, .tui_bold, .tui_dim, .tui_red, .tui_green, .tui_yellow, .tui_blue, .tui_magenta, .tui_cyan, .tui_white, .tui_gray, .tui_clear, .tui_home, .tui_erase_line, .tui_hide_cursor, .tui_show_cursor => return staticText(host_tui.escape(call.signature().name)),
             .system_locale_numeric_info, .system_locale_time_info, .system_parse_long_double, .system_format_long_double => return self.localeNumericCall(scratch, call, args, result_type, span),
             .process_parent_pid => return self.successValue(.{ .int = std.c.getppid() }),
-            .process_signals, .process_group_id, .process_session_id, .process_new_session, .process_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
+            .process_signals, .process_group_id, .process_session_id, .process_new_session, .process_priority, .process_set_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
             .process_spawn => {
                 var local = [_]Slot{ .none, args.get(0).? };
                 try self.commandPlan(&local, .{ .op = .host_call, .a = 0, .b = 1, .span = span }, 1, result_type);
@@ -15259,21 +15299,28 @@ const Machine = struct {
                 break :blk .{ host_process_control.sessionId(pid), "process-session-id" };
             },
             .process_new_session => .{ host_process_control.newSession(), "process-new-session" },
-            .process_priority => blk: {
+            .process_priority, .process_set_priority => blk: {
+                const setting = call == .process_set_priority;
+                const requested: ?i32 = if (setting) std.math.cast(i32, args.int(1)) orelse return self.failureValue("priority is out of range", "invalid-argument", span) else null;
                 const id = args.optionalInt(0) orelse 0;
-                const which_text = if (args.get(1)) |value| value.str.bytes else "process";
+                const which_text = if (args.get(if (setting) 2 else 1)) |value| value.str.bytes else "process";
                 const which = host_process_control.parseWhich(which_text) orelse {
                     const message = try std.fmt.allocPrint(scratch, "which must be `process`, `group`, or `user`, found `{s}`", .{which_text});
                     return self.failureValue(message, "invalid-argument", span);
                 };
                 const who: u32 = switch (which) {
-                    .process, .group => switch (try self.pidOperand(id, "process.priority", span)) {
+                    .process, .group => switch (try self.pidOperand(id, if (setting) "process.set_priority" else "process.priority", span)) {
                         .pid => |pid| @intCast(pid),
                         .failure => |failure| return failure,
                     },
                     .user => if (id == 0) std.c.getuid() else std.math.cast(u32, id) orelse return self.failureValue("uid is out of range", "invalid-argument", span),
                 };
                 if (which == .user and who == std.math.maxInt(u32)) return self.failureValue("uid is out of range", "invalid-argument", span);
+                if (requested) |value| {
+                    const code = host_process_control.setPriority(which, who, value);
+                    if (code != .SUCCESS) return self.hostFailure("process-set-priority", null, code, span);
+                    return self.successValue(.unit);
+                }
                 break :blk .{ host_process_control.priority(which, who), "process-priority" };
             },
             .process_nice => blk: {
