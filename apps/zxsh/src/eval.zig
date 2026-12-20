@@ -1296,6 +1296,7 @@ const StreamCursor = struct {
         },
         file_lines: *FileLines,
         process_lines: *ProcessLines,
+        threads: *ThreadStream,
         directory: *DirectoryEntries,
         directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
         queue: struct { entries: *ListObj, next: usize = 0, canceled: bool = false, work: ?*WorkList = null },
@@ -1305,6 +1306,12 @@ const StreamCursor = struct {
         /// it fails, as the stream belongs to another evaluator.
         foreign,
     },
+};
+
+const ThreadStream = struct {
+    entries: host_process.Threads,
+    fields: []const ir.types.Field,
+    now_ms: i64,
 };
 
 const CodecSequence = struct {
@@ -3189,6 +3196,10 @@ const Machine = struct {
                     if (entries.extensions) |extensions| self.release(.{ .list = extensions });
                     self.heap.free(entries.path);
                     self.heap.destroy(entries);
+                },
+                .threads => |threads| {
+                    threads.entries.deinit(self.heap);
+                    self.heap.destroy(threads);
                 },
                 .directory_snapshot => |snapshot| self.release(.{ .list = snapshot.entries }),
                 .queue => |queue| {
@@ -11345,7 +11356,7 @@ const Machine = struct {
         values[9] = .{ .list = processes };
         const process_fields = view.desc(view.desc(fields[9].ty).list).record;
         const now_ms = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds());
-        for (rows) |row| processes.items.appendAssumeCapacity(try self.processRowRecord(process_fields, row, now_ms));
+        for (rows) |row| processes.items.appendAssumeCapacity(try self.processRowRecord(process_fields, row, now_ms, null));
         const disk_text = switch (try self.linuxSampleRead(scratch, root, "diskstats", span)) {
             .text => |text| text,
             .failure => |failure| return failure,
@@ -15946,6 +15957,7 @@ const Machine = struct {
                 try self.commandPlan(&local, .{ .op = .host_call, .a = 0, .b = 1, .span = span }, 1, result_type);
                 return local[0];
             },
+            .process_threads => return self.openThreads(args.optionalInt(0), result_type, span),
             .process_rlimit, .process_rlimits, .process_set_rlimit => return self.resourceLimitCall(scratch, call, args, result_type, span),
             .process_affinity, .process_set_affinity, .process_scheduler, .process_set_scheduler, .process_scheduler_priorities, .process_io_priority, .process_set_io_priority => return self.schedulingCall(scratch, call, args, result_type, span),
             .io_write_stderr_bytes => {
@@ -20875,7 +20887,7 @@ const Machine = struct {
                                 stream.source.queue.canceled = true;
                                 stream.finished = true;
                             }
-                            if (stream.source == .directory_snapshot or stream.source == .archive or stream.source == .foreign) stream.finished = true;
+                            if (stream.source == .directory_snapshot or stream.source == .threads or stream.source == .archive or stream.source == .foreign) stream.finished = true;
                             if (stream.finished or stream.source.producer.pc == 0) {
                                 self.release(.{ .stream = stream });
                                 owned = false;
@@ -23268,6 +23280,7 @@ const Machine = struct {
                             .codec_sequence => try self.nextCodecSequence(cursor, inst.span),
                             .file_lines => try self.nextFileLine(cursor, inst.span),
                             .process_lines => try self.nextProcessLine(cursor),
+                            .threads => try self.nextThread(cursor),
                             .directory, .directory_snapshot => try self.nextDirectoryEntry(cursor, inst.span),
                             .queue => |*queue| blk: {
                                 if (cursor.finished or cursor.remaining == 0 or queue.next == queue.entries.items.items.len) {
@@ -25859,13 +25872,50 @@ const Machine = struct {
                 const values = try self.newList(&.{}, rows.len);
                 errdefer self.release(.{ .list = values });
                 const now_ms = epochMillis(std.Io.Timestamp.now(io, .real).toNanoseconds());
-                for (rows) |row| values.items.appendAssumeCapacity(try self.processRowRecord(fields, row, now_ms));
+                for (rows) |row| values.items.appendAssumeCapacity(try self.processRowRecord(fields, row, now_ms, null));
                 self.store(&s[inst.a], try self.successValue(.{ .list = values }));
             },
         }
     }
 
-    fn processRowRecord(self: *Machine, fields: []const ir.types.Field, row: host_process.Row, now_ms: i64) Error!Slot {
+    fn openThreads(self: *Machine, pid: ?i64, result_type: ir.Type, span: u32) Error!Slot {
+        if (pid) |id| if (id <= 0 or id > std.math.maxInt(i32)) return self.failureValue("pid must be a positive process id", "pid-range", span);
+        if (comptime builtin.os.tag != .linux) return self.failureValue("process.threads requires Linux", "unsupported-platform", span);
+        const cursor = try self.heap.create(StreamCursor);
+        const threads = self.heap.create(ThreadStream) catch |err| {
+            self.heap.destroy(cursor);
+            return err;
+        };
+        const now_ms = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds());
+        const entries = host_process.Threads.init(self.heap, self.host.io, if (pid) |id| @intCast(id) else null) catch |err| {
+            self.heap.destroy(threads);
+            self.heap.destroy(cursor);
+            return switch (err) {
+                error.OutOfMemory, error.Canceled => |failure| failure,
+                else => self.failureValue("the process table could not be read", "process-threads", span),
+            };
+        };
+        threads.* = .{ .entries = entries, .fields = self.streamRecordFields(result_type), .now_ms = now_ms };
+        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .threads = threads } };
+        return self.successValue(.{ .stream = cursor });
+    }
+
+    fn nextThread(self: *Machine, cursor: *StreamCursor) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        if (comptime builtin.os.tag != .linux) unreachable;
+        const stream = cursor.source.threads;
+        if (cursor.finished or cursor.remaining == 0) return .none;
+        while (stream.entries.hasMore()) {
+            try self.checkInputWait();
+            var scratch = std.heap.ArenaAllocator.init(self.heap);
+            defer scratch.deinit();
+            const thread = try stream.entries.step(scratch.allocator(), self.host.io) orelse continue;
+            return self.processRowRecord(stream.fields, thread.owner, stream.now_ms, thread);
+        }
+        cursor.finished = true;
+        return .none;
+    }
+
+    fn processRowRecord(self: *Machine, fields: []const ir.types.Field, row: host_process.Row, now_ms: i64, thread: ?host_process.Threads.Thread) Error!Slot {
         const argv = try self.ownStr(try self.heap.dupe(u8, row.argv));
         defer self.release(argv);
         const argv0 = try self.ownStr(try self.heap.dupe(u8, row.argv0));
@@ -25874,17 +25924,26 @@ const Machine = struct {
         defer self.release(command);
         const user = try self.ownStr(try self.heap.dupe(u8, row.user));
         defer self.release(user);
-        const status = try self.ownStr(try self.heap.dupe(u8, row.status));
+        const status = try self.ownStr(try self.heap.dupe(u8, if (thread) |task| task.status else row.status));
         defer self.release(status);
         const start_time = try self.ownStr(if (row.start_time_ms > 0) try formatEpochMsUtc(self.heap, row.start_time_ms) else try self.heap.dupe(u8, ""));
         defer self.release(start_time);
+        const runtime_seconds: i64 = if (row.start_time_ms > 0) @max(@divTrunc(now_ms -| row.start_time_ms, 1000), 0) else 0;
+        if (thread) |task| {
+            const name = try self.ownStr(try self.heap.dupe(u8, task.name));
+            defer self.release(name);
+            return .{ .record = try self.newRecord(fields, &.{
+                argv, argv0, command, .{ .int = row.pid }, .{ .int = row.parent_pid }, .{ .int = task.id },
+                .{ .int = runtime_seconds }, start_time, .{ .int = row.start_time_ms }, status,
+                .{ .int = task.id }, name, .{ .int = row.uid }, user,
+            }) };
+        }
         const tty: Slot = if (row.sampling) |sampling| try self.ownStr(try self.heap.dupe(u8, sampling.tty)) else .none;
         defer self.release(tty);
         var counters: [14]Slot = @splat(.none);
         if (row.sampling) |sampling| for (sampling.counters, &counters) |counter, *slot| {
             slot.* = .{ .int = counter };
         };
-        const runtime_seconds: i64 = if (row.start_time_ms > 0) @max(@divTrunc(now_ms -| row.start_time_ms, 1000), 0) else 0;
         return .{ .record = try self.newRecord(fields, &.{
             argv, argv0, command, counters[2], counters[10], .{ .int = row.parent_pid }, counters[7],
             .{ .int = row.pid }, counters[11], counters[13], counters[5], .{ .int = runtime_seconds }, counters[8], counters[3],

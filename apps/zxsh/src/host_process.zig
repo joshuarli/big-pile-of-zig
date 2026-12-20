@@ -441,23 +441,7 @@ pub fn linuxRows(arena: std.mem.Allocator, io: std.Io, root: []const u8, boot: ?
             return error.SampleFailed;
         };
         const uid = if (stat_code == .SUCCESS) meta.uid else 0;
-        var row: Row = .{ .pid = pid, .parent_pid = stat.parent_pid, .uid = uid, .command = stat.command, .argv0 = "", .argv = "", .user = try userName(arena, uid), .status = stat.status, .start_time_ms = boot_time_ms +| @divTrunc(stat.counters[3] *| 1000, ticks), .sampling = .{ .counters = stat.counters, .tty = try linuxTtyName(arena, stat.counters[9]) } };
-        const cmdline_path = std.fmt.bufPrint(&buffer, "{s}/cmdline", .{entry.name}) catch continue;
-        const kernel_thread = std.mem.startsWith(u8, stat.command, "[") and std.mem.endsWith(u8, stat.command, "]");
-        const cmdline = if (kernel_thread) "" else switch (try readProcFile(arena, dir.handle, cmdline_path, 1 << 20)) {
-            .text => |text| text,
-            else => "",
-        };
-        var joined: std.ArrayList(u8) = .empty;
-        var words = std.mem.tokenizeScalar(u8, cmdline, 0);
-        while (words.next()) |raw| {
-            const word = try source.lossyUtf8(arena, raw);
-            if (joined.items.len == 0) row.argv0 = word else try joined.append(arena, ' ');
-            try joined.appendSlice(arena, word);
-        }
-        if (row.command.len == 0) row.command = std.fs.path.basename(row.argv0);
-        if (joined.items.len == 0) row.argv0 = row.command;
-        row.argv = if (joined.items.len == 0) row.command else joined.items;
+        const row = try linuxRowFromStat(arena, dir.handle, name, pid, uid, stat, boot_time_ms, ticks);
         try rows.append(arena, row);
     }
     std.sort.pdq(Row, rows.items, {}, struct {
@@ -467,3 +451,131 @@ pub fn linuxRows(arena: std.mem.Allocator, io: std.Io, root: []const u8, boot: ?
     }.lessThan);
     return rows.items;
 }
+
+fn linuxRowFromStat(arena: std.mem.Allocator, dir_fd: std.posix.fd_t, name: []const u8, pid: i64, uid: u32, stat: LinuxStat, boot_time_ms: i64, ticks: i64) error{OutOfMemory}!Row {
+    var buffer: [128]u8 = undefined;
+    var row: Row = .{ .pid = pid, .parent_pid = stat.parent_pid, .uid = uid, .command = stat.command, .argv0 = "", .argv = "", .user = try userName(arena, uid), .status = stat.status, .start_time_ms = boot_time_ms +| @divTrunc(stat.counters[3] *| 1000, ticks), .sampling = .{ .counters = stat.counters, .tty = try linuxTtyName(arena, stat.counters[9]) } };
+    const cmdline_path = std.fmt.bufPrint(&buffer, "{s}/cmdline", .{name}) catch unreachable;
+    const kernel_thread = std.mem.startsWith(u8, stat.command, "[") and std.mem.endsWith(u8, stat.command, "]");
+    const cmdline = if (kernel_thread) "" else switch (try readProcFile(arena, dir_fd, cmdline_path, 1 << 20)) {
+        .text => |text| text,
+        else => "",
+    };
+    var joined: std.ArrayList(u8) = .empty;
+    var words = std.mem.tokenizeScalar(u8, cmdline, 0);
+    while (words.next()) |raw| {
+        const word = try source.lossyUtf8(arena, raw);
+        if (joined.items.len == 0) row.argv0 = word else try joined.append(arena, ' ');
+        try joined.appendSlice(arena, word);
+    }
+    if (row.command.len == 0) row.command = std.fs.path.basename(row.argv0);
+    if (joined.items.len == 0) row.argv0 = row.command;
+    row.argv = if (joined.items.len == 0) row.command else joined.items;
+    return row;
+}
+
+/// Snapshot the owners at stream creation. Only the current owner's command
+/// line and sorted task IDs survive between pulls. No procfs handle escapes.
+pub const Threads = struct {
+    const Owner = struct { pid: i32, uid: u32 };
+    pub const Thread = struct { owner: Row, id: i32, status: []const u8, name: []const u8 };
+    owners: []Owner,
+    index: usize = 0,
+    boot_ms: i64,
+    ticks: i64,
+    local: std.heap.ArenaAllocator,
+    owner: Row = undefined,
+    tasks: []const i32 = &.{},
+
+    fn ownerInfo(dir: std.Io.Dir, pid: i32) Owner {
+        var buf: [16]u8 = undefined;
+        const name = std.fmt.bufPrintSentinel(&buf, "{d}", .{pid}, 0) catch unreachable;
+        var meta: std.os.linux.Statx = undefined;
+        const code = std.posix.errno(std.c.statx(dir.handle, name, 0, .{ .UID = true }, &meta));
+        return .{ .pid = pid, .uid = if (code == .SUCCESS) meta.uid else 0 };
+    }
+
+    pub fn init(heap: std.mem.Allocator, io: std.Io, pid: ?i32) !Threads {
+        var dir = try std.Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = pid == null });
+        defer dir.close(io);
+        var local = std.heap.ArenaAllocator.init(heap);
+        errdefer local.deinit();
+        const boot = try linuxBootTimeMs(local.allocator(), dir.handle);
+        var owners: std.ArrayList(Owner) = .empty;
+        defer owners.deinit(heap);
+        if (pid) |id| {
+            try owners.append(heap, ownerInfo(dir, id));
+        } else {
+            var entries = dir.iterate();
+            while (try entries.next(io)) |entry| {
+                const id = std.fmt.parseInt(i32, entry.name, 10) catch continue;
+                try owners.append(heap, ownerInfo(dir, id));
+            }
+            std.mem.sort(Owner, owners.items, {}, struct {
+                fn lessThan(_: void, a: Owner, b: Owner) bool {
+                    return a.pid < b.pid;
+                }
+            }.lessThan);
+        }
+        return .{ .owners = try owners.toOwnedSlice(heap), .boot_ms = boot, .ticks = linuxTickRate(), .local = local };
+    }
+
+    pub fn deinit(self: *Threads, heap: std.mem.Allocator) void {
+        self.local.deinit();
+        heap.free(self.owners);
+    }
+
+    pub fn hasMore(self: *const Threads) bool {
+        return self.tasks.len != 0 or self.index < self.owners.len;
+    }
+
+    fn readStat(self: *const Threads, arena: std.mem.Allocator, path: []const u8) !?LinuxStat {
+        const text = switch (try readProcFile(arena, std.posix.AT.FDCWD, path, 1 << 16)) {
+            .text => |value| value,
+            else => return null,
+        };
+        return switch (decodeLinuxStat(text, @intCast(std.heap.pageSize()), self.ticks)) {
+            .stat => |stat| stat,
+            else => null,
+        };
+    }
+
+    /// Advance one owner or task so the caller can check cancellation even
+    /// when many processes disappear before their turn.
+    pub fn step(self: *Threads, scratch: std.mem.Allocator, io: std.Io) error{ OutOfMemory, Canceled }!?Thread {
+        var buf: [64]u8 = undefined;
+        if (self.tasks.len != 0) {
+            const id = self.tasks[0];
+            self.tasks = self.tasks[1..];
+            const path = std.fmt.bufPrint(&buf, "/proc/{d}/task/{d}/stat", .{ self.owner.pid, id }) catch unreachable;
+            const stat = try self.readStat(scratch, path) orelse return null;
+            return .{ .owner = self.owner, .id = id, .status = stat.status, .name = stat.command };
+        }
+        const owner = self.owners[self.index];
+        self.index += 1;
+        _ = self.local.reset(.free_all);
+        const arena = self.local.allocator();
+        const path = std.fmt.bufPrint(&buf, "/proc/{d}/stat", .{owner.pid}) catch unreachable;
+        const stat = try self.readStat(arena, path) orelse return null;
+        const base = path[0 .. path.len - "/stat".len];
+        self.owner = try linuxRowFromStat(arena, std.posix.AT.FDCWD, base, owner.pid, owner.uid, stat, self.boot_ms, self.ticks);
+        const task_path = std.fmt.bufPrint(&buf, "/proc/{d}/task", .{owner.pid}) catch unreachable;
+        var dir = std.Io.Dir.cwd().openDir(io, task_path, .{ .iterate = true }) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            else => return null,
+        };
+        defer dir.close(io);
+        var ids: std.ArrayList(i32) = .empty;
+        var entries = dir.iterate();
+        while (entries.next(io) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            else => null,
+        }) |entry| {
+            const id = std.fmt.parseInt(i32, entry.name, 10) catch continue;
+            try ids.append(arena, id);
+        }
+        std.mem.sort(i32, ids.items, {}, std.sort.asc(i32));
+        self.tasks = ids.items;
+        return null;
+    }
+};

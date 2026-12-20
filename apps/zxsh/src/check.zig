@@ -23143,9 +23143,14 @@ const Checker = struct {
         if (branch.ty) |annotation| if (item != .poison) try self.mismatch(stmt.span, try self.resolveType(annotation), item);
         const result_binding = branch.pattern == .ok or
             (branch.continuation and branch.pattern == .present and self.isResultType(subject));
-        if (self.facts.table.desc(item) == .stream and
-            (!result_binding or branch.name == null or position != .statement or self.ctx.func == null or !self.isHostStreamResult(unparen(branch.value))))
-            return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
+        if (self.facts.table.desc(item) == .stream) {
+            const source = unparen(branch.value);
+            // Thread cursors retain no live handles between pulls. A local
+            // capture uses the same result extraction in a value arm.
+            if (!result_binding or branch.name == null or self.ctx.func == null or !self.isHostStreamResult(source) or
+                (position != .statement and self.hostStreamCall(source) != .process_threads))
+                return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
+        }
         if (branch.continuation) {
             const failure = branch.otherwise.?;
             const before = try self.saveProofState();
@@ -25066,6 +25071,7 @@ const Checker = struct {
         if (receiver.kind != .name or self.bindingInScope(receiver.kind.name) != null) return false;
         return (std.mem.eql(u8, receiver.kind.name, "fs") and
             (std.mem.eql(u8, method.name, "files") or std.mem.eql(u8, method.name, "children") or std.mem.eql(u8, method.name, "walk"))) or
+            (std.mem.eql(u8, receiver.kind.name, "process") and std.mem.eql(u8, method.name, "threads")) or
             (std.mem.eql(u8, receiver.kind.name, "linux") and std.mem.eql(u8, method.name, "open_files"));
     }
 
@@ -25079,7 +25085,7 @@ const Checker = struct {
     fn hostStreamCall(self: *Checker, expression: *const ast.Expr) ?host.Call {
         const call = self.facts.host_calls.get(expression.id) orelse return null;
         return switch (call) {
-            .fs_files, .fs_children, .fs_walk, .linux_open_files => call,
+            .fs_files, .fs_children, .fs_walk, .linux_open_files, .process_threads => call,
             else => null,
         };
     }
