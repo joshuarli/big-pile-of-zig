@@ -11129,7 +11129,25 @@ test "the verifier refuses malformed list and environment instructions" {
     }
 }
 
-test "redirected statement pipelines stream bytes, resolve destinations and propagate failures" {
+test "run lifecycle pipeline exec failures retain completed segments and stop launching" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let missing = run /zxsh-missing-command | run /bin/true
+        \\assert missing.kind == "exec"
+        \\assert missing.segments.len() == 1
+        \\assert missing.segments[0].error_kind == "not-found"
+        \\let late = run /bin/false | run /zxsh-missing-command | run /bin/true
+        \\assert late.kind == "exit"
+        \\assert late.segments.len() == 2
+        \\assert late.segments[0].code == 1
+        \\assert late.segments[1].kind == "exec"
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(0, ran.status);
+}
+
+test "run lifecycle statement pipelines stream bytes, resolve destinations and propagate failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -11149,8 +11167,16 @@ test "redirected statement pipelines stream bytes, resolve destinations and prop
         \\write_pipe(output)
         \\assert output.read_text()? == "done"
     ;
-    for ([_]struct { source: []const u8, failure: ?[]const u8 }{
+    for ([_]struct { source: []const u8, failure: ?[]const u8, stdout: []const u8 = "after\n" }{
         .{ .source = script, .failure = null },
+        .{ .source = "run printf abc | run tr a-z A-Z", .failure = null, .stdout = "ABCafter\n" },
+        .{ .source = "run true | run cat", .failure = null },
+        .{ .source = "run true | run --accept=[0, 1] false", .failure = null },
+        .{ .source = "run false | run cat ?", .failure = "pipeline segment 0" },
+        .{ .source = "run true | run false", .failure = "pipeline segment 1" },
+        .{ .source = "run true | run /zxsh-missing-command", .failure = "not-found: pipeline segment 1" },
+        .{ .source = "run false | run /zxsh-missing-command", .failure = "pipeline segment 0" },
+        .{ .source = "run (Path(\"/bin/true\"))", .failure = null },
         .{ .source = "run false | run cat > result", .failure = "err: pipeline segment 0 `false` exited 1\ncwd: " },
         .{ .source = "run true | run false > result", .failure = "err: pipeline segment 1 `false` exited 1\ncwd: " },
         .{ .source = "run --accept=[2] false | run cat > result", .failure = "err: pipeline segment 0 `false` exited with unaccepted status 1\ncwd: " },
@@ -11168,11 +11194,11 @@ test "redirected statement pipelines stream bytes, resolve destinations and prop
         } else {
             try testing.expectEqualStrings("", result.stderr);
             try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-            try testing.expectEqualStrings("after\n", result.stdout);
+            try testing.expectEqualStrings(case.stdout, result.stdout);
         }
     }
-    try expectFirstCode(arena, "run true | run cat\n", "zxsh.unsupported");
     try expectFirstCode(arena, "run true > first | run cat > last\n", "zxsh.unsupported");
+    try expectFirstCode(arena, "proc f() [process] {\n run.status true > /dev/null\n}\n", "check.effect-violation");
     try expectFirstCode(arena, "run true | cat > last\n", "parse.pipeline-run");
     try expectFirstCode(arena, "let n = 3\nrun true | run cat > $n\n", "check.type-mismatch");
     try expectFirstCode(arena, "let values = [1,2]\nrun true | run cat > values\n", "zxsh.unsupported");
@@ -11226,14 +11252,14 @@ test "caught pipeline failures retain their kind and full exit message" {
     try testing.expectEqualStrings(try std.fmt.allocPrint(arena, "pipeline segment 1 `false` exited with status 1\ncwd: {s}\nargv: false\n", .{cwd}), ran.stdout);
 }
 
-test "pipeline verifier rejects a statement without a final stdout redirect" {
+test "run lifecycle verifier rejects a capture forged into a statement with a result" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
     const program = try prepared(arena, "let output = run.bytes true | run cat\n");
     var changed = try Mutable.init(arena, program);
     changed.code[changed.find(0, .run_pipeline_capture)].d = ir.none;
-    try expectRejected(arena, changed.program(), "bad redirected pipeline");
+    try expectRejected(arena, changed.program(), "bad statement pipeline result");
 }
 
 test "captured run pipelines stream bytes and collect all stage stderr" {
@@ -12875,6 +12901,36 @@ test "dynamic module Any returns own nested fields across reload and cache hits"
         \\{"fresh":2}
         \\
     );
+}
+
+test "dynamic module inferred Unit completes as a Result only for an implicit return" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\##! Completion.
+        \\## Runs a command.
+        \\export proc run_it(ok: Bool) [process, error] {
+        \\  if !ok { run /bin/sh -c "exit 1" ? }
+        \\  run /bin/sh -c "exit 0" ?
+        \\}
+        \\## Returns plain Unit.
+        \\export proc plain() [] -> Unit {}
+    });
+    const file = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Plugin = module { export proc run_it(ok: Bool) [process, error] -> Result[Unit, Error] }
+        \\type Mismatch = module { export proc plain() [] -> Result[Unit, Error] }
+        \\let loaded = module.load(Path(args[0]))?
+        \\let child = loaded.require(Plugin)?
+        \\assert child.run_it(true) is Ok(_)
+        \\assert child.run_it(false) is Err(_)
+        \\assert loaded.require(Mismatch) is Err(_)
+    , .run);
+    try testing.expect(p == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, p, file, "");
 }
 
 test "dynamic module Any returns preserve Unit instead of null" {
@@ -16922,17 +16978,72 @@ test "literal and literal record pattern tests prepare and a record payload bind
 }
 
 
-test "try before a run.stream form is named as unsupported" {
+test "run lifecycle distinguishes process variants and retains path failures in lists" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let timed = try run.text --timeout=50ms /bin/sleep 5
+        \\if let Err(error) = timed {
+        \\  assert !(error is ProcessError.NotFound)
+        \\  assert error is ProcessError.Timeout
+        \\} else { assert false, "expected timeout" }
+        \\let blocked = p"/dev/null/dir"
+        \\var count = 0
+        \\for failure in [blocked.mkdir(), blocked.write("x"), blocked.copy(to: blocked)] {
+        \\  if let Err(error) = failure {
+        \\    assert blocked.display() in error.message
+        \\    count += 1
+        \\  }
+        \\}
+        \\assert count == 3
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(0, ran.status);
+    try expectFirstCode(state.allocator(),
+        \\let timed = try run.text --timeout=50ms /bin/sleep 5
+        \\if let Err(error) = timed {
+        \\  assert error is ProcessError.Timeout
+        \\  assert !(error is ProcessError.NotFound)
+        \\}
+    , "check.pattern-type");
+}
+
+test "run lifecycle captures stream startup and propagates later failures" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const source = "let lines = try run.stream --text sh -c \"echo one\"\nprint (lines is Ok(_))\n";
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "`try` before `run.stream`") != null);
-        },
-    }
+    const ok = try runCounted(arena_state.allocator(),
+        \\let missing = try run.stream --bytes /zxsh-no-such-executable
+        \\assert missing is Err(_)
+        \\let rows = try run.stream --text /bin/sh -c "printf 'one\\ntwo\\nthree\\n'"
+        \\assert rows is Ok(_)
+        \\let lines = rows |> drop(1) |> take(1)
+        \\assert lines[0] == "two"
+        \\print "done"
+    , &.{});
+    try testing.expectEqualStrings("", ok.stderr);
+    try testing.expectEqualStrings("done\n", ok.stdout);
+    try testing.expectEqual(0, ok.status);
+    const failed = try runCounted(arena_state.allocator(),
+        \\let rows = try run.stream --text /bin/sh -c "echo one; exit 2"
+        \\assert rows is Ok(_)
+        \\for row in rows { print $row }
+    , &.{});
+    try testing.expectEqualStrings("one\n", failed.stdout);
+    try testing.expectEqual(3, failed.status);
+}
+
+test "run lifecycle rejects a captured stream outside its own recovery" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let first = try run.stream --text cat\nlet second = try run.stream --text cat\n");
+    var changed = try Mutable.init(arena, program);
+    const first = changed.find(0, .run_stream);
+    for (changed.code[first + 1..]) |inst| if (inst.op == .run_stream) {
+        changed.code[first].a = inst.a;
+        break;
+    };
+    try expectRejected(arena, changed.program(), "bad recovery control flow");
 }
 
 test "two levels of failed generic arithmetic identify the unsupported recovery" {
@@ -23273,6 +23384,37 @@ test "trace brackets cache hits, callback returns and failures" {
         var offset: usize = 0;
         for ([_][]const u8{ "\"kind\":\"module.call\"", enter, leave, "\"kind\":\"module.result\"" }) |kind| {
             offset = std.mem.indexOfPos(u8, result.stderr, offset, kind) orelse return error.MissingTraceEvent;
+        }
+    }
+}
+
+test "run lifecycle trace pairs segments, redirection failures and cwd restoration" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    for ([_]struct { script: []const u8, status: u8, events: []const []const u8 }{
+        .{ .script = "run false | run true ?\n", .status = 3, .events = &.{ "pipeline.enter", "pipeline.segment.end", "\"index\":0", "\"success\":false", "pipeline.segment.end", "\"index\":1", "\"success\":true", "pipeline.exit", "pipeline-failure" } },
+        .{ .script = "run true | run cat\n", .status = 0, .events = &.{ "pipeline.enter", "pipeline.segment.end", "pipeline.segment.end", "pipeline.exit", "\"success\":true" } },
+        .{ .script = "let signal = process.signal(\"TERM\")?\n", .status = 0, .events = &.{ "module.process.signal", "module.call", "module.result" } },
+        .{ .script = "run cat < missing ?\n", .status = 3, .events = &.{ "run.start", "redirection.setup", "\"op\":\"failure\"", "run.end", "\"kind\":\"redirection\"" } },
+        .{ .script = "let p = p\".\"\nprint ${p.display()}\ncd (p) { run false } ?\n", .status = 3, .events = &.{ "method.Path.display", "method.call", "method.result", "cwd.enter", "run.start", "run.end", "cwd.exit" } },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "trace.xsh", .data = case.script });
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = &.{ tool, "trace", "--raw", "--trace-format", "jsonl", "trace.xsh" },
+            .cwd = .{ .dir = tmp.dir },
+        });
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, result.term);
+        var offset: usize = 0;
+        for (case.events) |event| {
+            const at = std.mem.indexOfPos(u8, result.stderr, offset, event) orelse {
+                std.debug.print("missing {s}: {s}\n", .{ event, result.stderr });
+                return error.TestUnexpectedResult;
+            };
+            offset = at + event.len;
         }
     }
 }

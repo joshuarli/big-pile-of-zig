@@ -67,6 +67,10 @@ pub const Trace = struct {
         core: []const []const u8,
         run_start: struct { target: []const u8, args: []const []const u8, cwd: []const u8, env: []const Environment },
         run_end: struct { pid: ?i32 = null, status: ?Status = null, failure: ?Failure = null },
+        pipeline_segment: struct { index: usize, pid: ?i32, status: Status, failure: ?Failure = null },
+        pipeline_end: struct { status: ?Status, failure: ?Failure },
+        redirection_failure: Failure,
+        cwd: struct { previous: []const u8, current: []const u8 },
         runtime_error: Failure,
         result_propagate: struct { kind: []const u8, chain: ?ErrorChain },
         retry_attempt: struct { attempt: u64, max_attempts: u64, next_delay_ms: ?u64, @"error": ?ErrorDetail, selected: ?bool, stop_reason: ?[]const u8 },
@@ -291,11 +295,35 @@ pub const Trace = struct {
                 try json.write(failure);
                 try json.objectField("type");
             },
-            .run_end => |run| {
+            .cwd => |paths| {
+                try json.objectField("current");
+                try self.jsonBytes(json, paths.current);
+                try json.objectField("previous");
+                try self.jsonBytes(json, paths.previous);
+                try json.objectField("type");
+            },
+            .redirection_failure => |failure| {
+                try json.objectField("error");
+                try json.write(failure);
+                try json.objectField("fd");
+                try json.write(null);
+                try json.objectField("op");
+                try json.write("failure");
+                try json.objectField("target");
+                try json.write(null);
+                try json.objectField("type");
+            },
+            inline .run_end, .pipeline_segment, .pipeline_end => |run, tag| {
                 try json.objectField("error");
                 try json.write(run.failure);
-                try json.objectField("pid");
-                try json.write(run.pid);
+                if (tag == .pipeline_segment) {
+                    try json.objectField("index");
+                    try json.write(run.index);
+                }
+                if (tag != .pipeline_end) {
+                    try json.objectField("pid");
+                    try json.write(run.pid);
+                }
                 try json.objectField("status");
                 try json.write(run.status);
                 try json.objectField("type");
@@ -333,6 +361,10 @@ pub const Trace = struct {
             .core => "core",
             .run_start => "run.start",
             .run_end => "run.end",
+            .pipeline_segment => "pipeline.segment.end",
+            .pipeline_end => "pipeline.end",
+            .redirection_failure => "redirection",
+            .cwd => "cwd",
             .runtime_error => "runtime.error",
             .result_propagate => "result.propagate",
             .retry_attempt => "retry.attempt",
@@ -414,9 +446,20 @@ pub const Trace = struct {
                 }
             },
             .runtime_error => |failure| try textFailure(out, failure),
-            .run_end => |run| {
-                if (run.pid) |pid| try out.print(" pid={d}", .{pid});
-                if (run.status) |status| {
+            .cwd => |paths| {
+                try out.writeAll(" previous=");
+                try textBytes(out, paths.previous);
+                try out.writeAll(" current=");
+                try textBytes(out, paths.current);
+            },
+            .redirection_failure => |failure| {
+                try out.writeAll(" op=b\"failure\"");
+                try textFailure(out, failure);
+            },
+            inline .run_end, .pipeline_segment, .pipeline_end => |run, tag| {
+                if (tag == .pipeline_segment) try out.print(" index={d}", .{run.index});
+                if (tag != .pipeline_end) if (run.pid) |pid| try out.print(" pid={d}", .{pid});
+                if (@as(?Status, run.status)) |status| {
                     try out.print(" status={{kind:{s} success:{} code:", .{ status.kind, status.success });
                     if (status.code) |code| try out.print("{d}", .{code}) else try out.writeAll("null");
                     try out.writeByte('}');

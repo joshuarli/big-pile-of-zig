@@ -4275,8 +4275,6 @@ const Parser = struct {
         var start = head.end;
         if (kind == .run) {
             start = (try self.removedRunQualifier(start)) orelse start;
-            var at = start;
-            while (at < text_all.len and text_all[at] == ' ') at += 1;
             if (start < text_all.len and text_all[start] == '.') {
                 const form = runValueForm(text_all, start) orelse {
                     try self.rejectUnknownRunForm(start);
@@ -4285,7 +4283,6 @@ const Parser = struct {
                 const expression = try self.parseRunValue(head, form);
                 return self.newStmt(expression.span, .{ .expr = expression });
             }
-            if (at < text_all.len and text_all[at] == '(' and !groupedRunStart(text_all, at)) return self.unsupported(head, "`run` blocks");
         }
         const scanned = try self.scanCommand(kind, head, start, .statement);
         if (kind == .run and self.tok.tag == .pipe) {
@@ -4297,13 +4294,18 @@ const Parser = struct {
                 if (stage.redirects.len != 0) return self.unsupported(pipe, "redirections before the final pipeline segment");
             }
             const redirects = pipeline.tail[last].redirects;
-            if (redirects.len != 1 or redirects[0].stream != .stdout) return self.unsupported(pipe, "a statement pipeline without a single stdout redirection");
+            if (redirects.len > 1 or (redirects.len == 1 and redirects[0].stream != .stdout)) return self.unsupported(pipe, "these statement pipeline redirections");
             const span = head.join(pipeline.end);
+            var command = scanned.command;
+            if (self.tok.tag == .question) {
+                command.try_operand = span;
+                self.advance();
+            }
             const expression = try self.newExpr(span, .{ .run_capture = .{
                 .form = .bytes,
-                .command = scanned.command,
+                .command = command,
                 .tail = pipeline.tail,
-                .redirected_statement = true,
+                .pipeline_statement = true,
             } });
             return self.newStmt(span, .{ .expr = expression });
         }
@@ -4413,8 +4415,7 @@ const Parser = struct {
             const message = "`try` keeps the run form's failure as a value, and `?` would propagate it; write one of them";
             return self.fail("parse.expected-token", message, at, message);
         }
-        if (run.kind == .run_stream) return self.unsupported(keyword.join(run.span), "`try` before `run.stream`");
-        run.kind.run_capture.captured = true;
+        if (run.kind == .run_capture) run.kind.run_capture.captured = true;
         const stmt = try self.newStmt(run.span, .{ .expr = run });
         return self.newExpr(keyword.join(run.span), .{ .recovery = try self.singleStatementBlock(stmt) });
     }
@@ -4478,7 +4479,7 @@ const Parser = struct {
                 if (grouped or kind != .run or self.commandTokenAt(pos).tag != .pipe) return self.unsupported(.{ .start = pos, .end = pos + 1 }, "redirections and pipelines");
                 break;
             }
-            if (mode == .statement and !grouped and statementQuestion(text_all, pos)) break;
+            if ((mode == .statement or mode == .pipeline_statement) and !grouped and statementQuestion(text_all, pos)) break;
             if (kind == .run and c == ')' and self.parenthesized_expr_depth > 0) break;
             if (self.run_capture_head != null and !self.run_stream_form and c == '?') break;
             if (c == '#') {
@@ -4865,7 +4866,7 @@ const Parser = struct {
                     return self.parseSplice(pos, mode, grouped);
                 },
                 '?' => {
-                    if (mode == .statement and !grouped and pos.* != start and statementQuestion(t, pos.*)) break;
+                    if ((mode == .statement or mode == .pipeline_statement) and !grouped and pos.* != start and statementQuestion(t, pos.*)) break;
                     if (self.spawn_command) break;
                     if (self.run_capture_head != null and !self.run_stream_form and !self.runWordOwnsGuard() and hasGuardedSuffix(t, pos.*)) break;
                     if (self.run_capture_head != null and (pos.* + 1 >= t.len or isWordEnd(t[pos.* + 1]) or
@@ -4965,7 +4966,7 @@ const Parser = struct {
             return self.fail("parse.expected-terminator", "expected statement terminator", self.commandTokenAt(pos.* + 1).span, "expected statement terminator");
         if (pos.* < t.len and !commandWordEnd(t[pos.*], mode) and !(self.parenthesized_expr_depth > 0 and t[pos.*] == ')')) {
             const command_try = t[pos.*] == '?' and (mode == .spawn or self.run_capture_head != null or
-                (mode == .statement and !grouped and statementQuestion(t, pos.*)));
+                ((mode == .statement or mode == .pipeline_statement) and !grouped and statementQuestion(t, pos.*)));
             if (!command_try) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a splice");
         }
         const parts = try self.arena.alloc(ast.WordPart, 1);

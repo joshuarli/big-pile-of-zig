@@ -415,6 +415,9 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
             depth -= 1;
         },
         .result_ok => if (depth != 0 and resultHoldsStream(p, p.slot_types[f.slots.start + inst.a])) return @intCast(i),
+        .run_stream => if (inst.a < f.slots.len and resultHoldsStream(p, p.slot_types[f.slots.start + inst.a])) {
+            if (boundary == null or boundary.?.a != inst.a or boundary.?.b != i + 1 or boundary.?.c == ir.retry_recovery) return @intCast(i);
+        },
         .result_unwrap, .result_propagate => {
             const retry = boundary != null and boundary.?.c == ir.retry_recovery;
             if (retry) {
@@ -924,7 +927,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .cwd_enter => {
             const target = s.typeOf(inst.a) orelse return "bad directory scope";
             if (pure or (target != .str and target != .path and target != .rel_path) or (inst.d != ir.none and inst.d != 1)) return "bad directory scope";
-            if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad directory scope span";
+            if (inst.b >= p.spans.len or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad directory scope span";
         },
         .tempdir_enter => {
             if (pure or !s.is(inst.a, .path) or (inst.d != ir.none and inst.d != 1)) return "bad temporary directory scope";
@@ -934,7 +937,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             }
             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad temporary directory scope span";
         },
-        .context_register => if (pure or inst.span == ir.none) return "bad context boundary",
+        .context_register => if (pure or inst.a > 1 or inst.span == ir.none) return "bad context boundary",
         .scope_entered => {
             const t = s.typeOf(inst.a) orelse return "bad scope entry result";
             if (pure or s.table().desc(t) != .result) return "bad scope entry result";
@@ -1919,13 +1922,14 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .run_pipeline_capture => {
             if (pure or inst.span == ir.none) return "bad captured pipeline";
             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
-            const result = s.typeOf(inst.a) orelse return "bad captured pipeline result";
-            const pipeline_form: ir.RunForm = if (inst.d == ir.none) .bytes else std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad captured pipeline form";
-            switch (pipeline_form) {
+            if (inst.d == ir.none and inst.a != ir.none) return "bad statement pipeline result";
+            const result = if (inst.d == ir.none) ir.Type.unit else s.typeOf(inst.a) orelse return "bad captured pipeline result";
+            const pipeline_form: ?ir.RunForm = if (inst.d == ir.none) null else std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad captured pipeline form";
+            if (pipeline_form) |form| switch (form) {
                 .status => if (result != .process_status) return "bad pipeline status result",
                 .text => if (result != .str) return "bad captured pipeline result",
                 .bytes => if (result != .bytes) return "bad captured pipeline result",
-                .capture_text, .capture_bytes => |form| {
+                .capture_text, .capture_bytes => {
                     const record = s.table().desc(result);
                     if (record != .record or record.record.len != 3) return "bad captured pipeline result";
                     const item: ir.Type = if (form == .capture_text) .str else .bytes;
@@ -1934,7 +1938,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                         if (field.ty != expected) return "bad captured pipeline field";
                     }
                 },
-            }
+            };
             const stages = operands(p, inst.c) orelse return "pipeline stages out of bounds";
             if (stages.len < 4 or stages.len % 2 != 0) return "bad pipeline stages";
             var args = operands(p, inst.b) orelse return "pipeline operands out of bounds";
@@ -1942,7 +1946,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             while (i < stages.len) : (i += 2) {
                 const flags: ir.RunFlags = @bitCast(stages[i]);
                 if (inst.d == ir.none and (flags.stdin != .none or flags.stderr != .none or
-                    (flags.stdout != .none) != (i + 2 == stages.len))) return "bad redirected pipeline";
+                    (flags.stdout != .none and i + 2 != stages.len))) return "bad statement pipeline";
                 if (flags.unused != 0 or flags.duplication != .none or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
                     (i != 0 and (flags.stdin != .none or flags.cpumax))) return "bad pipeline flags";
                 const len = stages[i + 1];
@@ -1964,7 +1968,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (pure) return "a pure function runs a command";
             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const target = s.typeOf(inst.a) orelse return "bad run_stream result";
-            const descriptor = s.table().desc(target);
+            const desc = s.table().desc(target);
+            const descriptor = if (desc == .result) s.table().desc(desc.result) else if (s.table().isProcessResult(target)) s.table().desc(desc.typed_result.item) else desc;
             if (inst.c > 1) return "bad run_stream form";
             const item: ir.Type = if (inst.c == 1) .bytes else .str;
             if (descriptor != .stream or descriptor.stream != item or inst.span == ir.none) return "bad run_stream result";
@@ -3069,7 +3074,8 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .const_proc_handle, .proc_call, .glob_literal => inst.a,
-        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_pipeline_capture, .run_stream, .status_test, .status_kind, .status_segments, .spawn, .spawn_env_list, .process_call => inst.a,
+        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test, .status_kind, .status_segments, .spawn, .spawn_env_list, .process_call => inst.a,
+        .run_pipeline_capture => if (inst.a == ir.none) null else inst.a,
         .assert_compare_detail, .assert_join_detail, .assert_skip_detail, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_decode, .json_edit, .list_repeat, .list_range, .stream_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => inst.a,
         .list_to_queue, .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,

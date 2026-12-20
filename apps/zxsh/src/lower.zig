@@ -3971,6 +3971,11 @@ const Lowerer = struct {
         try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(flags), .span = at });
     }
 
+    fn emitRunStream(self: *Lowerer, e: *const ast.Expr, dst: u32) Error!void {
+        const cmd = e.kind.run_stream;
+        try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .d = @bitCast(self.runFlags(cmd)), .span = try self.span(e.span) });
+    }
+
     fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
         const at = try self.span(e.span);
         if (capture.tail.len != 0) {
@@ -3984,16 +3989,16 @@ const Lowerer = struct {
                 try slots.appendSlice(self.arena, self.extra.items[operands + 1 ..][0..len]);
                 if (i < capture.tail.len) command_node = capture.tail[i];
             }
-            const dst = try self.temp(if (capture.redirected_statement) .bytes else self.typeOf(e));
+            const dst = if (capture.pipeline_statement) ir.none else try self.temp(self.typeOf(e));
             try self.emit(.{
                 .op = .run_pipeline_capture,
                 .a = dst,
                 .b = try self.list(slots.items),
                 .c = try self.list(shapes.items),
-                .d = if (capture.redirected_statement) ir.none else @intFromEnum(runForm(capture.form)),
+                .d = if (capture.pipeline_statement) ir.none else @intFromEnum(runForm(capture.form)),
                 .span = try self.span(e.span),
             });
-            return if (capture.redirected_statement) ir.none else dst;
+            return dst;
         }
         const operands = try self.runOperands(capture.command, self.runFlags(capture.command), at, false);
         const dst = try self.temp(self.typeOf(e));
@@ -6073,7 +6078,7 @@ const Lowerer = struct {
                 if (self.facts.builtins[e.id] == .path_display) {
                     const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
                     const dst = try self.temp(.str);
-                    try self.emit(.{ .op = .display, .a = dst, .b = if (guard) |selection| selection.present else receiver });
+                    try self.emit(.{ .op = .display, .a = dst, .b = if (guard) |selection| selection.present else receiver, .span = try self.span(e.span) });
                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (statusTest(method_builtin)) |query| {
@@ -6151,9 +6156,9 @@ const Lowerer = struct {
                 return result;
             },
             .run_capture => |capture| return self.runCapture(e, capture),
-            .run_stream => |cmd| {
+            .run_stream => {
                 const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .d = @bitCast(self.runFlags(cmd)), .span = try self.span(e.span) });
+                try self.emitRunStream(e, dst);
                 return dst;
             },
             .spawn => |spawned| {
@@ -6395,8 +6400,12 @@ const Lowerer = struct {
                 const recovery_start = self.here();
                 const statement = self.statement_span orelse e.span;
                 try self.emit(.{ .op = .recovery_begin, .a = result, .span = try self.spanPair(statement, self.throughTerminator(statement)) });
+                const stream = b.stmts.len == 1 and b.stmts[0].kind == .expr and b.stmts[0].kind.expr.kind == .run_stream;
                 const result_type = self.facts.table.desc(self.typeOf(e));
-                var value = if (self.facts.guarded_recoveries.get(e.id)) |selection| value: {
+                var value = if (stream) blk: {
+                    try self.emitRunStream(b.stmts[0].kind.expr, result);
+                    break :blk ir.none;
+                } else if (self.facts.guarded_recoveries.get(e.id)) |selection| value: {
                     const field = selection.kind.field;
                     const item = if (result_type == .typed_result) result_type.typed_result.item else result_type.result;
                     break :value try self.guardedField(try self.expr(field.target), field.name, item, field.target.span, selection.span);
@@ -6423,7 +6432,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.span(e.span) });
                     value = converted;
                 }
-                if (!blockReturns(b)) try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+                if (!stream and !blockReturns(b)) try self.emit(.{ .op = .result_ok, .a = result, .b = value });
                 const end = self.here();
                 self.body.items[recovery_start].b = end;
                 try self.emit(.{ .op = .recovery_end });
@@ -6552,6 +6561,11 @@ const Lowerer = struct {
                 return ir.none;
             },
             .take_stream => |take| {
+                if (self.facts.value_collections.contains(e.id)) {
+                    var source = take.source;
+                    while (source.kind == .paren) source = source.kind.paren;
+                    return self.collectValue(e, source.kind.shape_pipeline.source);
+                }
                 if (take.source.kind == .shape_pipeline) {
                     const shape = take.source.kind.shape_pipeline;
                     if ((shape.operator == .drop or shape.operator == .enumerate) and shape.source.kind == .pipeline and
@@ -7040,6 +7054,17 @@ const Lowerer = struct {
                 self.cleanup_depth += 1;
                 defer self.cleanup_depth -= 1;
                 try self.emit(.{ .op = .stream_own, .a = value, .span = where });
+                if (e.kind == .take_stream) {
+                    const take = e.kind.take_stream;
+                    var source = take.source;
+                    while (source.kind == .paren) source = source.kind.paren;
+                    const prefix = try self.temp(.int);
+                    try self.copyInto(prefix, try self.expr(source.kind.shape_pipeline.operator.drop));
+                    const limit = try self.temp(.int);
+                    try self.copyInto(limit, try self.expr(take.limit));
+                    try self.discardStreamPrefix(value, self.facts.aggregate_stream_next.get(payload).?, prefix, limit, where);
+                    try self.emit(.{ .op = .stream_limit, .a = value, .b = limit });
+                }
                 const rows = try self.collectStream(value, self.facts.aggregate_stream_next.get(payload).?, result_type, where);
                 try self.leaveWithValue(rows, where);
                 return rows;
@@ -7368,7 +7393,7 @@ const Lowerer = struct {
         return self.blockValueWithLabel(b, ir.none, b.span);
     }
 
-    const EnvOverlay = struct { keys: []const u32, values: []const u32, entries: u32 = ir.none, cwd: u32 = ir.none, tempdir: ?Tempdir = null };
+    const EnvOverlay = struct { keys: []const u32, values: []const u32, entries: u32 = ir.none, cwd: ?struct { target: u32, span: u32 } = null, tempdir: ?Tempdir = null };
 
     const Tempdir = struct { at: u32, binding: check.Ref };
 
@@ -7386,7 +7411,10 @@ const Lowerer = struct {
     fn envOverlay(self: *Lowerer, s: *const ast.Stmt) Error!EnvOverlay {
         const scope = s.kind.env_scope;
         switch (scope.kind) {
-            .cwd => return .{ .keys = &.{}, .values = &.{}, .cwd = try self.expr(scope.overlay.?) },
+            .cwd => return .{ .keys = &.{}, .values = &.{}, .cwd = .{
+                .target = try self.expr(scope.overlay.?),
+                .span = try self.span(.{ .start = s.span.start, .end = scope.body.span.end }),
+            } },
             .tempdir => return .{ .keys = &.{}, .values = &.{}, .tempdir = .{
                 .at = if (scope.overlay) |at| try self.expr(at) else ir.none,
                 .binding = self.facts.bindings.get(s).?,
@@ -7452,8 +7480,8 @@ const Lowerer = struct {
 
     fn enterEnvOverlay(self: *Lowerer, overlay: EnvOverlay, at: u32, capture: ?ScopeCapture) Error!void {
         const captured: u32 = if (capture != null) 1 else ir.none;
-        if (overlay.cwd != ir.none) {
-            try self.emit(.{ .op = .cwd_enter, .a = overlay.cwd, .d = captured, .span = at });
+        if (overlay.cwd) |cwd| {
+            try self.emit(.{ .op = .cwd_enter, .a = cwd.target, .b = cwd.span, .d = captured, .span = at });
             try self.checkScopeEntry(capture);
         }
         if (overlay.tempdir) |tempdir| {
@@ -7489,7 +7517,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .jump, .a = top });
             self.body.items[branch].c = self.here();
         }
-        try self.emit(.{ .op = .context_register, .span = at });
+        try self.emit(.{ .op = .context_register, .a = @intFromBool(overlay.cwd != null), .span = at });
     }
 
     fn checkScopeEntry(self: *Lowerer, capture: ?ScopeCapture) Error!void {

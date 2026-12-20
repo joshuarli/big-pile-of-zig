@@ -128,9 +128,11 @@ pub const Op = enum(u16) {
     defer_end,
     resource_enter,
     env_enter,
+    /// b = cd block span before a trailing propagation operator.
     cwd_enter,
     tempdir_enter,
     scope_entered,
+    /// a = 1 for a directory scope, 0 for other resource contexts.
     context_register,
     stream_open,
     /// a = parameter slot, b = target when supplied, c = target when omitted.
@@ -348,8 +350,8 @@ pub const Op = enum(u16) {
     /// a = dst, b = extra index laid out as `run`'s, c = RunFlags,
     /// d = ast.RunForm
     run_capture,
-    /// d = RunForm, or none for a redirected statement. The latter
-    /// discards its bytes and reports failures as a plain pipeline.
+    /// a = result slot, d = RunForm. Both are none for statements,
+    /// which inherit stdout unless the final stage redirects it.
     run_pipeline_capture,
     /// a = dst Bool, b = Status, c = StatusTest, d = the Int exit code for
     /// `exited_with`
@@ -357,7 +359,8 @@ pub const Op = enum(u16) {
     /// a = dst Str, b = Status: "exit", "signal" or "exec"
     status_kind,
     status_segments,
-    /// a = dst Stream[Str], b = extra index (count, Str slots): argv
+    /// a = Stream or its startup Result, b = run operands, c = bytes,
+    /// d = RunFlags. A Result must finish its own recovery region.
     run_stream,
     /// b = assertion pool index. Always fails with `AssertionError.Failed`;
     /// lowering reaches it only on the path where the condition was false.

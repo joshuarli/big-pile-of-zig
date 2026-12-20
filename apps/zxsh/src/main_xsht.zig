@@ -2152,7 +2152,7 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
                         if (stage.kind == .par_map and stage.start == pc and stage.end == pc + 1) break;
                     } else return refuse(io, env, err, "trace events for this parallel stage are not supported by zxsh yet");
                 },
-                .context_register => return refuse(io, env, err, "trace events for resource contexts are not supported by zxsh yet"),
+                .context_register => if (instruction.a != 1) return refuse(io, env, err, "trace events for resource contexts are not supported by zxsh yet"),
                 else => {},
             };
             const entry = program.source.files[0];

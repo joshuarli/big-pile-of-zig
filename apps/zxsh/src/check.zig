@@ -4222,6 +4222,10 @@ const Checker = struct {
                 const place = (try self.projection(x.value)) orelse return;
                 const current = self.facts.types[x.value.id];
                 const view = self.facts.table.view();
+                if (outcome and view.isProcessError(current)) if (self.facts.tested_error_variants.get(cond.id)) |ordinal| {
+                    try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .state = .{ .error_variant = .{ .family = current, .ordinal = ordinal } }, .declared = self.projectionDeclared(x.value), .mutable = place.mutable });
+                    return;
+                };
                 const validated = x.ty.module == null and !x.ty.optional and
                     ((x.ty.args.len == 0 and std.mem.eql(u8, x.ty.name, "RelPath")) or
                         (x.ty.args.len == 1 and std.mem.eql(u8, x.ty.name, "NonEmpty")));
@@ -7751,7 +7755,7 @@ const Checker = struct {
                 }
                 if (self.ctx.inferred_pure or self.ctx.inferred_proc) {
                     if (!alwaysReturns(stmt)) try self.joinReturn(ty, stmt.span, false);
-                } else if (ty != .unit and ty != .poison) try self.unsupported(stmt.span, "an inferred return type");
+                } else if (ty != .unit and ty != .poison and !(stmt.kind == .expr and stmt.kind.expr.kind == .run_capture and stmt.kind.expr.kind.run_capture.form == .status)) try self.unsupported(stmt.span, "an inferred return type");
                 continue;
             }
             if (last and self.ctx.inferred_proc and stmt.kind == .env_scope and endsInValue(stmt.kind.env_scope.body)) {
@@ -14267,7 +14271,7 @@ const Checker = struct {
                     return .poison;
                 }
                 const written_try = self.run_try == e.id;
-                const propagation: RunPropagation = if (run_form.redirected_statement) .pipeline_statement else switch (run_form.form) {
+                const propagation: RunPropagation = if (run_form.pipeline_statement) .pipeline_statement else switch (run_form.form) {
                     .status => if (written_try) .status_try else .status,
                     .text, .bytes, .capture_text, .capture_bytes => if (written_try) .capture_try else .capture,
                 };
@@ -14285,7 +14289,7 @@ const Checker = struct {
                     }
                     try self.checkCommand(e.span, segment, propagation);
                 }
-                if (run_form.redirected_statement) return .unit;
+                if (run_form.pipeline_statement) return .unit;
                 if (run_form.captured and run_form.form == .status and !captures_status_failure) {
                     const message = "`try` captures a run form that can fail, and this one yields `Status`";
                     try self.err("check.try-result", message, e.span, message);
@@ -14563,13 +14567,21 @@ const Checker = struct {
                     }
                 }
                 if (value_desc == .error_family and x.error_variant == null and x.ty.module != null and x.ty.args.len == 0 and !x.ty.optional) {
-                    if (self.module_types[self.module].get(x.ty.module.?)) |index| {
-                        if (try self.resolveDecl(index, x.ty.span) == value) {
-                            const variant = errorVariantIndex(value_desc.error_family, x.ty.name) orelse
-                                return self.unsupportedTypeExpr(e, "this error variant pattern");
-                            try self.facts.tested_error_variants.put(self.arena, e.id, @intCast(variant));
+                    const family = x.ty.module.?;
+                    const matches = if (self.module_types[self.module].get(family)) |index|
+                        try self.resolveDecl(index, x.ty.span) == value
+                    else
+                        types.isProcessErrorFamily(value_desc.error_family) and std.mem.eql(u8, family, "ProcessError");
+                    if (matches) {
+                        const variant = errorVariantIndex(value_desc.error_family, x.ty.name) orelse
+                            return self.unsupportedTypeExpr(e, "this error variant pattern");
+                        if (try self.projectionProof(x.value)) |fact| if (fact.state == .error_variant and fact.state.error_variant.family == value and fact.state.error_variant.ordinal != variant) {
+                            const message = "error variant pattern does not match value type";
+                            try self.err("check.pattern-type", message, x.ty.span, message);
                             return .bool;
-                        }
+                        };
+                        try self.facts.tested_error_variants.put(self.arena, e.id, @intCast(variant));
+                        return .bool;
                     }
                 }
                 if (value == .any and x.error_variant == null and x.ty.module == null and x.ty.args.len == 0 and !x.ty.optional) if (self.module_types[self.module].get(x.ty.name)) |index| {
@@ -15068,6 +15080,16 @@ const Checker = struct {
                 if (input.kind == .shape_pipeline and input.kind.shape_pipeline.operator == .drop) {
                     const drop = input.kind.shape_pipeline;
                     const producer = unparen(drop.source);
+                    if (producer.kind == .name) if (self.lookup(producer.kind.name)) |binding| {
+                        if (binding.ref == .local and self.facts.table.desc(self.resultItem(binding.ty) orelse .poison) == .stream) {
+                            const ty = try self.checkExpr(drop.source);
+                            if (try self.checkPropagationType(ty, drop.source.span) == .poison) return .poison;
+                            const item = (try self.collectValueItem(e.id, drop.source, ty)) orelse return .poison;
+                            try self.checkArgAs(drop.operator.drop, .int);
+                            try self.checkArgAs(take.limit, .int);
+                            return (try self.listOf(item)) orelse .poison;
+                        }
+                    };
                     if (producer.kind != .take_stream) if (self.namedStreamProducer(producer)) |index| {
                         var stream = (try self.checkNamedStream(index, drop.source, .value_pipeline)) orelse return .poison;
                         try self.checkArgAs(drop.operator.drop, .int);
@@ -17337,7 +17359,13 @@ const Checker = struct {
 
     fn listItemType(self: *Checker, item: *const ast.Expr, expected: ?Type, context: ?*LiteralInference) error{OutOfMemory}!Type {
         if (expected != null and inferredRequire(item)) return self.checkExprExpected(item, expected);
-        if (item.kind != .spread) return self.checkLiteralPart(item, context);
+        if (item.kind != .spread) {
+            const scope = context orelse return self.checkBoundValue(item, null);
+            const previous = scope.next;
+            scope.next = item;
+            defer scope.next = previous;
+            return self.checkBoundValue(item, null);
+        }
         const operand = item.kind.spread;
         if (operand.kind == .list) {
             if (expected) |ty| self.list_expected = try self.listOf(ty);
@@ -31098,7 +31126,7 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
 }
 
 fn fallibleStreamLoop(loop: *const ast.Stmt, iterable: *const ast.Expr) bool {
-    return iterable.kind == .method and loop.kind.@"for".comprehension == null;
+    return (iterable.kind == .method or iterable.kind == .name) and loop.kind.@"for".comprehension == null;
 }
 
 fn mapKeyType(t: Type) bool {

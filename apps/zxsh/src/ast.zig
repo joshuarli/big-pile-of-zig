@@ -716,7 +716,7 @@ pub const RunCapture = struct {
     command: Command,
     tail: []const Command = &.{},
     captured: bool = false,
-    redirected_statement: bool = false,
+    pipeline_statement: bool = false,
 };
 
 pub const Param = struct {
