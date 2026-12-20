@@ -4037,7 +4037,9 @@ const Checker = struct {
             .note = "arithmetic on a bounded value returns its base type",
             .help = "validate it with `.require(...)?` or `as`",
         });
-        const note: ?[]const u8 = if (view.isUnion(found) and view.within(expected, found)) blk: {
+        const note: ?[]const u8 = if (view.desc(present) == .nonempty and view.desc(found) == .list)
+            try self.nonEmptyNote(try self.typeName(present))
+        else if (view.isUnion(found) and view.within(expected, found)) blk: {
             const member = try self.typeName(expected);
             break :blk try self.diags.fmt("a union value is a {s} only after `value is {s}` or a `name is {s}` match arm proves it", .{ member, member, member });
         } else if (view.isList(expected) and view.isList(found) and view.isUnion(view.item(expected)) and view.within(view.item(found), view.item(expected)))
@@ -5668,6 +5670,8 @@ const Checker = struct {
                 const pair: [2]Type = if ((member == .int and other == .uint) or (member == .uint and other == .int) or
                     (member_desc == .error_family and self.facts.table.desc(other) == .failure)) .{ member, other }
                 else if (member_desc == .failure and self.facts.table.desc(other) == .error_family) .{ other, member }
+                else if (member_desc == .nonempty and self.facts.table.desc(other) == .list and self.itemOf(member) == self.itemOf(other)) .{ member, other }
+                else if (member_desc == .list and self.facts.table.desc(other) == .nonempty and self.itemOf(member) == self.itemOf(other)) .{ other, member }
                 else continue;
                 const message = try self.diags.fmt("every `{s}` already fits the member `{s}`; list one of them", .{ try self.typeName(pair[0]), try self.typeName(pair[1]) });
                 try self.err("check.union-type", message, t.span, message);
@@ -5828,7 +5832,15 @@ const Checker = struct {
     }
 
     fn resolveParameterType(self: *Checker, t: *const ast.TypeExpr, decl: *const ast.Func, rest: bool) error{OutOfMemory}!Type {
-        if (rest or (decl.kind != .pure and decl.kind != .proc) or t.module != null or t.args.len != 0) return self.resolveType(t);
+        if (rest) {
+            const ty = try self.resolveType(t);
+            if (ty != .poison and self.facts.table.desc(ty) != .list) {
+                const message = "rest parameters require a List type";
+                try self.err("check.rest-type", message, t.span, message);
+            }
+            return ty;
+        }
+        if ((decl.kind != .pure and decl.kind != .proc) or t.module != null or t.args.len != 0) return self.resolveType(t);
         const index = self.module_types[self.module].get(t.name) orelse return self.resolveType(t);
         if (t.optional) return self.resolveType(t);
         const syntax = self.type_decls.items[index].stmt.kind.type_decl;
@@ -5874,9 +5886,8 @@ const Checker = struct {
 
     fn genericSchema(self: *Checker, args: []const *ast.Expr, present: Type) bool {
         return switch (self.facts.table.desc(present)) {
-            .map => true,
-            .@"union" => true,
-            .set, .nonempty, .result, .typed_result => args.len == 1 and args[0].kind == .schema_type,
+            .map, .@"union", .nonempty => true,
+            .set, .result, .typed_result => args.len == 1 and args[0].kind == .schema_type,
             else => false,
         };
     }
@@ -6094,7 +6105,7 @@ const Checker = struct {
 
     fn fieldDefault(self: *Checker, ty: Type, value: *const ast.Expr) ArgSource {
         const present = self.facts.table.view().present(ty);
-        if (value.kind == .list and value.kind.list.len == 0 and self.isList(present)) return .{ .empty_collection = present };
+        if (value.kind == .list and value.kind.list.len == 0 and self.facts.table.desc(present) == .list) return .{ .empty_collection = present };
         if (value.kind == .record and value.kind.record.len == 0 and self.facts.table.desc(ty) == .map) return .{ .empty_collection = ty };
         return .{ .default = value };
     }
@@ -9131,6 +9142,7 @@ const Checker = struct {
         const diagnostics_start = self.diags.items.items.len;
         const inference_start = self.inference_conflicts.items.len;
         const record_expected = if (early) |expected| self.facts.table.view().present(expected) else Type.poison;
+        if (l.value.kind == .list and self.facts.table.desc(record_expected) == .nonempty) self.list_expected = record_expected;
         const aggregate_initializer = self.aggregate_initializer;
         if (l.ty == null and l.name != null and (l.value.kind == .record or l.value.kind == .record_spread or l.value.kind == .list) and freshEmptyListWithin(l.value, null)) self.aggregate_initializer = l.value;
         var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(record_expected) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
@@ -9429,9 +9441,9 @@ const Checker = struct {
         self.assignment_target = binding.ref;
         var expected: ?Type = null;
         if (target_type) |ty| {
-            if (a.op != .set and self.facts.table.desc(ty) == .nonempty) return self.unsupported(stmt.span, "a compound assignment to NonEmpty");
             if (a.value.kind == .list or unparen(a.value).kind == .collect) {
-                self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
+                const operand = if (a.op == .add and self.facts.table.desc(ty) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(ty)) else ty;
+                self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(operand)) try self.solver.substitute(operand, &.{}, &.{}) else operand;
             }
             const kind = unparen(a.value).kind;
             if (a.op == .set and self.setContext(ty) != null and (setFromEmptyList(a.value) or setConstructor(a.value) == .empty)) expected = ty;
@@ -9610,7 +9622,12 @@ const Checker = struct {
             const message = "compound assignment requires Int operands";
             return self.err("check.operator-type", message, a.value.span, message);
         }
-        const store_type = if (a.op == .set) view.resultStoreIntermediate(found, binding.ty) orelse binding.ty else binding.ty;
+        const store_type = if (a.op == .set)
+            view.resultStoreIntermediate(found, binding.ty) orelse binding.ty
+        else if (a.op == .add and view.desc(binding.ty) == .nonempty)
+            try self.facts.table.list(self.arena, view.item(binding.ty))
+        else
+            binding.ty;
         if (!view.recordUintConvertible(found, binding.ty) and !(a.op == .set and found == .int and view.present(binding.ty) == .uint)) try self.mismatch(a.value.span, store_type, found);
         self.invalidate(binding.ref);
         try self.capture(binding.ref);
@@ -15977,6 +15994,7 @@ const Checker = struct {
             _ = try self.facts.table.list(self.arena, item);
             return item;
         }
+        if (self.facts.table.desc(input) == .nonempty) return self.itemOf(input);
         if (self.sumSourceItem(input)) |item| {
             _ = try self.facts.table.list(self.arena, item);
             return item;
@@ -17143,7 +17161,7 @@ const Checker = struct {
         if (body.comprehension and body.stmts.len == 1 and body.stmts[0].kind == .@"for") {
             const iteration = body.stmts[0].kind.@"for";
             if (iteration.body.stmts.len == 1 and iteration.body.stmts[0].kind == .yield and
-                !iteration.body.stmts[0].kind.yield.splice and unparen(iteration.body.stmts[0].kind.yield.value).kind == .name and
+                !iteration.body.stmts[0].kind.yield.splice and
                 self.facts.table.desc(self.facts.types[iteration.iterable.id]) == .nonempty)
             {
                 return self.facts.table.nonempty(self.arena, resolved);
@@ -19396,12 +19414,25 @@ const Checker = struct {
             return self.itemOf(receiver);
         }
         if (self.isList(receiver)) {
+            if (self.facts.table.desc(receiver) == .list and (std.mem.eql(u8, m.name, "first") or std.mem.eql(u8, m.name, "last"))) {
+                const name = try self.typeName(receiver);
+                const validated = try self.diags.fmt("NonEmpty[{s}]", .{try self.typeName(self.itemOf(receiver))});
+                try self.diags.add(.{
+                    .code = "check.unknown-method",
+                    .message = try self.diags.fmt("unknown method `{s}` on {s}", .{ m.name, name }),
+                    .span = e.span,
+                    .label = try self.diags.fmt("`{s}` is not defined for {s}", .{ m.name, name }),
+                    .note = try self.diags.fmt("`{s}()` is a method of {s}: {s}", .{ m.name, validated, try self.nonEmptyNote(validated) }),
+                });
+                return .poison;
+            }
             if (std.mem.eql(u8, m.name, "join") and !propagated) return self.listJoinType(e, m, receiver);
             if (std.mem.eql(u8, m.name, "push") and !propagated and m.args.len == 1) {
                 return self.listPushType(e, m.args[0], receiver);
             }
             if (std.mem.eql(u8, m.name, "extend") and !propagated and m.args.len == 1) {
-                try self.checkConvertedArgument(m.args[0], receiver, .expression);
+                const suffix = try self.facts.table.list(self.arena, self.itemOf(receiver));
+                try self.checkConvertedArgument(m.args[0], suffix, .expression);
                 self.facts.builtins[e.id] = .list_extend;
                 return receiver;
             }
@@ -19508,6 +19539,10 @@ const Checker = struct {
             try self.unsupported(e.span, "this method");
         }
         return .poison;
+    }
+
+    fn nonEmptyNote(self: *Checker, name: []const u8) error{OutOfMemory}![]const u8 {
+        return self.diags.fmt("a list is a {s} only once it is known to hold an element: validate it with `.require({s})?`, or write a list literal with at least one element where {s} is expected", .{ name, name, name });
     }
 
     fn rejectPercentDecodeReceiver(self: *Checker, e: *const ast.Expr, receiver: Type) error{OutOfMemory}!bool {
@@ -24869,9 +24904,9 @@ const Checker = struct {
                     return .bool;
                 }
                 const collection = view.desc(rhs);
-                if (collection == .list or collection == .set) {
-                    const item = if (collection == .list) collection.list else collection.set;
-                    if (lhs == .any and collection == .list) return .bool;
+                if (view.isList(rhs) or collection == .set) {
+                    const item = if (collection == .set) collection.set else view.item(rhs);
+                    if (lhs == .any and view.isList(rhs)) return .bool;
                     const fits = view.setMembershipFits(try self.pathLiteralAs(b.lhs, lhs, item), item);
                     if (!fits) try self.mismatch(lhs_span, item, lhs);
                     return .bool;

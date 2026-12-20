@@ -2184,7 +2184,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const from = s.typeOf(inst.b) orelse return "bad is_type";
             if (!s.is(inst.a, .bool)) return "bad is_type";
             const member: ir.Type = @enumFromInt(inst.c);
-            if (!s.table().valid(member) or s.table().desc(member) == .nonempty) return "bad is_type member";
+            if (!s.table().valid(member) or (s.table().desc(member) == .nonempty and !s.table().isUnion(from))) return "bad is_type member";
             const module_test = from == .any and s.table().desc(member) == .module_handle;
             const nominal_member = s.table().isUnion(from) and s.table().nominal(member) != null;
             if ((!module_test and (s.table().isOpaqueReference(member) or opaque_references[@intFromEnum(member)])) or
@@ -2613,7 +2613,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .list_extend_global => {
             if (pure) return "a pure function writes a global";
-            if (inst.a >= p.global_types.len or !s.table().isList(p.global_types[inst.a]) or !s.is(inst.b, p.global_types[inst.a])) return "bad list_extend_global";
+            if (inst.a >= p.global_types.len or !s.list(inst.b)) return "bad list_extend_global";
+            const target = p.global_types[inst.a];
+            if (!s.table().isList(target) or s.item(inst.b) != s.table().item(target)) return "bad list_extend_global";
             if (!captured(p, f, inst.a)) return "a function accesses a global it does not capture";
         },
         .env_int => {
