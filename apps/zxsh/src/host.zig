@@ -1064,7 +1064,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .fs_path_limits = .{ .owner = .module, .module = "fs", .name = "path_limits", .output = .path_limits, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .fs_tempdir_in = .{ .owner = .module, .module = "fs", .name = "tempdir_in", .output = .fs_root, .effects = fs, .params = &.{
+    .fs_tempdir_in = .{ .owner = .module, .module = "fs", .name = "tempdir_in", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "directory", .arg = .path },
     } },
     .fs_mknod = .{ .owner = .module, .module = "fs", .name = "mknod", .output = .unit, .effects = fs, .params = &.{
@@ -2427,7 +2427,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .codec_encode_bytes = .{ .owner = .module, .module = "codec", .name = "encode_bytes", .output = .bytes, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
     .codec_encode_all = .{ .owner = .module, .module = "codec", .name = "encode_all", .output = .str, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
     .codec_encode_all_bytes = .{ .owner = .module, .module = "codec", .name = "encode_all_bytes", .output = .bytes, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
-    .codec_read = .{ .owner = .module, .module = "codec", .name = "read", .output = .any, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
+    .codec_read = .{ .owner = .module, .module = "codec", .name = "read", .output = .any, .effects = fs, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_write = .{ .owner = .module, .module = "codec", .name = "write", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "format", .arg = .str },
         .{ .name = "path", .arg = .path },
