@@ -2296,7 +2296,9 @@ fn makeTempRoot(run: Run, test_name: []const u8, number: usize) ![]const u8 {
             },
             else => return e,
         };
-        errdefer std.Io.Dir.cwd().deleteDir(run.io, path) catch {};
+        errdefer std.Io.Dir.cwd().deleteDir(run.io, path) catch |err| {
+            std.log.err("cannot remove test temporary directory {s}: {s}", .{ path, @errorName(err) });
+        };
         const root = try std.Io.Dir.cwd().openDir(run.io, path, .{ .iterate = true, .follow_symlinks = false });
         defer root.close(run.io);
         const mode = (try root.stat(run.io)).permissions.toMode();
