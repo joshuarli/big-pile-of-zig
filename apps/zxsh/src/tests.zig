@@ -14446,6 +14446,9 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const text =
         \\let base = 2
         \\test t_pass { |ctx|
@@ -14460,6 +14463,12 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
         \\}
         \\test t_comparison_pass { test.eq(1, 1)? }
         \\test t_comparison_fail { test.eq(1, 2)? }
+        \\test t_status { |ctx| test.expect(ctx, "echo 'err[zxsh.unsupported]: quoted' >&2", status: 1)? }
+        \\test t_output { |ctx| test.expect(ctx, "echo x", status: 0, stdout: ["missing"])? }
+        \\test t_caught { |ctx|
+        \\  assert test.expect(ctx, "exit 1", status: 0) is Err(_)
+        \\  assert false
+        \\}
         \\
     ;
     const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
@@ -14467,11 +14476,19 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
         .rejected => return error.TestUnexpectedResult,
     };
     var outcomes: std.ArrayList(zxsh.eval.TestOutcome) = .empty;
+    var kinds: std.ArrayList(zxsh.eval.TestFailureKind) = .empty;
     for (p.ir.functions, 0..) |f, index| {
         if (f.kind != .@"test") continue;
         var out: std.Io.Writer.Allocating = .init(arena);
         var err: std.Io.Writer.Allocating = .init(arena);
+        var kind: zxsh.eval.TestFailureKind = .unclassified;
         try outcomes.append(arena, try zxsh.eval.runTest(arena, .{
+            .test_failure_kind = &kind,
+            .scripts = .{
+                .xsh_bin = "/bin/sh",
+                .temp_root = root,
+                .deadline = (std.Io.Timeout{ .duration = .{ .raw = .fromSeconds(60), .clock = .awake } }).toDeadline(testing.io),
+            },
             .gpa = testing.allocator,
             .io = testing.io,
             .out = &out.writer,
@@ -14481,13 +14498,19 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
             .env = &empty_env,
             .source = p.source,
         }, p.ir, @intCast(index), f.name));
+        try kinds.append(arena, kind);
     }
-    try testing.expectEqual(@as(usize, 5), outcomes.items.len);
+    try testing.expectEqualSlices(zxsh.eval.TestFailureKind, &.{
+        .unclassified, .assertion, .unclassified, .unclassified, .assertion,
+        .@"test.expect-status", .@"test.expect-output", .assertion,
+    }, kinds.items);
+    try testing.expectEqual(@as(usize, 8), outcomes.items.len);
     try testing.expect(outcomes.items[0] == .passed);
     try testing.expect(outcomes.items[1] == .failed);
     try testing.expectEqualStrings("not here", outcomes.items[2].skipped);
     try testing.expect(outcomes.items[3] == .passed);
     try testing.expect(outcomes.items[4] == .failed);
+    for (outcomes.items[5..]) |outcome| try testing.expect(outcome == .failed);
 }
 
 test "scoped tests report propagated skips and failures while preserving caught errors" {

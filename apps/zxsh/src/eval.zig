@@ -305,6 +305,7 @@ pub const Host = struct {
     scripts: ?ScriptHost = null,
     /// Receives a failed test's report instead of `err` when set.
     test_failure: ?*std.Io.Writer = null,
+    test_failure_kind: ?*TestFailureKind = null,
     /// The `linux` test fake a native test passed to this nested script.
     linux_fake: ?test_linux_fake.Fake = null,
     unix_fake: ?test_unix_fake.Fake = null,
@@ -1226,6 +1227,7 @@ const FailureAnnotations = struct {
 
 const ResultFailure = struct {
     detail: FailureDetail,
+    expectation: ?ExpectationMismatch = null,
     kind: ResultFailureKind = .validation,
     kind_label: ?[]const u8 = null,
     errno: ?i64 = null,
@@ -1926,7 +1928,7 @@ const Failure = union(enum) {
     /// `test.skip` or `test.fail` ended the running test.
     test_stop: struct { skip: bool, message: []const u8 },
     /// `test.expect` found the script's status or output not as required.
-    expectation: struct { message: []const u8, span: u32 },
+    expectation: struct { message: []const u8, span: u32, mismatch: ExpectationMismatch },
     nested_refusal: []const u8,
     dynamic_unsupported: struct { message: []const u8, span: u32, report_to_parent: bool = false },
     main_dispatch: struct { span: u32 },
@@ -2038,7 +2040,7 @@ const WorkerFault = struct {
                 break :blk .{ .command = .{ .argv = argv, .kind = command.kind, .span = command.span } };
             },
             .stream_exit => |failure_exit| .{ .stream_exit = .{ .name = try arena.dupe(u8, failure_exit.name), .code = failure_exit.code, .span = failure_exit.span } },
-            .expectation => |expectation| .{ .expectation = .{ .message = try arena.dupe(u8, expectation.message), .span = expectation.span } },
+            .expectation => |expectation| .{ .expectation = .{ .message = try arena.dupe(u8, expectation.message), .span = expectation.span, .mismatch = expectation.mismatch } },
             .nested_refusal => |stderr| .{ .nested_refusal = try arena.dupe(u8, stderr) },
             .test_stop => |stop| .{ .test_stop = .{ .skip = stop.skip, .message = try arena.dupe(u8, stop.message) } },
             .call_argument_type => |argument| blk: {
@@ -2085,6 +2087,7 @@ const TraceDiagnostic = struct { span: u32, detail: RuntimeTrace.Failure };
 
 const CleanupFailure = struct {
     diagnostic: ?*const TraceDiagnostic = null,
+    test_kind: TestFailureKind = .unclassified,
     initializer_failure: ?*const ResultFailure = null,
     failure: Failure,
     rendered: ?[]const u8,
@@ -2236,6 +2239,56 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
     return status;
 }
 
+const ExpectationMismatch = enum {
+    status,
+    output,
+
+    fn kind(self: ExpectationMismatch) TestFailureKind {
+        return switch (self) {
+            .status => .@"test.expect-status",
+            .output => .@"test.expect-output",
+        };
+    }
+};
+
+/// Frontier evidence for the terminal failure only. Nested refusals include
+/// the runner's legacy treatment of a nested script exiting with status 2.
+pub const TestFailureKind = enum(u8) {
+    unclassified,
+    unsupported,
+    @"nested-refusal",
+    @"missing-executable",
+    @"missing-file",
+    @"status-kind",
+    validation,
+    @"test.expect-status",
+    @"test.expect-output",
+    assertion,
+
+    fn fromCode(code: []const u8, errno: ?i64) TestFailureKind {
+        if (std.mem.eql(u8, code, "not-found")) return .@"missing-executable";
+        if (std.mem.eql(u8, code, "fs-read") and errno == @intFromEnum(std.posix.E.NOENT)) return .@"missing-file";
+        if (std.mem.eql(u8, code, "status-kind")) return .@"status-kind";
+        if (std.mem.eql(u8, code, "validation")) return .validation;
+        if (std.mem.eql(u8, code, "AssertionError.Failed")) return .assertion;
+        return .unclassified;
+    }
+
+    fn fromFailure(failure: Failure) TestFailureKind {
+        return switch (failure) {
+            .dynamic_unsupported => .unsupported,
+            .nested_refusal => .@"nested-refusal",
+            .assertion => .assertion,
+            .expectation => |e| e.mismatch.kind(),
+            .result_failure => |e| if (e.expectation) |m| m.kind() else fromCode(e.kindName(), e.errno),
+            .propagated => |e| fromCode(e.kindName(), null),
+            inline .process, .runtime_error => |e| fromCode(e.kind, null),
+            .command => |e| if (e.kind == .not_found) .@"missing-executable" else .unclassified,
+            else => .unclassified,
+        };
+    }
+};
+
 pub const TestOutcome = union(enum) {
     passed,
     timed_out: std.Io.Duration,
@@ -2289,6 +2342,7 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
             try host.out.flush();
             try (host.test_failure orelse host.err).writeAll(try m.renderFailure());
             try host.err.flush();
+            if (host.test_failure_kind) |kind| kind.* = if (failure == .rendered) m.rendered_test_kind else .fromFailure(failure);
             return .failed;
         },
         else => |other| return other,
@@ -2863,6 +2917,7 @@ const Machine = struct {
     outer_recoveries: std.ArrayList(Recovery) = .empty,
     failure: ?Failure = null,
     failure_rendered: ?[]const u8 = null,
+    rendered_test_kind: TestFailureKind = .unclassified,
     diagnostic: ?*const TraceDiagnostic = null,
     failure_secondary: ?[]const u8 = null,
     failure_identity: ?[]const u8 = null,
@@ -3655,6 +3710,7 @@ const Machine = struct {
         const context = if (prior.owned_module_context) |value| share(.{ .str = value }).str else null;
         failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .nested_result = if (prior.nested_result) |value| share(value) else null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .payload_span = prior.payload_span, .calls = calls, .traced_completion = prior.traced_completion, .rendered_trace = prior.rendered_trace, .refs = 1 };
         failure.plan_shutdown = prior.plan_shutdown;
+        failure.expectation = prior.expectation;
         return failure;
     }
 
@@ -18412,6 +18468,10 @@ const Machine = struct {
         const identity = self.failureIdentity() catch return error.OutOfMemory;
         var captured: CleanupFailure = .{
             .diagnostic = diagnostic,
+            // Unwinding replaces a Result with owned diagnostic bytes. Keep
+            // its structured kind alongside that specific failure, so a
+            // handled error cannot label a subsequent failed assertion.
+            .test_kind = if (self.host.test_failure_kind != null) .fromFailure(primary) else .unclassified,
             .initializer_failure = if (self.initializing and primary == .result_failure) try self.initializerFailure(primary.result_failure) else null,
             .failure = if (worker) |active_worker|
                 try self.captureWorkerFault(active_worker, primary, identity)
@@ -18600,6 +18660,7 @@ const Machine = struct {
         };
         return .{
             .failure = .{ .rendered = primary },
+            .test_kind = if (self.host.test_failure_kind != null) .fromFailure(.{ .result_failure = result }) else .unclassified,
             .rendered = primary,
             .secondary = rendered,
             .identity = identity,
@@ -21108,6 +21169,7 @@ const Machine = struct {
                             self.initializer_failure = failure.initializer_failure;
                             self.failure = failure.failure;
                             self.failure_rendered = failure.rendered;
+                            self.rendered_test_kind = failure.test_kind;
                             self.diagnostic = failure.diagnostic;
                             self.failure_secondary = failure.secondary;
                             self.failure_identity = failure.identity;
@@ -26562,8 +26624,11 @@ const Machine = struct {
         }
         if (kind == .expect) {
             if (try self.expectationFailure(s, ops, status, output.stdout, output.stderr)) |message| {
-                if (inst.d == ir.none) return self.fail(.{ .expectation = .{ .message = message, .span = inst.span + 1 } });
-                self.store(&s[inst.a], try self.comparisonFailure(@enumFromInt(inst.d), message));
+                const mismatch: ExpectationMismatch = if (status != s[ops[2]].int) .status else .output;
+                if (inst.d == ir.none) return self.fail(.{ .expectation = .{ .message = message, .span = inst.span + 1, .mismatch = mismatch } });
+                const failed = try self.comparisonFailure(@enumFromInt(inst.d), message);
+                failed.result_fail.expectation = mismatch;
+                self.store(&s[inst.a], failed);
                 return;
             }
         }

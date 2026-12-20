@@ -2751,6 +2751,7 @@ GENERIC_TEST_GAP = 'test: FAIL without a diagnostic'
 
 class FrontierFailure(StrEnum):
     UNSUPPORTED = 'unsupported'
+    NESTED_REFUSAL = 'nested-refusal'
     MISSING_EXECUTABLE = 'missing-executable'
     MISSING_FILE = 'missing-file'
     STATUS_KIND = 'status-kind'
@@ -2758,44 +2759,23 @@ class FrontierFailure(StrEnum):
     EXPECT_STATUS = 'test.expect-status'
     EXPECT_OUTPUT = 'test.expect-output'
     ASSERTION = 'assertion'
-    DIAGNOSTIC = 'diagnostic'
     TIMEOUT = 'timeout'
     UNKNOWN = 'unclassified'
 
 
-def frontier_failure(case_id: str, section: bytes) -> FrontierFailure:
-    """Classify only the case's own retained report. A nested script's output
-    can quote arbitrary diagnostics, and stderr belongs to the whole file."""
-    prefix = case_id.encode()
-    retained = section[:EVIDENCE_BYTES]
-    if len(retained) == EVIDENCE_BYTES and not retained.endswith(b'\n'):
-        retained = retained.rpartition(b'\n')[0]
-    lines = retained.splitlines()
-    if lines and lines[0].startswith(prefix + b' ... TIMEOUT '):
-        return FrontierFailure.TIMEOUT
-    if (len(lines) < 3 or lines[0] != prefix + b' ... FAILED'
-            or lines[1] != b'---- ' + prefix + b' ----'):
+def frontier_failure(event: dict[str, object] | None) -> FrontierFailure:
+    """Only the terminal event for this ID can classify a failed test."""
+    if not event or event.get('schema') != 1:
         return FrontierFailure.UNKNOWN
-    first = lines[2]
-    if first.startswith(b'err[zxsh.unsupported]: '):
-        return FrontierFailure.UNSUPPORTED
-    if first.startswith((b'not-found: executable not found: ', b'err[runtime.error]: executable not found: ')):
-        return FrontierFailure.MISSING_EXECUTABLE
-    if first.startswith(b'fs-read: ') and first.endswith(b' (os error 2)'):
-        return FrontierFailure.MISSING_FILE
-    if first.startswith(b'status-kind: '):
-        return FrontierFailure.STATUS_KIND
-    if first.startswith(b'validation: '):
-        return FrontierFailure.VALIDATION
-    if first == b'AssertionError.Failed: test.expect: the script did not behave as expected' and len(lines) > 3:
-        if re.fullmatch(rb'  expected status -?\d+', lines[3]):
-            return FrontierFailure.EXPECT_STATUS
-        if lines[3].startswith((b'  stdout does not contain ', b'  stderr does not contain ')):
-            return FrontierFailure.EXPECT_OUTPUT
-    if first.startswith(b'AssertionError.Failed: assertion failed: '):
-        return FrontierFailure.ASSERTION
-    if re.match(rb'err\[[a-z0-9._-]+\]: ', first):
-        return FrontierFailure.DIAGNOSTIC
+    if event.get('outcome') == 'timed_out':
+        return FrontierFailure.TIMEOUT
+    reason = event.get('reason')
+    if event.get('outcome') != 'failed' or not isinstance(reason, dict) or reason.get('kind') != 'test_failure':
+        return FrontierFailure.UNKNOWN
+    kind = reason.get('failure_kind')
+    if isinstance(kind, str) and kind != FrontierFailure.TIMEOUT:
+        with contextlib.suppress(ValueError):
+            return FrontierFailure(kind)
     return FrontierFailure.UNKNOWN
 
 
@@ -2859,8 +2839,22 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
         found: list[str] = []
         return collect(child, limit, found), found
 
-    candidate_options = ['--stop-on-unsupported']
-    output, problems = run_tests(tool, test_timeout, candidate_options, env)
+    def candidate_tests(limit: float, environ: dict[str, str]) -> tuple[ProcessOutput, list[str], dict[str, FrontierFailure]]:
+        options = ['--stop-on-unsupported']
+        if receipt is None:
+            return (*run_tests(tool, limit, options, environ), {})
+        with tempfile.TemporaryDirectory(dir=workdir.parent) as directory:
+            events = Path(directory).resolve() / 'events.jsonl'
+            options.extend(['--events-jsonl', str(events)])
+            output, problems = run_tests(tool, limit, options, environ | {'ZXSH_FRONTIER_FAILURES': '1'})
+            try:
+                cases = {case_id: frontier_failure(event) for case_id, event in finished_cases(events).items()}
+            except (OSError, ValueError, KeyError, TypeError):
+                # An interrupted stream cannot supply reliable annotations.
+                cases = {}
+            return output, problems, cases
+
+    output, problems, failure_kinds = candidate_tests(test_timeout, env)
     if output.watchdog_only and reference_tool is not None:
         discard(workdir)
         stage(workdir, tree.native_files(path))
@@ -2872,7 +2866,7 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
                   f'tests rerun with a {limit:.2f}s limit')
             discard(workdir)
             stage(workdir, tree.native_files(path))
-            output, problems = run_tests(tool, limit, candidate_options, environment(tool, tool.with_name('zxsh')))
+            output, problems, failure_kinds = candidate_tests(limit, environment(tool, tool.with_name('zxsh')))
     status, stdout = output.status, output.stdout
     if receipt is not None:
         sections: dict[str, bytearray] = {}
@@ -2894,7 +2888,7 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
         for test_id, section in sections.items():
             observation = Observation(termination, bytes(section), output.stderr, {}, problems, output.wall_seconds, output.watchdog_only)
             entry = receipt.record(test_id, Outcome('differ', ['frontier test failed'], candidate=observation))
-            entry['failure_kind'] = frontier_failure(test_id, observation.stdout)
+            entry['failure_kind'] = failure_kinds.get(test_id, FrontierFailure.UNKNOWN)
     if problems:
         return [], [f'CRASH {problems[0]}'], False
     if status is None:
@@ -3559,58 +3553,61 @@ def frontier_evidence_controls(directory: Path, target: str) -> tuple[int, int]:
 
     candidate = fake(directory, 'zxsht',
                      'if [ "$1" = check ]; then exit 0; fi\n'
+                     '[ "$ZXSH_FRONTIER_FAILURES" = 1 ] && [ "$4" = --events-jsonl ] || exit 42\n'
+                     'cat >"$5" <<EOF\n'
+                     '{"schema":1,"event":"case_finished","case_id":"$2::other","outcome":"failed",'
+                     '"reason":{"kind":"test_failure","failure_kind":"unsupported"}}\n'
+                     '{"schema":1,"event":"case_finished","case_id":"$2::broken","outcome":"failed",'
+                     '"reason":{"kind":"test_failure","failure_kind":"test.expect-status"}}\n'
+                     '{"schema":1,"event":"case_finished","case_id":"$2::slow","outcome":"timed_out"}\n'
+                     'EOF\n'
                      'echo "$2::broken ... FAILED"\n'
+                     'echo "$2::unmatched ... FAILED"\n'
                      'echo "$2::slow ... TIMEOUT 2s"\n'
-                     'echo "$2::other ... ok"\n'
                      'echo "failures:"\n'
                      'echo "---- $2::broken ----"\n'
-                     'echo "AssertionError.Failed: assertion failed: assertion detail"\n'
+                     'echo "err[zxsh.unsupported]: nested detail"\n'
+                     'echo "---- $2::unmatched ----"\n'
+                     'echo "AssertionError.Failed: assertion failed: nested assertion"\n'
                      'echo "---- $2::slow ----"\n'
                      'echo "timeout detail"\n'
-                     'echo "test result: FAILED. 1 passed; 2 failed; 0 skipped"\n'
+                     'echo "test result: FAILED. 0 passed; 3 failed; 0 skipped"\n'
                      'echo "err[zxsh.unsupported]: stderr detail" >&2\nexit 1\n')
-    receipt = Receipt('frontier-control', target, candidate, None, candidate, 'control', 'supplied')
-    _, labels, _ = gaps(candidate, Tree(), path, directory / 'work', receipt=receipt)
-    entry = receipt.data['cases'][0]
+    baseline = directory / 'frontier.tsv'
+    baseline.write_text(f'{path}\t1\ttest: FAIL without a diagnostic\n', encoding='utf-8')
+    with patch.dict(globals(), SCRATCH=directory), patch.object(TargetTree, 'at', return_value=Tree()):
+        receipt = Receipt('frontier-control', target, candidate, None, candidate, 'control', 'supplied')
+        result = frontier(candidate, target, directory, False, [path], baseline, receipt=receipt)
+        data = json.loads((directory / 'receipts' / f'{receipt.run_id}.json').read_text(encoding='utf-8'))
+    entry, unmatched, timeout_entry = data['cases']
     evidence = Path(entry['evidence'])
-    timeout_entry = receipt.data['cases'][1]
-    outcomes = ((case['id'], case['failure_kind']) for case in receipt.data['cases'])
-    counts = generic_failure_counts({path: labels}, outcomes)
-    ok = (labels == ['test: FAIL without a diagnostic']
+    ok = (result == 0 and data['counts'] == {'files': 1, 'gaps': 1, 'failed_tests': 3}
+          and data['generic_failure_counts'] == {path: {'test.expect-status': 1, 'unclassified': 1, 'timeout': 1}}
           and entry['id'] == f'{path}::broken'
-          and entry['verdict'] == timeout_entry['verdict'] == 'differ'
-          and entry['failure_kind'] == 'assertion'
-          and timeout_entry['failure_kind'] == 'timeout'
-          and counts == {path: {'assertion': 1, 'timeout': 1}}
-          and timeout_entry['id'] == f'{path}::slow'
-          and b'assertion detail' in (evidence / 'candidate.stdout').read_bytes()
+          and entry['verdict'] == unmatched['verdict'] == timeout_entry['verdict'] == 'differ'
+          and entry['failure_kind'] == 'test.expect-status'
+          and unmatched['id'] == f'{path}::unmatched' and unmatched['failure_kind'] == 'unclassified'
+          and timeout_entry['id'] == f'{path}::slow' and timeout_entry['failure_kind'] == 'timeout'
+          and b'nested detail' in (evidence / 'candidate.stdout').read_bytes()
           and b'stderr detail' in (evidence / 'candidate.stderr').read_bytes()
           and b'timeout detail' in (Path(timeout_entry['evidence']) / 'candidate.stdout').read_bytes())
     print(f'{"ok  " if ok else "FAIL"} control frontier-failure-evidence')
-    discard(receipt.evidence)
     failures = int(not ok)
-    header = b'control.xsh::test ... FAILED\n---- control.xsh::test ----\n'
-    expectation = b'AssertionError.Failed: test.expect: the script did not behave as expected\n'
-    diagnostic = b'err[zxsh.unsupported]: this construct is not supported by zxsh yet\n'
+    failed = {'schema': 1, 'outcome': 'failed'}
+    reason = {'kind': 'test_failure', 'failure_kind': 'unsupported'}
     controls = {
-        'refused': (header + diagnostic, 'unsupported'),
-        'diagnostic': (header + b'err[check.type-mismatch]: wrong type\n', 'diagnostic'),
-        'missing-executable': (header + b'not-found: executable not found: "tool"\n', 'missing-executable'),
-        'runtime-command': (header + b'err[runtime.error]: executable not found: "tool"\n', 'missing-executable'),
-        'missing-file': (header + b'fs-read: file: No such file or directory (os error 2)\n', 'missing-file'),
-        'status-kind': (header + b'status-kind: status was not an exit\n', 'status-kind'),
-        'validation': (header + b'validation: observation differs\n', 'validation'),
-        'expect-status': (header + expectation + b'  expected status 0\nstatus: 2\nstderr:\n' + diagnostic,
-                          'test.expect-status'),
-        'expect-output': (header + expectation + b'  stdout does not contain "expected"\n', 'test.expect-output'),
-        'different-errno': (header + b'fs-read: file: Permission denied (os error 13)\n', 'unclassified'),
-        'wrong-case': (header.replace(b'::test ----', b'::other ----') + diagnostic, 'unclassified'),
-        'quoted': (header + b'unknown failure\n' + diagnostic, 'unclassified'),
-        'empty': (header, 'unclassified'),
-        'clipped': (header + b'fs-read: ' + b'x' * EVIDENCE_BYTES + b' (os error 2)\n', 'unclassified'),
+        'refused': (failed | {'reason': reason}, 'unsupported'),
+        'legacy': (failed | {'reason': {'kind': 'test_failure', 'detail': 'err[zxsh.unsupported]: quoted'}}, 'unclassified'),
+        'unknown': (failed | {'reason': reason | {'failure_kind': 'new_kind'}}, 'unclassified'),
+        'malformed': (failed | {'reason': reason | {'failure_kind': []}}, 'unclassified'),
+        'wrong-reason': (failed | {'reason': reason | {'kind': 'test_skip'}}, 'unclassified'),
+        'wrong-outcome': (failed | {'reason': reason, 'outcome': 'passed'}, 'unclassified'),
+        'wrong-schema': (failed | {'reason': reason, 'schema': 2}, 'unclassified'),
+        'timeout-tag': (failed | {'reason': reason | {'failure_kind': 'timeout'}}, 'unclassified'),
+        'missing': (None, 'unclassified'),
     }
-    for name, (section, expected) in controls.items():
-        actual = frontier_failure('control.xsh::test', section)
+    for name, (event, expected) in controls.items():
+        actual = frontier_failure(event)
         print(f'{"ok  " if actual == expected else "FAIL"} control frontier-failure-{name}: {actual}')
         failures += actual != expected
     return 1 + len(controls), failures

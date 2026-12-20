@@ -514,10 +514,15 @@ In a frontier receipt, `generic_failure_counts` breaks down files labelled
 kind. The runner can print several statuses before the matching diagnostic
 blocks. A single file label can therefore cover several kinds of failure.
 Look up the exact ID in `cases` and read its `failure_kind` and retained
-`evidence` directory. For example, `test.expect-status` records a status
-mismatch even if the nested script printed an unsupported diagnostic.
-Unrecognized reports stay `unclassified`. These annotations describe the
-observed failure, without changing verdicts, gap counts or protected IDs.
+`evidence` directory. The frontier requests a typed `reason.failure_kind`
+on the candidate's terminal test events and matches them by exact ID.
+`test.expect-status` records a status mismatch even if the nested script
+printed an unsupported diagnostic. `nested-refusal` records the runner's
+refusal of a nested invocation. The runner can also reach that outcome
+from a child exiting with status 2 and printing an unsupported diagnostic.
+Missing or unknown event data stays `unclassified`. These annotations
+describe the observed failure without changing verdicts, gap counts or
+protected IDs.
 
 For each integration batch, activate the [Buildlib environment](#buildlib-fleet-checks)
 and prepare the [Repomod fixture](#repomod-fleet-checks). Run the full gate

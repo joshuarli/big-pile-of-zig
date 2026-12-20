@@ -398,6 +398,10 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     const executable = std.process.executablePathAlloc(io, arena) catch "zxsht";
     // Nested scripts run with the zxsh installed beside this zxsht.
     const xsh_bin = try std.fs.path.join(arena, &.{ std.fs.path.dirname(executable) orelse ".", "zxsh" });
+    // Only the outer ledger consumes this private request. Workers and
+    // scripts must see the same environment as an ordinary test run.
+    const frontier = events != null and stop_on_refusal and std.mem.eql(u8, env.get("ZXSH_FRONTIER_FAILURES") orelse "", "1");
+    if (frontier) _ = env.orderedRemove("ZXSH_FRONTIER_FAILURES");
     const temp_base = env.get("TMPDIR") orelse "/tmp";
     var totals: Totals = .{};
     var collector: ?Coverage = if (coverage_json) |path| .{ .arena = arena, .path = path } else null;
@@ -417,6 +421,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         .test_limit = limit,
         .keep_temp = keep_temp,
         .stop_on_refusal = stop_on_refusal,
+        .frontier = frontier,
         .run_nanos = run_nanos,
         .exact_ids = exact_ids.items,
         .jobs = if (fail_fast or nocapture) 1 else jobs,
@@ -2229,6 +2234,7 @@ const Run = struct {
     test_limit: ?std.Io.Duration,
     keep_temp: bool,
     stop_on_refusal: bool,
+    frontier: bool = false,
     run_nanos: i96,
     /// `--exact-id` IDs; when there are any, only the tests they name are prepared.
     exact_ids: []const []const u8,
@@ -2327,6 +2333,7 @@ const Verdict = enum(u8) { passed, failed, skipped, timed_out, forced };
 /// belong to the parent's arena.
 const TestResult = struct {
     verdict: Verdict,
+    failure_kind: zxsh.eval.TestFailureKind = .unclassified,
     limit_ns: u64 = 0,
     elapsed_ns: u64 = 0,
     stdout: []const u8 = "",
@@ -2510,20 +2517,20 @@ fn report(run: Run, totals: *Totals, id: []const u8, result: TestResult) !void {
         .passed => {
             totals.passed += 1;
             try run.out.print("{s} ... ok\n", .{id});
-            if (run.ledger) |ledger| try ledger.finish(id, .passed, result.elapsed_ns, null, null);
+            if (run.ledger) |ledger| try ledger.finish(id, .passed, result.elapsed_ns, null, null, null);
         },
         .skipped => {
             totals.skipped += 1;
             if (result.skip_reason.len == 0) {
                 try run.out.print("{s} ... skipped\n", .{id});
             } else try run.out.print("{s} ... skipped: {s}\n", .{ id, result.skip_reason });
-            if (run.ledger) |ledger| try ledger.finish(id, .skipped, result.elapsed_ns, result.skip_reason, null);
+            if (run.ledger) |ledger| try ledger.finish(id, .skipped, result.elapsed_ns, result.skip_reason, null, null);
         },
         .failed => {
             totals.failed += 1;
             try run.out.print("{s} ... FAILED\n", .{id});
             try totals.failures.append(run.arena, .{ .id = id, .message = try failureEntry(run.arena, result, failureMessage(result.failure)) });
-            if (run.ledger) |ledger| try ledger.finish(id, .failed, result.elapsed_ns, returnedError(result.failure) orelse try std.mem.concat(run.arena, u8, &.{ result.stderr, result.failure }), null);
+            if (run.ledger) |ledger| try ledger.finish(id, .failed, result.elapsed_ns, returnedError(result.failure) orelse try std.mem.concat(run.arena, u8, &.{ result.stderr, result.failure }), null, if (run.frontier) result.failure_kind else null);
         },
         .timed_out, .forced => {
             totals.failed += 1;
@@ -2532,7 +2539,7 @@ fn report(run: Run, totals: *Totals, id: []const u8, result: TestResult) !void {
             const cause = if (result.verdict == .forced) "test did not produce a result during bounded cancellation" else failureMessage(result.failure);
             const message = try std.fmt.allocPrint(run.arena, "TIMEOUT after {s}\n{s}", .{ limit, cause });
             try totals.failures.append(run.arena, .{ .id = id, .message = try failureEntry(run.arena, result, message) });
-            if (run.ledger) |ledger| try ledger.finish(id, .timed_out, result.elapsed_ns, cause, limit);
+            if (run.ledger) |ledger| try ledger.finish(id, .timed_out, result.elapsed_ns, cause, limit, null);
         },
     }
 }
@@ -2702,6 +2709,7 @@ fn sendResult(gpa: std.mem.Allocator, channel: std.c.fd_t, result: TestResult) !
     try frame.writer.writeByte(@intFromEnum(result.verdict));
     try frame.writer.writeInt(u64, result.limit_ns, .little);
     try frame.writer.writeInt(u64, result.elapsed_ns, .little);
+    try frame.writer.writeByte(@intFromEnum(result.failure_kind));
     for ([_][]const u8{ result.stdout, result.stderr, result.failure, result.skip_reason, result.cleanup_failure }) |part| {
         try frame.writer.writeInt(u32, std.math.cast(u32, part.len) orelse return error.ResultTooLarge, .little);
         try frame.writer.writeAll(part);
@@ -2713,7 +2721,7 @@ fn sendResult(gpa: std.mem.Allocator, channel: std.c.fd_t, result: TestResult) !
 }
 
 fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize) !TestResult {
-    var head: [17]u8 = undefined;
+    var head: [18]u8 = undefined;
     try receiveAll(channel, &head);
     var parts: [5][]const u8 = undefined;
     for (&parts) |*part| {
@@ -2734,6 +2742,7 @@ fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t, trace_size: usize) 
     } else "";
     return .{
         .verdict = verdict,
+        .failure_kind = std.enums.fromInt(zxsh.eval.TestFailureKind, head[17]) orelse return error.ChannelClosed,
         .limit_ns = std.mem.readInt(u64, head[1..9], .little),
         .elapsed_ns = std.mem.readInt(u64, head[9..17], .little),
         .stdout = parts[0],
@@ -2827,6 +2836,7 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
     var clock = zxsh.eval.TestClock.init(run.io, run.test_limit);
     clock.supervised = true;
     const started = std.Io.Clock.Timestamp.now(run.io, .awake);
+    var failure_kind: zxsh.eval.TestFailureKind = .unclassified;
     var task: TestThread = .{ .arena = run.arena, .program = program.ir, .function = function, .name = name, .host = .{
         .gpa = run.gpa,
         .io = run.io,
@@ -2835,6 +2845,7 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
         .stdout_file = if (run.nocapture) .stdout() else null,
         .stderr_file = if (run.nocapture) .stderr() else null,
         .test_failure = &failure.writer,
+        .test_failure_kind = &failure_kind,
         .test_coverage = if (collect) .{ .code = program.ir.code, .bits = hits } else null,
         .executable = run.executable,
         .args = &.{},
@@ -2888,6 +2899,7 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
         .stdout = captured_out.written(),
         .stderr = captured_err.written(),
         .failure = failure.written(),
+        .failure_kind = failure_kind,
         .hits = hits,
     };
     switch (outcome) {
@@ -3067,7 +3079,7 @@ fn reportRejectedFile(run: Run, file: NativeFile, totals: *Totals) !void {
             try run.out.print("{s} ... FAILED\n", .{path});
             if (run.ledger) |ledger| {
                 try ledger.start(path, 0);
-                try ledger.finish(path, .failed, 0, message.written(), null);
+                try ledger.finish(path, .failed, 0, message.written(), null, null);
             }
         },
         .program => unreachable,
@@ -3110,11 +3122,13 @@ const Ledger = struct {
     const Terminal = enum { passed, failed, skipped, timed_out, not_executed };
     const Reason = struct {
         kind: enum { test_skip, test_failure, timeout, not_admitted },
+        failure_kind: ?zxsh.eval.TestFailureKind,
         detail: []const u8,
         limit: ?[]const u8,
 
         pub fn jsonStringify(self: Reason, writer: *std.json.Stringify) std.json.Stringify.Error!void {
             if (self.limit) |limit| return writer.write(.{ .kind = self.kind, .detail = self.detail, .limit = limit });
+            if (self.failure_kind) |kind| return writer.write(.{ .kind = self.kind, .detail = self.detail, .failure_kind = kind });
             try writer.write(.{ .kind = self.kind, .detail = self.detail });
         }
     };
@@ -3162,7 +3176,7 @@ const Ledger = struct {
         state.* = .running;
     }
 
-    fn finish(self: *Ledger, id: []const u8, outcome: Terminal, duration: u64, detail: ?[]const u8, limit: ?[]const u8) !void {
+    fn finish(self: *Ledger, id: []const u8, outcome: Terminal, duration: u64, detail: ?[]const u8, limit: ?[]const u8, failure_kind: ?zxsh.eval.TestFailureKind) !void {
         const state = self.cases.getPtr(id).?;
         std.debug.assert(if (outcome == .not_executed) state.* == .pending else state.* == .running);
         const reason: ?Reason = if (detail) |text| .{
@@ -3175,6 +3189,7 @@ const Ledger = struct {
             },
             .detail = text,
             .limit = limit,
+            .failure_kind = failure_kind,
         } else null;
         try event(self.sink, .{
             .schema = 1, .run_id = self.run_id, .event = "case_finished",
@@ -3189,7 +3204,7 @@ const Ledger = struct {
 
     fn end(self: *Ledger, arena: std.mem.Allocator, status: u8, cleanup: ?[]const u8, coverage: ?[]const u8, case_failed: bool) !void {
         for (self.cases.keys(), self.cases.values()) |id, state| switch (state) {
-            .pending => try self.finish(id, .not_executed, 0, if (cleanup != null) "worker cleanup failed" else "stopped after the first failure", null),
+            .pending => try self.finish(id, .not_executed, 0, if (cleanup != null) "worker cleanup failed" else "stopped after the first failure", null, null),
             .running => return error.MissingTestResult,
             .finished => {},
         };
