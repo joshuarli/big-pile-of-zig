@@ -1597,6 +1597,7 @@ const Lowerer = struct {
         self.functions.items[function].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(captures.locals.items.len) };
         self.functions.items[function].worker_return = callback.enclosing_return;
         self.functions.items[function].worker_recovery = callback.recovery;
+        self.functions.items[function].worker_fatal = callback.recovery == null and parent.propagatesFatally(self.facts.table.view());
         try self.extra.appendSlice(self.arena, captures.locals.items);
         self.functions.items[function].captures = .{ .start = @intCast(globals.items.len), .len = @intCast(captures.globals.items.len) };
         try globals.appendSlice(self.arena, captures.globals.items);
@@ -6046,7 +6047,7 @@ const Lowerer = struct {
                 if (method_builtin == .str_parse_int or method_builtin == .str_parse_uint) {
                     const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
                     const dst = try self.temp(if (guard != null) self.facts.table.view().present(self.typeOf(e)) else self.typeOf(e));
-                    try self.emit(.{ .op = if (method_builtin == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = if (guard) |selection| selection.present else receiver, .c = self.integerParseMode(e) });
+                    try self.emit(.{ .op = if (method_builtin == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = if (guard) |selection| selection.present else receiver, .c = self.integerParseMode(e), .d = try self.span(e.span) });
                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (method_builtin == .path_parent or method_builtin == .path_normalize) {

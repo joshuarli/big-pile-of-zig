@@ -20954,7 +20954,7 @@ const Machine = struct {
                         const message = if (specific) |bytes| Slot{ .str = .{ .bytes = bytes, .obj = null } } else try self.ownStr(try allocNumberError(self.heap, kind, text));
                         errdefer self.release(message);
                         const failure = try self.heap.create(ResultFailure);
-                        failure.* = .{ .kind = kind, .detail = .{ .text = message.str }, .refs = 1 };
+                        failure.* = .{ .kind = kind, .detail = .{ .text = message.str }, .payload_span = if (inst.d == ir.none) null else inst.d, .refs = 1 };
                         if (inst.span != ir.none) {
                             defer self.release(.{ .result_fail = failure });
                             const propagated = try self.propagatedFailure(failure, inst.span, null);
@@ -22074,7 +22074,7 @@ const Machine = struct {
                         const returns_text = returns_result and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .typed_result;
                         const call: ?ResultCall = if (returns_result and !returns_text and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(prior, inst.span, call);
-                        if (inst.op == .result_unwrap and inst.d == ir.fatal_propagation and failure.payload_span == null)
+                        if (inst.op == .result_unwrap and (inst.d == ir.fatal_propagation or (worker_transfer and f.worker_fatal)) and failure.payload_span == null)
                             failure.payload_span = inst.span + 1;
                         self.tracePropagation(failure, inst.span, if (frame.recovery) |recovery| recovery.cleanup_base else frame.cleanup_base) catch |err| {
                             self.release(.{ .result_fail = failure });
@@ -22580,7 +22580,7 @@ const Machine = struct {
                             self.parallel_worker.?.propagated = true;
                             return self.returnPropagatedResult(failure, frame.cleanup_base);
                         }
-                        if (!self.returnsResult(frame.*)) return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, null) });
+                        if (!self.returnsResult(frame.*)) return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, if (f.kind == .pure) call else null) });
                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(value.result_fail, inst.span, call) } };
                     },
                 },

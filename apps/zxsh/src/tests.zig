@@ -11087,6 +11087,9 @@ test "the verifier rejects worker returns with a mismatched enclosing type" {
         if (std.mem.eql(u8, function.name, "choose")) break @intCast(i);
     } else return error.TestUnexpectedResult;
     const worker = mutable.code[mutable.find(parent, .par_map)].d;
+    mutable.functions[worker].worker_fatal = true;
+    try expectRejected(arena, mutable.program(), "bad par-map failure policy");
+    mutable.functions[worker].worker_fatal = false;
     const ret = mutable.find(worker, .ret);
     mutable.code[ret].a = mutable.program().extra[mutable.program().functions[worker].worker_slots.?.start];
     try expectRejected(arena, mutable.program(), "return value does not match the return type");

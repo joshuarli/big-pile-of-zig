@@ -594,7 +594,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             for (p.extra[worker_slots.start..worker_slots.end()], 0..) |slot, j| {
                 if (slot >= f.slots.len or (j != 0 and slot >= item)) return at(index, "bad worker capture");
             }
-        } else if (f.worker_return != null or f.worker_recovery != null) return at(index, "worker return on non-worker");
+        } else if (f.worker_return != null or f.worker_recovery != null or f.worker_fatal) return at(index, "worker return on non-worker");
         for (p.slot_types[f.slots.start..][0..f.params]) |t| {
             const descriptor = table.desc(t);
             if (descriptor == .stream and ((f.kind != .proc and f.kind != .pure and f.kind != .stream) or !table.isStreamItem(descriptor.stream))) return at(index, "a stream parameter");
@@ -1198,13 +1198,13 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     const recovery_desc = s.table().desc(recovery);
                     break :blk if (recovery_desc == .result) s.table().desc(failure) == .error_family else recovery_desc.typed_result.failure == failure;
                 } else false;
-                const worker_failure = f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and outward_failure and (enclosing_return == .unit or ret == .result);
+                const worker_failure = f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and outward_failure and (enclosing_return == .unit or ret == .result or f.worker_fatal);
                 const process_to_error = f.kind == .proc and f.worker_slots == null and inst.d == ir.none and ret == .result and s.table().isProcessResult(t);
                 const pure_failure = inst.d == ir.fatal_propagation and outward_failure;
                 if (!entry_failure and !plain_proc_failure and !pure_failure and !recovered_failure and !worker_recovery and !worker_failure and !process_to_error and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
             }
             if (inst.op == .result_unwrap and inst.d == ir.none and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
-            if (inst.op == .result_unwrap and f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result and s.table().desc(enclosing_return) != .typed_result) return "worker propagation requires an enclosing Result or entry";
+            if (inst.op == .result_unwrap and f.worker_slots != null and !f.worker_fatal and f.worker_recovery == null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result and s.table().desc(enclosing_return) != .typed_result) return "worker propagation requires an enclosing Result, entry or plain pure function";
             if (inst.op == .result_unwrap and inst.d == ir.none and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
         },
         .is_result_error_variant => {
@@ -1267,7 +1267,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     break :blk if (recovery_desc == .result) s.table().desc(source.typed_result.failure) == .error_family else recovery_desc.typed_result.failure == source.typed_result.failure;
                 } else false;
                 const broad_return = target == .result and (s.table().desc(source.typed_result.failure) == .error_family or source.typed_result.failure == .str);
-                const pure_failure = inst.d == ir.fatal_propagation and (nominal or text);
+                const pure_failure = (inst.d == ir.fatal_propagation or (f.worker_fatal and inst.d == ir.none)) and (nominal or text);
                 if ((inst.d != ir.none and !recovered_failure and !pure_failure) or (source.typed_result.item != .unit and !(f.kind == .entry and enclosing_return == .unit)) or (!broad_return and !outward_failure and !pure_failure and !recovered_failure and !worker_recovery and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
                 return null;
             }
@@ -1278,7 +1278,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 } else false;
                 if (!in_action) return "untyped error cannot propagate to a typed return";
             }
-            if (f.worker_slots != null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result or entry";
+            if (f.worker_slots != null and !f.worker_fatal and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result, entry or plain pure function";
             if (inst.d == ir.none and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
         .enum_new => {
@@ -1527,6 +1527,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .str_parse_int, .str_parse_uint => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad integer parse output");
             if (!s.is(inst.b, .str)) return "bad integer parse input";
+            if (inst.d != ir.none and (inst.span != ir.none or inst.d >= p.spans.len)) return "bad integer parse source";
             if (inst.c != ir.none and !((inst.op == .str_parse_int and inst.c == ir.parse_decimal) or (inst.op == .str_parse_uint and inst.c == ir.parse_positive))) return "bad integer parse mode";
             if (inst.span == ir.none) {
                 if (result != .result or result.result != .int) return "bad integer parse result";
@@ -2486,6 +2487,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const worker = p.functions[inst.d];
             const inputs = worker.worker_slots orelse return "bad par-map worker";
             if (worker.worker_return != (if (f.kind == .stream) ir.Type.unit else f.worker_return orelse f.ret)) return "bad par-map enclosing return";
+            if (worker.worker_fatal != (worker.worker_recovery == null and f.propagatesFatally(s.table()))) return "bad par-map failure policy";
             const slots = p.extra[inputs.start..inputs.end()];
             const item = p.slot_types[worker.slots.start + slots[0]];
             if (source == .stream) {

@@ -4297,6 +4297,7 @@ local/bpoz254-worker-propagation-unit-result	local:cases/bpoz254/worker-propagat
 local/bpoz254-worker-propagation-unit-result-entry	local:cases/bpoz254/worker-propagation-unit-result-entry.xsh	[]
 local/bpoz254-worker-propagation-result-proc	local:cases/bpoz254/worker-propagation-result-proc.xsh	[]
 local/bpoz254-worker-propagation-pure	local:cases/bpoz254/worker-propagation-pure.xsh	[]
+local/bpoz254-worker-propagation-pure-failure	local:cases/bpoz254/worker-propagation-pure-failure.xsh	[]
 local/bpoz254-handler-return	local:cases/bpoz254/handler-return.xsh	[]
 local/bpoz254-handler-binding	local:cases/bpoz254/handler-binding.xsh	[]
 local/bpoz254-handler-return-mismatch	local:cases/bpoz254/handler-return-mismatch.xsh	[]
