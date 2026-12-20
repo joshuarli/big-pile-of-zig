@@ -2515,7 +2515,7 @@ const Parser = struct {
                                 self.explicit_item = saved_explicit;
                             }
                             const parsed = try self.parsePostfix();
-                            if (side == null and parsed.kind == .variant_payload) {
+                            if (parsed.kind == .variant_payload) {
                                 const payload = parsed.kind.variant_payload;
                                 parsed.kind = .{ .call = .{ .callee = payload.name, .callee_span = parsed.span, .args = payload.args, .named = payload.named } };
                             }

@@ -8146,7 +8146,7 @@ const Lowerer = struct {
                         failures[failure_count] = self.here();
                         failure_count += 1;
                         try self.emit(.{ .op = .branch, .a = tag_matches, .b = self.here() + 1 });
-                        const enumeration = self.facts.table.desc(dynamic_enum orelse self.typeOf(match.subject)).enumeration;
+                        const enumeration = self.facts.table.desc(dynamic_enum orelse subject_type).enumeration;
                         for (args, 0..) |arg, field_index| {
                             if (arg.kind == .name) continue;
                             const field = try self.temp(enumeration.payloads.?[ordinal.?][field_index]);
@@ -8249,7 +8249,7 @@ const Lowerer = struct {
                 }
             }
             if (self.facts.scalar_pattern_bindings.get(arm)) |bindings| {
-                const enumeration = self.facts.table.desc(dynamic_enum orelse self.typeOf(match.subject)).enumeration;
+                const enumeration = self.facts.table.desc(dynamic_enum orelse subject_type).enumeration;
                 if (arm.alternatives.len != 0) {
                     const exits = try self.arena.alloc(u32, arm.alternatives.len);
                     for (0..arm.alternatives.len + 1) |i| {

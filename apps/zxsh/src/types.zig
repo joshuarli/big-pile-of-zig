@@ -727,6 +727,7 @@ fn ViewFor(comptime Descriptor: type) type {
     pub fn isErrorField(self: Self, ty: Type) bool {
         if (ty.isScalar() or ty.isOwnedHandle()) return true;
         return switch (self.desc(ty)) {
+            .error_family => |family| isProcessErrorFamily(family),
             .enumeration => true,
             .optional => |inner| inner.isScalar() or inner == .process_status or self.desc(inner) == .enumeration,
             .list => |element| element == .uint,

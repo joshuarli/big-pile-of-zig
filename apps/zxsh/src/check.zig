@@ -10549,12 +10549,12 @@ const Checker = struct {
             try self.checkScalarPattern(&family, arm, pattern, &bools, covered, false, false);
             return true;
         }
-        if (descriptor == .enumeration) {
-            try self.unsupported(pattern.span, "an enum pattern inside `Ok` or `Err`");
-            return false;
-        }
         var bools: [2]bool = @splat(false);
-        const covered = try self.arena.alloc(bool, switch (descriptor) { .error_family => |value| value.variants.len, else => 0 });
+        const covered = try self.arena.alloc(bool, switch (descriptor) {
+            .enumeration => |value| value.variants.len,
+            .error_family => |value| value.variants.len,
+            else => 0,
+        });
         @memset(covered, false);
         try self.checkScalarPattern(payload, arm, pattern, &bools, covered, false, false);
         for (arm.alternatives) |alternative| try self.checkScalarPattern(payload, arm, alternative, &bools, covered, false, false);
