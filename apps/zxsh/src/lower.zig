@@ -2486,7 +2486,7 @@ const Lowerer = struct {
         for (args, values) |arg, *slot| slot.* = try self.lowerGivenArgument(arg, .snapshot);
         for (args, values, fields) |arg, *slot, field| slot.* = try self.guardUint(slot.*, field, arg.span);
         const result = try self.temp(ty);
-        try self.emit(.{ .op = .enum_new, .a = result, .b = variant, .c = try self.list(values) });
+        try self.emit(.{ .op = .enum_new, .a = result, .b = variant, .c = try self.list(values), .span = try self.span(e.span) });
         return result;
     }
 

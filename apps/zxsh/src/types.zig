@@ -1,6 +1,6 @@
 //! Interned types. A `Type` indexes a `Table`, so two types are equal
 //! exactly when their indexes are. The first indexes are the scalar types;
-//! a compound type's components always have smaller indexes than it does.
+//! only lists back to an owning enum may follow that enum in the table.
 
 const std = @import("std");
 const Effect = @import("ast.zig").Effect;

@@ -10,6 +10,21 @@ const grep = @import("xsht_grep.zig");
 
 const testing = std.testing;
 
+test "loop constructed recursive enum values stop before cleanup exceeds the depth limit" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\enum Tree { Leaf(Int), Branches(List[List[Tree]]) }
+        \\var node = Leaf(1)
+        \\for _ in range(32768) {
+        \\  node = Branches([[node]])
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 2), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "recursive enum value exceeds") != null);
+}
+
 test "enum forward payloads may only be lists of the declaring enum" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
