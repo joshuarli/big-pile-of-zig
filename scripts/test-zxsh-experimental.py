@@ -3,6 +3,9 @@ import argparse
 import importlib.util
 import io
 from pathlib import Path
+import signal
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -47,11 +50,45 @@ class Distribution(unittest.TestCase):
         with self.assertRaises(ValueError):
             trial.verify(data + b'x', trial.digest(data), REVISION, PIN)
 
+    def test_cancel_before_work(self):
+        trial.interrupted = signal.SIGINT
+        try:
+            with self.assertRaises(InterruptedError):
+                trial.unpack(argparse.Namespace())
+        finally:
+            trial.interrupted = 0
+
+    def test_interrupt_during_install(self):
+        program = """
+import os, runpy, signal, sys
+def interrupt(fd):
+    os.kill(os.getpid(), signal.SIGINT)
+os.fsync = interrupt
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / 'trial.tar.gz'
+            data = bundle(FILES)
+            archive.write_bytes(data)
+            result = subprocess.run(
+                [sys.executable, '-I', '-B', '-c', program, trial.__file__, 'unpack', archive,
+                 archive.with_name('tools'), '--sha256', trial.digest(data), '--revision', REVISION, '--xsh', PIN],
+                capture_output=True, timeout=15, check=False)
+            self.assertEqual(result.returncode, -signal.SIGINT, result.stderr)
+            self.assertIn(b'Interrupted', result.stderr)
+            self.assertEqual(list(archive.parent.iterdir()), [archive])
+
     def test_members(self):
-        for files in (dict(FILES, zxsh=FILES['zxsht']), dict(FILES, zxsh=b'wrong'),
-                      {'zxsh': FILES['zxsh']}, {**FILES, '../xsh': b'x'}, {**FILES, 'manifest.json': b'x'}):
+        for files, reason in (
+            (dict(FILES, zxsh=FILES['zxsht']), 'tool digest mismatch'),
+            (dict(FILES, zxsh=b'wrong'), 'expected an x86-64'),
+            ({'zxsh': FILES['zxsh']}, 'all three executables'),
+            ({**FILES, '../xsh': b'x'}, 'unexpected archive member'),
+            ({**FILES, 'manifest.json': b'x'}, 'unexpected archive member'),
+        ):
             data = bundle(files)
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, reason):
                 trial.verify(data, trial.digest(data), REVISION, PIN)
 
 
