@@ -4019,15 +4019,32 @@ const Checker = struct {
         return binding.ty;
     }
 
+    fn readsTargetField(self: *Checker, expr: *const ast.Expr, target: Ref) error{OutOfMemory}!bool {
+        const e = unparen(expr);
+        if (e.kind == .binary) return try self.readsTargetField(e.kind.binary.lhs, target) or try self.readsTargetField(e.kind.binary.rhs, target);
+        if (e.kind != .field) return false;
+        const place = try self.projection(e) orelse return false;
+        return std.meta.eql(place.ref, target);
+    }
+
+    fn narrowedBranchTail(self: *Checker, block: *const ast.Block) ?Binding {
+        if (!self.branch_reads_target or block.stmts.len == 0) return null;
+        const tail = block.stmts[block.stmts.len - 1];
+        if (tail.kind != .expr) return null;
+        const value = unparen(tail.kind.expr);
+        if (value.kind != .name) return null;
+        const binding = self.lookup(value.kind.name) orelse return null;
+        return if (self.narrowed(binding) != binding.ty) binding else null;
+    }
+
     fn clearNarrowingsAssignedByDefers(self: *Checker, block: *const ast.Block) void {
-        const tail = if (self.branch_reads_target and block.stmts.len != 0) block.stmts[block.stmts.len - 1] else null;
-        const value = if (tail != null and tail.?.kind == .expr) unparen(tail.?.kind.expr) else null;
-        const binding = if (value != null and value.?.kind == .name) self.lookup(value.?.kind.name) else null;
-        const narrowed_tail = if (binding) |b| self.narrowed(b) != b.ty else false;
+        const tail = self.narrowedBranchTail(block);
         for (block.stmts) |stmt| if (stmt.kind == .deferred and !stmt.kind.deferred.on_error) {
             self.clearNarrowingsAssignedIn(stmt.kind.deferred.body);
         };
-        if (narrowed_tail and self.narrowed(binding.?) == binding.?.ty) self.invalidated_branch_result = true;
+        if (tail) |binding| {
+            if (self.narrowed(binding) == binding.ty) self.invalidated_branch_result = true;
+        }
     }
 
     fn clearNarrowingsAssignedIn(self: *Checker, block: *const ast.Block) void {
@@ -14920,14 +14937,7 @@ const Checker = struct {
                 try self.condition(i.cond, "check.if-condition");
                 const outer_branch = self.branch_reads_target;
                 defer self.branch_reads_target = outer_branch;
-                if (self.assignment_target) |target| if (i.cond.kind == .binary) {
-                    const comparison = i.cond.kind.binary;
-                    for ([_]*const ast.Expr{ comparison.lhs, comparison.rhs }) |operand| {
-                        if (operand.kind != .field) continue;
-                        const place = try self.projection(operand) orelse continue;
-                        if (std.meta.eql(place.ref, target)) self.branch_reads_target = true;
-                    }
-                };
+                if (self.assignment_target) |target| self.branch_reads_target = outer_branch or try self.readsTargetField(i.cond, target);
                 const diagnostics_start = self.diags.items.items.len;
                 const view = self.facts.table.view();
                 const want = if (result_expected) |ty|
