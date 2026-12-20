@@ -8782,7 +8782,7 @@ const Machine = struct {
             .force = args.flag(6, false),
         }, &attempts, &replaced) catch |err| switch (err) {
             error.ShutdownPending => {
-                if (self.pendingHook() != null or self.hook_frame != null) return err;
+                if (self.pendingHook() != null or self.hook_frame != null or self.shutdown_handled) return err;
                 const message = try std.fmt.allocPrint(scratch, "fs.copy_file was canceled by signal {d}", .{shutdown.primary.load(.acquire)});
                 const failure = try self.failureValue(message, "canceled", span);
                 failure.result_fail.plan_shutdown = true;
@@ -8833,10 +8833,12 @@ const Machine = struct {
             .errno => |code| return refuse.errno(code),
         };
         if (!copyableKind(source_stat.mode)) return refuse.message("source is not a regular file, FIFO, or device");
+        var destination_fifo: ?HostStat = null;
         var existed = switch (hostStat(-1, dest, true)) {
             .stat => |existing| existed: {
                 if (existing.dev == source_stat.dev and existing.ino == source_stat.ino) return refuse.message("source and destination are the same file");
                 if (!copyableKind(existing.mode)) return refuse.message("destination is not a regular file, FIFO, or device");
+                if (builtin.os.tag == .linux and existing.mode & std.posix.S.IFMT == std.posix.S.IFIFO) destination_fifo = existing;
                 break :existed true;
             },
             .errno => |code| switch (code) {
@@ -8852,7 +8854,8 @@ const Machine = struct {
             },
         };
         const nonblocking = options.reflink == .always;
-        const input = std.c.open(source, .{ .ACCMODE = .RDONLY, .NONBLOCK = nonblocking, .CLOEXEC = true });
+        const fifo_input = builtin.os.tag == .linux and source_stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO;
+        const input = std.c.open(source, .{ .ACCMODE = .RDONLY, .NONBLOCK = nonblocking or fifo_input, .CLOEXEC = true });
         if (input < 0) return refuse.errno(std.posix.errno(input));
         defer _ = std.c.close(input);
         const opened = switch (hostStat(input, null, true)) {
@@ -8860,9 +8863,30 @@ const Machine = struct {
             .errno => |code| return refuse.errno(code),
         };
         if (!copyableKind(opened.mode)) return refuse.message("source is not a regular file, FIFO, or device");
+        if (builtin.os.tag == .linux and fifo_input and !nonblocking and opened.mode & std.posix.S.IFMT == std.posix.S.IFIFO) {
+            if (try self.waitCopyWriter(input)) |code| return refuse.errno(code);
+        }
         const mode: std.c.mode_t = @intCast(options.mode orelse (opened.mode & 0o777));
-        const output_flags: std.c.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = !options.overwrite, .NONBLOCK = nonblocking, .CLOEXEC = true };
-        var output = std.c.open(dest, output_flags, mode);
+        const output_flags: std.c.O = .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = !options.overwrite, .NONBLOCK = nonblocking or destination_fifo != null, .CLOEXEC = true };
+        var output = if (destination_fifo != null and options.overwrite and !nonblocking)
+            std.c.open(dest, .{ .ACCMODE = .WRONLY, .NONBLOCK = true, .CLOEXEC = true })
+        else
+            std.c.open(dest, output_flags, mode);
+        if (destination_fifo) |original| {
+            while (output < 0 and !nonblocking and std.posix.errno(output) == .NXIO) {
+                try self.checkInputWait();
+                var delay: [0]std.posix.pollfd = .{};
+                const result = std.c.poll(&delay, 0, 10);
+                if (result < 0 and std.posix.errno(result) != .INTR) return refuse.errno(std.posix.errno(result));
+                try self.checkInputWait();
+                switch (hostStat(-1, dest, true)) {
+                    .stat => |current| if (!sameFifo(original, current)) return refuse.message("destination FIFO changed while waiting"),
+                    .errno => |code| return refuse.errno(code),
+                }
+                output = std.c.open(dest, .{ .ACCMODE = .WRONLY, .NONBLOCK = true, .CLOEXEC = true });
+                if (output < 0 and std.posix.errno(output) != .NXIO) return refuse.errno(std.posix.errno(output));
+            }
+        }
         if (output < 0) {
             const code = std.posix.errno(output);
             if (!(options.force and options.overwrite and existed)) return refuse.errno(code);
@@ -8890,6 +8914,7 @@ const Machine = struct {
             .errno => |code| return refuse.errno(code),
         };
         if (written.dev == opened.dev and written.ino == opened.ino) return refuse.message("source and destination are the same file");
+        if (destination_fifo) |original| if (!replaced.* and !sameFifo(original, written)) return refuse.message("destination FIFO changed while waiting");
         if (!copyableKind(written.mode)) return refuse.message("destination is not a regular file, FIFO, or device");
         const outcome: CopyStep = if (written.mode & std.posix.S.IFMT == std.posix.S.IFREG) regular: {
             const truncated = std.posix.errno(std.c.ftruncate(output, 0));
@@ -8898,7 +8923,7 @@ const Machine = struct {
                 _ = std.c.unlink(dest);
             };
             break :regular try self.copyTransfer(scratch, input, output, opened, options, attempts);
-        } else if (options.reflink == .always) cloneAlways(input, output, opened.size) else copySpecial(input, output);
+        } else if (options.reflink == .always) cloneAlways(input, output, opened.size) else try self.copySpecial(input, output);
         switch (outcome) {
             .done => |done| return .{ .done = done },
             .errno => |code| {
@@ -8918,25 +8943,74 @@ const Machine = struct {
         return .{ .errno = .OPNOTSUPP };
     }
 
-    fn copySpecial(input: std.posix.fd_t, output: std.posix.fd_t) CopyStep {
+    fn sameFifo(original: HostStat, current: HostStat) bool {
+        return current.mode & std.posix.S.IFMT == std.posix.S.IFIFO and current.dev == original.dev and current.ino == original.ino;
+    }
+
+    fn waitCopyWriter(self: *Machine, input: std.posix.fd_t) CopyError!?std.posix.E {
+        const linux = std.os.linux;
+        var probe: [2]std.posix.fd_t = undefined;
+        const created = linux.errno(linux.pipe2(&probe, .{ .CLOEXEC = true }));
+        if (created != .SUCCESS) return created;
+        defer {
+            for (probe) |fd| _ = std.c.close(fd);
+        }
+        // Linux tee distinguishes an idle writer (EAGAIN) from no writer
+        // without consuming a byte. POLLHUP also admits an empty closed stream.
+        const splice_f_nonblock = 2;
+        while (true) {
+            try self.checkInputWait();
+            const count = linux.tee(input, probe[1], 1, splice_f_nonblock);
+            switch (linux.errno(count)) {
+                .INTR => continue,
+                .AGAIN => return null,
+                .SUCCESS => if (count != 0) return null,
+                else => |code| return code,
+            }
+            var fd: std.posix.pollfd = .{ .fd = input, .events = std.posix.POLL.IN, .revents = 0 };
+            const ready = std.c.poll(@ptrCast(&fd), 1, 10);
+            if (ready > 0) return null;
+            if (ready < 0 and std.posix.errno(ready) != .INTR) return std.posix.errno(ready);
+        }
+    }
+
+    fn copyPoll(fd: std.posix.fd_t, events: i16) ?std.posix.E {
+        var descriptor: std.posix.pollfd = .{ .fd = fd, .events = events, .revents = 0 };
+        const result = std.c.poll(@ptrCast(&descriptor), 1, 10);
+        if (result < 0 and std.posix.errno(result) != .INTR) return std.posix.errno(result);
+        return null;
+    }
+
+    fn copySpecial(self: *Machine, input: std.posix.fd_t, output: std.posix.fd_t) CopyError!CopyStep {
         var buffer: [1 << 16]u8 = undefined;
         var copied: i64 = 0;
         while (true) {
+            try self.checkInputWait();
             const read = std.c.read(input, &buffer, buffer.len);
             if (read < 0) {
                 const code = std.posix.errno(read);
                 if (code == .INTR) continue;
+                if (code == .AGAIN) {
+                    if (copyPoll(input, std.posix.POLL.IN)) |failure| return .{ .errno = failure };
+                    continue;
+                }
                 return .{ .errno = code };
             }
             if (read == 0) return .{ .done = .{ .method = .read_write, .bytes = copied, .holes = 0 } };
             var rest = buffer[0..@intCast(read)];
             while (rest.len > 0) {
+                try self.checkInputWait();
                 const count = std.c.write(output, rest.ptr, rest.len);
                 if (count < 0) {
                     const code = std.posix.errno(count);
                     if (code == .INTR) continue;
+                    if (code == .AGAIN) {
+                        if (copyPoll(output, std.posix.POLL.OUT)) |failure| return .{ .errno = failure };
+                        continue;
+                    }
                     return .{ .errno = code };
                 }
+                if (count == 0) return .{ .errno = .IO };
                 rest = rest[@intCast(count)..];
             }
             copied += read;
