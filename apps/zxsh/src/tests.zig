@@ -343,6 +343,48 @@ test "match widening a Result to Result[Any] preserves success and failure" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "parallel archive extraction selects gzip members and returns typed failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc unpack(data: Bytes, dest: Path) -> Result[Str] {
+        \\  archive.extract(data, dest, format: .Tar, compression: .Gzip, members: [p"APKINDEX"])?
+        \\  (dest / "APKINDEX").read_text()
+        \\}
+        \\proc collide(source: Path, dest: Path) -> Result[Unit, ArchiveError] {
+        \\  archive.extract(source, dest, .Tar)
+        \\}
+        \\tempdir dir {
+        \\  fp"{dir}/APKINDEX".write("pkg")
+        \\  fp"{dir}/extra".write("other")
+        \\  let location = fp"{dir}/items.tar.gz"
+        \\  archive.create(location, dir, [p"APKINDEX", p"extra"], .Tar, compression: .Gzip)?
+        \\  let data = location.read_bytes()?
+        \\  let values = [1, 2] |> par-map(jobs: 2) { |i|
+        \\    let dest = fp"{dir}/out-{i}"
+        \\    unpack(data, dest)?
+        \\  } |> collect()
+        \\  assert values == ["pkg", "pkg"]
+        \\  assert ! fp"{dir}/out-1/extra".exists()?
+        \\  let failures = [1, 2] |> par-map(jobs: 2) { |i| collide(location, fp"{dir}/out-{i}") } |> collect()
+        \\  assert failures[0] is Err(_)
+        \\  assert failures[1] is Err(_)
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "archive error creation has a single owner at each allocation failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\assert archive.extract(b"", p"unused", .Tar, members: [p"../escape"]) is Err(_)
+    , .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
 test "archive pulls return truncated headers and invalid paths to the caller" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -13082,6 +13124,48 @@ test "builtin error families cannot be redeclared" {
         try testing.expectEqualStrings("check.duplicate-name", diagnostic.code);
         try testing.expectEqualStrings(span, result.rejected.source.slice(diagnostic.span));
     }
+}
+
+test "archive operands and failure descriptors require exact built-in layouts" {
+    const host = @import("host.zig");
+    const codec = @import("archive_codec.zig");
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var table = try types.Table.init(arena);
+    const family = try codec.errorType(&table, arena);
+    for ([_]host.Arg{ .archive_format, .archive_collision, .archive_compression, .archive_links, .archive_special, .archive_modes, .archive_ownership }) |arg| {
+        const spec = arg.enumeration().?;
+        const ty = try table.enumeration(arena, std.math.maxInt(u32), spec.name, spec.variants, null);
+        const desc = &table.descs.items[@intFromEnum(ty)].enumeration;
+        try testing.expect(arg.matches(table.view(), ty));
+        desc.module = 0;
+        try testing.expect(!arg.matches(table.view(), ty));
+        desc.module = std.math.maxInt(u32);
+        desc.wire_values = spec.variants;
+        try testing.expect(!arg.matches(table.view(), ty));
+        desc.wire_values = null;
+        desc.payloads = &.{};
+        try testing.expect(!arg.matches(table.view(), ty));
+        desc.payloads = null;
+        const variants = try arena.dupe([]const u8, spec.variants);
+        std.mem.swap([]const u8, &variants[0], &variants[1]);
+        desc.variants = variants;
+        try testing.expect(!arg.matches(table.view(), ty));
+        if (arg == .archive_format) try testing.expect(!codec.isErrorFamily(table.view(), family));
+        desc.variants = spec.variants;
+    }
+    try testing.expect(codec.isErrorFamily(table.view(), family));
+    const desc = &table.descs.items[@intFromEnum(family)].error_family;
+    const variants = try arena.dupe(types.ErrorVariant, desc.variants);
+    desc.variants = variants;
+    variants[0].fields = &.{};
+    try testing.expect(!codec.isErrorFamily(table.view(), family));
+    variants[0].fields = variants[1].fields;
+    variants[1].facets = &.{};
+    try testing.expect(!codec.isErrorFamily(table.view(), family));
+    desc.variants = &.{};
+    try testing.expect(!codec.isErrorFamily(table.view(), family));
 }
 
 test "every archive call fails with the one ArchiveError family" {

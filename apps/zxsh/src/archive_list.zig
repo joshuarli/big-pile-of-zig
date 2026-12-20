@@ -22,7 +22,8 @@ pub const Limits = struct {
     entries: u64 = 4_194_304,
     index_bytes: u64 = 256 << 20,
     /// Polled between reads; a true result fails the operation as Canceled.
-    canceled: *const fn () bool = never,
+    canceled: archive_codec.Cancellation = .{ .poll = never },
+    regular_file_only: bool = false,
 
     fn never() bool {
         return false;
@@ -147,7 +148,8 @@ pub const Listing = struct {
             .path => |path| {
                 name = path;
                 const fd = while (true) {
-                    const opened = std.c.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, @as(c_uint, 0));
+                    if (limits.canceled.requested()) return self.failText(.Canceled, null, "operation canceled", .{});
+                    const opened = std.c.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true, .NONBLOCK = limits.regular_file_only }, @as(c_uint, 0));
                     const code = std.posix.errno(opened);
                     if (code == .INTR) continue;
                     if (code != .SUCCESS) return self.fail(.{ .kind = .Open, .errno = code });
@@ -159,6 +161,7 @@ pub const Listing = struct {
                     .errno => |code| return self.fail(.{ .kind = .Open, .errno = code }),
                 };
                 const type_bits = stat.mode & std.posix.S.IFMT;
+                if (limits.regular_file_only and type_bits != std.posix.S.IFREG) return self.failText(.Unsupported, null, "parallel archive extraction requires a regular file", .{});
                 self.input.seekable = !(type_bits == std.posix.S.IFIFO or type_bits == std.posix.S.IFSOCK or type_bits == std.posix.S.IFCHR);
             },
         }
@@ -230,7 +233,7 @@ pub const Listing = struct {
     fn readZipBody(self: *Listing, out: []u8) Error!usize {
         const body = self.zip_body orelse return 0;
         if (out.len == 0) return 0;
-        if (self.limits.canceled()) return self.failText(.Canceled, null, "operation canceled", .{});
+        if (self.limits.canceled.requested()) return self.failText(.Canceled, null, "operation canceled", .{});
         const count = body.contents.reader().readSliceShort(out) catch {
             const failure = body.contents.err() orelse return error.OutOfMemory;
             return switch (failure) {
@@ -272,7 +275,7 @@ pub const Listing = struct {
     fn openZip(self: *Listing, io: std.Io, compression: Compression) Error!void {
         if (compression != .auto and compression != .plain) return self.failText(.Unsupported, null, "zip compresses its entries itself and cannot sit behind another compression", .{});
         if (!self.input.seekable) return self.failText(.NeedsSeek, null, "zip needs a seekable input; a pipe or byte stream cannot be read as zip", .{});
-        if (self.limits.canceled()) return self.failText(.Canceled, null, "operation canceled", .{});
+        if (self.limits.canceled.requested()) return self.failText(.Canceled, null, "operation canceled", .{});
         const source: zip.Archive.Source = if (self.input.fd) |fd| file: {
             const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
             self.zip_reader = file.reader(io, &self.zip_buffer);
@@ -301,7 +304,7 @@ pub const Listing = struct {
         var it = state.archive.iterate();
         var count: u64 = 0;
         while (it.next()) |record| {
-            if (self.limits.canceled()) return self.failText(.Canceled, null, "operation canceled", .{});
+            if (self.limits.canceled.requested()) return self.failText(.Canceled, null, "operation canceled", .{});
             try self.countEntry();
             const meta = try self.zipMeta(record);
             try self.chargeIndex(96 + meta.name.len + 48);
@@ -484,7 +487,7 @@ pub const Listing = struct {
     fn metered(self: *Listing, out: []u8) Error!usize {
         const allowance = (self.limits.total_output -| self.output) +| 1;
         const want: usize = @intCast(@min(out.len, allowance));
-        if (self.limits.canceled()) return self.failText(.Canceled, null, "operation canceled", .{});
+        if (self.limits.canceled.requested()) return self.failText(.Canceled, null, "operation canceled", .{});
         const count = if (self.decoder) |*decoder| switch (try decoder.read(out[0..want], self.limits.canceled)) {
             .ok => |count| count,
             .failed => |failure| return self.decodeFailure(failure),
@@ -931,7 +934,7 @@ const Input = struct {
         }
         if (input.fd) |fd| {
             while (true) {
-                if (listing.limits.canceled()) return listing.failText(.Canceled, null, "operation canceled", .{});
+                if (listing.limits.canceled.requested()) return listing.failText(.Canceled, null, "operation canceled", .{});
                 const count = std.c.read(fd, out.ptr, out.len);
                 const code = std.posix.errno(count);
                 if (code == .INTR) continue;
@@ -1161,11 +1164,11 @@ test "archive list budgets and member filters" {
     out.clearRetainingCapacity();
     try std.testing.expectEqual(ErrorKind.Unsafe, (try listAll(.{ .bytes = tar }, .tar, &.{"../x"}, .{}, &out)).?.kind);
     out.clearRetainingCapacity();
-    const canceled = (try listAll(.{ .bytes = tar }, .tar, &.{}, .{ .canceled = struct {
+    const canceled = (try listAll(.{ .bytes = tar }, .tar, &.{}, .{ .canceled = .{ .poll = struct {
         fn always() bool {
             return true;
         }
-    }.always }, &out)).?;
+    }.always } }, &out)).?;
     try std.testing.expectEqual(ErrorKind.Canceled, canceled.kind);
     try std.testing.expectEqualStrings("operation canceled", canceled.message);
 }

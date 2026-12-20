@@ -340,6 +340,13 @@ and 8,192 items) and nothing is live at the end.
   outer decoder have been read to their ends: a new destination by one
   no-replace rename, an existing one by a conflict check and per-entry
   merge. A failure removes the stage and any parent directories it created.
+  Parallel workers accept Bytes and regular files. They open paths in
+  nonblocking mode and check the opened descriptor, so a FIFO without a
+  writer cannot stall the stage. Extraction polls for cancellation during
+  decoding, before publication and between merge entries. A canceled
+  merge leaves entries already published in the existing destination.
+  Allocation failure triggers best-effort cleanup without allocating
+  diagnostics.
   The outer decoder runs over the whole compressed input before the TAR or
   CPIO reader sees it; the reader sees the decoded bytes and then the
   decoder's failure, as it would reading a stream. `archive.list` uses the

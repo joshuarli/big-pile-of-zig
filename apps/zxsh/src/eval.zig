@@ -2447,6 +2447,39 @@ test "a claimed worker delayed past another failure stops at the first interrupt
     }
 }
 
+test "archive checkpoints retain worker stop and inherited deadline through cleanup" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const memory = arena.allocator();
+    const env = std.process.Environ.Map.init(memory);
+    var output = std.Io.Writer.Allocating.init(memory);
+    const machine: Machine = .{
+        .arena = memory, .heap = memory, .p = undefined,
+        .host = .{
+            .io = testing.io, .gpa = memory, .env = &env, .out = &output.writer, .err = &output.writer,
+            .source = try Source.init(memory, "archive.xsh", ""), .args = &.{}, .executable = "zxsh",
+        },
+    };
+    var stage: ParallelStage = .{ .parent = &machine, .slots = &.{}, .input = &.{}, .output = &.{}, .function = 0, .span = 0 };
+    var worker: ParallelWorker = .{ .stage = &stage, .machine = machine, .arena = .init(memory), .environment = .{ .base = &env } };
+    defer worker.arena.deinit();
+    worker.machine.parallel_worker = &worker;
+    try worker.machine.frames.append(memory, .{ .func = 0, .base = 0, .pc = 0, .ret_slot = 0, .call_span = 0, .cleanup_base = 0 });
+    var probe: Machine.ArchiveCheckpoint = .{ .machine = &worker.machine, .span = 0 };
+    try testing.expect(!Machine.ArchiveCheckpoint.canceled(&probe));
+    worker.machine.inherited_deadline = Machine.timeoutDeadline(testing.io, 0);
+    try testing.expect(Machine.ArchiveCheckpoint.canceled(&probe));
+    try testing.expect(probe.cause.? == error.WithinExpired);
+    worker.machine.inherited_deadline = null;
+    try testing.expect(Machine.ArchiveCheckpoint.canceled(&probe));
+    probe.cause = null;
+    stage.stop.report(0, .failure);
+    try testing.expect(Machine.ArchiveCheckpoint.canceled(&probe));
+    try testing.expect(probe.cause.? == error.Failed);
+    try testing.expect(worker.canceled);
+}
+
 test "worker interruption points precede new statements, calls, loops, effects and cleanup" {
     const testing = std.testing;
     for ([_]ir.Op{
@@ -19837,7 +19870,7 @@ const Machine = struct {
             for (names, list.list.items.items) |*name, item| name.* = item.path.bytes;
             break :members names;
         } else &.{};
-        var limits: archive_list.Limits = .{ .canceled = archiveCanceled };
+        var limits: archive_list.Limits = .{ .canceled = .{ .poll = archiveCanceled } };
         inline for (.{ "total_output", "entry_output", "entries" }, 4..) |field, index| {
             if (try self.archiveCount(args.get(index), "archive.list", span)) |count| @field(limits, field) = count;
         }
@@ -19883,10 +19916,38 @@ const Machine = struct {
         return self.successValue(.{ .stream = cursor });
     }
 
+    const ArchiveCheckpoint = struct {
+        const Stop = error{ Failed, WithinExpired, ShutdownPending };
+        machine: *Machine,
+        span: u32,
+        cause: ?Stop = null,
+
+        fn check(self: *ArchiveCheckpoint) Stop!void {
+            const machine = self.machine;
+            if (machine.parallel_worker != null and shutdown.requested() and !machine.shutdown_handled and !machine.inCleanup() and !machine.unwindingDeadline()) {
+                machine.shutdown_handled = true;
+                return machine.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "archive extraction was canceled by a signal", .span = self.span } });
+            }
+            try machine.checkInputWait();
+        }
+
+        fn canceled(context: *anyopaque) bool {
+            const self: *ArchiveCheckpoint = @ptrCast(@alignCast(context));
+            if (self.cause == null) self.check() catch |err| {
+                self.cause = err;
+            };
+            return self.cause != null;
+        }
+    };
+
     fn archiveExtract(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, beneath: ?Root, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const operation = if (beneath == null) "archive.extract" else "FsRoot.extract";
         const view: ir.types.View = .{ .descs = self.p.types };
         const o: usize = @intFromBool(beneath != null);
+        const worker = self.parallel_worker != null;
+        if (worker and args.get(o).? == .stream) return self.fail(.{ .dynamic_unsupported = .{ .message = "parallel archive extraction from a process stream is not supported by zxsh yet", .span = span } });
+        var checkpoint: ArchiveCheckpoint = .{ .machine = self, .span = span };
+        try checkpoint.check();
         const format: archive_list.Format = @enumFromInt(args.get(o + 2).?.tag.ordinal);
         var process_input: ?ArchiveProcessInput = null;
         defer if (process_input) |*input| input.deinit();
@@ -19895,7 +19956,10 @@ const Machine = struct {
             .dest = if (beneath == null) try self.hostPath(scratch, args.path(o + 1)) else args.path(o + 1),
             .beneath = if (beneath) |root| root.fd else null,
             .format = format,
-            .limits = .{ .canceled = archiveCanceled },
+            .limits = .{
+                .canceled = .{ .scoped = .{ .context = &checkpoint, .check = ArchiveCheckpoint.canceled } },
+                .regular_file_only = worker,
+            },
         };
         if (args.get(o + 3)) |value| request.compression = @enumFromInt(value.tag.ordinal);
         if (args.get(o + 4)) |list| {
@@ -19912,9 +19976,16 @@ const Machine = struct {
         inline for (.{ "total_output", "entry_output", "entries" }, 11..) |field, index| {
             if (try self.archiveCount(args.get(o + index), operation, span)) |count| @field(request.limits, field) = count;
         }
+        const success = try self.successValue(.unit);
+        var published = false;
+        defer if (!published) self.release(success);
         const extracted = try archive_extract.extract(self.heap, scratch, self.host.io, request);
+        if (checkpoint.cause) |cause| return cause;
         if (process_input) |*input| if (try input.takeFailure()) |failure| return failure;
-        const failure = extracted orelse return self.successValue(.unit);
+        const failure = extracted orelse {
+            published = true;
+            return success;
+        };
         return self.archiveError(.{ .kind = failure.kind, .message = failure.message, .errno = failure.errno, .entry = failure.entry, .offset = failure.offset }, view.desc(result_type).typed_result.failure, format);
     }
 
@@ -19944,17 +20015,20 @@ const Machine = struct {
             defer self.heap.free(shown);
             break :with_offset try std.fmt.allocPrint(self.heap, "{s} (offset {d})", .{ shown, offset });
         } else shown;
-        const contextual = try self.ownStr(display);
-        errdefer self.release(contextual);
-        const text = try self.ownStr(try self.heap.dupe(u8, failure.message));
-        errdefer self.release(text);
-        const format_type = view.present(family.variants[0].fields[1].ty);
-        const entry: Slot = if (failure.entry) |bytes| .{ .path = (try self.ownStr(try self.heap.dupe(u8, bytes))).str } else .none;
-        errdefer self.release(entry);
-        const fields = try self.heap.dupe(Slot, &.{ text, .{ .tag = .{ .declaration = format_type, .ordinal = @intFromEnum(format) } }, entry, if (failure.offset) |offset| .{ .int = @intCast(offset) } else .none });
-        errdefer self.heap.free(fields);
-        const value = try self.heap.create(TypedError);
-        value.* = .{ .refs = 1, .family = family_type, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = contextual.str };
+        const value = build: {
+            const contextual = try self.ownStr(display);
+            errdefer self.release(contextual);
+            const text = try self.ownStr(try self.heap.dupe(u8, failure.message));
+            errdefer self.release(text);
+            const format_type = view.present(family.variants[0].fields[1].ty);
+            const entry: Slot = if (failure.entry) |bytes| .{ .path = (try self.ownStr(try self.heap.dupe(u8, bytes))).str } else .none;
+            errdefer self.release(entry);
+            const fields = try self.heap.dupe(Slot, &.{ text, .{ .tag = .{ .declaration = format_type, .ordinal = @intFromEnum(format) } }, entry, if (failure.offset) |offset| .{ .int = @intCast(offset) } else .none });
+            errdefer self.heap.free(fields);
+            const typed = try self.heap.create(TypedError);
+            typed.* = .{ .refs = 1, .family = family_type, .variant = @intFromEnum(failure.kind), .fields = fields, .contextual_message = contextual.str };
+            break :build typed;
+        };
         defer self.release(.{ .typed_error = value });
         const result = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(result);
