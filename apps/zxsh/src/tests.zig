@@ -507,6 +507,25 @@ test "inferred list literals widen to Any without weakening declared items" {
     try expectDiagnostic(state.allocator(), "let values = [true, 1]\n", "check.type-mismatch");
 }
 
+test "implicit method propagation requires effects and optional records only widen" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\assert regex.compile("abc").matches("abc")
+        \\let bad = try { regex.compile("(").matches("unused") }
+        \\assert bad is Err(_)
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectDiagnostic(arena, "proc bad() [] -> Bool { regex.compile(\"a\").matches(\"abc\") }\n", "check.effect-violation");
+    const schemas = "type Found = {kind: Str}\ntype Evidence = {kind: Str?}\ntype Other = {label: Str}\n";
+    try expectDiagnostic(arena, schemas ++ "pure narrow(value: Evidence?) -> Found? { value }\n", "check.type-mismatch");
+    try expectDiagnostic(arena, schemas ++ "pure required(value: Found?) -> Evidence { value }\n", "check.type-mismatch");
+    try expectDiagnostic(arena, schemas ++ "pure renamed(value: Other?) -> Evidence? { value }\n", "check.type-mismatch");
+}
+
 test "collection contexts reject unrelated optionals and unguarded grouping" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

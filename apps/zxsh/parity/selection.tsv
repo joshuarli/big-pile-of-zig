@@ -5995,6 +5995,7 @@ local/bpoz330/check-top-defer-primary	local:cases/bpoz330/top-defer-primary.xsh	
 local/bpoz329/retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]
 local/bpoz329/check-retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]	{}	xsht-check
 local/tree-test	local:cases/tree-test.xsh	[]
+local/method-propagation	local:cases/method-propagation.xsh	[]
 local/sorted-recovery	local:cases/sorted-recovery.xsh	[]
 local/recovery-collections	local:cases/recovery-collections.xsh	[]
 local/typed-collections	local:cases/typed-collections.xsh	[]

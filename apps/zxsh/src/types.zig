@@ -1349,6 +1349,12 @@ fn ViewFor(comptime Descriptor: type) type {
         if ((from == .uint and self.present(to) == .int) or self.fitsValidatedBase(from, to)) return true;
         if (to == .erased_record and self.isRecord(from)) return true;
         const structural_target = self.isRecord(self.present(to)) and self.nominal(self.present(to)) == null;
+        if (structural_records and structural_target and source == .optional and target == .optional and
+            self.desc(source.optional) == .record and self.nominal(source.optional) == null and
+            self.desc(target.optional) == .record and self.desc(source.optional).record.len == self.desc(target.optional).record.len)
+        {
+            return self.assignableAt(source.optional, target.optional, true);
+        }
         if (structural_records and structural_target and self.isRecord(from) and self.nominal(from) == null and self.desc(self.present(to)) == .record) {
             const source_fields = self.desc(from).record;
             var fits = true;

@@ -5685,7 +5685,12 @@ const Lowerer = struct {
                 const guarded_receiver = self.facts.guarded_method_receivers.get(e.id);
                 const checked_receiver = if (guarded_receiver) |value| value else if (record_get) |get| get.optional_receiver orelse m.receiver else m.receiver;
                 const existing_slots = self.slots.items.len;
-                const receiver = try self.preserveRead(try self.expr(checked_receiver), existing_slots, !argumentsAssignmentFree(m.args, m.named));
+                const raw_receiver = try self.preserveRead(try self.expr(checked_receiver), existing_slots, !argumentsAssignmentFree(m.args, m.named));
+                const descriptor = self.facts.table.desc(self.slots.items[raw_receiver]);
+                const receiver = if (descriptor == .result and (self.facts.builtins[e.id] == .path_normalize or self.facts.builtins[e.id] == .regex_matches))
+                    try self.propagateResult(raw_receiver, descriptor.result, try self.spanPair(m.receiver.span, e.span), e.span)
+                else
+                    raw_receiver;
                 if (self.facts.builtins[e.id] == .any_require) {
                     return self.requireSchema(receiver, self.typeOf(e), ir.SchemaCheck.fromPolicy(ast.SchemaPolicy.fromMethod(m.name).?), e.span, e.span, true);
                 }

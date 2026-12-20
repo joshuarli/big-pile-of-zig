@@ -18296,6 +18296,17 @@ const Checker = struct {
             break :blk try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
         } else try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
         var receiver = self.facts.table.view().methodReceiver(receiver_type);
+        if (!propagated and self.facts.table.desc(receiver) == .result) {
+            const payload = self.facts.table.desc(receiver).result;
+            if ((payload == .path and std.mem.eql(u8, m.name, "normalize")) or
+                (payload == .regex and std.mem.eql(u8, m.name, "matches")))
+            {
+                if (self.ctx.in_recovery) {
+                    self.ctx.recovery_broad = true;
+                    receiver = payload;
+                } else receiver = try self.checkPropagationType(receiver, e.span);
+            }
+        }
         if (try self.byteLengthMigration(m, receiver)) |ret| return ret;
         if (!propagated and m.args.len == 0 and std.mem.eql(u8, m.name, "byte_len")) {
             if (guardedBuiltinReceiver(m)) |source| {
