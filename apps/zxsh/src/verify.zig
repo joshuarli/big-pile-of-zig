@@ -1468,7 +1468,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (s.table().supportsPureErasure(signature) and callee.call_entrypoints == null) return "missing Pure entry points";
             const unit_completion = callee.kind == .proc and callee.ret == .unit and switch (s.table().desc(signature.ret)) { .result => |payload| payload == .unit, else => false };
             if (callee.params != signature.params.len or callee.callable_names.len != signature.params.len or (!unit_completion and !s.table().callableReturnFits(callee.ret, signature.ret))) return "bad callable signature";
-            if (signature.effects) |effects| if (callee.callable_effects == null or callee.callable_effects.? & ~effects != 0) return "bad callable effects";
+            if (signature.effects) |effects| if (callee.callable_effects == null or @import("types.zig").uncoveredEffects(callee.callable_effects.?, effects) != 0) return "bad callable effects";
             for (signature.params, callee.callable_names, 0..) |param, name, index| {
                 if (!std.mem.eql(u8, param.name, name) or p.slot_types[callee.slots.start + index] != param.ty) return "bad callable parameter";
             }

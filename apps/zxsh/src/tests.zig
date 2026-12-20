@@ -6092,7 +6092,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "export pure choose(value: Int = if true { return 7 } else { 4 }) -> Int { value }\n",
         "proc choose(value = if true { fail \"failed\" } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "pure f(a: Int) -> Int { a }\nlet values = 1\nprint ${f(...values)}\n",
-        "let row: Record? = {a: 1}\nlet fields = row?.keys()\n",
         "match 1 {\n}\n",
         "run printf @g\"*.txt\"\n",
         "let args = [\"printf\", \"ready\"]\nlet rows = run.stream @args\n",
@@ -13365,6 +13364,135 @@ test "fieldless error constructors refuse unsupported argument shapes" {
             .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
         }
     }
+}
+
+test "union patterns distinguish record shapes and maps" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\type Reason = {message: Str}
+        \\type Location = {path: Path}
+        \\type Located = Union[Location, Reason]
+        \\type Metrics = Union[Map[Int], Reason]
+        \\pure describe(item: Located) -> Str {
+        \\  match item {
+        \\    found is Location => found.path.display(),
+        \\    error_value is Reason => error_value.message,
+        \\  }
+        \\}
+        \\pure count(item: Metrics) -> Int {
+        \\  match item {
+        \\    values is Map[Int] => values["x"],
+        \\    problem is Reason => 0,
+        \\  }
+        \\}
+        \\print describe(Reason("absent"))
+        \\print describe(Location(p"present"))
+        \\print count(Reason("missing"))
+        \\let values: Map[Int] = {x: 7}
+        \\print count(values)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("absent\npresent\n0\n7\n", result.stdout);
+    try testing.expectEqual(@as(u8, 0), result.status);
+}
+
+test "guarded keys preserve absence through list emptiness" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\let row: Record? = {a: 1}
+        \\let fields = row?.keys()
+        \\assert fields == ["a"]
+        \\pure empty(value: Map[Any]?) -> Bool {
+        \\  value?.keys()?.is_empty() ?? false
+        \\}
+        \\let blank: Map[Any] = {}
+        \\assert empty(blank)
+        \\assert !empty(null)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(@as(u8, 0), result.status);
+}
+
+test "io callable bounds cover network effects but not time" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\type Task = proc(n: Int) [io] -> Int
+        \\proc network(n: Int) [net] -> Int { n }
+        \\proc clock(n: Int) [time] -> Int { n }
+        \\let task: Task = network
+        \\assert task(2) == 2
+        \\
+    ;
+    const result = try runCounted(arena, source, &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(@as(u8, 0), result.status);
+    try expectFirstCode(arena, source ++ "let other: Task = clock\n", "check.callable-mismatch");
+}
+
+test "implicit proc completion discards captured output and preserves command failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\proc capture() [process, error] { run.capture --text /bin/sh -c "exit 4" }
+        \\proc checked() [process, error] { run.text /bin/sh -c "exit 4" }
+        \\capture()
+        \\assert checked() is Err(_)
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("done\n", result.stdout);
+    try testing.expectEqual(@as(u8, 0), result.status);
+}
+
+test "fallback arms return errors from procedures without explicit return types" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\error Trouble = Bad(message: Str)
+        \\proc work(ok: Bool) [error] -> Result[Unit, Trouble] {
+        \\  fail .Bad("failed") when !ok
+        \\}
+        \\proc forward(ok: Bool) [error] {
+        \\  work(ok) ?? { |failure|
+        \\    return Err(failure)
+        \\  }
+        \\}
+        \\assert forward(true) is Ok(_)
+        \\assert forward(false) is Err(_)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(@as(u8, 0), result.status);
+}
+
+test "record failures retain fields independently from the success type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\type Refusal = {status: Int, text: Str}
+        \\pure parse(ok: Bool) -> Result[Str, Refusal] {
+        \\  if ok { Ok("done") } else { Err(Refusal(2, "invalid")) }
+        \\}
+        \\pure describe(ok: Bool) -> Str {
+        \\  match parse(ok) {
+        \\    Ok(value) => value,
+        \\    Err(reason) => f"{reason.status}: {reason.text}",
+        \\  }
+        \\}
+        \\print describe(true)
+        \\print describe(false)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqualStrings("done\n2: invalid\n", result.stdout);
+    try testing.expectEqual(@as(u8, 0), result.status);
 }
 
 test "typed errors keep nested data through propagation and projection" {

@@ -63,6 +63,12 @@ pub const Type = enum(u32) {
     }
 };
 
+pub fn sameFieldNames(left: []const Field, right: []const Field) bool {
+    if (left.len != right.len) return false;
+    for (left, right) |a, b| if (!std.mem.eql(u8, a.name, b.name)) return false;
+    return true;
+}
+
 pub fn isFilesystemAuthorityUnion(members: []const Type) bool {
     if (members.len != 2) return false;
     return std.mem.indexOfScalar(Type, members, .path) != null and
@@ -766,11 +772,12 @@ fn ViewFor(comptime Descriptor: type) type {
             .enumeration => true,
             .optional => |inner| inner == .process_status or self.desc(inner) == .enumeration or self.isErrorData(inner),
             .record, .list, .nonempty => self.isErrorData(ty),
+            .map => |map| map.key == .str and (map.value == .any or self.isErrorData(map.value)),
             else => false,
         };
     }
 
-    fn isErrorData(self: Self, ty: Type) bool {
+    pub fn isErrorData(self: Self, ty: Type) bool {
         if (self.integerBase(ty).isScalar()) return true;
         return switch (self.desc(ty)) {
             .optional, .list, .nonempty => |inner| self.isErrorData(inner),
@@ -872,6 +879,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     const failure = self.desc(r.failure);
                     const supported_failure = switch (failure) {
                         .error_family, .result, .typed_result, .callable => true,
+                        .record => self.isErrorData(r.failure),
                         .optional => |inner| inner == .str,
                         else => r.failure == .str or r.failure == .null,
                     };
@@ -942,13 +950,9 @@ fn ViewFor(comptime Descriptor: type) type {
                 },
                 .@"union" => |members| {
                     if (members.len < 2) return "a union of fewer than two members";
-                    var has_record = false;
                     for (members, 0..) |m, mi| {
                         if (!earlier(m, i)) return "invalid union member";
-                        if (!self.integerBase(m).isScalar() and !isFilesystemAuthorityUnion(members)) {
-                            if (has_record or (self.desc(m) != .record and self.desc(m) != .enumeration)) return "invalid non-scalar union member";
-                            has_record = true;
-                        }
+                        if (!self.supportsUnionMember(members, mi)) return "invalid non-scalar union member";
                         if (std.mem.indexOfScalar(Type, members[0..mi], m) != null) return "a union lists a member twice";
                     }
                 },
@@ -1273,6 +1277,22 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    pub fn supportsUnionMember(self: Self, members: []const Type, index: usize) bool {
+        const member = members[index];
+        if (self.integerBase(member).isScalar() or isFilesystemAuthorityUnion(members)) return true;
+        switch (self.desc(member)) {
+            .enumeration => return true,
+            .record => |fields| for (members[0..index]) |previous| {
+                if (self.isRecord(previous) and sameFieldNames(fields, self.desc(previous).record)) return false;
+            },
+            .map => for (members[0..index]) |previous| {
+                if (self.desc(previous) == .map) return false;
+            },
+            else => return false,
+        }
+        return true;
+    }
+
     pub fn isUnion(self: Self, t: Type) bool {
         return self.desc(t) == .@"union";
     }
@@ -1297,6 +1317,7 @@ fn ViewFor(comptime Descriptor: type) type {
             return true;
         }
         if (!self.isUnion(u)) return false;
+        if (t == .uint and std.mem.indexOfScalar(Type, self.desc(u).@"union", .int) != null) return true;
         return std.mem.indexOfScalar(Type, self.desc(u).@"union", t) != null;
     }
 
@@ -1310,7 +1331,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     fn callableFits(self: Self, actual: Callable, expected: Callable) bool {
         if (actual.pure != expected.pure or actual.params.len != expected.params.len) return false;
-        if (expected.effects) |allowed| if (actual.effects == null or actual.effects.? & ~allowed != 0) return false;
+        if (expected.effects) |allowed| if (actual.effects == null or uncoveredEffects(actual.effects.?, allowed) != 0) return false;
         for (actual.params, expected.params) |left, right| {
             if (left.ty != right.ty or !std.mem.eql(u8, left.name, right.name)) return false;
         }
@@ -1794,6 +1815,14 @@ fn ViewFor(comptime Descriptor: type) type {
         return out.written();
     }
     };
+}
+
+pub fn uncoveredEffects(required: u8, allowed: u8) u8 {
+    var covered = allowed;
+    if (allowed & (@as(u8, 1) << @intFromEnum(Effect.io)) != 0) {
+        for ([_]Effect{ .fs, .net, .process, .env }) |effect| covered |= @as(u8, 1) << @intFromEnum(effect);
+    }
+    return required & ~covered;
 }
 
 /// XSH's spelling of a callable effect set, such as `[env, time]`.

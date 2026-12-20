@@ -906,6 +906,10 @@ const Lowerer = struct {
                 break;
             };
             if (last and self.current_return != .unit and s.kind == .expr) {
+                if (return_item == .unit and s.kind.expr.kind == .run_capture) {
+                    try self.stmt(s);
+                    break;
+                }
                 if (check.withExpressionDiverges(s.kind.expr)) {
                     _ = try self.expr(s.kind.expr);
                     break;
@@ -5942,9 +5946,12 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (method_builtin == .map_keys) {
-                    const dst = try self.temp(self.typeOf(e));
-                    const op: ir.Op = if (self.facts.table.desc(self.slots.items[receiver]) == .map) .map_keys else .record_keys;
-                    try self.emit(.{ .op = op, .a = dst, .b = receiver });
+                    const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                    const source = if (guard) |selection| selection.present else receiver;
+                    const dst = try self.temp(self.facts.table.view().present(self.typeOf(e)));
+                    const op: ir.Op = if (self.facts.table.desc(self.slots.items[source]) == .map) .map_keys else .record_keys;
+                    try self.emit(.{ .op = op, .a = dst, .b = source });
+                    if (guard) |selection| return self.finishGuardedSelection(selection, dst);
                     return dst;
                 }
                 if (method_builtin == .map_values) {
