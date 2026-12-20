@@ -523,18 +523,47 @@ pub const Mux = struct {
         }
         self.processWorkLocked();
         self.mutex.unlock(self.io);
-        try self.driver.flush();
+        try self.flush();
         try self.pollEvents();
 
-        const now: time.Timestamp = try .fromStd(Io.Clock.now(.awake, self.io));
-        const until = try time.OptionalTimestamp.init(.fromNanoseconds(
-            now.nanoseconds + @as(u64, @intCast(self.options.poll_interval)),
-        ));
-        const result = try self.driver.read(until);
+        const result = try self.driver.read(try self.pollDeadline());
         switch (result) {
             .ready, .timeout => {},
             .eof => return error.EndOfStream,
         }
+    }
+
+    fn pollDeadline(self: *Mux) !time.OptionalTimestamp {
+        const now: time.Timestamp = try .fromStd(Io.Clock.now(.awake, self.io));
+        return time.OptionalTimestamp.init(.fromNanoseconds(now.nanoseconds +| self.options.poll_interval));
+    }
+
+    // TLS shares a deadline between reads and writes. A read can consume its
+    // whole poll slice before the next request or control frame needs a write.
+    fn flush(self: *Mux) !void {
+        var earliest: time.OptionalTimestamp = .none;
+        self.mutex.lockUncancelable(self.io);
+        for (self.streams.items) |stream| {
+            if (stream.open_state != .opened or stream.user_done or stream.retired or stream.remote_end or stream.failed != null) continue;
+            // An expired request resets its own stream. Passing its expired
+            // deadline to TLS would fail the connection and every sibling.
+            stream.checkDeadlineLocked() catch {
+                self.cancelLocked(stream);
+                self.broadcast(stream);
+                continue;
+            };
+            earliest = transport.earlier(earliest, stream.deadline);
+        }
+        self.mutex.unlock(self.io);
+        try self.transport.setDeadline(transport.earlier(earliest, try self.pollDeadline()));
+        try self.driver.flush();
+    }
+
+    fn cancelLocked(self: *Mux, stream: *Stream) void {
+        stream.want_cancel = false;
+        // Best effort: the peer may have closed the stream between the
+        // caller's abort and this turn, and the outcome is already published.
+        self.conn.cancel(stream.id, stream.generation, stream.cancel_code) catch |err| ignoreError(err);
     }
 
     /// Every mutation of `Connection` happens here, on the owner, under the
@@ -548,6 +577,11 @@ pub const Mux = struct {
                         stream.retired = true;
                         continue;
                     }
+                    stream.checkDeadlineLocked() catch {
+                        stream.retired = true;
+                        self.broadcast(stream);
+                        continue;
+                    };
                     if (self.conn.open(stream.request, stream.end_stream)) |opened| {
                         stream.id = opened.id;
                         stream.generation = opened.generation;
@@ -563,12 +597,8 @@ pub const Mux = struct {
             if (stream.open_state != .opened) continue;
 
             if (stream.want_cancel) {
-                stream.want_cancel = false;
-                // Best effort: the peer may have closed the stream between
-                // the caller's abort and this turn, and the outcome is
-                // already published on the handle.
-                self.conn.cancel(stream.id, stream.generation, stream.cancel_code) catch |err|
-                    ignoreError(err);
+                self.cancelLocked(stream);
+                continue;
             }
             if (stream.credit != 0) {
                 const count = stream.credit;
@@ -626,7 +656,7 @@ pub const Mux = struct {
             if (polled == null) break;
             // The writer belongs to this task and a flush can block on the
             // socket, so it runs with no lock held.
-            self.driver.flush() catch |err| {
+            self.flush() catch |err| {
                 self.fail(err);
                 return err;
             };
@@ -673,7 +703,7 @@ pub const Mux = struct {
                     },
                     .goaway => stream.failed = error.GoAway,
                     .local => |cause| {
-                        if (cause == .canceled) stream.failed = error.Canceled;
+                        if (cause == .canceled and stream.failed == null) stream.failed = error.Canceled;
                     },
                     .end_stream => {},
                 }
@@ -825,6 +855,79 @@ fn bodyWrite(ptr: *anyopaque, bytes: []const u8) shared.BodyWriteError!void {
 fn bodyWriterClose(ptr: *anyopaque) void {
     const stream: *Stream = @ptrCast(@alignCast(ptr));
     stream.closeRequestBody();
+}
+
+test "the h2 owner replaces an expired read deadline before writing within the stream deadline" {
+    const Probe = struct {
+        deadline: time.OptionalTimestamp = .fromNanosecondsComptime(0),
+
+        fn arm(ptr: *anyopaque, deadline: time.OptionalTimestamp) error{DeadlineUnsupported}!void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            self.deadline = deadline;
+        }
+
+        fn readDeadline(_: *anyopaque, _: time.OptionalTimestamp) void {}
+        fn cause(_: *const anyopaque) ?anyerror {
+            return null;
+        }
+    };
+    const allocator = std.testing.allocator;
+    var probe: Probe = .{};
+    var reader = Io.Reader.fixed("");
+    var out: Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    var mux: Mux = .{
+        .io = std.testing.io,
+        .allocator = allocator,
+        .options = .{ .allocator = allocator, .poll_interval = 120 * std.time.ns_per_s },
+        .transport = .{
+            .ptr = &probe,
+            .reader = &reader,
+            .writer = &out.writer,
+            .protocol = .h2,
+            .vtable = &.{
+                .setDeadline = Probe.arm,
+                .readCause = Probe.cause,
+                .writeCause = Probe.cause,
+                .deinit = undefined,
+                .setCancel = undefined,
+            },
+        },
+        .conn = undefined,
+        .driver = undefined,
+        .mutex = .init,
+        .streams = .empty,
+    };
+    try mux.conn.init(.{ .allocator = allocator });
+    defer mux.conn.deinit();
+    defer {
+        for (mux.streams.items) |stream| mux.destroyStream(stream);
+        mux.streams.deinit(allocator);
+    }
+    mux.driver.init(&mux.conn, &reader, &out.writer, .{
+        .read_buffer = &mux.read_buffer,
+        .frame_buffer = &mux.frame_buffer,
+        .read_deadline = .{ .context = &probe, .set = Probe.readDeadline, .cause = Probe.cause },
+    });
+    const request: Request = .{ .method = .GET, .scheme = .https, .authority = "example.test", .target = "/" };
+    const opened = try mux.submit(request, .none);
+    mux.mutex.lockUncancelable(mux.io);
+    mux.processWorkLocked();
+    mux.mutex.unlock(mux.io);
+    opened.setDeadline(.fromNanosecondsComptime(0));
+    const expired = try mux.submit(request, .fromNanosecondsComptime(0));
+    const now: time.Timestamp = try .fromStd(Io.Clock.now(.awake, mux.io));
+    const deadline = try time.OptionalTimestamp.init(.fromNanoseconds(now.nanoseconds + 60 * std.time.ns_per_s));
+    const active = try mux.submit(request, deadline);
+    // One owner turn writes the request, then the empty reader signals EOF.
+    try std.testing.expectError(error.EndOfStream, mux.step());
+    try std.testing.expectEqual(deadline, probe.deadline);
+    try std.testing.expectEqual(@as(u31, 1), opened.id);
+    try std.testing.expectError(error.TimedOut, opened.response());
+    try std.testing.expectEqual(@as(u31, 3), active.id);
+    try std.testing.expectEqual(@as(?anyerror, null), active.failed);
+    try std.testing.expectEqual(@as(u31, 0), expired.id);
+    try std.testing.expectError(error.TimedOut, expired.response());
 }
 
 test "the h2 owner never opens an abandoned request with poisoned fields" {
