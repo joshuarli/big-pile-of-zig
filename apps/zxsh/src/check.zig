@@ -2586,11 +2586,20 @@ const Checker = struct {
         if (self.origins) |origins| {
             if (origins.rejected_components.items.len != 0) try self.reportUnsettledDefaultCycles(origins, stmts);
         }
-        if (!module.entry or self.module_arguments != null) for (self.facts.funcs) |*info| {
-            if (info.module != index or !info.decl.exported) continue;
-            info.schemas = try self.moduleSchemas(info.decl.params, info.decl.ret);
-            if (index == 0) info.field_defaults = try self.moduleFieldDefaults(info.decl.params, info.decl.ret);
-        };
+        if (!module.entry or self.module_arguments != null) {
+            for (self.facts.funcs) |*info| {
+                if (info.module != index or !info.decl.exported) continue;
+                info.schemas = try self.moduleSchemas(info.decl.params, info.decl.ret);
+                if (index == 0) info.field_defaults = try self.moduleFieldDefaults(info.decl.params, info.decl.ret);
+            }
+            for (self.scopes.items[0].items) |member| {
+                if (!member.exported or member.ref != .callable) continue;
+                const info = &self.facts.funcs[member.ref.callable];
+                if (info.module != index or info.decl.exported) continue;
+                info.schemas = try self.moduleSchemas(info.decl.params, info.decl.ret);
+                if (index == 0) info.field_defaults = try self.moduleFieldDefaults(info.decl.params, info.decl.ret);
+            }
+        }
         self.module_top[index] = try self.arena.dupe(Binding, self.scopes.items[0].items);
     }
 
@@ -2903,6 +2912,8 @@ const Checker = struct {
                 .syntax = .{ .name = value.name, .span = written.ty.span, .kind = callable.kind, .params = callable.params, .ret = callable.ret, .effects = callable.effects },
                 .params = params,
                 .ret = signature.ret,
+                .field_defaults = try self.moduleFieldDefaults(callable.params, callable.ret),
+                .schemas = try self.moduleSchemas(callable.params, callable.ret),
                 .let_type = value.ty,
             });
         }
@@ -2915,7 +2926,8 @@ const Checker = struct {
         if (binding.mutable or binding.fields != null or binding.name == null or binding.exported) return self.unsupported(stmt.span, "this module binding");
         const module = source.ref.module;
         const decl = self.type_decls.items[index];
-        const checked = decl.contract orelse return;
+        const declared = decl.contract orelse return;
+        const checked = try self.liftCallableContractValues(declared, decl.stmt.kind.type_decl.value.module_contract.?.values);
         const original = if (source.contract) |id| self.type_decls.items[id].contract else null;
         const Export = union(enum) { value: ContractValue, inferred, callable: ContractExport };
         const describeCallable = struct {
@@ -2926,6 +2938,7 @@ const Checker = struct {
                     .syntax = .{ .name = f.name, .span = f.span, .kind = f.kind, .params = f.params, .ret = f.ret, .effects = f.effects },
                     .params = function.params,
                     .ret = function.ret,
+                    .field_defaults = function.field_defaults,
                     .schemas = function.schemas,
                 } };
             }
@@ -16949,10 +16962,9 @@ const Checker = struct {
                 const field = self.facts.table.view().field(want, entry.field.name) orelse break :target null;
                 break :target self.facts.table.desc(want).record[field].ty;
             } else target: {
-                if (!saw_spread or entry != .field) break :target null;
+                if (!saw_spread or entry != .field or value.kind != .null) break :target null;
                 const previous = fields.get(entry.field.name) orelse break :target null;
-                if (value.kind == .list and value.kind.list.len == 0 and self.isList(previous.ty)) break :target previous.ty;
-                break :target if (value.kind == .null and self.facts.table.view().isOptional(previous.ty)) previous.ty else null;
+                break :target if (self.facts.table.view().isOptional(previous.ty)) previous.ty else null;
             };
             var ty = if (target) |want| try self.checkArgType(value, want, .expression) else try self.checkExpr(value);
             if (ty != .poison and ty != .unit) if (target) |want| {
@@ -30213,7 +30225,7 @@ const Checker = struct {
         if (outcome != .conflict) return true;
         const conflict = outcome.conflict;
         const message = try self.diags.fmt("{s}wrapper requires {s}, found {s}", .{ prefix, try self.typeName(conflict.expected), try self.typeName(conflict.found) });
-        try self.err("check.callable-mismatch", message, at, message);
+        try self.err(if (site == .payload_argument) "check.callable-mismatch" else "check.type-mismatch", message, at, message);
         return false;
     }
 

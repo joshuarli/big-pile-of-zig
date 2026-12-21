@@ -28523,21 +28523,26 @@ const Machine = struct {
                 call_path = !needs_excerpt;
             },
             .process => |p| {
-                if (crossed or p.show_detail) {
-                    try w.print("err[runtime.error]: {s}\n", .{p.message});
-                    try diag.excerpt(w, source, self.p.spans[p.span], "");
+                if (std.mem.eql(u8, p.kind, "empty-command")) {
+                    try self.reportRuntimeError(w, worker, p.kind, p.message, p.span);
+                    span = p.span;
+                } else {
+                    if (crossed or p.show_detail) {
+                        try w.print("err[runtime.error]: {s}\n", .{p.message});
+                        try diag.excerpt(w, source, self.p.spans[p.span], "");
+                    }
+                    if (std.mem.eql(u8, p.kind, "pipeline-failure")) {
+                        // Only the traceback abbreviates ordinary exit statuses.
+                        const marker = " exited with status ";
+                        if (std.mem.indexOf(u8, p.message, marker)) |at| {
+                            try w.print("err: {s} exited {s}\n", .{ p.message[0..at], p.message[at + marker.len ..] });
+                        } else try w.print("err: {s}\n", .{p.message});
+                    } else if (std.mem.eql(u8, p.kind, "unexpected-exit")) {
+                        try w.print("err: {s}\n", .{p.message});
+                    } else try w.print("err: {s}: {s}\n", .{ p.kind, p.message });
+                    span = p.span;
+                    call_path = true;
                 }
-                if (std.mem.eql(u8, p.kind, "pipeline-failure")) {
-                    // Only the traceback abbreviates ordinary exit statuses.
-                    const marker = " exited with status ";
-                    if (std.mem.indexOf(u8, p.message, marker)) |at| {
-                        try w.print("err: {s} exited {s}\n", .{ p.message[0..at], p.message[at + marker.len ..] });
-                    } else try w.print("err: {s}\n", .{p.message});
-                } else if (std.mem.eql(u8, p.kind, "unexpected-exit")) {
-                    try w.print("err: {s}\n", .{p.message});
-                } else try w.print("err: {s}: {s}\n", .{ p.kind, p.message });
-                span = p.span;
-                call_path = true;
             },
             .result_failure => |e| result: {
                 if (e.cleanup_rendered) |rendered| {
