@@ -97,8 +97,12 @@ pub const Status = struct {
             if (pidfd) |fd| {
                 var ready = [1]posix.pollfd{.{ .fd = fd, .events = posix.POLL.IN, .revents = 0 }};
                 const rc = c.poll(&ready, ready.len, 2);
-                if (rc >= 0 or c.errno(rc) == .INTR) {
+                if (rc > 0) {
                     try io.checkCancel();
+                    continue;
+                }
+                if (rc == 0 or c.errno(rc) == .INTR) {
+                    try io.sleep(.zero, .awake);
                     continue;
                 }
             }

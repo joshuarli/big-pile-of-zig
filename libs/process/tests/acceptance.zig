@@ -259,3 +259,42 @@ test "cancelling the owning task releases a blocked writer after output EOF" {
 test "cancelling the owning task releases a blocked writer with uncaptured outputs" {
     try assertTaskCancellationReleasesWriter(&.{ "sleep", "30" }, .ignore, .ignore);
 }
+
+test "waiting on a child yields cooperatively to sibling tasks on one executor" {
+    var runtime = try zio.Runtime.init(testing.allocator, .{ .executors = .exact(1) });
+    defer runtime.deinit();
+    const io = runtime.io();
+
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "exec sleep 30" },
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+
+    const State = struct {
+        io: std.Io,
+        child: *process.Child,
+        term: ?process.Term = null,
+        sibling_ran: bool = false,
+
+        fn waiter(self: *@This()) void {
+            self.term = self.child.wait(self.io, timeout(5000)) catch null;
+        }
+
+        fn signaler(self: *@This()) void {
+            self.sibling_ran = true;
+            _ = self.child.signalGroup(@intFromEnum(posix.SIG.TERM));
+        }
+    };
+
+    var state = State{ .io = io, .child = &child };
+    var group: std.Io.Group = .init;
+    group.async(io, State.waiter, .{&state});
+    group.async(io, State.signaler, .{&state});
+    try group.await(io);
+
+    try testing.expect(state.sibling_ran);
+    try testing.expect(state.term != null);
+    try testing.expectEqual(@as(u8, @intFromEnum(posix.SIG.TERM)), state.term.?.signal);
+}
