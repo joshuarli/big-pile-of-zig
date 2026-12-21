@@ -10,7 +10,12 @@ pub const ir = @import("ir.zig");
 pub const lower = @import("lower.zig");
 pub const loader = @import("loader.zig");
 pub const parser = @import("parser.zig");
+pub const prep_profile = @import("prep_profile.zig");
+pub const prepared_cache = @import("prepared_cache.zig");
 pub const verify = @import("verify.zig");
+test {
+    _ = prepared_cache;
+}
 const source_mod = @import("source.zig");
 const cli = @import("cli.zig");
 const cli_projection = @import("cli_projection.zig");
@@ -106,9 +111,52 @@ pub const Analysis = struct {
 };
 
 pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+    const cache_key = if (purpose == .run and analysis == null)
+        prepared_cache.buildKey(arena, io, env, path, text)
+    else
+        null;
+    if (cache_key) |key| {
+        const hit_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
+        if (prepared_cache.load(arena, key)) |cached| {
+            if (prep_profile.current.active) {
+                prep_profile.current.cache_status = "hit";
+                prep_profile.current.verify_cpu_ns += prep_profile.cpuNs() -| hit_start;
+                prep_profile.current.files = cached.manifest.len + 1;
+                prep_profile.current.source_bytes = cached.source.text.len;
+                prep_profile.current.funcs = cached.program.functions.len;
+                prep_profile.current.ir_insts = cached.program.code.len;
+                prep_profile.current.ir_types = cached.program.types.len;
+                prep_profile.current.ir_strings = cached.program.strings.len;
+                prep_profile.current.ir_spans = cached.program.spans.len;
+                prep_profile.current.ir_extra = cached.program.extra.len;
+                prep_profile.current.rss_after_verify_kib = prep_profile.currentRssKib();
+            }
+            return .{ .prepared = .{ .program = .{ .source = cached.source, .ir = cached.program, .notes = &.{} } } };
+        }
+        if (prep_profile.current.active) prep_profile.current.cache_status = "miss";
+    }
     const cwd = std.process.currentPathAlloc(io, arena) catch ".";
+    const load_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
+    const parse_before = prep_profile.current.parse_cpu_ns;
     return switch (try loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH"))) {
-        .loaded => |loaded| .{ .prepared = try prepareLoadedAnalyzed(arena, loaded, purpose, analysis) },
+        .loaded => |loaded| blk: {
+            if (prep_profile.current.active) {
+                const load_elapsed = prep_profile.cpuNs() -| load_start;
+                const parse_delta = prep_profile.current.parse_cpu_ns -| parse_before;
+                prep_profile.current.discover_load_cpu_ns += load_elapsed -| parse_delta;
+                prep_profile.current.files = loaded.files.len;
+                prep_profile.current.source_bytes = loaded.source.text.len;
+                prep_profile.current.exprs = loaded.expr_count;
+                prep_profile.current.rss_after_load_kib = prep_profile.currentRssKib();
+            }
+            const result = try prepareLoadedAnalyzed(arena, loaded, purpose, analysis);
+            if (cache_key) |key| {
+                if (result == .program) {
+                    prepared_cache.store(arena, key, loaded, result.program.source, result.program.ir);
+                }
+            }
+            break :blk .{ .prepared = result };
+        },
         .project_error => |message| .{ .project_error = message },
     };
 }
@@ -242,7 +290,13 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
+    const check_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     var facts = try check.check(arena, source, modules, loaded.order, loaded.expr_count, &diags, purpose);
+    if (prep_profile.current.active) {
+        prep_profile.current.check_cpu_ns += prep_profile.cpuNs() -| check_start;
+        prep_profile.current.funcs = facts.funcs.len;
+        prep_profile.current.rss_after_check_kib = prep_profile.currentRssKib();
+    }
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
     if (purpose != .check and purpose != .lint and purpose != .lint_dead_code and facts.reveals.count() != 0) {
         const reveal = facts.reveals.values()[0];
@@ -264,16 +318,31 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
     }
     if (purpose == .module) facts.main = null;
+    const lower_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Reported => return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } },
     };
+    if (prep_profile.current.active) {
+        prep_profile.current.lower_cpu_ns += prep_profile.cpuNs() -| lower_start;
+        prep_profile.current.ir_insts = lowered.code.len;
+        prep_profile.current.ir_types = lowered.types.len;
+        prep_profile.current.ir_strings = lowered.strings.len;
+        prep_profile.current.ir_spans = lowered.spans.len;
+        prep_profile.current.ir_extra = lowered.extra.len;
+        prep_profile.current.rss_after_lower_kib = prep_profile.currentRssKib();
+    }
+    const verify_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     switch (try verify.verify(arena, lowered)) {
         .ok => {},
         .failed => |f| {
             std.log.err("indexed program failed verification: function {d}, instruction {d}: {s}", .{ f.function, f.inst, f.reason });
             return error.VerificationFailed;
         },
+    }
+    if (prep_profile.current.active) {
+        prep_profile.current.verify_cpu_ns += prep_profile.cpuNs() -| verify_start;
+        prep_profile.current.rss_after_verify_kib = prep_profile.currentRssKib();
     }
     const notes = try arena.alloc(diag.Diagnostic, facts.reveals.count() + facts.dead_code.len);
     for (facts.reveals.values(), notes[0..facts.reveals.count()]) |reveal, *note| note.* = .{
@@ -426,8 +495,7 @@ fn prepareEntry(options: Options, text: []const u8) error{ OutOfMemory, SourceTo
     const interface_text = try cli_projection.project(arena, options.path, text, if (selected_cli) .interface else .declared_help) orelse
         return prepareScript(arena, options.io, options.env, options.path, text, .run);
     const interface = try prepareScript(arena, options.io, options.env, options.path, interface_text, .run);
-    const program = if (interface == .prepared and interface.prepared == .program) interface.prepared.program.ir else
-        return prepareScript(arena, options.io, options.env, options.path, text, .run);
+    const program = if (interface == .prepared and interface.prepared == .program) interface.prepared.program.ir else return prepareScript(arena, options.io, options.env, options.path, text, .run);
     if (program.cli == null) return prepareScript(arena, options.io, options.env, options.path, text, .run);
     if (cli.requestsDeclaredHelp(program.cli_entries, options.args)) return interface;
     if (selected_cli) {
@@ -447,6 +515,10 @@ fn prepareEntry(options: Options, text: []const u8) error{ OutOfMemory, SourceTo
 }
 
 pub fn runScript(options: Options) !u8 {
+    prep_profile.begin(options.env);
+    const run_cpu_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
+    const run_wall_start = if (prep_profile.current.active) prep_profile.wallNs() else 0;
+    defer prep_profile.finish(run_cpu_start, run_wall_start);
     defer if (options.preparation_observation) |file| file.close(options.io);
     if (options.preparation_observation) |file| {
         if (std.c.fcntl(file.handle, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)) < 0) {
@@ -510,7 +582,8 @@ pub fn runScript(options: Options) !u8 {
                 }
             }
             const executable = std.process.executablePathAlloc(options.io, options.arena) catch "zxsh";
-            return eval.run(options.arena, .{
+            const eval_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
+            const status = try eval.run(options.arena, .{
                 .gpa = options.gpa,
                 .io = options.io,
                 .out = options.out,
@@ -530,6 +603,11 @@ pub fn runScript(options: Options) !u8 {
                 .linux_fake = options.linux_fake,
                 .unix_fake = options.unix_fake,
             }, p.ir);
+            if (prep_profile.current.active) {
+                prep_profile.current.eval_cpu_ns += prep_profile.cpuNs() -| eval_start;
+                prep_profile.current.rss_after_eval_kib = prep_profile.currentRssKib();
+            }
+            return status;
         },
     }
 }
