@@ -9104,7 +9104,7 @@ const Checker = struct {
             const wanted = resolved_annotation orelse try self.resolveType(l.ty.?);
             resolved_annotation = wanted;
             break :blk opaqueRecordLiteralMessage(wanted) != null or (initializer.kind == .record_spread and
-                (self.facts.table.view().isRecord(wanted) or self.facts.table.desc(wanted) == .map));
+                (self.facts.table.view().isRecord(wanted) or self.facts.table.desc(wanted) == .map or wanted == .erased_record or wanted == .any));
         } else false;
         const context_value = pure_context or context_call or result_context or arithmetic_context or record_literal_context or l.value.kind == .if_expr or l.value.kind == .value_loop or l.value.kind == .block or unparen(l.value).kind == .if_let_expr or
             unparen(l.value).kind == .scope or unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or unparen(l.value).kind == .retry_backoff or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
@@ -16958,13 +16958,22 @@ const Checker = struct {
         for (entries) |entry| {
             const value = entry.expression();
             const target: ?Type = if (expected) |want| target: {
-                if (entry != .field or !self.facts.table.view().isRecord(want)) break :target null;
-                const field = self.facts.table.view().field(want, entry.field.name) orelse break :target null;
-                break :target self.facts.table.desc(want).record[field].ty;
+                if (entry != .field) break :target null;
+                if (self.facts.table.view().isRecord(want)) {
+                    const field = self.facts.table.view().field(want, entry.field.name) orelse break :target null;
+                    break :target self.facts.table.desc(want).record[field].ty;
+                }
+                if (saw_spread and (want == .erased_record or want == .any)) {
+                    const previous = fields.get(entry.field.name) orelse break :target null;
+                    if (value.kind == .list and value.kind.list.len == 0 and self.isList(previous.ty)) break :target previous.ty;
+                    if (value.kind == .null and self.facts.table.view().isOptional(previous.ty)) break :target previous.ty;
+                }
+                break :target null;
             } else target: {
-                if (!saw_spread or entry != .field or value.kind != .null) break :target null;
+                if (!saw_spread or entry != .field) break :target null;
                 const previous = fields.get(entry.field.name) orelse break :target null;
-                break :target if (self.facts.table.view().isOptional(previous.ty)) previous.ty else null;
+                if (self.erased_record_literal_depth != 0 and value.kind == .list and value.kind.list.len == 0 and self.isList(previous.ty)) break :target previous.ty;
+                break :target if (value.kind == .null and self.facts.table.view().isOptional(previous.ty)) previous.ty else null;
             };
             var ty = if (target) |want| try self.checkArgType(value, want, .expression) else try self.checkExpr(value);
             if (ty != .poison and ty != .unit) if (target) |want| {
@@ -27196,6 +27205,8 @@ const Checker = struct {
                     if (!self.isList(actual)) try self.mismatch(span, list_type, actual);
                 }
             } else {
+                if (count == 3) self.erased_record_literal_depth += 1;
+                defer if (count == 3) { self.erased_record_literal_depth -= 1; };
                 const actual = try self.checkExpr(arg);
                 if (count == 3 and !self.facts.table.view().isJsonCompatible(actual)) {
                     const message = "value is not JSON-compatible; convert Path, Bytes, Status, Result, and errors explicitly";
@@ -27386,7 +27397,7 @@ const Checker = struct {
         defer if (want == .erased_record or want == .any) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
         const opaque_record = (child.kind == .record or child.kind == .record_spread) and opaqueRecordLiteralMessage(want) != null;
-        const context = opaque_record or contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map)) or
+        const context = opaque_record or contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map or want == .erased_record or want == .any)) or
             (child.kind == .error_context and (self.isList(view.present(want)) or view.desc(want) == .map)) or child.kind == .if_let_expr or child.kind == .block or
             child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .scope or child.kind == .@"try" or child.kind == .retry_delays or child.kind == .retry_backoff or setExpression(child) or freshListPush(child) or freshMapSet(child) or emptyMapValue(child);
         const wanted = view.desc(want);
