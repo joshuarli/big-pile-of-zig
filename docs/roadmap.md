@@ -2,7 +2,12 @@
 
 ## Status
 
-Paused 2026-12-20. On unpause, start with [Immediate resume priorities](#immediate-resume-priorities-2026-12-20), then [Upstream convergence](#upstream-convergence-2026-12-19) and [Working the campaign](#working-the-campaign). ZXSH targets `6aa5a740` on native Linux x86-64 musl first. Z5–Z7 remain open. The Zig ownership consumer lane stays paused. BPOZ-328 tracks the remaining reference sandbox failure.
+Active consolidation (2026-12-21) on `main` at `02cd64c7c`. ZXSH targets `6aa5a740` on native Linux x86-64 musl first; Rust XSH remains the production default. Z5–Z7 remain open, the Zig ownership consumer lane stays paused, and BPOZ-328 tracks the remaining reference sandbox failure.
+
+- **Merged on `main` (all 21/21 CI green):** P0 M1 supervisor `RaceDidNotOverlap` root-cause fix (PR #72), `lane/zx-typed-batch` + `lane/zx-guarded254` integration (PR #73), opt-in prep profiler and persistent prepared-IR cache (PR #74), semantic family closures (`fs.rewrite_locked`, JSON formatting options, `scalar_match` proc inference, `Err(x is ErrorFamily)` / `Any?` patterns, `unix.write_all_fd`; PRs #75–#76, cutting baseline check-blocked files from 83 to 50), and P0 prepared-IR cache hardening (PR #77: genuinely opt-in `XSH_PREPARED_CACHE=on|1|true`, mandatory independent `verify.verify` on every hit, `xsht-config.ini` + probed-absent shadowing invalidation, preserved diagnostics, `0700`/`0600` + `O_NOFOLLOW` + uid checks).
+- **Qualification boundary (unchanged baseline):** The committed native Linux baseline remains **15,938 / 17,829** matching outcomes (1,891 unsupported, 750 frontier gaps, 0 known differences) from the previous qualified revision. Official two-run `zxsh-qualify` ratchet promotion and production Rust `dist` comparison require an uncontended `adx`-capable Linux x86-64 host (non-`adx` hosts cannot run Alpine `apk` / Rust `graviola` TLS in `Dockerfile.test`).
+- **App-suite overlayfs finding:** The `Linux mountpoint observation` unit test (`apps/zxsh/src/tests.zig`) fails on overlayfs roots where `stat(dir).st_dev != stat(new_file).st_dev`; pinned Rust `xsh` `6aa5a740` returns `true` on the same file, confirming exact parity.
+- **Next priorities:** (1) Run two clean qualifying native Linux passes on an `adx`-capable host to promote the merged compatibility gains and refresh the frontier/experimental artifact; (2) reproduce the 4-operation comparison against production Rust `dist` on an uncontended native host and optimize `verify.verify` (currently 501 ms / ~139 MiB on Repomod, see [zxsh-fleet.md](zxsh-fleet.md)); (3) continue semantic family closure on the remaining 50 check-blocked files.
 
 ### Immediate resume priorities (2026-12-20)
 
