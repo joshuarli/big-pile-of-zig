@@ -24920,3 +24920,60 @@ test "api selectors distinguish constructor references and validate batches befo
     }
     try testing.expect(lines.next() == null);
 }
+
+test "semantic families: fs.rewrite_locked, json write options, and ErrorFamily/optional-Any match patterns" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error ProbeError = Failed(message: Str)
+        \\
+        \\proc make_probe() [error] -> Result[Int, Error] {
+        \\  Err(ProbeError.Failed(message: "boom"))
+        \\}
+        \\
+        \\proc check_map(v: Any) [error] {
+        \\  match v {
+        \\    _ is Map[Any] => return Ok(())
+        \\    else => return Err(ProbeError.Failed(message: "not map"))
+        \\  }
+        \\}
+        \\
+        \\let root = fs.tempdir()?
+        \\defer { let _ = root.close() }
+        \\let base = root.host_path()?
+        \\let target = base / "locked.txt"
+        \\target.write("initial longer content")?
+        \\let lock = fs.lock(target)?
+        \\fs.rewrite_locked(lock, b"short")?
+        \\assert target.read_text()? == "short"
+        \\fs.unlock(lock)?
+        \\
+        \\let shared = fs.lock(target, shared: true)?
+        \\assert fs.rewrite_locked(shared, b"nope") is Err(_)
+        \\fs.unlock(shared)?
+        \\
+        \\let jfile = base / "out.json"
+        \\json.write(jfile, {b: 1, a: "caf\u{00e9}"}, ensure_ascii: true, spaced: true, field_order: ["b", "a"])?
+        \\assert jfile.read_text()? == "{\"b\": 1, \"a\": \"caf\\u00e9\"}"
+        \\let jlfile = base / "out.jsonl"
+        \\json.write_lines(jlfile, [{b: 1, a: "caf\u{00e9}"}], ensure_ascii: true, field_order: ["b", "a"])?
+        \\assert jlfile.read_text()? == "{\"b\":1,\"a\":\"caf\\u00e9\"}\n"
+        \\
+        \\let matched = match make_probe() {
+        \\  Ok(_) => "ok"
+        \\  Err(e is ProbeError) => e.message
+        \\  Err(_) => "other"
+        \\}
+        \\assert matched == "boom"
+        \\
+        \\let maybe: Any? = [1, 2, 3]
+        \\let n = if let items is List[Any] = maybe { items.len() } else { 0 }
+        \\assert n == 3
+        \\let m: Map[Any] = {}
+        \\check_map(m)?
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+

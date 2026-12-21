@@ -7578,6 +7578,13 @@ const Checker = struct {
             .binary => |binary| binary.op.isEquality() or binary.op.isOrdering() or
                 (binary.op == .fallback and binary.lhs.kind == .method and std.mem.eql(u8, binary.lhs.kind.method.name, "get")),
             .scalar_match => |match| completion: {
+                for (match.arms) |arm| {
+                    const value = unparen(arm.value);
+                    if (value.kind == .block and value.kind.block.stmts.len > 0) {
+                        const arm_tail = value.kind.block.stmts[value.kind.block.stmts.len - 1];
+                        if (arm_tail.kind == .@"return" and arm_tail.kind.@"return" != null) break :completion true;
+                    }
+                }
                 const has_failure = for (match.arms) |arm| {
                     const value = unparen(arm.value);
                     if (value.kind == .block and containsStatement(value.kind.block, failsOrScopesEnv) and diverges(value.kind.block)) break true;
@@ -10485,11 +10492,14 @@ const Checker = struct {
                     if (arm.guard == null) covered[index] = true;
                 } else {
                     const view = self.facts.table.view();
+                    const arm_subject = if (arm.constructor) |c| (if (c.side == .ok) constructed.?.ok else constructed.?.err) else subject;
                     const desc = view.desc(ty);
+                    const failure_error_family = view.desc(arm_subject) == .failure and desc == .error_family;
+                    const optional_any = view.isOptional(arm_subject) and view.present(arm_subject) == .any;
                     const schema = ty == .erased_record or ty == .rel_path or desc == .record or desc == .list or desc == .map or desc == .set or desc == .enumeration or desc == .@"union" or desc == .nonempty;
                     const validated = desc == .nonempty or ty == .rel_path;
-                    const source_ok = subject == .any or (validated and (view.desc(subject) == .list or view.desc(subject) == .nonempty or subject == .path or subject == .rel_path));
-                    if (constructed != null or !source_ok or (!ty.isScalar() and ty != .null and !schema)) {
+                    const source_ok = arm_subject == .any or optional_any or failure_error_family or (validated and (view.desc(arm_subject) == .list or view.desc(arm_subject) == .nonempty or arm_subject == .path or arm_subject == .rel_path));
+                    if ((constructed != null and !failure_error_family) or !source_ok or (!failure_error_family and !ty.isScalar() and ty != .null and !schema)) {
                         return self.unsupportedTypeExpr(expression, "this match type pattern");
                     }
                     if (schema) try self.facts.scalar_type_schema_tests.put(self.arena, arm, try self.facts.table.result(self.arena, ty));

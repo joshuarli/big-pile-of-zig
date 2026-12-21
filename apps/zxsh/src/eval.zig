@@ -6115,14 +6115,22 @@ const Machine = struct {
                 .field_order = if (args.get(4)) |fields| fields.list.items.items else &.{},
             }, span),
             .json_write => {
-                const encoded = try self.encodeJson(args.get(1).?, args.flag(2, false), span);
+                const encoded = try self.encodeFormattedJson(args.get(1).?, .{
+                    .pretty = args.flag(2, false),
+                    .ensure_ascii = args.flag(3, false),
+                    .spaced = args.flag(4, false),
+                    .field_order = if (args.get(5)) |fields| fields.list.items.items else &.{},
+                }, span);
                 if (encoded != .result_ok) return encoded;
                 defer self.release(encoded);
                 return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
             },
-            .json_encode_lines => return self.encodeJsonLines(args.get(0).?.list.items.items, span),
+            .json_encode_lines => return self.encodeJsonLines(args.get(0).?.list.items.items, .{}, span),
             .json_write_lines => {
-                const encoded = try self.encodeJsonLines(args.get(1).?.list.items.items, span);
+                const encoded = try self.encodeJsonLines(args.get(1).?.list.items.items, .{
+                    .ensure_ascii = args.flag(2, false),
+                    .field_order = if (args.get(3)) |fields| fields.list.items.items else &.{},
+                }, span);
                 if (encoded != .result_ok) return encoded;
                 defer self.release(encoded);
                 return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
@@ -6131,11 +6139,11 @@ const Machine = struct {
         }
     }
 
-    fn encodeJsonLines(self: *Machine, items: []const Slot, span: u32) Error!Slot {
+    fn encodeJsonLines(self: *Machine, items: []const Slot, options: JsonOptions, span: u32) Error!Slot {
         var output: std.ArrayList(u8) = .empty;
         defer output.deinit(self.heap);
         for (items) |item| {
-            const encoded = try self.encodeJson(item, false, span);
+            const encoded = try self.encodeFormattedJson(item, options, span);
             if (encoded != .result_ok) return encoded;
             defer self.release(encoded);
             try output.appendSlice(self.heap, encoded.result_ok.?.value.str.bytes);
@@ -8225,6 +8233,30 @@ const Machine = struct {
         defer _ = std.c.close(entry.value);
         self.forgetResource(.{ .fs_lock = lock });
         return self.hostUnit(std.posix.errno(std.c.flock(entry.value, std.posix.LOCK.UN)), "fs-lock", null, span);
+    }
+
+    fn rewriteLockedFile(self: *Machine, lock: FsLock, data: []const u8, span: u32) Error!Slot {
+        if (lock.owner != self.lock_owner) return self.failureValue("lock handle is not active", "fs-lock", span);
+        const fd = self.locks.get(lock.id) orelse return self.failureValue("lock handle is not active", "fs-lock", span);
+        const stat = switch (hostStat(fd, null, false)) {
+            .stat => |stat| stat,
+            .errno => |code| return self.hostFailure("fs-lock", null, code, span),
+        };
+        if (lock.shared or (stat.mode & std.posix.S.IFMT) != std.posix.S.IFREG) {
+            return self.failureValue("rewrite requires an exclusive regular-file lock", "fs-lock", span);
+        }
+        if (pwriteAll(fd, data, 0)) |code| return self.hostFailure("fs-lock", null, code, span);
+        while (true) {
+            const code = std.posix.errno(std.c.ftruncate(fd, @intCast(data.len)));
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure("fs-lock", null, code, span);
+            break;
+        }
+        while (true) {
+            const code = std.posix.errno(std.c.fsync(fd));
+            if (code == .INTR) continue;
+            return self.hostUnit(code, "fs-lock", null, span);
+        }
     }
 
     const RootObservationError = union(enum) {
@@ -14861,6 +14893,7 @@ const Machine = struct {
             },
             .fs_lock => return self.lockFile(scratch, args, span),
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
+            .fs_rewrite_locked => return self.rewriteLockedFile(args.get(0).?.fs_lock, args.get(1).?.bytes.bytes, span),
             .fs_tempdir => return self.temporaryRoot(span, null),
             .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_write, .root_mkdir, .root_symlink, .root_readlink, .root_chmod, .root_remove, .root_rename, .root_read_regular, .root_write_atomic, .root_children, .root_filesystem_stats, .root_fsync, .root_syncfs, .root_tempdir => return self.rootedHostCall(call, args, result_type, span),
             .fs_stat, .root_stat, .path_kind => {
