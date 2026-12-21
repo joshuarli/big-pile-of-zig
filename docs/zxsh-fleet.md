@@ -83,6 +83,58 @@ Preparing the large import closure merits investigation before execution
 optimization. The check probe is a proxy and cannot apportion allocations
 among compiler stages. Small RSS readings include the launcher's peak.
 
+### Exploratory preparation attribution and verified-cache probe (2026-12-21)
+
+On 2026-12-21 an exploratory five-repetition probe ran on a non-`adx` Linux
+x86-64 devbox using Stuff `3bc0b34c` and Buildlib `57aabfcf`, comparing ZXSH
+ReleaseSafe at `02cd64c7c` (PR #77, opt-in `ZXSHPR03` prepared cache with
+mandatory independent `verify.verify` on every hit) against the retained Rust
+`6aa5a740` **verification** binary (the same `58,938,288`-byte binary used in
+the cold baseline below, not the `31,893,720`-byte Rust `dist` binary used in
+the published trial above; Rust verification is substantially slower than Rust
+dist). These devbox observations do not replace an uncontended native host
+comparison against production Rust `dist`.
+
+| Interpreter | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Rust verification `6aa5a740` | 58,938,288 | `3287e6b162d311e256074773ef5e2ba5c9d9f39dbeb1839d8ee1c9f248583e34` |
+| ZXSH ReleaseSafe `02cd64c7c` (`-Dcpu=native`) | 70,610,712 | `1d397deb37257e152cde763f97a89e4941b4408429eb986c86e28da5493895b8` |
+
+All four operations agreed on stdout, stderr and exit status across Rust
+verification, ZXSH default (`XSH_PREPARED_CACHE` unset, `cache_status=disabled`),
+and ZXSH opt-in cached (`XSH_PREPARED_CACHE=on`, cold fill + five warm verified
+hits). Median CPU ms / peak RSS MiB:
+
+| Operation | Rust verif cold | Rust verif warm | ZXSH uncached | ZXSH warm (mandatory verify) |
+| --- | ---: | ---: | ---: | ---: |
+| Repomod `workflows` | 5541.7 / 541.4 | 278.6 / 33.2 | 1993.5 / 476.0 | 729.7 / 176.5 |
+| Repomod `languages` | 5868.2 / 516.7 | 379.3 / 46.6 | 2080.8 / 476.5 | 860.4 / 176.4 |
+| Buildlib `paths` | 80.7 / 33.1 | 11.1 / 20.9 | 12.0 / 12.5 | 6.7 / 12.5 |
+| Buildlib `aggregate` | 79.2 / 33.1 | 11.0 / 21.3 | 11.8 / 12.5 | 6.0 / 12.5 |
+
+Separated per-stage medians from `ZXSH_PREP_PROFILE_FILE` on Repomod (220 files,
+2,711,816 source bytes, 198,957 exprs, 3,251 funcs, 326,500 IR insts) and
+Buildlib (1 file, 23,184 source bytes, 1,007 exprs, 39 funcs, 1,930 IR insts):
+
+- **Repomod `workflows` uncached:** `discover_load` 157.0 ms, `parse` 367.9 ms,
+  `check` 635.2 ms, `lower` 191.4 ms, `verify` 513.1 ms, `eval` 68.6 ms. Peak
+  RSS progression: `after_load` 204.4 MiB, `after_check` 272.0 MiB, `after_lower`
+  335.3 MiB, `after_verify` 474.0 MiB (+138.7 MiB), `after_eval` 475.9 MiB.
+- **Repomod `workflows` warm verified (`XSH_PREPARED_CACHE=on`):** `cache_read`
+  86.3 ms, `cache_decode` 43.7 ms, `cache_validate` 15.9 ms, **`verify` 501.2 ms**,
+  `eval` 65.2 ms. (`languages`: `cache_read` 86.1 ms, `cache_decode` 43.6 ms,
+  `cache_validate` 15.8 ms, **`verify` 509.4 ms**, `eval` 189.7 ms.)
+- **Buildlib `paths` / `aggregate` warm verified:** `cache_read` 0.61 / 0.57 ms,
+  `cache_decode` 0.30 / 0.31 ms, `cache_validate` 0.05 / 0.05 ms, `verify`
+  2.26 / 2.18 ms, `eval` 0.85 / 0.32 ms. Cold-fill runs in a fresh `$HOME` pay a
+  one-time ~350 ms SHA-256 of the `zxsh` executable to populate `.exe-id-v1`.
+
+**Takeaway:** Mandatory independent `verify.verify` accounts for **68.7% of warm
+CPU** (501.2 ms of 729.7 ms on `workflows`) and **~139 MiB of the 176.5 MiB warm
+RSS** on Repomod. Optimizing `verify.verify` CPU and memory footprint directly
+improves both cold and warm verified execution without compromising the
+verified-IR load boundary.
+
 ### Repeated process baseline
 
 On 2026-12-20 runner `933058e1` used Stuff `3bc0b34c` and Buildlib `57aabfcf`.
