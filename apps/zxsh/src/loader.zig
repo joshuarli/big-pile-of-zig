@@ -39,6 +39,11 @@ pub const File = struct {
     imports: []Target,
 };
 
+pub const ConfigFile = struct {
+    path: []const u8,
+    digest: [32]u8,
+};
+
 pub const Loaded = struct {
     /// The entry is file 0.
     files: []const File,
@@ -48,6 +53,11 @@ pub const Loaded = struct {
     source: source_mod.Source,
     parsed: []const Parsed,
     expr_count: u32,
+    /// `xsht-config.ini` files consulted during module-root discovery.
+    config_files: []const ConfigFile = &.{},
+    /// Probed candidate paths (`xsht-config.ini` or `.xsh`) that were absent
+    /// during module resolution; creating any of them invalidates resolution.
+    absent_paths: []const []const u8 = &.{},
 };
 
 pub const Parsed = struct {
@@ -269,11 +279,13 @@ pub fn load(
     try files.append(arena, .{ .display = display, .import_path = entry_path, .absolute = try identity(arena, io, entry_abs), .text = entry_text, .imports = &.{} });
 
     var search: std.ArrayList([]const u8) = .empty;
+    var config_files: std.ArrayList(ConfigFile) = .empty;
+    var absent_paths: std.ArrayList([]const u8) = .empty;
     if (module_path) |list| {
         var dirs = std.mem.tokenizeScalar(u8, list, ':');
         while (dirs.next()) |dir| try search.append(arena, dir);
     }
-    if (try projectRoots(arena, io, cwd, entry_path, entry_abs, &search)) |message| return .{ .project_error = message };
+    if (try projectRoots(arena, io, cwd, entry_path, entry_abs, &search, &config_files, &absent_paths)) |message| return .{ .project_error = message };
 
     var closure: ParseClosure = .{};
     var next: usize = 0;
@@ -281,7 +293,7 @@ pub fn load(
         const uses = try discoverUses(arena, try closure.parse(arena, &files.items[next]));
         const imports = try arena.alloc(Target, uses.len);
         for (uses, imports) |segments, *target| {
-            target.* = try resolve(arena, io, cwd, &files, next, segments, search.items);
+            target.* = try resolve(arena, io, cwd, &files, next, segments, search.items, &absent_paths);
         }
         files.items[next].imports = imports;
     }
@@ -293,7 +305,10 @@ pub fn load(
     @memset(state, .new);
     if (template) |index| try visit(arena, files.items, state, &order, index);
     try visit(arena, files.items, state, &order, 0);
-    return .{ .loaded = try closure.finish(arena, files.items, order.items) };
+    var loaded = try closure.finish(arena, files.items, order.items);
+    loaded.config_files = config_files.items;
+    loaded.absent_paths = absent_paths.items;
+    return .{ .loaded = loaded };
 }
 
 fn visit(arena: std.mem.Allocator, files: []File, state: anytype, order: *std.ArrayList(u32), index: u32) error{OutOfMemory}!void {
@@ -331,6 +346,7 @@ fn resolve(
     importer: usize,
     segments: []const []const u8,
     search: []const []const u8,
+    absent_paths: *std.ArrayList([]const u8),
 ) Error!Target {
     if (segments.len == 1 and isStandard(segments[0])) return .standard;
     const relative = try std.mem.concat(arena, u8, &.{ try std.mem.join(arena, "/", segments), ".xsh" });
@@ -353,7 +369,10 @@ fn resolve(
         }
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.FileNotFound, error.NotDir => continue,
+            error.FileNotFound, error.NotDir => {
+                try absent_paths.append(arena, path);
+                continue;
+            },
             else => return .{ .read_error = try std.fmt.allocPrint(arena, "`{s}`: {s}", .{ candidate, @errorName(err) }) },
         };
         const display = try diagnosticPath(arena, cwd, candidate);
@@ -386,7 +405,7 @@ pub fn childModulePath(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, en
         while (dirs.next()) |dir| try entries.append(arena, dir);
     }
     var roots: std.ArrayList([]const u8) = .empty;
-    if (try projectRoots(arena, io, cwd, entry_path, try absolute(arena, cwd, entry_path), &roots) == null) {
+    if (try projectRoots(arena, io, cwd, entry_path, try absolute(arena, cwd, entry_path), &roots, null, null) == null) {
         for (roots.items) |root| {
             const full = try absolute(arena, cwd, root);
             if (std.mem.indexOfScalar(u8, full, ':') != null) return null;
@@ -428,7 +447,16 @@ fn absoluteSpelling(arena: std.mem.Allocator, cwd: []const u8, path: []const u8)
 /// The `module_path` roots of the nearest `xsht-config.ini` at or above
 /// `start`, relative to the config's directory; a config without
 /// `module_path` names its own directory.
-fn projectRoots(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, entry: []const u8, entry_abs: []const u8, out: *std.ArrayList([]const u8)) error{OutOfMemory}!?[]const u8 {
+fn projectRoots(
+    arena: std.mem.Allocator,
+    io: std.Io,
+    cwd: []const u8,
+    entry: []const u8,
+    entry_abs: []const u8,
+    out: *std.ArrayList([]const u8),
+    config_files: ?*std.ArrayList(ConfigFile),
+    absent_paths: ?*std.ArrayList([]const u8),
+) error{OutOfMemory}!?[]const u8 {
     var dir = std.fs.path.dirname(entry_abs) orelse "/";
     while (true) {
         const config_path = try std.fs.path.join(arena, &.{ dir, "xsht-config.ini" });
@@ -440,13 +468,21 @@ fn projectRoots(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, entry: []
                 dir;
             const shown_path = try std.fs.path.join(arena, &.{ shown_dir, "xsht-config.ini" });
             const config = std.Io.Dir.cwd().readFileAlloc(io, config_path, arena, .limited(1024 * 1024)) catch |err| switch (err) {
-                error.FileNotFound => return null,
+                error.FileNotFound => {
+                    if (absent_paths) |list| try list.append(arena, config_path);
+                    return null;
+                },
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
                     const message = try std.fmt.allocPrint(arena, "failed to read xsht-config.ini '{s}': {s}", .{ shown_path, @errorName(err) });
                     return message;
                 },
             };
+            if (config_files) |list| {
+                var digest: [32]u8 = undefined;
+                std.crypto.hash.sha2.Sha256.hash(config, &digest, .{});
+                try list.append(arena, .{ .path = try identity(arena, io, config_path), .digest = digest });
+            }
             if (!std.unicode.utf8ValidateSlice(config)) {
                 const message = try std.fmt.allocPrint(arena, "failed to read xsht-config.ini '{s}': stream did not contain valid UTF-8", .{shown_path});
                 return message;
@@ -465,6 +501,8 @@ fn projectRoots(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, entry: []
                     return message;
                 },
             }
+        } else if (absent_paths) |list| {
+            try list.append(arena, config_path);
         }
         const parent = std.fs.path.dirname(dir) orelse return null;
         if (std.mem.eql(u8, parent, dir)) return null;

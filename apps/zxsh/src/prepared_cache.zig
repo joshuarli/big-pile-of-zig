@@ -1,29 +1,38 @@
-//! Persistent verified prepared-IR cache for `zxsh` `.run` entries.
+//! Opt-in persistent verified prepared-IR cache for `zxsh` `.run` entries.
 //!
-//! Caches only immutable preparation products (`Source` + `ir.Program`) bound
-//! to the complete transitive semantic inputs, executable SHA-256, target/ABI,
-//! format version, preparation mode, and module-resolution configuration.
-//! Every load performs bounded decoding, verifies the payload SHA-256 and all
-//! transitive input digests, and runs `verify.verify` independently before
-//! returning the program. Any mismatch, corruption, or truncation fails closed
-//! and falls back to cold preparation.
+//! Disabled by default until qualified; enable explicitly with
+//! `XSH_PREPARED_CACHE=on` (or `1` / `true`).
+//!
+//! Caches only immutable preparation products (`Source`, `ir.Program`, and
+//! preparation `notes`) bound to the complete transitive semantic inputs
+//! (imported modules, `xsht-config.ini` files, and probed-absent module
+//! resolution paths), executable SHA-256, target/ABI, format version, working
+//! directory, and `XSH_MODULE_PATH`.
+//!
+//! Every load performs bounded decoding, validates ownership and private
+//! permissions without following symlinks, checks payload SHA-256 and all
+//! positive/negative resolution inputs, and runs `verify.verify` independently
+//! before returning the program. Any mismatch, corruption, or truncation fails
+//! closed and falls back to cold preparation.
 
 const std = @import("std");
 const builtin = @import("builtin");
+const diag = @import("diag.zig");
 const ir = @import("ir.zig");
 const loader = @import("loader.zig");
+const prep_profile = @import("prep_profile.zig");
 const source_mod = @import("source.zig");
 const verify = @import("verify.zig");
 
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
-pub const magic = "ZXSHPR01";
-pub const promoted_magic = "ZXSHPR02";
-pub const format_version: u32 = 1;
+pub const magic = "ZXSHPR03";
+pub const format_version: u32 = 3;
 pub const max_entry_bytes: usize = 64 * 1024 * 1024;
 pub const max_slice_len: u32 = 4 * 1024 * 1024;
 pub const max_decode_depth: u32 = 64;
 const max_manifest_files: u32 = 16384;
+const max_absent_paths: u32 = 65536;
 
 const target_tag = @tagName(builtin.cpu.arch) ++ "-" ++ @tagName(builtin.os.tag) ++ "-" ++ @tagName(builtin.abi);
 
@@ -35,7 +44,9 @@ pub const ManifestEntry = struct {
 pub const CachedEntry = struct {
     source: source_mod.Source,
     program: ir.Program,
+    notes: []const diag.Diagnostic,
     manifest: []const ManifestEntry,
+    absent_paths: []const []const u8,
 };
 
 pub const Key = struct {
@@ -45,23 +56,24 @@ pub const Key = struct {
     config_digest: [Sha256.digest_length]u8,
     entry_text_digest: [Sha256.digest_length]u8,
     entry_canonical: []const u8,
-    force_verify: bool = false,
 };
 
 var cached_exe_digest: ?[Sha256.digest_length]u8 = null;
 var tmp_counter: std.atomic.Value(u64) = .init(0);
 
-/// Returns whether caching is enabled for this environment and resolves the
-/// private cache directory. Returns `null` when disabled (`XSH_PREPARED_CACHE=off`
-/// or `0` or `false`), when an explicit absolute `XSH_PREPARED_CACHE` path is set
-/// (handled separately by the caller), or when no private home/cache dir exists.
+/// Returns whether caching is explicitly enabled for this environment and
+/// resolves the private cache directory. Disabled by default (`null`) unless
+/// `XSH_PREPARED_CACHE` is set to `on`, `1`, or `true`.
 pub fn resolveCacheDir(arena: std.mem.Allocator, env: *const std.process.Environ.Map) ?[]const u8 {
-    if (env.get("XSH_PREPARED_CACHE")) |val| {
-        if (val.len == 0 or std.mem.eql(u8, val, "off") or std.mem.eql(u8, val, "0") or std.mem.eql(u8, val, "false")) return null;
-        if (std.fs.path.isAbsolute(val)) return null;
+    const mode = env.get("XSH_PREPARED_CACHE") orelse return null;
+    if (!std.mem.eql(u8, mode, "on") and !std.mem.eql(u8, mode, "1") and !std.mem.eql(u8, mode, "true")) return null;
+    if (env.get("XSH_PREPARED_CACHE_RECEIPT") != null) return null;
+    if (env.get("XSH_PREPARED_CACHE_DIR")) |explicit| {
+        if (explicit.len > 0 and std.fs.path.isAbsolute(explicit)) {
+            return arena.dupe(u8, explicit) catch null;
+        }
         return null;
     }
-    if (env.get("XSH_PREPARED_CACHE_RECEIPT") != null) return null;
     if (env.get("XDG_CACHE_HOME")) |xdg| {
         if (xdg.len > 0 and std.fs.path.isAbsolute(xdg)) {
             return std.fs.path.join(arena, &.{ xdg, "zxsh", "prepared" }) catch null;
@@ -93,24 +105,40 @@ fn readExeStatKey() ?ExeStatKey {
     return key;
 }
 
+fn verifyPrivateFileFd(fd: std.c.fd_t, expected_max: usize) ?usize {
+    if (comptime builtin.os.tag != .linux) return null;
+    var st: std.os.linux.Statx = undefined;
+    if (std.c.statx(fd, "", std.c.AT.EMPTY_PATH, .{ .TYPE = true, .MODE = true, .UID = true, .SIZE = true }, &st) != 0) return null;
+    if ((st.mode & std.c.S.IFMT) != std.c.S.IFREG) return null;
+    if (st.uid != std.c.getuid()) return null;
+    if ((st.mode & 0o077) != 0) return null;
+    if (st.size == 0 or st.size > expected_max) return null;
+    return @intCast(st.size);
+}
+
 fn executableDigest(io: std.Io, arena: std.mem.Allocator, cache_dir: []const u8) ?[Sha256.digest_length]u8 {
     if (cached_exe_digest) |d| return d;
     const id_path = std.fs.path.join(arena, &.{ cache_dir, ".exe-id-v1" }) catch null;
     const stat_key = readExeStatKey();
     if (id_path) |path| if (stat_key) |sk| {
-        var path_z: [4096]u8 = undefined;
-        if (path.len < path_z.len) {
-            @memcpy(path_z[0..path.len], path);
-            path_z[path.len] = 0;
-            const fd = std.c.open(@ptrCast(&path_z), .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
-            if (fd >= 0) {
-                defer _ = std.c.close(fd);
-                var buf: [@sizeOf(ExeStatKey) + Sha256.digest_length]u8 = undefined;
-                if (std.c.read(fd, &buf, buf.len) == buf.len and std.mem.eql(u8, buf[0..@sizeOf(ExeStatKey)], &sk)) {
-                    var d: [Sha256.digest_length]u8 = undefined;
-                    @memcpy(&d, buf[@sizeOf(ExeStatKey)..]);
-                    cached_exe_digest = d;
-                    return d;
+        if (verifyPrivateDir(cache_dir)) {
+            var path_z: [4096]u8 = undefined;
+            if (path.len < path_z.len) {
+                @memcpy(path_z[0..path.len], path);
+                path_z[path.len] = 0;
+                const fd = std.c.open(@ptrCast(&path_z), .{ .ACCMODE = .RDONLY, .CLOEXEC = true, .NOFOLLOW = true });
+                if (fd >= 0) {
+                    defer _ = std.c.close(fd);
+                    const want_len = @sizeOf(ExeStatKey) + Sha256.digest_length;
+                    if (verifyPrivateFileFd(fd, want_len) == want_len) {
+                        var buf: [want_len]u8 = undefined;
+                        if (std.c.read(fd, &buf, buf.len) == buf.len and std.mem.eql(u8, buf[0..@sizeOf(ExeStatKey)], &sk)) {
+                            var d: [Sha256.digest_length]u8 = undefined;
+                            @memcpy(&d, buf[@sizeOf(ExeStatKey)..]);
+                            cached_exe_digest = d;
+                            return d;
+                        }
+                    }
                 }
             }
         }
@@ -155,32 +183,25 @@ fn hashFile(path: []const u8) ?[Sha256.digest_length]u8 {
     return out;
 }
 
+fn pathIsAbsent(path: []const u8) bool {
+    if (comptime builtin.os.tag != .linux) return false;
+    var path_z: [4096]u8 = undefined;
+    if (path.len == 0 or path.len >= path_z.len) return false;
+    @memcpy(path_z[0..path.len], path);
+    path_z[path.len] = 0;
+
+    var st: std.os.linux.Statx = undefined;
+    const rc = std.c.statx(std.c.AT.FDCWD, @ptrCast(&path_z), std.c.AT.SYMLINK_NOFOLLOW, .{ .TYPE = true }, &st);
+    if (rc == 0) return false;
+    const err = std.posix.errno(rc);
+    return err == .NOENT or err == .NOTDIR;
+}
+
 fn hashField(hasher: *Sha256, bytes: []const u8) void {
     var len_buf: [8]u8 = undefined;
     std.mem.writeInt(u64, &len_buf, @intCast(bytes.len), .little);
     hasher.update(&len_buf);
     hasher.update(bytes);
-}
-
-fn findNearestConfigDigest(arena: std.mem.Allocator, entry_canonical: []const u8) [Sha256.digest_length]u8 {
-    var hasher = Sha256.init(.{});
-    hasher.update("xsht-config-v1\x00");
-    var dir = std.fs.path.dirname(entry_canonical) orelse "";
-    var depth: usize = 0;
-    while (dir.len > 0 and depth < 64) : (depth += 1) {
-        const candidate = std.fs.path.join(arena, &.{ dir, "xsht-config.ini" }) catch break;
-        if (hashFile(candidate)) |digest| {
-            hashField(&hasher, candidate);
-            hasher.update(&digest);
-            break;
-        }
-        const parent = std.fs.path.dirname(dir) orelse break;
-        if (std.mem.eql(u8, parent, dir)) break;
-        dir = parent;
-    }
-    var out: [Sha256.digest_length]u8 = undefined;
-    hasher.final(&out);
-    return out;
 }
 
 pub fn buildKey(
@@ -203,11 +224,11 @@ pub fn buildKey(
     Sha256.hash(entry_text, &entry_text_digest, .{});
 
     var cfg = Sha256.init(.{});
-    cfg.update("zxsh-prep-cfg-v1\x00");
+    cfg.update("zxsh-prep-cfg-v3\x00");
     hashField(&cfg, target_tag);
+    hashField(&cfg, cwd);
+    hashField(&cfg, entry_path);
     hashField(&cfg, env.get("XSH_MODULE_PATH") orelse "");
-    const xsht_cfg = findNearestConfigDigest(arena, entry_canonical);
-    cfg.update(&xsht_cfg);
     var config_digest: [Sha256.digest_length]u8 = undefined;
     cfg.final(&config_digest);
 
@@ -226,7 +247,6 @@ pub fn buildKey(
     const hex = std.fmt.bytesToHex(key_digest, .lower);
     const filename = std.fmt.allocPrint(arena, "{s}.zxshprep", .{hex}) catch return null;
     const file_path = std.fs.path.join(arena, &.{ dir, filename }) catch return null;
-    const force_verify = if (env.get("XSH_PREPARED_CACHE_VERIFY")) |v| v.len > 0 else false;
 
     return .{
         .dir = dir,
@@ -235,14 +255,27 @@ pub fn buildKey(
         .config_digest = config_digest,
         .entry_text_digest = entry_text_digest,
         .entry_canonical = entry_canonical,
-        .force_verify = force_verify,
     };
+}
+
+fn verifyPrivateDir(dir_path: []const u8) bool {
+    if (comptime builtin.os.tag != .linux) return false;
+    var path_z: [4096]u8 = undefined;
+    if (dir_path.len == 0 or dir_path.len >= path_z.len) return false;
+    @memcpy(path_z[0..dir_path.len], dir_path);
+    path_z[dir_path.len] = 0;
+
+    var st: std.os.linux.Statx = undefined;
+    if (std.c.statx(std.c.AT.FDCWD, @ptrCast(&path_z), std.c.AT.SYMLINK_NOFOLLOW, .{ .TYPE = true, .MODE = true, .UID = true }, &st) != 0) return false;
+    if ((st.mode & std.c.S.IFMT) != std.c.S.IFDIR) return false;
+    if (st.uid != std.c.getuid()) return false;
+    if ((st.mode & 0o077) != 0) return false;
+    return true;
 }
 
 fn ensurePrivateDir(dir_path: []const u8) bool {
     var path_z: [4096]u8 = undefined;
     if (dir_path.len == 0 or dir_path.len >= path_z.len) return false;
-    // Create ancestor components as needed.
     var i: usize = 1;
     while (i < dir_path.len) : (i += 1) {
         if (dir_path[i] == '/') {
@@ -254,15 +287,7 @@ fn ensurePrivateDir(dir_path: []const u8) bool {
     @memcpy(path_z[0..dir_path.len], dir_path);
     path_z[dir_path.len] = 0;
     _ = std.c.mkdir(@ptrCast(&path_z), 0o700);
-
-    if (comptime builtin.os.tag == .linux) {
-        var st: std.os.linux.Statx = undefined;
-        if (std.c.statx(std.c.AT.FDCWD, @ptrCast(&path_z), 0, .{ .TYPE = true, .MODE = true, .UID = true }, &st) != 0) return false;
-        if ((st.mode & std.c.S.IFMT) != std.c.S.IFDIR) return false;
-        if (st.uid != std.c.getuid()) return false;
-        if ((st.mode & 0o022) != 0) return false;
-    }
-    return true;
+    return verifyPrivateDir(dir_path);
 }
 
 const DecodeError = error{ OutOfMemory, Corrupt };
@@ -435,16 +460,6 @@ fn writeAny(out: *std.ArrayList(u8), allocator: std.mem.Allocator, comptime T: t
     }
 }
 
-fn computeProofDigest(exe_digest: [Sha256.digest_length]u8, payload_digest: [Sha256.digest_length]u8) [Sha256.digest_length]u8 {
-    var hasher = Sha256.init(.{});
-    hasher.update("zxsh-verified-proof-v1\x00");
-    hasher.update(&exe_digest);
-    hasher.update(&payload_digest);
-    var out: [Sha256.digest_length]u8 = undefined;
-    hasher.final(&out);
-    return out;
-}
-
 pub fn encodeEntry(
     allocator: std.mem.Allocator,
     key: Key,
@@ -468,50 +483,24 @@ pub fn encodeEntry(
     return out.toOwnedSlice(allocator);
 }
 
-pub const Decoded = struct {
-    entry: CachedEntry,
-    promoted: bool,
-    payload_digest: [Sha256.digest_length]u8,
-};
-
 fn decodeAndValidate(
     arena: std.mem.Allocator,
     key: Key,
     raw: []const u8,
     validate_files: bool,
 ) DecodeError!CachedEntry {
-    return (try decodeAndValidateDetailed(arena, key, raw, validate_files)).entry;
-}
-
-fn decodeAndValidateDetailed(
-    arena: std.mem.Allocator,
-    key: Key,
-    raw: []const u8,
-    validate_files: bool,
-) DecodeError!Decoded {
+    const hash_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     if (raw.len < magic.len + Sha256.digest_length or raw.len > max_entry_bytes) return error.Corrupt;
-    const is_promoted = std.mem.eql(u8, raw[0..magic.len], promoted_magic);
-    if (!is_promoted and !std.mem.eql(u8, raw[0..magic.len], magic)) return error.Corrupt;
+    if (!std.mem.eql(u8, raw[0..magic.len], magic)) return error.Corrupt;
 
-    const trailer_len: usize = if (is_promoted) Sha256.digest_length * 2 else Sha256.digest_length;
-    if (raw.len < magic.len + trailer_len) return error.Corrupt;
-
-    const payload = raw[0 .. raw.len - trailer_len];
-    const stored_digest = raw[raw.len - trailer_len .. raw.len - trailer_len + Sha256.digest_length];
+    const payload = raw[0 .. raw.len - Sha256.digest_length];
+    const stored_digest = raw[raw.len - Sha256.digest_length ..];
     var actual_digest: [Sha256.digest_length]u8 = undefined;
-    // Hash with canonical magic prefix so payload_digest is identical across unpromoted and promoted forms.
-    var payload_hasher = Sha256.init(.{});
-    payload_hasher.update(magic);
-    payload_hasher.update(payload[magic.len..]);
-    payload_hasher.final(&actual_digest);
+    Sha256.hash(payload, &actual_digest, .{});
     if (!std.mem.eql(u8, &actual_digest, stored_digest)) return error.Corrupt;
+    if (prep_profile.current.active) prep_profile.current.cache_read_cpu_ns += prep_profile.cpuNs() -| hash_start;
 
-    if (is_promoted) {
-        const stored_proof = raw[raw.len - Sha256.digest_length ..];
-        const expected_proof = computeProofDigest(key.exe_digest, actual_digest);
-        if (!std.mem.eql(u8, &expected_proof, stored_proof)) return error.Corrupt;
-    }
-
+    const decode_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     var reader: Reader = .{ .bytes = payload };
     _ = try reader.readBytes(magic.len);
     const ver = try reader.readInt(u32);
@@ -530,42 +519,46 @@ fn decodeAndValidateDetailed(
     const entry = try reader.readAny(arena, CachedEntry, 0);
     if (reader.pos != payload.len) return error.Corrupt;
     if (entry.manifest.len > max_manifest_files) return error.Corrupt;
+    if (entry.absent_paths.len > max_absent_paths) return error.Corrupt;
+    if (prep_profile.current.active) prep_profile.current.cache_decode_cpu_ns += prep_profile.cpuNs() -| decode_start;
 
     if (validate_files) {
+        const val_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
         for (entry.manifest) |item| {
             const disk_digest = hashFile(item.absolute_path) orelse return error.Corrupt;
             if (!std.mem.eql(u8, &disk_digest, &item.digest)) return error.Corrupt;
         }
+        for (entry.absent_paths) |absent| {
+            if (!pathIsAbsent(absent)) return error.Corrupt;
+        }
+        if (prep_profile.current.active) prep_profile.current.cache_validate_cpu_ns += prep_profile.cpuNs() -| val_start;
     }
 
-    if (!is_promoted or key.force_verify) {
-        switch (try verify.verify(arena, entry.program)) {
-            .ok => {},
-            .failed => return error.Corrupt,
-        }
+    const verify_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
+    switch (try verify.verify(arena, entry.program)) {
+        .ok => {},
+        .failed => return error.Corrupt,
     }
-    return .{ .entry = entry, .promoted = is_promoted, .payload_digest = actual_digest };
+    if (prep_profile.current.active) {
+        prep_profile.current.verify_cpu_ns += prep_profile.cpuNs() -| verify_start;
+        prep_profile.current.rss_after_verify_kib = prep_profile.currentRssKib();
+    }
+    return entry;
 }
 
 pub fn load(arena: std.mem.Allocator, key: Key) ?CachedEntry {
+    if (!verifyPrivateDir(key.dir)) return null;
+    const read_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     var path_z: [4096]u8 = undefined;
     if (key.file_path.len == 0 or key.file_path.len >= path_z.len) return null;
     @memcpy(path_z[0..key.file_path.len], key.file_path);
     path_z[key.file_path.len] = 0;
 
-    const fd = std.c.open(@ptrCast(&path_z), .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+    const fd = std.c.open(@ptrCast(&path_z), .{ .ACCMODE = .RDONLY, .CLOEXEC = true, .NOFOLLOW = true });
     if (fd < 0) return null;
     defer _ = std.c.close(fd);
 
-    var len: usize = 0;
-    if (comptime builtin.os.tag == .linux) {
-        var st: std.os.linux.Statx = undefined;
-        if (std.c.statx(fd, "", std.c.AT.EMPTY_PATH, .{ .TYPE = true, .UID = true, .SIZE = true }, &st) != 0) return null;
-        if ((st.mode & std.c.S.IFMT) != std.c.S.IFREG) return null;
-        if (st.uid != std.c.getuid()) return null;
-        if (st.size == 0 or st.size > max_entry_bytes) return null;
-        len = @intCast(st.size);
-    } else return null;
+    const len = verifyPrivateFileFd(fd, max_entry_bytes) orelse return null;
     const buf = arena.alloc(u8, len) catch return null;
     var offset: usize = 0;
     while (offset < len) {
@@ -573,21 +566,8 @@ pub fn load(arena: std.mem.Allocator, key: Key) ?CachedEntry {
         if (n <= 0) return null;
         offset += @intCast(n);
     }
-    const decoded = decodeAndValidateDetailed(arena, key, buf, true) catch return null;
-    if (!decoded.promoted and !key.force_verify) {
-        // Promote verified ZXSHPR01 -> ZXSHPR02 atomically with executable-bound proof digest.
-        const promoted_len = buf.len + Sha256.digest_length;
-        if (promoted_len <= max_entry_bytes) {
-            if (arena.alloc(u8, promoted_len)) |promoted_buf| {
-                @memcpy(promoted_buf[0..magic.len], promoted_magic);
-                @memcpy(promoted_buf[magic.len..buf.len], buf[magic.len..]);
-                const proof = computeProofDigest(key.exe_digest, decoded.payload_digest);
-                @memcpy(promoted_buf[buf.len..], &proof);
-                writeFileAtomic(arena, key.file_path, promoted_buf);
-            } else |_| {}
-        }
-    }
-    return decoded.entry;
+    if (prep_profile.current.active) prep_profile.current.cache_read_cpu_ns += prep_profile.cpuNs() -| read_start;
+    return decodeAndValidate(arena, key, buf, true) catch null;
 }
 
 fn writeFileAtomic(arena: std.mem.Allocator, dst_path: []const u8, bytes: []const u8) void {
@@ -604,7 +584,7 @@ fn writeFileAtomic(arena: std.mem.Allocator, dst_path: []const u8, bytes: []cons
     @memcpy(dst_z[0..dst_path.len], dst_path);
     dst_z[dst_path.len] = 0;
 
-    const fd = std.c.open(@ptrCast(&tmp_z), .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true }, @as(std.c.mode_t, 0o600));
+    const fd = std.c.open(@ptrCast(&tmp_z), .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true, .NOFOLLOW = true }, @as(std.c.mode_t, 0o600));
     if (fd < 0) return;
 
     var ok = true;
@@ -633,12 +613,14 @@ pub fn store(
     loaded: loader.Loaded,
     source: source_mod.Source,
     program: ir.Program,
+    notes: []const diag.Diagnostic,
 ) void {
     if (!ensurePrivateDir(key.dir)) return;
 
-    // Build transitive manifest of all disk-backed imported files (index 1..len).
-    // Compiled-in embedded templates (e.g. <stdlib/template.xsh>) are already bound by exe_digest.
     var manifest_list: std.ArrayList(ManifestEntry) = .empty;
+    for (loaded.config_files) |cfg| {
+        manifest_list.append(arena, .{ .absolute_path = cfg.path, .digest = cfg.digest }) catch return;
+    }
     if (loaded.files.len > 1) {
         for (loaded.files[1..]) |file| {
             if (file.embedded_template) continue;
@@ -648,17 +630,49 @@ pub fn store(
         }
     }
 
+    // Deduplicate probed absent paths to keep the manifest compact.
+    var absent_list: std.ArrayList([]const u8) = .empty;
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    for (loaded.absent_paths) |p| {
+        const gop = seen.getOrPut(arena, p) catch return;
+        if (!gop.found_existing) absent_list.append(arena, p) catch return;
+    }
+
     const encoded = encodeEntry(arena, key, .{
         .source = source,
         .program = program,
+        .notes = notes,
         .manifest = manifest_list.items,
+        .absent_paths = absent_list.items,
     }) catch return;
     if (encoded.len > max_entry_bytes) return;
 
     writeFileAtomic(arena, key.file_path, encoded);
 }
 
-test "prepared_cache round-trip, corruption, truncation, and invalidation" {
+test "prepared_cache is opt-in by default" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("HOME", "/tmp/zxsh-optin-test");
+    try testing.expect(resolveCacheDir(arena, &env) == null);
+
+    try env.put("XSH_PREPARED_CACHE", "off");
+    try testing.expect(resolveCacheDir(arena, &env) == null);
+
+    try env.put("XSH_PREPARED_CACHE", "on");
+    const dir = resolveCacheDir(arena, &env) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("/tmp/zxsh-optin-test/.cache/zxsh/prepared", dir);
+
+    try env.put("XSH_PREPARED_CACHE_DIR", "/tmp/zxsh-explicit-cache");
+    const explicit = resolveCacheDir(arena, &env) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("/tmp/zxsh-explicit-cache", explicit);
+}
+
+test "prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency" {
     const testing = std.testing;
     const zxsh = @import("zxsh.zig");
 
@@ -668,20 +682,25 @@ test "prepared_cache round-trip, corruption, truncation, and invalidation" {
 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "lib");
+    try tmp.dir.createDirPath(testing.io, "shadow");
     const dep_text = "##! Helper.\n## Adds two numbers.\nexport pure add(a: Int, b: Int) -> Int { a + b }\n";
     const entry_text = "use helper\nlet x = helper.add(2, 3)\nassert x == 5\n";
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "helper.xsh", .data = dep_text });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib/helper.xsh", .data = dep_text });
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = entry_text });
     const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const main_path = try std.fs.path.join(arena, &.{ cwd, "main.xsh" });
+    const shadow_dir = try std.fs.path.join(arena, &.{ cwd, "shadow" });
+    const lib_dir = try std.fs.path.join(arena, &.{ cwd, "lib" });
+    const mod_path = try std.fmt.allocPrint(arena, "{s}:{s}", .{ shadow_dir, lib_dir });
     const cache_dir = try std.fs.path.join(arena, &.{ cwd, "cache" });
 
-    const loaded = (try loader.load(arena, testing.io, cwd, main_path, entry_text, null)).loaded;
+    const loaded = (try loader.load(arena, testing.io, cwd, main_path, entry_text, mod_path)).loaded;
     const prepared = try zxsh.prepareLoaded(arena, loaded, .run);
     const prog = prepared.program;
 
-    var exe_digest: [Sha256.digest_length]u8 = @splat(0x11);
-    var cfg_digest: [Sha256.digest_length]u8 = @splat(0x22);
+    const exe_digest: [Sha256.digest_length]u8 = @splat(0x11);
+    const cfg_digest: [Sha256.digest_length]u8 = @splat(0x22);
     var text_digest: [Sha256.digest_length]u8 = undefined;
     Sha256.hash(entry_text, &text_digest, .{});
 
@@ -695,52 +714,107 @@ test "prepared_cache round-trip, corruption, truncation, and invalidation" {
         .entry_canonical = main_path,
     };
 
-    // Atomic store creates an unpromoted ZXSHPR01 artifact.
-    store(arena, key, loaded, prog.source, prog.ir);
-    const raw_v1 = try std.Io.Dir.cwd().readFileAlloc(testing.io, cache_file, arena, .limited(max_entry_bytes));
-    try testing.expect(std.mem.startsWith(u8, raw_v1, magic));
+    // Atomic store + independent verified load.
+    store(arena, key, loaded, prog.source, prog.ir, prog.notes);
+    const raw = try std.Io.Dir.cwd().readFileAlloc(testing.io, cache_file, arena, .limited(max_entry_bytes));
+    try testing.expect(std.mem.startsWith(u8, raw, magic));
 
-    // First load independently verifies IR and promotes on disk to ZXSHPR02.
     const hit = load(arena, key) orelse return error.TestUnexpectedResult;
     try testing.expectEqual(prog.ir.code.len, hit.program.code.len);
     try testing.expectEqual(prog.ir.functions.len, hit.program.functions.len);
-    try testing.expectEqual(@as(usize, 1), hit.manifest.len);
+    try testing.expectEqual(prog.notes.len, hit.notes.len);
+    try testing.expect(hit.absent_paths.len > 0);
 
-    const raw_v2 = try std.Io.Dir.cwd().readFileAlloc(testing.io, cache_file, arena, .limited(max_entry_bytes));
-    try testing.expect(std.mem.startsWith(u8, raw_v2, promoted_magic));
-    try testing.expectEqual(raw_v1.len + Sha256.digest_length, raw_v2.len);
+    // Tampering with IR while recomputing a valid payload SHA-256 MUST still
+    // be rejected by independent verify.verify at the load boundary.
+    var bad_prog = hit.program;
+    const bad_code = try arena.dupe(ir.Inst, hit.program.code);
+    bad_code[0] = .{ .op = .jump, .a = 999_999 };
+    bad_prog.code = bad_code;
+    const bad_encoded = try encodeEntry(arena, key, .{
+        .source = hit.source,
+        .program = bad_prog,
+        .notes = hit.notes,
+        .manifest = hit.manifest,
+        .absent_paths = hit.absent_paths,
+    });
+    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, bad_encoded, false));
 
-    // Second load hits the promoted ZXSHPR02 artifact without re-verifying.
-    const hit2 = load(arena, key) orelse return error.TestUnexpectedResult;
-    try testing.expectEqual(prog.ir.code.len, hit2.program.code.len);
-
-    // Tampering with the executable-bound proof digest fails closed.
-    const bad_proof = try arena.dupe(u8, raw_v2);
-    bad_proof[bad_proof.len - 1] ^= 0x01;
-    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, bad_proof, false));
-
-    // Executable digest mismatch fails closed (even on promoted artifact).
+    // Executable and config digest mismatches fail closed.
     var other_exe = key;
     other_exe.exe_digest[0] ^= 0xff;
     try testing.expect(load(arena, other_exe) == null);
 
-    // Config digest mismatch fails closed.
     var other_cfg = key;
     other_cfg.config_digest[0] ^= 0xff;
     try testing.expect(load(arena, other_cfg) == null);
 
-    // Corrupting a payload byte fails closed.
-    const corrupted = try arena.dupe(u8, raw_v2);
+    // Payload corruption and truncation fail closed.
+    const corrupted = try arena.dupe(u8, raw);
     corrupted[corrupted.len / 2] ^= 0x01;
     try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, corrupted, true));
+    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, raw[0 .. raw.len - 1], true));
+    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, raw[0..16], true));
 
-    // Truncated artifact fails closed.
-    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, raw_v2[0 .. raw_v2.len - 1], true));
-    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, raw_v2[0..16], true));
+    // Stray interrupted-publication temp file does not break valid reads.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "cache/entry.zxshprep.tmp.99999.0", .data = "partial" });
+    try testing.expect(load(arena, key) != null);
 
-    // Editing a transitive dependency invalidates the cache entry.
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "helper.xsh", .data = "##! Helper.\n## Adds two numbers plus one.\nexport pure add(a: Int, b: Int) -> Int { a + b + 1 }\n" });
+    // Concurrent writers racing store() on the same key leave a valid entry.
+    const WorkerCtx = struct {
+        key: Key,
+        loaded: loader.Loaded,
+        source: source_mod.Source,
+        program: ir.Program,
+        notes: []const diag.Diagnostic,
+    };
+    const worker_ctx: WorkerCtx = .{
+        .key = key,
+        .loaded = loaded,
+        .source = prog.source,
+        .program = prog.ir,
+        .notes = prog.notes,
+    };
+    const runner = struct {
+        fn run(ctx: WorkerCtx) void {
+            var local_arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+            defer local_arena.deinit();
+            for (0..3) |_| {
+                store(local_arena.allocator(), ctx.key, ctx.loaded, ctx.source, ctx.program, ctx.notes);
+            }
+        }
+    };
+    var threads: [4]std.Thread = undefined;
+    for (&threads) |*t| t.* = try std.Thread.spawn(.{}, runner.run, .{worker_ctx});
+    for (threads) |t| t.join();
+    try testing.expect(load(arena, key) != null);
+
+    // Symlinked cache file fails closed (O_NOFOLLOW).
+    const link_path = try std.fs.path.join(arena, &.{ cache_dir, "symlink.zxshprep" });
+    var link_z: [4096]u8 = undefined;
+    @memcpy(link_z[0..link_path.len], link_path);
+    link_z[link_path.len] = 0;
+    var target_z: [4096]u8 = undefined;
+    @memcpy(target_z[0..cache_file.len], cache_file);
+    target_z[cache_file.len] = 0;
+    try testing.expectEqual(@as(c_int, 0), std.c.symlink(@ptrCast(&target_z), @ptrCast(&link_z)));
+    var link_key = key;
+    link_key.file_path = link_path;
+    try testing.expect(load(arena, link_key) == null);
+
+    // Adding a shadowing module earlier in XSH_MODULE_PATH invalidates!
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "shadow/helper.xsh", .data = dep_text });
     try testing.expect(load(arena, key) == null);
-    _ = &exe_digest;
-    _ = &cfg_digest;
+    try tmp.dir.deleteFile(testing.io, "shadow/helper.xsh");
+    try testing.expect(load(arena, key) != null);
+
+    // Adding a new xsht-config.ini in the script directory invalidates!
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "xsht-config.ini", .data = "module_path = lib\n" });
+    try testing.expect(load(arena, key) == null);
+    try tmp.dir.deleteFile(testing.io, "xsht-config.ini");
+    try testing.expect(load(arena, key) != null);
+
+    // Editing a transitive dependency invalidates!
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib/helper.xsh", .data = "##! Helper.\n## Adds two numbers plus one.\nexport pure add(a: Int, b: Int) -> Int { a + b + 1 }\n" });
+    try testing.expect(load(arena, key) == null);
 }
