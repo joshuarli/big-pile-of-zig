@@ -116,11 +116,9 @@ pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const s
     else
         null;
     if (cache_key) |key| {
-        const hit_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
         if (prepared_cache.load(arena, key)) |cached| {
             if (prep_profile.current.active) {
                 prep_profile.current.cache_status = "hit";
-                prep_profile.current.verify_cpu_ns += prep_profile.cpuNs() -| hit_start;
                 prep_profile.current.files = cached.manifest.len + 1;
                 prep_profile.current.source_bytes = cached.source.text.len;
                 prep_profile.current.funcs = cached.program.functions.len;
@@ -129,9 +127,8 @@ pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const s
                 prep_profile.current.ir_strings = cached.program.strings.len;
                 prep_profile.current.ir_spans = cached.program.spans.len;
                 prep_profile.current.ir_extra = cached.program.extra.len;
-                prep_profile.current.rss_after_verify_kib = prep_profile.currentRssKib();
             }
-            return .{ .prepared = .{ .program = .{ .source = cached.source, .ir = cached.program, .notes = &.{} } } };
+            return .{ .prepared = .{ .program = .{ .source = cached.source, .ir = cached.program, .notes = cached.notes } } };
         }
         if (prep_profile.current.active) prep_profile.current.cache_status = "miss";
     }
@@ -152,7 +149,7 @@ pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const s
             const result = try prepareLoadedAnalyzed(arena, loaded, purpose, analysis);
             if (cache_key) |key| {
                 if (result == .program) {
-                    prepared_cache.store(arena, key, loaded, result.program.source, result.program.ir);
+                    prepared_cache.store(arena, key, loaded, result.program.source, result.program.ir, result.program.notes);
                 }
             }
             break :blk .{ .prepared = result };

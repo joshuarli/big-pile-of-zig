@@ -13,6 +13,9 @@ pub const Profile = struct {
     check_cpu_ns: u64 = 0,
     lower_cpu_ns: u64 = 0,
     verify_cpu_ns: u64 = 0,
+    cache_read_cpu_ns: u64 = 0,
+    cache_decode_cpu_ns: u64 = 0,
+    cache_validate_cpu_ns: u64 = 0,
     eval_cpu_ns: u64 = 0,
     total_cpu_ns: u64 = 0,
     total_wall_ns: u64 = 0,
@@ -108,7 +111,7 @@ pub fn finish(start_cpu: u64, start_wall: u64) void {
     var out_buf: [2048]u8 = undefined;
     const line = std.fmt.bufPrint(
         &out_buf,
-        "{{\"cache_status\":\"{s}\",\"discover_load_cpu_ns\":{d},\"parse_cpu_ns\":{d},\"check_cpu_ns\":{d},\"lower_cpu_ns\":{d},\"verify_cpu_ns\":{d},\"eval_cpu_ns\":{d},\"total_cpu_ns\":{d},\"total_wall_ns\":{d},\"files\":{d},\"source_bytes\":{d},\"exprs\":{d},\"funcs\":{d},\"ir_insts\":{d},\"ir_types\":{d},\"ir_strings\":{d},\"ir_spans\":{d},\"ir_extra\":{d},\"rss_after_load_kib\":{d},\"rss_after_check_kib\":{d},\"rss_after_lower_kib\":{d},\"rss_after_verify_kib\":{d},\"rss_after_eval_kib\":{d},\"peak_rss_kib\":{d}}}\n",
+        "{{\"cache_status\":\"{s}\",\"discover_load_cpu_ns\":{d},\"parse_cpu_ns\":{d},\"check_cpu_ns\":{d},\"lower_cpu_ns\":{d},\"verify_cpu_ns\":{d},\"cache_read_cpu_ns\":{d},\"cache_decode_cpu_ns\":{d},\"cache_validate_cpu_ns\":{d},\"eval_cpu_ns\":{d},\"total_cpu_ns\":{d},\"total_wall_ns\":{d},\"files\":{d},\"source_bytes\":{d},\"exprs\":{d},\"funcs\":{d},\"ir_insts\":{d},\"ir_types\":{d},\"ir_strings\":{d},\"ir_spans\":{d},\"ir_extra\":{d},\"rss_after_load_kib\":{d},\"rss_after_check_kib\":{d},\"rss_after_lower_kib\":{d},\"rss_after_verify_kib\":{d},\"rss_after_eval_kib\":{d},\"peak_rss_kib\":{d}}}\n",
         .{
             current.cache_status,
             current.discover_load_cpu_ns,
@@ -116,6 +119,9 @@ pub fn finish(start_cpu: u64, start_wall: u64) void {
             current.check_cpu_ns,
             current.lower_cpu_ns,
             current.verify_cpu_ns,
+            current.cache_read_cpu_ns,
+            current.cache_decode_cpu_ns,
+            current.cache_validate_cpu_ns,
             current.eval_cpu_ns,
             current.total_cpu_ns,
             current.total_wall_ns,
