@@ -117,6 +117,7 @@ pub const Call = enum(u32) {
     unix_close_fd,
     unix_read_fd,
     unix_write_fd,
+    unix_write_all_fd,
     unix_seek_fd,
     unix_fd_info,
     unix_redirect_fd,
@@ -1278,6 +1279,10 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "max_bytes", .arg = .int },
     } },
     .unix_write_fd = .{ .owner = .module, .module = "unix", .name = "write_fd", .output = .int, .effects = descriptor_io, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .unix_write_all_fd = .{ .owner = .module, .module = "unix", .name = "write_all_fd", .output = .unit, .effects = descriptor_io, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "data", .arg = .bytes },
     } },

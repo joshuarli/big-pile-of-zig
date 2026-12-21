@@ -15477,10 +15477,11 @@ const Machine = struct {
                 };
                 return self.rootObservationRecord(result_type, &values);
             },
-            .unix_read_fd, .unix_write_fd, .unix_seek_fd => {
+            .unix_read_fd, .unix_write_fd, .unix_write_all_fd, .unix_seek_fd => {
                 const kind: []const u8 = switch (call) {
                     .unix_read_fd => "unix-read-fd",
                     .unix_write_fd => "unix-write-fd",
+                    .unix_write_all_fd => "unix-write-all-fd",
                     else => "unix-seek-fd",
                 };
                 const fd = switch (try self.hostDescriptor(args.int(0), kind, "fd must be non-negative", kind, span)) {
@@ -15518,6 +15519,32 @@ const Machine = struct {
                             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
                             return self.successValue(.{ .int = count });
                         }
+                    },
+                    .unix_write_all_fd => {
+                        const original = args.get(1).?.bytes.bytes;
+                        var remaining: []const u8 = if (original.len == 0) "" else if (isDirectDescriptor(fd)) blk: {
+                            const aligned = try scratch.alignedAlloc(u8, direct_io_alignment, original.len);
+                            @memcpy(aligned, original);
+                            break :blk aligned;
+                        } else original;
+                        while (remaining.len != 0) {
+                            try self.checkTestDeadline();
+                            const chunk = remaining[0..@min(remaining.len, std.math.maxInt(isize))];
+                            const count = std.c.write(fd, chunk.ptr, chunk.len);
+                            const code = std.posix.errno(count);
+                            if (code == .INTR) continue;
+                            if (code == .AGAIN) {
+                                var pfd = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.OUT, .revents = 0 }};
+                                const prc = std.c.poll(&pfd, 1, 50);
+                                const pcode = std.posix.errno(prc);
+                                if (pcode != .SUCCESS and pcode != .INTR) return self.hostFailure(kind, null, pcode, span);
+                                continue;
+                            }
+                            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                            if (count == 0) return self.failureValue("the descriptor accepted no bytes", kind, span);
+                            remaining = remaining[@intCast(count)..];
+                        }
+                        return .{ .result_ok = null };
                     },
                     else => {
                         const offset = args.int(1);

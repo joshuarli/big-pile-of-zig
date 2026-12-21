@@ -24977,3 +24977,21 @@ test "semantic families: fs.rewrite_locked, json write options, and ErrorFamily/
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "unix.write_all_fd writes complete payload to an open descriptor" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let root = fs.tempdir()?
+        \\defer { let _ = root.close() }
+        \\let file = root.host_path()? / "fd.bin"
+        \\file.write("")?
+        \\let fd = unix.open_fd(file, write: true)?
+        \\unix.write_all_fd(fd, b"hello unix write_all_fd")?
+        \\unix.close_fd(fd)?
+        \\assert file.read_text()? == "hello unix write_all_fd"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
