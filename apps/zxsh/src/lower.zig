@@ -8299,6 +8299,8 @@ const Lowerer = struct {
                     const slot = try self.temp(ty);
                     if (self.facts.table.view().isUnion(subject_type)) {
                         try self.emit(.{ .op = .unwrap, .a = slot, .b = subject, .span = try self.span(arm.type_pattern.?.span) });
+                    } else if (self.facts.table.desc(subject_type) == .failure and self.facts.table.desc(ty) == .error_family) {
+                        try self.emit(.{ .op = .result_error_value, .a = slot, .b = subject, .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
                     } else if (schema_match) |checked| {
                         try self.emit(.{ .op = .result_value, .a = slot, .b = checked, .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
                     } else {

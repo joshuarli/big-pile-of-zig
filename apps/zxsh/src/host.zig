@@ -17,6 +17,7 @@ pub const Call = enum(u32) {
     fs_stat,
     fs_lock,
     fs_unlock,
+    fs_rewrite_locked,
     fs_tempdir,
     root_close,
     root_path,
@@ -927,6 +928,10 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .fs_unlock = .{ .owner = .module, .module = "fs", .name = "unlock", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "lock", .arg = .fs_lock },
+    } },
+    .fs_rewrite_locked = .{ .owner = .module, .module = "fs", .name = "rewrite_locked", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "lock", .arg = .fs_lock },
+        .{ .name = "data", .arg = .bytes },
     } },
     .fs_tempdir = .{ .owner = .module, .module = "fs", .name = "tempdir", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{} },
     .root_close = .{ .owner = .root_method, .module = "FsRoot", .name = "close", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
@@ -2356,6 +2361,9 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "path", .arg = .path },
         .{ .name = "value", .arg = .json_value },
         .{ .name = "pretty", .arg = .bool, .optional = true },
+        .{ .name = "ensure_ascii", .arg = .bool, .optional = true },
+        .{ .name = "spaced", .arg = .bool, .optional = true },
+        .{ .name = "field_order", .arg = .str_list, .optional = true },
     } },
     .shlex_quote = .{ .owner = .module, .module = "shlex", .name = "quote", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "value", .arg = .str }} },
     .shlex_split = .{ .owner = .module, .module = "shlex", .name = "split", .output = .str_list, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
@@ -2376,7 +2384,12 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .mime_lookup_path = .{ .owner = .module, .module = "mime", .name = "lookup_path", .output = .mime_info, .fallible = false, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .mime_parse = .{ .owner = .module, .module = "mime", .name = "parse", .output = .mime_parse, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "value", .arg = .str }} },
     .json_encode_lines = .{ .owner = .module, .module = "json", .name = "encode_lines", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "values", .arg = .any_list }} },
-    .json_write_lines = .{ .owner = .module, .module = "json", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "values", .arg = .json_list } } },
+    .json_write_lines = .{ .owner = .module, .module = "json", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "values", .arg = .json_list },
+        .{ .name = "ensure_ascii", .arg = .bool, .optional = true },
+        .{ .name = "field_order", .arg = .str_list, .optional = true },
+    } },
     .toml_declared_keys = .{ .owner = .module, .module = "toml", .name = "declared_keys", .output = .str_list, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "path", .arg = .str_list, .optional = true } } },
     .toml_decode = .{ .owner = .module, .module = "toml", .name = "decode", .output = .any, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .toml_encode = .{ .owner = .module, .module = "toml", .name = "encode", .output = .str, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{
