@@ -2,7 +2,131 @@
 
 ## Status
 
-Paused 2026-12-20. Resume with [Upstream convergence](#upstream-convergence-2026-12-19) and [Working the campaign](#working-the-campaign). ZXSH targets `6aa5a740` on native Linux x86-64 musl first. Z5–Z7 remain open. The Zig ownership consumer lane stays paused. BPOZ-328 tracks the remaining reference sandbox failure.
+Paused 2026-12-20. On unpause, start with [Immediate resume priorities](#immediate-resume-priorities-2026-12-20), then [Upstream convergence](#upstream-convergence-2026-12-19) and [Working the campaign](#working-the-campaign). ZXSH targets `6aa5a740` on native Linux x86-64 musl first. Z5–Z7 remain open. The Zig ownership consumer lane stays paused. BPOZ-328 tracks the remaining reference sandbox failure.
+
+### Immediate resume priorities (2026-12-20)
+
+**Owner direction for resumption.** Keep the campaign paused until the owner
+unpauses it. On resumption, this section takes precedence over the default
+ticket order and earlier broad performance deferral. Native Linux x86-64
+musl remains the first delivery target; the Zig ownership consumer lane
+remains paused. Rust XSH remains the production default.
+
+1. **P0: restore green main.** Reproduce the M1 supervisor failure on the
+   last green revision and current main on native Linux; isolate
+   `0ecf7a20` rather than assuming it caused the failure. Distinguish a
+   real wait/reap/cancellation defect from the test's timing assumption.
+   Prefer deterministic synchronization that proves overlap. Do not relax
+   the assertion, extend a deadline to hide the defect, or retry until
+   green. Require M1 on amd64 and arm64 and exact-head green CI.
+2. **P1: land the parked typed batch.** Restore the fixture and retained
+   reference using the instructions below. Rebase `lane/zx-typed-batch`
+   over green main; resolve the lost host-trace ID and all native and
+   paired differences listed below. Evaluate `lane/zx-guarded254` on top
+   using focused differential tests before integrating it. Require two
+   complete qualifying native runs, all applicable paired cases and
+   sweep observations matching, no spurious passes or lost protected IDs,
+   reviewed frontier changes, unchanged Buildlib and all 1,396 Repomod
+   cases passing. Promote only reproducible gains with all three artifact
+   digests verified. The exploratory 16,418 count is not a baseline.
+3. **P1: close semantic families, not individual fixtures.** Prioritize
+   dynamic module signatures (including the 140-case system-report
+   workload), match typing, typed callable boundaries, Result payloads
+   and structured data shapes. Follow first-cause checker failures and
+   nested refusals; keep jq and profiling cases unsupported until they
+   genuinely execute. Recompute the family inventory after integration;
+   overlapping family counts are not additive. Use the committed
+   15,938/17,829 baseline until the next promotion.
+
+### Immediate parallel lane: preparation efficiency
+
+Preparation optimization is now explicitly in scope upon resumption,
+independently of compatibility closure. Broad runtime micro-optimization,
+AoT/JIT, new compiler backends and architectural rewrites remain deferred.
+Do not wait for all unsupported native cases to close before measuring
+preparation. Use a separate worktree; keep benchmark runs off contended
+hosts and coordinate changes to shared checker, IR, verifier and evaluator
+interfaces with the compatibility coordinator. The coordinator owns
+shared contracts and integration; use existing orchestration and small,
+verified merges rather than a new coordination system.
+
+**Evidence.** The [published trial comparison](zxsh-fleet.md) at
+`9a0a858d` against production Rust dist at `6aa5a740` reports 2.66 versus
+1.33 operations per CPU-second cold, but 2.66 versus 21.53 warm (about
+8.1x more CPU for ZXSH). Warm Repomod workflow inventory consumes 730.14
+ms CPU and 476.26 MiB peak RSS in ZXSH versus 77.18 ms and 28.44 MiB in
+Rust; language tags consume 764.19 ms and 476.10 MiB versus 102.30 ms and
+45.81 MiB. The separate checker-only probe takes 741–766 ms CPU and
+472–474 MiB RSS; empty launches use under 1 ms CPU. Preparation is the
+leading hypothesis, not yet a measured allocation/stage breakdown. The
+two Repomod operations dominate the measured aggregate CPU.
+
+**First deliverable: attribution.** Reproduce the existing four-operation
+benchmark using the retained source pins (Stuff `3bc0b34c`, Buildlib
+`57aabfcf`, Rust dist `6aa5a740`), matching settings and exact candidate
+artifacts. Preserve the existing cold baseline. Measure module discovery
+and source loading, lex/parse, checking and inference, lowering,
+verification, initialization and execution separately; record CPU, peak
+RSS, allocation counts/bytes, retained arena sizes and import/callable
+counts. Distinguish cold preparation, trusted warm reuse, source edits and
+cache-disabled execution. Measure actual interpreter resource usage
+separately from launcher overhead where possible. Repeat alternating
+pairs on an isolated native host and retain raw observations. Do not infer
+per-stage costs from the checker-only proxy.
+
+**Second deliverable: a minimal verified reuse slice.** Study the existing
+Rust XSH prepared-cache implementation at `6aa5a740` and its invalidation,
+proof and reachability contracts before choosing a ZXSH design. Evaluate
+persistent prepared indexed IR, demand-driven reachable import/callable
+preparation and reuse of immutable type/module metadata. Start with the
+smallest end-to-end slice that materially reduces repeated preparation
+for the unchanged Repomod CLI; retain a cache-disabled path for
+differential comparison. Favor existing verified representations over a
+second semantic implementation. Do not force Rust's cache format on
+ZXSH. Choose the measured design, not all three approaches by default.
+
+**Correctness contract.** Any persistent artifact must bind the complete
+transitive semantic inputs, runtime/compiler and verifier identity,
+format version, target/ABI, preparation mode, relevant configuration and
+capability/effect contracts. Cache only immutable preparation products,
+never live module instances, resource handles or mutable runtime state.
+Validate independently at the load boundary before execution; a cache
+hit must not bypass required checking/verification or broaden effects.
+Bound decoding and allocations; fail closed or safely reprepare on
+corruption, incomplete records, incompatible versions or stale inputs.
+Use private cache storage and atomic publication. Test source/import and
+configuration changes, incompatible builds, corrupt/truncated artifacts,
+concurrent writers, interrupted publication, cache-disabled parity and
+resource cleanup. Preserve eager check/test semantics where required by
+the pinned contract. No speculative trust shortcuts.
+
+**Acceptance.** Initially target warm production Rust CPU and peak RSS
+parity on both large Repomod operations, and aggregate throughput at
+least equal to the production Rust baseline under matched conditions.
+Retain cold-start advantages and report any tradeoffs explicitly.
+Measure warm/cold CPU and RSS, latency distribution, cache size, hit rate,
+invalidation cost and repeat-process throughput. Require unchanged
+outputs, effects, diagnostics and lifecycle behavior with and without
+reuse, complete native and fleet qualification, and no baseline loss or
+new spurious pass. If a slice misses parity, report measured attribution
+and the remaining gap rather than claiming success. Do not introduce
+broad dispatch optimization or a cache framework to meet an arbitrary
+target.
+
+### Experimental delivery on resumption
+
+Continue opt-in use of the existing [Linux trial](zxsh-experimental.md) in
+isolated fleet copies, including representative Buildlib and Repomod
+operations. Keep production PATH, bootstrap and runtime pins unchanged.
+Publish new immutable, revision-addressed artifacts only after exact
+revision qualification and verification of the unpacked distribution.
+Retain the receipts, candidate digests, source and reference pins, and
+benchmark samples with the release record outside disposable scratch.
+Use the existing release and qualification machinery; add infrastructure
+only for a demonstrated deficiency. Maintain the upstream drift review
+policy, historical ratchets and strict artifact provenance.
+
+### Recorded blockers and restart instructions
 
 **Fix CI on `main` first.** The M1 supervisor gate fails on Linux amd64 and arm64 with `RaceDidNotOverlap` ([run](https://github.com/joshuarli/big-pile-of-zig/actions/runs/50667612321)) and repeated at `18df742c`. It last passed at `dd738508`. `0ecf7a20` changed inherited child waits in that range and is the first suspect. The cause is not confirmed. Reproduce with `./scripts/gate-linux.sh M1`.
 
