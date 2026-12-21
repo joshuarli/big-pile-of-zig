@@ -109,10 +109,13 @@ const ParseClosure = struct {
         }
 
         var diagnostics: diag.List = .{ .arena = arena };
+        const prep_profile = @import("prep_profile.zig");
+        const parse_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
         const program = if (file.invalid_utf8_offset == null)
             try parser.parseFile(arena, self.source(), range, self.next_id, &diagnostics)
         else
             null;
+        if (prep_profile.current.active) prep_profile.current.parse_cpu_ns += prep_profile.cpuNs() -| parse_start;
         if (program) |p| self.next_id = p.expr_count;
         try self.parsed.append(arena, .{ .program = program, .diagnostics = diagnostics.items.items });
         return program;
