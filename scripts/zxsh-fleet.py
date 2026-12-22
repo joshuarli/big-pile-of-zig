@@ -20,6 +20,10 @@ import time
 STUFF = '3bc0b34cddd332c4b0ceaaaa334e0fff2b743068'
 BUILDLIB = '57aabfcf3b933e810193cf271f84a95f17e5ae0f'
 RUST = '6aa5a740ab1fb218bad6ec161c96edbfda9d99c8'
+# The published Linux x86-64 binary nearest to RUST, built and linked for Crabc instead of musl.
+# It is two commits later. They change only Lean proof sources, so the runtime sources are those of RUST.
+SHIPPED = 'dfc8c4a906ce7ef5a8575ebd26a29bc8726ed4fd'
+SHIPPED_SHA256 = '633c29623823c9d6b1305822936ba70320eb9750541f63ce6d946d18d26d26b2'
 FIXTURE = 'bpoz-linux-fixtures'
 PAIRS = 6
 DIST_TARGET = 'x86_64-unknown-linux-musl'
@@ -35,18 +39,25 @@ DIST_ARGS = [
     '--bin', 'xsh', '--bin', 'xshi',
 ]
 WARM_CASES = ('workflows', 'languages', 'paths', 'aggregate')
+# ZXSH stores a program with commands as the whole program, its interface and the command that ran.
+ZXSH_ENTRIES = dict(workflows=3, languages=3, paths=1, aggregate=1)
 # Launches that share one fresh home, in order. Only MEASURED launches enter the figures.
-# rust-promote is setup, and the -profile launches attribute ZXSH stages.
+# The -promote launches are setup, and the -profile launches attribute ZXSH stages.
 CACHE_HOMES = (
     ('rust-cold', 'rust-promote', 'rust-warm'),
     ('zxsh-off', 'zxsh-off-profile'),
     ('zxsh-fill', 'zxsh-warm', 'zxsh-warm-profile'),
     ('zxsh-fill-profile',),
+    ('shipped-cold', 'shipped-promote', 'shipped-warm'),
 )
-PROBE_HOMES = (('reference',), ('candidate',))
-MEASURED = ('rust-cold', 'rust-warm', 'zxsh-off', 'zxsh-fill', 'zxsh-warm', 'reference', 'candidate')
+PROBE_HOMES = (('reference',), ('candidate',), ('shipped',))
+MEASURED = ('rust-cold', 'rust-warm', 'zxsh-off', 'zxsh-fill', 'zxsh-warm', 'reference', 'candidate',
+            'shipped-cold', 'shipped-warm', 'shipped')
 RATIOS = (('zxsh-off', 'rust-cold'), ('zxsh-fill', 'rust-cold'), ('zxsh-off', 'rust-warm'),
-          ('zxsh-warm', 'rust-warm'), ('zxsh-warm', 'zxsh-off'), ('candidate', 'reference'))
+          ('zxsh-warm', 'rust-warm'), ('zxsh-warm', 'zxsh-off'), ('candidate', 'reference'),
+          ('shipped-cold', 'rust-cold'), ('shipped-warm', 'rust-warm'), ('shipped', 'reference'),
+          ('zxsh-off', 'shipped-cold'), ('zxsh-fill', 'shipped-cold'), ('zxsh-off', 'shipped-warm'),
+          ('zxsh-warm', 'shipped-warm'), ('candidate', 'shipped'))
 ACTION_FILES = [
     *[f'.github/workflows/{job}.yml' for job in ('ci', 'lint', 'release', 'setup')],
     *[f'{action}/action.yml' for action in ('ci-filter', 'forge-restore', 'forge-save', 'kache-restore',
@@ -123,6 +134,15 @@ def production_tool(path: Path, build: dict, receipt: dict) -> dict:
             or sha == receipt.get('candidate', {}).get('sha256')):
         raise ValueError('expected a distinct Rust dist executable matching its receipt')
     return dict(path=str(path), sha256=sha, revision=RUST, bytes=path.stat().st_size, build=build)
+
+
+def shipped_tool(path: Path) -> dict:
+    path = path.resolve(strict=True)
+    if digest(path) != SHIPPED_SHA256:
+        raise ValueError(f'expected the Linux x86-64 executable of XSH release-{SHIPPED}')
+    if not os.access(path, os.X_OK):
+        raise ValueError(f'{path} is not executable')
+    return dict(path=str(path), sha256=SHIPPED_SHA256, revision=SHIPPED, bytes=path.stat().st_size)
 
 
 def workload(case: str, source: Path, cwd: Path) -> tuple[list[str], bytes]:
@@ -229,13 +249,15 @@ def reap_leftovers() -> list[int]:
 
 
 def role_of(launch: str) -> str:
+    if launch.startswith('shipped'):
+        return 'shipped'
     return 'candidate' if launch.startswith(('zxsh-', 'candidate')) else 'reference'
 
 
 def cache_env(launch: str, record: Path) -> dict[str, str]:
     """Rust caches by default and reads a relative XSH_PREPARED_CACHE as off.
     ZXSH caches only when that is on, and never when a Rust receipt is requested."""
-    if launch.startswith('rust-'):
+    if launch.startswith(('rust-', 'shipped-')):
         return dict(XSH_PREPARED_CACHE_RECEIPT=str(record))
     env = dict(XSH_PREPARED_CACHE='on') if launch.startswith(('zxsh-fill', 'zxsh-warm')) else {}
     if launch.endswith('-profile'):
@@ -247,7 +269,7 @@ def prepared_files(cwd: Path, launch: str) -> dict[str, list[int]]:
     """Cache files this launch may leave behind. Any other file stays a side-effect failure."""
     if launch.startswith(('zxsh-fill', 'zxsh-warm')):
         area, names = '.cache/zxsh/prepared', r'[a-f0-9]{64}\.zxshprep|\.exe-id-v1'
-    elif role_of(launch) == 'reference':
+    elif role_of(launch) != 'candidate':
         area, names = '.cache/xsh/prepared', r'[a-f0-9]{64}\.(xshexe|(?:cli|whole|manifest|command-\d+)\.xshprep)'
     else:
         return {}
@@ -265,32 +287,33 @@ def check_rust_cache(row: dict, launch: str) -> None:
             receipt['pid'] != row['pid'] or receipt['policy'] != 'default' or receipt.get('canceled') or
             row['cache_bytes'] <= 0):
         raise ValueError('missing or invalid Rust prepared cache receipt')
+    state = launch.split('-')[1]
     entries = [receipt['entry'], *receipt.get('preparations', [])]
     for entry in entries:
-        if launch == 'rust-cold':
+        if state == 'cold':
             if entry['lookup'] != 'miss' or entry['store'] != 'stored':
                 raise ValueError('expected a cold Rust cache fill')
-        elif entry['lookup'] != 'hit' or entry['proof'] != ('promoted' if launch == 'rust-promote' else 'trusted'):
+        elif entry['lookup'] != 'hit' or entry['proof'] != ('promoted' if state == 'promote' else 'trusted'):
             raise ValueError('expected a Rust prepared cache hit')
-    if launch != 'rust-cold' and (any(receipt['modules'][k] for k in ('disabled', 'miss', 'rejected')) or receipt['units']['built']):
+    if state != 'cold' and (any(receipt['modules'][k] for k in ('disabled', 'miss', 'rejected')) or receipt['units']['built']):
         raise ValueError('a warm Rust launch prepared a loaded module')
 
 
-def check_zxsh_cache(row: dict, launch: str) -> None:
-    """ZXSH has no per-process receipt. A miss republishes its entry by rename, so an entry
-    with the same inode and mtime was not refilled. The profiled launch that follows in the
+def check_zxsh_cache(case: str, row: dict, launch: str) -> None:
+    """ZXSH has no per-process receipt. A miss republishes its entries by rename, so entries
+    with the same inode and mtime were not refilled. The profiled launch that follows in the
     same home must then report the hit and its verification."""
     before, after = row['cache_before'], row['cache_files']
     state = launch.removeprefix('zxsh-').removesuffix('-profile')
     if state == 'off':
         if before or after:
             raise ValueError('expected no ZXSH prepared cache')
-    elif sorted(Path(name).suffix for name in after) != ['', '.zxshprep']:
-        raise ValueError('expected one ZXSH prepared entry and its executable identity')
+    elif sorted(Path(name).suffix for name in after) != ['', *['.zxshprep'] * ZXSH_ENTRIES[case]]:
+        raise ValueError(f'expected {ZXSH_ENTRIES[case]} ZXSH prepared entries and the executable identity')
     elif state == 'fill' and before:
         raise ValueError('expected a fresh ZXSH cache fill')
     elif state == 'warm' and before != after:
-        raise ValueError('ZXSH prepared entry was refilled')
+        raise ValueError('a ZXSH prepared entry was refilled')
     if launch.endswith('-profile'):
         profile = row['cache_record']
         status = dict(off='disabled', fill='miss', warm='hit')[state]
@@ -298,7 +321,7 @@ def check_zxsh_cache(row: dict, launch: str) -> None:
             raise ValueError(f'expected a verified ZXSH launch with cache status {status}')
         prepared = profile['parse_cpu_ns'] or profile['check_cpu_ns'] or profile['lower_cpu_ns']
         if state == 'warm' and (profile['cache_decode_cpu_ns'] <= 0 or prepared):
-            raise ValueError('expected ZXSH to decode its prepared entry and prepare nothing')
+            raise ValueError('expected ZXSH to decode a prepared entry and prepare nothing')
 
 
 def sample(case: str, source: Path, tool: dict, cwd: Path, launch: str) -> dict:
@@ -418,7 +441,7 @@ def measure(root: Path) -> int:
             rows = {launch: [] for home in homes for launch in home}
             errors = []
             for i in range(PAIRS):
-                outputs = []
+                outputs = {}
                 for home in homes[::1 if i % 2 == 0 else -1]:
                     for launch in home:
                         if interrupted or (root / 'stop').exists():
@@ -428,15 +451,16 @@ def measure(root: Path) -> int:
                         rows[launch].append(row)
                         print(json.dumps(dict(case=case, pair=i, role=role, launch=launch, **row)), file=stream, flush=True)
                         try:
-                            outputs.append(comparable(case, row))
-                            if launch.startswith('rust-'):
+                            outputs[launch] = comparable(case, row)
+                            if launch.startswith(('rust-', 'shipped-')):
                                 check_rust_cache(row, launch)
                             elif launch.startswith('zxsh-'):
-                                check_zxsh_cache(row, launch)
+                                check_zxsh_cache(case, row, launch)
                         except (ValueError, TypeError, KeyError) as problem:
                             errors.append(f'{case} {i} {launch}: {problem}')
-                if len(set(outputs)) > 1:
-                    errors.append(f'{case} {i}: different output')
+                odd = [launch for launch, output in outputs.items() if output != next(iter(outputs.values()))]
+                if odd:
+                    errors.append(f'{case} {i}: different output from {next(iter(outputs))}: {", ".join(odd)}')
             if errors:
                 differences.extend(errors)
                 print(errors, file=sys.stderr, flush=True)
@@ -486,9 +510,12 @@ def main() -> int:
     parser.add_argument('--compare-zxsh', type=Path, help='also run this experimental candidate')
     parser.add_argument('--production-xsh', type=Path, help='compare prepared cache modes of repeated fleet operations against Rust dist')
     parser.add_argument('--production-receipt', type=Path, help='dist build JSON required with --production-xsh')
+    parser.add_argument('--shipped-xsh', type=Path, help='with --production-xsh, also run the published Crabc-linked Rust binary')
     args = parser.parse_args(sys.argv[1:] or ['-h'])
     if bool(args.production_xsh) != bool(args.production_receipt):
         parser.error('--production-xsh and --production-receipt must be supplied together')
+    if args.shipped_xsh and not args.production_xsh:
+        parser.error('--shipped-xsh requires --production-xsh')
     script = Path(__file__).resolve()
     subprocess.run(['git', 'ls-files', '--error-unmatch', script], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--', script], check=True)
@@ -500,6 +527,8 @@ def main() -> int:
         build = json.loads(args.production_receipt.read_bytes(), object_pairs_hook=unique_fields)
         extra = dict(verification=selected['reference'], production_receipt_sha256=digest(args.production_receipt))
         selected['reference'] = production_tool(args.production_xsh, build, receipt)
+        if args.shipped_xsh:
+            selected['shipped'] = shipped_tool(args.shipped_xsh)
     scratch = Path('.work/tmp').resolve()
     scratch.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='zxsh-fleet-', dir=scratch))

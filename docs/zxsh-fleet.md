@@ -39,6 +39,15 @@ python3 -I scripts/zxsh-fleet.py --receipt "$SELECTION" --xsh "$XSH" \
   --production-xsh "$DIST_XSH" --production-receipt "$DIST_BUILD_JSON"
 ```
 
+XSH's published Linux binaries link the Crabc C library, while the dist build
+above links stock musl. Add `--shipped-xsh "$SHIPPED_XSH"` to run the published
+binary beside it, as further launches that leave the others and their order
+unchanged. No release exists at `6aa5a740`. The runner accepts only the x86-64
+Linux executable of `release-dfc8c4a9`, by its SHA-256. That is two commits
+later, which change only Lean proof sources. Its ratio to the dist build covers
+the whole shipped configuration: besides the C library, it routes Rustix through
+libc instead of raw system calls and links with mold as a static PIE.
+
 Repomod inventories four workflows and seven composite actions in the archived
 Buildlib tree. It then checks language tags with the XSH tag deliberately omitted
 to exercise a warning. Buildlib's CI filter maps `TODO.md` through its checked-in
@@ -48,9 +57,9 @@ invocation checks status and both output streams, including the expected exit 1.
 ### Cache modes
 
 With `--production-xsh`, each of six repetitions gives every operation four
-fresh homes and launches a new process for each row, in this order. The order
-of homes reverses on every other repetition. Figures use the five measured
-modes only.
+fresh homes, or five with `--shipped-xsh`, and launches a new process for each
+row, in this order. The order of homes reverses on every other repetition.
+Figures use the measured modes only.
 
 | Home | Launch | Measured | Required evidence |
 | --- | --- | --- | --- |
@@ -59,18 +68,20 @@ modes only.
 | | `rust-warm` | yes | receipt: hit, trusted proof, no module prepared |
 | ZXSH, no cache | `zxsh-off` | yes | no cache files |
 | | `zxsh-off-profile` | no | profile: disabled, verified |
-| ZXSH cache | `zxsh-fill` | yes | empty before, one entry and `.exe-id-v1` after |
-| | `zxsh-warm` | yes | entry keeps its size, inode and mtime |
+| ZXSH cache | `zxsh-fill` | yes | empty before, the program's entries and `.exe-id-v1` after |
+| | `zxsh-warm` | yes | every entry keeps its size, inode and mtime |
 | | `zxsh-warm-profile` | no | profile: hit, decoded, verified, nothing prepared |
 | ZXSH fill profile | `zxsh-fill-profile` | no | profile: miss, verified |
+| Shipped Rust | `shipped-cold`, `-promote`, `-warm` | cold and warm | as for Rust |
 
 The two warm modes differ. A trusted Rust hit reuses the proof that an earlier
 launch promoted. ZXSH has no trusted state and verifies the program on every
-hit, so it needs no promotion launch. A ZXSH miss replaces its entry by rename,
-so an unchanged entry together with the hit profiled next in the same home
-establishes `zxsh-warm` indirectly. Profiled launches never enter the timing
-figures. Measured Rust launches write their short receipt and measured ZXSH
-launches write no record.
+hit, so it needs no promotion launch. A program with commands is stored whole,
+as its interface and as the command that ran, and a hit loads only the last two.
+A ZXSH miss replaces its entries by rename, so unchanged entries together with
+the hit profiled next in the same home establish `zxsh-warm` indirectly.
+Profiled launches never enter the timing figures. Measured Rust launches write
+their short receipt and measured ZXSH launches write no record.
 
 The runner sets `XSH_PREPARED_CACHE=on` for the ZXSH cached modes only. Rust
 reads any relative value there as off. It requests
@@ -84,9 +95,9 @@ loaded part of the executable, which each new home needs once. Linux carries
 the launcher's peak memory across exec, so an RSS reading near
 `launcher_maxrss_bytes` is only an upper bound for the interpreter.
 
-The run then compares the four Buildlib lifecycle probes between the Rust dist
-binary and ZXSH with default settings, in fresh homes. Rust fills its cache there
-and ZXSH has none. Any failed check drops that case's figures and makes the run
+The run then compares the four Buildlib lifecycle probes between the Rust
+binaries and ZXSH with default settings, in fresh homes. Rust fills its cache
+there and ZXSH has none. Any failed check drops that case's figures and makes the run
 exit 1. `aggregate_throughput` divides 24
 operations per mode by summed process CPU or elapsed time. Its paired ratios
 use summed CPU across the four operations at each repetition.
