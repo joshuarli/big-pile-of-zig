@@ -12,35 +12,65 @@ const PageCache = struct {
     const min_huge_bytes = 4 * 1024 * 1024;
     const bucket_alignment: Alignment = @enumFromInt((std.heap.SafeAllocator.Options{}).bucket_size_log2);
     const bucket_size = bucket_alignment.toByteUnits();
-    const bucket_index = max_cached_bytes / std.heap.page_size_min;
+    const block_classes = max_cached_bytes / std.heap.page_size_min;
+    /// A script that lists files frees and takes back hundreds of buckets, a few dozen at a time.
+    const max_cached_buckets = 1024 * 1024 / bucket_size;
+
+    const Bucket = struct { next: ?*Bucket };
 
     mutex: std.Io.Mutex = .init,
-    entries: [bucket_index + 1]?[*]u8 = @splat(null),
+    blocks: [block_classes]?[*]u8 = @splat(null),
+    /// Freed buckets, each holding the next.
+    buckets: ?*Bucket = null,
+    bucket_count: usize = 0,
 
     fn allocator(self: *PageCache) std.mem.Allocator {
         return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
     }
 
+    fn isBucket(len: usize, alignment: Alignment) bool {
+        return len == bucket_size and alignment == bucket_alignment;
+    }
+
     fn class(len: usize, alignment: Alignment) ?usize {
         const page = std.heap.pageSize();
-        if (alignment.toByteUnits() > page) {
-            return if (len == bucket_size and alignment == bucket_alignment) bucket_index else null;
-        }
-        if (len > max_cached_bytes) return null;
+        if (alignment.toByteUnits() > page or len > max_cached_bytes) return null;
         return (len - 1) / page;
     }
 
     fn exchange(self: *PageCache, index: usize, replacement: ?[*]u8) ?[*]u8 {
         std.Io.Threaded.mutexLockUncancelable(&self.mutex);
         defer std.Io.Threaded.mutexUnlock(&self.mutex);
-        const previous = self.entries[index];
-        self.entries[index] = replacement;
+        const previous = self.blocks[index];
+        self.blocks[index] = replacement;
         return previous;
+    }
+
+    fn takeBucket(self: *PageCache) ?[*]u8 {
+        std.Io.Threaded.mutexLockUncancelable(&self.mutex);
+        defer std.Io.Threaded.mutexUnlock(&self.mutex);
+        const bucket = self.buckets orelse return null;
+        self.buckets = bucket.next;
+        self.bucket_count -= 1;
+        return @ptrCast(bucket);
+    }
+
+    fn keepBucket(self: *PageCache, ptr: [*]u8) bool {
+        std.Io.Threaded.mutexLockUncancelable(&self.mutex);
+        defer std.Io.Threaded.mutexUnlock(&self.mutex);
+        if (self.bucket_count == max_cached_buckets) return false;
+        const bucket: *Bucket = @ptrCast(@alignCast(ptr));
+        bucket.* = .{ .next = self.buckets };
+        self.buckets = bucket;
+        self.bucket_count += 1;
+        return true;
     }
 
     fn alloc(ctx: *anyopaque, len: usize, alignment: Alignment, ra: usize) ?[*]u8 {
         const self: *PageCache = @ptrCast(@alignCast(ctx));
-        if (class(len, alignment)) |index| if (self.exchange(index, null)) |ptr| return ptr;
+        if (isBucket(len, alignment)) {
+            if (self.takeBucket()) |ptr| return ptr;
+        } else if (class(len, alignment)) |index| if (self.exchange(index, null)) |ptr| return ptr;
         const ptr = pages.rawAlloc(len, alignment, ra) orelse return null;
         if (len >= min_huge_bytes) preferHugePages(ptr, len);
         return ptr;
@@ -63,17 +93,19 @@ const PageCache = struct {
 
     fn free(ctx: *anyopaque, memory: []u8, alignment: Alignment, ra: usize) void {
         const self: *PageCache = @ptrCast(@alignCast(ctx));
-        if (class(memory.len, alignment)) |index| {
+        if (isBucket(memory.len, alignment)) {
+            if (!self.keepBucket(memory.ptr)) pages.rawFree(memory, alignment, ra);
+        } else if (class(memory.len, alignment)) |index| {
             if (self.exchange(index, memory.ptr)) |old| pages.rawFree(old[0..memory.len], alignment, ra);
         } else pages.rawFree(memory, alignment, ra);
     }
 
     fn deinit(self: *PageCache) void {
         const page = std.heap.pageSize();
-        for (self.entries[0..bucket_index], 1..) |entry, count| {
+        for (self.blocks, 1..) |entry, count| {
             if (entry) |ptr| pages.rawFree(ptr[0 .. count * page], .of(u8), 0);
         }
-        if (self.entries[bucket_index]) |ptr| pages.rawFree(ptr[0..bucket_size], bucket_alignment, 0);
+        while (self.takeBucket()) |ptr| pages.rawFree(ptr[0..bucket_size], bucket_alignment, 0);
         self.* = undefined;
     }
 };
@@ -115,6 +147,27 @@ test "CLI heap backing reuses freed page classes and aligned buckets" {
     const reused = try allocator.alignedAlloc(u8, PageCache.bucket_alignment, PageCache.bucket_size);
     defer allocator.free(reused);
     try std.testing.expectEqual(bucket_address, @intFromPtr(reused.ptr));
+}
+
+test "CLI heap backing keeps a bounded number of freed buckets" {
+    var backing: PageCache = .{};
+    defer backing.deinit();
+    const allocator = backing.allocator();
+    var buckets: [PageCache.max_cached_buckets + 2][]align(PageCache.bucket_size) u8 = undefined;
+    for (&buckets) |*bucket| {
+        bucket.* = try allocator.alignedAlloc(u8, PageCache.bucket_alignment, PageCache.bucket_size);
+        @memset(bucket.*, 7);
+    }
+    for (buckets) |bucket| allocator.free(bucket);
+    try std.testing.expectEqual(PageCache.max_cached_buckets, backing.bucket_count);
+    // The last one kept comes back first.
+    for (0..PageCache.max_cached_buckets) |i| {
+        const kept = buckets[PageCache.max_cached_buckets - 1 - i];
+        const again = try allocator.alignedAlloc(u8, PageCache.bucket_alignment, PageCache.bucket_size);
+        defer std.heap.page_allocator.rawFree(again, PageCache.bucket_alignment, 0);
+        try std.testing.expectEqual(kept.ptr, again.ptr);
+    }
+    try std.testing.expectEqual(0, backing.bucket_count);
 }
 
 test "CLI heap blocks that ask for huge pages hold what is written to them" {
