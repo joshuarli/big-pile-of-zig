@@ -1321,6 +1321,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const item = switch (s.table().desc(t)) { .result => |v| v, .typed_result => |v| v.item, else => return "bad result operand" };
             const enclosing_return = f.worker_return orelse f.ret;
             if (item == .unit or !s.is(inst.a, item) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result unwrapping";
+            if (inst.op == .result_value and inst.d != ir.none and inst.d != ir.fatal_propagation) return "bad result unwrapping";
             if (inst.op == .result_unwrap and inst.d == ir.retry_propagation) {
                 if (checkRetryFailure(s, t, inst.c)) |reason| {
                     if (!insideDeferRange(p, f, offset)) return reason;

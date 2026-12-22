@@ -348,6 +348,8 @@ const Lowerer = struct {
     collect_slot: ?u32 = null,
     recovery: ?*Recovery = null,
     condition_span: ?Span = null,
+    /// The pipeline input being lowered as the Result it produces.
+    opened_input: ?u32 = null,
     deferred_try: ?u32 = null,
     immediate_retry: ?u32 = null,
     pending_default_return: ?*DefaultReturn = null,
@@ -2858,6 +2860,7 @@ const Lowerer = struct {
     }
 
     fn typeOf(self: *Lowerer, e: *const ast.Expr) ir.Type {
+        if (self.opened_input == e.id) return self.facts.pipeline_results.get(e.id).?.result;
         const ty = if (self.instance) |instance| instance.types.get(e.id) orelse self.facts.types[e.id] else self.facts.types[e.id];
         std.debug.assert(!self.facts.table.isOpen(ty));
         return irType(ty);
@@ -4371,6 +4374,15 @@ const Lowerer = struct {
     }
 
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.pipeline_results.get(e.id)) |input| if (self.opened_input != e.id) {
+            const saved = self.opened_input;
+            defer self.opened_input = saved;
+            const items = try self.temp(self.typeOf(e));
+            self.opened_input = e.id;
+            const result = try self.expr(e);
+            try self.emit(.{ .op = .result_value, .a = items, .b = result, .d = ir.fatal_propagation, .span = try self.spanPair(input.span, input.span) });
+            return items;
+        };
         if (self.facts.plain_result_subjects.get(e.id)) |ty| {
             const value = try self.exprValue(e);
             const wrapped = try self.temp(ty);

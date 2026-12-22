@@ -606,6 +606,9 @@ const ProjectionSite = union(enum) { declaration: Span, application: Span, write
 const CallbackUse = union(enum) { value, pure_statement, proc_statement, propagation, proc_tail: Type };
 const CallbackForwarding = enum { direct, forwarded, effect_outside_scheme, refused };
 const ValuePosition = enum { expression, proc_completion, scope_body };
+/// The Result an input expression produces and the span of its whole pipeline.
+pub const PipelineResult = struct { result: Type, span: Span };
+
 pub const MapPipeline = struct { item: u32, mode: enum { complete, count_empty, produce, first_match } };
 pub const KeyStageLayout = struct { item: u32, keys: ?Type = null };
 pub const ParallelLayout = union(enum) { identity, single_worker: u32, workers: u32 };
@@ -1016,6 +1019,9 @@ pub const Facts = struct {
     group_record: ?Type = null,
     /// Conditions of type `Result[Bool]`, which propagate their failure as `?` does.
     result_conditions: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    /// Pipeline inputs whose Result is opened as the pipeline starts, by
+    /// expression. `types` holds the item collection.
+    pipeline_results: std.AutoHashMapUnmanaged(u32, PipelineResult) = .empty,
     /// Conditions that test a `Status`, which holds when the process succeeded.
     status_conditions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     implicit_unit_results: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -1812,6 +1818,8 @@ const Checker = struct {
     optional_record_receiver: ?u32 = null,
     guarded_optional_receiver: ?u32 = null,
     pipeline_stream_input: bool = false,
+    /// The outermost pipeline whose stages are being checked.
+    pipeline_root: ?Span = null,
     path_line_method: ?u32 = null,
 
     fn moduleFuncs(self: *Checker) *std.StringHashMapUnmanaged(u32) {
@@ -13584,6 +13592,10 @@ const Checker = struct {
     fn checkOperandExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
         self.expression_depth += 1;
         defer self.expression_depth -= 1;
+        const outer_pipeline = self.pipeline_root;
+        defer self.pipeline_root = outer_pipeline;
+        // Stages of one pipeline start where its input does.
+        if (isStructuredPipeline(e) and (outer_pipeline == null or outer_pipeline.?.start != e.span.start)) self.pipeline_root = e.span;
         const inference = self.literalContext(e);
         const list_annotated = e.kind == .list and inference == null and self.isList(self.list_expected orelse .poison);
         const raw = try self.exprType(e, result_expected);
@@ -15668,6 +15680,30 @@ const Checker = struct {
         try self.err("check.index-out-of-range", message, index.span, message);
     }
 
+    /// Checks a pipeline's input. As in XSH, a Result of a collection is
+    /// opened there, and an error ends the program instead of propagating.
+    fn checkPipelineSource(self: *Checker, source: *const ast.Expr) error{OutOfMemory}!Type {
+        return self.openPipelineInput(source, try self.checkExpr(source));
+    }
+
+    fn openPipelineInput(self: *Checker, source: *const ast.Expr, ty: Type) error{OutOfMemory}!Type {
+        const view = self.facts.table.view();
+        const descriptor = view.desc(ty);
+        if (self.facts.table.isOpen(ty) or isStructuredPipeline(unparen(source))) return ty;
+        const items = switch (descriptor) {
+            .result => |item| item,
+            .typed_result => |result| result.item,
+            else => return ty,
+        };
+        switch (view.desc(items)) {
+            .list, .nonempty, .set => {},
+            else => return ty,
+        }
+        try self.facts.pipeline_results.put(self.arena, source.id, .{ .result = ty, .span = self.pipeline_root orelse source.span });
+        self.facts.types[source.id] = items;
+        return items;
+    }
+
     fn endpointPipelineType(self: *Checker, expression: *const ast.Expr, source: *const ast.Expr, operator: ast.AggregateStage) error{OutOfMemory}!Type {
         if (self.namedStreamProducer(source)) |index| {
             const stream = (try self.checkNamedStream(index, source, .value_pipeline)) orelse return .poison;
@@ -15690,25 +15726,39 @@ const Checker = struct {
             .shape_pipeline => |shape| if (shape.operator != .drop or isStructuredPipeline(unparen(shape.source)))
                 return self.unsupportedTypeExpr(expression, "this stage before pipeline first"),
             .pipeline => |pipeline| {
-                if (source != upstream or pipeline.stage != .where or (pipeline.suffix != .none and pipeline.suffix != .take))
-                    return self.unsupportedTypeExpr(expression, "this stage before pipeline first");
-                const iterable = pipeline.iterable;
+                const refusal = "this stage before pipeline first";
+                if (source != upstream or (pipeline.suffix != .none and pipeline.suffix != .take)) return self.unsupportedTypeExpr(expression, refusal);
+                switch (pipeline.stage) {
+                    .where, .map, .tee => {},
+                    else => return self.unsupportedTypeExpr(expression, refusal),
+                }
+                // Stages that lower into one loop with this one stop with it.
+                var head = source;
+                while (head.kind.pipeline.iterable.kind == .pipeline) {
+                    const earlier = head.kind.pipeline.iterable;
+                    const stage = earlier.kind.pipeline;
+                    if (stage.suffix != .none or !(stage.stage.transformsItems() or stage.stage == .tee)) break;
+                    head = earlier;
+                }
+                const iterable = head.kind.pipeline.iterable;
                 const list = if (iterable.kind == .take_stream) iterable.kind.take_stream.source else iterable;
-                if (isStructuredPipeline(unparen(list)) or self.namedStreamProducer(list) != null)
-                    return self.unsupportedTypeExpr(expression, "this stage before pipeline first");
-                const filtered = try self.checkExpr(source);
-                if (filtered == .poison) return .poison;
-                if (!self.isList(self.facts.types[list.id]) or self.facts.range_collections.contains(list.id))
-                    return self.unsupportedTypeExpr(expression, "this stage before pipeline first");
+                if (isStructuredPipeline(unparen(list))) return self.unsupportedTypeExpr(expression, refusal);
+                const produced = try self.checkExpr(source);
+                if (produced == .poison) return .poison;
+                const ty = self.facts.types[list.id];
+                const stream = iterable.kind != .take_stream and (self.facts.collected_streams.contains(head.id) or
+                    self.hostStreamCall(unparen(list)) != null or self.facts.table.desc(ty) == .stream);
+                if (!stream and !self.isList(ty))
+                    return self.unsupportedTypeExpr(expression, refusal);
                 // A trailing take consumes its own quota before first observes the list.
                 if (pipeline.suffix == .none) self.facts.map_pipelines.getPtr(source.id).?.mode = .first_match;
-                return self.facts.table.result(self.arena, self.itemOf(filtered));
+                return self.facts.table.result(self.arena, self.itemOf(produced));
             },
             .key_pipeline, .parallel_pipeline, .buffer_adapter =>
                 return self.unsupportedTypeExpr(expression, "this stage before pipeline first"),
             else => {},
         };
-        const ty = try self.checkExpr(source);
+        const ty = try self.checkPipelineSource(source);
         if (ty == .poison) return .poison;
         if (operator == .first and upstream.kind == .shape_pipeline and
             !self.isList(self.facts.types[upstream.kind.shape_pipeline.source.id]))
@@ -15731,7 +15781,7 @@ const Checker = struct {
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             return self.facts.table.result(self.arena, item);
         }
-        const source = try self.checkExpr(aggregate.source);
+        const source = try self.checkPipelineSource(aggregate.source);
         if (source == .poison) return .poison;
         const item = if (self.isList(source))
             self.itemOf(source)
@@ -15788,7 +15838,7 @@ const Checker = struct {
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             return .int;
         }
-        const source = try self.checkExpr(sum.source);
+        const source = try self.checkPipelineSource(sum.source);
         if (source == .poison) return .poison;
         if (self.facts.table.desc(source) == .set) _ = try self.listOf(self.facts.table.desc(source).set);
         const list_item = self.facts.table.view().sumItem(source);
@@ -15857,7 +15907,7 @@ const Checker = struct {
             const stream = self.facts.collected_streams.get(expression.id).?;
             return if (try self.registerTableStream(stream, item)) .unit else .poison;
         }
-        const source = try self.checkExpr(table.source);
+        const source = try self.checkPipelineSource(table.source);
         if (table.columns) |columns| try self.checkArgAs(columns, (try self.listOf(.str)).?);
         if (source == .poison) return .poison;
         const view = self.facts.table.view();
@@ -15962,7 +16012,7 @@ const Checker = struct {
             break :blk item;
         } else blk: {
             const leading = if (fold.source.kind == .take_stream) fold.source.kind.take_stream else null;
-            const input = try self.checkExpr(if (leading) |take| take.source else fold.source);
+            const input = try self.checkPipelineSource(if (leading) |take| take.source else fold.source);
             if (input == .poison) return .poison;
             if (!self.isList(input)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             if (leading) |take| try self.checkArgAs(take.limit, .int);
@@ -16007,7 +16057,7 @@ const Checker = struct {
             if (self.ctx.func) |function| try self.facts.funcs[function].expressions.append(self.arena, source.id);
             return item;
         }
-        const input = try self.checkExpr(source);
+        const input = try self.checkPipelineSource(source);
         if (input == .poison) return .poison;
         if (input == .any) {
             const zip = at.kind == .shape_pipeline and at.kind.shape_pipeline.operator == .zip and at.kind.shape_pipeline.operator.zip == source;
@@ -16151,7 +16201,7 @@ const Checker = struct {
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             break :blk self.facts.table.desc(stream.cursor).stream;
         } else blk: {
-            const iterable = try self.checkExpr(reduce.source);
+            const iterable = try self.checkPipelineSource(reduce.source);
             if (iterable == .poison) return .poison;
             if (self.isList(iterable)) break :blk self.itemOf(iterable);
             if (try self.hostStreamItem(reduce.source, iterable)) |item| break :blk item;
@@ -16330,7 +16380,7 @@ const Checker = struct {
                 if (leading == null and unparen(input).kind == .name) if (self.lookup(unparen(input).kind.name)) |binding| {
                     if (self.facts.table.desc(binding.ty) == .stream and binding.ref == .local and !binding.entry_stream) self.pipeline_stream_input = true;
                 };
-                break :iterable_blk try self.checkExpr(if (leading) |take| take.source else input);
+                break :iterable_blk try self.checkPipelineSource(if (leading) |take| take.source else input);
             };
             if (iterable == .poison) return .poison;
             if (leading == null and self.hostStreamCall(unparen(input)) != null) {
@@ -16344,13 +16394,14 @@ const Checker = struct {
                 try self.facts.aggregate_stream_next.put(self.arena, iterable, try self.facts.table.optional(self.arena, item));
                 break :blk item;
             }
-            if (self.facts.table.desc(iterable) == .set) {
+            const set = self.facts.table.desc(iterable) == .set;
+            if (!set and !self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            if (leading) |take| try self.checkArgAs(take.limit, .int);
+            if (set) {
                 const item = self.facts.table.desc(iterable).set;
                 _ = try self.listOf(item);
                 break :blk item;
             }
-            if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
-            if (leading) |take| try self.checkArgAs(take.limit, .int);
             break :blk self.itemOf(iterable);
         };
         if (pipeline.suffix == .take) try self.checkArgAs(pipeline.suffix.take, .int);
@@ -16460,7 +16511,7 @@ const Checker = struct {
         if (!nonempty and pipeline.suffix != .count and (pipeline.suffix != .sort or !unbound_result)) {
             return self.unsupportedTypeExpr(expression, "the `|>` operator");
         }
-        const iterable = try self.checkExpr(pipeline.iterable);
+        const iterable = try self.checkPipelineSource(pipeline.iterable);
         if (iterable == .poison) return .poison;
         if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         switch (pipeline.suffix) {
@@ -16507,7 +16558,7 @@ const Checker = struct {
             if (sort.key == null or stream.limit != null) stream.collected_list = collected;
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             break :blk collected;
-        } else try self.checkExpr(sort.source);
+        } else try self.checkPipelineSource(sort.source);
         if (list == .poison) return .poison;
         var collected = list;
         if (try self.hostStreamItem(sort.source, list)) |item| {
@@ -16534,7 +16585,7 @@ const Checker = struct {
         const item = if (self.namedStreamProducer(count.source) != null)
             try self.shapeItemType(count.source, expression)
         else item: {
-            const input = try self.checkExpr(count.source);
+            const input = try self.checkPipelineSource(count.source);
             if (input == .poison) return .poison;
             if (try self.hostStreamItem(count.source, input)) |streamed| break :item streamed;
             if (self.facts.table.desc(input) == .set) {
@@ -16560,7 +16611,7 @@ const Checker = struct {
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             break :blk (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse
                 return self.unsupportedTypeExpr(expression, "the `|>` operator");
-        } else try self.checkExpr(stage.source);
+        } else try self.checkPipelineSource(stage.source);
         if (list == .poison) return .poison;
         if (!self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const key = try self.checkKeyCallback(stage.key, self.itemOf(list));
@@ -16591,7 +16642,7 @@ const Checker = struct {
         const jobs = if (stage.jobs) |value| unparen(value) else null;
         const queue = if (self.stream_result_iterator == expression.id) source: {
             if (stage.source.kind == .method and std.mem.eql(u8, stage.source.kind.method.name, "to_queue")) {
-                const ty = try self.checkExpr(stage.source);
+                const ty = try self.checkPipelineSource(stage.source);
                 if (ty == .poison) return .poison;
                 if (self.facts.builtins[stage.source.id] != .list_to_queue) return self.unsupportedTypeExpr(expression, "the `|>` operator");
                 break :source ty;
@@ -16619,7 +16670,7 @@ const Checker = struct {
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             break :blk collected;
         } else blk: {
-            const input = try self.checkExpr(stage.source);
+            const input = try self.checkPipelineSource(stage.source);
             if (input != .poison and self.hostStreamCall(unparen(stage.source)) != null) {
                 if (try self.hostStreamItem(stage.source, input)) |item| {
                     if (try self.noteStreamPullFailure(stage.source.span, true)) return .poison;
@@ -18801,7 +18852,10 @@ const Checker = struct {
             defer self.list_expected = saved_list_expected;
             self.list_expected = list_ty;
             break :blk try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
-        } else try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
+        } else operand: {
+            const operand = try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
+            break :operand if (m.pipeline_count) try self.openPipelineInput(m.receiver, operand) else operand;
+        };
         var receiver = self.facts.table.view().methodReceiver(receiver_type);
         if ((receiver == .pure_handle or receiver == .proc_handle) and std.mem.eql(u8, m.name, "call")) {
             for (m.args) |arg| if (arg.kind == .named_spread) {
@@ -18886,7 +18940,12 @@ const Checker = struct {
                 try self.facts.aggregate_stream_next.put(self.arena, counted, try self.facts.table.optional(self.arena, item));
                 return .int;
             }
-            if (self.facts.table.isOpen(receiver) or self.facts.table.desc(receiver) == .stream) return self.unsupportedTypeExpr(e, "pipeline count on this input");
+            const payload = switch (self.facts.table.desc(receiver)) {
+                .result => |item| item,
+                .typed_result => |result| result.item,
+                else => receiver,
+            };
+            if (self.facts.table.isOpen(receiver) or self.facts.table.desc(payload) == .stream or self.facts.table.desc(payload) == .set) return self.unsupportedTypeExpr(e, "pipeline count on this input");
             const message = "structured pipelines require Stream or List input";
             try self.err("check.stream-input", message, m.receiver.span, message);
             return .poison;
@@ -25829,6 +25888,12 @@ const Checker = struct {
             }
         }
         const ty = value: {
+            const outer_pipeline = self.pipeline_root;
+            defer self.pipeline_root = outer_pipeline;
+            const piped = if (stmt) |statement| statement.kind.@"for".pipeline else !self.facts.method_collections.contains(collected.?);
+            if (stmt) |statement| if (piped) {
+                self.pipeline_root = statement.span;
+            };
             const saved_stream_iterator = self.stream_result_iterator;
             defer self.stream_result_iterator = saved_stream_iterator;
             self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and (expression.kind == .call or expression.kind == .parallel_pipeline or fallibleStreamLoop(stmt.?, expression))) expression.id else null;
@@ -25836,7 +25901,8 @@ const Checker = struct {
                 const iteration = statement.kind.@"for";
                 break :position if (iteration.pipeline or iteration.comprehension != null) .none else .for_body;
             } else .none;
-            break :value try self.checkExprAt(iterable, null, position);
+            const value = try self.checkExprAt(iterable, null, position);
+            break :value if (piped) try self.openPipelineInput(iterable, value) else value;
         };
         if (ty == .any or (collected != null and self.resultItem(ty) == .any)) {
             const use: []const u8 = if (stmt == null or stmt.?.kind.@"for".pipeline)
@@ -25862,6 +25928,10 @@ const Checker = struct {
             return item;
         }
         if (self.isList(ty)) return self.itemOf(ty);
+        if (stmt != null and stmt.?.kind.@"for".pipeline and self.facts.table.desc(ty) == .set and !self.facts.table.isOpen(ty)) {
+            _ = try self.facts.table.list(self.arena, self.facts.table.desc(ty).set);
+            return self.facts.table.desc(ty).set;
+        }
         if (stmt != null and !stmt.?.kind.@"for".pipeline and (expression.kind == .call or fallibleStreamLoop(stmt.?, expression))) {
             const desc = self.facts.table.desc(ty);
             const item = switch (desc) { .result => |value| value, .typed_result => |value| value.item, else => .poison };
