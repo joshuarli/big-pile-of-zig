@@ -3,6 +3,8 @@ const std = @import("std");
 pub const post_fork = @import("post_fork.zig");
 pub const Status = @import("status.zig").Status;
 pub const Term = @import("status.zig").Term;
+pub const Reaped = @import("status.zig").Reaped;
+pub const reapAny = @import("status.zig").reapAny;
 pub const SignalFn = @import("status.zig").SignalFn;
 pub const killProcess = @import("status.zig").killProcess;
 pub const job = @import("job.zig");
@@ -329,6 +331,7 @@ pub const Child = struct {
                 .join => |pgid| pgid,
             },
         };
+        status.track();
         return .{
             .gpa = gpa,
             .status = status,
@@ -352,6 +355,7 @@ pub const Child = struct {
         if (self.stdin) |file| file.close(io);
         if (self.stdout) |file| file.close(io);
         if (self.stderr) |file| file.close(io);
+        self.status.untrack();
         self.gpa.destroy(self.status);
         if (self.cpu_scope) |*scope| scope.deinit();
     }
@@ -359,7 +363,7 @@ pub const Child = struct {
     pub fn deinit(self: *Child, io: Io) void {
         _ = self.status.signal(@intFromEnum(posix.SIG.KILL));
         var raw: c_int = 0;
-        while (c.waitpid(self.status.pid, &raw, 0) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
+        while (!self.status.isLost() and c.waitpid(self.status.pid, &raw, 0) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
         self.status.mutex.lockUncancelable(io);
         self.status.term = self.status.term orelse .{ .exited = 127 };
         self.status.mutex.unlock(io);
@@ -384,6 +388,7 @@ pub const Child = struct {
         const fd = if (self.stdin) |file| file.handle else null;
         const thread = try std.Thread.spawn(.{}, reapDetached, .{ self.status.pid, fd, owned, self.cpu_scope });
         thread.detach();
+        self.status.untrack();
         self.gpa.destroy(self.status);
         self.* = undefined;
     }

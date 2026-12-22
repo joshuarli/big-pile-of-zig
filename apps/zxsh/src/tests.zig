@@ -8583,6 +8583,98 @@ test "unix kill_process_group validates its target and tolerates a missing group
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "unix pid 1 calls reap, wait and shut down groups" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let exits = unix.spawn_process_group(process.command_argv("/bin/sh", ["sh", "-c", "exit 7"]))?
+        \\let first = unix.wait_pid1_event(10s)?
+        \\assert first.kind == "children"
+        \\assert first.children[0].pid == exits.pid
+        \\assert first.children[0].status.exited_with(7)
+        \\let stubborn = unix.spawn_process_group(process.command_argv("/bin/sh", ["sh", "-c", "trap '' TERM; echo ready >&$NOTIFY_FD; while :; do sleep 0.02; done"]), notify: true)?
+        \\var ready = false
+        \\while !ready {
+        \\  ready = unix.notify_ready(stubborn.notify_fd)?
+        \\  time.sleep(10ms)
+        \\}
+        \\unix.notify_close(stubborn.notify_fd)?
+        \\let stopped = unix.shutdown_process_groups([stubborn.pid], 50ms, 10s)?
+        \\assert stopped.term_sent == 1
+        \\assert stopped.kill_sent == 1
+        \\assert stopped.remaining.is_empty()
+        \\assert stopped.reaped[0].status.signaled()
+        \\assert unix.wait_pid1_event(0ms)?.kind == "timeout"
+        \\assert unix.reap_child_events()?.collect().is_empty()
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a handle whose child another call reaped reports the missing child" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let waited = spawn run /bin/sh -c "exit 3" ?
+        \\assert unix.wait_pid1_event(10s)?.children[0].status.exited_with(3)
+        \\test.error_kind(wait waited, "io")?
+        \\let selected = spawn run /bin/sh -c "exit 3" ?
+        \\assert unix.wait_pid1_event(10s)?.children[0].pid == selected.pid
+        \\test.error_kind(process.wait_any([selected]), "io")?
+        \\let _dropped = spawn run /bin/sh -c "exit 3" ?
+        \\assert unix.wait_pid1_event(10s)?.kind == "children"
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a deadline does not leave a group that ignores TERM" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let stubborn = unix.spawn_process_group(process.command_argv("/bin/sh", ["sh", "-c", "trap '' TERM; echo ready >&$NOTIFY_FD; while :; do /bin/sleep 0.02; done"]), notify: true)?
+        \\while !unix.notify_ready(stubborn.notify_fd)? { time.sleep(10ms) }
+        \\unix.notify_close(stubborn.notify_fd)?
+        \\let stopped = within 50ms { unix.shutdown_process_groups([stubborn.pid], 200ms, 10s)? }
+        \\assert stopped?.kill_sent == 1
+        \\assert stopped?.remaining.is_empty()
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "unix pid 1 calls refuse bad targets" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const allocator = state.allocator();
+    const values = try runCounted(allocator,
+        \\test.error_kind(unix.wait_pid1_event(1s, -1), "unix-wait-pid1-event")?
+        \\test.error_kind(unix.kill_all(" "), "unix-kill-all")?
+        \\test.error_kind(unix.kill_all("zxsh-no-such-process", "NOT_A_SIGNAL"), "invalid-signal")?
+        \\test.error_kind(unix.kill_all("zxsh-no-such-process"), "process-missing")?
+        \\test.error_kind(unix.spawn_with_tty(process.command_argv("/bin/sh", ["sh"]), "zxsh-no-such-tty"), "unix-spawn")?
+    , &.{});
+    try testing.expectEqualStrings("", values.stderr);
+    try testing.expectEqual(@as(u8, 0), values.status);
+    const raised = [_]struct { source: []const u8, expected: []const u8 }{
+        .{ .source = "let r = unix.pid1_setup([\"99\"], allow_non_pid1: true)", .expected = "err[runtime.error]: Invalid argument (os error 22)\n" },
+        // Group 1 would turn the signal into a broadcast.
+        .{ .source = "let r = unix.shutdown_process_groups([999999, 1], 1s)", .expected = "err[runtime.error]: cannot broadcast a signal to process group 1\n" },
+        .{ .source = "let r = unix.shutdown_process_groups([0], 1s)", .expected = "err[runtime.error]: pid must be a positive process id\n" },
+        .{ .source = "let r = unix.pid1_setup([\"TERM\"])", .expected = "err[runtime.error]: PID must be 1\n" },
+        .{ .source = "let r = unix.pid1_setup([\"NOPE\"], allow_non_pid1: true)", .expected = "err[runtime.error]: unknown signal\n" },
+    };
+    for (raised) |case| {
+        const ran = try runCounted(allocator, case.source, &.{});
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, case.expected));
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+}
+
 test "unix fake logs the original process group and signal without host pid conversion" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

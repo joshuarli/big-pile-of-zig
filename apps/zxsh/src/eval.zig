@@ -3008,6 +3008,8 @@ const Machine = struct {
     test_mocks: test_mock.Registry(Slot) = .{},
     net_jobs: NetJobs = .{},
     linux_fake: ?test_linux_fake.Fake = null,
+    /// The pid that the next process started through the unix fake reports.
+    unix_next_pid: i64 = 1000,
     unix_fake: ?test_unix_fake.Fake = null,
 
     /// Releases every value still held, by any frame or global.
@@ -12719,11 +12721,11 @@ const Machine = struct {
         return null;
     }
 
-    fn unixFakeCall(self: *Machine, fake: *const test_unix_fake.Fake, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!?Slot {
+    fn unixFakeCall(self: *Machine, scratch: std.mem.Allocator, fake: *const test_unix_fake.Fake, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!?Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
         switch (call) {
             .unix_id => {
                 try self.unixFakeLog(fake, "id", &.{}, span);
-                const view: ir.types.View = .{ .descs = self.p.types };
                 const fields = view.desc(view.desc(result_type).result).record;
                 const group_fields = view.desc(view.desc(fields[3].ty).list).record;
                 const zero: Slot = .{ .int = 0 };
@@ -12739,7 +12741,7 @@ const Machine = struct {
                 try self.unixFakeLog(fake, "set_hostname", &.{.{ .name = "hostname", .value = .{ .text = args.get(0).?.str.bytes } }}, span);
                 return try self.successValue(.unit);
             },
-            .unix_uptime_seconds => {
+            .unix_uptime_seconds, .unix_daemon_start, .unix_poll_fds, .unix_signal_setup, .unix_take_signals, .unix_kill_all => {
                 if (fake.replay != null)
                     return try self.failureValue("this unix entry is not covered by the replay and would reach the host", "unix-fake-replay", span);
                 return null;
@@ -12752,6 +12754,73 @@ const Machine = struct {
                 var number: [24]u8 = undefined;
                 const pid_text = std.fmt.bufPrint(&number, "{d}", .{pid}) catch unreachable;
                 try self.unixFakeLog(fake, "kill_process_group", &.{ .{ .name = "pid", .value = .{ .text = pid_text } }, .{ .name = "signal", .value = .{ .text = signal } } }, span);
+                return try self.successValue(.unit);
+            },
+            .unix_reap_child_events => {
+                const pid = std.fmt.parseInt(i64, fake.get("child_pid") orelse "0", 10) catch 0;
+                const events = try self.unixFakeChildren(fake, pid, view.desc(directoryStreamType(view, result_type)).stream);
+                errdefer self.release(.{ .list = events });
+                try self.unixFakeLog(fake, "reap_child_events", &.{}, span);
+                return try self.childEventStream(events, span);
+            },
+            .unix_pid1_setup => {
+                try self.unixFakeLog(fake, "pid1_setup", &.{
+                    .{ .name = "signals", .value = .{ .text = try joinedText(scratch, args.get(0).?.list.items.items, ",") } },
+                    .{ .name = "subreaper", .value = .{ .text = test_linux_fake.boolText(args.flag(1, true)) } },
+                    .{ .name = "allow_non_pid1", .value = .{ .text = test_linux_fake.boolText(args.flag(2, false)) } },
+                }, span);
+                return try self.successValue(.unit);
+            },
+            .unix_wait_pid1_event => {
+                const kind = fake.get("event_kind") orelse "signal";
+                const signal = fake.get("signal") orelse "TERM";
+                const child = std.fmt.parseInt(i64, fake.get("child_pid") orelse "0", 10) catch 0;
+                const pid = if (child > 0) child else std.fmt.parseInt(i64, fake.get("pid") orelse "0", 10) catch 0;
+                const event_fields = view.desc(view.desc(result_type).result).record;
+                const children = try self.unixFakeChildren(fake, pid, view.item(event_fields[0].ty));
+                defer self.release(.{ .list = children });
+                try self.unixFakeLog(fake, "wait_pid1_event", &.{
+                    .{ .name = "kind", .value = .{ .text = kind } },
+                    .{ .name = "signal", .value = .{ .text = signal } },
+                    .{ .name = "pid", .value = .{ .text = try std.fmt.allocPrint(scratch, "{d}", .{pid}) } },
+                }, span);
+                const reported = if (std.mem.eql(u8, kind, "child")) "children" else for ([_][]const u8{ "children", "poll", "timeout" }) |known| {
+                    if (std.mem.eql(u8, kind, known)) break known;
+                } else "signal";
+                return try self.pid1Event(result_type, children, reported, signal);
+            },
+            .unix_shutdown_process_groups => {
+                const groups = args.get(0).?.list.items.items;
+                const texts = try scratch.alloc([]const u8, groups.len);
+                for (groups, texts) |group, *text| text.* = try std.fmt.allocPrint(scratch, "{d}", .{group.int});
+                try self.unixFakeLog(fake, "pid1_shutdown", &.{
+                    .{ .name = "groups", .value = .{ .text = try std.mem.join(scratch, ",", texts) } },
+                    .{ .name = "term_timeout_ms", .value = .{ .text = try std.fmt.allocPrint(scratch, "{d}", .{args.get(1).?.duration}) } },
+                    .{ .name = "kill_timeout_ms", .value = .{ .text = try std.fmt.allocPrint(scratch, "{d}", .{if (args.get(2)) |value| value.duration else 0}) } },
+                }, span);
+                const none: Slot = .{ .list = try self.newList(&.{}, 0) };
+                defer self.release(none);
+                return try self.rootObservationRecord(result_type, &.{ .{ .int = 0 }, none, none, .{ .int = @intCast(groups.len) } });
+            },
+            .unix_spawn_process_group, .unix_spawn_process_group_log, .unix_spawn_logged_process_group, .unix_spawn_with_tty => return try self.unixFakeSpawn(scratch, fake, call, args, result_type, span),
+            .unix_notify_ready => {
+                const setting = fake.get("ready") orelse "1";
+                const ready = args.int(0) >= 0 and for ([_][]const u8{ "1", "true", "yes" }) |yes| {
+                    if (std.mem.eql(u8, setting, yes)) break true;
+                } else false;
+                try self.unixFakeLog(fake, "notify_ready", &.{.{ .name = "ready", .value = .{ .text = test_linux_fake.boolText(ready) } }}, span);
+                return try self.successValue(.{ .boolean = ready });
+            },
+            .unix_notify_close => {
+                try self.unixFakeLog(fake, "notify_close", &.{.{ .name = "fd", .value = .{ .text = try std.fmt.allocPrint(scratch, "{d}", .{args.int(0)}) } }}, span);
+                return try self.successValue(.unit);
+            },
+            .unix_exec => {
+                const plan = args.get(0).?.command.items.items;
+                try self.unixFakeLog(fake, "exec", &.{
+                    .{ .name = "command", .value = .{ .text = try lossyUtf8(scratch, commandWord(plan[0])) } },
+                    .{ .name = "argv", .value = .{ .text = try joinedText(scratch, plan[1].list.items.items, " ") } },
+                }, span);
                 return try self.successValue(.unit);
             },
             .unix_tty => {
@@ -12773,6 +12842,89 @@ const Machine = struct {
             },
             else => return null,
         }
+    }
+
+    fn joinedText(scratch: std.mem.Allocator, words: []const Slot, separator: []const u8) error{OutOfMemory}![]const u8 {
+        const texts = try scratch.alloc([]const u8, words.len);
+        for (words, texts) |word, *text| text.* = try lossyUtf8(scratch, commandWord(word));
+        return std.mem.join(scratch, separator, texts);
+    }
+
+    fn unixFakeChildren(self: *Machine, fake: *const test_unix_fake.Fake, pid: i64, event_type: ir.Type) Error!*ListObj {
+        const events = try self.newList(&.{}, 1);
+        errdefer self.release(.{ .list = events });
+        if (pid <= 0) return events;
+        const code = std.fmt.parseInt(i32, fake.get("status_code") orelse "0", 10) catch 0;
+        const signaled = std.mem.eql(u8, fake.get("status_kind") orelse "exit", "signal");
+        const term: process.Term = if (signaled)
+            .{ .signal = if (code > 0) std.math.cast(u8, code) orelse 0 else @intFromEnum(std.posix.SIG.TERM) }
+        else
+            .{ .exited = @truncate(@as(u32, @bitCast(code))) };
+        try self.appendChildEvent(events, event_type, pid, term);
+        return events;
+    }
+
+    fn unixFakeSpawn(self: *Machine, scratch: std.mem.Allocator, fake: *const test_unix_fake.Fake, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const F = test_linux_fake;
+        const plan = args.get(0).?.command.items.items;
+        const words = plan[1].list.items.items;
+        const logged = call == .unix_spawn_logged_process_group;
+        const pid = self.unix_next_pid;
+        self.unix_next_pid += if (logged) 2 else 1;
+        const notify = switch (call) {
+            .unix_spawn_process_group => args.flag(1, false),
+            .unix_spawn_process_group_log => args.flag(2, false),
+            else => false,
+        };
+        const session = call == .unix_spawn_with_tty or (call == .unix_spawn_process_group and args.flag(2, false));
+        // XSH reports the fake pid as the notify descriptor.
+        const notify_fd = if (notify) pid else -1;
+        const target = try lossyUtf8(scratch, commandWord(plan[0]));
+        var fields: std.ArrayList(F.Field) = .empty;
+        const pid_text = try std.fmt.allocPrint(scratch, "{d}", .{pid});
+        try fields.append(scratch, .{ .name = "pid", .value = .{ .text = pid_text } });
+        if (logged) try fields.append(scratch, .{ .name = "log_pid", .value = .{ .text = try std.fmt.allocPrint(scratch, "{d}", .{pid + 1}) } });
+        try fields.appendSlice(scratch, &.{
+            .{ .name = "command", .value = .{ .text = target } },
+            .{ .name = "argv", .value = .{ .text = try joinedText(scratch, words, " ") } },
+        });
+        if (logged) {
+            const logger = args.get(1).?.command.items.items;
+            try fields.appendSlice(scratch, &.{
+                .{ .name = "logger", .value = .{ .text = try lossyUtf8(scratch, commandWord(logger[0])) } },
+                .{ .name = "logger_argv", .value = .{ .text = try joinedText(scratch, logger[1].list.items.items, " ") } },
+            });
+        }
+        if (call == .unix_spawn_process_group_log) try fields.appendSlice(scratch, &.{
+            .{ .name = "log", .value = .{ .text = "append" } },
+            .{ .name = "log_path", .value = .{ .text = try lossyUtf8(scratch, args.path(1)) } },
+        });
+        try fields.appendSlice(scratch, &.{
+            .{ .name = "detach", .value = .{ .text = "true" } },
+            .{ .name = "new_session", .value = .{ .text = F.boolText(session) } },
+            .{ .name = "ignore_hup", .value = .{ .text = "true" } },
+        });
+        if (!logged) try fields.append(scratch, .{ .name = "notify_fd", .value = .{ .text = if (notify) pid_text else "-1" } });
+        if (call == .unix_spawn_with_tty) try fields.append(scratch, .{ .name = "tty", .value = .{ .text = args.get(1).?.str.bytes } });
+        try self.unixFakeLog(fake, switch (call) {
+            .unix_spawn_with_tty => "spawn_with_tty",
+            .unix_spawn_logged_process_group => "spawn_logged_process_group",
+            else => "spawn_process_group",
+        }, fields.items, span);
+        const argv = try self.newList(&.{}, words.len);
+        defer self.release(.{ .list = argv });
+        for (words) |word| try self.appendString(argv, try lossyUtf8(scratch, commandWord(word)));
+        const command = try self.ownStr(try self.heap.dupe(u8, target));
+        defer self.release(command);
+        return self.rootObservationRecord(result_type, &.{
+            .{ .list = argv },
+            command,
+            .{ .boolean = true },
+            .{ .boolean = true },
+            if (logged) .{ .int = pid + 1 } else .{ .boolean = session },
+            if (logged) .{ .boolean = false } else .{ .int = notify_fd },
+            .{ .int = pid },
+        });
     }
 
     fn unixFakeLog(self: *Machine, fake: *const test_unix_fake.Fake, op: []const u8, fields: []const test_linux_fake.Field, span: u32) (Error || error{Failed})!void {
@@ -14087,6 +14239,240 @@ const Machine = struct {
         return action.handler.handler == std.posix.SIG.IGN;
     }
 
+    fn appendChildEvent(self: *Machine, events: *ListObj, event_type: ir.Type, pid: i64, term: process.Term) Error!void {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const event: Slot = .{ .record = try self.newRecord(view.desc(event_type).record, &.{ .{ .int = pid }, statusSlot(term) }) };
+        errdefer self.release(event);
+        try events.items.append(self.heap, event);
+    }
+
+    fn childEventStream(self: *Machine, events: *ListObj, span: u32) Error!Slot {
+        const cursor = try self.heap.create(StreamCursor);
+        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = events } } };
+        return self.successValue(.{ .stream = cursor });
+    }
+
+    fn pid1Event(self: *Machine, result_type: ir.Type, children: *ListObj, kind: []const u8, signal: []const u8) Error!Slot {
+        const name = try self.ownStr(try self.heap.dupe(u8, signal));
+        defer self.release(name);
+        return self.rootObservationRecord(result_type, &.{ .{ .list = children }, staticText(kind), name });
+    }
+
+    /// Reaps every child that has exited, whichever call started it. Returns
+    /// the error of a failed wait.
+    fn drainChildEvents(self: *Machine, events: *ListObj, event_type: ir.Type) Error!?std.posix.E {
+        while (true) {
+            const child = (process.reapAny() catch |err| return switch (err) {
+                error.NoChild => null,
+                error.Unexpected => .INVAL,
+            }) orelse return null;
+            try self.appendChildEvent(events, event_type, child.pid, child.term);
+        }
+    }
+
+    /// The signal `pid1_setup` last caught, which `wait_pid1_event` takes.
+    const Pid1Signal = struct {
+        var pending = std.atomic.Value(u32).init(0);
+
+        fn receive(signal: std.posix.SIG) callconv(.c) void {
+            if (signal != .CHLD) pending.store(@intCast(@intFromEnum(signal)), .monotonic);
+        }
+
+        fn take() ?[]const u8 {
+            const number = pending.swap(0, .monotonic);
+            if (number == 0) return null;
+            for ([_]std.posix.SIG{ .HUP, .TERM, .USR1, .USR2, .INT }, [_][]const u8{ "HUP", "TERM", "USR1", "USR2", "INT" }) |signal, name| {
+                if (@intFromEnum(signal) == number) return name;
+            }
+            return "";
+        }
+    };
+
+    fn setupPid1(self: *Machine, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        if (!args.flag(2, false) and std.c.getpid() != 1) return self.raise("pid1-required", "PID must be 1", span);
+        var signals: std.StaticBitSet(256) = .empty;
+        for (args.get(0).?.list.items.items) |name| {
+            const signal = host_process.parseSignal(std.mem.trim(u8, name.str.bytes, " \t\r\n")) catch |err| return self.raise("invalid-signal", host_process.signalMessage(err), span);
+            signals.set(signal.number);
+        }
+        signals.set(@intFromEnum(std.posix.SIG.CHLD));
+        const action: std.posix.Sigaction = .{ .handler = .{ .handler = Pid1Signal.receive }, .mask = std.posix.sigemptyset(), .flags = 0 };
+        var mask = std.posix.sigemptyset();
+        var chosen = signals.iterator(.{});
+        while (chosen.next()) |number| {
+            const signal: std.posix.SIG = @enumFromInt(number);
+            // The C library refuses 0, KILL, STOP and the numbers it reserves.
+            const code = std.posix.errno(std.c.sigaction(signal, &action, null));
+            if (code != .SUCCESS) return self.raise("unix-signal", try osErrorMessage(self.arena, code), span);
+            std.posix.sigaddset(&mask, signal);
+        }
+        std.posix.sigprocmask(std.posix.SIG.UNBLOCK, &mask, null);
+        if (comptime builtin.os.tag == .linux) if (args.flag(1, true)) {
+            const code = std.os.linux.errno(std.os.linux.prctl(@intFromEnum(std.os.linux.PR.SET_CHILD_SUBREAPER), 1, 0, 0, 0));
+            if (code != .SUCCESS) return self.raise("unix-subreaper", try osErrorMessage(self.arena, code), span);
+        };
+        return self.successValue(.unit);
+    }
+
+    const pid1_poll_ms = 100;
+
+    fn waitPid1Event(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const kind = "unix-wait-pid1-event";
+        const io = self.host.io;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const event_type = view.item(view.desc(view.desc(result_type).result).record[0].ty);
+        const wake: ?std.posix.fd_t = if (args.optionalInt(1)) |raw| switch (try self.hostDescriptor(raw, kind, "fd must be non-negative", kind, span)) {
+            .fd => |fd| fd,
+            .failure => |failure| return failure,
+        } else null;
+        const started = std.Io.Timestamp.now(io, .awake);
+        const limit: ?i96 = if (args.get(0)) |timeout| @as(i96, timeout.duration) * std.time.ns_per_ms else null;
+        const children = try self.newList(&.{}, 0);
+        defer self.release(.{ .list = children });
+        var polled = false;
+        while (true) {
+            try self.checkInputWait();
+            if (try self.drainChildEvents(children, event_type)) |code| return self.hostFailure("unix-waitpid", null, code, span);
+            if (children.items.items.len != 0) return self.pid1Event(result_type, children, "children", "");
+            if (Pid1Signal.take()) |signal| return self.pid1Event(result_type, children, "signal", signal);
+            // Without a timeout one poll interval ends the wait.
+            if (polled) return self.pid1Event(result_type, children, "poll", "");
+            const left: i96 = if (limit) |value| @max(0, value - started.untilNow(io, .awake).toNanoseconds()) else pid1_poll_ms * std.time.ns_per_ms;
+            const wait: i64 = @intCast(@min(std.math.divCeil(i96, left, std.time.ns_per_ms) catch unreachable, pid1_poll_ms));
+            switch (try self.waitPid1Wake(wake, wait)) {
+                .ready => return self.pid1Event(result_type, children, "poll", ""),
+                .idle => {},
+                .closed => return self.failureValue("wake descriptor is closed or has a terminal condition", kind, span),
+                .errno => |code| return self.hostFailure(kind, null, code, span),
+            }
+            if (limit == null) polled = true else if (left == 0) return self.pid1Event(result_type, children, "timeout", "");
+        }
+    }
+
+    fn waitPid1Wake(self: *Machine, wake: ?std.posix.fd_t, timeout_ms: i64) error{Canceled}!union(enum) { ready, idle, closed, errno: std.posix.E } {
+        const fd = wake orelse {
+            if (timeout_ms != 0) try self.host.io.sleep(.fromMilliseconds(timeout_ms), .awake);
+            return .idle;
+        };
+        var descriptors = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 }};
+        const code = std.posix.errno(std.c.poll(&descriptors, 1, @intCast(timeout_ms)));
+        if (code == .INTR) return .idle;
+        if (code != .SUCCESS) return .{ .errno = code };
+        const events = descriptors[0].revents;
+        if (events & (std.posix.POLL.NVAL | std.posix.POLL.ERR | std.posix.POLL.HUP) != 0) return .closed;
+        return if (events & std.posix.POLL.IN != 0) .ready else .idle;
+    }
+
+    /// Signals a process group, or its leader alone where the group refuses.
+    /// Null means the group is gone.
+    fn signalGroup(pid: std.posix.pid_t, signal: std.posix.SIG) ?std.posix.E {
+        const group = std.posix.errno(std.c.kill(-pid, signal));
+        const code = if (group == .PERM) std.posix.errno(std.c.kill(pid, signal)) else group;
+        return if (code == .SRCH) null else code;
+    }
+
+    fn shutdownProcessGroups(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const io = self.host.io;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const event_type = view.item(view.desc(view.desc(result_type).result).record[1].ty);
+        const named = args.get(0).?.list.items.items;
+        var groups = try scratch.alloc(std.posix.pid_t, named.len);
+        for (named, groups) |group, *pid| {
+            if (group.int < 1 or group.int > std.math.maxInt(std.posix.pid_t)) return self.raise("pid-range", "pid must be a positive process id", span);
+            pid.* = @intCast(group.int);
+            if (pid.* == 1) return self.raise("pid-range", "cannot broadcast a signal to process group 1", span);
+        }
+        const reaped = try self.newList(&.{}, 0);
+        defer self.release(.{ .list = reaped });
+        const limits = [_]u64{ args.get(1).?.duration, if (args.get(2)) |value| value.duration else 0 };
+        var sent = [_]i64{ 0, 0 };
+        for ([_]std.posix.SIG{ .TERM, .KILL }, limits, &sent) |signal, limit, *count| {
+            for (groups) |pid| if (signalGroup(pid, signal)) |code| {
+                if (code != .SUCCESS) return self.raise("unix-kill-process-group", try osErrorMessage(self.arena, code), span);
+                count.* += 1;
+            };
+            const started = std.Io.Timestamp.now(io, .awake);
+            while (true) {
+                if (try self.drainChildEvents(reaped, event_type)) |code| return self.raise("unix-waitpid", try osErrorMessage(self.arena, code), span);
+                var kept: usize = 0;
+                for (groups) |pid| {
+                    const code = std.posix.errno(std.c.kill(-pid, @enumFromInt(0)));
+                    if (code != .SUCCESS and code != .PERM) continue;
+                    groups[kept] = pid;
+                    kept += 1;
+                }
+                groups = groups[0..kept];
+                const left = @as(i96, limit) * std.time.ns_per_ms - started.untilNow(io, .awake).toNanoseconds();
+                if (kept == 0 or left <= 0) break;
+                // Like XSH, neither a deadline nor a signal stops this wait, so
+                // every group that outlives TERM is sent KILL.
+                try io.sleep(.fromNanoseconds(@intCast(@min(left, pid1_poll_ms * std.time.ns_per_ms))), .awake);
+            }
+        }
+        const remaining = try self.newList(&.{}, groups.len);
+        defer self.release(.{ .list = remaining });
+        for (groups) |pid| remaining.items.appendAssumeCapacity(.{ .int = pid });
+        return self.rootObservationRecord(result_type, &.{ .{ .int = sent[1] }, .{ .list = reaped }, .{ .list = remaining }, .{ .int = sent[0] } });
+    }
+
+    fn notifyReady(self: *Machine, raw: i64, span: u32) Error!Slot {
+        // XSH truncates a descriptor number to C's int.
+        const fd: std.posix.fd_t = if (raw < 0) -1 else @truncate(raw);
+        var ready = false;
+        var buffer: [256]u8 = undefined;
+        while (raw >= 0) {
+            const count = std.c.read(fd, &buffer, buffer.len);
+            const code = std.posix.errno(count);
+            switch (code) {
+                .SUCCESS => if (count == 0) break else {
+                    ready = true;
+                },
+                .INTR => {},
+                .AGAIN => break,
+                else => return self.hostFailure("unix-notify", null, code, span),
+            }
+        }
+        return self.successValue(.{ .boolean = ready });
+    }
+
+    const linux_comm_limit = 15;
+
+    fn killAllNamed(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "unix-kill-all";
+        const name = std.mem.trim(u8, args.get(0).?.str.bytes, &std.ascii.whitespace);
+        if (name.len == 0) return self.failureValue("process name cannot be empty", kind, span);
+        const text = if (args.get(1)) |value| value.str.bytes else "TERM";
+        const signal = host_process.parseSignal(std.mem.trim(u8, text, " \t\r\n")) catch |err| return self.failureValue(host_process.signalMessage(err), "invalid-signal", span);
+        const rows = host_process.list(scratch, self.host.io) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Unexpected => return self.failureValue("process listing failed", "process-list", span),
+        };
+        const own = std.c.getpid();
+        var matched: i64 = 0;
+        for (rows) |row| matched += @intFromBool(row.pid > 1 and row.pid != own and matchesProcessName(row, name));
+        var signaled: i64 = 0;
+        if (matched != 0 and signal.number == 0) return self.failureValue("invalid signal", "invalid-signal", span);
+        for (rows) |row| {
+            if (row.pid <= 1 or row.pid == own or !matchesProcessName(row, name)) continue;
+            const code = std.posix.errno(std.c.kill(@intCast(row.pid), @enumFromInt(signal.number)));
+            switch (code) {
+                .SUCCESS => signaled += 1,
+                .SRCH => {},
+                .PERM => return self.failureValue("permission denied", "permission-denied", span),
+                .INVAL => return self.failureValue("invalid signal", "invalid-signal", span),
+                else => return self.failureValue(try osErrorMessage(scratch, code), kind, span),
+            }
+        }
+        if (signaled == 0) return self.failureValue("no matching process was signaled", "process-missing", span);
+        return self.rootObservationRecord(result_type, &.{ .{ .int = matched }, .{ .int = signaled } });
+    }
+
+    /// Linux cuts a command name at 15 bytes, so a longer name matches its prefix.
+    fn matchesProcessName(row: host_process.Row, name: []const u8) bool {
+        return std.mem.eql(u8, row.command, name) or std.mem.eql(u8, std.fs.path.basename(row.argv0), name) or
+            (row.command.len == linux_comm_limit and std.mem.startsWith(u8, name, row.command));
+    }
+
     fn killUnixProcessGroup(self: *Machine, args: HostOperands, span: u32) Error!Slot {
         const kind = "unix-kill-process-group";
         const pid = args.int(0);
@@ -14106,8 +14492,8 @@ const Machine = struct {
     fn spawnUnixGroup(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         const io = self.host.io;
         const logged = call == .unix_spawn_logged_process_group;
-        const notify = !logged and args.flag(if (call == .unix_spawn_process_group) 1 else 2, false);
-        const session = call == .unix_spawn_process_group and args.flag(2, false);
+        const notify = !logged and call != .unix_spawn_with_tty and args.flag(if (call == .unix_spawn_process_group) 1 else 2, false);
+        const session = call == .unix_spawn_with_tty or (call == .unix_spawn_process_group and args.flag(2, false));
         const plan = args.get(0).?.command.items.items;
         var log_fd: std.posix.fd_t = -1;
         defer if (log_fd >= 0) {
@@ -14128,6 +14514,29 @@ const Machine = struct {
             .options => |options| options,
         };
         options.new_session = session;
+        var tty: std.posix.fd_t = -1;
+        defer if (tty >= 0) {
+            _ = std.c.close(tty);
+        };
+        if (call == .unix_spawn_with_tty) {
+            const name = args.get(1).?.str.bytes;
+            if (std.mem.indexOfScalar(u8, name, 0) != null) return self.failureValue("path contains NUL", "unix-spawn-tty", span);
+            const env = options.environ_map.?;
+            const directory = if (@import("zxsh_options").native_tests) env.get("XSH_UNIX_TTY_DIR") orelse env.get("SEED_INIT_TTY_DIR") else null;
+            const path = if (std.mem.indexOfScalar(u8, name, '/') == null)
+                try std.fs.path.join(scratch, &.{ directory orelse "/dev", name })
+            else if (options.cwd) |cwd| try std.fs.path.resolve(scratch, &.{ cwd, name }) else name;
+            tty = switch (hostOpen(try self.hostPath(scratch, path), .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true }, 0)) {
+                .fd => |fd| fd,
+                .errno => |code| return self.hostFailure("unix-spawn", null, code, span),
+            };
+            const file: std.Io.File = .{ .handle = tty, .flags = .{ .nonblocking = false } };
+            options.stdin = .{ .file = file };
+            options.stdout = .{ .file = file };
+            options.stderr = .{ .file = file };
+            options.new_session = true;
+            if (std.c.isatty(tty) == 1) options.controlling_tty = file;
+        }
         var pipe: UnixPipe = .{};
         defer pipe.deinit();
         var logger: ?process.SpawnOptions = null;
@@ -14991,7 +15400,7 @@ const Machine = struct {
         defer buffer.deinit();
         const scratch = buffer.allocator();
         if (self.linuxFake()) |fake| if (try self.linuxFakeCall(scratch, fake, call, args, result_type, span)) |value| return value;
-        if (self.unixFake()) |fake| if (try self.unixFakeCall(fake, call, args, result_type, span)) |value| return value;
+        if (self.unixFake()) |fake| if (try self.unixFakeCall(scratch, fake, call, args, result_type, span)) |value| return value;
         switch (call) {
             .process_argv_words => return self.splitWords(.argv, args.get(0).?.str.bytes, span),
             .shlex_split => return self.splitWords(.shlex, args.get(0).?.str.bytes, span),
@@ -15750,6 +16159,19 @@ const Machine = struct {
             },
             .unix_spawn_process_group, .unix_spawn_process_group_log, .unix_spawn_logged_process_group => return self.spawnUnixGroup(scratch, call, args, result_type, span),
             .unix_kill_process_group => return self.killUnixProcessGroup(args, span),
+            .unix_spawn_with_tty => return self.spawnUnixGroup(scratch, call, args, result_type, span),
+            .unix_reap_child_events => {
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const events = try self.newList(&.{}, 0);
+                errdefer self.release(.{ .list = events });
+                if (try self.drainChildEvents(events, view.desc(directoryStreamType(view, result_type)).stream)) |code| return self.raise("unix-waitpid", try osErrorMessage(self.arena, code), span);
+                return self.childEventStream(events, span);
+            },
+            .unix_pid1_setup => return self.setupPid1(args, span),
+            .unix_wait_pid1_event => return self.waitPid1Event(args, result_type, span),
+            .unix_shutdown_process_groups => return self.shutdownProcessGroups(scratch, args, result_type, span),
+            .unix_notify_ready => return self.notifyReady(args.int(0), span),
+            .unix_kill_all => return self.killAllNamed(scratch, args, result_type, span),
             .unix_signal_setup => {
                 const capture = try self.arena.create(SignalCapture);
                 if (try self.installCapture(capture, args.get(0).?, span)) |failure| return failure;
@@ -17988,6 +18410,11 @@ const Machine = struct {
 
     fn propagate(self: *Machine, kind: []const u8, message: []const u8, span: u32) error{Failed} {
         return self.fail(.{ .propagated = .{ .kind = .{ .runtime = kind }, .message = message, .span = span } });
+    }
+
+    /// Fails a host call the way XSH's modules do, with the call shown.
+    fn raise(self: *Machine, kind: []const u8, message: []const u8, span: u32) error{Failed} {
+        return self.fail(.{ .runtime_error = .{ .kind = kind, .message = message, .span = span } });
     }
 
     fn propagateOrdinary(self: *Machine, kind: ResultFailureKind, message: []const u8, span: u32) error{Failed} {
@@ -26264,7 +26691,12 @@ const Machine = struct {
             defer observed.file.close(io);
             try self.notePreparationRefusal(observed.file, &.{ "", observed.source }, span);
         }
+        const lost = child.status.isLost();
         self.finishHandle(handle);
+        if (lost and handle.relay.signal == 0) {
+            const failure = try self.lostChildFailure(span);
+            return failure;
+        }
         if (handle.relay.signal != 0) {
             const detail = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{handle.relay.signal});
             const failure = try self.failureValue(detail, "canceled", span);
@@ -26273,6 +26705,17 @@ const Machine = struct {
         }
         const status = statusSlot(term);
         return (try self.rejectedSpawnStatus(handle, status.process_status.term, span)) orelse status;
+    }
+
+    /// `unix.reap_child_events` and its relatives take the status of any child.
+    fn lostChildFailure(self: *Machine, span: u32) Error!Slot {
+        const failure = try self.failureValue(try osErrorMessage(self.arena, .CHILD), "io", span);
+        self.setHostFailureErrno(failure.result_fail, @intFromEnum(std.posix.E.CHILD));
+        return failure;
+    }
+
+    fn lostCommand(self: *Machine, span: u32) (Error || error{Failed}) {
+        return self.fail(.{ .process = .{ .kind = "io", .message = try osErrorMessage(self.arena, .CHILD), .span = span } });
     }
 
     fn rejectedSpawnStatus(self: *Machine, handle: *const ProcessHandle, status: ProcessStatus, span: u32) Error!?Slot {
@@ -26364,10 +26807,11 @@ const Machine = struct {
                     if (deadlineReached(io, handle.deadline)) child.status.sendGroupKill();
                     continue;
                 };
+                const lost = child.status.isLost();
                 self.finishHandle(handle);
                 self.forgetResource(.{ .process_handle = handle });
                 const status = statusSlot(term);
-                if (try self.rejectedSpawnStatus(handle, status.process_status.term, span)) |failure| {
+                if (if (lost) try self.lostChildFailure(span) else try self.rejectedSpawnStatus(handle, status.process_status.term, span)) |failure| {
                     if (!ready) return failure;
                     if (first_failure == .none) first_failure = failure else self.release(failure);
                 }
@@ -26481,9 +26925,10 @@ const Machine = struct {
                             if (deadlineReached(io, handle.deadline)) child.status.sendGroupKill();
                             continue;
                         };
+                        const lost = child.status.isLost();
                         self.finishHandle(handle);
                         const status = statusSlot(term);
-                        if (try self.rejectedSpawnStatus(handle, status.process_status.term, inst.span)) |failure| {
+                        if (if (lost) try self.lostChildFailure(inst.span) else try self.rejectedSpawnStatus(handle, status.process_status.term, inst.span)) |failure| {
                             self.store(&s[inst.a], failure);
                             return;
                         }
@@ -27595,6 +28040,7 @@ const Machine = struct {
             return self.commandTimedOut(inst.span);
         }
         complete = true;
+        for (stages) |stage| if (stage.child.status.isLost()) return self.lostCommand(inst.span);
         var downstream_accepted = false;
         var rejected: ?usize = null;
         var broken_pipe: ?usize = null;
@@ -27907,6 +28353,7 @@ const Machine = struct {
             if (unchecked_status) return;
             return self.commandCanceled(relay.signal, inst.span);
         }
+        if (child.status.isLost()) return self.lostCommand(inst.span);
         const status: ProcessStatus = switch (term) {
             .exited => |code| .{ .exited = code },
             .signal, .stopped => |signal| .{ .signal = signal },
@@ -28496,6 +28943,7 @@ const Machine = struct {
         };
         const expired = self.stopProcessStreamTimeout(lines);
         const pid = child.status.pid;
+        const lost = child.status.isLost();
         self.finishProcessLines(lines);
         if (lines.trace_start) |start| {
             const status: RuntimeTrace.Status = switch (term) {
@@ -28514,6 +28962,10 @@ const Machine = struct {
             self.closeProcessLines(cursor);
             self.shutdown_handled = true;
             return self.fail(try self.signalFailure(lines.relay.signal, cursor.origin));
+        }
+        if (lost) {
+            self.closeProcessLines(cursor);
+            return self.fail(.{ .adapter_error = .{ .kind = "io", .message = try osErrorMessage(self.arena, .CHILD), .span = cursor.origin } });
         }
         const rest = lines.pending.items[lines.start..];
         lines.start = lines.pending.items.len;
