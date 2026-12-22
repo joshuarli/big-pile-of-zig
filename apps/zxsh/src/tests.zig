@@ -23235,6 +23235,141 @@ test "Linux process.threads verifier rejects another stream record layout" {
     try expectRejected(arena, files.program(), "bad host call");
 }
 
+test "Linux process.stats measures a live process and names a missing one" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let stats = process.stats(process.current_pid()?)?
+        \\assert stats.rss_kb > 0 and stats.vsz_kb >= stats.rss_kb
+        \\for id in [-1, 0, 2147483648, 2147483647] {
+        \\  match process.stats(pid: id) {
+        \\    Ok(_) => assert false
+        \\    Err(is NotFound) => print "not found"
+        \\    Err(e) => print ${e.message}
+        \\  }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    const range = "pid must be a positive process id\n";
+    try testing.expectEqualStrings(range ++ range ++ range ++ "not found\n", ran.stdout);
+}
+
+test "Linux process.port and process.ports report a listener and its owner" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let listener = net.listen("127.0.0.1", 0)?
+        \\let me = process.current_pid()?
+        \\let mine: List[ProcessPort] = process.ports(pid: me)? |> where { |row| row.local_port == listener.port } |> collect()
+        \\assert mine.len() == 1
+        \\let row = mine[0]
+        \\assert row.pid == me and row.parent_pid >= 0 and row.fd > 2 and row.inode > 0 and row.uid >= 0
+        \\assert row.command != "" and row.argv0 != "" and row.argv != "" and row.user != ""
+        \\assert row.local == f"127.0.0.1:{listener.port}"
+        \\print ${row.protocol} ${row.local_address} ${row.remote_address} ${row.remote_port} ${row.remote} ${row.state}
+        \\assert process.port(listener.port)? |> any .inode == row.inode
+        \\assert process.ports()? |> any .inode == row.inode
+        \\proc owner(port: Int) [process, error] -> Int? {
+        \\  if let Ok(rows) = process.port(port) {
+        \\    let found: List[ProcessPort] = rows |> collect()
+        \\    if found.is_empty() { null } else { found[0].pid }
+        \\  } else { null }
+        \\}
+        \\assert owner(listener.port) == me and owner(0) == null
+        \\for value in [0, 65536] { if let Err(e) = process.port(value) { print ${e.message} } }
+        \\if let Err(e) = process.ports(0) { print ${e.message} }
+        \\assert (process.ports(2147483647)? |> count()) == 0
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    const range = "port must be between 1 and 65535\n";
+    try testing.expectEqualStrings("tcp 127.0.0.1 0.0.0.0 0 0.0.0.0:* LISTEN\n" ++ range ++ range ++ "pid must be a positive process id\n", ran.stdout);
+}
+
+test "Linux host streams open without `?` and end the program when they cannot" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let me = process.current_pid()?
+        \\print ${(process.ports() |> count()) >= 0} ${process.threads(me) |> where { |row| row.pid == me } |> any { |row| row.pid == me }}
+        \\let ports = process.port(1) |> map { |row| row.pid } |> collect()
+        \\print ${(linux.open_files(me) |> count()) > 0}
+        \\let _ = try { process.port(70000) |> count() }
+        \\print after
+        \\
+    , &.{});
+    try testing.expectEqualStrings("true true\ntrue\n", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "port must be between 1 and 65535") != null);
+}
+
+test "process.stats and process.ports check their effect, operands and result types" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "proc pick() [error] -> Int { process.stats(1)?.rss_kb }\n", "check.effect-violation");
+    try expectDiagnostic(arena, "proc pick() [error] -> Int { process.port(1)? |> count() }\n", "check.effect-violation");
+    try expectDiagnostic(arena, "let _ = process.stats()\n", "check.arity");
+    try expectDiagnostic(arena, "let _ = process.port()\n", "check.arity");
+    try expectDiagnostic(arena, "let _ = process.stats(\"1\")\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "let _ = process.ports(\"1\")\n", "check.type-mismatch");
+    var ports = try Mutable.init(arena, try prepared(arena, "let n = process.ports(1)? |> count()\n"));
+    var threads = try Mutable.init(arena, try prepared(arena, "let n = process.threads(1)? |> count()\n"));
+    threads.code[threads.find(0, .host_call)].c = ports.code[ports.find(0, .host_call)].c;
+    try expectRejected(arena, threads.program(), "bad host call");
+}
+
+test "a detached child outlives its handle and still receives its input" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\proc start(name: Str, detach: Bool) [process, error] {{
+        \\  let script = r"sleep 0.1; cat > $1.part; mv $1.part $1"
+        \\  let plan = process.command_argv("sh", ["sh", "-c", script, "sh", f"{s}/{{name}}"], stdin: b"input", detach:)
+        \\  let _ = spawn plan?
+        \\}}
+        \\start("attached", false)
+        \\start("detached", true)
+        \\let written = p"{s}/detached"
+        \\within 10s {{ while ! written.exists() {{ time.sleep(5ms) }} }}
+        \\print ${{written.read_text()?}} ${{p"{s}/attached".exists()?}}
+        \\
+    , .{ root, root, root }), &.{.{ "PATH", "/usr/local/bin:/usr/bin:/bin" }});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("input false\n", ran.stdout);
+}
+
+test "Linux output redirection to a FIFO waits for a reader without ignoring a deadline" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\let fifo = p"{s}/pipe"
+        \\let out = p"{s}/out"
+        \\fs.mkfifo(fifo, 0o600)
+        \\let stopped = within 30ms {{ run sh -c "echo unused" > $fifo }}
+        \\print ${{stopped is Err(_)}}
+        \\let reader = spawn process.command_argv("cat", ["cat", fifo], stdout: out)?
+        \\run sh -c "head -c 100000 /dev/zero" > $fifo
+        \\let _ = wait reader?
+        \\print ${{out.metadata()?.size}}
+        \\
+    , .{ root, root }), &.{.{ "PATH", "/usr/local/bin:/usr/bin:/bin" }});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("true\n100000\n", ran.stdout);
+}
+
 test "Linux process.list and linux.run_in_namespaces work" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
