@@ -7894,6 +7894,65 @@ test "a loop break closes a producer before the next tee observation" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "shaping stages read what earlier stages make of a stream" {
+    const program =
+        \\stream counts() [] -> Stream[Int] { yield 3; yield 1; yield 2 }
+        \\pure row(items: List[Int]) -> Str { [f"{n}" for n in items] |> join(" ") }
+        \\let dropped = counts() |> STAGE |> drop(1) |> collect()
+        \\print "drop" ${row(dropped)}
+        \\let taken = counts() |> STAGE |> drop(1) |> take(1) |> collect()
+        \\print "take" ${row(taken)}
+        \\let numbered = counts() |> STAGE |> enumerate |> collect()
+        \\print "enumerate" ${row([r.index for r in numbered])} ${row([r.value for r in numbered])}
+        \\let left = counts() |> STAGE |> zip([7, 8]) |> collect()
+        \\print "zip" ${row([r.left for r in left])} ${row([r.right for r in left])}
+        \\let right = [7, 8] |> zip(counts() |> STAGE) |> collect()
+        \\print "zip into" ${row([r.left for r in right])} ${row([r.right for r in right])}
+        \\let repeated = counts() |> STAGE |> repeat(2) |> collect()
+        \\print "repeat" ${row(repeated)}
+        \\let shuffled = counts() |> STAGE |> shuffle(1) |> collect()
+        \\print "shuffle" ${row(shuffled |> sort |> collect())}
+        \\let batches = counts() |> STAGE |> batch(count: 2) |> collect()
+        \\print "batch" ${row([batch.len() for batch in batches])} ${row(batches[0])}
+        \\let window = counts() |> STAGE |> range(1, 2) |> collect()
+        \\print "range" ${row(window)}
+        \\let tally = counts() |> STAGE |> count { |n| f"{n}" }
+        \\print "count" ${tally.keys() |> sort |> join(" ")}
+        \\for index, value in counts() |> STAGE { print "pair" $index $value }
+        \\
+    ;
+    const cases = [_]struct { stage: []const u8, stdout: []const u8 }{
+        .{ .stage = "map { |n| n * 10 }", .stdout = "drop 10 20\ntake 10\nenumerate 0 1 2 30 10 20\nzip 30 10 7 8\nzip into 7 8 30 10\nrepeat 30 10 20 30 10 20\nshuffle 10 20 30\nbatch 2 1 30 10\nrange 1\ncount 10 20 30\npair 0 30\npair 1 10\npair 2 20\n" },
+        .{ .stage = "where { |n| n > 1 }", .stdout = "drop 2\ntake 2\nenumerate 0 1 3 2\nzip 3 2 7 8\nzip into 7 8 3 2\nrepeat 3 2 3 2\nshuffle 2 3\nbatch 2 3 2\nrange 1\ncount 2 3\npair 0 3\npair 1 2\n" },
+        .{ .stage = "tee { |n| print \"seen\" $n }", .stdout = "seen 3\nseen 1\nseen 2\ndrop 1 2\nseen 3\nseen 1\ntake 1\nseen 3\nseen 1\nseen 2\nenumerate 0 1 2 3 1 2\nseen 3\nseen 1\nseen 2\nzip 3 1 7 8\nseen 3\nseen 1\nseen 2\nzip into 7 8 3 1\nseen 3\nseen 1\nseen 2\nrepeat 3 1 2 3 1 2\nseen 3\nseen 1\nseen 2\nshuffle 1 2 3\nseen 3\nseen 1\nseen 2\nbatch 2 1 3 1\nseen 3\nseen 1\nseen 2\nrange 1\nseen 3\nseen 1\nseen 2\ncount 1 2 3\nseen 3\nseen 1\nseen 2\npair 0 3\npair 1 1\npair 2 2\n" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const arena = state.allocator();
+        const ran = try runCounted(arena, try std.mem.replaceOwned(u8, arena, program, "STAGE", case.stage), &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+}
+
+test "a keyed count reads a limited stream" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\stream counts() [] -> Stream[Int] { yield 3; yield 1; yield 2; yield 3 }
+        \\let window = counts() |> drop(1) |> take(2) |> count { |n| f"{n}" }
+        \\print ${window.keys() |> sort |> join(" ")}
+        \\let start = counts() |> take(2) |> count { |n| f"{n}" }
+        \\print ${start.keys() |> sort |> join(" ")}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1 2\n1 3\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "take accepts UInt limits on lists and streams" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -1482,7 +1482,8 @@ const Lowerer = struct {
         const count = expression.kind.count_pipeline;
         const result = try self.temp(self.typeOf(expression));
         const where = try self.span(count.source.span);
-        const streamed = self.countsStream(self.typeOf(count.source));
+        const direct = self.sourceStream(count.source);
+        const streamed = direct != null or self.countsStream(self.typeOf(count.source));
         if (streamed) {
             try self.emit(.{ .op = .scope_enter, .span = where });
             self.cleanup_depth += 1;
@@ -1490,7 +1491,7 @@ const Lowerer = struct {
         defer if (streamed) {
             self.cleanup_depth -= 1;
         };
-        const input = try self.shapeInput(count.source, self.pipelineStream(count.source.id), where);
+        const input = try self.shapeInput(count.source, direct, where);
         try self.emit(.{ .op = .map_new, .a = result, .b = try self.list(&.{}) });
         const one = try self.constInt(1);
         const item = self.keyStageLayout(expression.id).item;
@@ -1716,6 +1717,17 @@ const Lowerer = struct {
         return self.facts.collected_streams.get(id);
     }
 
+    /// The producer that `source` itself calls. A pipeline's own entry names the
+    /// stream that its first stage reads, which is not what the pipeline yields.
+    fn sourceStream(self: *Lowerer, source: *const ast.Expr) ?check.ForStream {
+        var call = source;
+        while (call.kind == .paren) call = call.kind.paren;
+        return switch (call.kind) {
+            .call, .method, .take_stream => self.pipelineStream(source.id),
+            else => null,
+        };
+    }
+
     fn collectHostStreamInput(self: *Lowerer, source: *const ast.Expr, list_type: ir.Type, where: u32) Error!?u32 {
         const ty = self.typeOf(source);
         if (!self.countsStream(ty)) return null;
@@ -1833,8 +1845,8 @@ const Lowerer = struct {
         const stage = expression.kind.shape_pipeline;
         const source_span = try self.span(stage.source.span);
         const where = try self.span(expression.span);
-        const direct = self.pipelineStream(stage.source.id);
-        const other_direct = if (stage.operator == .zip) self.pipelineStream(stage.operator.zip.id) else null;
+        const direct = self.sourceStream(stage.source);
+        const other_direct = if (stage.operator == .zip) self.sourceStream(stage.operator.zip) else null;
         const host_owned = (direct == null and self.countsStream(self.typeOf(stage.source))) or
             (stage.operator == .zip and other_direct == null and self.countsStream(self.typeOf(stage.operator.zip)));
         const owned = direct != null or other_direct != null or host_owned;
@@ -7150,7 +7162,7 @@ const Lowerer = struct {
         try self.emit(.{ .op = .scope_enter, .span = where });
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
-        const input = try self.shapeInput(source, self.pipelineStream(source.id), where);
+        const input = try self.shapeInput(source, self.sourceStream(source), where);
         const total = try self.constInt(0);
         const one = try self.constInt(1);
         const next = try self.temp(input.next.?);
