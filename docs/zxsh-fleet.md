@@ -91,6 +91,82 @@ exit 1. `aggregate_throughput` divides 24
 operations per mode by summed process CPU or elapsed time. Its paired ratios
 use summed CPU across the four operations at each repetition.
 
+### Cache modes against production Rust, 2026-12-22
+
+Runner `a9058cd6` compared Rust dist `6aa5a740` with the ZXSH that Linux
+selection receipt `20261222T035245Z-selection-13465` names, on Stuff `3bc0b34c`
+and Buildlib `57aabfcf`. **Treat the timings as exploratory.** They come from a
+shared 4-vCPU KVM guest (Xeon, 2.1 GHz), quiet before and after each run.
+
+| Interpreter | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Rust dist `6aa5a740` | 31,893,848 | `e0eaf943cd59ef8fedb92adb1567badff324847d0c83a87ac383a12f602ca294` |
+| ZXSH ReleaseSafe `773bf4f6` | 70,571,112 | `6eda5dab5ee26671e805d102f31c61b9b6645d2f0e56b6f130ee5536b5e4233e` |
+
+Every launch agreed on stdout, stderr, status and files, in all four operations
+and all four lifecycle probes, and every cache check held. Medians of six
+launches per mode, CPU ms, then wall ms, then peak RSS MiB:
+
+| Operation | Rust cold | Rust warm | ZXSH uncached | ZXSH fill | ZXSH warm, verified |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Repomod workflows | 2953 / 2941 / 535 | 151 / 151 / 30 | 1254 / 1283 / 478 | 1626 / 1657 / 492 | 483 / 488 / 178 |
+| Repomod language tags | 3383 / 3367 / 511 | 206 / 208 / 45 | 1309 / 1335 / 478 | 1697 / 1728 / 492 | 540 / 545 / 179 |
+| Buildlib paths | 19.1 / 19.4 / 29 | 5.8 / 6.0 / ≤23 | 7.6 / 8.1 / ≤23 | 306 / 308 / ≤23 | 4.2 / 4.7 / ≤23 |
+| Buildlib failed job | 18.4 / 18.6 / 29 | 5.6 / 5.8 / ≤23 | 7.5 / 7.8 / ≤23 | 306 / 308 / ≤23 | 4.6 / 5.2 / ≤23 |
+
+Median paired CPU ratio, ZXSH over Rust (range). Below 1, ZXSH uses less:
+
+| Operation | Uncached / cold | Fill / cold | Uncached / warm | Warm / warm |
+| --- | ---: | ---: | ---: | ---: |
+| Repomod workflows | 0.43 (0.41–0.43) | 0.55 (0.54–0.56) | 8.28 (8.22–8.50) | 3.20 (3.10–3.29) |
+| Repomod language tags | 0.38 (0.37–0.39) | 0.50 (0.48–0.50) | 6.32 (6.28–6.43) | 2.62 (2.58–2.66) |
+| Buildlib paths | 0.40 (0.38–0.43) | 16.1 (15.4–17.3) | 1.32 (1.28–1.37) | 0.73 (0.69–0.88) |
+| Buildlib failed job | 0.41 (0.38–0.44) | 16.7 (16.0–17.0) | 1.33 (1.25–1.52) | 0.83 (0.65–1.05) |
+| All four, summed | 0.40 (0.40–0.41) | 0.61 (0.60–0.62) | 6.95 (6.92–7.08) | 2.81 (2.73–2.84) |
+
+Operations per CPU-second across the four were 0.62 for Rust cold, 10.83 for
+Rust warm, 1.55 for ZXSH uncached, 1.02 while filling and 3.87 warm. Prepared
+files took 1.91, 9.83 and 0.12 MB in Rust for workflows, language tags and each
+Buildlib operation, against 14.85, 14.85 and 0.10 MB in ZXSH.
+
+**Where ZXSH time goes.** In the profiled warm workflows launches, verification
+took 330 of 473 ms CPU, reading, decoding and validating the entry 107 ms, and
+evaluation 33 ms. Uncached, verification took 336 of 1,233 ms. RSS stood at
+337 MiB after lowering and 476 MiB after verification. Filling costs about
+300 ms extra even for a one-file script, which matches one SHA-256 of the
+70 MB executable for each new cache directory.
+
+**Lifecycle probes.** Median CPU ms, Rust / ZXSH uncached: ready 65.0 / 24.5,
+exit 7 64.6 / 24.7, timeout 82.1 / 50.7, SIGTERM 63.2 / 24.7. No live
+descendants remained in any probe.
+
+**Repeatability.** An identical second run also passed. Its Repomod and summed
+ratios were within 3% of these. The Buildlib ratios moved up to 16%, so small
+differences there mean little. Raw CPU medians moved about 4% on Repomod and
+12% on Buildlib at most.
+
+**Limits.**
+
+- The guest shares its host, so absolute times and small gains need an
+  uncontended machine.
+- Rust is built for x86-64-v3 and ZXSH for baseline x86-64, as each is
+  configured today. The effect of that difference is unmeasured.
+- The Rust binary links stock musl, as this comparison requires. Shipped Rust
+  releases at this revision link Crabc by default.
+- ≤23 marks readings at the launcher's own peak. They bound interpreter memory
+  but cannot rank it.
+- The candidate predates the cache fixes in #81.
+- The selection receipt is qualifying with 6,017 matches, two differences and
+  one case that this host cannot run. The two are `local/bpoz224-wait-list`, a
+  timing race that matched when rerun alone, and
+  `local/bpoz246-request-local-failures`, an error-wording gap seen on hosts
+  without IPv6. Neither case runs these workloads.
+
+Local runs `zxsh-fleet-h6uxy38n` (figures above) and `zxsh-fleet-zlg2h8b_`
+recorded 264 samples each. SHA-256 of their `samples.jsonl` files:
+`e1f38210cb6dac1d0342b7c183a5020040d4cd2e0bcef9f21f2a78f650df6943` and
+`143bdcf904d2df42425a1d6d7232d6ab7ae88a4dd95a160ac90fefcb19981e7b`.
+
 ### Published Linux trial against production Rust
 
 On 2026-12-20 the [downloaded experimental archive](zxsh-experimental.md)
