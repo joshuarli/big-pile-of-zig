@@ -6,14 +6,14 @@ Consolidation resumed 2026-12-22. ZXSH targets `6aa5a740` on native Linux x86-64
 
 Two results are tracked separately. Neither implies the other.
 
-- **Native ratchet promotion: done.** The committed Linux baseline protects **16,500 / 17,829** outcomes (1,328 unsupported, 0 known differences), promoted from two agreeing native runs of `1e3ac81f`. It says which native outcomes may not regress. The frontier was regenerated at `f77563e5`.
-- **Full release qualification: open.** It needs the gate self-test, paired selection, native run, frontier, Buildlib, all 1,396 Repomod cases and the sweep on one exact revision, then the same fleet checks on the unpacked artifact. The published [Linux trial](zxsh-experimental.md) is still `9a0a858d`. A first round at `1ba31e44` passed the self-test, Buildlib and the sweep. Its native run and frontier differ from the record only in cases that the host cannot run.
+- **Native ratchet promotion: done.** The committed Linux baseline protects **16,591 / 17,829** outcomes, promoted from two agreeing native runs of `b59c8892`. Those runs had 1,236 unsupported outcomes, no differences and 29 cases that the host could not measure. The baseline says which native outcomes may not regress. The frontier was regenerated on `main` at `f08f543d` (581 gaps). A native run there lost no protected case, matched 67 cases that are not promoted yet and had 13 differences, all in cases that were unsupported in the baseline runs.
+- **Full release qualification: done at `a181c6c5`.** That is `b59c8892` plus the two record files, and its three binaries are byte-identical to the ones built there. The complete `zxsh-qualify` gate passed, then unchanged Buildlib and all 1,396 Repomod cases passed on the unpacked artifact. It qualifies that revision only, not later commits on `main`. 27 protected cases were not measured, as [listed](commands.md), and stay protected. The new artifact is not published yet, so the published [Linux trial](zxsh-experimental.md) is still `9a0a858d`.
 
-**On `main` since the baseline runs:** the hardened opt-in prepared cache (#77, #81), separate cache modes in the fleet comparison (#80, #83), the malformed-Result verifier fix (#82), verifier work that cuts its CPU to about a quarter (#84, #86), a cheaper executable digest for the cache (#92), a larger regex cache that brings Repomod's slowest commands well under their 30 s limit (#93), frontier recording fixes (#85, #87) and native suite fixes on macOS (#90, #91). Every prepared-cache hit is still verified independently.
+**On `main` since the baseline runs, and not in the qualified artifact:** `xsht lint` and `fmt` no longer stop on one-argument map types and `else if let` (#106), the unix calls that PID 1 programs use (#107), typed scopes that never complete and `Status.usage` (#111), loop bodies that run as their pipeline produces each item (#115), cheaper checking and lowering (#110, #113), and a prepared cache that loads only what the selected command can run (#109) and stores smaller entries (#114, #116). Caching stays opt-in, and every prepared-cache hit is still verified independently.
 
 **Next:**
 
-1. Fix one release candidate, qualify it in full and publish the artifact.
+1. Publish the artifact qualified at `a181c6c5`, then try it on real fleet work in isolated copies.
 2. Choose the next performance target from a fresh profile. In the [comparison at `1ba31e44`](zxsh-fleet.md#cache-modes-after-the-verifier-speedups-2026-12-22), type checking is the largest uncached stage. A warm verified run takes 1.26 times the CPU of warm Rust over the four operations.
 3. Continue semantic closure on the check-blocked files, highest fan-out first.
 
@@ -37,7 +37,7 @@ remains paused. Rust XSH remains the production default.
    nested refusals; keep jq and profiling cases unsupported until they
    genuinely execute. Recompute the family inventory after integration;
    overlapping family counts are not additive. Use the committed
-   16,500/17,829 baseline until the next promotion.
+   16,591/17,829 baseline until the next promotion.
 
 ### Immediate parallel lane: preparation efficiency
 
@@ -167,8 +167,8 @@ Then run the [integration gate](commands.md). If a cleanup tool deletes the refe
 
 The [opt-in Linux prerelease](zxsh-experimental.md) at `9a0a858d` keeps
 Rust as the production default. See the [production comparison](zxsh-fleet.md)
-for cold and warm results. The Linux baseline on `main` protects 16,500 of
-17,829 outcomes, with 1,328 unsupported.
+for cold and warm results. The Linux baseline on `main` protects 16,591 of
+17,829 outcomes, with 1,236 unsupported.
 
 At `9a0a858d`, 83 files were blocked during checking (1,220 unsupported IDs);
 50 remained after #76. Of the 83, files reporting match typing cover 352 IDs, Result or error-field typing
