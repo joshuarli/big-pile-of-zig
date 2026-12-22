@@ -17365,6 +17365,18 @@ test "forward inference refuses unchecked globals and later declarations" {
 }
 
 test "forward inference bounds chains" {
+    // Debug frames on arm64 macOS overflow the main thread's 8 MiB before the bound.
+    var result: anyerror!void = {};
+    const worker = try std.Thread.spawn(.{ .stack_size = 64 * 1024 * 1024 }, struct {
+        fn run(out: *anyerror!void) void {
+            out.* = checkForwardChainBound();
+        }
+    }.run, .{&result});
+    worker.join();
+    try result;
+}
+
+fn checkForwardChainBound() !void {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
