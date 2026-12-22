@@ -239,7 +239,7 @@ fn observeUserDirs(alloc: std.mem.Allocator, io: Io) ![]const u8 {
 
 fn observeXdgEdges(alloc: std.mem.Allocator, io: Io) !ObservedCase {
     var fixture = try Fixture.init(alloc);
-    errdefer fixture.deinit(alloc);
+    defer fixture.deinit(alloc);
 
     const printed_order = [_][]const u8{ "unset", "empty", "relative", "absolute" };
     const effect_order = [_][]const u8{ "absolute", "empty", "relative", "unset" };
@@ -278,7 +278,6 @@ fn observeXdgEdges(alloc: std.mem.Allocator, io: Io) !ObservedCase {
             if (!runtime_ok) "unexpected" else if (std.mem.eql(u8, name, "absolute")) "ok" else "unavailable",
         });
     }
-    defer fixture.deinit(alloc);
 
     const effects = try alloc.alloc(ObservedEffect, effect_order.len);
     for (effect_order, 0..) |name, index| {
