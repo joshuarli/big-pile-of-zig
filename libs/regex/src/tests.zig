@@ -599,3 +599,62 @@ test "inline flags select multi-line, dot-all and swapped greed" {
     defer lazy_cache.deinit();
     try testing.expectEqual(@as(?Span, .{ .start = 0, .end = 1 }), try lazy.find(&lazy_cache, "aaa"));
 }
+
+/// Hands out memory full of one byte, and counts how much of the large blocks still holds it.
+const Filled = struct {
+    child: std.mem.Allocator,
+    byte: u8,
+    large: usize = 0,
+    untouched: usize = 0,
+
+    fn allocator(self: *Filled) std.mem.Allocator {
+        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = std.mem.Allocator.noResize, .remap = std.mem.Allocator.noRemap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ra: usize) ?[*]u8 {
+        const self: *Filled = @ptrCast(@alignCast(ctx));
+        const memory = self.child.rawAlloc(len, alignment, ra) orelse return null;
+        @memset(memory[0..len], self.byte);
+        return memory;
+    }
+
+    fn free(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ra: usize) void {
+        const self: *Filled = @ptrCast(@alignCast(ctx));
+        if (memory.len >= 128 * 1024) {
+            self.large += memory.len;
+            self.untouched += std.mem.count(u8, memory, &.{self.byte});
+        }
+        self.child.rawFree(memory, alignment, ra);
+    }
+};
+
+test "a cache leaves most of its memory unwritten and never reads it first" {
+    const patterns = [_][]const u8{ "[-_.]+", "^clang-?\\d+$", "(a|b)*c(d+)", "(?i)x[a-z]+\\b" };
+    const long: [300][9]u8 = @splat("clang-17 ".*);
+    const texts = [_][]const u8{ "", "clang-17", "abababcddd", "-- X_ray. xyz abcd", std.mem.sliceAsBytes(&long) };
+    for ([_]u8{ 0x00, 0x01, 0xff }) |byte| {
+        var filled: Filled = .{ .child = testing.allocator, .byte = byte };
+        for (patterns) |pattern| {
+            var re = try regex.Regex.compile(testing.allocator, pattern, .{});
+            defer re.deinit();
+            var plain = try re.cache(testing.allocator);
+            defer plain.deinit();
+            var cache = try re.cache(filled.allocator());
+            defer cache.deinit();
+            for (texts) |text| {
+                var want: [3]?Span = undefined;
+                var got: [3]?Span = undefined;
+                const n = re.captureCount();
+                try testing.expectEqual(try re.captures(&plain, text, want[0..n]), try re.captures(&cache, text, got[0..n]));
+                try testing.expectEqualDeep(want[0..n], got[0..n]);
+                var a = re.findAll(&plain, text);
+                var b = re.findAll(&cache, text);
+                while (try a.next()) |span| try testing.expectEqualDeep(@as(?Span, span), try b.next());
+                try testing.expectEqual(null, try b.next());
+            }
+        }
+        // The state tables are the exception: a cache starts with them zeroed.
+        try testing.expect(filled.large > 8 << 20);
+        try testing.expect(filled.untouched * 4 > filled.large * 3);
+    }
+}

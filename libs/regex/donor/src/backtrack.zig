@@ -22,6 +22,7 @@ const Allocator = std.mem.Allocator;
 const Nfa = @import("Nfa.zig");
 const look = @import("nfa/look.zig");
 const pikevm = @import("pikevm.zig");
+const blocks = @import("blocks.zig");
 
 pub const Span = pikevm.Span;
 pub const Input = pikevm.Input;
@@ -72,14 +73,14 @@ pub const Cache = struct {
 
     /// Allocates what `size.bytes()` counts, which `Limits.cache` has bounded at compile.
     pub fn init(gpa: Allocator, size: Sizes) Allocator.Error!Cache {
-        const visited = try gpa.alloc(usize, size.words);
-        errdefer gpa.free(visited);
-        return .{ .visited = visited, .stack = try gpa.alloc(Job, size.stack), .threads = size.threads };
+        const visited = try blocks.alloc(gpa, usize, size.words);
+        errdefer blocks.free(gpa, usize, visited);
+        return .{ .visited = visited, .stack = try blocks.alloc(gpa, Job, size.stack), .threads = size.threads };
     }
 
     pub fn deinit(c: *Cache, gpa: Allocator) void {
-        gpa.free(c.visited);
-        gpa.free(c.stack);
+        blocks.free(gpa, usize, c.visited);
+        blocks.free(gpa, Job, c.stack);
         c.* = undefined;
     }
 

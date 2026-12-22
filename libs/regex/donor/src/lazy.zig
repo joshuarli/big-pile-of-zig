@@ -53,6 +53,7 @@ const LookSet = Nfa.LookSet;
 const look_zig = @import("nfa/look.zig");
 const pikevm = @import("pikevm.zig");
 const SparseSet = @import("SparseSet.zig");
+const blocks = @import("blocks.zig");
 const Prefilter = @import("prefilter.zig").Prefilter;
 const oracle = @import("oracle.zig");
 const Key = SparseSet.Key;
@@ -365,14 +366,14 @@ pub const Cache = struct {
 
     /// Allocates what `d.bytes()` counts, which `Limits.cache` has bounded at compile.
     pub fn init(gpa: Allocator, d: *const Dfa) Allocator.Error!Cache {
-        const rows = try gpa.alloc(u32, @as(usize, d.states) * d.stride);
-        errdefer gpa.free(rows);
-        const recs = try gpa.alloc(Rec, d.states);
-        errdefer gpa.free(recs);
-        const keys = try gpa.alloc(Key, d.keys);
-        errdefer gpa.free(keys);
-        const table = try gpa.alloc(u32, d.slots);
-        errdefer gpa.free(table);
+        const rows = try blocks.alloc(gpa, u32, @as(usize, d.states) * d.stride);
+        errdefer blocks.free(gpa, u32, rows);
+        const recs = try blocks.alloc(gpa, Rec, d.states);
+        errdefer blocks.free(gpa, Rec, recs);
+        const keys = try blocks.alloc(gpa, Key, d.keys);
+        errdefer blocks.free(gpa, Key, keys);
+        const table = try blocks.alloc(gpa, u32, d.slots);
+        errdefer blocks.free(gpa, u32, table);
         var a: SparseSet = try .init(gpa, d.threads);
         errdefer a.deinit(gpa);
         var b: SparseSet = try .init(gpa, d.threads);
@@ -388,10 +389,10 @@ pub const Cache = struct {
     }
 
     pub fn deinit(c: *Cache, gpa: Allocator) void {
-        gpa.free(c.rows);
-        gpa.free(c.recs);
-        gpa.free(c.keys);
-        gpa.free(c.table);
+        blocks.free(gpa, u32, c.rows);
+        blocks.free(gpa, Rec, c.recs);
+        blocks.free(gpa, Key, c.keys);
+        blocks.free(gpa, u32, c.table);
         c.a.deinit(gpa);
         c.b.deinit(gpa);
         gpa.free(c.source);
