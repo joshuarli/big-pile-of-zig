@@ -98,10 +98,10 @@ pub fn resolveCacheDir(arena: std.mem.Allocator, env: *const std.process.Environ
 
 const ExeStatKey = [48]u8;
 
-fn readExeStatKey() ?ExeStatKey {
+fn readExeStatKey(exe_path: [:0]const u8) ?ExeStatKey {
     if (comptime builtin.os.tag != .linux) return null;
     var st: std.os.linux.Statx = undefined;
-    if (std.c.statx(std.c.AT.FDCWD, "/proc/self/exe", 0, .{ .INO = true, .SIZE = true, .MTIME = true, .CTIME = true }, &st) != 0) return null;
+    if (std.c.statx(std.c.AT.FDCWD, exe_path, 0, .{ .INO = true, .SIZE = true, .MTIME = true, .CTIME = true }, &st) != 0) return null;
     var key: ExeStatKey = undefined;
     std.mem.writeInt(u32, key[0..4], st.dev_major, .little);
     std.mem.writeInt(u32, key[4..8], st.dev_minor, .little);
@@ -127,8 +127,19 @@ fn verifyPrivateFileFd(fd: std.c.fd_t, expected_max: usize) ?usize {
 
 fn executableDigest(io: std.Io, arena: std.mem.Allocator, cache_dir: []const u8) ?[Hash.digest_length]u8 {
     if (cached_exe_digest) |d| return d;
+    const exe_path = if (comptime builtin.os.tag == .linux)
+        "/proc/self/exe"
+    else
+        std.process.executablePathAlloc(io, arena) catch return null;
+    cached_exe_digest = recordedDigest(arena, cache_dir, exe_path);
+    return cached_exe_digest;
+}
+
+/// The digest of the executable at `exe_path`, taken from the record in
+/// `cache_dir` while the file's identity, size and times still match it.
+fn recordedDigest(arena: std.mem.Allocator, cache_dir: []const u8, exe_path: [:0]const u8) ?[Hash.digest_length]u8 {
     const id_path = std.fs.path.join(arena, &.{ cache_dir, ".exe-id-v1" }) catch null;
-    const stat_key = readExeStatKey();
+    const stat_key = readExeStatKey(exe_path);
     if (id_path) |path| if (stat_key) |sk| {
         if (verifyPrivateDir(cache_dir)) {
             var path_z: [4096]u8 = undefined;
@@ -144,7 +155,6 @@ fn executableDigest(io: std.Io, arena: std.mem.Allocator, cache_dir: []const u8)
                         if (std.c.read(fd, &buf, buf.len) == buf.len and std.mem.eql(u8, buf[0..@sizeOf(ExeStatKey)], &sk)) {
                             var d: [Hash.digest_length]u8 = undefined;
                             @memcpy(&d, buf[@sizeOf(ExeStatKey)..]);
-                            cached_exe_digest = d;
                             return d;
                         }
                     }
@@ -152,12 +162,7 @@ fn executableDigest(io: std.Io, arena: std.mem.Allocator, cache_dir: []const u8)
             }
         }
     };
-    const exe_path = if (comptime builtin.os.tag == .linux)
-        "/proc/self/exe"
-    else
-        std.process.executablePathAlloc(io, arena) catch return null;
     const digest = hashExecutable(exe_path) orelse return null;
-    cached_exe_digest = digest;
     if (id_path) |path| if (stat_key) |sk| {
         if (ensurePrivateDir(cache_dir)) {
             var buf: [@sizeOf(ExeStatKey) + Hash.digest_length]u8 = undefined;
@@ -1189,32 +1194,53 @@ test "prepared_cache digests the executable again when the file behind it change
     const arena = state.allocator();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const dir = try std.fs.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "cache" });
-    defer cached_exe_digest = null;
-    cached_exe_digest = null;
-    const actual = executableDigest(testing.io, arena, dir) orelse return error.TestUnexpectedResult;
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const dir = try std.fs.path.join(arena, &.{ root, "cache" });
+    const exe = try std.fs.path.joinZ(arena, &.{ root, "exe" });
+    const record_path = "cache/.exe-id-v1";
+    const planted: [Hash.digest_length]u8 = @splat(0xaa);
+
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "exe", .data = "first" });
+    const first = recordedDigest(arena, dir, exe).?;
 
     // The record holds the file's identity and times, then the digest.
-    const record = try tmp.dir.readFileAlloc(testing.io, "cache/.exe-id-v1", arena, .limited(1024));
-    try testing.expectEqual(@sizeOf(ExeStatKey) + Hash.digest_length, record.len);
-    try testing.expectEqualSlices(u8, &actual, record[@sizeOf(ExeStatKey)..]);
+    var record: [@sizeOf(ExeStatKey) + Hash.digest_length]u8 = undefined;
+    try testing.expectEqual(record.len, (try tmp.dir.readFile(testing.io, record_path, &record)).len);
+    try testing.expectEqualSlices(u8, &first, record[@sizeOf(ExeStatKey)..]);
 
-    const reuse = struct {
-        fn with(cache: std.Io.Dir, allocator: std.mem.Allocator, cache_dir: []const u8, bytes: []const u8) ![Hash.digest_length]u8 {
-            try cache.writeFile(testing.io, .{ .sub_path = "cache/.exe-id-v1", .data = bytes });
-            cached_exe_digest = null;
-            return executableDigest(testing.io, allocator, cache_dir) orelse error.TestUnexpectedResult;
-        }
-    }.with;
     // An unchanged file reuses the record: a planted digest comes back.
-    const planted = try arena.dupe(u8, record);
-    @memset(planted[@sizeOf(ExeStatKey)..], 0xaa);
-    const same: [Hash.digest_length]u8 = @splat(0xaa);
-    try testing.expectEqual(same, try reuse(tmp.dir, arena, dir, planted));
-    // Another device, inode, size, mtime or ctime does not.
+    record[@sizeOf(ExeStatKey)..].* = planted;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = record_path, .data = &record });
+    try testing.expectEqual(planted, recordedDigest(arena, dir, exe).?);
+    // A record for another device, inode, size or time does not.
     for (0..@sizeOf(ExeStatKey)) |at| {
-        const replaced = try arena.dupe(u8, planted);
-        replaced[at] ^= 1;
-        try testing.expectEqual(actual, try reuse(tmp.dir, arena, dir, replaced));
+        var other = record;
+        other[at] ^= 1;
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = record_path, .data = &other });
+        try testing.expectEqual(first, recordedDigest(arena, dir, exe).?);
     }
+
+    // A same-sized modification in place counts even with its mtime restored.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = record_path, .data = &record });
+    const before = try tmp.dir.statFile(testing.io, "exe", .{});
+    try testing.io.sleep(.fromMilliseconds(20), .awake);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "exe", .data = "other" });
+    try tmp.dir.setTimestamps(testing.io, "exe", .{ .modify_timestamp = .{ .new = before.mtime } });
+    const after = try tmp.dir.statFile(testing.io, "exe", .{});
+    try testing.expectEqual(before.inode, after.inode);
+    try testing.expectEqual(before.size, after.size);
+    try testing.expectEqual(before.mtime, after.mtime);
+    const modified = recordedDigest(arena, dir, exe).?;
+    try testing.expect(!std.mem.eql(u8, &planted, &modified));
+    try testing.expect(!std.mem.eql(u8, &first, &modified));
+
+    // So does another file renamed over it.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "new", .data = "third" });
+    try tmp.dir.rename("new", tmp.dir, "exe", testing.io);
+    const replaced = recordedDigest(arena, dir, exe).?;
+    try testing.expect(!std.mem.eql(u8, &modified, &replaced));
+    // The record follows, so going back is a change too.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "new", .data = "first" });
+    try tmp.dir.rename("new", tmp.dir, "exe", testing.io);
+    try testing.expectEqual(first, recordedDigest(arena, dir, exe).?);
 }
