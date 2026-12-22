@@ -25467,6 +25467,35 @@ test "a caller's try takes the failure of a deferred block an exit runs" {
     }
 }
 
+test "`?` keeps the value of a method that cannot fail" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const Case = struct { source: []const u8, stdout: []const u8 = "", status: u8 = 0, stderr: []const u8 = "" };
+    const status = "let status = run.status sh -c \"exit 2\"\n";
+    for ([_]Case{
+        .{ .source = status ++ "let a = status.exited()?\nlet b = status.signaled()?\nlet c = status.exited_with(2)?\nprint $a $b $c\n", .stdout = "true false true\n" },
+        .{ .source = status ++ "let q = try { let a = status.exited_with(2)?\n  a }\nprint (q is Ok(true))\n", .stdout = "true\n" },
+        .{ .source = "let n = 3\nlet f = n.float()?\nlet d = time.millis(5)?\nprint $f $d\n", .stdout = "3 5ms\n" },
+        .{ .source = "let rows = run.stream --text sh -c \"echo a; echo b\"\nlet all = rows.collect()?\nprint ${all.len()}\n", .stdout = "2\n" },
+        .{ .source = "let p = p\"a/b.c\"\nlet q = try { let e = p.ext()?\n  e }\nprint (q is Ok(_))\n", .stdout = "true\n" },
+        // A condition asks the method itself for a Result.
+        .{ .source = status ++ "if status.exited_with(2)? { print \"yes\" }\n", .status = 2, .stderr = "expected Result[Bool, Error], found Bool" },
+        .{ .source = status ++ "assert status.exited()?, \"text\"\n", .status = 2, .stderr = "expected Result[Bool, Error], found Bool" },
+        .{ .source = status ++ "let q = try { let a: Bool = status.exited()?\n  a }\nprint (q is Ok(true))\n", .status = 2, .stderr = "expected Result[Bool, Error], found Bool" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "plain.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "plain.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case.stderr) != null);
+    }
+}
+
 test "a failed signal hook interrupting a command exits through error cleanup" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

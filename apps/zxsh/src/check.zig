@@ -8945,7 +8945,9 @@ const Checker = struct {
                     }
                 }
                 const condition_type = try self.checkExpr(a.cond);
-                if (condition_type == .any) {
+                if (try self.rejectPlainTryCondition(a.cond)) {
+                    // Reported.
+                } else if (condition_type == .any) {
                     try self.dynamicBool(a.cond);
                 } else if (self.facts.table.isOpen(condition_type)) {
                     try self.unsupported(a.cond.span, "an inferred assertion operand");
@@ -11902,6 +11904,17 @@ const Checker = struct {
         return true;
     }
 
+    /// A condition gives `?` a Bool to produce, so the method before it has to
+    /// return a Result.
+    fn rejectPlainTryCondition(self: *Checker, cond: *const ast.Expr) error{OutOfMemory}!bool {
+        const operand = unparen(cond);
+        if (operand.kind != .@"try" or operand.kind.@"try".kind != .method or !self.facts.plain_propagations.contains(operand.id)) return false;
+        const inner = operand.kind.@"try";
+        const found = self.facts.types[inner.id];
+        try self.mismatch(inner.span, try self.facts.table.result(self.arena, .bool), found);
+        return found == .bool;
+    }
+
     fn condition(self: *Checker, cond: *const ast.Expr, code: []const u8) error{OutOfMemory}!void {
         self.producer_contracts_required = true;
         const saved = self.implicit_path_condition;
@@ -11910,6 +11923,7 @@ const Checker = struct {
         self.implicit_path_condition = if (operand.kind == .method and self.ctx.kind != .pure) operand.id else null;
         try self.control_conditions.put(self.arena, operand.id, {});
         const ty = try self.checkExpr(cond);
+        if (try self.rejectPlainTryCondition(cond)) return;
         if (ty == .any) return self.dynamicBool(cond);
         if (self.facts.table.isOpen(ty)) {
             if (self.facts.table.desc(ty) != .variable) return self.unsupported(cond.span, "a boolean use of an inferred compound type");
@@ -22971,6 +22985,25 @@ const Checker = struct {
             !self.facts.table.isOpen(resolved) and self.facts.table.view().fallbackPayload(resolved) == null;
     }
 
+    /// A method that cannot fail. `?` after it keeps the value.
+    fn isPlainMethod(self: *Checker, inner: *const ast.Expr, ty: Type) bool {
+        if (!self.plainPostfixOperand(ty)) return false;
+        if (self.facts.bound_stream_collections.contains(inner.id)) return true;
+        if (self.facts.host_calls.get(inner.id)) |call| return !call.signature().fallible;
+        return switch (self.facts.builtins[inner.id]) {
+            .status_exited, .status_signaled, .status_exited_with, .int_float, .time_millis => true,
+            else => false,
+        };
+    }
+
+    fn plainMethodPropagation(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr, ty: Type, expected: ?Type) error{OutOfMemory}!Type {
+        if (expected == .bool) {
+            try self.mismatch(inner.span, try self.facts.table.result(self.arena, .bool), ty);
+            return .poison;
+        }
+        return self.plainPropagation(e, ty);
+    }
+
     fn plainPropagation(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!Type {
         try self.facts.plain_propagations.put(self.arena, e.id, {});
         return ty;
@@ -23091,6 +23124,7 @@ const Checker = struct {
                 if (ty == .any and self.facts.builtins[inner.id] != .any_require and self.facts.builtins[inner.id] != .list_get) return self.checkPropagationType(ty, e.span);
                 if (inner.kind == .method and descriptor != .typed_result and descriptor != .stream) {
                     self.ctx.recovery_broad = true;
+                    if (self.isPlainMethod(inner, ty)) return self.plainMethodPropagation(e, inner, ty, expected);
                     return ty;
                 }
             }
@@ -23264,6 +23298,7 @@ const Checker = struct {
             try self.rejectTryOnPlainValue(e.span, ty, inner, true);
             return .poison;
         }
+        if (!self.facts.host_calls.contains(inner.id) and self.isPlainMethod(inner, ty)) return self.plainMethodPropagation(e, inner, ty, expected);
         if (self.facts.builtins[inner.id] == .module_load or self.facts.builtins[inner.id] == .module_check or self.facts.builtins[inner.id] == .process_run) {
             return self.checkPropagationType(ty, e.span);
         }
