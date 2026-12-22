@@ -1668,6 +1668,37 @@ const OriginChecks = struct {
     rejected_components: std.ArrayList([]const u32) = .empty,
 };
 
+const StatementTypes = std.AutoHashMapUnmanaged(*const ast.Stmt, Type);
+
+/// The statements of one of the facts' maps in source order. Each function instance needs those
+/// inside its declaration, and a program has thousands of instances.
+const StatementIndex = struct {
+    sorted: []const *const ast.Stmt = &.{},
+
+    /// Those that start inside `span`; they may end after it.
+    fn within(self: *StatementIndex, arena: std.mem.Allocator, map: *const StatementTypes, span: Span) error{OutOfMemory}![]const *const ast.Stmt {
+        // The maps only grow, so a complete index has as many statements.
+        if (self.sorted.len != map.count()) {
+            const all = try arena.alloc(*const ast.Stmt, map.count());
+            var keys = map.keyIterator();
+            for (all) |*stmt| stmt.* = keys.next().?.*;
+            std.mem.sort(*const ast.Stmt, all, {}, startsFirst);
+            self.sorted = all;
+        }
+        const first = std.sort.lowerBound(*const ast.Stmt, self.sorted, span.start, compareStart);
+        const len = std.sort.upperBound(*const ast.Stmt, self.sorted[first..], span.end, compareStart);
+        return self.sorted[first..][0..len];
+    }
+
+    fn startsFirst(_: void, a: *const ast.Stmt, b: *const ast.Stmt) bool {
+        return if (a.span.start == b.span.start) a.span.end > b.span.end else a.span.start < b.span.start;
+    }
+
+    fn compareStart(start: u32, stmt: *const ast.Stmt) std.math.Order {
+        return std.math.order(start, stmt.span.start);
+    }
+};
+
 const Checker = struct {
     warn_unreachable_arms: bool,
     dead_code: ?std.AutoArrayHashMapUnmanaged(Span, void),
@@ -1691,6 +1722,8 @@ const Checker = struct {
     module_funcs: []std.StringHashMapUnmanaged(u32) = &.{},
     /// The standard modules' functions as `module.function`, once `isModuleFunction` needs them.
     module_functions: std.StringHashMapUnmanaged(void) = .empty,
+    /// Of `value_ifs`, `with_results` and `result_env_scopes`.
+    statements_with: [3]StatementIndex = @splat(.{}),
     /// Each module's top-level bindings once it is checked: what an
     /// importer reaches through its namespace.
     module_top: [][]const Binding = &.{},
@@ -2203,19 +2236,16 @@ const Checker = struct {
             };
             if (operator.binary.expression == tail_literal) instance.ret = .duration;
         }
-        var values = self.facts.value_ifs.iterator();
-        while (values.next()) |entry| {
-            const stmt = entry.key_ptr.*;
-            if (stmt.span.start < info.decl.span.start or stmt.span.end > info.decl.span.end) continue;
-            try instance.value_ifs.put(self.arena, stmt, try self.solver.substitute(entry.value_ptr.*, variables, arguments));
+        for (try self.statements_with[0].within(self.arena, &self.facts.value_ifs, info.decl.span)) |stmt| {
+            if (stmt.span.end > info.decl.span.end) continue;
+            try instance.value_ifs.put(self.arena, stmt, try self.solver.substitute(self.facts.value_ifs.get(stmt).?, variables, arguments));
         }
-        for ([_]*const std.AutoHashMapUnmanaged(*const ast.Stmt, Type){ &self.facts.with_results, &self.facts.result_env_scopes }) |results| {
-            var managed = results.iterator();
-            while (managed.next()) |entry| {
-                const stmt = entry.key_ptr.*;
-                if (stmt.span.start < info.decl.span.start or stmt.span.end > info.decl.span.end) continue;
-                if (!self.facts.table.isOpen(entry.value_ptr.*)) continue;
-                try instance.scope_results.put(self.arena, stmt, try self.solver.substitute(entry.value_ptr.*, variables, arguments));
+        for ([_]*const StatementTypes{ &self.facts.with_results, &self.facts.result_env_scopes }, self.statements_with[1..]) |results, *statements| {
+            for (try statements.within(self.arena, results, info.decl.span)) |stmt| {
+                if (stmt.span.end > info.decl.span.end) continue;
+                const result = results.get(stmt).?;
+                if (!self.facts.table.isOpen(result)) continue;
+                try instance.scope_results.put(self.arena, stmt, try self.solver.substitute(result, variables, arguments));
             }
         }
         const index: u32 = @intCast(self.facts.instances.items.len);

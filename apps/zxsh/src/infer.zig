@@ -42,9 +42,11 @@ pub const Solver = struct {
 
     pub fn resolve(self: *const Solver, t: Type) Type {
         var current = t;
-        while (self.table.desc(current) == .variable) {
-            const variable = self.variables.items[self.table.desc(current).variable];
-            current = variable.binding orelse break;
+        // A variable is an open type, and most types are closed.
+        while (self.table.isOpen(current)) {
+            const desc = self.table.desc(current);
+            if (desc != .variable) break;
+            current = self.variables.items[desc.variable].binding orelse break;
         }
         return current;
     }

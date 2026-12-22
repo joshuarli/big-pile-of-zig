@@ -50,10 +50,12 @@ pub fn handlerHeaderEdits(arena: std.mem.Allocator, source: Source) error{OutOfM
 fn parseFileImpl(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List, patterns: *Patterns, handler_edits: ?*std.ArrayList(diag.SourceEdit)) error{OutOfMemory}!ast.Program {
     var continuation_spans: std.ArrayList(Span) = .empty;
     var scan = lexer.Lexer.init(source.text, file.start, file.end);
-    while (true) {
-        const token = scan.next();
-        if (token.tag == .eof) break;
-        if (token.tag == .backslash and validContinuationEnd(source.text[0..file.end], token.span.start) != null) try continuation_spans.append(arena, token.span);
+    if (mayContinue(source.text[0..file.end], file.start)) {
+        while (true) {
+            const token = scan.next();
+            if (token.tag == .eof) break;
+            if (token.tag == .backslash and validContinuationEnd(source.text[0..file.end], token.span.start) != null) try continuation_spans.append(arena, token.span);
+        }
     }
     var p: Parser = .{
         .arena = arena,
@@ -111,6 +113,15 @@ fn continuationEnd(text: []const u8, slash: u32) ?u32 {
 fn validContinuationEnd(text: []const u8, slash: u32) ?u32 {
     if (slash == 0 or (text[slash - 1] != ' ' and text[slash - 1] != '\t')) return null;
     return continuationEnd(text, slash);
+}
+
+/// Whether any byte from `start` on could be a line continuation, which most files don't have.
+fn mayContinue(text: []const u8, start: u32) bool {
+    var pos: usize = start;
+    while (std.mem.indexOfScalarPos(u8, text, pos, '\\')) |slash| : (pos = slash + 1) {
+        if (validContinuationEnd(text, @intCast(slash)) != null) return true;
+    }
+    return false;
 }
 
 /// Whether the bare word `when` or `unless` starts at `pos` in command
