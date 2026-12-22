@@ -65,6 +65,23 @@ pub const Key = struct {
     config_digest: [Hash.digest_length]u8,
     entry_text_digest: [Hash.digest_length]u8,
     entry_canonical: []const u8,
+
+    /// The key of the part `name` of the program this key names. It has a file of its own, which
+    /// no other key accepts.
+    pub fn part(self: Key, arena: std.mem.Allocator, name: []const u8) error{OutOfMemory}!Key {
+        var hasher = Hash.init(.{});
+        hasher.update("zxsh-prep-part-v1\x00");
+        hashField(&hasher, self.file_path);
+        hasher.update(&self.config_digest);
+        hashField(&hasher, name);
+        var digest: [Hash.digest_length]u8 = undefined;
+        hasher.final(&digest);
+        const hex = std.fmt.bytesToHex(digest, .lower);
+        var key = self;
+        key.config_digest = digest;
+        key.file_path = try std.fmt.allocPrint(arena, "{s}/{s}.zxshprep", .{ self.dir, hex });
+        return key;
+    }
 };
 
 var cached_exe_digest: ?[Hash.digest_length]u8 = null;
@@ -676,6 +693,16 @@ fn decodeAndValidate(
 }
 
 pub fn load(arena: std.mem.Allocator, key: Key) ?CachedEntry {
+    return loadEntry(arena, key, true);
+}
+
+/// `load` without checking that the inputs are unchanged, for a verified entry that only picks
+/// which other entry to load.
+pub fn loadUnchecked(arena: std.mem.Allocator, key: Key) ?CachedEntry {
+    return loadEntry(arena, key, false);
+}
+
+fn loadEntry(arena: std.mem.Allocator, key: Key, validate_files: bool) ?CachedEntry {
     if (!verifyPrivateDir(key.dir)) return null;
     const read_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     var path_z: [4096]u8 = undefined;
@@ -696,7 +723,7 @@ pub fn load(arena: std.mem.Allocator, key: Key) ?CachedEntry {
         offset += @intCast(n);
     }
     if (prep_profile.current.active) prep_profile.current.cache_read_cpu_ns += prep_profile.cpuNs() -| read_start;
-    return decodeAndValidate(arena, key, buf, true) catch null;
+    return decodeAndValidate(arena, key, buf, validate_files) catch null;
 }
 
 fn writeFileAtomic(arena: std.mem.Allocator, dst_path: []const u8, bytes: []const u8) void {
@@ -744,46 +771,62 @@ pub fn store(
     program: ir.Program,
     notes: []const diag.Diagnostic,
 ) void {
+    write(arena, key, describe(arena, key, loaded, source, program, notes) orelse return);
+}
+
+/// The entry for a program that `loaded` was prepared as, with the inputs that must not change.
+pub fn describe(
+    arena: std.mem.Allocator,
+    key: Key,
+    loaded: loader.Loaded,
+    source: source_mod.Source,
+    program: ir.Program,
+    notes: []const diag.Diagnostic,
+) ?CachedEntry {
     // The loader resolves `..` lexically before links, so it can identify the
     // entry as another file than the key does. No input records that file.
-    if (!std.mem.eql(u8, loaded.files[0].absolute, key.entry_canonical)) return;
-    if (!ensurePrivateDir(key.dir)) return;
+    if (!std.mem.eql(u8, loaded.files[0].absolute, key.entry_canonical)) return null;
 
     var manifest_list: std.ArrayList(ManifestEntry) = .empty;
     for (loaded.config_files) |cfg| {
-        manifest_list.append(arena, .{ .path = cfg.path, .canonical = cfg.canonical, .size = cfg.size, .digest = cfg.digest }) catch return;
+        manifest_list.append(arena, .{ .path = cfg.path, .canonical = cfg.canonical, .size = cfg.size, .digest = cfg.digest }) catch return null;
     }
     // Several `use` statements often resolve through one path.
     var recorded: std.StringHashMapUnmanaged(u32) = .empty;
     for (loaded.import_paths) |import| {
-        const gop = recorded.getOrPut(arena, import.path) catch return;
+        const gop = recorded.getOrPut(arena, import.path) catch return null;
         if (gop.found_existing) {
             // The path named two files while the closure was being read.
-            if (gop.value_ptr.* != import.file) return;
+            if (gop.value_ptr.* != import.file) return null;
             continue;
         }
         gop.value_ptr.* = import.file;
         const file = loaded.files[import.file];
         var digest: [Hash.digest_length]u8 = undefined;
         Hash.hash(file.text, &digest, .{});
-        manifest_list.append(arena, .{ .path = import.path, .canonical = file.absolute, .size = file.text.len, .digest = digest }) catch return;
+        manifest_list.append(arena, .{ .path = import.path, .canonical = file.absolute, .size = file.text.len, .digest = digest }) catch return null;
     }
 
     // Deduplicate probed absent paths to keep the manifest compact.
     var absent_list: std.ArrayList([]const u8) = .empty;
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     for (loaded.absent_paths) |p| {
-        const gop = seen.getOrPut(arena, p) catch return;
-        if (!gop.found_existing) absent_list.append(arena, p) catch return;
+        const gop = seen.getOrPut(arena, p) catch return null;
+        if (!gop.found_existing) absent_list.append(arena, p) catch return null;
     }
 
-    const encoded = encodeEntry(arena, key, .{
+    return .{
         .source = source,
         .program = program,
         .notes = notes,
         .manifest = manifest_list.items,
         .absent_paths = absent_list.items,
-    }) catch return;
+    };
+}
+
+pub fn write(arena: std.mem.Allocator, key: Key, entry: CachedEntry) void {
+    if (!ensurePrivateDir(key.dir)) return;
+    const encoded = encodeEntry(arena, key, entry) catch return;
     if (encoded.len > max_entry_bytes) return;
 
     writeFileAtomic(arena, key.file_path, encoded);
