@@ -38,8 +38,11 @@ pub const Result = union(enum) {
     failed: Failure,
 };
 
+/// `gpa` holds only scratch, all of it freed before returning.
 pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     if (try structure(p)) |failure| return .{ .failed = failure };
+    var patterns: Patterns = .{ .gpa = gpa, .scratch = .init(gpa) };
+    defer patterns.deinit();
     const typed_errors = try gpa.alloc(bool, p.types.len);
     defer gpa.free(typed_errors);
     @memset(typed_errors, false);
@@ -61,7 +64,7 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
             return fail(index, f.code.len - 1, "control falls off the end of the function");
         }
         for (0..f.code.len) |ii| {
-            if (try checkInst(gpa, p, f, ii, typed_errors, opaque_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
+            if (try checkInst(&patterns, p, f, ii, typed_errors, opaque_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
         }
         if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (deferTemporaryUse(p, f)) |at| return fail(index, at, "defer temporary used outside its action");
@@ -725,6 +728,28 @@ fn fail(function: u32, inst: u32, reason: []const u8) Result {
     return .{ .failed = .{ .function = function, .inst = inst, .reason = reason } };
 }
 
+/// The regex literals found valid so far. Validity depends on the pattern's
+/// bytes alone, and a program repeats the same pattern at many sites.
+const Patterns = struct {
+    gpa: std.mem.Allocator,
+    scratch: std.heap.ArenaAllocator,
+    valid: std.StringHashMapUnmanaged(void) = .empty,
+
+    fn deinit(self: *Patterns) void {
+        self.valid.deinit(self.gpa);
+        self.scratch.deinit();
+        self.* = undefined;
+    }
+
+    fn accepts(self: *Patterns, pattern: []const u8) error{OutOfMemory}!bool {
+        if (self.valid.contains(pattern)) return true;
+        defer _ = self.scratch.reset(.{ .retain_with_limit = 1 << 20 });
+        if (try @import("regex_literal.zig").validate(self.scratch.allocator(), pattern) != .valid) return false;
+        try self.valid.put(self.gpa, pattern, {});
+        return true;
+    }
+};
+
 const Slots = struct {
     p: ir.Program,
     f: ir.Function,
@@ -844,13 +869,13 @@ fn isAssertionFamily(view: ir.types.View, id: u32) bool {
 }
 
 /// One function per opcode: a shared body needs a 423 KiB stack frame, and every call probes each of its pages.
-fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, opaque_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
+fn checkInst(patterns: *Patterns, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, opaque_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
     return switch (p.code[f.code.start + offset].op) {
-        inline else => |op| @call(.never_inline, checkOp, .{ op, gpa, p, f, offset, typed_errors, opaque_references, nominal_references }),
+        inline else => |op| @call(.never_inline, checkOp, .{ op, patterns, p, f, offset, typed_errors, opaque_references, nominal_references }),
     };
 }
 
-fn checkOp(comptime opcode: ir.Op, gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, opaque_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
+fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, opaque_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
     const inst = p.code[f.code.start + offset];
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
@@ -1417,7 +1442,7 @@ fn checkOp(comptime opcode: ir.Op, gpa: std.mem.Allocator, p: ir.Program, f: ir.
             if (s.is(inst.a, .str) and !std.unicode.utf8ValidateSlice(p.strings[inst.b])) return "bad UTF-8 string";
             if (s.is(inst.a, .rel_path) and (std.mem.indexOfScalar(u8, p.strings[inst.b], 0) != null or
                 @import("types.zig").relativePathProblem(p.strings[inst.b]) != null)) return "invalid RelPath literal";
-            if (s.is(inst.a, .regex) and (try @import("regex_literal.zig").validate(gpa, p.strings[inst.b])) != .valid) return "bad regex pattern";
+            if (s.is(inst.a, .regex) and !try patterns.accepts(p.strings[inst.b])) return "bad regex pattern";
         },
         .regex_matches => if (!s.is(inst.a, .bool) or !s.is(inst.b, .regex) or !s.is(inst.c, .str) or inst.span == ir.none) return "bad regex match",
         .regex_captures => if (!s.list(inst.a) or s.item(inst.a) != .str or !s.is(inst.b, .regex) or !s.is(inst.c, .str) or inst.span == ir.none) return "bad regex captures",

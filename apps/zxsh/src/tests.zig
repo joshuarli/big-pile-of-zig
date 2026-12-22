@@ -14191,6 +14191,25 @@ test "a Result destination outside the frame fails verification inside a recover
     }
 }
 
+test "the verifier checks each distinct regex constant and releases its scratch" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let a = rx\"(?u)^\\w+$\"\nlet b = rx\"(?u)^\\w+$\"\nlet c = rx\"[a-c]\"\n");
+    try testing.expectEqual(verify.Result.ok, try verify.verify(testing.allocator, p));
+    const last = for (p.strings, 0..) |text, i| {
+        if (std.mem.eql(u8, text, "[a-c]")) break i;
+    } else return error.TestUnexpectedResult;
+    const strings = try arena.dupe([]const u8, p.strings);
+    strings[last] = "(?u)^\\w+$(";
+    var malformed = p;
+    malformed.strings = strings;
+    switch (try verify.verify(testing.allocator, malformed)) {
+        .ok => return error.TestUnexpectedResult,
+        .failed => |failure| try testing.expectEqualStrings("bad regex pattern", failure.reason),
+    }
+}
+
 test "the verifier rejects a malformed regex constant" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
