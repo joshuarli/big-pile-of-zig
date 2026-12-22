@@ -3840,14 +3840,11 @@ const Lowerer = struct {
     }
 
     fn leaveForTransfer(self: *Lowerer, target: ?*Recovery, cleanup_depth: u32, at: Span) Error!void {
-        var depth = self.cleanup_depth;
+        // The recoveries end first: a cleanup that fails on the way out must not
+        // become the result of a `try` that the transfer leaves.
         var scope = self.recovery;
-        while (scope != target) {
-            const recovery = scope.?;
-            while (depth > recovery.cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(at) });
-            try self.emit(.{ .op = .recovery_end, .d = ir.recovery_exit });
-            scope = recovery.outer;
-        }
+        while (scope != target) : (scope = scope.?.outer) try self.emit(.{ .op = .recovery_end, .d = ir.recovery_exit });
+        var depth = self.cleanup_depth;
         while (depth > cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(at) });
     }
 
@@ -6399,11 +6396,14 @@ const Lowerer = struct {
                 defer self.cleanup_depth -= 1;
                 const start = self.here();
                 try self.emit(.{ .op = .within_begin, .a = dst, .c = limit, .span = where });
-                const value = if (self.facts.table.desc(self.typeOf(e)).result == .unit) blk: {
+                const value: ?u32 = if (self.facts.table.desc(self.typeOf(e)).result == .unit) blk: {
                     try self.block(scope.body);
                     break :blk ir.none;
+                } else if (check.diverges(scope.body)) blk: {
+                    try self.block(scope.body);
+                    break :blk null;
                 } else try self.blockValue(scope.body);
-                try self.emit(.{ .op = .result_ok, .a = dst, .b = value });
+                if (value) |item| try self.emit(.{ .op = .result_ok, .a = dst, .b = item });
                 self.body.items[start].b = self.here();
                 try self.leaveWithValue(dst, where);
                 return dst;
@@ -6452,7 +6452,7 @@ const Lowerer = struct {
                     const field = selection.kind.field;
                     const item = if (result_type == .typed_result) result_type.typed_result.item else result_type.result;
                     break :value try self.guardedField(try self.expr(field.target), field.name, item, field.target.span, selection.span);
-                } else if (blockReturns(b)) blk: {
+                } else if (blockReturns(b) or check.diverges(b)) blk: {
                     try self.block(b);
                     break :blk ir.none;
                 } else try self.blockValue(b);
@@ -6475,7 +6475,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.span(e.span) });
                     value = converted;
                 }
-                if (!stream and !blockReturns(b)) try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+                if (!stream and !blockReturns(b) and !check.diverges(b)) try self.emit(.{ .op = .result_ok, .a = result, .b = value });
                 const end = self.here();
                 self.body.items[recovery_start].b = end;
                 try self.emit(.{ .op = .recovery_end });

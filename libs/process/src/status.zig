@@ -17,6 +17,28 @@ pub const Term = union(enum) {
     }
 };
 
+/// What the kernel charged to a reaped child and the descendants it waited for.
+pub const Usage = struct {
+    user_ns: i64,
+    system_ns: i64,
+    max_rss_bytes: i64,
+
+    pub fn of(raw: c.rusage) Usage {
+        // `ru_maxrss` counts bytes on Darwin and KiB elsewhere.
+        const unit: i64 = if (@import("builtin").os.tag.isDarwin()) 1 else 1024;
+        return .{ .user_ns = nanoseconds(raw.utime), .system_ns = nanoseconds(raw.stime), .max_rss_bytes = @as(i64, raw.maxrss) *| unit };
+    }
+
+    fn nanoseconds(time: c.timeval) i64 {
+        return @as(i64, time.sec) *| std.time.ns_per_s +| @as(i64, time.usec) * std.time.ns_per_us;
+    }
+
+    /// Adds the CPU times and keeps the larger peak.
+    pub fn combined(self: Usage, other: Usage) Usage {
+        return .{ .user_ns = self.user_ns +| other.user_ns, .system_ns = self.system_ns +| other.system_ns, .max_rss_bytes = @max(self.max_rss_bytes, other.max_rss_bytes) };
+    }
+};
+
 pub const SignalFn = *const fn (pid: pid_t, signal: u8) bool;
 
 pub fn killProcess(pid: pid_t, signal_number: u8) bool {
@@ -65,6 +87,8 @@ pub fn reapAny() error{ NoChild, Unexpected }!?Reaped {
     return .{ .pid = pid, .term = decode(raw) };
 }
 
+pub const wait4 = if (@import("builtin").os.tag.isDarwin()) @extern(*const fn (pid_t, ?*c_int, c_int, ?*c.rusage) callconv(.c) pid_t, .{ .name = "wait4" }) else c.wait4;
+
 fn decode(raw: c_int) Term {
     const status: u32 = @bitCast(raw);
     if (c.W.IFSIGNALED(status)) return .{ .signal = @intCast(@intFromEnum(c.W.TERMSIG(status))) };
@@ -84,6 +108,8 @@ pub const Status = struct {
     /// then holds a stand-in failure, and nothing signals the pid or group,
     /// which the system may have given to another process.
     lost: bool = false,
+    /// Set once the child is reaped here.
+    usage: ?Usage = null,
     node: std.DoublyLinkedList.Node = .{},
 
     /// Lets `reapAny` find this status, which must stay at its address until
@@ -145,7 +171,8 @@ pub const Status = struct {
         if (self.term) |term| return term;
         var raw: c_int = 0;
         const flags: c_int = @intCast(c.W.NOHANG | c.W.UNTRACED);
-        const rc = c.waitpid(self.pid, &raw, flags);
+        var charged: c.rusage = undefined;
+        const rc = wait4(self.pid, &raw, flags, &charged);
         if (rc < 0 and c.errno(rc) == .CHILD) {
             self.lose();
             return self.term;
@@ -154,7 +181,10 @@ pub const Status = struct {
         const term = decode(raw);
         switch (term) {
             .stopped => self.notification = term,
-            else => self.term = term,
+            else => {
+                self.term = term;
+                self.usage = .of(charged);
+            },
         }
         return term;
     }
