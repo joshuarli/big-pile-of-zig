@@ -90,6 +90,7 @@ const ParseClosure = struct {
 
     fn deinit(self: *ParseClosure) void {
         self.patterns.deinit();
+        self.* = undefined;
     }
 
     fn source(self: ParseClosure) source_mod.Source {
