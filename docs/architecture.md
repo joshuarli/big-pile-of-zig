@@ -68,6 +68,7 @@ protobuf -> stdx
 quic -> stdx, tls
 text -> ucd
 tls -> crypto, stdx
+tui -> text
 websocket -> http
 zigdoc -> ziglint
 ziglint -> cli, stdx

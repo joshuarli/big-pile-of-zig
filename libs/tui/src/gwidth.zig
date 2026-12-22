@@ -2,7 +2,10 @@ const std = @import("std");
 const testing = std.testing;
 const unicode = std.unicode;
 
-const uucode = @import("uucode");
+const text = @import("text");
+
+const CodePointIterator = @import("unicode.zig").CodePointIterator;
+const GraphemeIterator = @import("unicode.zig").GraphemeIterator;
 
 /// the method to use when calculating the width of a grapheme
 pub const Method = enum {
@@ -12,13 +15,13 @@ pub const Method = enum {
 };
 
 /// Return the longest whole-grapheme prefix that fits on one line and its
-/// width in cells. The slice borrows from text. See ClipIterator for the
+/// width in cells. The slice borrows from str. See ClipIterator for the
 /// handling of zero-width graphemes, line breaks and invalid UTF-8.
-pub fn truncate(text: []const u8, limit: usize, method: Method) ClipIterator.Item {
-    var iter: ClipIterator = .init(text, limit, method);
+pub fn truncate(str: []const u8, limit: usize, method: Method) ClipIterator.Item {
+    var iter: ClipIterator = .init(str, limit, method);
     var end: usize = 0;
     while (iter.next()) |part| end += part.text.len;
-    return .{ .text = text[0..end], .width = limit - iter.remaining };
+    return .{ .text = str[0..end], .width = limit - iter.remaining };
 }
 
 /// Traverses the longest single-line prefix that fits in a cell budget.
@@ -30,44 +33,44 @@ pub const ClipIterator = struct {
     text: []const u8,
     method: Method,
     remaining: usize,
-    inner: uucode.grapheme.Iterator(uucode.utf8.Iterator),
+    inner: GraphemeIterator,
     stopped: bool = false,
 
     pub const Item = struct { text: []const u8, width: usize };
 
-    pub fn init(text: []const u8, limit: usize, method: Method) ClipIterator {
-        return .{ .text = text, .method = method, .remaining = limit, .inner = uucode.grapheme.utf8Iterator(text) };
+    pub fn init(str: []const u8, limit: usize, method: Method) ClipIterator {
+        return .{ .text = str, .method = method, .remaining = limit, .inner = .init(str) };
     }
 
     pub fn next(self: *ClipIterator) ?Item {
         if (self.stopped) return null;
-        const cluster = self.inner.nextGrapheme() orelse return null;
-        const text = self.text[cluster.start..cluster.end];
-        if (std.mem.findAny(u8, text, "\r\n") != null) {
+        const cluster = self.inner.next() orelse return null;
+        const bytes = cluster.bytes(self.text);
+        if (std.mem.findAny(u8, bytes, "\r\n") != null) {
             self.stopped = true;
             return null;
         }
-        const width = wideWidth(text, self.method);
+        const width = wideWidth(bytes, self.method);
         if (width > self.remaining) {
             self.stopped = true;
             return null;
         }
         self.remaining -= width;
-        return .{ .text = text, .width = width };
+        return .{ .text = bytes, .width = width };
     }
 };
 
 /// Calculate width from east asian width property and Unicode properties
-fn eawToWidth(cp: u21, eaw: uucode.types.EastAsianWidth) i16 {
+fn eawToWidth(cp: u21, eaw: text.unicode.EastAsianWidth) i16 {
     // Based on wcwidth implementation
     // Control characters
     if (cp == 0) return 0;
     if (cp < 32 or (cp >= 0x7f and cp < 0xa0)) return -1;
 
     // Use general category for comprehensive zero-width detection
-    const gc = uucode.get(.general_category, cp);
+    const gc = text.unicode.category(cp);
     switch (gc) {
-        .mark_nonspacing, .mark_enclosing => return 0,
+        .Mn, .Me => return 0,
         else => {},
     }
 
@@ -89,7 +92,7 @@ fn eawToWidth(cp: u21, eaw: uucode.types.EastAsianWidth) i16 {
     // terminal can be configured to draw ambiguous characters two columns
     // wide, but nothing in the environment reports that setting.
     return switch (eaw) {
-        .fullwidth, .wide => 2,
+        .Fullwidth, .Wide => 2,
         else => 1,
     };
 }
@@ -108,13 +111,11 @@ fn wideWidth(str: []const u8, method: Method) usize {
     switch (method) {
         .unicode => {
             var total: usize = 0;
-            var grapheme_iter = uucode.grapheme.utf8Iterator(str);
+            var grapheme_iter: GraphemeIterator = .init(str);
 
-            while (grapheme_iter.nextGrapheme()) |g| {
-                const grapheme_bytes = str[g.start..g.end];
-
+            while (grapheme_iter.next()) |g| {
                 // Calculate grapheme width
-                var g_iter = uucode.utf8.Iterator.init(grapheme_bytes);
+                var g_iter: CodePointIterator = .{ .bytes = g.bytes(str) };
                 var width: i16 = 0;
                 var has_emoji_vs: bool = false;
                 var has_text_vs: bool = false;
@@ -135,7 +136,7 @@ fn wideWidth(str: []const u8, method: Method) usize {
                     }
 
                     // Check if this codepoint has emoji presentation
-                    if (uucode.get(.is_emoji_presentation, cp)) {
+                    if (text.unicode.isEmojiPresentation(cp)) {
                         has_emoji_presentation = true;
                     }
 
@@ -144,7 +145,7 @@ fn wideWidth(str: []const u8, method: Method) usize {
                         ri_count += 1;
                     }
 
-                    const eaw = uucode.get(.east_asian_width, cp);
+                    const eaw = text.unicode.eastAsianWidth(cp);
                     const w = eawToWidth(cp, eaw);
                     // Take max of non-zero widths
                     if (w > 0 and w > width) width = w;
@@ -166,13 +167,13 @@ fn wideWidth(str: []const u8, method: Method) usize {
         },
         .wcwidth => {
             var total: usize = 0;
-            var iter = uucode.utf8.Iterator.init(str);
+            var iter: CodePointIterator = .{ .bytes = str };
             while (iter.next()) |cp| {
                 const w: i16 = switch (cp) {
                     // undo an override in zg for emoji skintone selectors
                     0x1f3fb...0x1f3ff => 2,
                     else => blk: {
-                        const eaw = uucode.get(.east_asian_width, cp);
+                        const eaw = text.unicode.eastAsianWidth(cp);
                         break :blk eawToWidth(cp, eaw);
                     },
                 };
@@ -336,18 +337,18 @@ test "truncate and ClipIterator preserve whole graphemes and stop at a line end"
 test "truncate and ClipIterator count a single cluster beyond the public width saturation" {
     const repeat = 32_768;
     const piece = "👩‍";
-    const text = try testing.allocator.alloc(u8, repeat * piece.len + "👩".len);
-    defer testing.allocator.free(text);
-    for (0..repeat) |i| @memcpy(text[i * piece.len ..][0..piece.len], piece);
-    @memcpy(text[repeat * piece.len ..], "👩");
+    const joined = try testing.allocator.alloc(u8, repeat * piece.len + "👩".len);
+    defer testing.allocator.free(joined);
+    for (0..repeat) |i| @memcpy(joined[i * piece.len ..][0..piece.len], piece);
+    @memcpy(joined[repeat * piece.len ..], "👩");
     for ([_]Method{ .wcwidth, .no_zwj }) |method| {
-        try testing.expectEqualStrings("", truncate(text, 65_535, method).text);
-        try testing.expectEqual(@as(usize, 65_538), truncate(text, 65_538, method).width);
-        var short: ClipIterator = .init(text, 65_535, method);
+        try testing.expectEqualStrings("", truncate(joined, 65_535, method).text);
+        try testing.expectEqual(@as(usize, 65_538), truncate(joined, 65_538, method).width);
+        var short: ClipIterator = .init(joined, 65_535, method);
         try testing.expectEqual(@as(?ClipIterator.Item, null), short.next());
-        var exact: ClipIterator = .init(text, 65_538, method);
+        var exact: ClipIterator = .init(joined, 65_538, method);
         try testing.expectEqual(@as(usize, 65_538), exact.next().?.width);
         try testing.expectEqual(@as(?ClipIterator.Item, null), exact.next());
-        try testing.expectEqual(@as(u16, 65_535), gwidth(text, method));
+        try testing.expectEqual(@as(u16, 65_535), gwidth(joined, method));
     }
 }

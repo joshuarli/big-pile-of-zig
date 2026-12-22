@@ -1,8 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
 
-const uucode = @import("uucode");
-
 const Color = @import("Cell.zig").Color;
 const clipboard = @import("clipboard.zig");
 const ctlseqs = @import("ctlseqs.zig");
@@ -11,6 +9,7 @@ const kitty = @import("graphics/kitty.zig");
 const Key = @import("Key.zig");
 const Winsize = @import("main.zig").Winsize;
 const Mouse = @import("Mouse.zig");
+const unicode = @import("unicode.zig");
 
 const log = std.log.scoped(.vaxis_parser);
 
@@ -649,35 +648,13 @@ inline fn parseGround(input: []const u8) !Result {
                     break :blk .{ .codepoint = 0xFFFD, .text = input[0..n] };
                 },
             }
-            var iter = uucode.utf8.Iterator.init(input);
-            // return null if we don't have a valid codepoint
-            const first_cp = iter.next() orelse return error.InvalidUTF8;
-
-            n = std.unicode.utf8CodepointSequenceLength(first_cp) catch return error.InvalidUTF8;
-
-            // Check if we have a multi-codepoint grapheme
-            var code = first_cp;
-            var grapheme_iter = uucode.grapheme.Iterator(uucode.utf8.Iterator).init(.init(input));
-            var grapheme_len: usize = 0;
-            var cp_count: usize = 0;
-
-            while (grapheme_iter.nextCodePoint()) |result| {
-                cp_count += 1;
-                if (result.is_break) {
-                    // Found the first grapheme boundary
-                    grapheme_len = grapheme_iter.i;
-                    break;
-                }
-            }
-
-            if (grapheme_len > 0) {
-                n = grapheme_len;
-                if (cp_count > 1) {
-                    code = Key.multicodepoint;
-                }
-            }
-
-            break :blk .{ .codepoint = code, .text = input[0..n] };
+            const first = unicode.decode(input);
+            var graphemes = unicode.graphemeIterator(input);
+            n = graphemes.next().?.len;
+            break :blk .{
+                .codepoint = if (n > first.len) Key.multicodepoint else first.cp,
+                .text = input[0..n],
+            };
         },
     };
 

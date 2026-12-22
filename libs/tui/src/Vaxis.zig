@@ -130,7 +130,7 @@ image_tracker: ImageTracker = .{},
 ///
 /// queryTerminal also sends a DA1 to the outer terminal, so its graphics
 /// replies, and then a second DA1 reply, arrive after queryTerminal
-/// returns. The Loop posts cap_kitty_graphics when graphics turn up then,
+/// returns. `dispatch` posts cap_kitty_graphics when graphics turn up then,
 /// if the app's Event has that field. The next render shows the images.
 tmux: bool = false,
 
@@ -454,8 +454,8 @@ fn applyProbeColumns(vx: *Vaxis, cols: [CursorPositionRequests.probe_count]?u16)
 }
 
 /// write queries to the terminal to determine capabilities. This function
-/// is only for use with a custom main loop. Call Vaxis.queryTerminal() if
-/// you are using Loop.run()
+/// is for a caller that reads the replies itself, on the same task. Call
+/// Vaxis.queryTerminal() if another task reads them.
 pub fn queryTerminalSend(vx: *Vaxis, tty: *std.Io.Writer) !void {
     // Register the two probe reports as cursor position requests, so the parser
     // claims them as probe answers rather than delivering them as reports or
@@ -536,8 +536,8 @@ fn writeGraphicsFeatureQueries(tty: *std.Io.Writer, tmux: bool) std.Io.Writer.Er
 }
 
 /// Enable features detected by responses to queryTerminal. This function
-/// is only for use with a custom main loop. Call Vaxis.queryTerminal() if
-/// you are using Loop.run()
+/// is for a caller that reads the replies itself, on the same task. Call
+/// Vaxis.queryTerminal() if another task reads them.
 pub fn enableDetectedFeatures(self: *Vaxis, tty: *std.Io.Writer) !void {
     // Apply NO_COLOR before OS-specific feature handling so it works on Windows too.
     if (self.env_map.get("NO_COLOR")) |nc| {

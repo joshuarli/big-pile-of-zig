@@ -3,7 +3,7 @@
 
 const std = @import("std");
 
-const vaxis = @import("vaxis");
+const vaxis = @import("tui");
 const Cell = vaxis.Cell;
 
 const harness = @import("harness.zig");

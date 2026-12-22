@@ -68,6 +68,7 @@ pub const packages = [_]Package{
     .{ .name = "toml", .dependency = "toml", .module = "toml", .has_fuzz = true },
     .{ .name = "tracy", .dependency = "tracy", .module = "tracy" },
     .{ .name = "trust", .dependency = "trust", .module = "trust" },
+    .{ .name = "tui", .dependency = "tui", .module = "tui" },
     .{ .name = "uring", .dependency = "uring", .module = "uring" },
     .{ .name = "utf", .dependency = "utf", .module = "utf" },
     .{ .name = "walk", .dependency = "walk", .module = "walk" },

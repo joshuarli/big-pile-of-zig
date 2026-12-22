@@ -12,7 +12,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-const vaxis = @import("vaxis");
+const vaxis = @import("tui");
+
+const Terminal = @import("Terminal.zig");
 
 comptime {
     if (builtin.os.tag == .windows) @compileError("conformance suites need a POSIX terminal");
@@ -36,7 +38,7 @@ pub const Harness = struct {
     arena: std.mem.Allocator,
     gpa: std.mem.Allocator,
     io: std.Io,
-    tty: *vaxis.Tty,
+    tty: *Terminal,
     vx: *vaxis.Vaxis,
     visual: bool,
     parser: vaxis.Parser = .{},
@@ -45,6 +47,23 @@ pub const Harness = struct {
 
     pub fn writer(h: *Harness) *std.Io.Writer {
         return h.tty.writer();
+    }
+
+    /// Asks the terminal what it supports and records the answers on `vx`.
+    fn discover(h: *Harness) !void {
+        // Only the capabilities matter here, so every posted event is dropped.
+        const NoEvent = union(enum) { none };
+        const Drop = struct {
+            fn postEvent(_: @This(), _: NoEvent) !void {}
+        };
+        var cache: vaxis.GraphemeCache = .{};
+        try h.vx.queryTerminalSend(h.writer());
+        while (try h.nextEvent(1000)) |event| {
+            try vaxis.dispatch(Drop{}, h.vx, &cache, NoEvent, event, null);
+            if (event == .cap_da1) break;
+        }
+        h.vx.finishQueries();
+        try h.vx.enableDetectedFeatures(h.writer());
     }
 
     /// Flushes, then sends DA1 and returns the events that arrive before
@@ -117,11 +136,7 @@ pub const Harness = struct {
                 }
             }
             if (h.len == h.buf.len) return error.InputTooLong;
-            // A read returns nothing after 0.1 s (see readTimeout)
-            const n = h.tty.read(h.buf[h.len..]) catch |err| switch (err) {
-                error.EndOfStream => 0,
-                else => return err,
-            };
+            const n = try h.tty.read(h.buf[h.len..]);
             if (n == 0) {
                 if (timeout_ms >= 0) {
                     waited += 100;
@@ -133,15 +148,6 @@ pub const Harness = struct {
         }
     }
 };
-
-/// Makes reads return nothing after 0.1 s without input. macOS poll
-/// doesn't support terminals, so it can't time out reads.
-fn readTimeout(tty: *vaxis.Tty) !void {
-    var term = try std.posix.tcgetattr(tty.fd.handle);
-    term.cc[@backingInt(std.posix.V.MIN)] = 0;
-    term.cc[@backingInt(std.posix.V.TIME)] = 1;
-    try std.posix.tcsetattr(tty.fd.handle, .NOW, term);
-}
 
 const Options = struct {
     only: ?[]const u8 = null,
@@ -203,21 +209,10 @@ fn runChecks(init: std.process.Init, checks: []const Check, opts: Options, ident
     const persistent = init.arena.allocator();
 
     var buffer: [4096]u8 = undefined;
-    var tty = try vaxis.Tty.init(io, &buffer);
+    var tty: Terminal = try .init(io, &buffer);
     defer tty.deinit();
     var vx = try vaxis.init(io, gpa, init.environ_map, .{});
     defer vx.deinit(gpa, tty.writer());
-
-    {
-        var loop: vaxis.Loop(vaxis.Event) = .init(io, &tty, &vx);
-        try loop.start();
-        defer loop.stop();
-        try vx.enterAltScreen(tty.writer());
-        try vx.queryTerminal(tty.writer(), .fromSeconds(1));
-    }
-    identity.* = try persistent.dupe(u8, vx.terminalVersion());
-    try vx.resize(gpa, tty.writer(), try tty.getWinsize());
-    try readTimeout(&tty);
 
     var check_arena: std.heap.ArenaAllocator = .init(gpa);
     defer check_arena.deinit();
@@ -230,6 +225,11 @@ fn runChecks(init: std.process.Init, checks: []const Check, opts: Options, ident
         .visual = opts.visual,
         .parser = .{ .cursor_position_requests = &vx.cursor_position_requests },
     };
+
+    try vx.enterAltScreen(tty.writer());
+    try h.discover();
+    identity.* = try persistent.dupe(u8, vx.terminalVersion());
+    try vx.resize(gpa, tty.writer(), try tty.size());
 
     // The outer terminal's graphics replies arrive after tmux's own DA1,
     // and end with the outer DA1 that queryTerminal sent

@@ -3,7 +3,7 @@
 
 const std = @import("std");
 
-const vaxis = @import("vaxis");
+const vaxis = @import("tui");
 const kitty = vaxis.graphics.kitty;
 
 const harness = @import("harness.zig");
@@ -64,7 +64,11 @@ const no_graphics: Result = .{ .skip = "no kitty graphics" };
 /// Ids the checks use in raw commands, far from the ones vaxis hands out
 const raw_id = 0x4000_0000;
 
-const png = @embedFile("vaxis.png");
+/// A grey 4x4 image
+const png = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x04" ++
+    "\x00\x00\x00\x04\x08\x02\x00\x00\x00\x26\x93\x09\x29\x00\x00\x00\x0e\x49\x44\x41" ++
+    "\x54\x78\xda\x63\x68\x40\x02\x0c\xc4\x71\x00\x70\x52\x18\x01\x9e\xae\xbe\x6f\x00" ++
+    "\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
 
 fn detect(h: *Harness) !Result {
     return if (h.vx.caps.kitty_graphics) .pass else no_graphics;

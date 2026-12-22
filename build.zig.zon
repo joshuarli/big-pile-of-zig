@@ -48,6 +48,7 @@
         .toml = .{ .path = "libs/toml" },
         .tracy = .{ .path = "libs/tracy" },
         .trust = .{ .path = "libs/trust" },
+        .tui = .{ .path = "libs/tui" },
         .uring = .{ .path = "libs/uring" },
         .utf = .{ .path = "libs/utf" },
         .walk = .{ .path = "libs/walk" },
