@@ -185,6 +185,9 @@ pub fn dispatch(
             // DA1 is sent after both probes, so any probe report that
             // has not arrived by now never will.
             vx.finishQueries();
+            // Stored first, so a reply that beats queryTerminal to its wait
+            // still ends it.
+            vx.query_futex.store(1, .release);
             std.Io.futexWake(vx.io, std.atomic.Value(u32), &vx.query_futex, 10);
         },
         .winsize => |winsize| {
@@ -347,6 +350,43 @@ test "a query timeout cancels the probe reports it was waiting for" {
     // Within the second the stale requests would have lived, querying again
     // must work rather than fail with CursorPositionQueriesPending.
     try vx.queryTerminalSend(&tty.writer);
+}
+
+test "a DA1 that arrives before queryTerminal waits still ends the wait" {
+    const testing = std.testing;
+    var env = try testing.environ.createMap(testing.allocator);
+    defer env.deinit();
+    // The terminal's reply is dispatched from the flush that sends the query.
+    const Replying = struct {
+        interface: std.Io.Writer,
+        vx: *Vaxis,
+
+        fn drain(w: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.Writer.Error!usize {
+            w.end = 0;
+            var n = data[data.len - 1].len * splat;
+            for (data[0 .. data.len - 1]) |bytes| n += bytes.len;
+            return n;
+        }
+
+        fn flush(w: *std.Io.Writer) std.Io.Writer.Error!void {
+            w.end = 0;
+            const self: *@This() = @alignCast(@fieldParentPtr("interface", w));
+            var sink: TestSink(vaxis.Event) = .{};
+            var cache: GraphemeCache = .{};
+            dispatch(&sink, self.vx, &cache, vaxis.Event, .cap_da1, null) catch return error.WriteFailed;
+        }
+    };
+    var buffer: [64]u8 = undefined;
+    var vx = try vaxis.init(testing.io, testing.allocator, &env, .{});
+    var tty: Replying = .{
+        .interface = .{ .buffer = &buffer, .vtable = &.{ .drain = Replying.drain, .flush = Replying.flush } },
+        .vx = &vx,
+    };
+    defer vx.deinit(testing.allocator, &tty.interface);
+
+    const start: std.Io.Timestamp = .now(testing.io, .awake);
+    try vx.queryTerminal(&tty.interface, .fromSeconds(20));
+    try testing.expect(start.durationTo(.now(testing.io, .awake)).toSeconds() < 15);
 }
 
 test "program status reply sets the capability" {

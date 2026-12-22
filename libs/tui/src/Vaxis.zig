@@ -96,8 +96,7 @@ refresh: bool = false,
 /// differently once graphics turn up, so render redraws everything then.
 rendered_graphics: bool = false,
 
-/// blocks the main thread until a DA1 query has been received, or the
-/// futex times out
+/// 0 while queryTerminal waits for the DA1 reply, and 1 once it arrived
 query_futex: atomic.Value(u32) = atomic.Value(u32).init(0),
 
 /// Serialises opening the capability query window (queryTerminalSend) and
@@ -378,8 +377,8 @@ pub fn exitAltScreen(self: *Vaxis, tty: *std.Io.Writer) !void {
 /// capabilities will be delivered to the client and possibly intercepted by
 /// Vaxis to enable features.
 ///
-/// This call will block until Vaxis.query_futex is woken up, or the timeout.
-/// Event loops can wake up this futex when cap_da1 is received
+/// This call will block until another task passes cap_da1 to `dispatch`, or the
+/// timeout.
 pub fn queryTerminal(self: *Vaxis, tty: *std.Io.Writer, timeout: std.Io.Duration) !void {
     try self.queryTerminalSend(tty);
     const waited = std.Io.futexWaitTimeout(
@@ -467,6 +466,7 @@ pub fn queryTerminalSend(vx: *Vaxis, tty: *std.Io.Writer) !void {
         defer vx.query_mutex.unlock(vx.io);
         try vx.cursor_position_requests.openProbes();
         vx.queries_done.store(false, .unordered);
+        vx.query_futex.store(0, .release);
     }
     errdefer vx.finishQueries();
 
