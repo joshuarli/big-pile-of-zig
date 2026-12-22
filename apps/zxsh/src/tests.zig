@@ -8336,8 +8336,8 @@ test "direct run duplicates standard descriptors and rejects absent startup stre
     try testing.expectEqualStrings("redirected\nstatus\nparent\n", open.stderr);
 
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "closed.xsh", .data =
-        \\let input = try run.status /bin/true <&0
-        \\let output = try run.status /bin/true >&2
+        \\let input = try run.status /bin/sh -c : <&0
+        \\let output = try run.status /bin/sh -c : >&2
         \\if let Err(e) = input { print $e.kind }
         \\if let Err(e) = output { print $e.kind }
     });
@@ -11219,11 +11219,11 @@ test "run lifecycle pipeline exec failures retain completed segments and stop la
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const ran = try runCounted(state.allocator(),
-        \\let missing = run /zxsh-missing-command | run /bin/true
+        \\let missing = run /zxsh-missing-command | run /bin/sh -c :
         \\assert missing.kind == "exec"
         \\assert missing.segments.len() == 1
         \\assert missing.segments[0].error_kind == "not-found"
-        \\let late = run /bin/false | run /zxsh-missing-command | run /bin/true
+        \\let late = run /bin/sh -c "exit 1" | run /zxsh-missing-command | run /bin/sh -c :
         \\assert late.kind == "exit"
         \\assert late.segments.len() == 2
         \\assert late.segments[0].code == 1
@@ -11245,8 +11245,8 @@ test "run lifecycle statement pipelines stream bytes, resolve destinations and p
         \\run printf "abc" | run tr a-z A-Z > output
         \\run printf "def" | run cat >> $output
         \\assert output.read_bytes()? == b"ABCdef"
-        \\run yes | run head -n 1 | run cat > unbound
-        \\assert p"unbound".read_text()? == "y\n"
+        \\run seq 1 100000 | run head -n 1 | run cat > unbound
+        \\assert p"unbound".read_text()? == "1\n"
         \\if false { run false | run cat > output }
         \\assert output.read_bytes()? == b"ABCdef"
         \\proc write_pipe(path: Path) { run printf "done" | run cat > path }
@@ -11262,11 +11262,11 @@ test "run lifecycle statement pipelines stream bytes, resolve destinations and p
         .{ .source = "run true | run false", .failure = "pipeline segment 1" },
         .{ .source = "run true | run /zxsh-missing-command", .failure = "not-found: pipeline segment 1" },
         .{ .source = "run false | run /zxsh-missing-command", .failure = "pipeline segment 0" },
-        .{ .source = "run (Path(\"/bin/true\"))", .failure = null },
+        .{ .source = "run (Path(\"/bin/sh\")) -c :", .failure = null },
         .{ .source = "run false | run cat > result", .failure = "err: pipeline segment 0 `false` exited 1\ncwd: " },
         .{ .source = "run true | run false > result", .failure = "err: pipeline segment 1 `false` exited 1\ncwd: " },
         .{ .source = "run --accept=[2] false | run cat > result", .failure = "err: pipeline segment 0 `false` exited with unaccepted status 1\ncwd: " },
-        .{ .source = "run yes | run cat > p\"missing/out\"", .failure = "redirection" },
+        .{ .source = "run seq 1 100000 | run cat > p\"missing/out\"", .failure = "redirection" },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "pipe.xsh", .data = try std.mem.concat(arena, u8, &.{ case.source, "\nprint \"after\"\n" }) });
         const result = try std.process.run(arena, testing.io, .{
@@ -11395,7 +11395,7 @@ test "command propagation after a splice belongs to the enclosing command" {
     defer state.deinit();
     const arena = state.allocator();
     const program = try zxsh.prepare(arena, "spawn.xsh",
-        \\proc words() -> Result[List[Str]] { Ok(["/bin/true"]) }
+        \\proc words() -> Result[List[Str]] { Ok(["/bin/sh", "-c", ":"]) }
         \\let first = spawn run @(["/bin/sh", "-c",
         \\  "exit 0"]) ?
         \\assert (wait first?).exited_with(0)
@@ -11403,7 +11403,7 @@ test "command propagation after a splice belongs to the enclosing command" {
         \\assert (wait second?).exited_with(0)
         \\let text = run.text @(["/bin/echo", "two words"]) ?
         \\assert text.trim() == "two words"
-        \\run @(["/bin/true"])?
+        \\run @(["/bin/sh", "-c", ":"])?
     , .run);
     try testing.expect(program == .program);
     try runUnderAllocator(testing.allocator, program, 0);
@@ -11671,7 +11671,7 @@ test "process.run owns redirection errors across matches and allocation failures
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const program = try zxsh.prepare(state.allocator(), "process-redirection.xsh",
-        \\let plan = process.command_argv("/bin/true", ["true"], stdout: p"/dev/null/out")
+        \\let plan = process.command_argv("/bin/sh", ["sh", "-c", ":"], stdout: p"/dev/null/out")
         \\if let Err(problem) = process.run(plan) {
         \\  assert problem.kind == "redirection"
         \\  match problem {
@@ -11708,7 +11708,7 @@ test "process.run recovery can be stored in an optional broad result" {
     defer state.deinit();
     const program = try zxsh.prepare(state.allocator(), "process-store.xsh",
         \\var outcome: Result[Status, Error]? = null
-        \\let ran = try { process.run(process.command_argv("/bin/true", ["true"]))? }
+        \\let ran = try { process.run(process.command_argv("/bin/sh", ["sh", "-c", ":"]))? }
         \\outcome = ran
         \\assert outcome != null
     , .run);
@@ -12196,7 +12196,7 @@ test "workers remove independent temporary roots and transfer decoded records" {
         \\  let rows = [1, 2] |> par-map(jobs: 2) { |n| read(parent, n)? }
         \\  assert rows[0].path != rows[1].path
         \\  for row in rows {
-        \\    assert row.path.parent() == parent
+        \\    assert row.path.parent() == parent.resolve()?
         \\    assert !row.path.exists()?
         \\  }
         \\  assert json.encode(rows[0].data)? == "{\"n\":1}"

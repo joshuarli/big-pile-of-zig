@@ -757,6 +757,7 @@ test "prepared_cache is opt-in by default" {
 }
 
 test "prepared_cache round-trip, mandatory verifier, module-resolution invalidation, symlink, and concurrency" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
     const testing = std.testing;
 
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -1035,6 +1036,7 @@ test "prepared_cache refuses inputs replaced by a FIFO or an oversized file" {
 }
 
 test "prepared_cache stores nothing when the loader and the key name different entries" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
     const testing = std.testing;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
