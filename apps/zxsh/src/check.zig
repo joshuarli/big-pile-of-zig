@@ -10448,7 +10448,7 @@ const Checker = struct {
         var list_coverage: ListMatchCoverage = .{};
         for (match.arms, 0..) |*arm, arm_index| {
             if (self.warn_unreachable_arms and !match.pattern_condition) if (arm.arm_span) |span| {
-                const exhaustive = has_else or (ok_covered and err_covered) or
+                const exhaustive = has_else or (!erased_result and ok_covered and err_covered) or
                     (subject == .bool and bool_patterns[0] and bool_patterns[1]) or
                     (covered.len != 0 and std.mem.allEqual(bool, covered, true)) or
                     (self.isList(subject) and list_coverage.complete());

@@ -1585,6 +1585,21 @@ test "list match reachability counts only unguarded length coverage" {
     try testing.expect(std.mem.startsWith(u8, result.rejected.source.slice(diagnostic.span), "else"));
 }
 
+test "an erased match subject may be neither Ok nor Err" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "erased-match.xsh",
+        \\pure describe(value: Any) -> Str {
+        \\  match value {
+        \\    Ok(_) => "ok"
+        \\    Err(_) => "err"
+        \\    else => "neither"
+        \\  }
+        \\}
+    , .check);
+    try testing.expect(result == .program);
+}
+
 test "a loop accepts grouping around a collect stage but rejects it around sort" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
