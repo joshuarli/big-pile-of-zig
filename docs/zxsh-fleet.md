@@ -73,7 +73,7 @@ timing figures.
 The runner sets `XSH_PREPARED_CACHE=on` for the ZXSH cached modes only. Rust
 reads any relative value there as off. It requests
 `XSH_PREPARED_CACHE_RECEIPT` from Rust only, because ZXSH disables its cache
-when that variable is set. **Runs before this change set it for both
+when that variable is set. **Earlier runs of this script set it for both
 interpreters, so their ZXSH figures are uncached.**
 
 Cold means an empty prepared cache in a new home. The OS page cache is left
