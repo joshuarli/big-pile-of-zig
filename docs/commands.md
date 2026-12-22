@@ -568,13 +568,17 @@ two-run procedure for a pin transition. Subsequent promotions write only a stric
 superset of the current Linux `passing.txt`. The command prints both receipt
 hashes for the commit. It cannot drop IDs, update the frontier or qualify a release.
 
-**Hosts without IPv6.** When the kernel refuses `AF_INET6` sockets, the native
-gate reports the cases in `IPV6_CASES` as `needs_environment` if both tools
-stop at the recorded message in the same run. They are not measured there and
-do not count as matches. Protected IDs among them stay in the baseline, and
-neither an update nor a promotion can gain one. Any other failure still
-counts, and the list has no effect on a host with IPv6. The release record
-names these cases.
+**Hosts that lack a kernel feature.** Some native cases need IPv6 sockets,
+`/proc/modules` or util-linux `mountpoint --show`. Docker's default seccomp
+profile can block the last one. The native gate checks for each feature. Where
+one is missing, it reports the listed cases as `needs_environment` if both
+tools stop at the recorded message in the same run. They are not measured
+there and do not count as matches. Protected IDs among them stay in the
+baseline, and neither an update nor a promotion can gain one. For those
+protected IDs the frontier adds no failure label to the file and names them in
+the receipt. An unprotected case keeps its label.
+Any other failure still counts, and a host with the feature runs every case.
+The release record names the cases left out.
 
 ### Repomod fleet checks
 
