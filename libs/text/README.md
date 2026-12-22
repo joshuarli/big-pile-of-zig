@@ -25,9 +25,10 @@ on.
 - `unicode.category` returns the general category as a `Category`, from `Lu` to `Cn`. The group predicates `isLetter`, `isMark`, `isNumber`, `isPunctuation`, `isSymbol`, `isSeparator`, and `isOther` are that answer checked against a set.
 - `unicode.isIdStart` and `unicode.isIdContinue` are UAX #31 identifiers. The `xid` forms are the NFKC-closed versions. `_` and `$` are not ID_Start; a language that allows them adds that rule.
 - `unicode.isWhiteSpace` is the White_Space property. `unicode.script` and `unicode.block` answer the Script and Block properties.
+- `unicode.eastAsianWidth` is the East_Asian_Width property, and `unicode.isEmojiPresentation`, `isEmojiModifier`, and `isEmojiModifierBase` are the emoji ones. `libs/tui` turns them into terminal cell counts.
 - `unicode.toUpper`, `toLower`, and `toTitle` are the simple one-to-one case mappings. The `Full` forms expand to up to three code points, `unicode.upper` and `unicode.lower` map a string, and `unicode.fold` is full case folding. `lower` applies the Final_Sigma rule.
 - `normalize.normalize` implements NFC, NFD, NFKC, and NFKD from UAX #15, and `normalize.isNormalized` checks a string.
-- `segment.graphemes`, `segment.words`, and `segment.sentences` implement the UAX #29 boundaries. The `is…Boundary` predicates answer one position.
+- `segment.graphemes`, `segment.words`, and `segment.sentences` implement the UAX #29 boundaries. The `is…Boundary` predicates answer one position, and `segment.GraphemeStream` takes one code point at a time.
 - `bidi.resolve` implements UAX #9 for one paragraph: explicit levels and isolates, weak and neutral types, bracket pairs, implicit levels, and reordering. `bidi.mirror` exposes the glyph mapping that rule L4 needs.
 - `xsh.wrap`, `xsh.trim`, `xsh.fields`, `xsh.lower`, `xsh.upper`, and `xsh.utf8Text` apply string policies with explicit options.
 

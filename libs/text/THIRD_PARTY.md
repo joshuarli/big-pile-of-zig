@@ -28,6 +28,7 @@ Files read by the generator:
 - `auxiliary/WordBreakProperty.txt`
 - `auxiliary/SentenceBreakProperty.txt`
 - `emoji/emoji-data.txt`
+- `extracted/DerivedEastAsianWidth.txt`
 
 The generated table holds:
 
@@ -44,9 +45,12 @@ The generated table holds:
 - Full composition exclusions from `DerivedNormalizationProps.txt`, and the
   decomposition sequences from `UnicodeData.txt`.
 - `Grapheme_Cluster_Break`, `Word_Break`, and `Sentence_Break` from the
-  `auxiliary` files, `Extended_Pictographic` from `emoji/emoji-data.txt`, and
+  `auxiliary` files, `Extended_Pictographic`, `Emoji_Presentation`,
+  `Emoji_Modifier`, and `Emoji_Modifier_Base` from `emoji/emoji-data.txt`, and
   the paired brackets and mirrored glyphs from `BidiBrackets.txt` and
   `BidiMirroring.txt`.
+- `East_Asian_Width` from `extracted/DerivedEastAsianWidth.txt`, including the
+  `@missing` defaults for unassigned code points.
 - `Bidi_Class` from `extracted/DerivedBidiClass.txt`, including the `@missing`
   defaults for unassigned code points.
 

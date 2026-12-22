@@ -7,6 +7,8 @@ All notable changes to text are recorded here. The format follows
 
 ### Added
 
+- `unicode.eastAsianWidth`, `isEmojiPresentation`, `isEmojiModifier`, and `isEmojiModifierBase` answer the properties terminal cell widths need.
+- `segment.GraphemeStream` finds grapheme boundaries one code point at a time.
 - `xsh` exposes XSH 88c37ad's scalar-width wrap, Unicode whitespace trim and fields, full Unicode case mapping, and explicit strict/lossy invalid UTF-8 policies, each selectable through an options struct.
 - `just bench` runs the testingx benchmark suite in `bench/bench.zig`.
 

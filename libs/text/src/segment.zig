@@ -277,6 +277,33 @@ pub const Graphemes = struct {
     }
 };
 
+/// Finds grapheme cluster boundaries in a stream of code points, for input
+/// that is not already a `[]const u21`. It gives the same answers as
+/// `graphemes`.
+pub const GraphemeStream = struct {
+    state: ?GraphemeState = null,
+
+    /// Take the next code point. Returns true when a boundary falls before it,
+    /// so the first call always returns true.
+    pub fn next(self: *GraphemeStream, cp: u21) bool {
+        if (self.state) |*state| {
+            const data = graphemeData(cp);
+            if (!state.isBreak(data)) {
+                state.advance(data);
+                return false;
+            }
+        }
+        self.startAt(cp);
+        return true;
+    }
+
+    /// Start a cluster at `cp` whatever came before it. A tailoring that
+    /// breaks where UAX #29 does not calls this in place of `next`.
+    pub fn startAt(self: *GraphemeStream, cp: u21) void {
+        self.state = .init(cp);
+    }
+};
+
 const GraphemeState = struct {
     previous_class: GraphemeBreak,
     regional_count: u8,
@@ -600,6 +627,15 @@ test "emoji ZWJ sequence stays together" {
     try testing.expectEqualSlices(u21, &input, iterator.next().?);
 }
 
+test "a grapheme stream can be restarted inside a cluster" {
+    var stream: GraphemeStream = .{};
+    try testing.expect(stream.next('a'));
+    try testing.expect(!stream.next(0x0301));
+    stream.startAt(0x1F1FA);
+    try testing.expect(!stream.next(0x1F1F8));
+    try testing.expect(stream.next(0x1F1FA));
+}
+
 test "regional indicators pair" {
     const input = [_]u21{ 0x1F1FA, 0x1F1F8 };
     try testing.expect(!isGraphemeBoundary(&input, 1));
@@ -662,6 +698,12 @@ fn runBreakTest(name: []const u8, kind: BreakKind) !void {
         defer allocator.free(parsed.code_points);
         defer allocator.free(parsed.boundaries);
 
+        if (kind == .grapheme) {
+            var stream: GraphemeStream = .{};
+            for (parsed.code_points, parsed.boundaries[0..parsed.code_points.len]) |cp, expected| {
+                try testing.expectEqual(expected, stream.next(cp));
+            }
+        }
         for (parsed.boundaries, 0..) |expected, index| {
             const actual = switch (kind) {
                 .grapheme => isGraphemeBoundary(parsed.code_points, index),

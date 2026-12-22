@@ -129,6 +129,10 @@ const Output = struct {
     sentence_breaks: []const []const u8,
     sentence_ranges: []const TaggedRange,
     extended_pictographic: []const Range,
+    emoji_presentation: []const Range,
+    emoji_modifier: []const Range,
+    emoji_modifier_base: []const Range,
+    east_asian_width: []const TaggedRange,
     incb: []const []const u8,
     incb_ranges: []const TaggedRange,
     bidi_classes: []const []const u8,
@@ -201,6 +205,9 @@ fn run(arena: Allocator, io: Io, args: Args) !void {
         arena,
         data.emoji_data,
     );
+    const emoji_presentation = try parseProperty("Emoji_Presentation", arena, data.emoji_data);
+    const emoji_modifier = try parseProperty("Emoji_Modifier", arena, data.emoji_data);
+    const emoji_modifier_base = try parseProperty("Emoji_Modifier_Base", arena, data.emoji_data);
 
     const scripts = try parseNamedRanges(arena, data.scripts, 1);
     var blocks = try parseNamedRanges(arena, data.blocks, 1);
@@ -265,6 +272,10 @@ fn run(arena: Allocator, io: Io, args: Args) !void {
         .sentence_breaks = sentence.names,
         .sentence_ranges = sentence.ranges,
         .extended_pictographic = extended_pictographic,
+        .emoji_presentation = emoji_presentation,
+        .emoji_modifier = emoji_modifier,
+        .emoji_modifier_base = emoji_modifier_base,
+        .east_asian_width = try parseEastAsianWidth(arena, data.east_asian_width),
         .incb = incb.names,
         .incb_ranges = incb.ranges,
         .bidi_classes = bidi.names,
@@ -296,6 +307,7 @@ const Inputs = struct {
     word_break: []const u8,
     sentence_break: []const u8,
     emoji_data: []const u8,
+    east_asian_width: []const u8,
 
     fn load(arena: Allocator, io: Io, dir: []const u8) !Inputs {
         return .{
@@ -315,6 +327,7 @@ const Inputs = struct {
             .word_break = try read(arena, io, dir, "auxiliary/WordBreakProperty.txt"),
             .sentence_break = try read(arena, io, dir, "auxiliary/SentenceBreakProperty.txt"),
             .emoji_data = try read(arena, io, dir, "emoji/emoji-data.txt"),
+            .east_asian_width = try read(arena, io, dir, "extracted/DerivedEastAsianWidth.txt"),
         };
     }
 
@@ -341,6 +354,7 @@ const Inputs = struct {
             .{ .name = "auxiliary/WordBreakProperty.txt", .data = self.word_break },
             .{ .name = "auxiliary/SentenceBreakProperty.txt", .data = self.sentence_break },
             .{ .name = "emoji/emoji-data.txt", .data = self.emoji_data },
+            .{ .name = "extracted/DerivedEastAsianWidth.txt", .data = self.east_asian_width },
         };
         const list = try arena.alloc(Source, entries.len);
         for (entries, list) |entry, *source| {
@@ -987,6 +1001,43 @@ fn parseBidiClasses(arena: Allocator, data: []const u8) !BidiClasses {
     };
 }
 
+/// The East_Asian_Width values, by the short name data lines use. `@missing`
+/// lines use the long name.
+const east_asian_widths = [_]struct { short: []const u8, long: []const u8 }{
+    .{ .short = "N", .long = "Neutral" },
+    .{ .short = "A", .long = "Ambiguous" },
+    .{ .short = "H", .long = "Halfwidth" },
+    .{ .short = "W", .long = "Wide" },
+    .{ .short = "F", .long = "Fullwidth" },
+    .{ .short = "Na", .long = "Narrow" },
+};
+
+/// The ranges of `DerivedEastAsianWidth.txt` in the order they apply: the
+/// `@missing` defaults first, then the data lines that override them.
+fn parseEastAsianWidth(arena: Allocator, data: []const u8) ![]const TaggedRange {
+    var defaults: std.ArrayList(TaggedRange) = .empty;
+    var ranges: std.ArrayList(TaggedRange) = .empty;
+    const missing = "# @missing:";
+    var lines = std.mem.splitScalar(u8, data, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \r");
+        const is_default = std.mem.startsWith(u8, line, missing);
+        if (line.len == 0 or (line[0] == '#' and !is_default)) continue;
+
+        const fields = splitFields(if (is_default) line[missing.len..] else line);
+        const range = try parseRange(fields.get(0));
+        const value = for (east_asian_widths, 0..) |width, index| {
+            const name = if (is_default) width.long else width.short;
+            if (std.mem.eql(u8, name, fields.get(1))) break index;
+        } else return error.UnknownEastAsianWidth;
+        const list = if (is_default) &defaults else &ranges;
+        try list.append(arena, .{ .start = range.start, .end = range.end, .value = value });
+    }
+    if (defaults.items.len == 0 or ranges.items.len == 0) return error.MissingEastAsianWidth;
+    try defaults.appendSlice(arena, ranges.items);
+    return defaults.toOwnedSlice(arena);
+}
+
 fn parseBrackets(arena: Allocator, data: []const u8) ![]const Bracket {
     var brackets: std.ArrayList(Bracket) = .empty;
     var lines = std.mem.splitScalar(u8, data, '\n');
@@ -1311,6 +1362,39 @@ fn writeOutput(arena: Allocator, out: *std.ArrayList(u8), output: *const Output)
         "extended_pictographic",
         "The Extended_Pictographic property.",
         output.extended_pictographic,
+    );
+    try emitBoolStage(
+        arena,
+        e,
+        "emoji_presentation",
+        "The Emoji_Presentation property.",
+        output.emoji_presentation,
+    );
+    try emitBoolStage(
+        arena,
+        e,
+        "emoji_modifier",
+        "The Emoji_Modifier property.",
+        output.emoji_modifier,
+    );
+    try emitBoolStage(
+        arena,
+        e,
+        "emoji_modifier_base",
+        "The Emoji_Modifier_Base property.",
+        output.emoji_modifier_base,
+    );
+    var width_names: [east_asian_widths.len][]const u8 = undefined;
+    for (east_asian_widths, &width_names) |width, *name| name.* = width.long;
+    try emitNamedStage(
+        "EastAsianWidth",
+        arena,
+        e,
+        "east_asian_width",
+        "The East_Asian_Width property, including the @missing defaults.",
+        &width_names,
+        output.east_asian_width,
+        "Neutral",
     );
     try emitNamedStage(
         "InCb",
@@ -1898,4 +1982,25 @@ test "identifiers replace block punctuation" {
     const name = try identifier(arena, "Latin-1 Supplement");
     defer arena.free(name);
     try std.testing.expectEqualStrings("Latin_1_Supplement", name);
+}
+
+test "East Asian width defaults apply before the data lines" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const ranges = try parseEastAsianWidth(arena_state.allocator(),
+        \\# @missing: 0000..10FFFF; Neutral
+        \\# A comment
+        \\0020          ; Na # Zs       SPACE
+        \\# @missing: 3400..4DBF; Wide
+        \\
+    );
+    try std.testing.expectEqualSlices(TaggedRange, &.{
+        .{ .start = 0, .end = 0x10FFFF, .value = 0 },
+        .{ .start = 0x3400, .end = 0x4DBF, .value = 3 },
+        .{ .start = 0x20, .end = 0x20, .value = 5 },
+    }, ranges);
+    try std.testing.expectError(
+        error.UnknownEastAsianWidth,
+        parseEastAsianWidth(arena_state.allocator(), "0020 ; Q"),
+    );
 }
