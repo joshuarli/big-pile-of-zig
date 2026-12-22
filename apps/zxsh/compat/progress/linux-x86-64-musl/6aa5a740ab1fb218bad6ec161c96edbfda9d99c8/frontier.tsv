@@ -666,7 +666,7 @@ showcase/tests/test-music-convert.xsh	0
 showcase/tests/test-parse-log.xsh	0
 showcase/tests/test-path-audit.xsh	0
 showcase/tests/test-perf-collapse.xsh	0
-showcase/tests/test-px.xsh	4	test: FAIL without a diagnostic	test: `process.port`	test: `process.ports`	test: `process.stats`
+showcase/tests/test-px.xsh	1	test: FAIL without a diagnostic
 showcase/tests/test-release-pack.xsh	0
 showcase/tests/test-rgrep.xsh	1	test: FAIL without a diagnostic
 showcase/tests/test-run-retry.xsh	0
@@ -761,7 +761,7 @@ tests/xsh/errdefer.xsh	1	test: FAIL without a diagnostic
 tests/xsh/error-context-blocks.xsh	0
 tests/xsh/error-families.xsh	1	test: FAIL without a diagnostic
 tests/xsh/error-resource-ownership.xsh	0
-tests/xsh/example-corpus.xsh	2	test: FAIL without a diagnostic	test: the `|>` operator
+tests/xsh/example-corpus.xsh	1	test: FAIL without a diagnostic
 tests/xsh/exit.xsh	0
 tests/xsh/exported-effects.xsh	1	test: FAIL without a diagnostic
 tests/xsh/expression-boundaries.xsh	1	test: FAIL without a diagnostic
@@ -973,7 +973,7 @@ tests/xsh/parser-forms.xsh	1	test: FAIL without a diagnostic
 tests/xsh/pattern-aliases.xsh	2	ERR parse.expected-token	this list pattern element
 tests/xsh/pattern-conditionals.xsh	1	test: FAIL without a diagnostic
 tests/xsh/pattern-tests.xsh	1	test: FAIL without a diagnostic
-tests/xsh/pipeline-scalar-stages.xsh	1	this stage before pipeline first
+tests/xsh/pipeline-scalar-stages.xsh	1	test: FAIL without a diagnostic
 tests/xsh/private-error-alias.xsh	0
 tests/xsh/private-proc-effects.xsh	1	test: FAIL without a diagnostic
 tests/xsh/private-proc-returns.xsh	5	ERR check.assert-message	ERR check.membership-type	ERR check.type-mismatch	an inferred non-Unit Result return type	an inferred return type
@@ -1082,7 +1082,7 @@ tests/xsh/stdlib/embedded_sealing.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/env.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/env_path_list.xsh	0
 tests/xsh/stdlib/fold-callbacks.xsh	0
-tests/xsh/stdlib/fs.xsh	10	ERR check.stream-input	`fs.dirs`	`fs.install_as`	`fs.lock_identity`	`fs.project_root`	`fs.remove_manifest`	`fs.remove_manifest` with named arguments	`fs.user_root`	this method	this stage before pipeline first
+tests/xsh/stdlib/fs.xsh	0
 tests/xsh/stdlib/fs_children.xsh	0
 tests/xsh/stdlib/fs_control.xsh	0
 tests/xsh/stdlib/fs_durability.xsh	1	test: FAIL without a diagnostic
@@ -1143,7 +1143,7 @@ tests/xsh/stdlib/path_queries.xsh	0
 tests/xsh/stdlib/path_read_prefix.xsh	0
 tests/xsh/stdlib/path_sinks.xsh	0
 tests/xsh/stdlib/path_sinks_argv.xsh	0
-tests/xsh/stdlib/process.xsh	4	`process.port`	`process.ports`	`process.stats`	this match subject
+tests/xsh/stdlib/process.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/process_command_env.xsh	0
 tests/xsh/stdlib/process_creation_mask.xsh	2	ERR check.arity	`process.run` with named arguments
 tests/xsh/stdlib/process_frames.xsh	1	test: FAIL without a diagnostic
