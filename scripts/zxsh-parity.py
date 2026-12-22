@@ -78,6 +78,7 @@ import selectors
 import shutil
 import shlex
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -2007,6 +2008,41 @@ CARGO_MUSL_FAILURES = {
 CARGO_MUSL_UNAVAILABLE = 'staged PATH lacks x86_64-linux-musl-gcc for the Linux Cargo fixtures'
 
 
+# These cases open an IPv6 socket. Where the kernel has no IPv6 at all they
+# skip or fail before testing anything, under either tool. They still run and
+# must match on every host that has IPv6.
+IPV6_SOCKET_REFUSED = 'linux-socket: Address family not supported by protocol (os error 97)'
+IPV6_CASES = {
+    'core/tests/test-nc.xsh::test_nc_connects_over_ipv6_loopback': 'no IPv6 loopback in this network namespace',
+    'core/tests/test-ping.xsh::test_ping_reports_replies_over_ipv6': 'ICMP datagram sockets are not permitted for this group',
+    'core/tests/test-tracepath.xsh::test_tracepath_discovers_the_ipv6_loopback_mtu':
+        'requires a UDP socket for the requested address family',
+    'core/tests/test-traceroute.xsh::test_traceroute_ipv6_loopback': 'IPv6 loopback is unavailable',
+    **{f'core/tests/test-ping6.xsh::test_ping6_{name}': 'ICMPv6 datagram sockets are not available' for name in (
+        'header_names_the_source_when_an_interface_is_given', 'hop_limit_option_is_applied_to_the_socket',
+        'reports_a_failed_send_once_and_does_not_wait_for_a_reply', 'reports_replies_and_statistics_over_loopback',
+        'size_and_limits_follow_the_ipv6_header')},
+    **{f'core/tests/test-ss.xsh::test_{name}': IPV6_SOCKET_REFUSED for name in (
+        'net_sockets_summary_counts_the_scene', 'ss_extended_and_timer_text',
+        'ss_filter_expressions_combine_ports_and_prefixes', 'ss_header_suppression_and_ipv6_alignment',
+        'ss_lists_listeners_in_the_reference_layout', 'ss_no_queues_and_oneline_layouts',
+        'ss_process_column_names_the_owner', 'ss_resolves_names_from_the_configured_databases',
+        'ss_shows_established_connections_with_their_queues', 'ss_single_state_filters_drop_the_state_column',
+        'ss_summary_reports_the_kernel_counters', 'ss_table_and_family_selection',
+        'ss_tcp_info_text_follows_the_reference_order', 'ss_udp_unconnected_and_connected')},
+}
+IPV6_UNAVAILABLE = 'the kernel has no IPv6 support, so this case was not measured'
+
+
+@cache
+def ipv6_unavailable() -> bool:
+    try:
+        socket.socket(socket.AF_INET6, socket.SOCK_DGRAM).close()
+    except OSError as error:
+        return error.errno == errno.EAFNOSUPPORT
+    return False
+
+
 def cargo_musl_unavailable() -> bool:
     return shutil.which('x86_64-linux-musl-gcc', path=SYSTEM_PATH) is None
 
@@ -2029,6 +2065,8 @@ def mountpoint_show_unavailable() -> bool:
 
 
 def linux_environment_reason(case_id: str) -> str:
+    if case_id in IPV6_CASES:
+        return IPV6_UNAVAILABLE
     if case_id in MOUNTPOINT_SHOW_FAILURES:
         return MOUNTPOINT_SHOW_UNAVAILABLE
     if case_id in CARGO_MUSL_FAILURES:
@@ -2051,12 +2089,14 @@ def live_failure_verdict(candidate: dict | None, reference: dict | None, fixture
         return 'differ'
     if reference is None or candidate['outcome'] != reference['outcome']:
         return 'differ'
-    if candidate['outcome'] in ('passed', 'skipped'):
-        return candidate['outcome']
-    if candidate['outcome'] == 'failed':
+    if candidate['outcome'] == 'passed':
+        return 'passed'
+    if candidate['outcome'] in ('failed', 'skipped'):
         candidate_detail, reference_detail = failure_detail(candidate), failure_detail(reference)
         if fixture_failure and fixture_failure in candidate_detail and fixture_failure in reference_detail:
             return 'needs_environment'
+        if candidate['outcome'] == 'skipped':
+            return 'skipped'
         if candidate_detail == reference_detail:
             return 'passed'
     return 'differ'
@@ -2089,6 +2129,8 @@ def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], 
     fixtures = {case_id: detail for case_id, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items()} if platform == LINUX else {}
     if platform == LINUX and MOUNTPOINT_SHOW_FAILURES.keys() & set(case_ids) and mountpoint_show_unavailable():
         fixtures.update(MOUNTPOINT_SHOW_FAILURES)
+    if platform == LINUX and IPV6_CASES.keys() & set(case_ids) and ipv6_unavailable():
+        fixtures.update(IPV6_CASES)
     if platform == LINUX and CARGO_MUSL_FAILURES.keys() & set(case_ids) and cargo_musl_unavailable():
         fixtures.update((case_id, CARGO_MUSL_FAILURES[case_id]) for case_id in CARGO_MUSL_FAILURES.keys() & set(case_ids)
                         if cargo_musl_fixture_failure(case_id, candidate_stderr)
@@ -2116,6 +2158,9 @@ def live_reference_needed(case_id: str, expected: str | None, verdict: str,
     if expected == 'skipped' and (case_id in (LINUX_MOLD_RECORDED_SKIP, LINUX_EXT_RECORDED_SKIP, LINUX_SUPERVISOR_RECORDED_SKIP)
                                   or case_id in LINUX_NAMESPACE_RECORDED_SKIPS):
         return bool(candidate and candidate['outcome'] == 'passed')
+    if case_id in IPV6_CASES and expected == 'passed':
+        return bool(candidate and candidate['outcome'] in ('failed', 'skipped')
+                    and IPV6_CASES[case_id] in failure_detail(candidate) and ipv6_unavailable())
     fixture = (LINUX_ENVIRONMENT_FAILURES.get(case_id, (None, None))[0]
                or MOUNTPOINT_SHOW_FAILURES.get(case_id) or CARGO_MUSL_FAILURES.get(case_id))
     return bool(fixture and candidate and candidate['outcome'] == 'failed'
@@ -2205,6 +2250,22 @@ def recorded_failure_controls() -> tuple[int, int]:
             needed = live_reference_needed(label, 'passed', 'differ', candidate, platform)
             print(f'{"ok  " if needed == expected else "FAIL"} control {label}-{suffix}: {needed}')
             failures += needed != expected
+            fixture_checks += 1
+    for case_id, detail in IPV6_CASES.items():
+        outcome = 'failed' if detail == IPV6_SOCKET_REFUSED else 'skipped'
+        refused = {'outcome': outcome, 'reason': {'detail': detail}}
+        elsewhere = {'outcome': outcome, 'reason': {'detail': 'another reason'}}
+        for label, absent, candidate, reference, expected in (
+            ('both-refused', True, refused, refused, 'needs_environment'),
+            ('reference-passed', True, refused, passed, 'differ'),
+            ('other-reason', True, elsewhere, refused, None),
+            ('ipv6-present', False, refused, refused, None),
+        ):
+            with patch.dict(globals(), ipv6_unavailable=lambda absent=absent: absent):
+                needed = live_reference_needed(case_id, 'passed', 'differ', candidate, LINUX)
+            verdict = live_failure_verdict(candidate, reference, detail) if needed else None
+            print(f'{"ok  " if verdict == expected else "FAIL"} control ipv6-{case_id}-{label}: {verdict}')
+            failures += verdict != expected
             fixture_checks += 1
     return len(table) + fixture_checks, failures
 
@@ -2371,6 +2432,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
               'rejected': 0, 'missing': 0, 'extra': 0, 'spurious': 0, 'needs_environment': 0,
               'upstream_race': 0, 'not_ratcheted': 0}
     as_recorded: set[str] = set()
+    unmeasured: set[str] = set()
     tools = native_tools(tool, run_dir / 'tools')
     print_fixture_tools(fixture_tools())
     reference = Path(receipt.data['reference']['path'])
@@ -2430,6 +2492,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                              if verdict == 'needs_environment'}
         if needs_environment:
             entry['needs_environment'] = needs_environment
+            unmeasured.update(needs_environment.keys() & IPV6_CASES.keys())
         for case_id, verdict in verdicts.items():
             if verdict in ('upstream_race', 'not_ratcheted'):
                 entry[verdict] = {case_id: NC_DATAGRAM_RACE}
@@ -2462,7 +2525,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     slow_paths = ' (' + ', '.join(slow_files) + ')' if slow_files else ''
     print(f'zxsh-parity: native files slow in the reference: {len(slow_files)}{slow_paths}')
     disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'] or counts['spurious'])
-    ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed, baseline, drop, scope.platform)
+    ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed, baseline, drop, scope.platform,
+                              frozenset(unmeasured))
     closing = closing_report(recorded, as_recorded, milestone)
     witnessed = milestone is None or witness_report(tool, target, run_dir, receipt, milestone, recorded)
     counts['ratchet'] = ratchet
@@ -2663,9 +2727,12 @@ def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str
             raise ValueError('native runs disagree on live failure outcomes')
         previous = verdicts
         matched_failures = run_matched_failures
+        unmeasured = {key for case in run['cases'] for key, reason in case.get('needs_environment', {}).items()
+                      if key in IPV6_CASES and reason == IPV6_UNAVAILABLE and verdicts.get(key) == 'needs_environment'}
     if len(runs) != 2 or not previous:
         raise ValueError('need two complete native receipts')
     ids = {key for key, verdict in previous.items() if verdict in ('passed', 'skipped')} - matched_failures
+    ids |= baseline & unmeasured
     if not baseline or not baseline < ids:
         raise ValueError('promotion must strictly extend the committed baseline')
     return ids
@@ -2763,11 +2830,13 @@ def promote_native(target: str, names: list[str]) -> int:
 
 
 def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], update: bool,
-                    baseline_path: Path = PASSING, drop: frozenset[str] = frozenset(), platform_name: str = 'macos-arm64') -> Ratchet:
+                    baseline_path: Path = PASSING, drop: frozenset[str] = frozenset(), platform_name: str = 'macos-arm64',
+                    unmeasured: frozenset[str] = frozenset()) -> Ratchet:
     """Fails when a test id that matched its recorded outcome in the
     committed baseline no longer does. --update-baseline records new ones,
     and is refused on a partial run or when the run lost any id not named
-    by --drop. Each --drop id must be in the baseline and lost by this run."""
+    by --drop. Each --drop id must be in the baseline and lost by this run.
+    An `unmeasured` id is neither lost nor new, and stays in the baseline."""
     missing_baseline = False
     try:
         baseline = set(read_lines(baseline_path))
@@ -2778,7 +2847,10 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
         missing_baseline = True
     selected = set(paths)
     in_scope = {case_id for case_id in baseline if case_id.partition('::')[0] in selected} if only else baseline
-    lost = sorted(in_scope - as_recorded)
+    kept = (in_scope & unmeasured) - as_recorded
+    if kept:
+        print(f'zxsh-parity: ratchet: {len(kept)} protected ids not measured on this host; they stay protected')
+    lost = sorted(in_scope - as_recorded - kept)
     gained = sorted(as_recorded - baseline)
     for case_id in lost:
         named = ' (named by --drop)' if case_id in drop else ''
@@ -2804,8 +2876,8 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
     baseline_path.parent.mkdir(parents=True, exist_ok=True)
     baseline_path.write_text(f'# Native test ids that match their recorded {platform_name} outcome. Written by\n'
                        '# `scripts/zxsh-parity.py` via --update-baseline or --promote-native; never edit by hand.\n'
-                       + ''.join(f'{case_id}\n' for case_id in sorted(as_recorded)), encoding='utf-8')
-    print(f'zxsh-parity: ratchet: wrote {len(as_recorded)} ids to {baseline_path}')
+                       + ''.join(f'{case_id}\n' for case_id in sorted(as_recorded | kept)), encoding='utf-8')
+    print(f'zxsh-parity: ratchet: wrote {len(as_recorded | kept)} ids to {baseline_path}')
     return Ratchet.HELD
 
 
@@ -4451,6 +4523,14 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     dropped = passing.read_text(encoding='utf-8').endswith(f'{first}::t1\n') and f'{first}::t2' not in passing.read_text(encoding='utf-8')
     table['passing-drop-written'] = ('dropped' if dropped else 'kept', 'dropped')
     passing.write_text(kept, encoding='utf-8')
+    skipped = lambda ids, names, update: quietly(lambda: passing_ratchet(ids, [first], [], update, passing,
+                                                                         unmeasured=frozenset(names)))
+    table['passing-unmeasured-other-lost'] = (skipped({f'{first}::t1'}, [f'{first}::t3'], False), 'lost')
+    table['passing-unmeasured-held'] = (skipped({f'{first}::t1'}, [f'{first}::t2'], False), 'held')
+    table['passing-unmeasured-not-gained'] = (skipped({f'{first}::t1', f'{first}::t2'}, [f'{first}::t3'], False), 'held')
+    skipped({f'{first}::t1', f'{first}::t3'}, [f'{first}::t2'], True)
+    table['passing-unmeasured-stays-protected'] = (read_lines(passing), [f'{first}::t1', f'{first}::t2', f'{first}::t3'])
+    passing.write_text(kept, encoding='utf-8')
     table['passing-whole-file-lost'] = (quietly(lambda: passing_ratchet(set(), [], [], True, passing)), 'lost')
     table.update(promotion_controls(directory))
     failures = 0
@@ -4535,6 +4615,22 @@ def promotion_controls(directory: Path) -> dict:
     live_pass_second = dict(live_pass_first, run='20260101T000200Z-native-2', finished='2026-01-01T00:03:00+00:00')
     controls['promotion-live-pass'] = (
         promotion_ids([live_pass_first, live_pass_second], expected, failed_recorded, {'f::a'}), {'f::a', 'f::b', 'f::c'})
+    ipv6 = next(iter(IPV6_CASES))
+    ipv6_recorded = {'f': {'f::a': 'passed', 'f::b': 'skipped', ipv6: 'passed'}}
+    ipv6_counts = dict(counts, tests=3, differ=0, spurious=0, needs_environment=1)
+    ipv6_case = {'id': 'native/f', 'verdict': 'match', 'tests': {'f::a': 'passed', 'f::b': 'skipped', ipv6: 'needs_environment'}}
+    for label, reason, protected, promoted in (
+        ('kept', IPV6_UNAVAILABLE, {'f::a', ipv6}, {'f::a', 'f::b', ipv6}),
+        ('not-gained', IPV6_UNAVAILABLE, {'f::a'}, {'f::a', 'f::b'}),
+        ('other-reason', 'another reason', {'f::a', ipv6}, set()),
+    ):
+        runs = [dict(expected, run=run['run'], finished=run['finished'], counts=ipv6_counts,
+                     cases=[dict(ipv6_case, needs_environment={ipv6: reason})]) for run in (first, second)]
+        try:
+            ids = promotion_ids(runs, expected, ipv6_recorded, protected)
+        except ValueError:
+            ids = set()
+        controls[f'promotion-ipv6-{label}'] = (ids, promoted)
     prior = directory / 'history' / 'prior' / 'passing.txt'
     prior.parent.mkdir(parents=True)
     prior.write_text('f::a\nretired::test\n', encoding='utf-8')
