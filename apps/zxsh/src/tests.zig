@@ -14166,6 +14166,31 @@ test "the verifier rejects malformed enum wire mappings" {
     try expectRejected(arena, malformed, "an enum with invalid UTF-8 wire values");
 }
 
+test "a Result destination outside the frame fails verification inside a recovery" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\let kept: Result[Int] = try {
+        \\  let inner: Result[Int] = Ok(1)
+        \\  inner?
+        \\}
+        \\assert kept? == 1
+        \\
+    );
+    const first = for (p.code, 0..) |inst, i| {
+        if (inst.op == .recovery_begin) break i;
+    } else return error.TestUnexpectedResult;
+    const inside = for (p.code[first..], first..) |inst, i| {
+        if (inst.op == .result_ok) break i;
+    } else return error.TestUnexpectedResult;
+    for ([_]u32{ @intCast(p.functions[0].slots.len), ir.none - 1 }) |slot| {
+        var mutated = try Mutable.init(arena, p);
+        mutated.code[inside].a = slot;
+        try expectRejected(arena, mutated.program(), "bad result destination");
+    }
+}
+
 test "the verifier rejects a malformed regex constant" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
