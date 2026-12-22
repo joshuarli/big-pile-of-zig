@@ -629,7 +629,11 @@ fn connectAddress(
         .ip6 => posix.AF.INET6,
     };
     const raw = posix.system.socket(family, posix.SOCK.STREAM, posix.IPPROTO.TCP);
-    if (posix.errno(raw) != .SUCCESS) return error.SystemResources;
+    switch (posix.errno(raw)) {
+        .SUCCESS => {},
+        .AFNOSUPPORT => return error.AddressFamilyUnsupported,
+        else => return error.SystemResources,
+    }
     const fd: posix.socket_t = @intCast(raw);
     errdefer _ = posix.system.close(fd);
     try setCloexec(fd);

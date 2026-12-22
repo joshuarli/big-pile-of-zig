@@ -568,6 +568,14 @@ two-run procedure for a pin transition. Subsequent promotions write only a stric
 superset of the current Linux `passing.txt`. The command prints both receipt
 hashes for the commit. It cannot drop IDs, update the frontier or qualify a release.
 
+**Hosts without IPv6.** When the kernel refuses `AF_INET6` sockets, the native
+gate reports the cases in `IPV6_CASES` as `needs_environment` if both tools
+stop at the recorded message in the same run. They are not measured there and
+do not count as matches. Protected IDs among them stay in the baseline, and
+neither an update nor a promotion can gain one. Any other failure still
+counts, and the list has no effect on a host with IPv6. The release record
+names these cases.
+
 ### Repomod fleet checks
 
 Set `STUFF_REPO` to a checkout containing the pinned commit below and
