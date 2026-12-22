@@ -9667,7 +9667,7 @@ fn builtinTypeExpr(ty: *const ast.TypeExpr) bool {
     }
     if (ty.args.len == 1 or ty.args.len == 2) {
         if (std.mem.eql(u8, ty.name, "Map")) {
-            return builtinTypeExpr(ty.args[0]) and builtinTypeExpr(ty.args[1]);
+            return builtinTypeExpr(ty.args[0]) and (ty.args.len == 1 or builtinTypeExpr(ty.args[1]));
         }
         if (std.mem.eql(u8, ty.name, "Result")) {
             if (!builtinTypeExpr(ty.args[0])) return false;

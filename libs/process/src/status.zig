@@ -17,6 +17,28 @@ pub const Term = union(enum) {
     }
 };
 
+/// What the kernel charged to a reaped child and the descendants it waited for.
+pub const Usage = struct {
+    user_ns: i64,
+    system_ns: i64,
+    max_rss_bytes: i64,
+
+    pub fn of(raw: c.rusage) Usage {
+        // `ru_maxrss` counts bytes on Darwin and KiB elsewhere.
+        const unit: i64 = if (@import("builtin").os.tag.isDarwin()) 1 else 1024;
+        return .{ .user_ns = nanoseconds(raw.utime), .system_ns = nanoseconds(raw.stime), .max_rss_bytes = @as(i64, raw.maxrss) *| unit };
+    }
+
+    fn nanoseconds(time: c.timeval) i64 {
+        return @as(i64, time.sec) *| std.time.ns_per_s +| @as(i64, time.usec) * std.time.ns_per_us;
+    }
+
+    /// Adds the CPU times and keeps the larger peak.
+    pub fn combined(self: Usage, other: Usage) Usage {
+        return .{ .user_ns = self.user_ns +| other.user_ns, .system_ns = self.system_ns +| other.system_ns, .max_rss_bytes = @max(self.max_rss_bytes, other.max_rss_bytes) };
+    }
+};
+
 pub const SignalFn = *const fn (pid: pid_t, signal: u8) bool;
 
 pub fn killProcess(pid: pid_t, signal_number: u8) bool {
@@ -27,6 +49,53 @@ pub fn killProcess(pid: pid_t, signal_number: u8) bool {
 
 pub const WaitError = error{Canceled} || std.Io.Cancelable;
 
+/// Every live `Status`, so that `reapAny` can tell the owner of the child it
+/// reaped. The lock also keeps a signal from reaching a pid that `reapAny`
+/// has just freed; it is taken before a status's own lock.
+var live: std.DoublyLinkedList = .{};
+var live_lock: std.Io.Mutex = .init;
+/// Threads that share the lock can run different `Io` implementations, whose
+/// wake-ups do not reach each other.
+const live_io = std.Io.Threaded.global_single_threaded.io();
+
+pub const Reaped = struct { pid: pid_t, term: Term };
+
+/// Reaps one child that has exited, whoever started it, or returns null when
+/// none has. A `Status` that owned the child becomes `lost`.
+pub fn reapAny() error{ NoChild, Unexpected }!?Reaped {
+    live_lock.lockUncancelable(live_io);
+    defer live_lock.unlock(live_io);
+    var raw: c_int = 0;
+    const pid = while (true) {
+        const rc = c.waitpid(-1, &raw, @intCast(c.W.NOHANG));
+        if (rc == 0) return null;
+        switch (c.errno(rc)) {
+            .SUCCESS => break rc,
+            .INTR => {},
+            .CHILD => return error.NoChild,
+            else => return error.Unexpected,
+        }
+    };
+    var cursor = live.first;
+    while (cursor) |node| : (cursor = node.next) {
+        const status: *Status = @alignCast(@fieldParentPtr("node", node));
+        if (status.pid != pid) continue;
+        status.mutex.lockUncancelable(status.io);
+        defer status.mutex.unlock(status.io);
+        if (status.term == null) status.lose();
+    }
+    return .{ .pid = pid, .term = decode(raw) };
+}
+
+pub const wait4 = if (@import("builtin").os.tag.isDarwin()) @extern(*const fn (pid_t, ?*c_int, c_int, ?*c.rusage) callconv(.c) pid_t, .{ .name = "wait4" }) else c.wait4;
+
+fn decode(raw: c_int) Term {
+    const status: u32 = @bitCast(raw);
+    if (c.W.IFSIGNALED(status)) return .{ .signal = @intCast(@intFromEnum(c.W.TERMSIG(status))) };
+    if (c.W.IFSTOPPED(status)) return .{ .stopped = @intCast(@intFromEnum(c.W.STOPSIG(status))) };
+    return .{ .exited = c.W.EXITSTATUS(status) };
+}
+
 pub const Status = struct {
     pid: pid_t,
     pgid: ?pid_t,
@@ -35,6 +104,48 @@ pub const Status = struct {
     term: ?Term = null,
     notification: ?Term = null,
     signal_fn: SignalFn = killProcess,
+    /// Something else reaped the child, so its real status is unknown. `term`
+    /// then holds a stand-in failure, and nothing signals the pid or group,
+    /// which the system may have given to another process.
+    lost: bool = false,
+    /// Set once the child is reaped here.
+    usage: ?Usage = null,
+    node: std.DoublyLinkedList.Node = .{},
+
+    /// Lets `reapAny` find this status, which must stay at its address until
+    /// `untrack`.
+    pub fn track(self: *Status) void {
+        live_lock.lockUncancelable(live_io);
+        defer live_lock.unlock(live_io);
+        live.append(&self.node);
+    }
+
+    pub fn untrack(self: *Status) void {
+        live_lock.lockUncancelable(live_io);
+        defer live_lock.unlock(live_io);
+        live.remove(&self.node);
+    }
+
+    fn lose(self: *Status) void {
+        self.lost = true;
+        self.term = .{ .exited = 127 };
+    }
+
+    pub fn isLost(self: *Status) bool {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        return self.lost;
+    }
+
+    fn lock(self: *Status) void {
+        live_lock.lockUncancelable(live_io);
+        self.mutex.lockUncancelable(self.io);
+    }
+
+    fn unlock(self: *Status) void {
+        self.mutex.unlock(self.io);
+        live_lock.unlock(live_io);
+    }
 
     pub fn isReaped(self: *Status) bool {
         self.mutex.lockUncancelable(self.io);
@@ -60,18 +171,20 @@ pub const Status = struct {
         if (self.term) |term| return term;
         var raw: c_int = 0;
         const flags: c_int = @intCast(c.W.NOHANG | c.W.UNTRACED);
-        const rc = c.waitpid(self.pid, &raw, flags);
+        var charged: c.rusage = undefined;
+        const rc = wait4(self.pid, &raw, flags, &charged);
+        if (rc < 0 and c.errno(rc) == .CHILD) {
+            self.lose();
+            return self.term;
+        }
         if (rc != self.pid) return null;
-        const status: u32 = @bitCast(raw);
-        const term: Term = if (c.W.IFSIGNALED(status))
-            .{ .signal = @intCast(@intFromEnum(c.W.TERMSIG(status))) }
-        else if (c.W.IFSTOPPED(status))
-            .{ .stopped = @intCast(@intFromEnum(c.W.STOPSIG(status))) }
-        else
-            .{ .exited = c.W.EXITSTATUS(status) };
+        const term = decode(raw);
         switch (term) {
             .stopped => self.notification = term,
-            else => self.term = term,
+            else => {
+                self.term = term;
+                self.usage = .of(charged);
+            },
         }
         return term;
     }
@@ -111,15 +224,15 @@ pub const Status = struct {
     }
 
     pub fn signal(self: *Status, signal_number: u8) bool {
-        self.mutex.lockUncancelable(self.io);
-        defer self.mutex.unlock(self.io);
+        self.lock();
+        defer self.unlock();
         if (self.term != null) return false;
         return self.signal_fn(self.pid, signal_number);
     }
 
     pub fn signalGroup(self: *Status, signal_number: u8) bool {
-        self.mutex.lockUncancelable(self.io);
-        defer self.mutex.unlock(self.io);
+        self.lock();
+        defer self.unlock();
         if (self.term != null) return false;
         const pgid = self.pgid orelse self.pid;
         const number: posix.SIG = @fromBackingInt(@as(u32, signal_number));
@@ -144,8 +257,9 @@ pub const Status = struct {
     }
 
     pub fn sendGroupKill(self: *Status) void {
-        self.mutex.lockUncancelable(self.io);
-        defer self.mutex.unlock(self.io);
+        self.lock();
+        defer self.unlock();
+        if (self.lost) return;
         const target: pid_t = if (self.pgid) |pgid| -pgid else if (self.term == null) self.pid else return;
         _ = c.kill(target, .KILL);
     }
@@ -159,11 +273,17 @@ pub const Status = struct {
         const pgid = self.pgid orelse return self.cancel(io, grace);
         const term_signal: posix.SIG = @fromBackingInt(@as(u32, @intFromEnum(posix.SIG.TERM)));
         const kill_signal: posix.SIG = @fromBackingInt(@as(u32, @intFromEnum(posix.SIG.KILL)));
-        _ = c.kill(-pgid, term_signal);
+        self.killOwnGroup(pgid, term_signal);
         if (try self.wait(io, .{ .duration = .{ .raw = grace, .clock = .awake } })) |term| return term;
-        _ = c.kill(-pgid, kill_signal);
+        self.killOwnGroup(pgid, kill_signal);
         const term = try self.wait(io, .none);
-        _ = c.kill(-pgid, kill_signal);
+        self.killOwnGroup(pgid, kill_signal);
         return term;
+    }
+
+    fn killOwnGroup(self: *Status, pgid: pid_t, number: posix.SIG) void {
+        self.lock();
+        defer self.unlock();
+        if (!self.lost) _ = c.kill(-pgid, number);
     }
 };

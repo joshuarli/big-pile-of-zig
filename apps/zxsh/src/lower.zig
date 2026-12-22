@@ -34,6 +34,12 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
             if ((stmt.kind != .func or stmt.kind.func.signal != null) and stmt.kind != .use and stmt.kind != .type_decl) try top.append(arena, stmt);
         }
     }
+    // About what they come to for an expression, since growing these leaves the smaller copies in
+    // the arena.
+    const expressions = facts.types.len;
+    try l.code.ensureTotalCapacityPrecise(arena, expressions * 2);
+    try l.slot_types.ensureTotalCapacityPrecise(arena, expressions + expressions / 4);
+    try l.spans.ensureTotalCapacityPrecise(arena, expressions - expressions / 4);
     const entry = modules[0].program.stmts;
     try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
     for (facts.instances.items) |*instance| try l.lowerFunc(facts.funcs[instance.func], instance);
@@ -1100,11 +1106,44 @@ const Lowerer = struct {
         return index;
     }
 
+    /// Whether a loop over `expression` can run its body once per produced item
+    /// instead of after every stage has finished.
+    fn producesPerItem(self: *Lowerer, expression: *const ast.Expr) bool {
+        var node = expression;
+        if (node.kind == .take_stream) {
+            node = node.kind.take_stream.source;
+            if (node.kind != .shape_pipeline) return false;
+        }
+        const shaped = node.kind == .shape_pipeline;
+        if (shaped) {
+            const shape = node.kind.shape_pipeline;
+            if (shape.operator != .drop and shape.operator != .enumerate) return false;
+            node = shape.source;
+        }
+        if (node.kind != .pipeline) return false;
+        const pipeline = node.kind.pipeline;
+        const limited = !shaped and pipeline.suffix == .take and (pipeline.stage.transformsItems() or pipeline.stage == .tee);
+        return (serialStage(pipeline) or limited) and self.facts.map_pipelines.get(node.id).?.mode == .produce;
+    }
+
+    /// Whether every stage of the pipeline `expression` passes items on one at a time.
+    fn passesItems(expression: *const ast.Expr) bool {
+        var node = expression;
+        while (true) node = switch (node.kind) {
+            .pipeline => |stage| if (serialStage(stage)) stage.iterable else return false,
+            .shape_pipeline => |shape| if (shape.operator == .drop or shape.operator == .enumerate) shape.source else return false,
+            .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline => return false,
+            .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => return false,
+            else => return true,
+        };
+    }
+
     fn listPipeline(self: *Lowerer, expression: *const ast.Expr, consumer: ?*const ast.Stmt) Error!u32 {
-        const shaped = if (expression.kind == .take_stream) expression.kind.take_stream.source.kind.shape_pipeline else null;
+        const unlimited = if (expression.kind == .take_stream) expression.kind.take_stream.source else expression;
+        const shaped = if (unlimited.kind == .shape_pipeline) unlimited.kind.shape_pipeline else null;
         const last = if (shaped) |shape| shape.source else expression;
         const pipeline = last.kind.pipeline;
-        const take_count = if (shaped != null) expression.kind.take_stream.limit else if (pipeline.suffix == .take) pipeline.suffix.take else null;
+        const take_count = if (expression.kind == .take_stream) expression.kind.take_stream.limit else if (pipeline.suffix == .take) pipeline.suffix.take else null;
         var stages: std.ArrayList(*const ast.Expr) = .empty;
         var first = last;
         try stages.append(self.arena, first);
@@ -1193,7 +1232,8 @@ const Lowerer = struct {
             break :blk amount;
         } else ir.none;
         const dropped = if (drop != ir.none) try self.constInt(0) else ir.none;
-        const produced = if (take_count != null) try self.constInt(0) else ir.none;
+        const numbers = shaped != null and shaped.?.operator == .enumerate;
+        const produced = if (take_count != null or numbers) try self.constInt(0) else ir.none;
         const maximum = if (take_count) |count| blk: {
             const amount = try self.temp(.int);
             try self.copyInto(amount, try self.expr(count));
@@ -1316,7 +1356,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .branch, .a = keep, .b = branch + 1 });
             try skipped.append(self.arena, .{ .branch = branch, .depth = flat_loops.items.len });
         }
-        if (shaped != null and shaped.?.operator == .enumerate) {
+        if (numbers) {
             const numbered = try self.temp(self.facts.table.item(result_type));
             try self.emit(.{ .op = .record_new, .a = numbered, .b = try self.list(&.{ produced, value }) });
             value = numbered;
@@ -1348,10 +1388,8 @@ const Lowerer = struct {
             try self.emit(.{ .op = .jump });
             break :blk exit;
         } else ir.none;
-        const full = if (take_count != null) blk: {
-            try self.emit(.{ .op = .inc, .a = produced, .b = produced, .span = where });
-            break :blk try self.pipelineLimit(produced, maximum);
-        } else ir.none;
+        if (produced != ir.none) try self.emit(.{ .op = .inc, .a = produced, .b = produced, .span = where });
+        const full = if (take_count != null) try self.pipelineLimit(produced, maximum) else ir.none;
         var depth = flat_loops.items.len;
         while (depth != 0) {
             for (skipped.items) |skip| if (skip.depth == depth) {
@@ -3460,11 +3498,23 @@ const Lowerer = struct {
                 const iterable_span = try self.span(f.iterable.span);
                 const has_loop_body = !f.pipeline and f.comprehension == null;
                 const pipeline = if (has_loop_body and f.iterable.kind == .paren) f.iterable.kind.paren else f.iterable;
+                // XSH finishes the stages first when `each` follows `take`, and when a
+                // `for` takes a record apart or has a stage that needs every item.
+                const limited = pipeline.kind == .take_stream or (pipeline.kind == .pipeline and pipeline.kind.pipeline.suffix == .take);
+                const interleaved = if (f.pipeline) !limited else f.binding == .name and passesItems(switch (pipeline.kind) {
+                    .take_stream => |take| take.source,
+                    .pipeline => |stage| if (limited) stage.iterable else pipeline,
+                    else => pipeline,
+                });
+                if (f.comprehension == null and interleaved and self.producesPerItem(pipeline)) {
+                    _ = try self.listPipeline(pipeline, s);
+                    return;
+                }
                 var first_stage = pipeline;
                 while (first_stage.kind == .pipeline) {
                     const stage = first_stage.kind.pipeline;
                     if (!serialStage(stage)) break;
-                    if ((has_loop_body and self.facts.map_pipelines.get(pipeline.id).?.mode == .produce) or self.pipelineStream(first_stage.id) != null) {
+                    if (self.pipelineStream(first_stage.id) != null) {
                         _ = try self.listPipeline(pipeline, s);
                         return;
                     }
@@ -3840,14 +3890,11 @@ const Lowerer = struct {
     }
 
     fn leaveForTransfer(self: *Lowerer, target: ?*Recovery, cleanup_depth: u32, at: Span) Error!void {
-        var depth = self.cleanup_depth;
+        // The recoveries end first: a cleanup that fails on the way out must not
+        // become the result of a `try` that the transfer leaves.
         var scope = self.recovery;
-        while (scope != target) {
-            const recovery = scope.?;
-            while (depth > recovery.cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(at) });
-            try self.emit(.{ .op = .recovery_end, .d = ir.recovery_exit });
-            scope = recovery.outer;
-        }
+        while (scope != target) : (scope = scope.?.outer) try self.emit(.{ .op = .recovery_end, .d = ir.recovery_exit });
+        var depth = self.cleanup_depth;
         while (depth > cleanup_depth) : (depth -= 1) try self.emit(.{ .op = .scope_leave, .c = ir.scope_transfer, .span = try self.span(at) });
     }
 
@@ -6399,11 +6446,14 @@ const Lowerer = struct {
                 defer self.cleanup_depth -= 1;
                 const start = self.here();
                 try self.emit(.{ .op = .within_begin, .a = dst, .c = limit, .span = where });
-                const value = if (self.facts.table.desc(self.typeOf(e)).result == .unit) blk: {
+                const value: ?u32 = if (self.facts.table.desc(self.typeOf(e)).result == .unit) blk: {
                     try self.block(scope.body);
                     break :blk ir.none;
+                } else if (check.diverges(scope.body)) blk: {
+                    try self.block(scope.body);
+                    break :blk null;
                 } else try self.blockValue(scope.body);
-                try self.emit(.{ .op = .result_ok, .a = dst, .b = value });
+                if (value) |item| try self.emit(.{ .op = .result_ok, .a = dst, .b = item });
                 self.body.items[start].b = self.here();
                 try self.leaveWithValue(dst, where);
                 return dst;
@@ -6452,7 +6502,7 @@ const Lowerer = struct {
                     const field = selection.kind.field;
                     const item = if (result_type == .typed_result) result_type.typed_result.item else result_type.result;
                     break :value try self.guardedField(try self.expr(field.target), field.name, item, field.target.span, selection.span);
-                } else if (blockReturns(b)) blk: {
+                } else if (blockReturns(b) or check.diverges(b)) blk: {
                     try self.block(b);
                     break :blk ir.none;
                 } else try self.blockValue(b);
@@ -6475,7 +6525,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.span(e.span) });
                     value = converted;
                 }
-                if (!stream and !blockReturns(b)) try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+                if (!stream and !blockReturns(b) and !check.diverges(b)) try self.emit(.{ .op = .result_ok, .a = result, .b = value });
                 const end = self.here();
                 self.body.items[recovery_start].b = end;
                 try self.emit(.{ .op = .recovery_end });

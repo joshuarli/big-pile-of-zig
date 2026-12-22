@@ -2368,6 +2368,7 @@ test {
     _ = @import("parser.zig");
     _ = @import("regex_literal.zig");
     _ = @import("types.zig");
+    _ = @import("command_program.zig");
     _ = @import("xsht_format.zig");
     _ = @import("zxsh.zig");
 }
@@ -3509,7 +3510,10 @@ test "the verifier requires the return jump to exit every recovery" {
     const leave = for (m.code, 0..) |inst, i| {
         if (inst.op == .recovery_end and inst.d == ir.recovery_exit) break i;
     } else return error.TestUnexpectedResult;
-    try testing.expectEqual(ir.Op.jump, m.code[leave + 1].op);
+    // The cleanups of the scopes it leaves come between the recovery and its jump.
+    var transfer = leave + 1;
+    while (m.code[transfer].op == .scope_leave) transfer += 1;
+    try testing.expectEqual(ir.Op.jump, m.code[transfer].op);
     m.code[leave].d = ir.none;
     try expectRejected(arena, m.program(), "bad recovery control flow");
 }
@@ -7953,6 +7957,43 @@ test "a keyed count reads a limited stream" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "a loop runs its body as the stages before it produce items" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc m(x: Int) [io] -> Int { print "m" $x; x }
+        \\[1, 2] |> map { |x| m(x) } |> each { |x| print "e" $x }
+        \\for x in [1, 2] |> tee { |x| print "t" $x } { print "e" $x }
+        \\[1, 2, 3] |> map { |x| m(x) } |> drop(2) |> each { |x| print "e" $x }
+        \\for x in [1, 2] |> map { |x| m(x) } |> enumerate { print "e" ${x.index} ${x.value} }
+        \\for x in [1, 2, 3] |> map { |x| m(x) } |> take(2) { print "e" $x }
+        \\print "after"
+        \\[1, 2, 3] |> map { |x| m(x) } |> take(2) |> each { |x| print "e" $x }
+        \\for {index, value} in [1, 2] |> map { |x| m(x) } |> enumerate { print "e" $index $value }
+        \\for x in [1, 2, 3] |> map { |x| m(x) } |> enumerate { if x.index == 0 { continue }; print "e" $x.index; break }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    // `each` after `take`, and a loop that takes the item apart, wait for the stages.
+    try testing.expectEqualStrings("m 1\ne 1\nm 2\ne 2\nt 1\ne 1\nt 2\ne 2\nm 1\nm 2\nm 3\ne 3\nm 1\ne 0 1\nm 2\ne 1 2\nm 1\ne 1\nm 2\ne 2\nafter\nm 1\nm 2\ne 1\ne 2\nm 1\nm 2\ne 0 1\ne 1 2\nm 1\nm 2\ne 1\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a loop waits for its stages when one of them needs every item" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc m(x: Int) [io] -> Int { print "m" $x; x }
+        \\for x in [1, 2, 3] |> take(2) |> map { |x| m(x) } { print "e" $x }
+        \\for x in [2, 1] |> sort |> map { |x| m(x) } |> enumerate { print "e" ${x.value} }
+        \\[1, 2, 3] |> take(2) |> map { |x| m(x) } |> each { |x| print "e" $x }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("m 1\nm 2\ne 1\ne 2\nm 1\nm 2\ne 1\ne 2\nm 1\ne 1\nm 2\ne 2\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "take accepts UInt limits on lists and streams" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -8581,6 +8622,199 @@ test "unix kill_process_group validates its target and tolerates a missing group
     , &.{});
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "unix pid 1 calls reap, wait and shut down groups" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let exits = unix.spawn_process_group(process.command_argv("/bin/sh", ["sh", "-c", "exit 7"]))?
+        \\let first = unix.wait_pid1_event(10s)?
+        \\assert first.kind == "children"
+        \\assert first.children[0].pid == exits.pid
+        \\assert first.children[0].status.exited_with(7)
+        \\let stubborn = unix.spawn_process_group(process.command_argv("/bin/sh", ["sh", "-c", "trap '' TERM; echo ready >&$NOTIFY_FD; while :; do sleep 0.02; done"]), notify: true)?
+        \\var ready = false
+        \\while !ready {
+        \\  ready = unix.notify_ready(stubborn.notify_fd)?
+        \\  time.sleep(10ms)
+        \\}
+        \\unix.notify_close(stubborn.notify_fd)?
+        \\let stopped = unix.shutdown_process_groups([stubborn.pid], 50ms, 10s)?
+        \\assert stopped.term_sent == 1
+        \\assert stopped.kill_sent == 1
+        \\assert stopped.remaining.is_empty()
+        \\assert stopped.reaped[0].status.signaled()
+        \\assert unix.wait_pid1_event(0ms)?.kind == "timeout"
+        \\assert unix.reap_child_events()?.collect().is_empty()
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "status usage reports what the kernel charged to each reaped child" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure charged(status: Status) -> Bool { match status.usage() { Ok(u) => u.max_rss_bytes > 0 and u.user_ns >= 0 and u.system_ns >= 0, Err(_) => false } }
+        \\let single = run.status /bin/sh -c "exit 3"
+        \\let piped = run.status /bin/sh -c ":" | run /bin/sh -c ":"
+        \\let captured = run.capture --text /bin/sh -c ":"
+        \\assert charged(single) and charged(piped) and charged(captured.status)
+        \\let handle = spawn run /bin/sh -c ":" ?
+        \\let waited = wait handle ?
+        \\let copies = [waited, waited]
+        \\assert copies |> all { |status| charged(status) }
+        \\let refused = try { run --accept=[0] /bin/sh -c "exit 3" ? }
+        \\match refused {
+        \\  Err(ProcessError.UnexpectedExit {status: found}) => { if let status = found { assert charged(status) } else { assert false } }
+        \\  else => { assert false }
+        \\}
+        \\let missing = run.status zxsh-no-such-command
+        \\test.error_kind(missing.usage(), "status-usage")?
+        \\let _child = unix.spawn_process_group(process.command_argv("/bin/sh", ["sh", "-c", ":"]))?
+        \\test.error_kind(unix.wait_pid1_event(10s)?.children[0].status.usage(), "status-usage")?
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a scope whose body never completes takes the item its context expects" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\proc tail(n: Int) [error, time] -> Result[Int] {
+        \\  within 10s {
+        \\    var k = 0
+        \\    while true {
+        \\      if k == n { return Ok(k) }
+        \\      k = k + 1
+        \\    }
+        \\  }
+        \\}
+        \\proc failed() [error, time] -> Result[Int] { within 10s { fail "x" } }
+        \\proc recovered() [error] -> Result[Int] { try { while true { return Ok(1) } } }
+        \\proc propagated() [error, time] -> Result[Int] { let n: Int = within 10s { return Ok(5) }?; let k: Int = try { return Ok(n) }?; Ok(k) }
+        \\let late: Result[Int] = within 20ms { while true { time.sleep(1s) } }
+        \\for i in [1, 2] {
+        \\  let r: Result[Str] = try { if i == 1 { continue } else { break } }
+        \\  print unreachable
+        \\}
+        \\print ${tail(3)?} ${failed() is Err(_)} ${recovered()?} ${propagated()?} ${late ?? 9}
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("3 true 1 5 9\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectFirstCode(arena, "proc f() [error] -> Result[Int] { let r = try { while true { return Ok(5) } }; Ok(3) }\n", "check.try-success-type");
+    try expectFirstCode(arena, "proc f() [error, time] -> Result[Int] { within 1s { while true { break } } }\n", "check.type-mismatch");
+    // After a transfer, a Unit body's last value is dropped as a statement's is.
+    _ = try prepared(arena, "proc f() [error] -> Int { for i in [1] { let r: Result[Unit, Error] = try { break; Ok() } }; 1 }\nprint ${f()}\n");
+    try expectFirstCode(arena, "proc f() [error] -> Int { for i in [1] { let r: Result[Unit] = try { break; Ok(3) } }; 1 }\n", "check.ignored-result");
+    try expectFirstCode(arena, "proc f() [error] -> Int { for i in [1] { let r: Result[Unit] = try { break; 3 } }; 1 }\n", "check.type-mismatch");
+}
+
+test "a defer that fails while a transfer leaves a try does not become its result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc broken() [error] -> Result[Unit] { fail "cleanup" }
+        \\proc returned() [error] -> Result[Int] { let r: Result[Int] = try { defer { broken()? }; return Ok(6) }; Ok(3) }
+        \\proc nested() [error] -> Result[Int] { let r: Result[Int] = try { let q: Result[Int] = try { defer { broken()? }; return Ok(6) }; 4 }; Ok(3) }
+        \\proc looped() [error] -> Result[Int] {
+        \\  for i in [1] { let r: Result[Int] = try { defer { broken()? }; break } }
+        \\  Ok(3)
+        \\}
+        \\proc held() [error] -> Result[Int] {
+        \\  let r: Result[Int] = try { for i in [1] { let q: Result[Int] = try { defer { broken()? }; break } }; 4 }
+        \\  Ok(if r is Err(_) { 1 } else { 2 })
+        \\}
+        \\print ${returned() ?? 9} ${nested() ?? 9} ${looped() ?? 9} ${held() ?? 9}
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("9 9 9 1\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "an if returning Any may mix types and a Map variable takes a spread" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure pick(n: Int) -> Any { if n == 1 { n } else if n == 2 { "a" } else { 2.5 } }
+        \\pure direct(n: Int) -> Any { return if n == 1 { n } else { "a" } }
+        \\var m: Map[Any] = {a: 1}
+        \\m = {...m, b: pick(2)}
+        \\print ${pick(1) is Int} ${pick(2) is Str} ${pick(3) is Float} ${m.len()} ${direct(2) is Str}
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("true true true 2 true\n", ran.stdout);
+    try expectFirstCode(arena, "var m: Map[Int] = {a: 1}\nm = {...m, b: \"s\"}\n", "check.type-mismatch");
+}
+
+test "a handle whose child another call reaped reports the missing child" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let waited = spawn run /bin/sh -c "exit 3" ?
+        \\assert unix.wait_pid1_event(10s)?.children[0].status.exited_with(3)
+        \\test.error_kind(wait waited, "io")?
+        \\let selected = spawn run /bin/sh -c "exit 3" ?
+        \\assert unix.wait_pid1_event(10s)?.children[0].pid == selected.pid
+        \\test.error_kind(process.wait_any([selected]), "io")?
+        \\let _dropped = spawn run /bin/sh -c "exit 3" ?
+        \\assert unix.wait_pid1_event(10s)?.kind == "children"
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a deadline does not leave a group that ignores TERM" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let stubborn = unix.spawn_process_group(process.command_argv("/bin/sh", ["sh", "-c", "trap '' TERM; echo ready >&$NOTIFY_FD; while :; do /bin/sleep 0.02; done"]), notify: true)?
+        \\while !unix.notify_ready(stubborn.notify_fd)? { time.sleep(10ms) }
+        \\unix.notify_close(stubborn.notify_fd)?
+        \\let stopped = within 50ms { unix.shutdown_process_groups([stubborn.pid], 200ms, 10s)? }
+        \\assert stopped?.kill_sent == 1
+        \\assert stopped?.remaining.is_empty()
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "unix pid 1 calls refuse bad targets" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const allocator = state.allocator();
+    const values = try runCounted(allocator,
+        \\test.error_kind(unix.wait_pid1_event(1s, -1), "unix-wait-pid1-event")?
+        \\test.error_kind(unix.kill_all(" "), "unix-kill-all")?
+        \\test.error_kind(unix.kill_all("zxsh-no-such-process", "NOT_A_SIGNAL"), "invalid-signal")?
+        \\test.error_kind(unix.kill_all("zxsh-no-such-process"), "process-missing")?
+        \\test.error_kind(unix.spawn_with_tty(process.command_argv("/bin/sh", ["sh"]), "zxsh-no-such-tty"), "unix-spawn")?
+    , &.{});
+    try testing.expectEqualStrings("", values.stderr);
+    try testing.expectEqual(@as(u8, 0), values.status);
+    const raised = [_]struct { source: []const u8, expected: []const u8 }{
+        .{ .source = "let r = unix.pid1_setup([\"99\"], allow_non_pid1: true)", .expected = "err[runtime.error]: Invalid argument (os error 22)\n" },
+        // Group 1 would turn the signal into a broadcast.
+        .{ .source = "let r = unix.shutdown_process_groups([999999, 1], 1s)", .expected = "err[runtime.error]: cannot broadcast a signal to process group 1\n" },
+        .{ .source = "let r = unix.shutdown_process_groups([0], 1s)", .expected = "err[runtime.error]: pid must be a positive process id\n" },
+        .{ .source = "let r = unix.pid1_setup([\"TERM\"])", .expected = "err[runtime.error]: PID must be 1\n" },
+        .{ .source = "let r = unix.pid1_setup([\"NOPE\"], allow_non_pid1: true)", .expected = "err[runtime.error]: unknown signal\n" },
+    };
+    for (raised) |case| {
+        const ran = try runCounted(allocator, case.source, &.{});
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, case.expected));
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
 }
 
 test "unix fake logs the original process group and signal without host pid conversion" {
@@ -20147,6 +20381,72 @@ test "lint leaves a guarded conversion call alone" {
         const place = try std.fmt.allocPrint(arena, "guarded.xsh:{s}\n", .{at});
         try testing.expect(std.mem.indexOf(u8, result.stderr, place) != null);
     }
+}
+
+test "lint reads a Map type that names only its value" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "map.xsh", .data =
+        \\pure wrap(fields: Map[Int]) -> Result[Map[Int]] { Ok(fields) }
+        \\pure fields(doc: Any) -> Result[Map[Str]] {
+        \\  let found: Map[Str] = doc.require(Map[Str])?
+        \\  Ok(found)
+        \\}
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "map.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "warn[lint.inferred-require-target]") != null);
+}
+
+test "fmt keeps an else that opens a pattern condition" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const formatted =
+        \\proc pick(value: Result[Int], ready: Bool) [io] {
+        \\  if ready {
+        \\    print "ready"
+        \\    print "now"
+        \\  } else if let Ok(number) = value {
+        \\    print $number
+        \\  } else {
+        \\    print "none"
+        \\  }
+        \\}
+        \\
+        \\pick(Ok(1), false)
+        \\
+    ;
+    const loose = try std.mem.replaceOwned(u8, arena, formatted, " = value", "   =  value");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "pick.xsh", .data = loose });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", "pick.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings(formatted, try tmp.dir.readFileAlloc(testing.io, "pick.xsh", arena, .limited(4096)));
+
+    // XSH rewrites a chain whose branches mix one line and several; ZXSH leaves it.
+    const mixed = "let value: Result[Int] = Ok(1)\nif false { print \"a\" } else if let Ok(n) = value {\n  print $n\n} else { print \"c\" }\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "mixed.xsh", .data = mixed });
+    const refused = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", "mixed.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expect(refused.term == .exited and refused.term.exited != 0);
+    try testing.expect(std.mem.indexOf(u8, refused.stderr, "zxsh.unsupported") != null);
+    try testing.expectEqualStrings(mixed, try tmp.dir.readFileAlloc(testing.io, "mixed.xsh", arena, .limited(4096)));
 }
 
 test "lint and fmt keep only required conversion parentheses" {

@@ -346,6 +346,11 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             try out.writeByte(' ');
             if (!try writeBranch(arena, out, source, branch.then, width, indent)) return false;
             try out.writeAll(" else ");
+            if (chainedCondition(source, branch.otherwise.?)) |next| {
+                return brokenChain(source, statement) and try writeStmt(arena, out, source, next, width, indent);
+            }
+            const broken = std.mem.indexOfScalar(u8, source.slice(branch.then.span), '\n') != null;
+            if (broken != (std.mem.indexOfScalar(u8, source.slice(branch.otherwise.?.span), '\n') != null)) return false;
             if (!try writeBranch(arena, out, source, branch.otherwise.?, width, indent)) return false;
         },
         .func => |function| {
@@ -552,6 +557,31 @@ fn assignOpText(op: ast.AssignOp) []const u8 {
     };
 }
 
+/// The condition after `else` when its block is written without braces.
+fn chainedCondition(source: zxsh.Source, block: *const ast.Block) ?*const ast.Stmt {
+    if (block.stmts.len != 1 or std.mem.startsWith(u8, source.slice(block.span), "{")) return null;
+    return block.stmts[0];
+}
+
+/// Whether every branch of a conditional is written over several lines. One
+/// that is not may have to be rewritten together with the others.
+fn brokenChain(source: zxsh.Source, statement: *const ast.Stmt) bool {
+    var current = statement;
+    while (true) {
+        const then, const otherwise: ?ast.Else = switch (current.kind) {
+            .@"if" => |branch| .{ branch.then, branch.otherwise },
+            .if_let => |branch| .{ branch.then, if (branch.otherwise) |block| .{ .block = block } else null },
+            else => return false,
+        };
+        if (std.mem.indexOfScalar(u8, source.slice(then.span), '\n') == null) return false;
+        switch (otherwise orelse return true) {
+            .@"if" => |nested| current = nested,
+            .block => |block| current = chainedCondition(source, block) orelse
+                return std.mem.indexOfScalar(u8, source.slice(block.span), '\n') != null,
+        }
+    }
+}
+
 fn writeIfStatement(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, statement: *const ast.Stmt, width: usize, indent: usize) std.Io.Writer.Error!bool {
     if (try ifFlat(arena, out, source, statement, width, indent)) return true;
     var current: ?*const ast.Stmt = statement;
@@ -571,7 +601,14 @@ fn writeIfStatement(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
                 try out.writeAll(" else ");
                 return writeBrokenBlock(arena, out, source, block, width, indent);
             },
-            .@"if" => |nested| current = nested,
+            .@"if" => |nested| {
+                if (nested.kind != .@"if") {
+                    if (!brokenChain(source, statement)) return false;
+                    try out.writeAll(" else ");
+                    return writeStmt(arena, out, source, nested, width, indent);
+                }
+                current = nested;
+            },
         }
     }
     return true;

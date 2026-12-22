@@ -69,8 +69,10 @@ pub const Replay = struct {
         const entry = self.current() orelse return rejection(scratch, "unexpected `{s}` after all {d} replayed observations were consumed", .{ op, self.entries.len });
         if (!std.mem.eql(u8, entry.op, op))
             return rejection(scratch, "replay line {d}: expected `{s}`, observed `{s}`", .{ entry.line, entry.op, op });
-        if (std.mem.eql(u8, op, "tty") and entry.results[comptime keyIndex("tty").?] == null)
-            return rejection(scratch, "replay line {d}: `tty` needs result `tty`", .{entry.line});
+        for (requiredResults(op, entry)) |key| {
+            if (entry.results[keyIndex(key).?] == null)
+                return rejection(scratch, "replay line {d}: `{s}` needs result `{s}`", .{ entry.line, op, key });
+        }
         for (entry.checks) |check| {
             for (fields) |field| {
                 if (!std.mem.eql(u8, field.name, check.key)) continue;
@@ -89,6 +91,22 @@ pub const Replay = struct {
         return rejection(scratch, "replay incomplete: line {d} `{s}` and {d} later observations were never consumed", .{ entry.line, entry.op, self.entries.len - self.next.load(.seq_cst) - 1 });
     }
 };
+
+fn requiredResults(op: []const u8, entry: Entry) []const []const u8 {
+    const eql = std.mem.eql;
+    if (eql(u8, op, "tty")) return &.{"tty"};
+    if (eql(u8, op, "notify_ready")) return &.{"ready"};
+    if (eql(u8, op, "reap_child_events")) {
+        const child = entry.results[comptime keyIndex("child_pid").?] orelse "0";
+        return if (eql(u8, child, "0")) &.{"child_pid"} else &.{ "child_pid", "status_kind", "status_code" };
+    }
+    if (eql(u8, op, "wait_pid1_event")) {
+        const kind = entry.results[comptime keyIndex("event_kind").?] orelse "";
+        if (eql(u8, kind, "child") or eql(u8, kind, "children")) return &.{ "event_kind", "pid", "status_kind", "status_code" };
+        return if (eql(u8, kind, "signal")) &.{ "event_kind", "signal" } else &.{"event_kind"};
+    }
+    return &.{};
+}
 
 fn rejection(allocator: std.mem.Allocator, comptime message: []const u8, args: anytype) error{OutOfMemory}!?[]const u8 {
     const text = try std.fmt.allocPrint(allocator, message, args);
