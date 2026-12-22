@@ -502,7 +502,7 @@ fn projectRoots(
             };
             if (config_files) |list| {
                 var digest: [32]u8 = undefined;
-                std.crypto.hash.sha2.Sha256.hash(config, &digest, .{});
+                @import("prepared_cache.zig").Hash.hash(config, &digest, .{});
                 try list.append(arena, .{ .path = config_path, .canonical = try identity(arena, io, config_path), .size = config.len, .digest = digest });
             }
             if (!std.unicode.utf8ValidateSlice(config)) {

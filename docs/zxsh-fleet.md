@@ -79,8 +79,8 @@ when that variable is set. **Earlier runs of this script set it for both
 interpreters, so their ZXSH figures are uncached.**
 
 Cold means an empty prepared cache in a new home. The OS page cache is left
-intact and holds the executables and sources. `zxsh-fill` also pays for one
-SHA-256 of the executable, which each new home needs once. Linux carries the
+intact and holds the executables and sources. `zxsh-fill` also digests
+the loaded part of the executable, which each new home needs once. Linux carries the
 launcher's peak memory across exec, so an RSS reading near
 `launcher_maxrss_bytes` is only an upper bound for the interpreter.
 
