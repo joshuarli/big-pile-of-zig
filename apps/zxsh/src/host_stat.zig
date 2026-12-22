@@ -66,6 +66,56 @@ pub fn at(dirfd: posix.fd_t, path: [*:0]const u8, follow: bool) Observation {
     } };
 }
 
+/// What a path names, or why it is not known.
+pub const Found = enum {
+    directory,
+    other,
+    /// Nothing, or a link to nothing.
+    absent,
+    /// The call failed any other way: ask `std.Io`, whose error says how.
+    unknown,
+};
+
+/// `at`, for a script's own tests of a path. Through `std.Io` a stat is queued on the ring, where
+/// the kernel always hands it to a worker thread: two context switches and several times the cost
+/// of the call, which a script that tests every file of a tree pays each time.
+pub fn probe(dirfd: posix.fd_t, path: []const u8, follow: bool) Found {
+    if (std.mem.indexOfScalar(u8, path, 0) != null) return .unknown;
+    const name = posix.toPosixPath(path) catch return .unknown;
+    return switch (at(dirfd, &name, follow)) {
+        .stat => |stat| if (stat.mode & posix.S.IFMT == posix.S.IFDIR) .directory else .other,
+        .errno => |code| if (code == .NOENT) .absent else .unknown,
+    };
+}
+
 fn timespec(ns: i128) c.timespec {
     return .{ .sec = @intCast(@divFloor(ns, std.time.ns_per_s)), .nsec = @intCast(@mod(ns, std.time.ns_per_s)) };
+}
+
+test "a probe tells directories, other files, links and nothing apart" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(io, "folder", .default_dir);
+    try tmp.dir.writeFile(io, .{ .sub_path = "file", .data = "" });
+    try tmp.dir.symLink(io, "folder", "to-folder", .{});
+    try tmp.dir.symLink(io, "nothing", "to-nothing", .{});
+    try tmp.dir.symLink(io, "to-self", "to-self", .{});
+    const long: [posix.PATH_MAX]u8 = @splat('a');
+    for ([_]struct { []const u8, Found, Found }{
+        .{ "folder", .directory, .directory },
+        .{ "file", .other, .other },
+        .{ "to-folder", .directory, .other },
+        .{ "to-nothing", .absent, .other },
+        .{ "to-self", .unknown, .other },
+        .{ "missing", .absent, .absent },
+        .{ "", .absent, .absent },
+        .{ "file/below", .unknown, .unknown },
+        .{ "a\x00b", .unknown, .unknown },
+        .{ &long, .unknown, .unknown },
+    }) |case| {
+        const path, const followed, const itself = case;
+        try std.testing.expectEqual(followed, probe(tmp.dir.handle, path, true));
+        try std.testing.expectEqual(itself, probe(tmp.dir.handle, path, false));
+    }
 }

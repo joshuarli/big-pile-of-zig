@@ -23450,6 +23450,12 @@ const Machine = struct {
                         defer host.deinit(self.heap);
                         const exists = inst.op == .path_exists;
                         const follow = if (inst.c == ir.none or inst.c == 0) exists else s[inst.c].boolean;
+                        switch (host_stat.probe(std.c.AT.FDCWD, host.bytes, follow)) {
+                            .directory => break :blk true,
+                            .other => break :blk exists,
+                            .absent => if (exists) break :blk false,
+                            .unknown => {},
+                        }
                         const stat = std.Io.Dir.cwd().statFile(self.host.io, host.bytes, .{ .follow_symlinks = follow }) catch |err| {
                             if (exists and (err == error.FileNotFound or err == error.SymLinkLoop)) break :blk false;
                             const kind = if (inst.op == .path_exists) "fs-exists" else "fs-metadata";

@@ -1,5 +1,6 @@
 const std = @import("std");
 const Dir = std.Io.Dir;
+const probe = @import("host_stat.zig").probe;
 
 pub const Error = error{InvalidGlobPattern} || std.mem.Allocator.Error ||
     Dir.OpenError || Dir.StatFileError || Dir.Iterator.Error;
@@ -34,11 +35,16 @@ pub fn expand(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, pattern: []
         if (!recursive and std.mem.indexOfAny(u8, component, "*?[") == null) {
             const next = try appendComponent(arena, host_path, component);
             // XSH treats failed literal component probes as non-matches.
-            const stat = Dir.cwd().statFile(io, next, .{}) catch |err| switch (err) {
-                error.Canceled => return error.Canceled,
-                else => continue,
+            const directory = switch (probe(std.c.AT.FDCWD, next, true)) {
+                .directory => true,
+                .other => false,
+                .absent => continue,
+                .unknown => (Dir.cwd().statFile(io, next, .{}) catch |err| switch (err) {
+                    error.Canceled => return error.Canceled,
+                    else => continue,
+                }).kind == .directory,
             };
-            if (remaining.len == 0 or stat.kind == .directory) {
+            if (remaining.len == 0 or directory) {
                 try pending.append(arena, .{ .path = try appendComponent(arena, step.path, component), .remaining = remaining });
             }
             continue;
@@ -51,15 +57,20 @@ pub fn expand(arena: std.mem.Allocator, io: std.Io, cwd: []const u8, pattern: []
         defer dir.close(io);
         var entries = dir.iterate();
         while (try entries.next(io)) |entry| {
-            const stat = dir.statFile(io, entry.name, .{ .follow_symlinks = false }) catch |err| switch (err) {
-                error.FileNotFound => continue,
-                else => return err,
+            const directory = switch (probe(dir.handle, entry.name, false)) {
+                .directory => true,
+                .other => false,
+                .absent => continue,
+                .unknown => (dir.statFile(io, entry.name, .{ .follow_symlinks = false }) catch |err| switch (err) {
+                    error.FileNotFound => continue,
+                    else => return err,
+                }).kind == .directory,
             };
             if (recursive) {
-                if (stat.kind != .directory) continue;
+                if (!directory) continue;
             } else {
                 if (entry.name[0] == '.' and component[0] != '.') continue;
-                if (!matches(component, entry.name) or (remaining.len != 0 and stat.kind != .directory)) continue;
+                if (!matches(component, entry.name) or (remaining.len != 0 and !directory)) continue;
             }
             try pending.append(arena, .{
                 .path = try appendComponent(arena, step.path, entry.name),
