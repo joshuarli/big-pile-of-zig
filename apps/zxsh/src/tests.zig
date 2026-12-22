@@ -23235,6 +23235,221 @@ test "Linux process.threads verifier rejects another stream record layout" {
     try expectRejected(arena, files.program(), "bad host call");
 }
 
+test "fs.dirs streams directories and leaves out files, hidden entries and ignored paths" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\let base = p"{s}/top"
+        \\fp"{{base}}/a/b".mkdir()
+        \\fp"{{base}}/a/.h".mkdir()
+        \\fp"{{base}}/ign".mkdir()
+        \\fp"{{base}}/.gitignore".write("ign\n")
+        \\fp"{{base}}/f".write("x")
+        \\fp"{{base}}/link".symlink(to: fp"{{base}}/a")
+        \\for entry in fs.dirs(base)? {{ print "[${{entry.path.display().replace(base.display(), with: "")}}]" ${{entry.kind}} }}
+        \\print ${{fs.dirs(base, gitignore: false, hidden: true)? |> count()}}
+        \\print ${{fs.dirs(fp"{{base}}/f")? |> count()}} ${{fs.dirs(fp"{{base}}/link")? |> count()}}
+        \\print ${{fs.dirs(fp"{{base}}/none") is Err(_)}}
+        \\for entry in fs.dirs(fp"{{base}}/a")? {{ fp"{{entry.path}}/new".mkdir()? }}
+        \\print ${{fs.dirs(fp"{{base}}/a")? |> count()}}
+        \\
+    , .{root}), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("[] dir\n[/a] dir\n[/a/b] dir\n5\n0 1\ntrue\n4\n", ran.stdout);
+}
+
+test "fs.install_as and fs.remove_manifest apply owners, modes and pruning" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\let base = p"{s}"
+        \\let source = fp"{{base}}/source"
+        \\source.write("x")
+        \\let me = user.current()?
+        \\let team = group.current()?
+        \\proc failure(result: Result[Unit]) [io] {{ match result {{ Ok(_) => print ok; Err(e) => print ${{e.message}} }} }}
+        \\failure(fs.install_as(source, fp"{{base}}/m/a/b/one", 0o640, me, team))
+        \\print ${{fp"{{base}}/m/a/b/one".metadata()?.mode % 512}}
+        \\failure(fs.install_as(source, fp"{{base}}/m/a/b/one", 0o640, me, team))
+        \\failure(fs.install_as(source, fp"{{base}}/m/a/b/one", 0o600, me, team, overwrite: true))
+        \\failure(fs.install_as(source, fp"{{base}}/new/one", 0o600, me, team, parents: false))
+        \\failure(fs.install_as(source, fp"{{base}}/one", 0o600, {{...me, uid: 4294967296}}, team))
+        \\failure(fs.install_as(source, fp"{{base}}/one", 0o600, me, {{...team, gid: -2}}))
+        \\print ${{fp"{{base}}/one".exists()?}}
+        \\fp"{{base}}/m/a/two".write("")
+        \\fp"{{base}}/m/keep".mkdir()
+        \\fp"{{base}}/m/keep/x".write("")
+        \\proc removed(paths: List[Path], missing_ok: Bool) [fs, io] {{
+        \\  match fs.remove_manifest(fp"{{base}}/m", paths, missing_ok:) {{
+        \\    Ok(r) => print ${{r.removed}} ${{r.missing}} ${{r.pruned_dirs}}
+        \\    Err(e) => print ${{e.message}}
+        \\  }}
+        \\}}
+        \\removed([p"a/b/one", p"./a//two", p"gone"], true)
+        \\removed([p"gone"], false)
+        \\removed([p"/abs"], true)
+        \\removed([p"../x"], true)
+        \\print ${{fp"{{base}}/m/a".exists()?}} ${{fp"{{base}}/m/keep/x".exists()?}}
+        \\
+    , .{root}), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings(
+        \\ok
+        \\416
+        \\destination exists
+        \\ok
+        \\No such file or directory (os error 2)
+        \\uid is out of range
+        \\gid is out of range
+        \\false
+        \\2 1 2
+        \\No such file or directory (os error 2)
+        \\manifest paths must be relative and cannot contain `..`
+        \\manifest paths must be relative and cannot contain `..`
+        \\false true
+        \\
+    , ran.stdout);
+}
+
+test "fs.user_root and fs.project_root open the directories the environment names" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena,
+        \\let home = fs.user_root("home")?
+        \\for kind in ["cache", "config", "data", "state"] {
+        \\  let project = fs.project_root(kind, "dev", "Org", " My App")?
+        \\  print ${project.host_path()?.display().replace(home.host_path()?.display(), with: "~")}
+        \\}
+        \\for kind in ["fonts", "bogus"] { if let Err(e) = fs.user_root(kind) { print ${e.message.replace(home.host_path()?.display(), with: "~")} } }
+        \\if let Err(e) = fs.project_root("bogus", "dev", "Org", "App") { print ${e.message} }
+        \\
+    , &.{ .{ "HOME", root }, .{ "XDG_CONFIG_HOME", "relative" } });
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings(
+        \\~/.cache/myapp
+        \\~/.config/myapp
+        \\~/.local/share/myapp
+        \\~/.local/state/myapp
+        \\open ~/.local/share/fonts: No such file or directory (os error 2)
+        \\unknown user directory kind `bogus`
+        \\unknown project directory kind `bogus`
+        \\
+    , ran.stdout);
+}
+
+test "rooted installation stages its file, honors parents and keeps the prior destination" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\let r = fs.open_root(p"{s}")?
+        \\r.write(p"src", "new")
+        \\proc show(result: Result[Unit]) [io] {{ match result {{ Ok(_) => print ok; Err(e) => print ${{e.message}} }} }}
+        \\show(fs.root_install_file(r, p"src", r, p"x/dst", 0o640, false))
+        \\show(fs.root_install_file(r, p"src", r, p"x/dst", 0o640))
+        \\show(fs.root_install_file(r, p"src", r, p"x/dst", 0o640))
+        \\r.write(p"src", "newer")
+        \\show(fs.root_install_file(r, p"absent", r, p"x/dst", 0o640, overwrite: true))
+        \\print ${{r.read_text(p"x/../x/dst")?}}
+        \\r.symlink(target: p"dst", path: p"x/link")
+        \\show(fs.root_install_file(r, p"src", r, p"x/link", 0o4600, overwrite: true))
+        \\print ${{r.read_text(p"x/link")?}} ${{r.read_text(p"x/dst")?}} ${{r.metadata(p"x/link")?.mode % 4096}}
+        \\print ${{r.children(p"x")?.children |> count()}}
+        \\
+    , .{root}), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings(
+        \\No such file or directory (os error 2)
+        \\ok
+        \\File exists (os error 17)
+        \\No such file or directory (os error 2)
+        \\new
+        \\ok
+        \\newer new 2432
+        \\2
+        \\
+    , ran.stdout);
+}
+
+test "a copied file takes its source's permissions" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\let source = p"{s}/source"
+        \\source.write("x", mode: 0o4700)
+        \\source.copy(to: p"{s}/dest")
+        \\print ${{p"{s}/dest".metadata()?.mode % 4096}}
+        \\
+    , .{ root, root, root }), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("448\n", ran.stdout);
+}
+
+test "a walk names a directory it cannot open after yielding that directory" {
+    if (std.c.geteuid() == 0) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\let locked = p"{s}/a/locked"
+        \\locked.mkdir()
+        \\locked.chmod(0)
+        \\defer locked.chmod(0o755)
+        \\for entry in fs.walk(p"{s}/a")? {{ print ${{entry.name}} }}
+        \\
+    , .{ root, root }), &.{});
+    try testing.expectEqualStrings("a\nlocked\n", ran.stdout);
+    const message = try std.fmt.allocPrint(arena, "{s}/a/locked: IO error for operation on {s}/a/locked: Permission denied (os error 13)", .{ root, root });
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, message) != null);
+    const dirs = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\p"{s}/a/locked".chmod(0)
+        \\defer p"{s}/a/locked".chmod(0o755)
+        \\for entry in fs.dirs(p"{s}/a")? {{ print ${{entry.name}} }}
+        \\
+    , .{ root, root, root }), &.{});
+    try testing.expectEqualStrings("", dirs.stdout);
+    try testing.expect(std.mem.indexOf(u8, dirs.stderr, message) != null);
+}
+
+test "the added filesystem calls check their effect, operands and result types" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "proc pick() [error] -> Int { fs.dirs(p\"a\")? |> count() }\n", "check.effect-violation");
+    try expectDiagnostic(arena, "let _ = fs.dirs()\n", "check.arity");
+    try expectDiagnostic(arena, "let _ = fs.dirs(1)\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "let _ = fs.user_root(1)\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "let _ = fs.remove_manifest(p\"a\", [1])\n", "check.type-mismatch");
+    try expectDiagnostic(arena, "let _ = fs.install_as(p\"a\", p\"b\", 0o600, 1, 2)\n", "check.type-mismatch");
+    var dirs = try Mutable.init(arena, try prepared(arena, "let n = fs.dirs(p\"a\")? |> count()\n"));
+    var manifest = try Mutable.init(arena, try prepared(arena, "let r = fs.remove_manifest(p\"a\", [p\"b\"])?\nprint ${r.removed}\n"));
+    dirs.code[dirs.find(0, .host_call)].c = manifest.code[manifest.find(0, .host_call)].c;
+    try expectRejected(arena, dirs.program(), "bad host call");
+}
+
 test "Linux process.stats measures a live process and names a missing one" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);

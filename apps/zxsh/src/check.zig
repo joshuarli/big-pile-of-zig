@@ -25653,7 +25653,7 @@ const Checker = struct {
         const receiver = unparen(method.receiver);
         if (receiver.kind != .name or self.bindingInScope(receiver.kind.name) != null) return false;
         return (std.mem.eql(u8, receiver.kind.name, "fs") and
-            (std.mem.eql(u8, method.name, "files") or std.mem.eql(u8, method.name, "children") or std.mem.eql(u8, method.name, "walk"))) or
+            (std.mem.eql(u8, method.name, "files") or std.mem.eql(u8, method.name, "children") or std.mem.eql(u8, method.name, "walk") or std.mem.eql(u8, method.name, "dirs"))) or
             (std.mem.eql(u8, receiver.kind.name, "process") and
                 (std.mem.eql(u8, method.name, "threads") or std.mem.eql(u8, method.name, "port") or std.mem.eql(u8, method.name, "ports"))) or
             (std.mem.eql(u8, receiver.kind.name, "linux") and std.mem.eql(u8, method.name, "open_files"));
