@@ -513,6 +513,40 @@ pub fn encodeEntry(
     return out.toOwnedSlice(allocator);
 }
 
+/// Whether every position a diagnostic could render lies in the source text.
+/// `verify` checks span indexes but never sees the source, and rendering
+/// slices the text without checking.
+fn positionsInBounds(entry: CachedEntry) bool {
+    const source = entry.source;
+    const len = source.text.len;
+    if (source.files.len == 0 or source.line_starts.len == 0 or source.line_starts[0] != 0) return false;
+    for (source.line_starts[1..], source.line_starts[0 .. source.line_starts.len - 1]) |start, previous| {
+        if (start < previous or start > len) return false;
+    }
+    var previous_end: u32 = 0;
+    for (source.files) |file| {
+        if (file.start < previous_end or file.end < file.start or file.end > len) return false;
+        if (file.first_line >= source.line_starts.len or source.line_starts[file.first_line] != file.start) return false;
+        previous_end = file.end;
+    }
+    for ([_][]const source_mod.Span{ entry.program.spans, entry.program.map_bodies }) |spans| {
+        for (spans) |span| if (!spanInBounds(span, len)) return false;
+    }
+    for (entry.notes) |note| {
+        if (!spanInBounds(note.span, len)) return false;
+        for (note.secondary) |secondary| if (!spanInBounds(secondary.span, len)) return false;
+        for (note.fix_edits) |edit| if (!spanInBounds(edit.span, len)) return false;
+        for ([_]?diag.SourceEdit{ note.migration_edit, note.fix_edit }) |optional| {
+            if (optional) |edit| if (!spanInBounds(edit.span, len)) return false;
+        }
+    }
+    return true;
+}
+
+fn spanInBounds(span: source_mod.Span, len: usize) bool {
+    return span.start <= span.end and span.end <= len;
+}
+
 fn decodeAndValidate(
     arena: std.mem.Allocator,
     key: Key,
@@ -550,6 +584,7 @@ fn decodeAndValidate(
     if (reader.pos != payload.len) return error.Corrupt;
     if (entry.manifest.len > max_manifest_files) return error.Corrupt;
     if (entry.absent_paths.len > max_absent_paths) return error.Corrupt;
+    if (!positionsInBounds(entry)) return error.Corrupt;
     if (prep_profile.current.active) prep_profile.current.cache_decode_cpu_ns += prep_profile.cpuNs() -| decode_start;
 
     if (validate_files) {
@@ -915,5 +950,43 @@ test "prepared_cache follows redirected module, directory and config links" {
         try tmp.dir.symLink(testing.io, case.first, case.link, .{});
         try testing.expect(load(arena, key) != null);
         try tmp.dir.deleteFile(testing.io, case.link);
+    }
+}
+
+test "prepared_cache rejects positions outside the cached source" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const text = "let first = 1\nassert first == 1\n";
+    const loaded = try loader.alone(arena, "main.xsh", text);
+    const program = (try zxsh.prepareLoaded(arena, loaded, .run)).program;
+    const key: Key = .{
+        .dir = "",
+        .file_path = "",
+        .exe_digest = @splat(0x11),
+        .config_digest = @splat(0x22),
+        .entry_text_digest = @splat(0x33),
+        .entry_canonical = "/main.xsh",
+    };
+    const valid: CachedEntry = .{ .source = program.source, .program = program.ir, .notes = &.{.{ .severity = .warn, .code = "test.note", .message = "note", .span = .{ .start = 4, .end = 9 }, .label = "" }}, .manifest = &.{}, .absent_paths = &.{} };
+    _ = try decodeAndValidate(arena, key, try encodeEntry(arena, key, valid), false);
+
+    const end: u32 = @intCast(text.len);
+    const past: source_mod.Span = .{ .start = end, .end = end + 1 };
+    var cases: [9]CachedEntry = @splat(valid);
+    cases[0].source.line_starts = &.{};
+    cases[1].source.line_starts = &.{ 0, end + 1 };
+    cases[2].source.line_starts = &.{ 0, 14, 3 };
+    cases[3].source.files = &.{};
+    cases[4].source.files = &.{.{ .path = "main.xsh", .start = 0, .end = end + 1, .first_line = 0 }};
+    cases[5].source.files = &.{.{ .path = "main.xsh", .start = 0, .end = end, .first_line = 1 }};
+    cases[6].program.spans = try std.mem.concat(arena, source_mod.Span, &.{ valid.program.spans, &.{past} });
+    cases[7].program.spans = try std.mem.concat(arena, source_mod.Span, &.{ valid.program.spans, &.{.{ .start = 2, .end = 1 }} });
+    const notes = try arena.dupe(diag.Diagnostic, valid.notes);
+    notes[0].span = past;
+    cases[8].notes = notes;
+    for (cases) |case| {
+        try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, try encodeEntry(arena, key, case), false));
     }
 }
