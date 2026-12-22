@@ -2133,6 +2133,10 @@ const CleanupFailure = struct {
     /// function's Result, even while the script is exiting.
     nested: bool = false,
 
+    fn becomesResult(self: CleanupFailure) bool {
+        return !self.exiting or self.nested;
+    }
+
     /// A cleanup action's failure becomes its function's error, except this one.
     fn endsProgram(self: CleanupFailure) bool {
         return self.failure == .adapter_error and self.failure.adapter_error.input != null;
@@ -19506,7 +19510,7 @@ const Machine = struct {
     }
 
     fn beginFailure(self: *Machine, failure: CleanupFailure) Error!void {
-        if (self.activeAction()) |target| {
+        while (self.activeAction()) |target| {
             const action = self.unwinds.items[target];
             // A try entered during cleanup can handle this failure before it
             // escapes the action. A try already being unwound cannot.
@@ -19514,17 +19518,22 @@ const Machine = struct {
                 if (failure.recoverable != null) if (frame.recovery) |recovery| {
                     if (self.catchesImplicitFailure(frame, recovery, failure.failure) and (index > action.owner or recovery.cleanup_base > action.action_base)) return self.routeFailure(failure);
                 };
-                if (!failure.exiting and failure.observed_error != null and index > action.owner and frame.observes_result) return self.routeFailure(failure);
+                if (failure.becomesResult() and failure.observed_error != null and index > action.owner and frame.observes_result) return self.routeFailure(failure);
                 if (failure.pull_owner == index and index > action.owner) return self.routeFailure(failure);
             }
-            if (failure.exiting) {
-                self.dropUnwinds(0);
-                return self.routeFailure(failure);
+            if (!failure.exiting) return self.leaveForAction(target, .{ .action_failure = .{ .target = target, .failure = failure } });
+            // The exit ends this action too. Leave the `try` it was unwinding.
+            const frame = &self.frames.items[action.owner];
+            switch (action.mode) {
+                .scope => {},
+                .recovered, .captured_result => if (frame.recovery) |recovery| {
+                    if (recovery.outer) |outer| frame.recovery = self.outer_recoveries.items[outer] else self.dropRecoveries(frame);
+                },
+                else => self.dropRecoveries(frame),
             }
-            try self.leaveForAction(target, .{ .action_failure = .{ .target = target, .failure = failure } });
-        } else {
-            try self.routeFailure(failure);
+            self.dropUnwinds(target);
         }
+        try self.routeFailure(failure);
     }
 
     fn routeFailure(self: *Machine, failure: CleanupFailure) Error!void {
@@ -19536,7 +19545,7 @@ const Machine = struct {
         if (failure.pull_owner == self.frames.items.len - 1) {
             return self.beginUnwind(.{ .convert = .{ .failure = failure, .observed = failure.recoverable.? } }, frame.cleanup_base);
         }
-        if (!failure.exiting and frame.observes_result) {
+        if (failure.becomesResult() and frame.observes_result) {
             if (failure.observed_error) |observed| {
                 return self.beginUnwind(.{ .convert = .{ .failure = failure, .observed = observed } }, frame.cleanup_base);
             }
@@ -19582,9 +19591,9 @@ const Machine = struct {
         try self.beginUnwind(mode, if (owner == action.owner) action.action_base else frame.cleanup_base);
     }
 
-    /// Forgets what the frames from `owner` on were unwinding.
-    fn dropUnwinds(self: *Machine, owner: usize) void {
-        while (self.unwinds.items.len > 0 and self.unwinds.items[self.unwinds.items.len - 1].owner >= owner) {
+    /// Forgets the unwinds from `first` on.
+    fn dropUnwinds(self: *Machine, first: usize) void {
+        while (self.unwinds.items.len > first) {
             const old = self.unwinds.pop().?;
             if (old.mode == .returned) self.release(old.mode.returned);
         }
@@ -19593,7 +19602,10 @@ const Machine = struct {
     /// An exit leaves every `try` and `within` of the frame.
     fn beginExit(self: *Machine, status: u8, signal: bool) Error!void {
         const frame = &self.frames.items[self.frames.items.len - 1];
-        self.dropUnwinds(self.frames.items.len - 1);
+        // Deferred actions of the frames below still run.
+        var kept = self.unwinds.items.len;
+        while (kept > 0 and self.unwinds.items[kept - 1].owner + 1 >= self.frames.items.len) kept -= 1;
+        self.dropUnwinds(kept);
         self.dropRecoveries(frame);
         for (self.deadlines.items) |*deadline| if (deadline.scope.?.owner + 1 == self.frames.items.len) {
             deadline.scope.?.action = std.math.maxInt(usize);
@@ -22140,7 +22152,7 @@ const Machine = struct {
                             const explicit_exit = job.mode == .exit and (!job.signal_exit or job.owner == 0);
                             if (explicit_exit and secondary.failure != .abort or secondary.entry_defer or expired_stream) {
                                 var ending = if (job.mode == .exit) try self.exitCleanupFailure(secondary, job.owner) else secondary;
-                                ending.exiting = !ending.nested;
+                                ending.exiting = true;
                                 try self.beginFailure(ending);
                                 continue;
                             }
@@ -22188,7 +22200,8 @@ const Machine = struct {
                 },
                 error.Failed => {
                     // The next instruction stops for the second signal instead.
-                    if (self.secondSignalPending()) {
+                    const command = if (self.failure) |failure| failure == .command or failure == .process else false;
+                    if (self.secondSignalPending() or (command and self.stopsWaiting())) {
                         if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
                         self.failure = null;
                         continue;
@@ -22474,8 +22487,10 @@ const Machine = struct {
     /// stop signal, later actions still start but do not wait.
     fn stopsWaiting(self: *Machine) bool {
         if (self.hook_frame != null or !self.shutdown_handled or !shutdown.escalated()) return false;
-        const target = self.activeAction() orelse return false;
-        if (self.hook_escalated) self.unwinds.items[target].interrupted = true;
+        if (self.activeAction() == null) return false;
+        if (self.hook_escalated) for (self.unwinds.items) |*job| {
+            if (job.active) job.interrupted = true;
+        };
         return true;
     }
 

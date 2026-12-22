@@ -25454,6 +25454,8 @@ test "a caller's try takes the failure of a deferred block an exit runs" {
         "proc f() [process, error, io] -> Result[Int, Error] {\n  defer { if 1 > 0 { defer { run sh -c \"exit 4\" } } }\n  if 1 > 0 { exit 7 }\n  Ok(1)\n}\nlet q = f()\nprint (q is Err(_))\n",
         // A `within` around the call still ends on time.
         command ++ "let q = within 100ms { let c = try { let d = f()\n  1 }\n  time.sleep(5s)\n  1 }\nprint (q is Err(_))\n",
+        // The exit passes through a deferred block of its own.
+        command ++ "proc g() [process, error, io] { defer { let c = f()?; print $c } }\ndefer { let q = try { g()\n  1 }\n  print (q is Err(_)) }\n",
         // The `try` is in a deferred block itself.
         command ++ "defer { let q = try { let c = f()\n  1 }\n  print (q is Err(_)) }\n",
     }) |source| {
