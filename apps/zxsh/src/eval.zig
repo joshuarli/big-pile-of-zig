@@ -2989,7 +2989,7 @@ const Machine = struct {
     /// Reuse one released success box for the next result.
     spare_success: ?*ResultSuccess = null,
     legacy_matches: std.StringHashMapUnmanaged(?bool) = .empty,
-    regex_searches: [4]?*RegexSearch = @splat(null),
+    regex_searches: [32]?*RegexSearch = @splat(null),
     net_runtime: ?*net_transport.Transport = null,
     test_mocks: test_mock.Registry(Slot) = .{},
     net_jobs: NetJobs = .{},
