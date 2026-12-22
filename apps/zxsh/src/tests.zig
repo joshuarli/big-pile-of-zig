@@ -20052,6 +20052,44 @@ test "lint reports propagated conversions and leaves recovered parses alone" {
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, result.stderr, "warn[lint.prefer-as-conversion]"));
 }
 
+test "lint leaves a guarded conversion call alone" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "guarded.xsh", .data =
+        \\proc raw() [error] -> Result[Bytes] { Ok(b"1") }
+        \\proc whole() [error] -> Result[Int] { Ok(1) }
+        \\let a = raw()?.utf8()?
+        \\let b = p"x".read_text()?.parse_int()?
+        \\let c = archive.decompress_bytes(p"x")?.utf8()?.trim()
+        \\let d = (raw()?).utf8()?
+        \\let e = raw()?
+        \\  .utf8()?
+        \\let f = raw()?.slice(0, 1).utf8()?
+        \\let g = Path.parse_bytes(raw()?)?
+        \\let h = whole()?.require(UInt)?
+        \\let i = b"1".utf8()?.trim()
+        \\let j = Path.parse_bytes(b"x")?.exists()
+        \\let k = "42".parse_int_decimal()?
+        \\let l = "42".parse_uint_positive()?
+        \\let m = (b"1".utf8()?).trim()
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", "lint.prefer-as-conversion", "guarded.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+    try testing.expectEqual(@as(usize, 6), std.mem.count(u8, result.stderr, "warn[lint.prefer-as-conversion]"));
+    for ([_][]const u8{ "6:9", "7:9", "9:9", "10:9", "11:9", "16:10" }) |at| {
+        const place = try std.fmt.allocPrint(arena, "guarded.xsh:{s}\n", .{at});
+        try testing.expect(std.mem.indexOf(u8, result.stderr, place) != null);
+    }
+}
+
 test "lint and fmt keep only required conversion parentheses" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
