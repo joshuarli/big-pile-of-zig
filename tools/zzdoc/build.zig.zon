@@ -1,0 +1,14 @@
+.{
+    .name = .zzdoc,
+    .fingerprint = 0x8c26bfd3ef534b7,
+    .version = "0.0.0",
+    .dependencies = .{},
+    .paths = .{
+        "LICENSE",
+        "main.zig",
+        "build.zig",
+        "build.zig.zon",
+        "zeit.zig",
+        "zzdoc.zig",
+    },
+}
