@@ -1689,6 +1689,8 @@ const Checker = struct {
     scopes: std.ArrayList(std.ArrayList(Binding)) = .empty,
     /// Each module's callables by name.
     module_funcs: []std.StringHashMapUnmanaged(u32) = &.{},
+    /// The standard modules' functions as `module.function`, once `isModuleFunction` needs them.
+    module_functions: std.StringHashMapUnmanaged(void) = .empty,
     /// Each module's top-level bindings once it is checked: what an
     /// importer reaches through its namespace.
     module_top: [][]const Binding = &.{},
@@ -4778,6 +4780,17 @@ const Checker = struct {
         if (std.mem.eql(u8, name, "args")) try self.checkModuleShadow(name, span);
     }
 
+    /// Whether the API table lists `module.<name>.<member>`. It has some 1,600 lines, and a script
+    /// whose bindings are named like modules asks once per read, so they are indexed on first use.
+    fn isModuleFunction(self: *Checker, name: []const u8, member: []const u8) error{OutOfMemory}!bool {
+        if (self.module_functions.count() == 0) {
+            var functions = ApiNames.init("module.");
+            while (functions.nextId()) |id| try self.module_functions.put(self.arena, id, {});
+        }
+        if (std.mem.indexOfScalar(u8, member, '.') != null) return false;
+        return self.module_functions.contains(try self.diags.fmt("{s}.{s}", .{ name, member }));
+    }
+
     fn checkShadowedModuleRead(self: *Checker, target: *const ast.Expr, member: []const u8, span: Span) error{OutOfMemory}!void {
         if (target.kind != .name) return;
         const name = target.kind.name;
@@ -4786,10 +4799,7 @@ const Checker = struct {
         if (binding.ref == .module) return;
         const declaration = binding.declaration_span orelse return;
         if (!std.mem.eql(u8, name, "env")) {
-            var functions = ApiNames.init(try self.diags.fmt("module.{s}.", .{name}));
-            while (functions.next()) |function| {
-                if (std.mem.eql(u8, function, member)) break;
-            } else return;
+            if (!try self.isModuleFunction(name, member)) return;
         }
         const code = "check.standard-module-shadow";
         for (self.diags.items.items) |existing| {
@@ -32387,13 +32397,19 @@ const ApiNames = struct {
     }
 
     fn next(self: *ApiNames) ?[]const u8 {
+        while (self.nextId()) |name| {
+            if (std.mem.indexOfScalar(u8, name, '.') == null) return name;
+        }
+        return null;
+    }
+
+    /// The rest of the next id that starts with the prefix, dots included.
+    fn nextId(self: *ApiNames) ?[]const u8 {
         while (self.lines.next()) |line| {
             var columns = std.mem.splitScalar(u8, line, '\t');
             _ = columns.next();
             const id = columns.next() orelse continue;
-            if (!std.mem.startsWith(u8, id, self.prefix)) continue;
-            const name = id[self.prefix.len..];
-            if (std.mem.indexOfScalar(u8, name, '.') == null) return name;
+            if (std.mem.startsWith(u8, id, self.prefix)) return id[self.prefix.len..];
         }
         return null;
     }
@@ -32444,12 +32460,18 @@ fn isXshName(name: []const u8) bool {
 
 const standard_modules = @embedFile("xsh_modules.txt");
 
-fn isStandardModule(name: []const u8) bool {
+const standard_module_names: std.StaticStringMap(void) = names: {
+    @setEvalBranchQuota(20_000);
     var lines = std.mem.tokenizeScalar(u8, standard_modules, '\n');
+    var names: []const struct { []const u8 } = &.{};
     while (lines.next()) |line| {
-        if (line[0] != '#' and std.mem.eql(u8, line, name)) return true;
+        if (line[0] != '#') names = names ++ .{.{line}};
     }
-    return false;
+    break :names .initComptime(names);
+};
+
+fn isStandardModule(name: []const u8) bool {
+    return standard_module_names.has(name);
 }
 
 fn isNullList(expression: *const ast.Expr) bool {
