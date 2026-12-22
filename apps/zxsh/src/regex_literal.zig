@@ -218,11 +218,10 @@ fn group(pattern: []const u8) ?Group {
 pub fn validate(gpa: std.mem.Allocator, pattern: []const u8) error{OutOfMemory}!Validity {
     const legacy = validateLegacy(pattern);
     if (legacy != .unsupported) return legacy;
-    var compiled = compile(gpa, pattern) catch |err| switch (err) {
+    regex.Regex.check(gpa, pattern, options) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Invalid, error.Unsupported, error.TooLarge => return .unsupported,
     };
-    compiled.deinit();
     return .valid;
 }
 

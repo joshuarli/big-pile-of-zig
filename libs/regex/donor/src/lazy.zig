@@ -183,6 +183,23 @@ pub const Dfa = struct {
     }
 };
 
+/// The most automaton states a store of `capacity` bytes serves (`buildLook`).
+pub fn statesAtMost(capacity: usize) usize {
+    return capacity / 2 / @sizeOf(Key) / 2;
+}
+
+/// At least `Dfa.bytes` for an automaton of one pattern with a store of `capacity` bytes, or null
+/// past `usize`. Every state is two threads, as with empty checks.
+pub fn bytesAtMost(capacity: usize, states: usize, alternatives: usize) ?usize {
+    const mul = std.math.mul;
+    const add = std.math.add;
+    const threads = add(usize, mul(usize, states, 2) catch return null, 1) catch return null;
+    const stack = add(usize, threads, mul(usize, alternatives, 2) catch return null) catch return null;
+    const sets = mul(usize, threads, 2 * SparseSet.bytes_per + 2 * @sizeOf(Key)) catch return null;
+    const scratch = add(usize, sets, mul(usize, stack, @sizeOf(Explore)) catch return null) catch return null;
+    return add(usize, capacity, scratch) catch null;
+}
+
 /// The lazy DFA of `nfa` with a store of `capacity` bytes, or null when that cannot hold the
 /// fewest states a search needs: the pattern then has no lazy DFA (`Regex.engines`).
 pub fn build(nfa: *const Nfa, capacity: usize, direction: Direction, kind: Kind) ?Dfa {

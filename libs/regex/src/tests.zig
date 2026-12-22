@@ -454,6 +454,31 @@ test "resource limits reject pathological patterns within a bound" {
     try testing.expect(elapsed.nanoseconds < 2 * std.time.ns_per_s);
 }
 
+test "checking a pattern gives compilation's verdict at every cache limit" {
+    const a = testing.allocator;
+    const base: regex.Options = .{ .lookaround = true, .finite_backreference = true, .python_classes = true };
+    for ([_][]const u8{
+        "",                    "a",                     "^release-([0-9a-f]{40})$", "(?u)^\\w+(?:::\\w+)+$",
+        "(?u)[^\\W\\d]{3,40}", "(a)(b)+(?:c|d|e)\\w{3}", "(?:x|yy|zzz|[^a]){0,90}",  "[α-ωА-я]+=(é|ab)?$",
+        "(?:(?u:\\s*)a|b){60}", "\\bend$",               "(?<=é|a)x(?!y)",           "^(['\"]?)([0-9]+)(\\1)$",
+    }) |pattern| {
+        var re = try regex.Regex.compile(a, pattern, base);
+        const need = re.inner.cacheBytes();
+        re.deinit();
+        try regex.Regex.check(a, pattern, base);
+        var tight = base;
+        tight.limits.cache = .fromRaw(need);
+        try regex.Regex.check(a, pattern, tight);
+        tight.limits.cache = .fromRaw(need - 1);
+        try testing.expectError(error.TooLarge, regex.Regex.compile(a, pattern, tight));
+        try testing.expectError(error.TooLarge, regex.Regex.check(a, pattern, tight));
+    }
+    for ([_][]const u8{ "(", "[z-a]", "a{100001}", "(a{1000}){1000}", "\\p{L}", "(?<=é|ab)x", "*a", "(?P<n>a)(?P<n>b)" }) |pattern| {
+        const refused = if (regex.Regex.compile(a, pattern, base)) |_| return error.TestUnexpectedResult else |err| err;
+        try testing.expectError(refused, regex.Regex.check(a, pattern, base));
+    }
+}
+
 test "regex-lite syntax gaps and invalid patterns fail to compile" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();

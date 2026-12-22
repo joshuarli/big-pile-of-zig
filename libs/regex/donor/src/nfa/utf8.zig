@@ -26,6 +26,10 @@ pub const Sequence = struct {
 
 pub const Scalars = struct { lo: u32, hi: u32 };
 
+/// The most sequences one range splits into. Surrogates and the encoding's lengths cut it into
+/// pieces of 1, 2, 3, 3 and 4 bytes, and each continuation byte cuts at most two more off a piece.
+pub const most_sequences = 1 + 3 + 5 + 5 + 7;
+
 /// The sequences of one range of code points, in byte order.
 pub const Sequences = struct {
     /// Pieces still to split, last first. Each split leaves at most one piece behind per byte

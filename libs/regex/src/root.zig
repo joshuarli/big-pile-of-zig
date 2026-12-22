@@ -62,6 +62,13 @@ pub const Regex = struct {
         return .{ .inner = try spectra.Regex.compile(gpa, .init(pattern), options.engine(null)) };
     }
 
+    /// Whether `compile` accepts `pattern`, refused with the same error, at a fraction of the
+    /// cost: nothing that only a search needs is built.
+    pub fn check(gpa: std.mem.Allocator, pattern: []const u8, options: Options) CompileError!void {
+        if (Supported.outsideDialect(pattern, options) != null) return error.Unsupported;
+        return spectra.Regex.check(gpa, .init(pattern), options.engine(null));
+    }
+
     pub fn deinit(re: *Regex) void {
         re.inner.deinit();
         re.* = undefined;

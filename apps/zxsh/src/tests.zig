@@ -14191,6 +14191,92 @@ test "a Result destination outside the frame fails verification inside a recover
     }
 }
 
+test "the verifier checks each distinct regex constant and releases its scratch" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let a = rx\"(?u)^\\w+$\"\nlet b = rx\"(?u)^\\w+$\"\nlet c = rx\"[a-c]\"\n");
+    try testing.expectEqual(verify.Result.ok, try verify.verify(testing.allocator, p));
+    const last = for (p.strings, 0..) |text, i| {
+        if (std.mem.eql(u8, text, "[a-c]")) break i;
+    } else return error.TestUnexpectedResult;
+    const strings = try arena.dupe([]const u8, p.strings);
+    strings[last] = "(?u)^\\w+$(";
+    var malformed = p;
+    malformed.strings = strings;
+    switch (try verify.verify(testing.allocator, malformed)) {
+        .ok => return error.TestUnexpectedResult,
+        .failed => |failure| try testing.expectEqualStrings("bad regex pattern", failure.reason),
+    }
+}
+
+test "the verifier revisits a loop head reached later without a written slot" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // The slot read at the loop head is the last of several words of slots.
+    var slots: [131]ir.Type = @splat(.int);
+    slots[0] = .bool;
+    var code = [_]ir.Inst{
+        .{ .op = .const_bool, .a = 0, .b = 1 },
+        .{ .op = .branch, .a = 0, .b = 2, .c = 5 },
+        .{ .op = .const_int, .a = 130, .b = 0 },
+        .{ .op = .copy, .a = 1, .b = 130 },
+        .{ .op = .branch, .a = 0, .b = 3, .c = 7 },
+        .{ .op = .const_int, .a = 130, .b = 0 },
+        .{ .op = .jump, .a = 3 },
+        .{ .op = .halt, .a = ir.none },
+    };
+    const p = try entryProgram(arena, &slots, &code, &.{1});
+    try testing.expectEqual(verify.Result.ok, try verify.verify(testing.allocator, p));
+    code[5].a = 129;
+    switch (try verify.verify(testing.allocator, p)) {
+        .ok => return error.TestUnexpectedResult,
+        .failed => |failure| {
+            try testing.expectEqualStrings("a slot is read before it is written on some path", failure.reason);
+            try testing.expectEqual(@as(u32, 3), failure.inst);
+        },
+    }
+}
+
+test "the verifier rejects an effect that only a later worker reaches" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\proc shared(n: Int) [] -> Int { n + 1 }
+        \\proc other(n: Int) [] -> Int { shared(n) + 2 }
+        \\let a = [1, 2] |> par-map(jobs: 2) { |n| shared(n) }
+        \\let b = [1, 2] |> par-map(jobs: 2) { |n| other(n) + shared(n) }
+        \\
+    );
+    var workers: usize = 0;
+    for (p.functions) |f| workers += @intFromBool(f.worker_slots != null);
+    try testing.expectEqual(@as(usize, 2), workers);
+    try testing.expectEqual(verify.Result.ok, try verify.verify(testing.allocator, p));
+    for ([_][]const u8{ "shared", "other" }, [_]usize{ 0, 1 }) |name, refused| {
+        var m = try Mutable.init(arena, p);
+        const function: u32 = for (m.functions, 0..) |f, i| {
+            if (std.mem.eql(u8, f.name, name)) break @intCast(i);
+        } else return error.TestUnexpectedResult;
+        const add = m.find(function, .add);
+        m.code[add] = .{ .op = .exit, .a = 0, .span = m.code[add].span };
+        var seen: usize = 0;
+        const worker = for (m.functions, 0..) |f, i| {
+            if (f.worker_slots == null) continue;
+            if (seen == refused) break i;
+            seen += 1;
+        } else return error.TestUnexpectedResult;
+        switch (try verify.verify(testing.allocator, m.program())) {
+            .ok => return error.TestUnexpectedResult,
+            .failed => |failure| {
+                try testing.expectEqualStrings("worker has effects outside its evaluator", failure.reason);
+                try testing.expectEqual(worker, failure.function);
+            },
+        }
+    }
+}
+
 test "the verifier rejects a malformed regex constant" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -16905,11 +16991,14 @@ test "Linux CLI handles legacy head option captures under an address-space cap" 
         \\
     });
     const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // The cap stays within 10 MB of what startup needs. A worker thread's 17 MB
+    // stack never fits there; where it just fits, none is left for the main stack.
     const result = try std.process.run(arena, testing.io, .{
         .argv = &.{ "/bin/sh", "-c",
             \\ulimit -c 0
             \\if ! (ulimit -v 100000); then exit 77; fi
-            \\for limit in 50000 100000 150000 200000 250000 300000 350000 400000 450000 500000; do
+            \\limit=50000
+            \\while [ "$limit" -le 500000 ]; do
             \\  if timeout -k 1 2 /bin/sh -c 'ulimit -v "$1" && exec "$2" startup.xsh' sh "$limit" "$1" >/dev/null 2>&1; then
             \\    ulimit -v "$((limit + 8000))" || exit
             \\    for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -16917,6 +17006,7 @@ test "Linux CLI handles legacy head option captures under an address-space cap" 
             \\    done
             \\    exit 0
             \\  fi
+            \\  limit=$((limit + 2000))
             \\done
             \\exit 1
         , "sh", candidate },

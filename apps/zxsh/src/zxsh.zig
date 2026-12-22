@@ -330,7 +330,8 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         prep_profile.current.rss_after_lower_kib = prep_profile.currentRssKib();
     }
     const verify_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
-    switch (try verify.verify(arena, lowered)) {
+    // The arena never returns freed memory, so the verifier's scratch comes from its own pages.
+    switch (try verify.verify(std.heap.page_allocator, lowered)) {
         .ok => {},
         .failed => |f| {
             std.log.err("indexed program failed verification: function {d}, instruction {d}: {s}", .{ f.function, f.inst, f.reason });
