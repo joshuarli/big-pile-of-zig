@@ -66,7 +66,7 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
             return fail(index, f.code.len - 1, "control falls off the end of the function");
         }
         for (0..f.code.len) |ii| {
-            if (try checkInst(&patterns, p, f, ii, typed_errors, opaque_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
+            if (try checkInst(&patterns, &p, &f, ii, typed_errors, opaque_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
         }
         if (try cleanupScopes(&flow, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (deferTemporaryUse(p, f)) |at| return fail(index, at, "defer temporary used outside its action");
@@ -817,65 +817,65 @@ const Patterns = struct {
 };
 
 const Slots = struct {
-    p: ir.Program,
-    f: ir.Function,
+    p: *const ir.Program,
+    f: *const ir.Function,
     typed_errors: []const bool,
 
-    fn valid(self: Slots, slot: u32) bool {
+    fn valid(self: *const Slots, slot: u32) bool {
         return slot < self.f.slots.len;
     }
 
-    fn is(self: Slots, slot: u32, t: ir.Type) bool {
+    fn is(self: *const Slots, slot: u32, t: ir.Type) bool {
         return self.valid(slot) and self.p.slot_types[self.f.slots.start + slot] == t;
     }
 
-    fn signedOperand(self: Slots, slot: u32) bool {
+    fn signedOperand(self: *const Slots, slot: u32) bool {
         return self.table().integerBase(self.typeOf(slot) orelse return false) == .int;
     }
 
-    fn integer(self: Slots, slot: u32) bool {
+    fn integer(self: *const Slots, slot: u32) bool {
         const base = self.table().integerBase(self.typeOf(slot) orelse return false);
         return base == .int or base == .uint;
     }
 
-    fn typeOf(self: Slots, slot: u32) ?ir.Type {
+    fn typeOf(self: *const Slots, slot: u32) ?ir.Type {
         if (!self.valid(slot)) return null;
         return self.p.slot_types[self.f.slots.start + slot];
     }
 
-    fn unitResult(self: Slots, slot: u32) bool {
+    fn unitResult(self: *const Slots, slot: u32) bool {
         const t = self.typeOf(slot) orelse return false;
         const descriptor = self.table().desc(t);
         return descriptor == .result and descriptor.result == .unit;
     }
 
-    fn list(self: Slots, slot: u32) bool {
+    fn list(self: *const Slots, slot: u32) bool {
         const t = self.typeOf(slot) orelse return false;
         return self.table().isList(t);
     }
 
-    fn table(self: Slots) ir.types.View {
+    fn table(self: *const Slots) ir.types.View {
         return .{ .descs = self.p.types, .typed_errors = self.typed_errors };
     }
 
     /// The item type of the list in `slot`, which `list` accepted.
-    fn item(self: Slots, slot: u32) ir.Type {
+    fn item(self: *const Slots, slot: u32) ir.Type {
         return self.table().item(self.typeOf(slot).?);
     }
 
-    fn scalar(self: Slots, slot: u32) bool {
+    fn scalar(self: *const Slots, slot: u32) bool {
         const t = self.typeOf(slot) orelse return false;
         return self.table().isDisplayable(t);
     }
 
     /// Whether a value of the slot's type may be stored where `want` is
     /// expected: the same type, or `T` or `Null` into a `T?`.
-    fn flows(self: Slots, slot: u32, want: ir.Type) bool {
+    fn flows(self: *const Slots, slot: u32, want: ir.Type) bool {
         const t = self.typeOf(slot) orelse return false;
         return self.table().desc(t) != .stream and self.table().desc(want) != .stream and self.table().assignable(t, want);
     }
 
-    fn argument(self: Slots, slot: u32, want: ir.Type) bool {
+    fn argument(self: *const Slots, slot: u32, want: ir.Type) bool {
         if (want == .unit) return self.is(slot, .unit);
         if (self.table().desc(want) == .stream) return self.is(slot, want);
         return self.flows(slot, want);
@@ -884,7 +884,7 @@ const Slots = struct {
     /// Whether `==` and assertion reports apply to the two slots: the
     /// shared equality relation over their types, excluding Null beside
     /// Null and function references.
-    fn comparable(self: Slots, a: u32, b: u32) bool {
+    fn comparable(self: *const Slots, a: u32, b: u32) bool {
         const ta = self.typeOf(a) orelse return false;
         const tb = self.typeOf(b) orelse return false;
         if (ta == .null and tb == .null) return false;
@@ -904,14 +904,14 @@ fn recordShape(table: ir.types.View, ty: ir.Type, expected: []const ir.types.Fie
     return true;
 }
 
-fn operands(p: ir.Program, index: u32) ?[]const u32 {
+fn operands(p: *const ir.Program, index: u32) ?[]const u32 {
     if (index >= p.extra.len) return null;
     const count = p.extra[index];
     if (count > p.extra.len - index - 1) return null;
     return p.extra[index + 1 ..][0..count];
 }
 
-fn insideDeferRange(p: ir.Program, f: ir.Function, offset: usize) bool {
+fn insideDeferRange(p: *const ir.Program, f: *const ir.Function, offset: usize) bool {
     const code = p.code[f.code.start..f.code.end()];
     for (code) |inst| if (inst.op == .defer_register and offset >= inst.a and offset <= inst.b) return true;
     return false;
@@ -935,13 +935,14 @@ fn isAssertionFamily(view: ir.types.View, id: u32) bool {
 }
 
 /// One function per opcode: a shared body needs a 423 KiB stack frame, and every call probes each of its pages.
-fn checkInst(patterns: *Patterns, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, opaque_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
+/// They take pointers: a `Program` is hundreds of bytes, and this runs once per instruction.
+fn checkInst(patterns: *Patterns, p: *const ir.Program, f: *const ir.Function, offset: usize, typed_errors: []const bool, opaque_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
     return switch (p.code[f.code.start + offset].op) {
         inline else => |op| @call(.never_inline, checkOp, .{ op, patterns, p, f, offset, typed_errors, opaque_references, nominal_references }),
     };
 }
 
-fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, opaque_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
+fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f: *const ir.Function, offset: usize, typed_errors: []const bool, opaque_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
     const inst = p.code[f.code.start + offset];
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
@@ -2819,7 +2820,7 @@ fn cliFieldType(table: ir.types.View, ty: ir.Type) bool {
 
 /// Whether `f` may access global `g`. The entry function accesses globals
 /// in program order and captures none.
-fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
+fn captured(p: *const ir.Program, f: *const ir.Function, g: u32) bool {
     if (f.kind == .entry) return true;
     return std.mem.indexOfScalar(u32, p.captures[f.captures.start..][0..f.captures.len], g) != null;
 }
@@ -2830,7 +2831,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
     return switch (inst.op) {
         .glob_literal => &.{},
         .path_resolve => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
-        .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
+        .stream_open => if (inst.d == ir.none) &.{} else operands(&p, inst.d).?,
         .register_hook => &.{},
         .scope_enter => blk: {
             if (inst.b == 0 and inst.d == ir.none) break :blk &.{};
@@ -2840,7 +2841,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
         .check_global_write => &.{},
         .cli_call => blk: {
             var len: usize = 0;
-            for (operands(p, inst.b).?) |slot| if (slot != ir.none) {
+            for (operands(&p, inst.b).?) |slot| if (slot != ir.none) {
                 buffer[len] = slot;
                 len += 1;
             };
@@ -2866,11 +2867,11 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .pure_call, .proc_call, .closed_call => operands(p, inst.b).?,
+        .pure_call, .proc_call, .closed_call => operands(&p, inst.b).?,
         .retry_attempt => blk: {
             buffer[0] = inst.a;
             var len: usize = 1;
-            for (operands(p, inst.b).?) |slot| if (slot != ir.none) {
+            for (operands(&p, inst.b).?) |slot| if (slot != ir.none) {
                 buffer[len] = slot;
                 len += 1;
             };
@@ -2912,7 +2913,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             break :blk buffer[0..2];
         },
         .float_format_number, .str_transform => blk: {
-            const args = operands(p, inst.c).?;
+            const args = operands(&p, inst.c).?;
             buffer[0] = inst.b;
             var count: usize = 1;
             for (args) |arg| {
@@ -2929,14 +2930,14 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             break :blk buffer[0..2];
         },
         .str_replace => blk: {
-            const args = operands(p, inst.c).?;
+            const args = operands(&p, inst.c).?;
             buffer[0] = inst.b;
             buffer[1] = args[0];
             buffer[2] = args[1];
             break :blk buffer[0..3];
         },
         .str_split, .str_find => blk: {
-            const args = operands(p, inst.c).?;
+            const args = operands(&p, inst.c).?;
             buffer[0] = inst.b;
             buffer[1] = args[0];
             if (args[1] == ir.none) break :blk buffer[0..2];
@@ -2944,7 +2945,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             break :blk buffer[0..3];
         },
         .sqlite_execute, .sqlite_query => blk: {
-            const args = operands(p, inst.c).?;
+            const args = operands(&p, inst.c).?;
             buffer[0] = inst.b;
             buffer[1] = args[0];
             if (args[1] == ir.none) break :blk buffer[0..2];
@@ -2997,7 +2998,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             break :blk buffer[0..1];
         },
         .module_call => blk: {
-            const args = operands(p, inst.c).?;
+            const args = operands(&p, inst.c).?;
             buffer[0] = inst.b;
             var count: usize = 1;
             for (args[3..]) |arg| if (arg != ir.none) {
@@ -3092,14 +3093,14 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .list_new, .list_set, .map_set, .map_push, .map_remove, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
+        .list_new, .list_set, .map_set, .map_push, .map_remove, .field_set, .map_new, .record_new, .path_interpolate => operands(&p, inst.b).?,
         .test_temp, .test_script, .test_script_io, .reduce_options, .batch_limits, .batch_push, .host_call, .process_command => blk: {
             var n: usize = 0;
             if (inst.op == .batch_push) {
                 buffer[0] = inst.a;
                 n = 1;
             }
-            for (operands(p, inst.b).?) |arg| {
+            for (operands(&p, inst.b).?) |arg| {
                 if (arg == ir.none) continue;
                 buffer[n] = arg;
                 n += 1;
@@ -3130,12 +3131,12 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
-        .call, .enum_new => operands(p, inst.c).?,
-        .typed_error_new => operands(p, inst.b).?,
-        .print => operands(p, inst.b).?,
-        .run => operands(p, inst.a).?,
-        .run_capture, .run_pipeline_capture, .run_stream => operands(p, inst.b).?,
-        .spawn, .process_call => operands(p, inst.b).?,
+        .call, .enum_new => operands(&p, inst.c).?,
+        .typed_error_new => operands(&p, inst.b).?,
+        .print => operands(&p, inst.b).?,
+        .run => operands(&p, inst.a).?,
+        .run_capture, .run_pipeline_capture, .run_stream => operands(&p, inst.b).?,
+        .spawn, .process_call => operands(&p, inst.b).?,
         .spawn_operand_check => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
