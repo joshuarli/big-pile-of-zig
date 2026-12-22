@@ -1077,10 +1077,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const payload = if (signature.fallible) switch (view.desc(result)) {
                 .result => |item| if (signature.failure == .untyped) item else return "bad host call result",
                 .typed_result => |typed| if (signature.failure.matches(view, typed.failure)) typed.item else return "bad host call result",
-                .stream => switch (call) {
-                    .fs_files, .fs_children, .fs_walk => result,
-                    else => return "bad host call result",
-                },
+                .stream => if (host.streamCall(call)) result else return "bad host call result",
                 else => return "bad host call result",
             } else result;
             if ((pure and signature.forbidsPure()) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad host call";

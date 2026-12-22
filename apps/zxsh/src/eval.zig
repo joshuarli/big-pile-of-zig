@@ -3125,7 +3125,7 @@ const Machine = struct {
                 .stream => {},
                 .process_handle => |handle| {
                     const signal = shutdown.primary.load(.acquire);
-                    self.stopHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), 150);
+                    self.dropHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), 150);
                 },
                 .net_job => |job| self.dropNetJob(job),
                 .tcp_listener, .tcp_connection => |socket| if (builtin.os.tag == .linux) socket.close(self.heap),
@@ -3427,7 +3427,7 @@ const Machine = struct {
                 handle.refs -= 1;
                 if (handle.refs == 0) {
                     const signal = shutdown.primary.load(.acquire);
-                    self.stopHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
+                    self.dropHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
                     if (handle.accept) |accept| self.release(.{ .str = accept.target });
                     self.freeHandleDescription(handle.command, handle.argv);
                     self.heap.destroy(handle);
@@ -4138,7 +4138,7 @@ const Machine = struct {
             },
             .process_handle => |handle| blk: {
                 if (self.shares_resources) break :blk share(value);
-                if (self.exporting) self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), 150);
+                if (self.exporting) self.dropHandle(handle, @intFromEnum(std.posix.SIG.TERM), 150);
                 const description = try self.dupeHandleDescription(handle.command, handle.argv);
                 errdefer self.freeHandleDescription(description.command, description.argv);
                 const copy = try self.heap.create(ProcessHandle);
@@ -8805,7 +8805,7 @@ const Machine = struct {
             .failure => |failure| return failure,
         };
         const view: ir.types.View = .{ .descs = self.p.types };
-        const fields = view.desc(view.desc(view.desc(result_type).result).stream).record;
+        const fields = view.desc(view.desc(directoryStreamType(view, result_type)).stream).record;
         const records = try self.newList(&.{}, sources.len);
         var own_records = true;
         defer if (own_records) self.release(.{ .list = records });
@@ -12740,7 +12740,7 @@ const Machine = struct {
                 const text = std.fmt.bufPrint(&buffer, "{d}", .{pid}) catch unreachable;
                 try self.linuxFakeLog(fake, "open_files", &.{.{ .name = "pid", .value = .{ .text = text } }}, span);
                 const view: ir.types.View = .{ .descs = self.p.types };
-                const fields = view.desc(view.desc(view.desc(result_type).result).stream).record;
+                const fields = view.desc(view.desc(directoryStreamType(view, result_type)).stream).record;
                 const entry: Slot = .{ .record = try self.newRecord(fields, &.{ literal("w"), literal("xsh"), .none, .{ .int = 1 }, literal("1"), .{ .int = 0 }, literal(""), .{ .path = .{ .bytes = "/tmp/xsh.log", .obj = null } }, .{ .int = pid }, literal(""), literal(""), literal("file") }) };
                 defer self.release(entry);
                 const records = try self.newList(&.{&.{entry}}, 0);
@@ -12893,7 +12893,7 @@ const Machine = struct {
 
     fn streamRecordFields(self: *Machine, result_type: ir.Type) []const ir.types.Field {
         const view: ir.types.View = .{ .descs = self.p.types };
-        return view.desc(view.desc(view.desc(result_type).result).stream).record;
+        return view.desc(view.desc(directoryStreamType(view, result_type)).stream).record;
     }
 
     fn linuxFakeStream(self: *Machine, items: []const Slot, span: u32) Error!Slot {
@@ -16166,6 +16166,8 @@ const Machine = struct {
                 return local[0];
             },
             .process_threads => return self.openThreads(args.optionalInt(0), result_type, span),
+            .process_stats => return self.processStats(scratch, args.int(0), result_type, span),
+            .process_port, .process_ports => return self.processPorts(scratch, call, args, result_type, span),
             .process_rlimit, .process_rlimits, .process_set_rlimit => return self.resourceLimitCall(scratch, call, args, result_type, span),
             .process_affinity, .process_set_affinity, .process_scheduler, .process_set_scheduler, .process_scheduler_priorities, .process_io_priority, .process_set_io_priority => return self.schedulingCall(scratch, call, args, result_type, span),
             .io_write_stderr_bytes => {
@@ -21675,7 +21677,7 @@ const Machine = struct {
         var cursor = self.live_handles.first;
         while (cursor) |node| : (cursor = node.next) {
             const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
-            if (!handle.hook_owned) Relay.relay(&handle.relay, handle.child.?.status);
+            if (!handle.hook_owned and !handle.detached) Relay.relay(&handle.relay, handle.child.?.status);
         }
         cursor = self.live_process_lines.first;
         while (cursor) |node| : (cursor = node.next) {
@@ -23052,7 +23054,13 @@ const Machine = struct {
                         return err;
                     };
                     try self.traceReturned();
-                    self.store(&s[inst.a], result);
+                    const opened = host_api.streamCall(call) and self.p.types[@intFromEnum(result_type)] == .stream;
+                    if (opened and result == .result_fail) return self.failDirectory(result, inst.span);
+                    self.store(&s[inst.a], if (opened and result == .result_ok) stream: {
+                        const stream = share(result.result_ok.?.value);
+                        self.release(result);
+                        break :stream stream;
+                    } else result);
                 },
                 .fs_root_metadata, .fs_root_readlink => {
                     const result_type = self.p.slot_types[f.slots.start + inst.a];
@@ -25581,7 +25589,7 @@ const Machine = struct {
         return process.CpuScope.prepare(std.heap.page_allocator, self.arena, self.host.io, self.host.env.get("XSH_CGROUP_ROOT"), percent orelse return .{ .ready = null }, prefix);
     }
 
-    fn spawnChild(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired})!void {
+    fn spawnChild(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
         const items = self.operands(inst.b);
         if (inst.c == ir.none) return self.commandPlan(s, inst, items[0], null);
         const flags: ir.RunFlags = @bitCast(inst.c);
@@ -25885,10 +25893,34 @@ const Machine = struct {
         if (child.status.pgid != null and (handle.relay.signal != 0 or self.shutdown_handled)) child.status.sendGroupKill();
     }
 
+    /// Ends ownership of a handle nothing refers to any more.
+    fn dropHandle(self: *Machine, handle: *ProcessHandle, signal: u8, grace_ms: u64) void {
+        if (handle.detached) self.releaseDetached(handle) else self.stopHandle(handle, signal, grace_ms);
+    }
+
+    /// A detached child outlives its handle. A background thread writes any
+    /// input the child has not taken yet and reaps it.
+    fn releaseDetached(self: *Machine, handle: *ProcessHandle) void {
+        const child = &(handle.child orelse return);
+        if (child.tryWait() != null) return self.finishHandle(handle);
+        const pending = if (handle.input) |input| input.bytes.bytes[input.written..] else "";
+        child.releaseToReaper(pending) catch child.deinit(self.host.io);
+        handle.child = null;
+        self.clearSpawnInput(handle);
+        handle.unlink();
+        if (handle.clock) |clock| clock.removeWorkerGroup(&handle.group);
+        self.settleObservation(handle);
+    }
+
     fn stopLiveHandles(self: *Machine) void {
         var cursor = self.live_handles.first;
-        while (cursor) |node| : (cursor = node.next) {
+        while (cursor) |node| {
+            cursor = node.next;
             const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
+            if (handle.detached) {
+                self.releaseDetached(handle);
+                continue;
+            }
             Relay.relay(&handle.relay, handle.child.?.status);
         }
         while (self.live_handles.first) |node| {
@@ -26275,6 +26307,73 @@ const Machine = struct {
         }
     }
 
+    fn processStats(self: *Machine, scratch: std.mem.Allocator, pid: i64, result_type: ir.Type, span: u32) Error!Slot {
+        if (pid <= 0 or pid > std.math.maxInt(i32)) return self.failureValue("pid must be a positive process id", "pid-range", span);
+        if (comptime builtin.os.tag != .linux) return self.failureValue("process.stats requires Linux", "unsupported-platform", span);
+        const use = host_process.linuxMemoryUse(scratch, @intCast(pid)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BadCount => return self.failureValue("invalid digit found in string", "process-stats", span),
+            error.ProcessMissing => {
+                const failure = try self.failureValue("process does not exist", "process-missing", span);
+                self.setHostFailureErrno(failure.result_fail, @backingInt(std.posix.E.NOENT));
+                return failure;
+            },
+        };
+        return self.rootObservationRecord(result_type, &.{ .{ .int = use.rss_kb }, .{ .int = use.vsz_kb } });
+    }
+
+    fn processPorts(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const operand = args.optionalInt(0);
+        const one_port = call == .process_port;
+        if (operand) |value| {
+            if (one_port and (value <= 0 or value > std.math.maxInt(u16))) return self.failureValue("port must be between 1 and 65535", "port-range", span);
+            if (value <= 0 or value > std.math.maxInt(i32)) return self.failureValue("pid must be a positive process id", "pid-range", span);
+        }
+        if (comptime builtin.os.tag != .linux) return self.failureValue("process.ports requires Linux", "unsupported-platform", span);
+        const rows = switch (try host_process.linuxPortRows(
+            scratch,
+            self.host.io,
+            if (one_port) @intCast(operand.?) else null,
+            if (one_port or operand == null) null else @intCast(operand.?),
+        )) {
+            .rows => |rows| rows,
+            .errno => |code| return self.hostFailure("process-port", null, code, span),
+            .message => |message| return self.failureValue(message, "process-port", span),
+            .boot_errno => |code| return self.hostFailure("process-list", null, code, span),
+            .boot_message => |message| return self.failureValue(message, "process-list", span),
+        };
+        const fields = self.streamRecordFields(result_type);
+        const records = try self.newList(&.{}, rows.len);
+        errdefer self.release(.{ .list = records });
+        for (rows) |row| {
+            const socket = row.socket;
+            const texts = [_][]const u8{
+                row.owner.argv,                                                         row.owner.argv0,       row.owner.command,
+                try socketEndpoint(scratch, socket.local_address, socket.local_port),   socket.local_address,  socket.protocol,
+                try socketEndpoint(scratch, socket.remote_address, socket.remote_port), socket.remote_address, socket.state,
+                row.owner.user,
+            };
+            var owned: [texts.len]Slot = @splat(.none);
+            defer for (owned) |value| self.release(value);
+            for (texts, &owned) |text, *value| value.* = try self.ownStr(try self.heap.dupe(u8, text));
+            records.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{
+                owned[0],                         owned[1],                  owned[2], .{ .int = row.fd }, .{ .int = row.inode }, owned[3],                       owned[4], .{ .int = socket.local_port },
+                .{ .int = row.owner.parent_pid }, .{ .int = row.owner.pid }, owned[5], owned[6],           owned[7],              .{ .int = socket.remote_port }, owned[8], .{ .int = row.owner.uid },
+                owned[9],
+            }) });
+        }
+        const cursor = try self.heap.create(StreamCursor);
+        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
+        return self.successValue(.{ .stream = cursor });
+    }
+
+    fn socketEndpoint(scratch: std.mem.Allocator, address: []const u8, port: u16) error{OutOfMemory}![]const u8 {
+        const v6 = std.mem.indexOfScalar(u8, address, ':') != null;
+        const open: []const u8, const close: []const u8 = if (v6) .{ "[", "]" } else .{ "", "" };
+        if (port == 0) return std.fmt.allocPrint(scratch, "{s}{s}{s}:*", .{ open, address, close });
+        return std.fmt.allocPrint(scratch, "{s}{s}{s}:{d}", .{ open, address, close, port });
+    }
+
     fn openThreads(self: *Machine, pid: ?i64, result_type: ir.Type, span: u32) Error!Slot {
         if (pid) |id| if (id <= 0 or id > std.math.maxInt(i32)) return self.failureValue("pid must be a positive process id", "pid-range", span);
         if (comptime builtin.os.tag != .linux) return self.failureValue("process.threads requires Linux", "unsupported-platform", span);
@@ -26350,7 +26449,7 @@ const Machine = struct {
         }) };
     }
 
-    fn commandPlan(self: *Machine, s: []Slot, inst: ir.Inst, plan: u32, background: ?ir.Type) (Error || error{Failed, WithinExpired})!void {
+    fn commandPlan(self: *Machine, s: []Slot, inst: ir.Inst, plan: u32, background: ?ir.Type) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
         const values = s[plan].command.items.items;
         const target = commandWordBytes(values[0]);
         const words = values[1].list.items.items;
@@ -26634,7 +26733,7 @@ const Machine = struct {
         self.store(&s[inst.a], try self.successValue(try self.singleStatus(target, status, null)));
     }
 
-    fn measureCommand(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired })!Slot {
+    fn measureCommand(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         var local = [_]Slot{ .none, args.get(0).? };
         const quiet = args.flag(1, false);
         const before = childCpuNs();
@@ -26668,7 +26767,14 @@ const Machine = struct {
         return seconds +| @as(i64, @intCast(value.usec)) *| std.time.ns_per_us;
     }
 
-    fn openCommandPlanFile(self: *Machine, s: []Slot, inst: ir.Inst, path: []const u8, flags: std.c.O) Error!?std.Io.File {
+    fn setBlocking(fd: std.posix.fd_t) std.posix.E {
+        const flags = std.c.fcntl(fd, std.c.F.GETFL);
+        if (flags < 0) return std.posix.errno(flags);
+        const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
+        return std.posix.errno(std.c.fcntl(fd, std.c.F.SETFL, flags & ~nonblocking));
+    }
+
+    fn openCommandPlanFile(self: *Machine, s: []Slot, inst: ir.Inst, path: []const u8, flags: std.c.O) (Error || error{ Failed, WithinExpired, ShutdownPending })!?std.Io.File {
         switch (try self.openRedirect(path, flags)) {
             .fd => |fd| return .{ .handle = fd, .flags = .{ .nonblocking = false } },
             .errno => |code| {
@@ -26677,15 +26783,67 @@ const Machine = struct {
                 self.store(&s[inst.a], try self.failureValue(message, "redirection", inst.span));
                 return null;
             },
+            .changed => {
+                self.store(&s[inst.a], try self.failureValue(changed_fifo, "redirection", inst.span));
+                return null;
+            },
         }
     }
 
-    fn openRedirect(self: *Machine, path: []const u8, flags: std.c.O) Error!HostOpened {
+    const changed_fifo = "output FIFO changed while waiting for a reader";
+    const Redirect = union(enum) { fd: std.posix.fd_t, errno: std.posix.E, changed };
+
+    fn openRedirect(self: *Machine, path: []const u8, flags: std.c.O) (Error || error{ Failed, WithinExpired, ShutdownPending })!Redirect {
         const resolved = try self.scopedPath(path);
         defer resolved.deinit(self.heap);
         const name = try self.heap.dupeSentinel(u8, resolved.bytes, 0);
         defer self.heap.free(name);
-        return openPlanRedirection(name, flags);
+        if (builtin.os.tag == .linux and flags.ACCMODE == .WRONLY) switch (hostStat(-1, name, true)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO) return self.openOutputFifo(name, flags, stat),
+            .errno => {},
+        };
+        return switch (openPlanRedirection(name, flags)) {
+            .fd => |fd| .{ .fd = fd },
+            .errno => |code| .{ .errno = code },
+        };
+    }
+
+    /// A blocking open would ignore signals and deadlines until a reader
+    /// arrives, so poll for one. Neither create nor truncate a file that
+    /// replaces the FIFO meanwhile.
+    fn openOutputFifo(self: *Machine, path: [:0]const u8, flags: std.c.O, first: HostStat) (Error || error{ Failed, WithinExpired, ShutdownPending })!Redirect {
+        const same = struct {
+            fn fifo(a: HostStat, b: HostStat) bool {
+                return a.mode & std.posix.S.IFMT == std.posix.S.IFIFO and a.dev == b.dev and a.ino == b.ino;
+            }
+        }.fifo;
+        while (true) {
+            try self.checkInputWait();
+            switch (hostStat(-1, path, true)) {
+                .stat => |stat| if (!same(stat, first)) return .changed,
+                .errno => |code| return .{ .errno = code },
+            }
+            switch (hostOpen(path, .{ .ACCMODE = .WRONLY, .APPEND = flags.APPEND, .NONBLOCK = true, .NOCTTY = true, .CLOEXEC = true }, 0)) {
+                .fd => |fd| {
+                    errdefer _ = std.c.close(fd);
+                    const code: std.posix.E = switch (hostStat(fd, null, true)) {
+                        .stat => |stat| if (same(stat, first)) setBlocking(fd) else {
+                            _ = std.c.close(fd);
+                            return .changed;
+                        },
+                        .errno => |failed| failed,
+                    };
+                    if (code != .SUCCESS) {
+                        _ = std.c.close(fd);
+                        return .{ .errno = code };
+                    }
+                    try self.checkInputWait();
+                    return .{ .fd = fd };
+                },
+                .errno => |code| if (code != .NXIO) return .{ .errno = code },
+            }
+            try self.host.io.sleep(.fromMilliseconds(2), .awake);
+        }
     }
 
     fn openPlanRedirection(path: [:0]const u8, flags: std.c.O) HostOpened {
@@ -27006,7 +27164,7 @@ const Machine = struct {
         term: process.Term = undefined,
     };
 
-    fn runPipelineCapture(self: *Machine, s: []Slot, inst: ir.Inst, result_type: ir.Type) (Error || error{Failed, WithinExpired})!void {
+    fn runPipelineCapture(self: *Machine, s: []Slot, inst: ir.Inst, result_type: ir.Type) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
         const trace = self.host.trace orelse return self.executePipeline(s, inst, result_type, null);
         const span = self.p.spans[inst.span];
         var event: PipelineTrace = .{ .start = try trace.child("pipeline.enter", "pipeline", "run.pipeline", self.host.source, span, self.traceParent(), .none) };
@@ -27036,7 +27194,7 @@ const Machine = struct {
         });
     }
 
-    fn executePipeline(self: *Machine, s: []Slot, inst: ir.Inst, result_type: ir.Type, event: ?*PipelineTrace) (Error || error{Failed, WithinExpired})!void {
+    fn executePipeline(self: *Machine, s: []Slot, inst: ir.Inst, result_type: ir.Type, event: ?*PipelineTrace) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
         const io = self.host.io;
         const statement = inst.d == ir.none;
         const kind: ir.RunForm = if (statement) .bytes else @enumFromInt(inst.d);
@@ -27317,7 +27475,7 @@ const Machine = struct {
         }, target);
     }
 
-    fn runProcess(self: *Machine, s: []Slot, inst: ir.Inst, form: ?ir.RunForm, result_type: ir.Type) (Error || error{Failed, WithinExpired})!void {
+    fn runProcess(self: *Machine, s: []Slot, inst: ir.Inst, form: ?ir.RunForm, result_type: ir.Type) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
         const io = self.host.io;
         const flags: ir.RunFlags = @bitCast(if (form == null) inst.b else inst.c);
         const items = self.operands(if (form == null) inst.a else inst.b);
@@ -27692,7 +27850,7 @@ const Machine = struct {
         return self.fail(.{ .process = .{ .kind = "redirection", .message = try osErrorMessage(self.arena, code), .span = span } });
     }
 
-    fn openCommandRedirect(self: *Machine, path: []const u8, mode: ir.RunFlags.Redirect, span: u32, started: ?RuntimeTrace.Start, target: []const u8) (Error || error{Failed})!std.Io.File {
+    fn openCommandRedirect(self: *Machine, path: []const u8, mode: ir.RunFlags.Redirect, span: u32, started: ?RuntimeTrace.Start, target: []const u8) (Error || error{ Failed, WithinExpired, ShutdownPending })!std.Io.File {
         const file = self.openRunRedirection(path, mode, span, null) catch |err| {
             if (err == error.Failed) if (started) |start| {
                 const failure = self.failure.?.process;
@@ -27705,12 +27863,16 @@ const Machine = struct {
         return file.?;
     }
 
-    fn openRunRedirection(self: *Machine, path: []const u8, mode: ir.RunFlags.Redirect, span: u32, result: ?*Slot) (Error || error{Failed})!?std.Io.File {
+    fn openRunRedirection(self: *Machine, path: []const u8, mode: ir.RunFlags.Redirect, span: u32, result: ?*Slot) (Error || error{ Failed, WithinExpired, ShutdownPending })!?std.Io.File {
         const flags: std.c.O = if (mode == .none) .{ .ACCMODE = .RDONLY } else redirectionFlags(mode == .append);
-        return switch (try self.openRedirect(path, flags)) {
+        const opened = try self.openRedirect(path, flags);
+        return switch (opened) {
             .fd => |fd| .{ .handle = fd, .flags = .{ .nonblocking = false } },
-            .errno => |code| failed: {
-                const message = try osErrorMessage(self.arena, code);
+            .errno, .changed => failed: {
+                const message = switch (opened) {
+                    .errno => |code| try osErrorMessage(self.arena, code),
+                    else => changed_fifo,
+                };
                 if (result) |slot| {
                     self.store(slot, try self.failureValue(message, "redirection", span));
                     break :failed null;

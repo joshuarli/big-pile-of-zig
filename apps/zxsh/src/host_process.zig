@@ -606,6 +606,273 @@ pub const Threads = struct {
     }
 };
 
+/// Resident and virtual size in KiB, or -1 each where procfs shows no counts.
+pub const MemoryUse = struct { rss_kb: i64 = -1, vsz_kb: i64 = -1 };
+
+pub fn linuxMemoryUse(arena: std.mem.Allocator, pid: i32) error{ OutOfMemory, BadCount, ProcessMissing }!MemoryUse {
+    var buffer: [32]u8 = undefined;
+    const path = std.fmt.bufPrint(&buffer, "/proc/{d}/statm", .{pid}) catch unreachable;
+    const text = switch (try readProcFile(arena, std.posix.AT.FDCWD, path, 4096)) {
+        .text => |text| text,
+        // A missing statm means a missing process only while procfs itself
+        // is mounted and the process directory is gone too.
+        .errno => |code| return if (code == .NOENT and procEntry("/proc/self") == .SUCCESS and switch (procEntry(path[0 .. path.len - "/statm".len])) {
+            .NOENT, .SRCH => true,
+            else => false,
+        }) error.ProcessMissing else .{},
+        .too_large => return .{},
+    };
+    return parseMemoryUse(text, @intCast(std.heap.pageSize() / 1024));
+}
+
+fn parseMemoryUse(text: []const u8, page_kb: i64) error{BadCount}!MemoryUse {
+    var words = std.mem.tokenizeAny(u8, text, " \t\n");
+    const size = words.next() orelse return .{};
+    const resident = words.next() orelse return .{};
+    return .{
+        .vsz_kb = (std.fmt.parseInt(i64, size, 10) catch return error.BadCount) *| page_kb,
+        .rss_kb = (std.fmt.parseInt(i64, resident, 10) catch return error.BadCount) *| page_kb,
+    };
+}
+
+fn procEntry(path: []const u8) std.posix.E {
+    var buffer: [32]u8 = undefined;
+    const name = std.fmt.bufPrintSentinel(&buffer, "{s}", .{path}, 0) catch unreachable;
+    var meta: std.os.linux.Statx = undefined;
+    return std.posix.errno(std.c.statx(std.posix.AT.FDCWD, name, 0, .{ .TYPE = true }, &meta));
+}
+
+const Socket = struct {
+    protocol: []const u8,
+    local_address: []const u8,
+    local_port: u16,
+    remote_address: []const u8,
+    remote_port: u16,
+    state: []const u8,
+    inode: ?u64,
+};
+
+/// One listening TCP or bound UDP socket and one descriptor that holds it.
+pub const PortRow = struct { owner: Row, fd: i64, inode: i64, socket: Socket };
+
+pub const PortRows = union(enum) {
+    rows: []const PortRow,
+    errno: std.posix.E,
+    message: []const u8,
+    boot_errno: std.posix.E,
+    boot_message: []const u8,
+};
+
+const socket_states = [_][]const u8{ "ESTABLISHED", "SYN_SENT", "SYN_RECV", "FIN_WAIT1", "FIN_WAIT2", "TIME_WAIT", "CLOSE", "CLOSE_WAIT", "LAST_ACK", "LISTEN", "CLOSING" };
+
+const SocketError = error{ OutOfMemory, MalformedEntry, MalformedAddress, InvalidPort, InvalidIpv4, InvalidIpv6, UnknownState };
+
+fn socketMessage(err: SocketError) error{OutOfMemory}![]const u8 {
+    return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.MalformedEntry => "malformed socket table entry",
+        error.MalformedAddress => "malformed socket address",
+        error.InvalidPort => "invalid socket port",
+        error.InvalidIpv4 => "invalid IPv4 socket address",
+        error.InvalidIpv6 => "invalid IPv6 socket address",
+        error.UnknownState => "unknown TCP socket state",
+    };
+}
+
+fn parseSocketEndpoint(arena: std.mem.Allocator, text: []const u8, v6: bool) SocketError!struct { []const u8, u16 } {
+    const colon = std.mem.indexOfScalar(u8, text, ':') orelse return error.MalformedAddress;
+    const port = std.fmt.parseInt(u16, text[colon + 1 ..], 16) catch return error.InvalidPort;
+    const digits = text[0..colon];
+    // Each 32-bit word is printed as a host integer, so its bytes are swapped
+    // on a little-endian host. XSH decodes it as little-endian everywhere.
+    var bytes: [16]u8 = undefined;
+    const width: usize = if (v6) 16 else 4;
+    const invalid: SocketError = if (v6) error.InvalidIpv6 else error.InvalidIpv4;
+    if (digits.len != width * 2) return invalid;
+    for (0..width / 4) |word| {
+        const raw = std.fmt.parseInt(u32, digits[word * 8 ..][0..8], 16) catch return invalid;
+        std.mem.writeInt(u32, bytes[word * 4 ..][0..4], raw, .little);
+    }
+    const address = if (v6)
+        try std.fmt.allocPrint(arena, "{f}", .{std.Io.net.Ip6Address.Unresolved{ .bytes = bytes, .interface_name = null }})
+    else
+        try std.fmt.allocPrint(arena, "{d}.{d}.{d}.{d}", .{ bytes[0], bytes[1], bytes[2], bytes[3] });
+    return .{ address, port };
+}
+
+fn parseSocket(arena: std.mem.Allocator, protocol: []const u8, line: []const u8) SocketError!Socket {
+    var words = std.mem.tokenizeAny(u8, line, " \t\r");
+    var fields: [10][]const u8 = undefined;
+    for (&fields) |*field| field.* = words.next() orelse return error.MalformedEntry;
+    const v6 = std.mem.endsWith(u8, protocol, "6");
+    const local_address, const local_port = try parseSocketEndpoint(arena, fields[1], v6);
+    const remote_address, const remote_port = try parseSocketEndpoint(arena, fields[2], v6);
+    const state = if (protocol[0] == 'u') "" else state: {
+        if (fields[3].len != 2 or fields[3][0] != '0') return error.UnknownState;
+        const code = std.fmt.charToDigit(fields[3][1], 16) catch return error.UnknownState;
+        if (code == 0 or code > socket_states.len) return error.UnknownState;
+        break :state socket_states[code - 1];
+    };
+    return .{
+        .protocol = protocol,
+        .local_address = local_address,
+        .local_port = local_port,
+        .remote_address = remote_address,
+        .remote_port = remote_port,
+        .state = state,
+        .inode = std.fmt.parseInt(u64, fields[9], 10) catch null,
+    };
+}
+
+/// The host's listening TCP and bound UDP sockets with the processes that
+/// hold them, ordered by process, protocol and descriptor. Processes whose
+/// descriptors the caller may not read are left out, as in XSH.
+pub fn linuxPortRows(arena: std.mem.Allocator, io: std.Io, port: ?u16, pid: ?i32) error{ OutOfMemory, Canceled }!PortRows {
+    var sockets: std.ArrayList(Socket) = .empty;
+    for ([_][]const u8{ "tcp", "tcp6", "udp", "udp6" }) |protocol| {
+        var buffer: [16]u8 = undefined;
+        const path = std.fmt.bufPrint(&buffer, "/proc/net/{s}", .{protocol}) catch unreachable;
+        const text = switch (try readProcFile(arena, std.posix.AT.FDCWD, path, 64 << 20)) {
+            .text => |text| text,
+            .errno => |code| if (code == .NOENT) continue else return .{ .errno = code },
+            .too_large => return .{ .message = "socket table exceeds 64 MiB" },
+        };
+        var lines = std.mem.splitScalar(u8, text, '\n');
+        _ = lines.next();
+        while (lines.next()) |line| {
+            if (std.mem.trim(u8, line, " \t\r").len == 0) continue;
+            const socket = parseSocket(arena, protocol, line) catch |err| return .{ .message = try socketMessage(err) };
+            const listener = protocol[0] == 'u' or std.mem.eql(u8, socket.state, "LISTEN");
+            if (!listener or socket.local_port == 0) continue;
+            if (port) |wanted| if (socket.local_port != wanted) continue;
+            try sockets.append(arena, socket);
+        }
+    }
+    var by_inode: std.AutoHashMapUnmanaged(u64, std.ArrayList(usize)) = .empty;
+    for (sockets.items, 0..) |socket, index| {
+        const inode = socket.inode orelse continue;
+        const slot = try by_inode.getOrPutValue(arena, inode, .empty);
+        try slot.value_ptr.append(arena, index);
+    }
+    if (by_inode.count() == 0) return .{ .rows = &.{} };
+
+    var pids: std.ArrayList(i32) = .empty;
+    if (pid) |id| {
+        try pids.append(arena, id);
+    } else {
+        var dir = std.Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true }) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            error.FileNotFound => return .{ .errno = .NOENT },
+            error.AccessDenied => return .{ .errno = .ACCES },
+            else => return .{ .message = @errorName(err) },
+        };
+        defer dir.close(io);
+        var entries = dir.iterate();
+        while (try Threads.nextId(&entries, io)) |id| try pids.append(arena, id);
+    }
+    const Holder = struct { pid: i32, fd: i32, socket: usize };
+    var holders: std.ArrayList(Holder) = .empty;
+    for (pids.items) |id| {
+        var buffer: [32]u8 = undefined;
+        const path = std.fmt.bufPrint(&buffer, "/proc/{d}/fd", .{id}) catch unreachable;
+        var dir = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            else => continue,
+        };
+        defer dir.close(io);
+        var entries = dir.iterate();
+        while (try Threads.nextId(&entries, io)) |fd| {
+            const inode = socketInode(dir.handle, fd) orelse continue;
+            const held = by_inode.get(inode) orelse continue;
+            for (held.items) |socket| try holders.append(arena, .{ .pid = id, .fd = fd, .socket = socket });
+        }
+    }
+    std.mem.sort(Holder, holders.items, sockets.items, struct {
+        fn lessThan(all: []const Socket, a: Holder, b: Holder) bool {
+            if (a.pid != b.pid) return a.pid < b.pid;
+            return switch (std.mem.order(u8, all[a.socket].protocol, all[b.socket].protocol)) {
+                .lt => true,
+                .gt => false,
+                .eq => a.fd < b.fd,
+            };
+        }
+    }.lessThan);
+
+    const boot_ms = switch (linuxBootTimeMs(try readProcFile(arena, std.posix.AT.FDCWD, "/proc/stat", 1 << 20))) {
+        .ms => |ms| ms,
+        .errno => |code| return .{ .boot_errno = code },
+        .message => |message| return .{ .boot_message = message },
+    };
+    const ticks = linuxTickRate();
+    var rows: std.ArrayList(PortRow) = .empty;
+    var owner: ?Row = null;
+    for (holders.items, 0..) |holder, index| {
+        if (index == 0 or holders.items[index - 1].pid != holder.pid) owner = try ownerRow(arena, holder.pid, boot_ms, ticks);
+        const socket = sockets.items[holder.socket];
+        try rows.append(arena, .{ .owner = owner orelse continue, .fd = holder.fd, .inode = std.math.cast(i64, socket.inode.?) orelse std.math.maxInt(i64), .socket = socket });
+    }
+    return .{ .rows = rows.items };
+}
+
+fn ownerRow(arena: std.mem.Allocator, pid: i32, boot_ms: i64, ticks: i64) error{OutOfMemory}!?Row {
+    var buffer: [64]u8 = undefined;
+    const path = std.fmt.bufPrint(&buffer, "/proc/{d}/stat", .{pid}) catch unreachable;
+    const text = switch (try readProcFile(arena, std.posix.AT.FDCWD, path, 1 << 16)) {
+        .text => |text| text,
+        else => return null,
+    };
+    const stat = switch (decodeLinuxStat(text, @intCast(std.heap.pageSize()), ticks)) {
+        .stat => |stat| stat,
+        else => return null,
+    };
+    const row = try linuxRowFromStat(arena, std.posix.AT.FDCWD, path[0 .. path.len - "/stat".len], pid, Threads.ownerInfo(pid).uid, stat, boot_ms, ticks);
+    return row;
+}
+
+fn socketInode(dir: std.posix.fd_t, fd: i32) ?u64 {
+    var name_buffer: [16]u8 = undefined;
+    const name = std.fmt.bufPrintSentinel(&name_buffer, "{d}", .{fd}, 0) catch unreachable;
+    var target: [64]u8 = undefined;
+    const len = std.c.readlinkat(dir, name, &target, target.len);
+    if (len <= 0) return null;
+    const text = target[0..@intCast(len)];
+    if (!std.mem.startsWith(u8, text, "socket:[") or text[text.len - 1] != ']') return null;
+    return std.fmt.parseInt(u64, text["socket:[".len .. text.len - 1], 10) catch null;
+}
+
+test "Linux socket table entries decode like XSH" {
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const expect = std.testing.expectEqualStrings;
+    const tcp = try parseSocket(arena, "tcp", "   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4242 1");
+    try expect("127.0.0.1", tcp.local_address);
+    try std.testing.expectEqual(@as(u16, 8080), tcp.local_port);
+    try expect("0.0.0.0", tcp.remote_address);
+    try expect("LISTEN", tcp.state);
+    try std.testing.expectEqual(@as(?u64, 4242), tcp.inode);
+    const tail = " 00000000:00000000 00:00000000 00000000 0 0 7";
+    const udp = try parseSocket(arena, "udp6", "1: 0000000000000000FFFF00000100007F:0035 00000000000000000000000001000000:0001 07" ++ tail);
+    try expect("::ffff:127.0.0.1", udp.local_address);
+    try expect("::1", udp.remote_address);
+    try expect("", udp.state);
+    try std.testing.expectError(error.MalformedEntry, parseSocket(arena, "tcp", "0: 0100007F:1F90"));
+    try std.testing.expectError(error.MalformedAddress, parseSocket(arena, "tcp", "0: 0100007F 0:0 0A" ++ tail));
+    try std.testing.expectError(error.InvalidPort, parseSocket(arena, "tcp", "0: 0100007F:12345 0:0 0A" ++ tail));
+    try std.testing.expectError(error.InvalidIpv4, parseSocket(arena, "tcp", "0: 0100007:0001 0:0 0A" ++ tail));
+    try std.testing.expectError(error.InvalidIpv6, parseSocket(arena, "tcp6", "0: 0100007F:0001 0:0 0A" ++ tail));
+    for ([_][]const u8{ "00", "0C", "1A" }) |code|
+        try std.testing.expectError(error.UnknownState, parseSocket(arena, "tcp", try std.mem.concat(arena, u8, &.{ "0: 0100007F:0001 00000000:0000 ", code, tail })));
+}
+
+test "Linux memory counts scale by the page size and tolerate a short file" {
+    try std.testing.expectEqual(MemoryUse{ .vsz_kb = 40, .rss_kb = 12 }, try parseMemoryUse("10 3 2 1 0 4 0\n", 4));
+    try std.testing.expectEqual(MemoryUse{}, try parseMemoryUse("10\n", 4));
+    try std.testing.expectEqual(MemoryUse{}, try parseMemoryUse("", 4));
+    try std.testing.expectEqual(std.math.maxInt(i64), (try parseMemoryUse("9223372036854775807 1", 4)).vsz_kb);
+    try std.testing.expectError(error.BadCount, parseMemoryUse("ten 3", 4));
+}
+
 test "Linux process.threads boot time preserves host and parse failures" {
     const expect = std.testing.expectEqualStrings;
     try std.testing.expectEqual(std.posix.E.ACCES, linuxBootTimeMs(.{ .errno = .ACCES }).errno);

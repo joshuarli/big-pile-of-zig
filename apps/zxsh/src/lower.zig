@@ -1118,10 +1118,7 @@ const Lowerer = struct {
         var input_call = input;
         while (input_call.kind == .paren) input_call = input_call.kind.paren;
         const host_call = self.facts.host_calls.get(input_call.id);
-        const files = host_call != null and self.facts.table.desc(self.typeOf(input_call)) == .result and switch (host_call.?) {
-            .fs_files, .fs_children, .fs_walk => true,
-            else => false,
-        };
+        const files = host_call != null and self.facts.table.desc(self.typeOf(input_call)) == .result and @import("host.zig").streamCall(host_call.?);
         const host_stream = direct == null and !files and input.kind != .take_stream and self.facts.table.desc(self.typeOf(input)) == .stream;
         const streaming = direct != null or files or host_stream;
         const where = try self.span(input.span);

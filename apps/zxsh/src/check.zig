@@ -23703,10 +23703,13 @@ const Checker = struct {
             (branch.continuation and branch.pattern == .present and self.isResultType(subject));
         if (self.facts.table.desc(item) == .stream) {
             const source = unparen(branch.value);
-            // Thread cursors retain no live handles between pulls. A local
-            // capture uses the same result extraction in a value arm.
+            // Thread and port cursors retain no live handles between pulls. A
+            // local capture uses the same result extraction in a value arm.
             if (!result_binding or branch.name == null or self.ctx.func == null or !self.isHostStreamResult(source) or
-                (position != .statement and self.hostStreamCall(source) != .process_threads))
+                (position != .statement and switch (self.hostStreamCall(source) orelse .fs_files) {
+                    .process_threads, .process_port, .process_ports => false,
+                    else => true,
+                }))
                 return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
         }
         if (branch.continuation) {
@@ -25651,7 +25654,8 @@ const Checker = struct {
         if (receiver.kind != .name or self.bindingInScope(receiver.kind.name) != null) return false;
         return (std.mem.eql(u8, receiver.kind.name, "fs") and
             (std.mem.eql(u8, method.name, "files") or std.mem.eql(u8, method.name, "children") or std.mem.eql(u8, method.name, "walk"))) or
-            (std.mem.eql(u8, receiver.kind.name, "process") and std.mem.eql(u8, method.name, "threads")) or
+            (std.mem.eql(u8, receiver.kind.name, "process") and
+                (std.mem.eql(u8, method.name, "threads") or std.mem.eql(u8, method.name, "port") or std.mem.eql(u8, method.name, "ports"))) or
             (std.mem.eql(u8, receiver.kind.name, "linux") and std.mem.eql(u8, method.name, "open_files"));
     }
 
@@ -25664,10 +25668,7 @@ const Checker = struct {
 
     fn hostStreamCall(self: *Checker, expression: *const ast.Expr) ?host.Call {
         const call = self.facts.host_calls.get(expression.id) orelse return null;
-        return switch (call) {
-            .fs_files, .fs_children, .fs_walk, .linux_open_files, .process_threads => call,
-            else => null,
-        };
+        return if (host.streamCall(call)) call else null;
     }
 
     fn boundStream(self: *Checker, binding: Binding) error{OutOfMemory}!?BoundStream {
