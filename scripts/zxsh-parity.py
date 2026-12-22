@@ -464,6 +464,7 @@ TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
 TEST_FROZEN_WITNESSES = 'dev/tests/test-performance-corpus-frozen-witnesses.xsh'
 TEST_GATES = 'dev/tests/test-gates.xsh'
 TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
+TEST_FS = 'tests/xsh/stdlib/fs.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 DEV_FIXTURES = {
@@ -738,6 +739,9 @@ class TargetTree:
             staged.update((path, self.staged(path)) for path in sorted(inputs & self.paths))
         if entry == TEST_HOST_TRACE:
             staged.update((path, self.staged(path)) for path in self.paths if path.startswith('formal/corpus/host/'))
+        if entry == TEST_FS:
+            staged['docs/SPEC.md'] = self.staged('docs/SPEC.md')
+            staged['.git'] = Directory()
         if entry == TEST_LIFECYCLE:
             staged['Dockerfile.test'] = self.staged('Dockerfile.test')
             staged['.work/tmp'] = Directory()
@@ -4551,6 +4555,7 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
                                     [path for path in tree.paths if path.startswith('core/tests/data/checksum/')]),
         'fixture-core-dir-parent': ('xsht-config.ini' in archive and archive['xsht-config.ini'] == tree.read('xsht-config.ini'), True),
         'fixture-checkpoint-isolated': ('.git' in tree.native_files(TEST_BENCH), False),
+        'fixture-git-root': ({'.git', 'docs/SPEC.md'} <= tree.native_files(TEST_FS).keys(), True),
         'fixture-imported-launcher': ({'core/basename.xsh', 'core/aliases.json', 'core/tests/support/uu-launch.xsh'} <= basename.keys(), True),
         'fixture-imported-directory': ('core/tests/data/uutils/cp/hello_dir/hello.txt' in tree.native_files('core/tests/test-uu-cp-4.xsh'), True),
         'fixture-scene-core-dir': ('core/tests/data/busybox/bunzip2/foo.bz2' in tree.native_files('core/tests/test-bb-bunzip2.xsh'), True),
