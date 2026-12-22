@@ -1,5 +1,7 @@
 """Negative controls for the offline fleet comparison."""
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
+from io import StringIO
 import json
 from pathlib import Path
 import runpy
@@ -8,6 +10,53 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+# Stands in for either interpreter on the paths and languages cases, by file name. Caches when its own settings
+# ask for it and reports what it did. A file named after it with a fault suffix makes it misbehave.
+STAND_IN = """#!/bin/sh
+case $0 in
+    *rust) dir=$HOME/.cache/xsh/prepared name=$(printf %064d 7).whole.xshprep on=1 ;;
+    *) dir=$HOME/.cache/zxsh/prepared name=$(printf %064d 7).zxshprep on=
+       [ "$XSH_PREPARED_CACHE" != on ] || [ -n "$XSH_PREPARED_CACHE_RECEIPT" ] || on=1 ;;
+esac
+status=disabled work=1
+if [ -n "$on" ]; then
+    status=hit work=0
+    if [ ! -e "$dir/$name" ] || [ -e "$0.stale" ]; then
+        status=miss work=1
+        mkdir -p "$dir" && echo entry > "$dir/new" && mv "$dir/new" "$dir/$name"
+        case $0 in *zxsh) echo id > "$dir/.exe-id-v1" ;; esac
+    fi
+fi
+[ ! -e "$0.stray" ] || : > "$HOME/leaked.tmp"
+[ -z "$ZXSH_PREP_PROFILE_FILE" ] || cat > "$ZXSH_PREP_PROFILE_FILE" <<END
+{"cache_status":"$status","verify_cpu_ns":1,"cache_decode_cpu_ns":1,"parse_cpu_ns":$work,"check_cpu_ns":$work,"lower_cpu_ns":$work}
+END
+if [ -n "$XSH_PREPARED_CACHE_RECEIPT" ]; then
+    store=none proof=none
+    if [ $status = miss ]; then store=stored
+    elif [ -e "$HOME.promoted" ]; then proof=trusted
+    else proof=promoted; : > "$HOME.promoted"; fi
+    cat > "$XSH_PREPARED_CACHE_RECEIPT" <<END
+{"receipt":"xsh-prepared-cache","version":1,"pid":$$,"policy":"default",
+"entry":{"lookup":"$status","store":"$store","proof":"$proof"},
+"modules":{"disabled":0,"miss":0,"rejected":0},"units":{"built":0}}
+END
+fi
+[ ! -e "$0.wrong" ] || echo
+case $* in
+    *language-tags*) echo '[{"rule":"language-tags","repository":"laputa-systems/buildlib","message":"XSH source is present but the catalog has no xsh tag"}]' ;;
+    *) echo code=false; echo 'groups={"code":false}' ;;
+esac
+"""
+
+
+def stand_in(path: Path) -> Path:
+    path.write_text(STAND_IN)
+    path.chmod(0o755)
+    return path
+
 
 fleet = runpy.run_path(str(Path(__file__).with_name('zxsh-fleet.py')))
 compare = fleet['comparable']
@@ -31,30 +80,133 @@ class Fleet(unittest.TestCase):
         with self.assertRaises(ValueError):
             tool(exe, build, dict(reference=reference | dict(sha256=build['sha256'])))
 
-    def test_cache_must_be_from_this_process_and_trusted_after_promotion(self) -> None:
-        check = fleet['check_cache']
+    def test_each_mode_selects_only_its_own_cache_settings(self) -> None:
+        record = Path('/run/record.json')
+        env = {launch: fleet['cache_env'](launch, record) for home in fleet['CACHE_HOMES'] for launch in home}
+        receipt, profile = dict(XSH_PREPARED_CACHE_RECEIPT=str(record)), dict(ZXSH_PREP_PROFILE_FILE=str(record))
+        cached = dict(XSH_PREPARED_CACHE='on')
+        self.assertEqual(env, {
+            'rust-cold': receipt, 'rust-promote': receipt, 'rust-warm': receipt,
+            'zxsh-off': {}, 'zxsh-off-profile': profile, 'zxsh-fill': cached, 'zxsh-warm': cached,
+            'zxsh-warm-profile': cached | profile, 'zxsh-fill-profile': cached | profile})
+        self.assertEqual(fleet['cache_env']('reference', record) | fleet['cache_env']('candidate', record), {})
+        self.assertFalse([launch for launch in fleet['MEASURED'] if 'profile' in launch or 'promote' in launch])
+
+    def test_rust_cache_must_be_from_this_process_and_trusted_after_promotion(self) -> None:
+        check = fleet['check_rust_cache']
         cold = dict(lookup='miss', store='stored', proof='none')
         promoted = dict(lookup='hit', store='none', proof='promoted')
         trusted = promoted | dict(proof='trusted')
-        receipt = dict(receipt='xsh-prepared-cache', version=1, policy='default', pid=9, entry=trusted)
-        row = dict(pid=9, cache_bytes=100, cache_receipt=receipt)
-        check(row | dict(cache_receipt=receipt | dict(entry=cold)), -2)
-        check(row | dict(cache_receipt=receipt | dict(entry=promoted)), -1)
-        check(row, 0)
-        for invalid in (dict(pid=10), dict(canceled=True), dict(entry=promoted), dict(preparations=[cold])):
+        idle = dict(modules=dict(disabled=0, miss=0, rejected=0), units=dict(built=0))
+        receipt = dict(receipt='xsh-prepared-cache', version=1, policy='default', pid=9, entry=trusted, **idle)
+        row = dict(pid=9, cache_bytes=100, cache_record=receipt)
+        check(row | dict(cache_record=receipt | dict(entry=cold)), 'rust-cold')
+        check(row | dict(cache_record=receipt | dict(entry=promoted)), 'rust-promote')
+        check(row, 'rust-warm')
+        for invalid in (dict(pid=10), dict(canceled=True), dict(entry=promoted), dict(preparations=[cold]),
+                        dict(modules=idle['modules'] | dict(miss=1)), dict(units=dict(built=1))):
             with self.assertRaises(ValueError):
-                check(row | dict(cache_receipt=receipt | invalid), 0)
+                check(row | dict(cache_record=receipt | invalid), 'rust-warm')
+        for entry in (trusted, promoted, cold | dict(store='store_failed'), cold | dict(lookup='rejected')):
+            with self.assertRaises(ValueError):
+                check(row | dict(cache_record=receipt | dict(entry=entry)), 'rust-cold')
         with self.assertRaises(ValueError):
-            check(row | dict(cache_receipt=None), 0)
+            check(row | dict(cache_record=None), 'rust-warm')
+
+    def test_zxsh_warm_requires_an_untouched_entry_and_a_verified_hit(self) -> None:
+        check = fleet['check_zxsh_cache']
+        area = '.cache/zxsh/prepared/'
+        files = {area + '.exe-id-v1': [80, 1, 5], area + 'a' * 64 + '.zxshprep': [900, 2, 6]}
+        refilled = files | {area + 'a' * 64 + '.zxshprep': [900, 3, 7]}
+        profile = dict(cache_status='hit', verify_cpu_ns=5, cache_decode_cpu_ns=4, parse_cpu_ns=0, check_cpu_ns=0, lower_cpu_ns=0)
+        off = dict(cache_before={}, cache_files={}, cache_record=None)
+        fill = off | dict(cache_files=files)
+        warm = dict(cache_before=files, cache_files=files, cache_record=None)
+        check(off, 'zxsh-off')
+        check(off | dict(cache_record=profile | dict(cache_status='disabled')), 'zxsh-off-profile')
+        check(fill, 'zxsh-fill')
+        check(fill | dict(cache_record=profile | dict(cache_status='miss')), 'zxsh-fill-profile')
+        check(warm, 'zxsh-warm')
+        check(warm | dict(cache_record=profile), 'zxsh-warm-profile')
+        for launch, row in [
+            ('zxsh-off', fill), ('zxsh-off-profile', off | dict(cache_record=profile)),
+            ('zxsh-fill', off), ('zxsh-fill', warm), ('zxsh-fill-profile', fill | dict(cache_record=profile)),
+            ('zxsh-warm', off), ('zxsh-warm', fill), ('zxsh-warm', warm | dict(cache_files=refilled)),
+            ('zxsh-warm-profile', warm),
+            *[('zxsh-warm-profile', warm | dict(cache_record=profile | change)) for change in (
+                dict(cache_status='miss'), dict(cache_status='disabled'), dict(verify_cpu_ns=0), dict(cache_decode_cpu_ns=0),
+                dict(parse_cpu_ns=1), dict(check_cpu_ns=1), dict(lower_cpu_ns=1))],
+        ]:
+            with self.subTest(launch=launch, row=row), self.assertRaises(ValueError):
+                check(row, launch)
+
+    def test_samples_observe_fills_hits_refills_and_stray_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            exe = stand_in(root / 'zxsh')
+
+            def run(home: str, launch: str) -> dict:
+                row = fleet['sample']('paths', root, dict(path=str(exe)), root / home, launch)
+                compare('paths', row)
+                fleet['check_zxsh_cache'](row, launch)
+                return row
+
+            for home in fleet['CACHE_HOMES'][1:]:
+                rows = [run(home[0], launch) for launch in home]
+                self.assertEqual([bool(row['cache_bytes']) for row in rows], ['off' not in launch for launch in home])
+            (root / 'zxsh.stale').touch()
+            with self.assertRaisesRegex(ValueError, 'refilled'):
+                run('zxsh-fill', 'zxsh-warm')
+            (root / 'zxsh.stale').unlink()
+            (root / 'zxsh.stray').touch()
+            with self.assertRaisesRegex(ValueError, 'lifecycle'):
+                run('zxsh-fill', 'zxsh-warm')
+
+    def test_measure_orders_modes_and_withholds_figures_after_any_failure(self) -> None:
+        def measure(*faults: str, case: str = 'paths') -> tuple[int, list[dict], dict]:
+            with tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / 'work').mkdir()
+                tools = {role: stand_in(root / name) for role, name in (('reference', 'rust'), ('candidate', 'zxsh'))}
+                for fault in faults:
+                    (root / fault).touch()
+                (root / 'inputs.json').write_text(json.dumps(dict(
+                    script_sha256=fleet['digest'](Path(fleet['__file__'])), production_receipt_sha256='0' * 64,
+                    tools={role: dict(path=str(exe), sha256=fleet['digest'](exe)) for role, exe in tools.items()})))
+                cases = dict(WARM_CASES=(case,), CHECKS={})
+                with patch.dict(fleet['measure'].__globals__, cases), redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                    status = fleet['measure'](root)
+                rows = [json.loads(line) for line in (root / 'samples.jsonl').read_text().splitlines()]
+                return status, rows, json.loads((root / 'pending.json').read_text())
+
+        status, rows, result = measure()
+        self.assertEqual((status, result['differences']), (0, []))
+        forward = [launch for home in fleet['CACHE_HOMES'] for launch in home]
+        backward = [launch for home in reversed(fleet['CACHE_HOMES']) for launch in home]
+        self.assertEqual([row['launch'] for row in rows], (forward + backward) * 3)
+        self.assertEqual(len({row['cwd'] for row in rows}), 6 * len(fleet['CACHE_HOMES']))
+        modes = {'rust-cold', 'rust-warm', 'zxsh-off', 'zxsh-fill', 'zxsh-warm'}
+        self.assertEqual(set(result['cases']['paths']) - {'cpu_ratios', 'profiles'}, modes)
+        self.assertEqual(set(result['cases']['aggregate_throughput']) - {'cpu_ratios'}, modes)
+        for faults in (['rust.stale'], ['zxsh.stale'], ['zxsh.stray'], ['zxsh.wrong'], ['rust.wrong', 'zxsh.wrong']):
+            with self.subTest(faults=faults):
+                status, rows, result = measure(*faults)
+                self.assertEqual((status, result['cases'], len(rows)), (1, {}, 54))
+                self.assertTrue(result['differences'])
+        # A blank line is valid JSON padding, so only comparing the interpreters can notice it.
+        self.assertEqual(measure(case='languages')[0], 0)
+        status, _, result = measure('zxsh.wrong', case='languages')
+        self.assertEqual((status, result['cases']), (1, {}))
+        self.assertEqual(result['differences'], [f'languages {i}: different output' for i in range(6)])
 
     def test_throughput_uses_total_time_and_pairs_whole_batches(self) -> None:
         fast = dict(cpu_ns=1000000000, wall_ns=2000000000)
         slow = dict(cpu_ns=3000000000, wall_ns=6000000000)
-        totals = fleet['throughput'](dict(reference=[fast, slow], candidate=[slow, slow]))
-        self.assertEqual(totals['reference']['invocations'], 8)
-        self.assertEqual(totals['reference']['per_wall_second'], 1)
-        self.assertEqual(totals['reference']['per_cpu_second'], 2)
-        self.assertEqual(totals['cpu_ratio'], dict(median=2, minimum=1, maximum=3))
+        totals = fleet['throughput']({'rust-warm': [fast, slow], 'zxsh-warm': [slow, slow]})
+        self.assertEqual(totals['rust-warm']['invocations'], 8)
+        self.assertEqual(totals['rust-warm']['per_wall_second'], 1)
+        self.assertEqual(totals['rust-warm']['per_cpu_second'], 2)
+        self.assertEqual(totals['cpu_ratios'], {'zxsh-warm/rust-warm': dict(median=2, minimum=1, maximum=3)})
 
     def test_repeated_operations_check_actual_results(self) -> None:
         row = dict(status=0, stderr='', problems=[], stdout='code=false\ngroups={"code":false}\n')
@@ -127,16 +279,24 @@ class Fleet(unittest.TestCase):
             with self.assertRaises(ValueError):
                 result(**change)
 
-    def test_only_known_prepared_cache_files_are_counted(self):
+    def test_only_known_prepared_cache_files_are_accepted_for_their_runtime(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            cache = root / '.cache/xsh/prepared'
-            cache.mkdir(parents=True)
-            (cache / ('b' * 64 + '.whole.xshprep')).write_bytes(b'123')
-            (cache / 'leaked.tmp').write_bytes(b'unexpected')
-            expected = set()
-            self.assertEqual(fleet['prepared_bytes'](root, expected), 3)
-            self.assertNotIn('.cache/xsh/prepared/leaked.tmp', expected)
+            rust, zxsh = root / '.cache/xsh/prepared', root / '.cache/zxsh/prepared'
+            entries = [rust / ('b' * 64 + '.whole.xshprep'), zxsh / ('c' * 64 + '.zxshprep'), zxsh / '.exe-id-v1']
+            strays = [rust / 'leaked.tmp', zxsh / ('c' * 64 + '.zxshprep.tmp.9.0'), zxsh / 'notes']
+            for path in (*entries, *strays):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'123')
+            (zxsh / ('d' * 64 + '.zxshprep')).symlink_to(entries[1])
+
+            def accepted(launch: str) -> list[Path]:
+                return [root / name for name in fleet['prepared_files'](root, launch)]
+
+            self.assertEqual(accepted('rust-warm'), entries[:1])
+            self.assertEqual(accepted('reference'), entries[:1])
+            self.assertEqual(accepted('zxsh-warm-profile'), sorted(entries[1:]))
+            self.assertEqual(accepted('zxsh-off') + accepted('candidate'), [])
 
     def test_missing_preserves_bytes(self):
         row = dict(status=1, stderr="repomod: no owned substitute for 'no-such-fleet-tool'\n", problems=[])
