@@ -5774,8 +5774,14 @@ pub const Findings = struct {
             try std.fmt.allocPrint(self.arena, "fp\"{{{s}}}\"", .{source});
     }
 
+    /// Whether the `?` that ends `expr` is written as part of a `?.` hop.
+    fn guardsNextHop(self: *Findings, expr: *const ast.Expr) bool {
+        return expr.kind == .@"try" and std.mem.endsWith(u8, self.source.slice(expr.span), "?") and
+            std.mem.startsWith(u8, self.source.text[expr.span.end..], ".");
+    }
+
     fn propagatedConversion(self: *Findings, expr: *const ast.Expr, inner: *const ast.Expr) !void {
-        if (inner.kind != .method or inner.kind.method.conversion) return;
+        if (inner.kind != .method or inner.kind.method.conversion or self.guardsNextHop(expr)) return;
         const m = inner.kind.method;
         if (m.named.len != 0) return;
         const facts = &self.analysis.facts;
@@ -5803,6 +5809,15 @@ pub const Findings = struct {
             break :source_type .int;
         } else source_type: {
             if (m.args.len != 0) return;
+            // `x?.utf8()?` is a guarded call on the `Result`, not a call on its value.
+            if (self.guardsNextHop(operand)) return;
+            // `parse_int_decimal` and `parse_uint_positive` accept less than `as` does.
+            if (!std.mem.eql(u8, m.name, switch (builtin) {
+                .str_parse_int => "parse_int",
+                .str_parse_uint => "parse_uint",
+                .str_parse_float => "parse_float",
+                else => "utf8",
+            })) return;
             break :source_type if (target == .str) .bytes else .str;
         };
         if (facts.types[operand.id] != expected) return;
