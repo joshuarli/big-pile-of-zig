@@ -25303,6 +25303,170 @@ test "interrupt cleanup stops background jobs after their group leader exits" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "a stop signal ends the script even where its failure is caught" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // Each child stops the script while the script waits for its next row or exit.
+    const stream = "for row in run.stream --text sh -c r\"echo row; sleep 0.2; kill -SIG $PPID; exec sleep 30\" { print $row }";
+    const planned = "let status = process.run(process.command_argv(\"sh\", [\"sh\", \"-c\", \"echo row; sleep 0.2; kill -SIG $PPID; exec sleep 30\"]))?";
+    const caught = [_][]const u8{
+        "let result = try { " ++ stream ++ " }\n",
+        "let result = try { let rows = run.stream --text sh -c r\"echo row; sleep 0.2; kill -SIG $PPID; exec sleep 30\"; for row in rows { print $row } }\n",
+        "let result = try { let inner = try { " ++ stream ++ " }; print \"continued\" }\n",
+        "for _ in range(3) { let result = try { " ++ stream ++ " } }\n",
+        "proc read() -> Result[Unit, Error] {\n  " ++ stream ++ "\n  Ok()\n}\nlet result = read()\n",
+        "proc read() -> Result[Unit, Error] {\n  " ++ stream ++ "\n  Ok()\n}\nmatch read() { Ok(_) => { print \"ok\" }, Err(_) => { print \"caught\" } }\n",
+        "let result = try {\n  " ++ planned ++ "\n  status.ok\n}\n",
+        "proc read() -> Result[Bool, Error] {\n  " ++ planned ++ "\n  Ok(status.ok)\n}\nlet result = try { read()? }\n",
+        "proc read() -> Bool {\n  " ++ planned ++ "\n  status.ok\n}\nlet result = try { read() }\n",
+        "let result = try {\n  let child = spawn run sh -c r\"echo row; sleep 0.2; kill -SIG $PPID; exec sleep 30\" ?\n  let status = wait child?\n  status.ok\n}\n",
+    };
+    for (caught) |body| for ([_][]const u8{ "TERM", "INT" }) |signal| {
+        const source = try std.mem.replaceOwned(u8, arena, try std.mem.concat(arena, u8, &.{ "defer { print \"cleanup\" }\n", body, "print \"continued\"\n" }), "SIG", signal);
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expect(std.mem.endsWith(u8, ran.stdout, "cleanup\n"));
+        for ([_][]const u8{ "continued", "caught", "ok" }) |word| try testing.expect(std.mem.indexOf(u8, ran.stdout, word) == null);
+    };
+    // Uncaught, the failure is reported as before.
+    for ([_][]const u8{
+        stream ++ "\n",
+        "proc read() -> Result[Unit, Error] {\n  " ++ stream ++ "\n  Ok()\n}\nread()?\n",
+        planned ++ "\n",
+    }) |body| {
+        const source = try std.mem.replaceOwned(u8, arena, try std.mem.concat(arena, u8, &.{ body, "print \"continued\"\n" }), "SIG", "TERM");
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expect(std.mem.indexOf(u8, ran.stdout, "continued") == null);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "err: canceled: process work was canceled by signal 15\n") != null);
+    }
+}
+
+test "deferred work still runs and stops on a second signal after a caught stop" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const stream = "for row in run.stream --text sh -c r\"echo row; sleep 0.2; kill -TERM $PPID; exec sleep 30\" { print $row }";
+    const reads = "  " ++ stream ++ "\n  Ok()\n}\nlet result = read()\nprint \"continued\"\n";
+    const Case = struct { source: []const u8, stdout: []const u8, status: u8 = 3, stderr: []const u8 = "" };
+    for ([_]Case{
+        // Commands in a deferred block run to their end.
+        .{ .source = "proc read() -> Result[Unit, Error] {\n  defer { run sh -c \"sleep 0.2; echo deferred\" }\n" ++ reads, .stdout = "row\ndeferred\ncleanup\n" },
+        // A second signal stops the deferred command, not the blocks after it.
+        .{
+            .source = "proc read() -> Result[Unit, Error] {\n  defer { run sh -c r\"kill -TERM $PPID; sleep 5; echo late\" }\n" ++ reads,
+            .stdout = "row\ncleanup\n",
+            .stderr = "signal TERM escalated cleanup after TERM\n",
+        },
+        // The row and the signal arrive together.
+        .{ .source = "proc read() -> Result[Unit, Error] {\n  for row in run.stream --text sh -c r\"kill -TERM $PPID; echo row; exec sleep 30\" { time.sleep(0ms) }\n  Ok()\n}\nlet result = read()\nprint \"continued\"\n", .stdout = "cleanup\n" },
+        .{ .source = "on TERM [io] { print \"hook\" }\nproc read() -> Result[Unit, Error] {\n" ++ reads, .stdout = "row\nhook\ncleanup\n" },
+        .{ .source = "on TERM [io] { print \"hook\"; exit 7 }\nproc read() -> Result[Unit, Error] {\n" ++ reads, .stdout = "row\nhook\ncleanup\n", .status = 7 },
+        .{ .source = "on TERM [process, error] { print \"hook\"; run sh -c \"exit 5\" }\nproc read() -> Result[Unit, Error] {\n" ++ reads, .stdout = "row\nhook\ncleanup\n", .status = 0 },
+        // A deferred block that fails does not bring the script back.
+        .{
+            .source = "proc read() -> Result[Unit, Error] {\n  " ++ stream ++ "\n  Ok()\n}\nlet outer = try {\n  defer { print \"deferred\"; run sh -c \"exit 4\" }\n  let result = read()\n  print \"continued\"\n}\nprint \"continued\"\n",
+            .stdout = "row\ndeferred\ncleanup\n",
+        },
+        .{
+            .source = "proc read() -> Result[Unit, Error] {\n  " ++ stream ++ "\n  Ok()\n}\nproc outer() -> Result[Int, Error] {\n  defer { print \"deferred\"; run sh -c \"exit 4\" }\n  let result = read()\n  print \"continued\"\n  Ok(1)\n}\nlet result = outer()\nprint \"continued\"\n",
+            .stdout = "row\ndeferred\ncleanup\n",
+        },
+        // A second signal stops every deferred block it arrived in.
+        .{
+            .source = "defer {\n  let inner = try { defer { run sh -c r\"kill -TERM $PPID; sleep 5\" }\n    print \"inner\" }\n  print \"continued\"\n}\nrun sh -c r\"echo row; kill -TERM $PPID; exec sleep 5\"\n",
+            .stdout = "row\ninner\ncleanup\n",
+            .stderr = "signal TERM escalated cleanup after TERM\n",
+        },
+        // Both signals arrived before any deferred block started.
+        .{
+            .source = "defer { print \"deferred\" }\nrun sh -c r\"trap '' TERM INT; echo row; sleep 0.2; kill -TERM $PPID; kill -INT $PPID; sleep 1\"\n",
+            .stdout = "row\ndeferred\ncleanup\n",
+        },
+        // Later deferred blocks still start, but stop where they would wait.
+        .{
+            .source = "defer { print \"deferred\"; time.sleep(5s); print \"continued\" }\ndefer { run sh -c r\"kill -TERM $PPID; sleep 5\" }\nrun sh -c r\"echo row; kill -TERM $PPID; exec sleep 5\"\n",
+            .stdout = "row\ndeferred\ncleanup\n",
+        },
+        // The script had already ended when this block ran.
+        .{ .source = "defer {\n  let result = try { " ++ stream ++ " }\n  print \"deferred\"\n}\nprint \"body\"\n", .stdout = "body\nrow\ndeferred\ncleanup\n", .status = 0 },
+    }) |case| {
+        const source = try std.mem.concat(arena, u8, &.{ "defer { print \"cleanup\" }\n", case.source });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case.stderr) != null);
+    }
+}
+
+test "a deferred block that fails during an exit does not return to the script" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][]const u8{
+        // The caller does not get the failure as an Err.
+        "proc f() [process, error, io] -> Result[Int, Error] {\n  defer { run sh -c \"exit 4\" }\n  let t = try { if 1 > 0 { exit 7 }\n    1 }?\n  Ok(1)\n}\nlet result = f()\nprint \"continued\"\n",
+        // The `try` being left does not take it.
+        "let result = try {\n  let inner = try {\n    defer { run sh -c \"exit 4\" }\n    if 1 > 0 { exit 3 }\n    1\n  }?\n  1\n}\nprint \"continued\"\n",
+        // An `exit` in a deferred block leaves the `try` around it.
+        "defer { run sh -c \"exit 4\" }\ndefer { let result = try { if 1 > 0 { exit 5 }\n  1 } }\nexit 3\n",
+        // A `within` the exit leaves does not cut the block short.
+        "defer { let outer = try { let result = try {\n  let limited = within 50ms { defer { time.sleep(150ms); print \"slept\" }\n    exit 3 }\n  1 }?\n  1 } }\n",
+        // A stream producer waiting inside nested `try`s is closed on the way out.
+        "stream s() [io] -> Stream[Int] { let t = try { let y = try { yield 1\n  1 }\n  1 } }\ndefer { for i in s() { run sh -c \"exit 5\" } }\n",
+        "stream s() [io] -> Stream[Int] { let t = try { let y = try { yield 1\n  1 }\n  1 } }\nlet a = try { let b = try { for i in s() { exit 3 }\n  1 }\n  1 }\n",
+    }, [_][]const u8{ "", "", "", "slept\n", "", "" }) |body, before| {
+        const source = try std.mem.concat(arena, u8, &.{ "defer { print \"cleanup\" }\n", body });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "exit.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "exit.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(try std.mem.concat(arena, u8, &.{ before, "cleanup\n" }), ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+    }
+}
+
+test "a caller's try takes the failure of a deferred block an exit runs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const command = "proc f() [process, error, io] -> Result[Int, Error] {\n  defer { run sh -c \"exit 4\" }\n  if 1 > 0 { exit 7 }\n  Ok(1)\n}\n";
+    for ([_][]const u8{
+        command ++ "let q = try { let c = f()\n  1 }\nprint (q is Err(_))\n",
+        // A `defer` inside the deferred block does become the Result.
+        "proc f() [process, error, io] -> Result[Int, Error] {\n  defer { if 1 > 0 { defer { run sh -c \"exit 4\" } } }\n  if 1 > 0 { exit 7 }\n  Ok(1)\n}\nlet q = f()\nprint (q is Err(_))\n",
+        // A `within` around the call still ends on time.
+        command ++ "let q = within 100ms { let c = try { let d = f()\n  1 }\n  time.sleep(5s)\n  1 }\nprint (q is Err(_))\n",
+        // The exit passes through a deferred block of its own.
+        command ++ "proc g() [process, error, io] { defer { let c = f()?; print $c } }\ndefer { let q = try { g()\n  1 }\n  print (q is Err(_)) }\n",
+        // The `try` is in a deferred block itself.
+        command ++ "defer { let q = try { let c = f()\n  1 }\n  print (q is Err(_)) }\n",
+    }) |source| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "exit.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "exit.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings("true\n", ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
+    }
+}
+
 test "a failed signal hook interrupting a command exits through error cleanup" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
