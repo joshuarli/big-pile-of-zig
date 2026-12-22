@@ -1875,7 +1875,15 @@ fn arithmeticDescription(kind: ArithmeticFailure) struct { []const u8, []const u
     };
 }
 
-const PropagatedError = struct { kind: []const u8, message: []const u8, span: u32 };
+const PropagatedError = struct {
+    kind: []const u8,
+    message: []const u8,
+    span: u32,
+    /// Set when pulling a host stream failed; an enclosing `try` catches that.
+    pulled: bool = false,
+    /// The pipeline whose input failed; nothing catches that.
+    input: ?u32 = null,
+};
 
 const Propagation = struct {
     kind: union(enum) { ordinary: ResultFailureKind, runtime: []const u8 },
@@ -2103,6 +2111,11 @@ const CleanupFailure = struct {
     result: ?*ResultFailure = null,
     from_stream_close: bool = false,
     entry_defer: bool = false,
+
+    /// A cleanup action's failure becomes its function's error, except this one.
+    fn endsProgram(self: CleanupFailure) bool {
+        return self.failure == .adapter_error and self.failure.adapter_error.input != null;
+    }
 };
 
 const ScopeLeave = struct {
@@ -7409,6 +7422,7 @@ const Machine = struct {
             .result_failure => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kindName(), (try failure.detail.display(self.arena)).bytes }),
             .propagated => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kindName(), failure.message }),
             .stream_producer => |failure| if (failure.message) |message| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, message }) else failure.kind,
+            .adapter_error => |failure| failure.message,
             else => |failure| std.fmt.allocPrint(self.arena, "{s}:{any}", .{ @tagName(self.failure.?), failure }),
         };
     }
@@ -17871,6 +17885,8 @@ const Machine = struct {
         const at = switch (failure) {
             .arithmetic => |fault| if (fault.kind == .division_by_zero) fault.span else return null,
             .runtime_error => |fault| if (std.mem.eql(u8, fault.kind, "metadata-unavailable")) fault.span else return null,
+            // The error can name its origin; the input it failed is what counts.
+            .adapter_error => |fault| fault.input orelse return null,
             else => return null,
         };
         if (at >= self.p.spans.len) return null;
@@ -18686,7 +18702,7 @@ const Machine = struct {
             },
             .command, .process => try self.captureProcessFailure(primary, base),
             .stream_exit => if (pull_owner != null) try self.captureProcessFailure(primary, base) else null,
-            .adapter_error => |failure| if (pull_owner != null) .{
+            .adapter_error => |failure| if (pull_owner != null or failure.pulled) .{
                 .detail = .fromText(try self.contextMessage(failure.message, base)),
                 .label = failure.kind,
                 .origin = failure.span + 1,
@@ -18965,6 +18981,26 @@ const Machine = struct {
         const action = if (self.activeAction()) |index| self.unwinds.items[index].owner + 1 == self.frames.items.len else false;
         if (!action) try self.contextualizeResult(failure, cleanup_base);
         return .{ .returned = .{ .result_fail = failure } };
+    }
+
+    /// A host stream that fails while it is read returns an error from the
+    /// function that reads it, or fails there for an enclosing `try` to catch.
+    fn failPull(self: *Machine, frame: Frame, err: anytype) (Error || @TypeOf(err))!Step {
+        if (err != error.Failed) return err;
+        const fault = switch (self.failure.?) {
+            .adapter_error => |*fault| fault,
+            else => return err,
+        };
+        const function = self.p.functions[frame.func];
+        if (frame.recovery != null or !self.returnsResult(frame) or (function.kind != .proc and function.kind != .pure)) {
+            fault.pulled = true;
+            return err;
+        }
+        const failed = try self.failureValue(fault.message, fault.kind, fault.span);
+        defer self.release(failed);
+        const propagated = try self.propagatedFailure(failed.result_fail, fault.span, .{ .func = frame.func, .span = frame.call_span });
+        self.failure = null;
+        return self.returnPropagatedResult(propagated, frame.cleanup_base);
     }
 
     // Cross delegated producers, but never skip a plain consumer to reach a
@@ -20903,6 +20939,14 @@ const Machine = struct {
         return self.fail(.{ .adapter_error = .{ .kind = value.result_fail.kindName(), .message = message, .span = span } });
     }
 
+    /// A failed pipeline input ends the program at the call that produced the
+    /// error, or at the pipeline when the error carries no origin.
+    fn failPipelineInput(self: *Machine, failure: *const ResultFailure, span: u32) (Error || error{Failed}) {
+        if (failure.typed_string) return self.fail(.{ .adapter_error = .{ .kind = stream_stage_kind, .message = stream_stage_message, .span = span, .input = span } });
+        const text = try failure.detail.display(self.arena);
+        return self.fail(.{ .adapter_error = .{ .kind = failure.kindName(), .message = try self.arena.dupe(u8, text.bytes), .span = failure.payload_span orelse span, .input = span } });
+    }
+
     fn nextFileLine(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
         if (cursor.finished or cursor.remaining == 0) {
             self.closeFileLines(cursor);
@@ -21379,7 +21423,7 @@ const Machine = struct {
                             const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
                             const recovered = if (frame.recovery) |recovery| failure.recoverable != null and self.catchesImplicitFailure(frame, recovery, failure.failure) else false;
                             const ret = self.p.types[@intFromEnum(function.ret)];
-                            if (!expired and !inside_action and !recovered and function.worker_slots == null and function.kind == .proc and (frame.completes_as_result or ret == .result or (ret == .typed_result and failure.result != null))) {
+                            if (!expired and !inside_action and !recovered and function.worker_slots == null and function.kind == .proc and !failure.endsProgram() and (frame.completes_as_result or ret == .result or (ret == .typed_result and failure.result != null))) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         }
@@ -21416,7 +21460,7 @@ const Machine = struct {
                             owned = false;
                             const function = self.p.functions[frame.func];
                             const ret = self.p.types[@intFromEnum(function.ret)];
-                            if (function.worker_slots == null and function.kind == .proc and (ret == .result or (ret == .typed_result and failure.result != null))) {
+                            if (function.worker_slots == null and function.kind == .proc and !failure.endsProgram() and (ret == .result or (ret == .typed_result and failure.result != null))) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         } else {
@@ -23217,7 +23261,8 @@ const Machine = struct {
                     const result_type = self.p.slot_types[f.slots.start + inst.a];
                     const result = self.hostCall(call, .{ .slots = s, .indexes = self.operands(inst.b) }, result_type, inst.d, inst.span) catch |err| {
                         try self.traceReturned();
-                        return err;
+                        // XSH reads the whole of this stream as it opens it.
+                        return if (call == .fs_dirs) self.failPull(frame.*, err) else err;
                     };
                     try self.traceReturned();
                     const opened = host_api.streamCall(call) and self.p.types[@intFromEnum(result_type)] == .stream;
@@ -23485,6 +23530,7 @@ const Machine = struct {
                     const result = if (inst.op == .result_propagate) s[inst.a] else s[inst.b];
                     if (result == .result_fail) {
                         const prior = result.result_fail;
+                        if (inst.op == .result_value and inst.d == ir.fatal_propagation) return self.failPipelineInput(prior, inst.span);
                         const worker_transfer = f.worker_slots != null and inst.d == ir.none;
                         const retry_cleanup = inst.d == ir.retry_propagation and inst.op != .result_value and self.activeAction() != null;
                         const returns_result = worker_transfer or ((inst.d == ir.none or retry_cleanup) and
@@ -23754,11 +23800,11 @@ const Machine = struct {
                     if (cursor.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
                     if (cursor.source != .producer) {
                         const value = switch (cursor.source) {
-                            .codec_sequence => try self.nextCodecSequence(cursor, inst.span),
-                            .file_lines => try self.nextFileLine(cursor, inst.span),
-                            .process_lines => try self.nextProcessLine(cursor),
-                            .threads => try self.nextThread(cursor),
-                            .directory, .directory_snapshot => try self.nextDirectoryEntry(cursor, inst.span),
+                            .codec_sequence => self.nextCodecSequence(cursor, inst.span) catch |err| return self.failPull(frame.*, err),
+                            .file_lines => self.nextFileLine(cursor, inst.span) catch |err| return self.failPull(frame.*, err),
+                            .process_lines => self.nextProcessLine(cursor) catch |err| return self.failPull(frame.*, err),
+                            .threads => self.nextThread(cursor) catch |err| return self.failPull(frame.*, err),
+                            .directory, .directory_snapshot => self.nextDirectoryEntry(cursor, inst.span) catch |err| return self.failPull(frame.*, err),
                             .range => |*range| blk: {
                                 if (cursor.finished or cursor.remaining == 0 or range.next == range.end) {
                                     cursor.finished = true;

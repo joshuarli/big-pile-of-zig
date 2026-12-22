@@ -4549,7 +4549,7 @@ test "the verifier confines fatal propagation to pure functions" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const p = try prepared(arena,
-        \\pure collect_values(values: Result[List[Int]]) -> List[Int] { values |> collect }
+        \\pure collect_values(values: Result[List[Int]]) -> List[Int] { values.collect() }
         \\let ok: Result[List[Int]] = Ok([1])
         \\let items = collect_values(ok)
     );
@@ -22506,7 +22506,6 @@ test "first respects list filter limits and failures during selection" {
         try testing.expect(std.mem.indexOf(u8, failed.stderr, "division by zero") != null);
         try testing.expectEqual(@as(u64, 0), failed.stats.live_bytes);
     }
-    try expectFirstCode(arena, "let item = [1, 2] |> map { |n| n + 1 } |> first()?\n", "zxsh.unsupported");
     try expectFirstCode(arena, "let item = set.from([1]) |> where { |n| n > 0 } |> first()?\n", "zxsh.unsupported");
     try expectFirstCode(arena, "let item = [1, 2] |> where { |n| n } |> first()?\n", "check.type-mismatch");
 }
@@ -23233,6 +23232,132 @@ test "Linux process.threads verifier rejects another stream record layout" {
     var files = try Mutable.init(arena, try prepared(arena, "let n = linux.open_files(1)? |> count()\n"));
     files.code[files.find(0, .host_call)].c = threads.code[threads.find(0, .host_call)].c;
     try expectRejected(arena, files.program(), "bad host call");
+}
+
+test "a Result of a list or set opens as a pipeline's input" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure rows() -> Result[List[Int]] { Ok([3, 4, 5]) }
+        \\pure ids() -> Result[Set[Int]] { Ok([3, 4].to_set()) }
+        \\print ${rows() |> count()} ${rows() |> any { |x| x == 4 }} ${rows() |> sum()} ${rows() |> max()?} ${rows() |> last()?}
+        \\let sorted = rows() |> sort(desc: true) |> collect()
+        \\let part = rows() |> drop(1) |> collect()
+        \\print ${sorted[0]} ${part.len()} ${rows() |> fold(0) { |t, x| t + x }} ${rows() |> enumerate |> count()}
+        \\print ${rows() |> where { |x| x > 3 } |> first()?} ${rows() |> flat-map { |x| [x, x] } |> count()}
+        \\rows() |> each { |x| print $x }
+        \\ids() |> each { |x| print $x }
+        \\for x in rows() |> map { |x| x * 2 } { print $x }
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("3 true 12 5 5\n5 2 12 3\n4 6\n3\n4\n5\n3\n4\n6\n8\n10\n", ran.stdout);
+}
+
+test "a taken set and a typed Result are pipeline inputs too" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure ids() -> Result[Set[Int]] { Ok([1, 2, 3].to_set()) }
+        \\pure rows(n: Int) -> Result[List[Int], Str] { if n == 0 { Err("none") } else { Ok([n, 2]) } }
+        \\print ${ids() |> take(2) |> map { |x| x + 1 } |> count()} ${rows(1) |> count()} ${rows(1) |> map { |x| x + 1 } |> sum()}
+        \\print ${rows(0) |> count()}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("2 2 5\n", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "stream-stage-error: stream stage failed with Str") != null);
+    try expectFirstCode(arena, "let n = [1].to_set() |> take(\"a\") |> map { |x| x } |> count()\n", "check.type-mismatch");
+    try expectFirstCode(arena, "let n = p\"a\".lines() |> count()\n", "zxsh.unsupported");
+}
+
+test "an error given to a pipeline as its input ends the program inside try" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const failed = "pure rows() -> Result[List[Int]] { fail \"boom\" }\n";
+    for ([_][]const u8{
+        "let r = try { rows() |> count() }\n",
+        "proc f() [error] -> Result[Int] { Ok((rows() |> collect()).len()) }\nprint ${f() ?? 6}\n",
+        "proc f() [io, error] -> Result[Int] { defer { print ${rows() |> count()} }; Ok(1) }\nprint ${f() ?? 6}\n",
+        "rows() |> each { |x| print $x }\n",
+        "pure f() -> Result[Int] { Ok(rows() |> sum()) }\nmatch f() { Ok(n) => print $n; Err(e) => print ${e.message} }\n",
+    }) |use| {
+        const ran = try runCounted(arena, try std.mem.concat(arena, u8, &.{ failed, use, "print after\n" }), &.{});
+        try testing.expectEqualStrings("", ran.stdout);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "boom") != null);
+    }
+    const nested = try runCounted(arena, failed ++ "let n = [1] |> map { |x| (rows() |> count()) + x } |> sum()\n", &.{});
+    try testing.expect(std.mem.indexOf(u8, nested.stderr, "item failure attribution in a map") != null);
+}
+
+test "try catches a host stream that fails while it is read" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\let bad = p"{s}/bad"
+        \\bad.write(b"a\n\xff\n")
+        \\let counted: Result[Int] = try {{ bad.lines()? |> count() }}
+        \\if let Err(e) = counted {{ print ${{e.message}} }}
+        \\let read = try {{ for line in bad.lines()? {{ defer {{ print deferred }}; print $line }} }}
+        \\print ${{read is Err(_)}}
+        \\proc size() [fs, error] -> Int {{ bad.lines()? |> count() }}
+        \\let outer = try {{ size() }}
+        \\print ${{outer is Err(_)}}
+        \\proc checked() [fs, error] -> Result[Int] {{ Ok(bad.lines()? |> count()) }}
+        \\proc caller() [fs, error] -> Result[Int] {{ let n = checked()?; Ok(n + 1) }}
+        \\proc tail() [fs, error] -> Result[Int] {{ checked() }}
+        \\print ${{caller() ?? 6}} ${{tail() ?? 7}}
+        \\proc closing() [fs, error] -> Result[Int] {{ defer {{ for line in bad.lines()? {{ let _ = line }} }}; Ok(1) }}
+        \\if let Err(e) = closing() {{ print ${{e.message}} }}
+        \\let _ = caller()?
+        \\
+    , .{root}), &.{});
+    const message = "stream did not contain valid UTF-8\n";
+    try testing.expectEqualStrings(message ++ "a\ndeferred\ntrue\ntrue\n6 7\n" ++ message, ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "invalid-utf8: stream did not contain valid UTF-8") != null);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "2. proc checked at") != null);
+}
+
+test "first stops where, map and tee stages over lists, ranges and host streams" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc seen(x: Int) [io] -> Int { print seen $x; x * 2 }
+        \\let a = range(1000000000) |> map { |i| seen(i) } |> first()?
+        \\let b = [1, 5, 6] |> where { |i| i > 4 } |> map { |i| seen(i) } |> first()?
+        \\let c = range(3, 0) |> tee { |i| print $i } |> first()?
+        \\let d = range(10) |> map { |i| seen(i) } |> take(2) |> first()?
+        \\print $a $b $c $d
+        \\print ${(range(5) |> where { |i| i > 100 } |> first()) is Err(_)}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("seen 0\nseen 5\n3\nseen 0\nseen 1\n0 10 3 0\ntrue\n", ran.stdout);
+}
+
+test "Result pipeline inputs keep their refusals and allocate safely" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "pure text() -> Result[Str] { Ok(\"a\") }\nprint ${text() |> count()}\n", "check.stream-input");
+    try expectDiagnostic(arena, "pure pairs() -> Result[Map[Str, Int]] { Ok({}) }\nprint ${pairs() |> count()}\n", "check.stream-input");
+    const program = try zxsh.prepare(arena, "t.xsh",
+        \\pure rows() -> Result[List[Str]] { Ok(["a", "b"]) }
+        \\print ${rows() |> map { |x| x + "c" } |> collect() |> count()} ${rows() |> where { |x| x == "b" } |> first()?}
+        \\
+    , .run);
+    var forged = try Mutable.init(arena, program.program.ir);
+    const opened = forged.find(0, .result_value);
+    for ([_]u32{ 0, 1, ir.retry_propagation }) |mode| {
+        forged.code[opened].d = mode;
+        try expectRejected(arena, forged.program(), "bad result unwrapping");
+    }
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
 test "fs.dirs streams directories and leaves out files, hidden entries and ignored paths" {
