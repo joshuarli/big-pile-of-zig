@@ -761,6 +761,9 @@ pub const ModuleMethod = struct {
     ret: Type,
     effects: ?u8,
     let_type: ?Type = null,
+    /// The module may lack this export. Only `module_callable` may then read
+    /// it, because it reports the missing one.
+    optional: bool = false,
 };
 
 pub const ModuleSchema = struct {

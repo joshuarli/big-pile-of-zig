@@ -1848,6 +1848,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const receiver = s.table().desc(s.typeOf(inst.b) orelse return "bad module projection receiver");
             const dest = s.table().desc(s.typeOf(inst.a) orelse return "bad module projection destination");
             if (receiver != .module_handle or dest != .module_callable or dest.module_callable.contract != receiver.module_handle) return "bad module projection target";
+            if (inst.span == ir.none or inst.span >= p.spans.len) return "bad module projection span";
         },
         .module_call => {
             if (inst.span == ir.none or inst.span >= p.spans.len) return "bad module call span";
@@ -1863,6 +1864,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const contract = p.module_contracts[args[0]];
             if (args[1] >= contract.methods.len) return "bad module call method";
             const method = contract.methods[args[1]];
+            if (method.optional and desc == .module_handle) return "a call reads an optional module export directly";
             if (pure and method.kind == .proc) return "a pure function calls a module proc";
             if (method.kind == .proc and f.worker_slots != null) return "worker calls a module proc";
             if (method.kind == .proc) if (f.callable_effects) |allowed| {

@@ -1211,7 +1211,13 @@ pub const ContractValue = struct {
     ty: Type,
     optional: bool,
 };
-pub const DynamicCall = struct { contract: u32, method: u32, receiver: union(enum) { binding: Ref, expression: *const ast.Expr } };
+pub const DynamicCall = struct {
+    contract: u32,
+    method: u32,
+    receiver: union(enum) { binding: Ref, expression: *const ast.Expr },
+    /// The projected callable, for an export that the module may lack.
+    projection: ?Type = null,
+};
 pub const DynamicValueRead = struct {
     access: union(enum) { field: u32, key: []const u8 },
     receiver: Ref,
@@ -2962,6 +2968,12 @@ const Checker = struct {
         return .{ .exact = contract.exact, .methods = try methods.toOwnedSlice(self.arena), .values = try values.toOwnedSlice(self.arena) };
     }
 
+    fn moduleExports(self: *const Checker, module: u32, name: []const u8) bool {
+        for (self.module_top[module]) |member| if (member.exported and std.mem.eql(u8, member.name, name)) return true;
+        for (self.facts.funcs) |function| if (function.module == module and function.decl.exported and std.mem.eql(u8, function.decl.name, name)) return true;
+        return false;
+    }
+
     fn bindStaticContract(self: *Checker, stmt: *const ast.Stmt, index: u32, source: Binding) error{OutOfMemory}!void {
         const binding = stmt.kind.let;
         if (binding.mutable or binding.fields != null or binding.name == null or binding.exported) return self.unsupported(stmt.span, "this module binding");
@@ -3013,6 +3025,11 @@ const Checker = struct {
         var unchecked_return = false;
         for (required) |entry| {
             const member = exports.fetchRemove(entry.syntax.name) orelse {
+                if (entry.syntax.optional) {
+                    // XSH calls the module's own export here, whatever the first contract says.
+                    if (original != null and self.moduleExports(module, entry.syntax.name)) return self.unsupported(stmt.span, "an optional export that the module's first contract leaves out");
+                    continue;
+                }
                 try issues.append(self.arena, .{ .name = entry.syntax.name, .message = try self.diags.fmt("missing export `{s}`", .{entry.syntax.name}) });
                 continue;
             };
@@ -3020,6 +3037,10 @@ const Checker = struct {
             if (actual == .inferred) return self.unsupported(stmt.span, "an inferred function in a module contract");
             if (actual == .callable) {
                 const found = actual.callable;
+                if (found.syntax.optional and !entry.syntax.optional) {
+                    try issues.append(self.arena, .{ .name = entry.syntax.name, .message = try self.diags.fmt("mismatched export `{s}`: the value's type marks it optional, the contract requires it", .{entry.syntax.name}) });
+                    continue;
+                }
                 if (found.syntax.kind == entry.syntax.kind and found.ret == .any and entry.ret != .any and entry.ret != .poison) unchecked_return = true;
                 var matches = found.syntax.kind == entry.syntax.kind and found.params.len == entry.params.len and self.contractReturnFits(found.ret, entry.ret);
                 if (matches) for (found.params, entry.params, found.syntax.params, entry.syntax.params) |got, want, got_param, want_param| {
@@ -18413,6 +18434,9 @@ const Checker = struct {
                     if (self.type_decls.items[decl].exported) return self.constructorType(e, decl, m.args, m.named);
                 }
                 const index = self.exportedFunc(binding.ref.module, m.name) orelse {
+                    if (binding.contract) |contract| if (self.type_decls.items[contract].contract) |checked| for (checked.methods) |entry| {
+                        if (entry.syntax.optional and std.mem.eql(u8, entry.syntax.name, m.name)) return self.unsupportedTypeExpr(e, "calling an optional export that this module lacks");
+                    };
                     if (binding.contract == null) for (self.module_top[binding.ref.module]) |member| {
                         if (!member.exported or !std.mem.eql(u8, member.name, m.name)) continue;
                         const descriptor = self.facts.table.desc(self.exportedBindingType(member));
@@ -20200,6 +20224,10 @@ const Checker = struct {
     fn dynamicModuleProjection(self: *Checker, e: *const ast.Expr, binding: Binding, contract: u32, key: []const u8) error{OutOfMemory}!?Type {
         for (self.facts.dynamic_contracts.items[contract].methods, 0..) |method, i| {
             if (!std.mem.eql(u8, method.syntax.name, key)) continue;
+            if (method.syntax.optional) {
+                const refused = try self.unsupportedTypeExpr(e, "an optional module function used as a value");
+                return refused;
+            }
             try self.capture(binding.ref);
             try self.facts.dynamic_projections.put(self.arena, e.id, binding.ref);
             const callable = try self.facts.table.moduleCallable(self.arena, .{ .contract = contract, .index = @intCast(i) });
@@ -20232,6 +20260,9 @@ const Checker = struct {
             if (self.facts.table.view().moduleCallType(ty, .parameter) == null) return self.unsupportedTypeExpr(e, "calling a dynamic module with a structural parameter");
         }
         _ = try self.bindNamedArguments(e, method.syntax.params, method.params, .runtime, args, named);
+        const callable: ?Type = if (method.syntax.optional)
+            try self.facts.table.moduleCallable(self.arena, .{ .contract = contract, .index = index })
+        else null;
         if (method.syntax.kind == .proc) {
             if (self.ctx.parallel_worker) return self.unsupportedTypeExpr(e, "calling a module proc from a parallel worker");
             var effects: ?u8 = null;
@@ -20246,6 +20277,7 @@ const Checker = struct {
         try self.facts.dynamic_calls.put(self.arena, e.id, .{
             .contract = contract, .method = index,
             .receiver = if (binding) |bound| .{ .binding = bound.ref } else .{ .expression = e.kind.method.receiver },
+            .projection = callable,
         });
         return method.ret;
     }

@@ -79,6 +79,7 @@ pub const ModuleExport = struct {
     params: []const Param,
     ret: ?*TypeExpr,
     effects: ?[]const Effect,
+    optional: bool = false,
 };
 
 pub const SchemaField = struct {
