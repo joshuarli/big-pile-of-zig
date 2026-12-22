@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const process = @import("process");
 
 pub const Propagation = enum {
     unchanged,
@@ -52,8 +53,8 @@ pub const Plan = struct {
 };
 
 pub const Outcome = union(enum) {
-    exited: u8,
-    signaled: u8,
+    exited: struct { code: u8, usage: process.Usage },
+    signaled: struct { signal: u8, usage: process.Usage },
     exec_failed,
     open_failed: struct { path: []const u8, errno: i32 },
     step_failed: struct { step: Step, errno: i32 },
@@ -247,8 +248,9 @@ fn runLinux(scratch: std.mem.Allocator, plan: Plan) error{OutOfMemory}!Outcome {
     _ = std.c.close(err_pipe[0]);
 
     var wait_status: c_int = 0;
+    var charged = std.mem.zeroes(std.c.rusage);
     while (true) {
-        const waited = std.c.waitpid(pid, &wait_status, 0);
+        const waited = process.wait4(pid, &wait_status, 0, &charged);
         if (waited < 0 and std.posix.errno(waited) == .INTR) continue;
         break;
     }
@@ -260,12 +262,12 @@ fn runLinux(scratch: std.mem.Allocator, plan: Plan) error{OutOfMemory}!Outcome {
     }
 
     if (std.c.W.IFSIGNALED(@bitCast(wait_status))) {
-        return .{ .signaled = @intCast(@intFromEnum(std.c.W.TERMSIG(@bitCast(wait_status)))) };
+        return .{ .signaled = .{ .signal = @intCast(@intFromEnum(std.c.W.TERMSIG(@bitCast(wait_status)))), .usage = .of(charged) } };
     }
     if (std.c.W.IFEXITED(@bitCast(wait_status))) {
-        return .{ .exited = @intCast(std.c.W.EXITSTATUS(@bitCast(wait_status))) };
+        return .{ .exited = .{ .code = @intCast(std.c.W.EXITSTATUS(@bitCast(wait_status))), .usage = .of(charged) } };
     }
-    return .{ .exited = 1 };
+    return .{ .exited = .{ .code = 1, .usage = .of(charged) } };
 }
 
 fn openReadonly(scratch: std.mem.Allocator, path: []const u8) union(enum) { fd: std.posix.fd_t, nul, errno: i32 } {

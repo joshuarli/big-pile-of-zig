@@ -8001,7 +8001,7 @@ const Checker = struct {
                 if (self.openProcTail(ret)) self.ctx.open_proc_tail = unparen(stmt.kind.expr).id;
                 self.expectCollectType(stmt.kind.expr, ret);
                 try self.provideReturnContext(stmt.kind.expr);
-                if (stmt.kind.expr.kind == .recovery and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result)) self.list_expected = ret;
+                if (takesExpectedResult(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .list) try self.expectReturnCollection(stmt.kind.expr);
                 if (stmt.kind.expr.kind == .variant or stmt.kind.expr.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
                 const ty = if (self.returnedRecordContext(stmt.kind.expr, ret)) |context| blk: {
@@ -8012,7 +8012,7 @@ const Checker = struct {
                     if (stmt.kind.expr.kind == .paren and kind == .name) break :blk try self.checkOperand(stmt.kind.expr);
                     if (kind == .record_spread and self.facts.table.view().isOptional(ret)) break :blk try self.checkExprExpected(stmt.kind.expr, self.facts.table.view().present(ret));
                     const contextual = kind == .scalar_match or (kind == .method and ast.SchemaPolicy.fromMethod(kind.method.name) != null and self.isResultType(ret)) or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and (self.facts.table.view().isRecord(ret) or self.facts.table.view().isOptional(ret) or self.facts.table.view().isUnion(ret))) or
-                        (kind == .if_expr and self.facts.table.desc(ret) == .enumeration) or
+                        (kind == .if_expr and (ret == .any or self.facts.table.desc(ret) == .enumeration)) or
                         ((kind == .record or kind == .record_spread or kind == .block) and opaqueRecordLiteralMessage(ret) != null) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
                     if (inferredRequire(stmt.kind.expr)) break :blk try self.checkExprExpected(stmt.kind.expr, return_item orelse ret);
@@ -8109,7 +8109,7 @@ const Checker = struct {
                 else
                     .expression;
                 const view = self.facts.table.view();
-                const contextual = contextual_completion or unit_tail.constructs_result or return_item == .unit or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
+                const contextual = contextual_completion or unit_tail.constructs_result or return_item == .unit or desc == .typed_result or ret == .any or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
                     (desc == .result and view.isOptional(desc.result)) or
                     (stmt.kind == .@"if" and (desc == .enumeration or desc == .callable)) or
                     ((stmt.kind == .@"if" or stmt.kind == .if_let) and view.isOptional(ret)) or
@@ -8320,10 +8320,7 @@ const Checker = struct {
         }
         if (try self.discardedCopyUpdate(e, ty)) return;
         if (self.isResultType(ty)) {
-            const name = if (descriptor == .result and self.facts.table.view().isRecord(descriptor.result)) "Result[Record, Error]" else try self.valueTypeName(ty);
-            const label = try self.diags.fmt("this {s} is dropped; handle it with `?` or `??`, or discard it with `let _ = ...`", .{name});
-            try self.err("check.ignored-result", "ignored Result value", value.span, label);
-            return;
+            return self.rejectDroppedResult(value.span, ty);
         }
         switch (ty) {
             .unit, .poison => {},
@@ -8812,7 +8809,7 @@ const Checker = struct {
                     self.expectCollectType(v, self.ctx.ret);
                     try self.provideReturnContext(v);
                     try self.expectReturnCollection(v);
-                    if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
+                    if (takesExpectedResult(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = if (self.returnedRecordContext(v, self.ctx.ret)) |context| blk: {
                         _ = try self.checkArgType(v, context, if (self.isResultType(self.ctx.ret)) .returned_record else .expression);
@@ -8833,7 +8830,7 @@ const Checker = struct {
                         }
                         if (node.kind == .record_spread and self.facts.table.view().isOptional(self.ctx.ret)) break :blk try self.checkExprExpected(v, self.facts.table.view().present(self.ctx.ret));
                         const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isRecord(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret) or self.facts.table.view().isUnion(self.ctx.ret))) or
-                            (node.kind == .if_expr and self.facts.table.desc(self.ctx.ret) == .enumeration) or
+                            (node.kind == .if_expr and (self.ctx.ret == .any or self.facts.table.desc(self.ctx.ret) == .enumeration)) or
                             ((node.kind == .record or node.kind == .record_spread or node.kind == .block) and opaqueRecordLiteralMessage(self.ctx.ret) != null) or
                             (node.kind == .@"try" and isErrorConstructor(unparen(node.kind.@"try"))) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
@@ -9169,7 +9166,7 @@ const Checker = struct {
             .collect, .map_collect => true,
             else => false,
         };
-        var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or collection or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
+        var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or collection or takesExpectedResult(l.value))) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
         if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
             early = self.ctx.sorted_initializer.?.list;
         } else if (l.ty == null and l.name == null and l.fields == null and l.value.kind == .list and l.value.kind.list.len == 0) {
@@ -9517,7 +9514,7 @@ const Checker = struct {
             if (a.op == .set and self.setContext(ty) != null and (setFromEmptyList(a.value) or setConstructor(a.value) == .empty)) expected = ty;
             if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
             if (a.op == .set and kind == .if_expr and (ty == .any or self.facts.table.desc(ty) == .enumeration or self.facts.table.desc(ty) == .map or self.facts.table.view().isUnion(ty))) expected = ty;
-            if (a.op == .set and (kind == .scalar_match or kind == .variant or kind == .variant_payload or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
+            if (a.op == .set and (kind == .scalar_match or kind == .variant or kind == .variant_payload or (kind == .record_spread and (self.facts.table.view().isRecord(ty) or self.facts.table.desc(ty) == .map)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
         }
         const saved_accumulator_operand = self.integer_accumulator_operand;
         defer self.integer_accumulator_operand = saved_accumulator_operand;
@@ -14329,6 +14326,8 @@ const Checker = struct {
                 return self.facts.table.map(self.arena, key, value);
             },
             .within_scope => |scope| {
+                const scope_expected = result_expected orelse if (diverges(scope.body)) self.list_expected else null;
+                if (scope_expected != null) self.list_expected = null;
                 if (self.ctx.kind == .pure) {
                     const message = "context scopes are not allowed in pure functions";
                     try self.err("check.pure-effect", message, e.span, message);
@@ -14351,10 +14350,16 @@ const Checker = struct {
                     const saved_tail = self.within_body;
                     self.within_body = scope.body;
                     defer self.within_body = saved_tail;
-                    break :tail try self.blockValueExpected(scope.body, .expression, if (result_expected) |want| switch (self.facts.table.desc(want)) {
+                    const payload: ?Type = if (scope_expected) |want| switch (self.facts.table.desc(want)) {
                         .result => |payload| payload,
                         else => null,
-                    } else null);
+                    } else null;
+                    // A body that never completes takes the item its context expects.
+                    if (payload != null and diverges(scope.body)) {
+                        _ = try self.divergingBlockValue(scope.body, .expression, payload);
+                        break :tail payload.?;
+                    }
+                    break :tail try self.blockValueExpected(scope.body, .expression, payload);
                 };
                 if (self.containsResource(item, 0, .scoped)) {
                     const message = "a live producer or host handle cannot escape a restored context";
@@ -14435,7 +14440,7 @@ const Checker = struct {
                     .typed_result => |result| result.item,
                     else => null,
                 } else null;
-                const block_value = if (divergesWithTargets(body, .{ .loop = false }) and !divergesWithTargets(body, .{ .callable = false, .loop = false })) blk: {
+                const block_value = if (diverges(body)) blk: {
                     _ = try self.divergingBlockValue(body, .expression, success_expected);
                     break :blk success_expected orelse {
                         const message = "cannot infer try success type; annotate Result success type";
@@ -23080,6 +23085,13 @@ const Checker = struct {
             try self.unsupported(e.span, "Result propagation in a try block");
             return .poison;
         }
+        const endless = switch (operand.kind) {
+            .recovery => |body| diverges(body),
+            .within_scope => |scope| diverges(scope.body),
+            else => false,
+        };
+        if (endless) if (expected) |item|
+            return self.checkPropagationType(try self.checkExprExpected(inner, try self.facts.table.result(self.arena, item)), e.span);
         if (operand.kind == .@"try" or operand.kind == .recovery) {
             const ty = try self.groupedPropagationOperand(inner);
             if (self.guarded_optional_receiver == e.id) {
@@ -23414,10 +23426,26 @@ const Checker = struct {
         return self.blockTailValue(block, position, expected);
     }
 
+    fn rejectDroppedResult(self: *Checker, span: Span, ty: Type) error{OutOfMemory}!void {
+        const descriptor = self.facts.table.desc(ty);
+        const name = if (descriptor == .result and self.facts.table.view().isRecord(descriptor.result)) "Result[Record, Error]" else try self.valueTypeName(ty);
+        const label = try self.diags.fmt("this {s} is dropped; handle it with `?` or `??`, or discard it with `let _ = ...`", .{name});
+        try self.err("check.ignored-result", "ignored Result value", span, label);
+    }
+
     fn divergingBlockValue(self: *Checker, block: *const ast.Block, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
-        if (endsInValue(block)) {
-            _ = try self.blockTailValue(block, position, expected);
-        } else try self.checkBlock(block);
+        if (!endsInValue(block)) {
+            try self.checkBlock(block);
+        } else if (expected == .unit) {
+            // The value is dropped like a statement's, so `Ok()` fits.
+            const tail = block.stmts[block.stmts.len - 1];
+            const found = try self.blockTailValue(block, position, null);
+            const descriptor = self.facts.table.desc(found);
+            const completes = (descriptor == .result and descriptor.result == .unit) or (descriptor == .typed_result and descriptor.typed_result.item == .unit);
+            if (tail.kind == .expr and self.isResultType(found)) {
+                if (!completes) try self.rejectDroppedResult(tail.kind.expr.span, found);
+            } else if (found != .poison) try self.mismatch(tail.span, .unit, found);
+        } else _ = try self.blockTailValue(block, position, expected);
         return .poison;
     }
 
@@ -27503,7 +27531,7 @@ const Checker = struct {
                 return actual;
             }
         }
-        if (arg.kind == .list and self.isList(view.present(want))) self.list_expected = view.present(want) else if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect or unparen(arg).kind == .map_collect or unparen(arg).kind == .recovery or (arg.kind == .if_expr and view.desc(want) == .map)) self.list_expected = want;
+        if (arg.kind == .list and self.isList(view.present(want))) self.list_expected = view.present(want) else if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect or unparen(arg).kind == .map_collect or takesExpectedResult(arg) or (arg.kind == .if_expr and view.desc(want) == .map)) self.list_expected = want;
         if (site == .parameter and arg.kind == .list and arg.kind.list.len == 0 and
             self.facts.table.desc(self.solver.resolve(want)) == .variable and
             self.ctx.func == null and self.statement_index < self.module_statements.len)
@@ -32463,7 +32491,14 @@ fn lintFlowBlockExits(block: *const ast.Block, targets: ControlTargets) bool {
     return false;
 }
 
-fn diverges(block: *const ast.Block) bool {
+/// A block expression whose Result takes its item from the context: `try`, and
+/// a `within` whose body never completes.
+fn takesExpectedResult(expression: *const ast.Expr) bool {
+    const value = unparen(expression);
+    return value.kind == .recovery or (value.kind == .within_scope and diverges(value.kind.within_scope.body));
+}
+
+pub fn diverges(block: *const ast.Block) bool {
     return divergesWithTargets(block, .{});
 }
 

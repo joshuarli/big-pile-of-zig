@@ -3510,7 +3510,10 @@ test "the verifier requires the return jump to exit every recovery" {
     const leave = for (m.code, 0..) |inst, i| {
         if (inst.op == .recovery_end and inst.d == ir.recovery_exit) break i;
     } else return error.TestUnexpectedResult;
-    try testing.expectEqual(ir.Op.jump, m.code[leave + 1].op);
+    // The cleanups of the scopes it leaves come between the recovery and its jump.
+    var transfer = leave + 1;
+    while (m.code[transfer].op == .scope_leave) transfer += 1;
+    try testing.expectEqual(ir.Op.jump, m.code[transfer].op);
     m.code[leave].d = ir.none;
     try expectRejected(arena, m.program(), "bad recovery control flow");
 }
@@ -8612,6 +8615,107 @@ test "unix pid 1 calls reap, wait and shut down groups" {
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "status usage reports what the kernel charged to each reaped child" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure charged(status: Status) -> Bool { match status.usage() { Ok(u) => u.max_rss_bytes > 0 and u.user_ns >= 0 and u.system_ns >= 0, Err(_) => false } }
+        \\let single = run.status /bin/sh -c "exit 3"
+        \\let piped = run.status /bin/sh -c ":" | run /bin/sh -c ":"
+        \\let captured = run.capture --text /bin/sh -c ":"
+        \\assert charged(single) and charged(piped) and charged(captured.status)
+        \\let handle = spawn run /bin/sh -c ":" ?
+        \\let waited = wait handle ?
+        \\let copies = [waited, waited]
+        \\assert copies |> all { |status| charged(status) }
+        \\let refused = try { run --accept=[0] /bin/sh -c "exit 3" ? }
+        \\match refused {
+        \\  Err(ProcessError.UnexpectedExit {status: found}) => { if let status = found { assert charged(status) } else { assert false } }
+        \\  else => { assert false }
+        \\}
+        \\let missing = run.status zxsh-no-such-command
+        \\test.error_kind(missing.usage(), "status-usage")?
+        \\let _child = unix.spawn_process_group(process.command_argv("/bin/sh", ["sh", "-c", ":"]))?
+        \\test.error_kind(unix.wait_pid1_event(10s)?.children[0].status.usage(), "status-usage")?
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a scope whose body never completes takes the item its context expects" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\proc tail(n: Int) [error, time] -> Result[Int] {
+        \\  within 10s {
+        \\    var k = 0
+        \\    while true {
+        \\      if k == n { return Ok(k) }
+        \\      k = k + 1
+        \\    }
+        \\  }
+        \\}
+        \\proc failed() [error, time] -> Result[Int] { within 10s { fail "x" } }
+        \\proc recovered() [error] -> Result[Int] { try { while true { return Ok(1) } } }
+        \\proc propagated() [error, time] -> Result[Int] { let n: Int = within 10s { return Ok(5) }?; let k: Int = try { return Ok(n) }?; Ok(k) }
+        \\let late: Result[Int] = within 20ms { while true { time.sleep(1s) } }
+        \\for i in [1, 2] {
+        \\  let r: Result[Str] = try { if i == 1 { continue } else { break } }
+        \\  print unreachable
+        \\}
+        \\print ${tail(3)?} ${failed() is Err(_)} ${recovered()?} ${propagated()?} ${late ?? 9}
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("3 true 1 5 9\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try expectFirstCode(arena, "proc f() [error] -> Result[Int] { let r = try { while true { return Ok(5) } }; Ok(3) }\n", "check.try-success-type");
+    try expectFirstCode(arena, "proc f() [error, time] -> Result[Int] { within 1s { while true { break } } }\n", "check.type-mismatch");
+    // After a transfer, a Unit body's last value is dropped as a statement's is.
+    _ = try prepared(arena, "proc f() [error] -> Int { for i in [1] { let r: Result[Unit, Error] = try { break; Ok() } }; 1 }\nprint ${f()}\n");
+    try expectFirstCode(arena, "proc f() [error] -> Int { for i in [1] { let r: Result[Unit] = try { break; Ok(3) } }; 1 }\n", "check.ignored-result");
+    try expectFirstCode(arena, "proc f() [error] -> Int { for i in [1] { let r: Result[Unit] = try { break; 3 } }; 1 }\n", "check.type-mismatch");
+}
+
+test "a defer that fails while a transfer leaves a try does not become its result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc broken() [error] -> Result[Unit] { fail "cleanup" }
+        \\proc returned() [error] -> Result[Int] { let r: Result[Int] = try { defer { broken()? }; return Ok(6) }; Ok(3) }
+        \\proc nested() [error] -> Result[Int] { let r: Result[Int] = try { let q: Result[Int] = try { defer { broken()? }; return Ok(6) }; 4 }; Ok(3) }
+        \\proc looped() [error] -> Result[Int] {
+        \\  for i in [1] { let r: Result[Int] = try { defer { broken()? }; break } }
+        \\  Ok(3)
+        \\}
+        \\proc held() [error] -> Result[Int] {
+        \\  let r: Result[Int] = try { for i in [1] { let q: Result[Int] = try { defer { broken()? }; break } }; 4 }
+        \\  Ok(if r is Err(_) { 1 } else { 2 })
+        \\}
+        \\print ${returned() ?? 9} ${nested() ?? 9} ${looped() ?? 9} ${held() ?? 9}
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("9 9 9 1\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "an if returning Any may mix types and a Map variable takes a spread" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\pure pick(n: Int) -> Any { if n == 1 { n } else if n == 2 { "a" } else { 2.5 } }
+        \\pure direct(n: Int) -> Any { return if n == 1 { n } else { "a" } }
+        \\var m: Map[Any] = {a: 1}
+        \\m = {...m, b: pick(2)}
+        \\print ${pick(1) is Int} ${pick(2) is Str} ${pick(3) is Float} ${m.len()} ${direct(2) is Str}
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("true true true 2 true\n", ran.stdout);
+    try expectFirstCode(arena, "var m: Map[Int] = {a: 1}\nm = {...m, b: \"s\"}\n", "check.type-mismatch");
 }
 
 test "a handle whose child another call reaped reports the missing child" {

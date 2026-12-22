@@ -1383,6 +1383,7 @@ const ProcessLines = struct {
     bytes: bool = false,
     /// A failed exit XSH reports on the pull after the final unterminated line.
     deferred: ?process.Term = null,
+    usage: ?process.Usage = null,
 };
 
 const ProcessStreamTimeout = struct {
@@ -1515,13 +1516,24 @@ test "result call chains release shared suffixes after branches" {
 }
 
 const ProcessStatus = union(enum) { exited: u32, signal: u32, exec };
+/// What a status knows about its processes beyond how it ended.
+const StatusRecord = struct { refs: u32, segments: ?*ListObj, usage: ?process.Usage };
 const SegmentHistory = union(enum) {
-    available: *ListObj,
+    available: *StatusRecord,
+    /// A handle's status, whose segments are unsupported.
+    handle: *StatusRecord,
     namespaced,
     daemon,
     waited,
     failure,
     launch,
+
+    fn record(self: SegmentHistory) ?*StatusRecord {
+        return switch (self) {
+            .available, .handle => |known| known,
+            else => null,
+        };
+    }
 };
 
 test "error annotations release on allocation failure and transfer" {
@@ -1919,13 +1931,13 @@ const Failure = union(enum) {
     runtime_error: struct { kind: []const u8, message: []const u8, span: u32 },
     nul_path: struct { span: u32 },
     assertion: struct { info: u32, span: u32 },
-    command: struct { kind: Command, argv: []const []const u8, span: u32 },
+    command: struct { kind: Command, argv: []const []const u8, span: u32, usage: ?process.Usage = null },
     /// A process failure XSH reports without the command line, such as a
     /// timeout or an overflowing capture.
-    process: struct { kind: []const u8, message: []const u8, span: u32, show_detail: bool = false, status: ?ProcessStatus = null, missing_executable: bool = false },
+    process: struct { kind: []const u8, message: []const u8, span: u32, show_detail: bool = false, status: ?ProcessStatus = null, usage: ?process.Usage = null, missing_executable: bool = false },
     /// A `run.stream` child that exited nonzero, reported where the stream
     /// was started.
-    stream_exit: struct { name: []const u8, code: u32, span: u32 },
+    stream_exit: struct { name: []const u8, code: u32, span: u32, usage: ?process.Usage = null },
     stack_overflow: struct { span: u32, callee: u32 },
     /// A call found a global it captures uninitialized.
     uninitialized: struct { global: u32, span: u32 },
@@ -2047,9 +2059,9 @@ const WorkerFault = struct {
             .command => |command| blk: {
                 const argv = try arena.alloc([]const u8, command.argv.len);
                 for (argv, command.argv) |*dst, arg| dst.* = try arena.dupe(u8, arg);
-                break :blk .{ .command = .{ .argv = argv, .kind = command.kind, .span = command.span } };
+                break :blk .{ .command = .{ .argv = argv, .kind = command.kind, .span = command.span, .usage = command.usage } };
             },
-            .stream_exit => |failure_exit| .{ .stream_exit = .{ .name = try arena.dupe(u8, failure_exit.name), .code = failure_exit.code, .span = failure_exit.span } },
+            .stream_exit => |failure_exit| .{ .stream_exit = .{ .name = try arena.dupe(u8, failure_exit.name), .code = failure_exit.code, .span = failure_exit.span, .usage = failure_exit.usage } },
             .expectation => |expectation| .{ .expectation = .{ .message = try arena.dupe(u8, expectation.message), .span = expectation.span, .mismatch = expectation.mismatch } },
             .nested_refusal => |stderr| .{ .nested_refusal = try arena.dupe(u8, stderr) },
             .test_stop => |stop| .{ .test_stop = .{ .skip = stop.skip, .message = try arena.dupe(u8, stop.message) } },
@@ -2084,6 +2096,7 @@ const RecoverableError = struct {
     error_variant: ?ErrorVariantIdentity = null,
     typed: ?*TypedError = null,
     process_exit: ?u32 = null,
+    process_usage: ?process.Usage = null,
     kind: ResultFailureKind = .validation,
     label: ?[]const u8 = null,
     errno: ?i64 = null,
@@ -3098,7 +3111,7 @@ const Machine = struct {
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
-            .process_status => |status| if (status.segments == .available) { status.segments.available.refs += 1; },
+            .process_status => |status| if (status.segments.record()) |record| { record.refs += 1; },
         }
         return v;
     }
@@ -3506,7 +3519,13 @@ const Machine = struct {
                 }
             },
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
-            .process_status => |status| if (status.segments == .available) self.release(.{ .list = status.segments.available }),
+            .process_status => |status| if (status.segments.record()) |record| {
+                record.refs -= 1;
+                if (record.refs == 0) {
+                    if (record.segments) |list| self.release(.{ .list = list });
+                    self.heap.destroy(record);
+                }
+            },
         }
     }
 
@@ -4017,10 +4036,11 @@ const Machine = struct {
     fn transferSlot(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
         return switch (value) {
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => value,
-            .process_status => |status| if (status.segments == .available) blk: {
-                const list = status.segments.available;
-                const copy = (try self.transferSlot(.{ .list = list }, span)).list;
-                break :blk .{ .process_status = .{ .term = status.term, .segments = .{ .available = copy } } };
+            .process_status => |status| if (status.segments.record()) |record| blk: {
+                const segments = if (record.segments) |list| (try self.transferSlot(.{ .list = list }, span)).list else null;
+                errdefer if (segments) |list| self.release(.{ .list = list });
+                const copy = try self.statusRecord(segments, record.usage);
+                break :blk .{ .process_status = .{ .term = status.term, .segments = if (status.segments == .available) .{ .available = copy } else .{ .handle = copy } } };
             } else value,
             .tag => |tag| if (tag.payload) |payload| blk: {
                 const copy = (try self.transferSlot(.{ .list = payload }, span)).list;
@@ -14031,8 +14051,8 @@ const Machine = struct {
             else => {},
         };
         switch (outcome) {
-            .exited => |code| return self.successValue(.{ .process_status = .{ .segments = .namespaced, .term = .{ .exited = code } } }),
-            .signaled => |sig| return self.successValue(.{ .process_status = .{ .segments = .namespaced, .term = .{ .signal = sig } } }),
+            .exited => |exit| return self.successValue(.{ .process_status = .{ .segments = .{ .handle = try self.statusRecord(null, exit.usage) }, .term = .{ .exited = exit.code } } }),
+            .signaled => |stop| return self.successValue(.{ .process_status = .{ .segments = .{ .handle = try self.statusRecord(null, stop.usage) }, .term = .{ .signal = stop.signal } } }),
             .exec_failed => return self.successValue(.{ .process_status = .{ .segments = .namespaced, .term = .exec } }),
             .open_failed => |info| {
                 const msg = try host_namespace.formatOpenMessage(scratch, info.path, info.errno);
@@ -15781,6 +15801,14 @@ const Machine = struct {
                 return .{ .duration = if (seconds < 0) 0 else std.math.mul(u64, @intCast(seconds), 1000) catch std.math.maxInt(u64) };
             },
             .time_measure => return self.measureCommand(args, result_type, span),
+            .status_usage => {
+                const status = args.get(0).?;
+                if (status == .result_fail) return self.failedStatusMethod("usage", span);
+                const record = status.process_status.segments.record();
+                const usage = (if (record) |known| known.usage else null) orelse
+                    return self.failureValue("no process was reaped for this status", "status-usage", span);
+                return self.rootObservationRecord(result_type, &.{ .{ .int = usage.max_rss_bytes }, .{ .int = usage.system_ns }, .{ .int = usage.user_ns } });
+            },
             .status_signal_number => {
                 const status = args.get(0).?;
                 if (status == .result_fail) return self.failedStatusMethod("signal_number", span);
@@ -19032,10 +19060,12 @@ const Machine = struct {
                 .detail = .fromText(try std.fmt.allocPrint(self.arena, "`{s}` exited with status {d}", .{ exit.name, exit.code })),
                 .payload_span = exit.span,
                 .process_exit = exit.code,
+                .process_usage = exit.usage,
             },
             .command => |command| captured: {
                 var summary = try self.commandSummary(command.argv, command.kind);
                 summary.payload_span = command.span;
+                summary.process_usage = command.usage;
                 break :captured summary;
             },
             .process => |process_failure| .{
@@ -19043,6 +19073,7 @@ const Machine = struct {
                 .detail = .fromText(process_failure.message),
                 .payload_span = process_failure.span,
                 .process_exit = if (process_failure.status) |status| if (status == .exited) status.exited else null else null,
+                .process_usage = process_failure.usage,
             },
             else => unreachable,
         };
@@ -19253,7 +19284,7 @@ const Machine = struct {
             payload.process_span = captured.payload_span;
             if (captured.process_exit) |code| {
                 for (family.variants[variant.variant].fields, payload.fields) |field, *value| {
-                    if (std.mem.eql(u8, field.name, "status")) value.* = .{ .process_status = .{ .segments = .failure, .term = .{ .exited = code } } };
+                    if (std.mem.eql(u8, field.name, "status")) value.* = try self.failureStatus(.{ .exited = code }, captured.process_usage);
                 }
             }
             break :process_error payload;
@@ -24402,7 +24433,8 @@ const Machine = struct {
                 .status_segments => {
                     if (s[inst.b] == .result_fail) return self.fail(.{ .missing_field = .{ .name = "segments", .span = inst.span } });
                     const segments = switch (s[inst.b].process_status.segments) {
-                        .available => |list| list,
+                        .available => |record| record.segments.?,
+                        .handle => return self.fail(.{ .dynamic_unsupported = .{ .message = "segments for waited process status are not supported by zxsh yet", .span = inst.span } }),
                         inline else => |_, origin| return self.fail(.{ .dynamic_unsupported = .{
                             .message = "segments for " ++ @tagName(origin) ++ " process status are not supported by zxsh yet",
                             .span = inst.span,
@@ -26612,15 +26644,28 @@ const Machine = struct {
         list.items.appendAssumeCapacity(.{ .record = record });
     }
 
-    fn singleStatus(self: *Machine, target: []const u8, term: ProcessStatus, failure: ?ExecFailure) Error!Slot {
+    fn singleStatus(self: *Machine, target: []const u8, term: ProcessStatus, failure: ?ExecFailure, usage: ?process.Usage) Error!Slot {
         const list = try self.newList(&.{}, 1);
         errdefer self.release(.{ .list = list });
         try self.appendSegment(list, target, term, failure);
-        return .{ .process_status = .{ .term = term, .segments = .{ .available = list } } };
+        return .{ .process_status = .{ .term = term, .segments = .{ .available = try self.statusRecord(list, usage) } } };
+    }
+
+    /// Takes ownership of `segments` on success.
+    fn statusRecord(self: *Machine, segments: ?*ListObj, usage: ?process.Usage) error{OutOfMemory}!*StatusRecord {
+        const record = try self.heap.create(StatusRecord);
+        record.* = .{ .refs = 1, .segments = segments, .usage = usage };
+        return record;
+    }
+
+    fn handleStatus(self: *Machine, term: process.Term, usage: ?process.Usage) error{OutOfMemory}!Slot {
+        var status = statusSlot(term);
+        status.process_status.segments = .{ .handle = try self.statusRecord(null, usage) };
+        return status;
     }
 
     fn execStatus(self: *Machine, scratch: std.mem.Allocator, resolution: ExecResolution, target: []const u8) Error!Slot {
-        return self.singleStatus(target, .exec, try execResolutionError(scratch, resolution, target));
+        return self.singleStatus(target, .exec, try execResolutionError(scratch, resolution, target), null);
     }
 
     fn statusSlot(term: process.Term) Slot {
@@ -26692,6 +26737,7 @@ const Machine = struct {
             try self.notePreparationRefusal(observed.file, &.{ "", observed.source }, span);
         }
         const lost = child.status.isLost();
+        const usage = child.status.usage;
         self.finishHandle(handle);
         if (lost and handle.relay.signal == 0) {
             const failure = try self.lostChildFailure(span);
@@ -26703,8 +26749,7 @@ const Machine = struct {
             failure.result_fail.plan_shutdown = true;
             return failure;
         }
-        const status = statusSlot(term);
-        return (try self.rejectedSpawnStatus(handle, status.process_status.term, span)) orelse status;
+        return (try self.rejectedSpawnStatus(handle, term, usage, span)) orelse try self.handleStatus(term, usage);
     }
 
     /// `unix.reap_child_events` and its relatives take the status of any child.
@@ -26718,25 +26763,32 @@ const Machine = struct {
         return self.fail(.{ .process = .{ .kind = "io", .message = try osErrorMessage(self.arena, .CHILD), .span = span } });
     }
 
-    fn rejectedSpawnStatus(self: *Machine, handle: *const ProcessHandle, status: ProcessStatus, span: u32) Error!?Slot {
-        return self.rejectedExitStatus(handle.accept, status, span);
+    fn rejectedSpawnStatus(self: *Machine, handle: *const ProcessHandle, term: process.Term, usage: ?process.Usage, span: u32) Error!?Slot {
+        return self.rejectedExitStatus(handle.accept, statusSlot(term).process_status.term, usage, span);
     }
 
-    fn rejectedExitStatus(self: *Machine, accept: ?SpawnAccept, status: ProcessStatus, span: u32) Error!?Slot {
+    /// The status an error carries, whose segments are unsupported.
+    fn failureStatus(self: *Machine, term: ProcessStatus, usage: ?process.Usage) error{OutOfMemory}!Slot {
+        return .{ .process_status = .{ .segments = if (usage == null) .failure else .{ .handle = try self.statusRecord(null, usage) }, .term = term } };
+    }
+
+    fn rejectedExitStatus(self: *Machine, accept: ?SpawnAccept, status: ProcessStatus, usage: ?process.Usage, span: u32) Error!?Slot {
         if (accept) |policy| switch (status) {
             .exited => |code| if (!policy.codes.isSet(code)) {
                 const message = try std.fmt.allocPrint(self.arena, "`{s}` exited with unaccepted status {d}", .{ policy.target.bytes, code });
                 const failure = try self.processErrorValue(message, "unexpected-exit", span);
+                errdefer self.release(failure);
                 if (failure.result_fail.typed) |typed| {
                     typed.process_exit = code;
-                    typed.fields[1] = .{ .process_status = .{ .segments = .failure, .term = status } };
+                    typed.fields[1] = try self.failureStatus(status, usage);
                 }
                 return failure;
             },
             .signal => |signal| {
                 const message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ policy.target.bytes, signal });
                 const failure = try self.processErrorValue(message, "signal", span);
-                if (failure.result_fail.typed) |typed| typed.fields[1] = .{ .process_status = .{ .segments = .failure, .term = status } };
+                errdefer self.release(failure);
+                if (failure.result_fail.typed) |typed| typed.fields[1] = try self.failureStatus(status, usage);
                 return failure;
             },
             .exec => unreachable,
@@ -26808,13 +26860,15 @@ const Machine = struct {
                     continue;
                 };
                 const lost = child.status.isLost();
+                const usage = child.status.usage;
                 self.finishHandle(handle);
                 self.forgetResource(.{ .process_handle = handle });
-                const status = statusSlot(term);
-                if (if (lost) try self.lostChildFailure(span) else try self.rejectedSpawnStatus(handle, status.process_status.term, span)) |failure| {
+                if (if (lost) try self.lostChildFailure(span) else try self.rejectedSpawnStatus(handle, term, usage, span)) |failure| {
                     if (!ready) return failure;
                     if (first_failure == .none) first_failure = failure else self.release(failure);
                 }
+                const status = try self.handleStatus(term, usage);
+                defer self.release(status);
                 const record = try self.newRecord(fields, &.{ .{ .int = @intCast(index) }, .{ .int = handle.pid }, status });
                 if (!ready) return self.successValue(.{ .record = record });
                 rows.items.appendAssumeCapacity(.{ .record = record });
@@ -26926,12 +26980,14 @@ const Machine = struct {
                             continue;
                         };
                         const lost = child.status.isLost();
+                        const usage = child.status.usage;
                         self.finishHandle(handle);
-                        const status = statusSlot(term);
-                        if (if (lost) try self.lostChildFailure(inst.span) else try self.rejectedSpawnStatus(handle, status.process_status.term, inst.span)) |failure| {
+                        if (if (lost) try self.lostChildFailure(inst.span) else try self.rejectedSpawnStatus(handle, term, usage, inst.span)) |failure| {
                             self.store(&s[inst.a], failure);
                             return;
                         }
+                        const status = try self.handleStatus(term, usage);
+                        defer self.release(status);
                         const record = try self.newRecord(fields, &.{ .{ .int = @intCast(index) }, .{ .int = handle.pid }, status });
                         self.store(&s[inst.a], try self.successValue(.{ .record = record }));
                         return;
@@ -27383,11 +27439,11 @@ const Machine = struct {
         const status: ProcessStatus = switch (result.term) { .exited => |code| .{ .exited = code }, .signal, .stopped => |signal| .{ .signal = signal } };
         if (started) |start| try self.traceRunEnd(start, target, inst.span, child.status.pid, status, null);
         if (observation) |file| try self.notePreparationRefusal(file, argv.items, inst.span);
-        if (try self.rejectedExitStatus(accept, status, inst.span)) |failure| {
+        if (try self.rejectedExitStatus(accept, status, child.status.usage, inst.span)) |failure| {
             self.store(&s[inst.a], failure);
             return;
         }
-        self.store(&s[inst.a], try self.successValue(try self.singleStatus(target, status, null)));
+        self.store(&s[inst.a], try self.successValue(try self.singleStatus(target, status, null, child.status.usage)));
     }
 
     fn measureCommand(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
@@ -27952,7 +28008,7 @@ const Machine = struct {
                     if (i == 0) {
                         if (event) |trace| try self.tracePipelineExec(trace, inst.span, i, failure);
                         if (statement or explicit_accept) return self.failPipelineExec(i, argv, failure, inst.span);
-                        self.store(&s[inst.a], try self.singleStatus(target, .exec, failure));
+                        self.store(&s[inst.a], try self.singleStatus(target, .exec, failure, null));
                         return;
                     }
                     if (stages[i - 1].child.takeStdout()) |file| file.close(io);
@@ -28102,9 +28158,16 @@ const Machine = struct {
         if (kind == .status) try self.host.out.writeAll(captured.stdout);
         const list = try self.newList(&.{}, stages.len + @as(usize, @intFromBool(unresolved != null)));
         defer self.release(.{ .list = list });
+        var usage: ?process.Usage = null;
+        for (stages) |stage| if (stage.child.status.usage) |charged| {
+            usage = if (usage) |total| total.combined(charged) else charged;
+        };
         for (stages) |stage| try self.appendSegment(list, stage.argv[0], statusSlot(stage.term).process_status.term, null);
         if (unresolved) |missing| try self.appendSegment(list, missing.argv[0], .exec, missing.failure);
-        return self.storeRunCapture(&s[inst.a], kind, result_type, .{ .process_status = .{ .term = status, .segments = .{ .available = list } } }, &captured, inst.span);
+        const value: Slot = .{ .process_status = .{ .term = status, .segments = .{ .available = try self.statusRecord(list, usage) } } };
+        _ = share(.{ .list = list });
+        defer self.release(value);
+        return self.storeRunCapture(&s[inst.a], kind, result_type, value, &captured, inst.span);
     }
 
     fn failPipelineExec(self: *Machine, index: usize, argv: [][]const u8, failure: ExecFailure, span: u32) (Error || error{Failed})!void {
@@ -28377,18 +28440,24 @@ const Machine = struct {
         if (observation) |file| try self.notePreparationRefusal(file, argv, inst.span);
         if (!accepted and !status_data) {
             if (accept != null) return switch (status) {
-                .exited => |code| self.rejectedExit(argv[0], code, inst.span),
+                .exited => |code| self.rejectedExit(argv[0], code, child.status.usage, inst.span),
                 .signal => |signal| self.fail(.{ .process = .{ .kind = "signal", .message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ argv[0], signal }), .span = inst.span } }),
                 .exec => unreachable,
             };
             return switch (status) {
-                .exited => |code| self.commandFailed(.{ .exited = code }, argv, inst.span),
+                .exited => |code| {
+                    const failed = self.commandFailed(.{ .exited = code }, argv, inst.span);
+                    if (self.failure) |*failure| if (failure.* == .command) {
+                        failure.command.usage = child.status.usage;
+                    };
+                    return failed;
+                },
                 .signal => |signal| self.commandFailed(.{ .signal = @intCast(signal) }, argv, inst.span),
                 .exec => unreachable,
             };
         }
         const kind = form orelse return;
-        const value: Slot = if (kind == .status or kind == .capture_text or kind == .capture_bytes) try self.singleStatus(target, status, null) else .none;
+        const value: Slot = if (kind == .status or kind == .capture_text or kind == .capture_bytes) try self.singleStatus(target, status, null, child.status.usage) else .none;
         defer self.release(value);
         return self.storeRunCapture(&s[inst.a], kind, result_type, value, if (captured) |*output| output else null, inst.span);
     }
@@ -28944,6 +29013,7 @@ const Machine = struct {
         const expired = self.stopProcessStreamTimeout(lines);
         const pid = child.status.pid;
         const lost = child.status.isLost();
+        lines.usage = child.status.usage;
         self.finishProcessLines(lines);
         if (lines.trace_start) |start| {
             const status: RuntimeTrace.Status = switch (term) {
@@ -29007,7 +29077,7 @@ const Machine = struct {
     fn processStreamFailed(self: *Machine, lines: *const ProcessLines, term: process.Term, span: u32) (Error || error{Failed}) {
         const kept = try self.arena.dupe(u8, lines.name);
         return switch (term) {
-            .exited => |code| if (lines.accept != null) self.rejectedExit(kept, code, span) else self.fail(.{ .stream_exit = .{ .name = kept, .code = code, .span = span } }),
+            .exited => |code| if (lines.accept != null) self.rejectedExit(kept, code, lines.usage, span) else self.fail(.{ .stream_exit = .{ .name = kept, .code = code, .span = span, .usage = lines.usage } }),
             .signal, .stopped => |signal| self.fail(.{ .adapter_error = .{
                 .kind = "signal",
                 .message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ kept, signal }),
@@ -29016,12 +29086,13 @@ const Machine = struct {
         };
     }
 
-    fn rejectedExit(self: *Machine, name: []const u8, code: u32, span: u32) (Error || error{Failed}) {
+    fn rejectedExit(self: *Machine, name: []const u8, code: u32, usage: ?process.Usage, span: u32) (Error || error{Failed}) {
         return self.fail(.{ .process = .{
             .kind = "unexpected-exit",
             .message = try std.fmt.allocPrint(self.arena, "`{s}` exited with unaccepted status {d}", .{ name, code }),
             .span = span,
             .status = .{ .exited = code },
+            .usage = usage,
         } });
     }
 
