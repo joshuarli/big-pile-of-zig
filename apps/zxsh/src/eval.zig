@@ -2701,6 +2701,7 @@ const ParallelWorker = struct {
     control: ?Slot = null,
 
     environment: Environment,
+    threaded: std.Io.Threaded = .init_single_threaded,
 
     fn run(worker: *ParallelWorker) void {
         const stage = worker.stage;
@@ -2708,8 +2709,7 @@ const ParallelWorker = struct {
         machine.arena = worker.arena.allocator();
         machine.parallel_worker = worker;
         machine.host.environment = &worker.environment;
-        var threaded: std.Io.Threaded = .init_single_threaded;
-        machine.host.io = threaded.io();
+        machine.host.io = worker.threaded.io();
         machine.host.gpa = machine.heap;
         worker.diagnostics = .init(machine.arena);
         worker.output = .init(machine.arena);
