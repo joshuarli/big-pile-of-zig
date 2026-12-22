@@ -1,6 +1,11 @@
 # Agent guide
 
 - Build and test only through `./zig`; see `docs/commands.md`.
+- On a host with `/sys/fs/cgroup/experimental`, run builds and test suites outside
+  the agent session's 6G leaf:
+  `agent-admit --class bench --name bpz-build --memory-max 12G -- ./zig build ...`.
+  A build in the session leaf shares its budget; the Zig compiler's parallel
+  processes reach 6G, and `memory.oom.group` then kills the session with it.
 - Open work is in `TODO.md`, managed with the `todo` CLI.
 - "Continue the campaign" means the loop in `docs/roadmap.md`, section
   "Working the campaign". Follow its sequence, import procedure, definition of
