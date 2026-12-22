@@ -16991,11 +16991,14 @@ test "Linux CLI handles legacy head option captures under an address-space cap" 
         \\
     });
     const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // The cap stays within 10 MB of what startup needs. A worker thread's 17 MB
+    // stack never fits there; where it just fits, none is left for the main stack.
     const result = try std.process.run(arena, testing.io, .{
         .argv = &.{ "/bin/sh", "-c",
             \\ulimit -c 0
             \\if ! (ulimit -v 100000); then exit 77; fi
-            \\for limit in 50000 100000 150000 200000 250000 300000 350000 400000 450000 500000; do
+            \\limit=50000
+            \\while [ "$limit" -le 500000 ]; do
             \\  if timeout -k 1 2 /bin/sh -c 'ulimit -v "$1" && exec "$2" startup.xsh' sh "$limit" "$1" >/dev/null 2>&1; then
             \\    ulimit -v "$((limit + 8000))" || exit
             \\    for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -17003,6 +17006,7 @@ test "Linux CLI handles legacy head option captures under an address-space cap" 
             \\    done
             \\    exit 0
             \\  fi
+            \\  limit=$((limit + 2000))
             \\done
             \\exit 1
         , "sh", candidate },
