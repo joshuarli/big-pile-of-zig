@@ -2,12 +2,22 @@
 
 ## Status
 
-Active consolidation (2026-12-21) on `main` at `02cd64c7c`. ZXSH targets `6aa5a740` on native Linux x86-64 musl first; Rust XSH remains the production default. Z5–Z7 remain open, the Zig ownership consumer lane stays paused, and BPOZ-328 tracks the remaining reference sandbox failure.
+Consolidation resumed 2026-12-22. ZXSH targets `6aa5a740` on native Linux x86-64 musl first; Rust XSH remains the production default. Z5–Z7 remain open, the Zig ownership consumer lane stays paused, and BPOZ-328 tracks the remaining reference sandbox failure.
 
-- **Merged on `main` (all 21/21 CI green):** P0 M1 supervisor `RaceDidNotOverlap` root-cause fix (PR #72), `lane/zx-typed-batch` + `lane/zx-guarded254` integration (PR #73), opt-in prep profiler and persistent prepared-IR cache (PR #74), semantic family closures (`fs.rewrite_locked`, JSON formatting options, `scalar_match` proc inference, `Err(x is ErrorFamily)` / `Any?` patterns, `unix.write_all_fd`; PRs #75–#76, cutting baseline check-blocked files from 83 to 50), and P0 prepared-IR cache hardening (PR #77: genuinely opt-in `XSH_PREPARED_CACHE=on|1|true`, mandatory independent `verify.verify` on every hit, `xsht-config.ini` + probed-absent shadowing invalidation, preserved diagnostics, `0700`/`0600` + `O_NOFOLLOW` + uid checks).
-- **Qualification boundary:** The committed native Linux baseline protects **16,500 / 17,829** matching outcomes (1,328 unsupported, 0 known differences), promoted from two qualifying native runs of `1e3ac81f` on Threadripper. The full `zxsh-qualify` package and the production Rust `dist` comparison are still open for that revision; both require an uncontended `adx`-capable Linux x86-64 host (non-`adx` hosts cannot run Alpine `apk` / Rust `graviola` TLS in `Dockerfile.test`).
-- **App-suite overlayfs finding:** The `Linux mountpoint observation` unit test (`apps/zxsh/src/tests.zig`) fails on overlayfs roots where `stat(dir).st_dev != stat(new_file).st_dev`; pinned Rust `xsh` `6aa5a740` returns `true` on the same file, confirming exact parity.
-- **Next priorities:** (1) finish `zxsh-qualify` with the Buildlib and Repomod gates and refresh the experimental artifact; (2) reproduce the 4-operation comparison against production Rust `dist` on an uncontended native host and optimize `verify.verify` (currently 501 ms / ~139 MiB on Repomod, see [zxsh-fleet.md](zxsh-fleet.md)); (3) continue semantic family closure on the remaining 50 check-blocked files.
+Two results are tracked separately. Neither implies the other.
+
+- **Native ratchet promotion: done.** The committed Linux baseline protects **16,500 / 17,829** outcomes (1,328 unsupported, 0 known differences), promoted from two agreeing native runs of `1e3ac81f`. It says which native outcomes may not regress. The frontier was regenerated at `f77563e5`.
+- **Full release qualification: open.** It needs the gate self-test, paired selection, native run, frontier, Buildlib, all 1,396 Repomod cases and the sweep on one exact revision, then the same fleet checks on the unpacked artifact. The published [Linux trial](zxsh-experimental.md) is still `9a0a858d`. A first round at `1ba31e44` passed the self-test, Buildlib and the sweep. Its native run and frontier differ from the record only in cases that the host cannot run.
+
+**On `main` since the baseline runs:** the hardened opt-in prepared cache (#77, #81), separate cache modes in the fleet comparison (#80, #83), the malformed-Result verifier fix (#82), verifier work that cuts its CPU to about a quarter (#84, #86), a cheaper executable digest for the cache (#92), a larger regex cache that brings Repomod's slowest commands well under their 30 s limit (#93), frontier recording fixes (#85, #87) and native suite fixes on macOS (#90, #91). Every prepared-cache hit is still verified independently.
+
+**Next:**
+
+1. Fix one release candidate, qualify it in full and publish the artifact.
+2. Choose the next performance target from a fresh profile. In the [comparison at `1ba31e44`](zxsh-fleet.md#cache-modes-after-the-verifier-speedups-2026-12-22), type checking is the largest uncached stage. A warm verified run takes 1.26 times the CPU of warm Rust over the four operations.
+3. Continue semantic closure on the check-blocked files, highest fan-out first.
+
+**Hosts.** `Dockerfile.test` needs `adx`. On overlayfs roots where `stat(dir).st_dev != stat(new_file).st_dev`, the `Linux mountpoint observation` app test fails and pinned Rust gives the same answer. Without IPv6 the native gate reports the [listed cases](commands.md) as not measured (#94).
 
 ### Immediate resume priorities (2026-12-20)
 
@@ -17,23 +27,9 @@ ticket order and earlier broad performance deferral. Native Linux x86-64
 musl remains the first delivery target; the Zig ownership consumer lane
 remains paused. Rust XSH remains the production default.
 
-1. **P0: restore green main.** Reproduce the M1 supervisor failure on the
-   last green revision and current main on native Linux; isolate
-   `0ecf7a20` rather than assuming it caused the failure. Distinguish a
-   real wait/reap/cancellation defect from the test's timing assumption.
-   Prefer deterministic synchronization that proves overlap. Do not relax
-   the assertion, extend a deadline to hide the defect, or retry until
-   green. Require M1 on amd64 and arm64 and exact-head green CI.
-2. **P1: land the parked typed batch.** Restore the fixture and retained
-   reference using the instructions below. Rebase `lane/zx-typed-batch`
-   over green main; resolve the lost host-trace ID and all native and
-   paired differences listed below. Evaluate `lane/zx-guarded254` on top
-   using focused differential tests before integrating it. Require two
-   complete qualifying native runs, all applicable paired cases and
-   sweep observations matching, no spurious passes or lost protected IDs,
-   reviewed frontier changes, unchanged Buildlib and all 1,396 Repomod
-   cases passing. Promote only reproducible gains with all three artifact
-   digests verified. The exploratory 16,418 count is not a baseline.
+1. **P0: restore green main.** Done in #72.
+2. **P1: land the parked typed batch.** Done in #73, and promoted at
+   `773bf4f6`.
 3. **P1: close semantic families, not individual fixtures.** Prioritize
    dynamic module signatures (including the 140-case system-report
    workload), match typing, typed callable boundaries, Result payloads
@@ -133,18 +129,10 @@ policy, historical ratchets and strict artifact provenance.
 
 ### Recorded blockers and restart instructions
 
-**Fix CI on `main` first.** The M1 supervisor gate fails on Linux amd64 and arm64 with `RaceDidNotOverlap` ([run](https://github.com/joshuarli/big-pile-of-zig/actions/runs/50667612321)) and repeated at `18df742c`. It last passed at `dd738508`. `0ecf7a20` changed inherited child waits in that range and is the first suspect. The cause is not confirmed. Reproduce with `./scripts/gate-linux.sh M1`.
-
-**Next slice.** Fix the regressions on `lane/zx-typed-batch` @ `55abcf6f`, then merge it. It holds `main` at `56b6754b`, nine commits on typed callables, data shapes and unions, and fixture staging for six dev workloads. Check, lint and the app suite pass. One native run on 2026-12-20 matched 16,418 of 17,829 outcomes, 481 more than the baseline, with 1,406 unsupported. One frontier run had 1,179 check-clean files and 636 gaps. These failures block the merge:
-
-- Lost protected ID `tests/xsh/host-trace-corpus.xsh::test_host_trace_corpus_matches_the_runtime`.
-- Four other native differences: `checker-control-flow.xsh::test_expression_order_and_checked_exits`, `full-inference-ground-producers.xsh::test_forwarded_nullable_field_keeps_its_physical_type`, and `test_static_value_callable_entries_agree_with_require` and `test_value_callable_export_takes_the_rule_of_a_callable_export` in `module-contract-parameters.xsh`.
-- Paired `local/bpoz252-splice-empty-command` and `local/bpoz291-repair-run-frame-order` lack the `err[runtime.error]` block for an empty spliced command. `4d63bcff` changed that path.
-- Paired `local/bpoz323/check-spread-field-reject` accepts `{...base(), routers: []}`, which Rust rejects with `check.local-inference`.
+The supervisor race and the typed batch are fixed and merged (#72, #73).
 
 **Parked branches** (on origin, no checkouts).
 
-- `lane/zx-guarded254` @ `603743a2` adds guarded map lookups and exiting index operands to the same nine commits. Its tip is untested and targets the checked-exits difference above. Finish it on top of the batch.
 - `lane/base-decoders` @ `34c9a667` (string base decoding) and `lane/builtin-registration-metadata` @ `7230eaf1` (worker host-call admission) need a rebase onto `main` and a new verification.
 - `lane/zxsh-type-corpus` @ `ac65cbbb` is an unfinished type-corpus harness. Retry only if wanted again.
 - `recovery/devin-925c6b1f-z5core` @ `4832b0da` holds recovered timeout fragments. Salvage only, never merge wholesale.
@@ -182,8 +170,8 @@ Rust as the production default. See the [production comparison](zxsh-fleet.md)
 for cold and warm results. The Linux baseline on `main` protects 16,500 of
 17,829 outcomes, with 1,328 unsupported.
 
-Prioritize the 83 files blocked during checking (1,220 unsupported IDs).
-Files reporting match typing cover 352 IDs, Result or error-field typing
+At `9a0a858d`, 83 files were blocked during checking (1,220 unsupported IDs);
+50 remained after #76. Of the 83, files reporting match typing cover 352 IDs, Result or error-field typing
 278, dynamic modules 164 and callable typing 63. Their union covers 626
 IDs. Multiple blockers can affect a file. Measure actual outcomes after
 each fix. Start with the 140-case system-report file and its dynamic
