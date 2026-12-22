@@ -2368,6 +2368,7 @@ test {
     _ = @import("parser.zig");
     _ = @import("regex_literal.zig");
     _ = @import("types.zig");
+    _ = @import("command_program.zig");
     _ = @import("xsht_format.zig");
     _ = @import("zxsh.zig");
 }

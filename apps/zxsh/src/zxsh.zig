@@ -19,6 +19,7 @@ test {
 const source_mod = @import("source.zig");
 const cli = @import("cli.zig");
 const cli_projection = @import("cli_projection.zig");
+const command_program = @import("command_program.zig");
 pub const Source = source_mod.Source;
 
 pub const max_source_bytes = 64 * 1024 * 1024;
@@ -111,12 +112,24 @@ pub const Analysis = struct {
 };
 
 pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+    return prepareCached(arena, io, env, path, text, purpose, analysis, null);
+}
+
+/// `prepareScript` to run with `args`. From the prepared cache it may load only what the command
+/// they select can run.
+fn prepareInvocation(options: Options, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+    return prepareCached(options.arena, options.io, options.env, options.path, text, .run, null, options.args);
+}
+
+fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis, args: ?[]const []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
     const cache_key = if (purpose == .run and analysis == null)
         prepared_cache.buildKey(arena, io, env, path, text)
     else
         null;
     if (cache_key) |key| {
-        if (prepared_cache.load(arena, key)) |cached| {
+        const part = if (args) |words| try loadPart(arena, key, path, words) else null;
+        if (part orelse prepared_cache.load(arena, key)) |cached| {
+            if (part == null) if (args) |words| try storeParts(arena, key, path, words, cached);
             if (prep_profile.current.active) {
                 prep_profile.current.cache_status = "hit";
                 prep_profile.current.files = cached.manifest.len + 1;
@@ -149,12 +162,69 @@ pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const s
             const result = try prepareLoadedAnalyzed(arena, loaded, purpose, analysis);
             if (cache_key) |key| {
                 if (result == .program) {
-                    prepared_cache.store(arena, key, loaded, result.program.source, result.program.ir, result.program.notes);
+                    if (prepared_cache.describe(arena, key, loaded, result.program.source, result.program.ir, result.program.notes)) |entry| {
+                        prepared_cache.write(arena, key, entry);
+                        if (args) |words| try storeParts(arena, key, path, words, entry);
+                    }
                 }
             }
             break :blk .{ .prepared = result };
         },
         .project_error => |message| .{ .project_error = message },
+    };
+}
+
+const interface_part = "interface";
+
+fn commandPart(arena: std.mem.Allocator, index: u32) error{OutOfMemory}![]const u8 {
+    return std.fmt.allocPrint(arena, "command-{d}", .{index});
+}
+
+/// The stored part that serves `args`: the selected command, or the interface where the arguments
+/// select none. The interface may be out of date when it picks the command, so what the loaded
+/// part says of the arguments, whose inputs are unchanged, has to agree.
+fn loadPart(arena: std.mem.Allocator, key: prepared_cache.Key, path: []const u8, args: []const []const u8) error{OutOfMemory}!?prepared_cache.CachedEntry {
+    const interface_key = try key.part(arena, interface_part);
+    const interface = prepared_cache.loadUnchecked(arena, interface_key) orelse return null;
+    const picked = try selection(arena, interface.program, path, args) orelse return null;
+    const part = prepared_cache.load(arena, switch (picked) {
+        .command => |index| try key.part(arena, try commandPart(arena, index)),
+        .none => interface_key,
+    }) orelse return null;
+    if (picked == .command and !command_program.runs(part.program, picked.command)) return null;
+    return if (std.meta.eql(@as(?Selection, picked), try selection(arena, part.program, path, args))) part else null;
+}
+
+fn storeParts(arena: std.mem.Allocator, key: prepared_cache.Key, path: []const u8, args: []const []const u8, whole: prepared_cache.CachedEntry) error{OutOfMemory}!void {
+    var part = whole;
+    if (try selection(arena, whole.program, path, args)) |picked| switch (picked) {
+        .command => |index| {
+            part.program = try command_program.command(arena, whole.program, index) orelse return;
+            prepared_cache.write(arena, try key.part(arena, try commandPart(arena, index)), part);
+        },
+        .none => {},
+    };
+    part.program = try command_program.interface(arena, whole.program) orelse return;
+    part.source = Source.init(arena, whole.source.path, "") catch return;
+    part.notes = &.{};
+    prepared_cache.write(arena, try key.part(arena, interface_part), part);
+}
+
+const Selection = union(enum) { command: u32, none };
+
+/// The command `args` select, or that they select none and running only reports it. Null when the
+/// program has no commands or the arguments are not text, which is reported elsewhere.
+fn selection(arena: std.mem.Allocator, program: ir.Program, path: []const u8, args: []const []const u8) error{OutOfMemory}!?Selection {
+    const params = program.cli orelse return null;
+    for (args) |arg| if (!std.unicode.utf8ValidateSlice(arg)) return null;
+    var discard: std.Io.Writer.Discarding = .init(&.{});
+    const routing = cli.route(arena, params, program.cli_entries, program.cli_description, path, args, &discard.writer, &discard.writer) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.WriteFailed => return null,
+    };
+    return switch (routing) {
+        .selected => |selected| .{ .command = selected.index },
+        .status => .none,
     };
 }
 
@@ -489,27 +559,27 @@ fn prepareEntry(options: Options, text: []const u8) error{ OutOfMemory, SourceTo
     const arena = options.arena;
     const selected_cli = cli_projection.selectedCli(text);
     const help_requested = options.args.len != 0 and cli.isHelpWord(options.args[options.args.len - 1]);
-    if (!selected_cli and !help_requested) return prepareScript(arena, options.io, options.env, options.path, text, .run);
+    if (!selected_cli and !help_requested) return prepareInvocation(options, text);
     const interface_text = try cli_projection.project(arena, options.path, text, if (selected_cli) .interface else .declared_help) orelse
-        return prepareScript(arena, options.io, options.env, options.path, text, .run);
+        return prepareInvocation(options, text);
     const interface = try prepareScript(arena, options.io, options.env, options.path, interface_text, .run);
-    const program = if (interface == .prepared and interface.prepared == .program) interface.prepared.program.ir else return prepareScript(arena, options.io, options.env, options.path, text, .run);
-    if (program.cli == null) return prepareScript(arena, options.io, options.env, options.path, text, .run);
+    const program = if (interface == .prepared and interface.prepared == .program) interface.prepared.program.ir else return prepareInvocation(options, text);
+    if (program.cli == null) return prepareInvocation(options, text);
     if (cli.requestsDeclaredHelp(program.cli_entries, options.args)) return interface;
     if (selected_cli) {
         var discard: std.Io.Writer.Discarding = .init(&.{});
         const routing = cli.route(arena, program.cli.?, program.cli_entries, program.cli_description, options.path, options.args, &discard.writer, &discard.writer) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.WriteFailed => return prepareScript(arena, options.io, options.env, options.path, text, .run),
+            error.WriteFailed => return prepareInvocation(options, text),
         };
         if (routing == .selected) {
             const path = program.cli_entries[routing.selected.index].path;
             if (try cli_projection.project(arena, options.path, text, .{ .command = path })) |command_text| {
-                return prepareScript(arena, options.io, options.env, options.path, command_text, .run);
+                return prepareInvocation(options, command_text);
             }
         }
     }
-    return prepareScript(arena, options.io, options.env, options.path, text, .run);
+    return prepareInvocation(options, text);
 }
 
 pub fn runScript(options: Options) !u8 {
