@@ -4,17 +4,17 @@ Rust XSH remains the production default. This bundle is for opt-in trials on
 Linux x86-64-v3 with AES, PCLMUL and ADX. Use isolated copies of fleet
 repositories. Unsupported operations and behavioral gaps remain.
 
-### Try the first prerelease
+### Try the current prerelease
 
-The [9a0a858d prerelease](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-experimental-9a0a858d627011bbd96df8a595be11d6c3b16256) is unsigned. Use this trusted digest and the two pinned revisions to verify the downloaded archive before running it.
+The [a181c6c5 prerelease](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-experimental-a181c6c533ca01670d416c38ce95169d5c96f65a) is unsigned. Use this trusted digest and the two pinned revisions to verify the downloaded archive before running it. Its release notes give the qualification results, the known issues and the cases that were not measured.
 
 ~~~sh
-tag=zxsh-experimental-9a0a858d627011bbd96df8a595be11d6c3b16256
+tag=zxsh-experimental-a181c6c533ca01670d416c38ce95169d5c96f65a
 archive="$tag-x86_64-linux-musl.tar.gz"
 gh release download "$tag" --repo joshuarli/big-pile-of-zig --pattern "$archive"
 python3 -I scripts/zxsh-experimental.py unpack "$archive" ./zxsh-trial \
-  --sha256 e54ab6e30cd6728a25a1240bffc2e972920a230452869c92878e18985f7a2fbe \
-  --revision 9a0a858d627011bbd96df8a595be11d6c3b16256 \
+  --sha256 76842e1ab05aa34781538bfecd6e432d086bb505b60ec0f5206249375eb57d42 \
+  --revision a181c6c533ca01670d416c38ce95169d5c96f65a \
   --xsh 6aa5a740ab1fb218bad6ec161c96edbfda9d99c8
 ~~~
 
