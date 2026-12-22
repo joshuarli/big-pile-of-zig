@@ -24995,3 +24995,143 @@ test "unix.write_all_fd writes complete payload to an open descriptor" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+
+/// `verify` of a hand-built entry that failed at instruction `at`, or passed when null.
+fn expectInitialization(arena: std.mem.Allocator, slots: []const ir.Type, code: []const ir.Inst, at: ?u32) !void {
+    const result = try verify.verify(arena, try entryProgram(arena, slots, code, &.{7}));
+    const want = at orelse return testing.expectEqual(verify.Result.ok, result);
+    if (result != .failed) return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("a slot is read before it is written on some path", result.failed.reason);
+    try testing.expectEqual(want, result.failed.inst);
+}
+
+test "slot initialization joins every path at any slot index" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var slots: [130]ir.Type = @splat(.int);
+    slots[0] = .bool;
+    const sink = 2;
+    // Either side of each 64-slot boundary, where a packed set changes word.
+    for ([_]u32{ 1, 63, 64, 65, 127, 128, 129 }) |slot| {
+        const condition: ir.Inst = .{ .op = .const_bool, .a = 0, .b = 1 };
+        const write: ir.Inst = .{ .op = .const_int, .a = slot, .b = 0 };
+        const read: ir.Inst = .{ .op = .copy, .a = sink, .b = slot };
+        const halt: ir.Inst = .{ .op = .halt, .a = ir.none };
+        const jump = struct {
+            fn to(target: u32) ir.Inst {
+                return .{ .op = .jump, .a = target };
+            }
+        }.to;
+        try expectInitialization(arena, &slots, &.{ write, read, halt }, null);
+        try expectInitialization(arena, &slots, &.{ read, write, halt }, 0);
+        // A neighbor's write does not count.
+        for ([_]u32{ slot - 1, slot + 1 }) |other| {
+            if (other == 0 or other == slots.len) continue;
+            try expectInitialization(arena, &slots, &.{ .{ .op = .const_int, .a = other, .b = 0 }, read, halt }, 1);
+        }
+        // Each arm comes first once, so neither visiting order hides a gap.
+        for ([_][2]u32{ .{ 2, 4 }, .{ 4, 2 } }) |arms| {
+            const branch: ir.Inst = .{ .op = .branch, .a = 0, .b = arms[0], .c = arms[1] };
+            try expectInitialization(arena, &slots, &.{ condition, branch, write, jump(5), write, read, halt }, null);
+            try expectInitialization(arena, &slots, &.{ condition, branch, write, jump(5), jump(5), jump(6), jump(7), read, halt }, 7);
+            // The other arm ends the program, so only the write reaches the read.
+            try expectInitialization(arena, &slots, &.{ condition, branch, write, jump(5), halt, read, halt }, null);
+        }
+        // A loop: written before it, only inside it after the read, and by a
+        // first pass that a zero-iteration exit skips.
+        for ([_][2]u32{ .{ 3, 5 }, .{ 5, 3 } }) |arms| {
+            const enter: ir.Inst = .{ .op = .branch, .a = 0, .b = arms[0], .c = arms[1] };
+            try expectInitialization(arena, &slots, &.{ condition, write, enter, read, jump(2), halt }, null);
+            try expectInitialization(arena, &slots, &.{ condition, jump(2), enter, write, jump(2), read, halt }, 5);
+        }
+        for ([_][2]u32{ .{ 4, 1 }, .{ 1, 4 } }) |arms| {
+            try expectInitialization(arena, &slots, &.{ condition, read, write, .{ .op = .branch, .a = 0, .b = arms[0], .c = arms[1] }, halt }, 1);
+        }
+        // Unreachable code is checked for types but not for initialization.
+        try expectInitialization(arena, &slots, &.{ halt, read, halt }, null);
+    }
+}
+
+test "a deferred action sees only the slots written when it was registered" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\proc work(n: Int) {
+        \\  defer { print ${n} }
+        \\  let later = n + 1
+        \\  print ${later}
+        \\}
+        \\work(1)
+        \\
+    );
+    var m = try Mutable.init(arena, p);
+    const function: u32 = for (p.functions, 0..) |f, i| {
+        if (std.mem.eql(u8, f.name, "work")) break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    const range = m.functions[function].code;
+    const registration = m.code[m.find(function, .defer_register)];
+    const action = m.code[range.start + registration.a .. range.start + registration.b];
+    const shown = for (action) |*inst| {
+        if (inst.op == .display) break inst;
+    } else return error.TestUnexpectedResult;
+    shown.b = m.code[m.find(function, .add)].a;
+    try expectRejected(arena, m.program(), "a slot is read before it is written on some path");
+}
+
+test "a worker's effects are checked through every call it can reach" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\proc quiet(n: Int) -> Int { n + 1 }
+        \\proc loud(n: Int) -> Int { let _ = io.stdin_bytes()?; n }
+        \\proc middle(n: Int) -> Int { quiet(n) }
+        \\proc outer(n: Int) -> Int { middle(n) }
+        \\let rows = [1, 2] |> par-map(jobs: 2) { |n| outer(n) }
+        \\print ${rows.len()} ${loud(1)}
+        \\
+    );
+    var m = try Mutable.init(arena, p);
+    var middle: ?u32 = null;
+    var loud: ?u32 = null;
+    for (p.functions, 0..) |f, i| {
+        if (std.mem.eql(u8, f.name, "middle")) middle = @intCast(i);
+        if (std.mem.eql(u8, f.name, "loud")) loud = @intCast(i);
+    }
+    const call = m.find(middle.?, .call);
+    m.code[call].b = loud.?;
+    try expectRejected(arena, m.program(), "worker has effects outside its evaluator");
+    // A cycle in the call graph ends the walk without hiding the effect.
+    m.code[call].b = middle.?;
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, m.program()));
+}
+
+test "every regex constant is validated, however often its text recurs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\let plain = "["
+        \\let first = rx"a"
+        \\let again = rx"a"
+        \\let second = rx"b"
+        \\print $plain
+        \\
+    );
+    var constants: std.ArrayList(usize) = .empty;
+    var plain: ?u32 = null;
+    for (p.code, 0..) |inst, i| {
+        if (inst.op != .const_str) continue;
+        if (p.slot_types[inst.a] == .regex) try constants.append(arena, i);
+        if (std.mem.eql(u8, p.strings[inst.b], "[")) plain = inst.b;
+    }
+    try testing.expectEqual(@as(usize, 3), constants.items.len);
+    // The bad text is a valid Str constant, whichever regex borrows it.
+    for (constants.items) |at| {
+        var m = try Mutable.init(arena, p);
+        m.code[at].b = plain.?;
+        try expectRejected(arena, m.program(), "bad regex pattern");
+    }
+}
