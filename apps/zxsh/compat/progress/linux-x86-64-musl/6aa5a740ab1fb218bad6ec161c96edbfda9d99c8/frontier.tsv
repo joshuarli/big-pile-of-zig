@@ -571,7 +571,7 @@ dev/tests/test-codegen.xsh	0
 dev/tests/test-compression-bun.xsh	0
 dev/tests/test-compression.xsh	0
 dev/tests/test-consolidation-fixtures.xsh	0
-dev/tests/test-consolidation-harness.xsh	5	ERR check.field-access	ERR check.irrefutable-pattern-condition	ERR check.spread-not-record	ERR check.type-mismatch	this method
+dev/tests/test-consolidation-harness.xsh	1	test: FAIL without a diagnostic
 dev/tests/test-consolidation-prepare.xsh	0
 dev/tests/test-copied-product-smoke.xsh	3	ERR parse.module-load	`run`	assignment whose target type could not be checked
 dev/tests/test-core-cases.xsh	0
@@ -631,7 +631,7 @@ dev/tests/test-repository-contracts.xsh	0
 dev/tests/test-route-differential.xsh	1	test: FAIL without a diagnostic
 dev/tests/test-source-metrics.xsh	0
 dev/tests/test-stage-runner.xsh	0
-dev/tests/test-stdlib-port.xsh	1	this method
+dev/tests/test-stdlib-port.xsh	1	test: FAIL without a diagnostic
 dev/tests/test-targets.xsh	0
 dev/tests/test-tokei-corpus.xsh	0
 dev/tests/test-tokei-scenario.xsh	0
@@ -666,7 +666,7 @@ showcase/tests/test-music-convert.xsh	0
 showcase/tests/test-parse-log.xsh	0
 showcase/tests/test-path-audit.xsh	0
 showcase/tests/test-perf-collapse.xsh	0
-showcase/tests/test-px.xsh	4	test: FAIL without a diagnostic	test: `process.port`	test: `process.ports`	test: `process.stats`
+showcase/tests/test-px.xsh	1	test: FAIL without a diagnostic
 showcase/tests/test-release-pack.xsh	0
 showcase/tests/test-rgrep.xsh	1	test: FAIL without a diagnostic
 showcase/tests/test-run-retry.xsh	0
@@ -712,7 +712,7 @@ tests/xsh/checked-producer-contracts.xsh	0
 tests/xsh/checker-boundaries.xsh	1	test: FAIL without a diagnostic
 tests/xsh/checker-commands.xsh	1	test: FAIL without a diagnostic
 tests/xsh/checker-control-flow.xsh	2	test: FAIL without a diagnostic	test: child xsht preparation
-tests/xsh/checker-modules.xsh	3	test: FAIL without a diagnostic	test: `xsht frontend-stats`	test: child xsht preparation
+tests/xsh/checker-modules.xsh	5	test: ERR check.duplicate-name	test: ERR check.type-mismatch	test: FAIL without a diagnostic	test: `xsht frontend-stats`	test: child xsht preparation
 tests/xsh/checker-records.xsh	1	test: FAIL without a diagnostic
 tests/xsh/checker-results.xsh	1	test: FAIL without a diagnostic
 tests/xsh/checker-signal-hooks.xsh	0
@@ -761,7 +761,7 @@ tests/xsh/errdefer.xsh	1	test: FAIL without a diagnostic
 tests/xsh/error-context-blocks.xsh	0
 tests/xsh/error-families.xsh	1	test: FAIL without a diagnostic
 tests/xsh/error-resource-ownership.xsh	0
-tests/xsh/example-corpus.xsh	2	test: FAIL without a diagnostic	test: the `|>` operator
+tests/xsh/example-corpus.xsh	1	test: FAIL without a diagnostic
 tests/xsh/exit.xsh	0
 tests/xsh/exported-effects.xsh	1	test: FAIL without a diagnostic
 tests/xsh/expression-boundaries.xsh	1	test: FAIL without a diagnostic
@@ -973,7 +973,7 @@ tests/xsh/parser-forms.xsh	1	test: FAIL without a diagnostic
 tests/xsh/pattern-aliases.xsh	2	ERR parse.expected-token	this list pattern element
 tests/xsh/pattern-conditionals.xsh	1	test: FAIL without a diagnostic
 tests/xsh/pattern-tests.xsh	1	test: FAIL without a diagnostic
-tests/xsh/pipeline-scalar-stages.xsh	1	this stage before pipeline first
+tests/xsh/pipeline-scalar-stages.xsh	1	test: FAIL without a diagnostic
 tests/xsh/private-error-alias.xsh	0
 tests/xsh/private-proc-effects.xsh	1	test: FAIL without a diagnostic
 tests/xsh/private-proc-returns.xsh	5	ERR check.assert-message	ERR check.membership-type	ERR check.type-mismatch	an inferred non-Unit Result return type	an inferred return type
@@ -1082,7 +1082,7 @@ tests/xsh/stdlib/embedded_sealing.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/env.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/env_path_list.xsh	0
 tests/xsh/stdlib/fold-callbacks.xsh	0
-tests/xsh/stdlib/fs.xsh	10	ERR check.stream-input	`fs.dirs`	`fs.install_as`	`fs.lock_identity`	`fs.project_root`	`fs.remove_manifest`	`fs.remove_manifest` with named arguments	`fs.user_root`	this method	this stage before pipeline first
+tests/xsh/stdlib/fs.xsh	0
 tests/xsh/stdlib/fs_children.xsh	0
 tests/xsh/stdlib/fs_control.xsh	0
 tests/xsh/stdlib/fs_durability.xsh	1	test: FAIL without a diagnostic
@@ -1128,7 +1128,7 @@ tests/xsh/stdlib/module.xsh	18	test: ERR check.undefined-name	test: ERR check.un
 tests/xsh/stdlib/module_schema_procedures.xsh	4	test: FAIL without a diagnostic	test: a function used as a value	test: this dynamic module value type	test: this match subject
 tests/xsh/stdlib/net.xsh	0
 tests/xsh/stdlib/net_redirects.xsh	0
-tests/xsh/stdlib/net_sockets.xsh	12	ERR check.field-access	ERR check.inferred-variant	ERR check.named-arg	ERR check.type-mismatch	`net.connect`	`net.connect` with named arguments	`net.udp_bind`	`net.udp_bind` with named arguments	an inferred return type	named argument spreads	this match subject	this method
+tests/xsh/stdlib/net_sockets.xsh	11	ERR check.field-access	ERR check.inferred-variant	ERR check.named-arg	`net.connect`	`net.connect` with named arguments	`net.udp_bind`	`net.udp_bind` with named arguments	an inferred return type	named argument spreads	this match subject	this method
 tests/xsh/stdlib/net_trust.xsh	0
 tests/xsh/stdlib/numeric.xsh	0
 tests/xsh/stdlib/patch.xsh	0
@@ -1143,14 +1143,14 @@ tests/xsh/stdlib/path_queries.xsh	0
 tests/xsh/stdlib/path_read_prefix.xsh	0
 tests/xsh/stdlib/path_sinks.xsh	0
 tests/xsh/stdlib/path_sinks_argv.xsh	0
-tests/xsh/stdlib/process.xsh	4	`process.port`	`process.ports`	`process.stats`	this match subject
+tests/xsh/stdlib/process.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/process_command_env.xsh	0
 tests/xsh/stdlib/process_creation_mask.xsh	2	ERR check.arity	`process.run` with named arguments
 tests/xsh/stdlib/process_frames.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/process_prims.xsh	0
 tests/xsh/stdlib/process_sched.xsh	0
 tests/xsh/stdlib/process_script_path.xsh	1	test: FAIL without a diagnostic
-tests/xsh/stdlib/process_usage.xsh	1	this method
+tests/xsh/stdlib/process_usage.xsh	0
 tests/xsh/stdlib/random.xsh	0
 tests/xsh/stdlib/record.xsh	0
 tests/xsh/stdlib/regex.xsh	0
@@ -1175,7 +1175,7 @@ tests/xsh/stdlib/time.xsh	0
 tests/xsh/stdlib/time_boottime.xsh	0
 tests/xsh/stdlib/tty_prims.xsh	0
 tests/xsh/stdlib/tui.xsh	0
-tests/xsh/stdlib/unix.xsh	8	`unix.kill_all` with named arguments	`unix.notify_ready`	`unix.pid1_setup` with named arguments	`unix.reap_child_events`	`unix.shutdown_process_groups` with named arguments	`unix.spawn_with_tty` with named arguments	`unix.wait_pid1_event`	`unix.wait_pid1_event` with named arguments
+tests/xsh/stdlib/unix.xsh	0
 tests/xsh/stdlib/unix_daemon.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/unix_poll.xsh	0
 tests/xsh/stdlib/unix_process.xsh	0
