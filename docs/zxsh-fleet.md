@@ -285,8 +285,8 @@ differences there mean little. Raw CPU medians moved about 4% on Repomod and
 
 - The guest shares its host, so absolute times and small gains need an
   uncontended machine.
-- Rust is built for x86-64-v3 and ZXSH for baseline x86-64, as each is
-  configured today. The effect of that difference is unmeasured.
+- Both are built for x86-64-v3, as each is configured today. ZXSH also uses AES,
+  PCLMUL and ADX. The effect of those is unmeasured.
 - The Rust binary links stock musl, as this comparison requires. Shipped Rust
   releases at this revision link Crabc by default.
 - ≤23 marks readings at the launcher's own peak. They bound interpreter memory

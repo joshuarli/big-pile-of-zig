@@ -25,9 +25,8 @@ const source_mod = @import("source.zig");
 const verify = @import("verify.zig");
 const zxsh = @import("zxsh.zig");
 
-/// The digest of every identity, input and checksum here. A baseline x86-64
-/// build has no SHA-256 instructions, and its software SHA-256 is several
-/// times slower.
+/// The digest of every identity, input and checksum here. The x86-64-v3 builds
+/// have no SHA-256 instructions, and software SHA-256 is several times slower.
 pub const Hash = std.crypto.hash.Blake3;
 
 pub const magic = "ZXSHPR07";
