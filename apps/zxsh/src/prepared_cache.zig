@@ -30,8 +30,8 @@ const zxsh = @import("zxsh.zig");
 /// times slower.
 pub const Hash = std.crypto.hash.Blake3;
 
-pub const magic = "ZXSHPR06";
-pub const format_version: u32 = 6;
+pub const magic = "ZXSHPR07";
+pub const format_version: u32 = 7;
 pub const max_entry_bytes: usize = 64 * 1024 * 1024;
 pub const max_slice_len: u32 = 4 * 1024 * 1024;
 pub const max_decode_depth: u32 = 64;
@@ -63,6 +63,7 @@ pub const Key = struct {
     file_path: []const u8,
     exe_digest: [Hash.digest_length]u8,
     config_digest: [Hash.digest_length]u8,
+    entry_text: []const u8,
     entry_text_digest: [Hash.digest_length]u8,
     entry_canonical: []const u8,
 
@@ -250,9 +251,10 @@ fn hashPrefix(fd: std.c.fd_t, length: u64) ?[Hash.digest_length]u8 {
     return out;
 }
 
-/// Whether `item.path` still names the recorded file with the recorded bytes.
-/// Both checks use one descriptor, so a concurrent redirect cannot split them.
-fn inputUnchanged(item: ManifestEntry) bool {
+/// Whether `item.path` still names the recorded file with the recorded bytes,
+/// which it copies to `into`, if given. All checks use one descriptor, so a
+/// concurrent redirect cannot split them, and the copy is what was digested.
+fn inputUnchanged(item: ManifestEntry, into: ?[]u8) bool {
     if (comptime builtin.os.tag != .linux) return false;
     var path_z: [4096]u8 = undefined;
     if (item.path.len == 0 or item.path.len >= path_z.len) return false;
@@ -272,8 +274,26 @@ fn inputUnchanged(item: ManifestEntry) bool {
     var st: std.os.linux.Statx = undefined;
     if (std.c.statx(fd, "", std.c.AT.EMPTY_PATH, .{ .TYPE = true, .SIZE = true }, &st) != 0) return false;
     if ((st.mode & std.c.S.IFMT) != std.c.S.IFREG or st.size != item.size) return false;
-    const digest = hashFd(fd, item.size) orelse return false;
+    const digest = (if (into) |text| readAndHash(fd, text) else hashFd(fd, item.size)) orelse return false;
     return std.mem.eql(u8, &digest, &item.digest);
+}
+
+/// Null when reading fails or the file does not hold exactly `into.len` bytes.
+fn readAndHash(fd: std.c.fd_t, into: []u8) ?[Hash.digest_length]u8 {
+    var filled: usize = 0;
+    var past: [1]u8 = undefined;
+    while (true) {
+        const rest = if (filled < into.len) into[filled..] else &past;
+        const n = std.c.read(fd, rest.ptr, rest.len);
+        if (n < 0) return null;
+        if (n == 0) break;
+        if (filled == into.len) return null;
+        filled += @intCast(n);
+    }
+    if (filled != into.len) return null;
+    var out: [Hash.digest_length]u8 = undefined;
+    Hash.hash(into, &out, .{});
+    return out;
 }
 
 /// Null when reading fails or the file holds more than `limit` bytes.
@@ -364,6 +384,7 @@ pub fn buildKey(
         .file_path = file_path,
         .exe_digest = exe_digest,
         .config_digest = config_digest,
+        .entry_text = entry_text,
         .entry_text_digest = entry_text_digest,
         .entry_canonical = entry_canonical,
     };
@@ -409,6 +430,87 @@ const DecodeError = error{ OutOfMemory, Corrupt };
 // Instructions, spans and line starts, most of an entry, have layouts of their
 // own. Decoding checks structure only; `positionsInBounds` and `verify` judge
 // the values.
+
+/// A `CachedEntry` as written, its source text in pieces.
+const Stored = struct {
+    manifest: []const ManifestEntry,
+    absent_paths: []const []const u8,
+    path: []const u8,
+    text: []const Piece,
+    line_starts: []const u32,
+    files: []const source_mod.File,
+    notes: []const diag.Diagnostic,
+    program: ir.Program,
+};
+
+/// Part of the source text. A file's text is in an input that a load reads and
+/// digests to use the entry, so the entry only names the input.
+const Piece = union(enum) {
+    literal: []const u8,
+    entry,
+    /// An index in the manifest.
+    input: u32,
+
+    /// Null for an input that the manifest lacks.
+    fn size(self: Piece, key: Key, manifest: []const ManifestEntry) ?u64 {
+        return switch (self) {
+            .literal => |bytes| bytes.len,
+            .entry => key.entry_text.len,
+            .input => |index| if (index < manifest.len) manifest[index].size else null,
+        };
+    }
+};
+
+fn splitText(arena: std.mem.Allocator, key: Key, entry: CachedEntry) error{OutOfMemory}![]const Piece {
+    var inputs: std.AutoHashMapUnmanaged([Hash.digest_length]u8, u32) = .empty;
+    for (entry.manifest, 0..) |item, i| try inputs.put(arena, item.digest, @intCast(i));
+    const text = entry.source.text;
+    var pieces: std.ArrayList(Piece) = .empty;
+    var done: usize = 0;
+    for (entry.source.files) |file| {
+        if (file.start < done or file.end <= file.start or file.end > text.len) continue;
+        const part = text[file.start..file.end];
+        const piece: Piece = if (std.mem.eql(u8, part, key.entry_text)) .entry else input: {
+            var digest: [Hash.digest_length]u8 = undefined;
+            Hash.hash(part, &digest, .{});
+            break :input .{ .input = inputs.get(digest) orelse continue };
+        };
+        if (file.start > done) try pieces.append(arena, .{ .literal = text[done..file.start] });
+        try pieces.append(arena, piece);
+        done = file.end;
+    }
+    if (done < text.len) try pieces.append(arena, .{ .literal = text[done..] });
+    return pieces.items;
+}
+
+/// Puts the source text together, marking the inputs it read, which had to be
+/// unchanged, in `read`.
+fn joinText(arena: std.mem.Allocator, key: Key, stored: Stored, budget: *Budget, read: []bool) DecodeError![]const u8 {
+    // `splitText` makes a piece for a file and for what precedes it, and one
+    // for the end. Each input piece opens a file.
+    if (stored.text.len > 2 * stored.files.len + 1) return error.Corrupt;
+    var len: usize = 0;
+    for (stored.text) |piece| {
+        const size = piece.size(key, stored.manifest) orelse return error.Corrupt;
+        budget.take(1, size) catch return error.Corrupt;
+        len += size;
+    }
+    const text = try allocUnfilled(arena, u8, len);
+    var rest = text;
+    for (stored.text) |piece| {
+        const part = rest[0..piece.size(key, stored.manifest).?];
+        rest = rest[part.len..];
+        switch (piece) {
+            .literal => |bytes| @memcpy(part, bytes),
+            .entry => @memcpy(part, key.entry_text),
+            .input => |index| {
+                if (!inputUnchanged(stored.manifest[index], part)) return error.Corrupt;
+                read[index] = true;
+            },
+        }
+    }
+    return text;
+}
 
 /// Starts each instruction. The operands follow in this order, each taking the
 /// bytes its field says, so that decoding one needs no branches.
@@ -687,7 +789,7 @@ const Reader = struct {
 };
 
 fn isLineStarts(comptime T: type, comptime field: []const u8) bool {
-    return T == source_mod.Source and std.mem.eql(u8, field, "line_starts");
+    return T == Stored and std.mem.eql(u8, field, "line_starts");
 }
 
 const Writer = struct {
@@ -852,7 +954,20 @@ pub fn encodeEntry(
     try writer.writeBytes(&key.config_digest);
     try writer.writeBytes(&key.entry_text_digest);
     try writer.writeString(key.entry_canonical);
-    try writer.writeAny(CachedEntry, entry);
+    var scratch: std.heap.ArenaAllocator = .init(allocator);
+    defer scratch.deinit();
+    const pieces = try splitText(scratch.allocator(), key, entry);
+    for (pieces) |piece| try writer.budget.take(1, piece.size(key, entry.manifest).?);
+    try writer.writeAny(Stored, .{
+        .manifest = entry.manifest,
+        .absent_paths = entry.absent_paths,
+        .path = entry.source.path,
+        .text = pieces,
+        .line_starts = entry.source.line_starts,
+        .files = entry.source.files,
+        .notes = entry.notes,
+        .program = entry.program,
+    });
 
     var digest: [Hash.digest_length]u8 = undefined;
     Hash.hash(writer.out.items, &digest, .{});
@@ -928,23 +1043,37 @@ fn decodeAndValidate(
     const hdr_entry_canonical = try reader.readString(arena);
     if (!std.mem.eql(u8, hdr_entry_canonical, key.entry_canonical)) return error.Corrupt;
 
-    const entry = try reader.readAny(arena, CachedEntry, 0);
+    const stored = try reader.readAny(arena, Stored, 0);
     if (reader.pos != payload.len) return error.Corrupt;
-    if (entry.manifest.len > max_manifest_files) return error.Corrupt;
-    if (entry.absent_paths.len > max_absent_paths) return error.Corrupt;
-    if (!positionsInBounds(entry)) return error.Corrupt;
+    if (stored.manifest.len > max_manifest_files) return error.Corrupt;
+    if (stored.absent_paths.len > max_absent_paths) return error.Corrupt;
     if (prep_profile.current.active) prep_profile.current.cache_decode_cpu_ns += prep_profile.cpuNs() -| decode_start;
 
+    const val_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
+    const read = try arena.alloc(bool, stored.manifest.len);
+    @memset(read, false);
+    const entry: CachedEntry = .{
+        .source = .{
+            .path = stored.path,
+            .text = try joinText(arena, key, stored, &reader.budget, read),
+            .line_starts = stored.line_starts,
+            .files = stored.files,
+        },
+        .program = stored.program,
+        .notes = stored.notes,
+        .manifest = stored.manifest,
+        .absent_paths = stored.absent_paths,
+    };
     if (validate_files) {
-        const val_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
-        for (entry.manifest) |item| {
-            if (!inputUnchanged(item)) return error.Corrupt;
+        for (entry.manifest, read) |item, done| {
+            if (!done and !inputUnchanged(item, null)) return error.Corrupt;
         }
         for (entry.absent_paths) |absent| {
             if (!pathIsAbsent(absent)) return error.Corrupt;
         }
-        if (prep_profile.current.active) prep_profile.current.cache_validate_cpu_ns += prep_profile.cpuNs() -| val_start;
     }
+    if (!positionsInBounds(entry)) return error.Corrupt;
+    if (prep_profile.current.active) prep_profile.current.cache_validate_cpu_ns += prep_profile.cpuNs() -| val_start;
 
     const verify_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     // The arena never returns freed memory, so the verifier's scratch comes from its own pages.
@@ -963,7 +1092,7 @@ pub fn load(arena: std.mem.Allocator, key: Key) ?CachedEntry {
     return loadEntry(arena, key, true);
 }
 
-/// `load` without checking that the inputs are unchanged, for a verified entry that only picks
+/// `load` that only checks the inputs whose text the entry takes, for a verified entry that only picks
 /// which other entry to load.
 pub fn loadUnchecked(arena: std.mem.Allocator, key: Key) ?CachedEntry {
     return loadEntry(arena, key, false);
@@ -1159,6 +1288,7 @@ test "prepared_cache round-trip, mandatory verifier, module-resolution invalidat
         .file_path = cache_file,
         .exe_digest = exe_digest,
         .config_digest = cfg_digest,
+        .entry_text = entry_text,
         .entry_text_digest = text_digest,
         .entry_canonical = main_path,
     };
@@ -1325,6 +1455,7 @@ test "prepared_cache follows redirected module, directory and config links" {
             .file_path = try std.fmt.allocPrint(arena, "{s}/{d}.zxshprep", .{ cache_dir, i }),
             .exe_digest = @splat(0x11),
             .config_digest = @splat(0x22),
+            .entry_text = entry_text,
             .entry_text_digest = @splat(0x33),
             .entry_canonical = main_path,
         };
@@ -1355,6 +1486,7 @@ test "prepared_cache rejects positions outside the cached source" {
         .file_path = "",
         .exe_digest = @splat(0x11),
         .config_digest = @splat(0x22),
+        .entry_text = text,
         .entry_text_digest = @splat(0x33),
         .entry_canonical = "/main.xsh",
     };
@@ -1402,7 +1534,7 @@ test "prepared_cache wire format keeps every value and repeats no string" {
     const Sample = struct {
         code: []const ir.Inst,
         spans: []const source_mod.Span,
-        source: source_mod.Source,
+        stored: Stored,
         words: []const u32,
         ints: []const i64,
         long: u64,
@@ -1412,7 +1544,16 @@ test "prepared_cache wire format keeps every value and repeats no string" {
     const sample: Sample = .{
         .code = code.items,
         .spans = spans.items,
-        .source = .{ .path = "p", .text = "text", .line_starts = &edges, .files = &.{} },
+        .stored = .{
+            .manifest = &.{},
+            .absent_paths = &.{},
+            .path = "p",
+            .text = &.{ .{ .literal = "text" }, .entry, .{ .input = ir.none } },
+            .line_starts = &edges,
+            .files = &.{},
+            .notes = &.{},
+            .program = .{ .types = &.{}, .functions = &.{}, .code = &.{}, .slot_types = &.{}, .global_types = &.{}, .global_names = &.{}, .ints = &.{}, .strings = &.{}, .extra = &.{}, .captures = &.{}, .spans = &.{}, .assertions = &.{} },
+        },
         .words = &edges,
         .ints = &.{ 0, -1, 1, -64, 64, std.math.minInt(i64), std.math.maxInt(i64) },
         .long = std.math.maxInt(u64),
@@ -1512,6 +1653,7 @@ test "prepared_cache survives changed and missing bytes under a valid checksum" 
         .file_path = "",
         .exe_digest = @splat(0x11),
         .config_digest = @splat(0x22),
+        .entry_text = text,
         .entry_text_digest = @splat(0x33),
         .entry_canonical = "/main.xsh",
     };
@@ -1544,6 +1686,82 @@ test "prepared_cache survives changed and missing bytes under a valid checksum" 
     }
 }
 
+test "prepared_cache takes source text from the inputs it checks" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    // Two modules with one text, and files that lack their last line break.
+    const module = "##! Module.\n## Marked once.\nexport pure marked() -> Int { 1 }";
+    const text = "use first\nuse second\nassert first.marked() == second.marked()";
+    try tmp.dir.createDirPath(testing.io, "lib");
+    for ([_][]const u8{ "lib/first.xsh", "lib/second.xsh" }) |name| try tmp.dir.writeFile(testing.io, .{ .sub_path = name, .data = module });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = text });
+    const main_path = try std.fs.path.join(arena, &.{ cwd, "main.xsh" });
+    const cache_dir = try std.fs.path.join(arena, &.{ cwd, "cache" });
+    const key: Key = .{
+        .dir = cache_dir,
+        .file_path = try std.fs.path.join(arena, &.{ cache_dir, "entry.zxshprep" }),
+        .exe_digest = @splat(0x11),
+        .config_digest = @splat(0x22),
+        .entry_text = text,
+        .entry_text_digest = @splat(0x33),
+        .entry_canonical = main_path,
+    };
+    const loaded = (try loader.load(arena, testing.io, cwd, main_path, text, try std.fs.path.join(arena, &.{ cwd, "lib" }))).loaded;
+    const program = (try zxsh.prepareLoaded(arena, loaded, .run)).program;
+    store(arena, key, loaded, program.source, program.ir, program.notes);
+
+    const raw = try std.Io.Dir.cwd().readFileAlloc(testing.io, key.file_path, arena, .limited(max_entry_bytes));
+    try testing.expect(std.mem.find(u8, raw, "Marked once") == null);
+    try testing.expect(std.mem.find(u8, raw, "assert first") == null);
+    try testing.expectEqualStrings(program.source.text, load(arena, key).?.source.text);
+
+    // Text that no input holds stays in the entry.
+    var entry = describe(arena, key, loaded, program.source, program.ir, program.notes).?;
+    entry.manifest = &.{};
+    const kept = try encodeEntry(arena, key, entry);
+    try testing.expectEqual(2, std.mem.count(u8, kept, "Marked once"));
+    try testing.expectEqualStrings(program.source.text, (try decodeAndValidate(arena, key, kept, false)).source.text);
+
+    // Both texts come from one of the twins, but a change to either counts.
+    // Without checking inputs, only a change to that one does.
+    var unchecked: usize = 0;
+    for ([_][]const u8{ "lib/first.xsh", "lib/second.xsh" }) |name| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = name, .data = module[0 .. module.len - 3] ++ "2 }" });
+        try testing.expect(load(arena, key) == null);
+        if (loadUnchecked(arena, key)) |hit| {
+            unchecked += 1;
+            try testing.expectEqualStrings(program.source.text, hit.source.text);
+        }
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = name, .data = module });
+        try testing.expect(load(arena, key) != null);
+    }
+    try testing.expectEqual(1, unchecked);
+
+    // An input that is missing, too large, or named by more pieces than files need.
+    var stored: Stored = .{ .manifest = &.{}, .absent_paths = &.{}, .path = "", .text = &.{.{ .input = 0 }}, .line_starts = &.{}, .files = &.{}, .notes = &.{}, .program = program.ir };
+    var budget: Budget = .{};
+    try testing.expectError(error.Corrupt, joinText(arena, key, stored, &budget, &.{}));
+    stored.manifest = &.{.{ .path = "/", .canonical = "/", .size = std.math.maxInt(u64), .digest = @splat(0) }};
+    var read = [_]bool{false};
+    try testing.expectError(error.Corrupt, joinText(arena, key, stored, &budget, &read));
+    stored.text = &.{ .{ .literal = "a" }, .{ .literal = "b" } };
+    try testing.expectError(error.Corrupt, joinText(arena, key, stored, &budget, &read));
+
+    // The writer counts text that the entry does not hold.
+    entry.source.text = try arena.alloc(u8, max_entry_bytes + 1);
+    @memset(@constCast(entry.source.text), ' ');
+    entry.source.files = &.{.{ .path = "main.xsh", .start = 0, .end = max_entry_bytes + 1, .first_line = 0 }};
+    var large_key = key;
+    large_key.entry_text = entry.source.text;
+    try testing.expectError(error.TooLarge, encodeEntry(arena, large_key, entry));
+}
+
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
 
 test "prepared_cache refuses inputs replaced by a FIFO or an oversized file" {
@@ -1560,17 +1778,29 @@ test "prepared_cache refuses inputs replaced by a FIFO or an oversized file" {
     Hash.hash("abc", &item.digest, .{});
 
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "input", .data = "abc" });
-    try testing.expect(inputUnchanged(item));
+    try testing.expect(inputUnchanged(item, null));
+    var copy: [3]u8 = undefined;
+    try testing.expect(inputUnchanged(item, &copy));
+    try testing.expectEqualStrings("abc", &copy);
+    for ([_][]const u8{ "abd", "ab", "abcd" }) |other| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "input", .data = other });
+        try testing.expect(!inputUnchanged(item, null));
+        try testing.expect(!inputUnchanged(item, &copy));
+        // Had the size changed only after it was checked.
+        const fd = std.c.open(path.ptr, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+        defer _ = std.c.close(fd);
+        try testing.expectEqual(other.len == copy.len, readAndHash(fd, &copy) != null);
+    }
     try tmp.dir.deleteFile(testing.io, "input");
     // With no writer, a blocking open of a FIFO would never return.
     try testing.expectEqual(@as(c_int, 0), mkfifo(path, 0o600));
-    try testing.expect(!inputUnchanged(item));
+    try testing.expect(!inputUnchanged(item, null));
     try tmp.dir.deleteFile(testing.io, "input");
     // Sparse, but hashing 1 TiB of it would not finish.
     const file = try tmp.dir.createFile(testing.io, "input", .{});
     defer file.close(testing.io);
     try file.setLength(testing.io, 1 << 40);
-    try testing.expect(!inputUnchanged(item));
+    try testing.expect(!inputUnchanged(item, null));
 }
 
 test "prepared_cache stores nothing when the loader and the key name different entries" {
