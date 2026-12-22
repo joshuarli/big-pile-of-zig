@@ -1545,6 +1545,73 @@ test "a redirect chain longer than max_redirects is refused" {
     }));
 }
 
+test "a redirect whose Location has a query and no path frees its target" {
+    var fixture: KeepAlive = undefined;
+    try fixture.init("", 2);
+    var location: [128]u8 = undefined;
+    fixture.responses = &.{
+        try mem.print(
+            &location,
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{d}?a=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            .{fixture.address.getPort()},
+        ),
+        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    };
+    defer fixture.deinit();
+
+    var text: [64]u8 = undefined;
+    const client = try dispatch.Client.create(testing.allocator, testing.io, .{});
+    defer client.destroy();
+    var response = try client.get(try mem.print(&text, "http://127.0.0.1:{d}/", .{fixture.address.getPort()}));
+    defer response.body.close();
+    try testing.expectEqual(@as(u16, 200), response.head.status.code());
+    try testing.expect(mem.find(u8, fixture.captured[0..fixture.captured_len], "GET /?a=1") != null);
+}
+
+test "an allocation failure across two origins releases each allocation once" {
+    var index: usize = 0;
+    while (index < 200) : (index += 1) {
+        var failing = testing.FailingAllocator.init(testing.allocator, .{ .fail_index = index });
+        if (try redirectAcrossOrigins(failing.allocator())) break;
+        try testing.expect(failing.has_induced_failure);
+    }
+    try testing.expect(index < 200);
+}
+
+/// Whether a request that leaves its origin and comes back was answered.
+fn redirectAcrossOrigins(allocator: Allocator) !bool {
+    var first: KeepAlive = undefined;
+    try first.init("", 2);
+    var second: KeepAlive = undefined;
+    try second.init("", 1);
+    defer for ([_]*KeepAlive{ &first, &second }) |fixture| {
+        // An attempt that failed early leaves the peer waiting to accept.
+        if (fixture.address.connect(testing.io, .{ .mode = .stream })) |stream| stream.close(testing.io) else |_| {}
+        fixture.deinit();
+    };
+
+    const found = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{d}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    var to_second: [128]u8 = undefined;
+    var to_first: [128]u8 = undefined;
+    first.responses = &.{
+        try mem.print(&to_second, found, .{second.address.getPort()}),
+        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    };
+    second.responses = &.{try mem.print(&to_first, found, .{first.address.getPort()})};
+
+    var text: [64]u8 = undefined;
+    const url = try Url.parse(testing.allocator, try mem.print(&text, "http://127.0.0.1:{d}/", .{first.address.getPort()}));
+    defer url.deinit(testing.allocator);
+    const client = dispatch.Client.create(allocator, testing.io, .{}) catch return false;
+    defer client.destroy();
+    var response = client.send(url, .{
+        .method = .GET,
+        .headers = &.{ .{ .name = "Authorization", .value = "Bearer x" }, .{ .name = "Accept", .value = "*/*" } },
+    }) catch return false;
+    defer response.body.close();
+    return response.head.status.code() == 200;
+}
+
 test "credentials are stripped when a redirect leaves the origin" {
     const headers = [_]Header{
         .{ .name = "Authorization", .value = "Bearer x" },

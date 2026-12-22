@@ -87,7 +87,6 @@ test "an unencrypted Ed25519 key file loads and signs with its own blob" {
     defer testing.allocator.free(rel);
     try std.Io.Dir.cwd().setFilePermissions(testing.io, rel, std.Io.File.Permissions.fromMode(0o600), .{});
     var key: openssh_key.PrivateKey = undefined;
-    errdefer key.deinit();
     try load(testing.io, testing.allocator, rel, &key);
     defer key.deinit();
     try testing.expectEqualStrings("ssh-ed25519", key.algorithmName());

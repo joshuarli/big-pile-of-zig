@@ -310,10 +310,12 @@ pub const Client = struct {
         var next_storage: usize = 0;
         var filtered: ?[]Header = null;
         defer if (filtered) |headers| self.allocator.free(headers);
+        defer if (hops != 0) current.deinit(self.allocator);
 
         while (true) {
             attempt.headers = if (filtered) |headers| headers else options.headers;
             var response = try self.sendOnce(current, attempt);
+            errdefer response.body.close();
 
             if (!options.follow_redirects) return response;
             const code = response.head.status.code();
@@ -323,17 +325,7 @@ pub const Client = struct {
             };
             if (!follows) return response;
             const location = response.head.headers.get("Location") orelse return response;
-            if (hops >= options.max_redirects) {
-                response.body.close();
-                return error.TooManyRedirects;
-            }
-
-            const next = try uri.resolveInto(
-                self.allocator,
-                current,
-                location,
-                &storage[next_storage],
-            );
+            if (hops >= options.max_redirects) return error.TooManyRedirects;
 
             // 303 always becomes GET; 301 and 302 do for a non-GET, non-HEAD.
             const to_get = code == 303 or
@@ -350,13 +342,23 @@ pub const Client = struct {
                 return response;
             }
 
+            const next = try uri.resolveInto(
+                self.allocator,
+                current,
+                location,
+                &storage[next_storage],
+            );
+            errdefer next.deinit(self.allocator);
+
             // Credentials are for the origin that was asked, not the next one.
-            if (next.port != current.port or !mem.eql(u8, next.host, current.host)) {
-                if (filtered) |headers| self.allocator.free(headers);
+            if (filtered == null and
+                (next.port != current.port or !mem.eql(u8, next.host, current.host)))
+            {
                 filtered = try stripCredentials(self.allocator, options.headers);
             }
 
             response.body.close();
+            if (hops != 0) current.deinit(self.allocator);
             current = next;
             next_storage = 1 - next_storage;
             hops += 1;
