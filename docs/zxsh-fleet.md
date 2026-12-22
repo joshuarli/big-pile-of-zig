@@ -305,7 +305,7 @@ recorded 264 samples each. SHA-256 of their `samples.jsonl` files:
 
 ### Published Linux trial against production Rust
 
-On 2026-12-20 the [downloaded experimental archive](zxsh-experimental.md)
+On 2026-12-20 the [downloaded `9a0a858d` archive](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-experimental-9a0a858d627011bbd96df8a595be11d6c3b16256)
 ran the same four operations as Rust dist `6aa5a740` on the same archived
 inputs as the repeated baseline below. Six independent homes per tool and
 operation each saw a cold launch, a proof promotion and a third launch.
