@@ -184,7 +184,7 @@ test "walk holds a bounded number of directories open, so depth past the descrip
     try testing.expectEqualStrings(path.items, found[0]);
 }
 
-test "walk reports an entry removed after listing with its own path" {
+test "walk still reports a file removed after its directory was listed" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
@@ -197,10 +197,10 @@ test "walk reports an entry removed after listing with its own path" {
     const first = (try walker.next(alloc, testing.io)).?;
     const other: []const u8 = if (std.mem.eql(u8, first.name, "a")) "b" else "a";
     try h.root.unlink(testing.io, other);
-    try testing.expectError(error.EntryFailed, walker.next(alloc, testing.io));
-    try testing.expectEqual(walk.xsh.DiagnosticKind.stat, walker.diagnostic.kind);
-    try testing.expectEqualStrings(other, walker.diagnostic.path);
-    try testing.expectEqualStrings("FileNotFound", walker.diagnostic.message);
+    const second = (try walker.next(alloc, testing.io)).?;
+    try testing.expectEqualStrings(other, second.name);
+    try testing.expectEqual(.file, second.kind);
+    try testing.expectEqual(null, try walker.next(alloc, testing.io));
 }
 
 test "walk reports symlinks, including dangling ones, as symlink entries" {

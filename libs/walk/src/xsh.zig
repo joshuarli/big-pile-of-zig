@@ -251,7 +251,7 @@ pub const Walker = struct {
             } orelse break;
             if (self.skipped(item.name)) continue;
             const name = try backing.dupe(u8, item.name);
-            items.append(backing, .{ .name = name, .kind = self.statKind(open.dir, io, item.name) }) catch |err| {
+            items.append(backing, .{ .name = name, .kind = self.kindOf(open.dir, io, item) }) catch |err| {
                 backing.free(name);
                 return err;
             };
@@ -265,8 +265,12 @@ pub const Walker = struct {
         return name.len == 0 or (!self.options.hidden and name[0] == '.');
     }
 
-    fn statKind(self: *const Walker, dir: Io.Dir, io: Io, name: []const u8) Io.Dir.StatFileError!Kind {
-        const stat = try dir.statFile(io, name, .{ .follow_symlinks = self.options.follow_symlinks });
+    /// Asks the file system only when the directory did not say, so an entry
+    /// removed after it was listed is still reported, as XSH's walk does.
+    fn kindOf(self: *const Walker, dir: Io.Dir, io: Io, item: Io.Dir.Entry) Io.Dir.StatFileError!Kind {
+        const follow = self.options.follow_symlinks;
+        if (item.kind != .unknown and !(follow and item.kind == .sym_link)) return item.kind;
+        const stat = try dir.statFile(io, item.name, .{ .follow_symlinks = follow });
         return stat.kind;
     }
 
@@ -276,7 +280,7 @@ pub const Walker = struct {
         switch (frame.source) {
             .open => |*open| while (try open.iter.next(io)) |item| {
                 if (self.skipped(item.name)) continue;
-                return .{ .name = item.name, .kind = self.statKind(open.dir, io, item.name) };
+                return .{ .name = item.name, .kind = self.kindOf(open.dir, io, item) };
             } else return null,
             .buffered => |*buffered| {
                 if (buffered.index == buffered.items.len) {
