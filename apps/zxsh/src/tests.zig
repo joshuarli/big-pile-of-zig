@@ -25990,6 +25990,92 @@ test "a redirection names its file with a Str or a Path" {
     }
 }
 
+test "a Result match gives a value through nested matches and null arms" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const Case = struct { source: []const u8, stdout: []const u8 = "", status: u8 = 0, stderr: []const u8 = "" };
+    for ([_]Case{
+        .{ .source =
+        \\proc text(x: Map[Any], name: Str) -> Str? {
+        \\  match x.get(name) {
+        \\    Ok(v) => match v.require(Str) {
+        \\      Ok(t) => if t == "" { null } else { t }
+        \\      Err(_) => null
+        \\    }
+        \\    Err(_) => null
+        \\  }
+        \\}
+        \\let row: Map[Any] = {a: "z", b: 1, c: ""}
+        \\for name in ["a", "b", "c", "d"] { print ${text(row, name) ?? "none"} }
+        \\
+        , .stdout = "z\nnone\nnone\nnone\n" },
+        // Neither arm is a plain value.
+        .{ .source =
+        \\proc f(a: Str) {
+        \\  match a.parse_int() {
+        \\    Ok(n) => match n {
+        \\      1 => "one"
+        \\      else => "many"
+        \\    }
+        \\    Err(_) => if a == "" { "empty" } else { "text" }
+        \\  }
+        \\}
+        \\print ${f("1")?} ${f("2")?} ${f("")?} ${f("q")?}
+        \\proc g(a: Str) {
+        \\  match a.parse_int() {
+        \\    Ok(n) => if n > 1 { print "big" } else { print "small" }
+        \\    Err(_) => if a == "" { print "empty" } else { print "text" }
+        \\  }
+        \\}
+        \\g("1")
+        \\g("q")
+        \\
+        , .stdout = "one many empty text\nsmall\ntext\n" },
+        .{ .source =
+        \\let row = {a: 1}.require(Map[Any])?
+        \\let bad = "z".parse_int()
+        \\let some = match bad {
+        \\  Ok(_) => null
+        \\  Err(_) => [1, 2]
+        \\}
+        \\if some is null { print "null" } else { print "list" }
+        \\let map = match bad {
+        \\  Ok(_) => row
+        \\  Err(_) => {}
+        \\}
+        \\let list: List[Int?] = match bad {
+        \\  Ok(n) => [n, null]
+        \\  Err(_) => []
+        \\}
+        \\print ${map.len()} ${list.len()}
+        \\
+        , .stdout = "list\n0 0\n" },
+        .{ .source =
+        \\proc f(a: Str) -> Int {
+        \\  match a.parse_int() {
+        \\    Ok(_) => match a.parse_int() {
+        \\      Ok(_) => "s"
+        \\      Err(_) => 0
+        \\    }
+        \\    Err(_) => 7
+        \\  }
+        \\}
+        \\
+        , .status = 2, .stderr = "check.type-mismatch" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "match.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "match.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case.stderr) != null);
+    }
+}
+
 test "a failed signal hook interrupting a command exits through error cleanup" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

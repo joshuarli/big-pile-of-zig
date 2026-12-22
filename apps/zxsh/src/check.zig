@@ -9976,8 +9976,16 @@ const Checker = struct {
             }
             arm_type.* = if (completion_item != null)
                 try self.checkMatchArm(arm.value, expected, completion_item, false)
-            else
-                try self.checkExprExpected(arm.value, expected orelse try self.resultArmExpectation(match.arms, arm_types[0..index]));
+            else if (self.armMap(arm.value, expected orelse if (index == 1) arm_types[0] else null)) |map| map: {
+                try self.checkArgAs(arm.value, map);
+                break :map map;
+            } else list: {
+                const context = expected orelse if (index == 1 and arm.value.kind == .list and arm.value.kind.list.len == 0) arm_types[0] else null;
+                if (arm.value.kind == .list) if (context) |ty| if (self.isList(ty)) {
+                    self.list_expected = ty;
+                };
+                break :list try self.checkExprExpected(arm.value, expected orelse try self.resultArmExpectation(match.arms, arm_types[0..index]));
+            };
         }
         try self.facts.result_value_bindings.put(self.arena, expression, bindings);
         const first_diverges = divergingArm(match.arms[0].value);
@@ -10007,8 +10015,8 @@ const Checker = struct {
             }
             return ty;
         }
-        if (first == .null and (second.isScalar() or self.facts.table.isOpen(second))) return self.facts.table.optional(self.arena, second);
-        if (second == .null and (first.isScalar() or self.facts.table.isOpen(first))) return self.facts.table.optional(self.arena, first);
+        if (first == .null and second != .any and second != .unit) return self.facts.table.optional(self.arena, second);
+        if (second == .null and first != .any and first != .unit) return self.facts.table.optional(self.arena, first);
         if (self.facts.table.isOpen(first) or self.facts.table.isOpen(second)) {
             try self.unifyTypes(first, second, second_span);
             return self.solver.substitute(first, &.{}, &.{});
@@ -10020,6 +10028,13 @@ const Checker = struct {
         if (self.facts.table.assignable(first, second)) return second;
         try self.mismatch(second_span, first, second);
         return first;
+    }
+
+    /// The Map a record literal in a match arm is read as, if it is one.
+    fn armMap(self: *Checker, value: *const ast.Expr, context: ?Type) ?Type {
+        if (value.kind != .record) return null;
+        const map = context orelse return null;
+        return if (self.facts.table.desc(map) == .map) map else null;
     }
 
     fn rejectNonResultConstructor(self: *Checker, span: Span) error{OutOfMemory}!void {
@@ -32124,6 +32139,11 @@ fn hasUnitAlternative(stmt: *const ast.Stmt) bool {
 }
 
 fn resultArmHasValue(arm: *const ast.Stmt) bool {
+    if (arm.kind == .result_match) {
+        const match = arm.kind.result_match;
+        return match.value_form != null and (resultArmHasValue(match.success) or resultArmHasValue(match.failure));
+    }
+    if (arm.kind == .@"if") return isValueIf(arm);
     if (arm.kind != .expr) return false;
     const expression = unparen(arm.kind.expr);
     return expression.kind != .block or endsInValue(expression.kind.block);

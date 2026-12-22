@@ -2214,6 +2214,7 @@ const Parser = struct {
 
     fn matchArmValue(self: *Parser, stmt: *ast.Stmt) Error!?*ast.Expr {
         if (stmt.kind == .expr) return stmt.kind.expr;
+        if (stmt.kind == .result_match) return stmt.kind.result_match.value_form;
         if (stmt.kind == .@"return" or stmt.kind == .@"fail")
             return self.newExpr(stmt.span, .{ .block = try self.singleStatementBlock(stmt) });
         if (stmt.kind != .@"if") return null;
