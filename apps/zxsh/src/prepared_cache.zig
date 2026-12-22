@@ -43,6 +43,7 @@ pub const ManifestEntry = struct {
     /// The file `path` named: a module's identity, so redirecting a link
     /// invalidates the entry even between files with equal contents.
     canonical: []const u8,
+    size: u64,
     digest: [Sha256.digest_length]u8,
 };
 
@@ -174,7 +175,7 @@ fn hashFile(path: []const u8) ?[Sha256.digest_length]u8 {
     const fd = std.c.open(@ptrCast(&path_z), .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
     if (fd < 0) return null;
     defer _ = std.c.close(fd);
-    return hashFd(fd);
+    return hashFd(fd, std.math.maxInt(u64));
 }
 
 /// Whether `item.path` still names the recorded file with the recorded bytes.
@@ -186,7 +187,8 @@ fn inputUnchanged(item: ManifestEntry) bool {
     @memcpy(path_z[0..item.path.len], item.path);
     path_z[item.path.len] = 0;
 
-    const fd = std.c.open(@ptrCast(&path_z), .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+    // The path may name anything by now: a FIFO must not block the open.
+    const fd = std.c.open(@ptrCast(&path_z), .{ .ACCMODE = .RDONLY, .CLOEXEC = true, .NONBLOCK = true });
     if (fd < 0) return false;
     defer _ = std.c.close(fd);
 
@@ -195,17 +197,24 @@ fn inputUnchanged(item: ManifestEntry) bool {
     var canonical: [4096]u8 = undefined;
     const len = std.c.readlink(link.ptr, &canonical, canonical.len);
     if (len < 0 or !std.mem.eql(u8, canonical[0..@intCast(len)], item.canonical)) return false;
-    const digest = hashFd(fd) orelse return false;
+    var st: std.os.linux.Statx = undefined;
+    if (std.c.statx(fd, "", std.c.AT.EMPTY_PATH, .{ .TYPE = true, .SIZE = true }, &st) != 0) return false;
+    if ((st.mode & std.c.S.IFMT) != std.c.S.IFREG or st.size != item.size) return false;
+    const digest = hashFd(fd, item.size) orelse return false;
     return std.mem.eql(u8, &digest, &item.digest);
 }
 
-fn hashFd(fd: std.c.fd_t) ?[Sha256.digest_length]u8 {
+/// Null when reading fails or the file holds more than `limit` bytes.
+fn hashFd(fd: std.c.fd_t, limit: u64) ?[Sha256.digest_length]u8 {
     var hasher = Sha256.init(.{});
     var buf: [32 * 1024]u8 = undefined;
+    var total: u64 = 0;
     while (true) {
         const n = std.c.read(fd, &buf, buf.len);
         if (n < 0) return null;
         if (n == 0) break;
+        total += @intCast(n);
+        if (total > limit) return null;
         hasher.update(buf[0..@intCast(n)]);
     }
     var out: [Sha256.digest_length]u8 = undefined;
@@ -519,7 +528,7 @@ pub fn encodeEntry(
 fn positionsInBounds(entry: CachedEntry) bool {
     const source = entry.source;
     const len = source.text.len;
-    if (source.files.len == 0 or source.line_starts.len == 0 or source.line_starts[0] != 0) return false;
+    if (source.files.len == 0 or source.line_starts.len == 0 or source.line_starts[0] != 0 or source.files[0].start != 0) return false;
     for (source.line_starts[1..], source.line_starts[0 .. source.line_starts.len - 1]) |start, previous| {
         if (start < previous or start > len) return false;
     }
@@ -679,11 +688,14 @@ pub fn store(
     program: ir.Program,
     notes: []const diag.Diagnostic,
 ) void {
+    // The loader resolves `..` lexically before links, so it can identify the
+    // entry as another file than the key does. No input records that file.
+    if (!std.mem.eql(u8, loaded.files[0].absolute, key.entry_canonical)) return;
     if (!ensurePrivateDir(key.dir)) return;
 
     var manifest_list: std.ArrayList(ManifestEntry) = .empty;
     for (loaded.config_files) |cfg| {
-        manifest_list.append(arena, .{ .path = cfg.path, .canonical = cfg.canonical, .digest = cfg.digest }) catch return;
+        manifest_list.append(arena, .{ .path = cfg.path, .canonical = cfg.canonical, .size = cfg.size, .digest = cfg.digest }) catch return;
     }
     // Several `use` statements often resolve through one path.
     var recorded: std.StringHashMapUnmanaged(u32) = .empty;
@@ -698,7 +710,7 @@ pub fn store(
         const file = loaded.files[import.file];
         var digest: [Sha256.digest_length]u8 = undefined;
         Sha256.hash(file.text, &digest, .{});
-        manifest_list.append(arena, .{ .path = import.path, .canonical = file.absolute, .digest = digest }) catch return;
+        manifest_list.append(arena, .{ .path = import.path, .canonical = file.absolute, .size = file.text.len, .digest = digest }) catch return;
     }
 
     // Deduplicate probed absent paths to keep the manifest compact.
@@ -974,7 +986,7 @@ test "prepared_cache rejects positions outside the cached source" {
 
     const end: u32 = @intCast(text.len);
     const past: source_mod.Span = .{ .start = end, .end = end + 1 };
-    var cases: [9]CachedEntry = @splat(valid);
+    var cases: [10]CachedEntry = @splat(valid);
     cases[0].source.line_starts = &.{};
     cases[1].source.line_starts = &.{ 0, end + 1 };
     cases[2].source.line_starts = &.{ 0, 14, 3 };
@@ -986,7 +998,65 @@ test "prepared_cache rejects positions outside the cached source" {
     const notes = try arena.dupe(diag.Diagnostic, valid.notes);
     notes[0].span = past;
     cases[8].notes = notes;
+    cases[9].source.files = &.{.{ .path = "main.xsh", .start = 14, .end = end, .first_line = 1 }};
     for (cases) |case| {
         try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, try encodeEntry(arena, key, case), false));
+    }
+}
+
+extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
+
+test "prepared_cache refuses inputs replaced by a FIFO or an oversized file" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.joinZ(arena, &.{ cwd, "input" });
+    var item: ManifestEntry = .{ .path = path, .canonical = path, .size = 3, .digest = undefined };
+    Sha256.hash("abc", &item.digest, .{});
+
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "input", .data = "abc" });
+    try testing.expect(inputUnchanged(item));
+    try tmp.dir.deleteFile(testing.io, "input");
+    // With no writer, a blocking open of a FIFO would never return.
+    try testing.expectEqual(@as(c_int, 0), mkfifo(path, 0o600));
+    try testing.expect(!inputUnchanged(item));
+    try tmp.dir.deleteFile(testing.io, "input");
+    // Sparse, but hashing 1 TiB of it would not finish.
+    const file = try tmp.dir.createFile(testing.io, "input", .{});
+    defer file.close(testing.io);
+    try file.setLength(testing.io, 1 << 40);
+    try testing.expect(!inputUnchanged(item));
+}
+
+test "prepared_cache stores nothing when the loader and the key name different entries" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const text = "let value = 1\nassert value == 1\n";
+    // `link/..` is `other` to the kernel and the top directory to the loader.
+    try tmp.dir.createDirPath(testing.io, "other/sub");
+    try tmp.dir.symLink(testing.io, "other/sub", "link", .{});
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "other/main.xsh", .data = text });
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_PREPARED_CACHE", "on");
+    try env.put("XSH_PREPARED_CACHE_DIR", try std.fs.path.join(arena, &.{ cwd, "cache" }));
+    for ([_][]const u8{ "link/../main.xsh", "other/main.xsh" }, [_]bool{ false, true }) |spelling, stored| {
+        const path = try std.mem.concat(arena, u8, &.{ cwd, "/", spelling });
+        cached_exe_digest = @splat(0x11);
+        defer cached_exe_digest = null;
+        const key = buildKey(arena, testing.io, &env, path, text) orelse return error.TestUnexpectedResult;
+        const loaded = (try loader.load(arena, testing.io, cwd, path, text, null)).loaded;
+        const program = (try zxsh.prepareLoaded(arena, loaded, .run)).program;
+        store(arena, key, loaded, program.source, program.ir, program.notes);
+        try testing.expectEqual(stored, load(arena, key) != null);
     }
 }

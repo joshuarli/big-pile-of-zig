@@ -44,6 +44,7 @@ pub const ConfigFile = struct {
     path: []const u8,
     /// The file it named, as `File.absolute` records one.
     canonical: []const u8,
+    size: usize,
     digest: [32]u8,
 };
 
@@ -487,9 +488,11 @@ fn projectRoots(
                 dir;
             const shown_path = try std.fs.path.join(arena, &.{ shown_dir, "xsht-config.ini" });
             const config = std.Io.Dir.cwd().readFileAlloc(io, config_path, arena, .limited(1024 * 1024)) catch |err| switch (err) {
+                // Removed since the stat: absent, so the search continues above.
                 error.FileNotFound => {
                     if (absent_paths) |list| try list.append(arena, config_path);
-                    return null;
+                    dir = std.fs.path.dirname(dir) orelse return null;
+                    continue;
                 },
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
@@ -500,7 +503,7 @@ fn projectRoots(
             if (config_files) |list| {
                 var digest: [32]u8 = undefined;
                 std.crypto.hash.sha2.Sha256.hash(config, &digest, .{});
-                try list.append(arena, .{ .path = config_path, .canonical = try identity(arena, io, config_path), .digest = digest });
+                try list.append(arena, .{ .path = config_path, .canonical = try identity(arena, io, config_path), .size = config.len, .digest = digest });
             }
             if (!std.unicode.utf8ValidateSlice(config)) {
                 const message = try std.fmt.allocPrint(arena, "failed to read xsht-config.ini '{s}': stream did not contain valid UTF-8", .{shown_path});
