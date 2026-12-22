@@ -7957,6 +7957,43 @@ test "a keyed count reads a limited stream" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "a loop runs its body as the stages before it produce items" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc m(x: Int) [io] -> Int { print "m" $x; x }
+        \\[1, 2] |> map { |x| m(x) } |> each { |x| print "e" $x }
+        \\for x in [1, 2] |> tee { |x| print "t" $x } { print "e" $x }
+        \\[1, 2, 3] |> map { |x| m(x) } |> drop(2) |> each { |x| print "e" $x }
+        \\for x in [1, 2] |> map { |x| m(x) } |> enumerate { print "e" ${x.index} ${x.value} }
+        \\for x in [1, 2, 3] |> map { |x| m(x) } |> take(2) { print "e" $x }
+        \\print "after"
+        \\[1, 2, 3] |> map { |x| m(x) } |> take(2) |> each { |x| print "e" $x }
+        \\for {index, value} in [1, 2] |> map { |x| m(x) } |> enumerate { print "e" $index $value }
+        \\for x in [1, 2, 3] |> map { |x| m(x) } |> enumerate { if x.index == 0 { continue }; print "e" $x.index; break }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    // `each` after `take`, and a loop that takes the item apart, wait for the stages.
+    try testing.expectEqualStrings("m 1\ne 1\nm 2\ne 2\nt 1\ne 1\nt 2\ne 2\nm 1\nm 2\nm 3\ne 3\nm 1\ne 0 1\nm 2\ne 1 2\nm 1\ne 1\nm 2\ne 2\nafter\nm 1\nm 2\ne 1\ne 2\nm 1\nm 2\ne 0 1\ne 1 2\nm 1\nm 2\ne 1\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a loop waits for its stages when one of them needs every item" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc m(x: Int) [io] -> Int { print "m" $x; x }
+        \\for x in [1, 2, 3] |> take(2) |> map { |x| m(x) } { print "e" $x }
+        \\for x in [2, 1] |> sort |> map { |x| m(x) } |> enumerate { print "e" ${x.value} }
+        \\[1, 2, 3] |> take(2) |> map { |x| m(x) } |> each { |x| print "e" $x }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("m 1\nm 2\ne 1\ne 2\nm 1\nm 2\ne 1\ne 2\nm 1\ne 1\nm 2\ne 2\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "take accepts UInt limits on lists and streams" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
