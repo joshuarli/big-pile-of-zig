@@ -12891,7 +12891,7 @@ const Machine = struct {
                 try self.unixFakeLog(fake, "set_hostname", &.{.{ .name = "hostname", .value = .{ .text = args.get(0).?.str.bytes } }}, span);
                 return try self.successValue(.unit);
             },
-            .unix_uptime_seconds, .unix_daemon_start, .unix_poll_fds, .unix_signal_setup, .unix_take_signals, .unix_kill_all => {
+            .unix_uptime_seconds, .unix_daemon_start, .unix_connect_stream, .unix_poll_fds, .unix_signal_setup, .unix_take_signals, .unix_kill_all => {
                 if (fake.replay != null)
                     return try self.failureValue("this unix entry is not covered by the replay and would reach the host", "unix-fake-replay", span);
                 return null;
@@ -14824,6 +14824,73 @@ const Machine = struct {
         return null;
     }
 
+    /// The descriptor is nonblocking and close-on-exec, and belongs to the
+    /// script. A listener with a full backlog refuses with `EAGAIN` on Linux
+    /// instead of queueing the connection, so that is retried.
+    fn connectUnixStream(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const kind = "unix-connect-stream";
+        const path = try self.hostPath(scratch, args.path(0));
+        var address: std.c.sockaddr.un = .{ .path = @splat(0) };
+        if (path.len > address.path.len) return self.hostFailure(kind, null, .NAMETOOLONG, span);
+        @memcpy(address.path[0..path.len], path);
+        const io = self.host.io;
+        const started = std.Io.Clock.Timestamp.now(io, .awake);
+        const duration: i96 = @as(i96, args.get(1).?.duration) * std.time.ns_per_ms;
+        while (true) {
+            try self.checkInputWait();
+            const fd = std.c.socket(std.c.AF.UNIX, std.c.SOCK.STREAM, 0);
+            if (fd < 0) return self.hostFailure(kind, null, std.c.errno(fd), span);
+            var kept = false;
+            defer if (!kept) {
+                _ = std.c.close(fd);
+            };
+            const flags = std.c.fcntl(fd, std.c.F.GETFL);
+            const nonblocking: c_int = @bitCast(std.c.O{ .NONBLOCK = true });
+            if (flags < 0 or std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)) < 0 or std.c.fcntl(fd, std.c.F.SETFL, flags | nonblocking) < 0)
+                return self.hostFailure(kind, null, std.c.errno(@as(c_int, -1)), span);
+            switch (std.c.errno(std.c.connect(fd, @ptrCast(&address), @sizeOf(std.c.sockaddr.un)))) {
+                .SUCCESS => {
+                    kept = true;
+                    return self.successValue(.{ .int = fd });
+                },
+                .INPROGRESS, .INTR => while (true) {
+                    try self.checkInputWait();
+                    const left = duration - started.durationTo(.now(io, .awake)).raw.nanoseconds;
+                    var pending: std.c.pollfd = .{ .fd = fd, .events = std.c.POLL.OUT, .revents = 0 };
+                    switch (std.c.errno(std.c.poll(@ptrCast(&pending), 1, pollSlice(left)))) {
+                        .SUCCESS => {},
+                        .INTR => continue,
+                        else => |code| return self.hostFailure(kind, null, code, span),
+                    }
+                    if (pending.revents != 0) {
+                        var code: c_int = 0;
+                        var size: std.c.socklen_t = @sizeOf(c_int);
+                        const read = std.c.errno(std.c.getsockopt(fd, std.c.SOL.SOCKET, std.c.SO.ERROR, &code, &size));
+                        if (read != .SUCCESS) return self.hostFailure(kind, null, read, span);
+                        if (code != 0) return self.hostFailure(kind, null, @enumFromInt(code), span);
+                        kept = true;
+                        return self.successValue(.{ .int = fd });
+                    }
+                    if (left <= 0) return self.failureValue("unix.connect_stream timed out", "timeout", span);
+                },
+                .AGAIN => {
+                    const left = duration - started.durationTo(.now(io, .awake)).raw.nanoseconds;
+                    if (left <= 0) return self.failureValue("unix.connect_stream timed out", "timeout", span);
+                    var none: [0]std.c.pollfd = .{};
+                    _ = std.c.poll(&none, 0, pollSlice(left));
+                },
+                else => |code| return self.hostFailure(kind, null, code, span),
+            }
+        }
+    }
+
+    /// At most 10 ms of a wait, in whole milliseconds rounded up, so that
+    /// signals and deadlines are seen in between.
+    fn pollSlice(left: i96) c_int {
+        const slice = @min(10 * std.time.ns_per_ms, @max(0, left));
+        return @intCast(@divTrunc(slice + std.time.ns_per_ms - 1, std.time.ns_per_ms));
+    }
+
     fn pollDescriptors(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         const poll = @import("sys").unix.poll;
         const kind = "unix-poll-fds";
@@ -14856,9 +14923,7 @@ const Machine = struct {
         while (true) {
             try self.checkInputWait();
             const elapsed = started.durationTo(.now(self.host.io, .awake)).raw.nanoseconds;
-            const left = @min(10 * std.time.ns_per_ms, @max(0, duration - elapsed));
-            const slice: c_int = @intCast(@divTrunc(left + std.time.ns_per_ms - 1, std.time.ns_per_ms));
-            const code = std.c.errno(std.c.poll(fds.ptr, @intCast(fds.len), slice));
+            const code = std.c.errno(std.c.poll(fds.ptr, @intCast(fds.len), pollSlice(duration - elapsed)));
             if (code == .INTR) continue;
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
             var ready = false;
@@ -16348,6 +16413,7 @@ const Machine = struct {
                 return self.successValue(share(.{ .list = list }));
             },
             .unix_poll_fds => return self.pollDescriptors(scratch, args, result_type, span),
+            .unix_connect_stream => return self.connectUnixStream(scratch, args, span),
             .unix_poll_fd => return self.pollDescriptor(scratch, args, span),
             .unix_open_pty, .unix_window_size, .unix_set_window_size, .unix_ttyname, .unix_controlling_tty, .unix_foreground_group, .unix_set_foreground_group, .unix_tty_session, .unix_tty_table, .unix_tty_mode, .unix_set_tty_attrs => return self.unixTerminal(scratch, call, args, result_type, span),
             .unix_cpu_features, .unix_fadvise, .unix_load_average, .unix_uptime_seconds, .unix_read_utmp, .unix_set_hostname, .unix_set_uid, .unix_set_gid, .unix_set_groups, .unix_set_resuid, .unix_set_resgid, .unix_set_credentials, .unix_duplicate_fd, .unix_set_fd_flags => return self.unixHostState(scratch, call, args, result_type, span),
