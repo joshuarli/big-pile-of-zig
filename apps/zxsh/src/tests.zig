@@ -20149,6 +20149,72 @@ test "lint leaves a guarded conversion call alone" {
     }
 }
 
+test "lint reads a Map type that names only its value" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "map.xsh", .data =
+        \\pure wrap(fields: Map[Int]) -> Result[Map[Int]] { Ok(fields) }
+        \\pure fields(doc: Any) -> Result[Map[Str]] {
+        \\  let found: Map[Str] = doc.require(Map[Str])?
+        \\  Ok(found)
+        \\}
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "map.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "warn[lint.inferred-require-target]") != null);
+}
+
+test "fmt keeps an else that opens a pattern condition" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const formatted =
+        \\proc pick(value: Result[Int], ready: Bool) [io] {
+        \\  if ready {
+        \\    print "ready"
+        \\    print "now"
+        \\  } else if let Ok(number) = value {
+        \\    print $number
+        \\  } else {
+        \\    print "none"
+        \\  }
+        \\}
+        \\
+        \\pick(Ok(1), false)
+        \\
+    ;
+    const loose = try std.mem.replaceOwned(u8, arena, formatted, " = value", "   =  value");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "pick.xsh", .data = loose });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", "pick.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings(formatted, try tmp.dir.readFileAlloc(testing.io, "pick.xsh", arena, .limited(4096)));
+
+    // XSH rewrites a chain whose branches mix one line and several; ZXSH leaves it.
+    const mixed = "let value: Result[Int] = Ok(1)\nif false { print \"a\" } else if let Ok(n) = value {\n  print $n\n} else { print \"c\" }\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "mixed.xsh", .data = mixed });
+    const refused = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", "mixed.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expect(refused.term == .exited and refused.term.exited != 0);
+    try testing.expect(std.mem.indexOf(u8, refused.stderr, "zxsh.unsupported") != null);
+    try testing.expectEqualStrings(mixed, try tmp.dir.readFileAlloc(testing.io, "mixed.xsh", arena, .limited(4096)));
+}
+
 test "lint and fmt keep only required conversion parentheses" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
