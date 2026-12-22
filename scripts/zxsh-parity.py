@@ -2043,6 +2043,17 @@ def ipv6_unavailable() -> bool:
     return False
 
 
+PROC_MODULES_CASES = {
+    f'core/tests/test-uu-head.xsh::test_uu_head_read_backwards_{unit}_proc_fs_modules':
+        "head: cannot open '/proc/modules' for reading: No such file or directory" for unit in ('bytes', 'lines')
+}
+PROC_MODULES_UNAVAILABLE = 'the kernel has no /proc/modules, so this case was not measured'
+
+
+def proc_modules_unavailable() -> bool:
+    return not Path('/proc/modules').exists()
+
+
 def cargo_musl_unavailable() -> bool:
     return shutil.which('x86_64-linux-musl-gcc', path=SYSTEM_PATH) is None
 
@@ -2064,11 +2075,27 @@ def mountpoint_show_unavailable() -> bool:
             and probe.stderr == b'mountpoint: --show is not supported on this system\n')
 
 
+def unmeasured_reason(case_id: str) -> str:
+    """Why a host that lacks a kernel feature cannot measure this case."""
+    for cases, reason in ((IPV6_CASES, IPV6_UNAVAILABLE), (PROC_MODULES_CASES, PROC_MODULES_UNAVAILABLE),
+                          (MOUNTPOINT_SHOW_FAILURES, MOUNTPOINT_SHOW_UNAVAILABLE)):
+        if case_id in cases:
+            return reason
+    return ''
+
+
+def unmeasured_detail(case_id: str) -> str:
+    """The message this case stops at on this host, or '' where it can run."""
+    for cases, unavailable in ((IPV6_CASES, ipv6_unavailable), (PROC_MODULES_CASES, proc_modules_unavailable),
+                               (MOUNTPOINT_SHOW_FAILURES, mountpoint_show_unavailable)):
+        if case_id in cases:
+            return cases[case_id] if unavailable() else ''
+    return ''
+
+
 def linux_environment_reason(case_id: str) -> str:
-    if case_id in IPV6_CASES:
-        return IPV6_UNAVAILABLE
-    if case_id in MOUNTPOINT_SHOW_FAILURES:
-        return MOUNTPOINT_SHOW_UNAVAILABLE
+    if reason := unmeasured_reason(case_id):
+        return reason
     if case_id in CARGO_MUSL_FAILURES:
         return CARGO_MUSL_UNAVAILABLE
     return LINUX_ENVIRONMENT_FAILURES[case_id][1]
@@ -2136,10 +2163,8 @@ def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], 
     live = exact_run_cases(observed, events)
     candidate = finished_cases(base / 'events.jsonl')
     fixtures = {case_id: detail for case_id, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items()} if platform == LINUX else {}
-    if platform == LINUX and MOUNTPOINT_SHOW_FAILURES.keys() & set(case_ids) and mountpoint_show_unavailable():
-        fixtures.update(MOUNTPOINT_SHOW_FAILURES)
-    if platform == LINUX and IPV6_CASES.keys() & set(case_ids) and ipv6_unavailable():
-        fixtures.update(IPV6_CASES)
+    if platform == LINUX:
+        fixtures.update((case_id, detail) for case_id in case_ids if (detail := unmeasured_detail(case_id)))
     if platform == LINUX and CARGO_MUSL_FAILURES.keys() & set(case_ids) and cargo_musl_unavailable():
         fixtures.update((case_id, CARGO_MUSL_FAILURES[case_id]) for case_id in CARGO_MUSL_FAILURES.keys() & set(case_ids)
                         if cargo_musl_fixture_failure(case_id, candidate_stderr)
@@ -2167,11 +2192,11 @@ def live_reference_needed(case_id: str, expected: str | None, verdict: str,
     if expected == 'skipped' and (case_id in (LINUX_MOLD_RECORDED_SKIP, LINUX_EXT_RECORDED_SKIP, LINUX_SUPERVISOR_RECORDED_SKIP)
                                   or case_id in LINUX_NAMESPACE_RECORDED_SKIPS):
         return bool(candidate and candidate['outcome'] == 'passed')
-    if case_id in IPV6_CASES and expected == 'passed':
-        return bool(candidate and candidate['outcome'] in ('failed', 'skipped')
-                    and IPV6_CASES[case_id] in failure_detail(candidate) and ipv6_unavailable())
-    fixture = (LINUX_ENVIRONMENT_FAILURES.get(case_id, (None, None))[0]
-               or MOUNTPOINT_SHOW_FAILURES.get(case_id) or CARGO_MUSL_FAILURES.get(case_id))
+    if unmeasured_reason(case_id) and expected == 'passed':
+        detail = unmeasured_detail(case_id)
+        return bool(detail and candidate and candidate['outcome'] in ('failed', 'skipped')
+                    and detail in failure_detail(candidate))
+    fixture = LINUX_ENVIRONMENT_FAILURES.get(case_id, (None, None))[0] or CARGO_MUSL_FAILURES.get(case_id)
     return bool(fixture and candidate and candidate['outcome'] == 'failed'
                 and fixture in failure_detail(candidate))
 
@@ -2239,7 +2264,6 @@ def recorded_failure_controls() -> tuple[int, int]:
         failures += needed != expected
         fixture_checks += 1
     fixture_details = {label: detail for label, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items()}
-    fixture_details.update(MOUNTPOINT_SHOW_FAILURES)
     fixture_details.update(CARGO_MUSL_FAILURES)
     for label, detail in fixture_details.items():
         for suffix, reference, expected in (
@@ -2260,20 +2284,22 @@ def recorded_failure_controls() -> tuple[int, int]:
             print(f'{"ok  " if needed == expected else "FAIL"} control {label}-{suffix}: {needed}')
             failures += needed != expected
             fixture_checks += 1
-    for case_id, detail in IPV6_CASES.items():
-        outcome = 'failed' if detail == IPV6_SOCKET_REFUSED else 'skipped'
+    for name, case_id, detail in [(name, *item) for name, cases in (
+            ('ipv6', IPV6_CASES), ('proc_modules', PROC_MODULES_CASES), ('mountpoint_show', MOUNTPOINT_SHOW_FAILURES),
+    ) for item in cases.items()]:
+        outcome = 'skipped' if name == 'ipv6' and detail != IPV6_SOCKET_REFUSED else 'failed'
         refused = {'outcome': outcome, 'reason': {'detail': detail}}
         elsewhere = {'outcome': outcome, 'reason': {'detail': 'another reason'}}
         for label, absent, candidate, reference, expected in (
             ('both-refused', True, refused, refused, 'needs_environment'),
             ('reference-passed', True, refused, passed, 'differ'),
             ('other-reason', True, elsewhere, refused, None),
-            ('ipv6-present', False, refused, refused, None),
+            ('feature-present', False, refused, refused, None),
         ):
-            with patch.dict(globals(), ipv6_unavailable=lambda absent=absent: absent):
+            with patch.dict(globals(), {f'{name}_unavailable': lambda absent=absent: absent}):
                 needed = live_reference_needed(case_id, 'passed', 'differ', candidate, LINUX)
             verdict = live_failure_verdict(candidate, reference, detail) if needed else None
-            print(f'{"ok  " if verdict == expected else "FAIL"} control ipv6-{case_id}-{label}: {verdict}')
+            print(f'{"ok  " if verdict == expected else "FAIL"} control {name}-{case_id}-{label}: {verdict}')
             failures += verdict != expected
             fixture_checks += 1
     with tempfile.TemporaryDirectory() as directory:
@@ -2513,7 +2539,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                              if verdict == 'needs_environment'}
         if needs_environment:
             entry['needs_environment'] = needs_environment
-            unmeasured.update(needs_environment.keys() & IPV6_CASES.keys())
+            unmeasured.update(filter(unmeasured_reason, needs_environment))
         for case_id, verdict in verdicts.items():
             if verdict in ('upstream_race', 'not_ratcheted'):
                 entry[verdict] = {case_id: NC_DATAGRAM_RACE}
@@ -2749,7 +2775,7 @@ def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str
         previous = verdicts
         matched_failures = run_matched_failures
         unmeasured = {key for case in run['cases'] for key, reason in case.get('needs_environment', {}).items()
-                      if key in IPV6_CASES and reason == IPV6_UNAVAILABLE and verdicts.get(key) == 'needs_environment'}
+                      if reason and reason == unmeasured_reason(key) and verdicts.get(key) == 'needs_environment'}
     if len(runs) != 2 or not previous:
         raise ValueError('need two complete native receipts')
     ids = {key for key, verdict in previous.items() if verdict in ('passed', 'skipped')} - matched_failures
@@ -2971,11 +2997,12 @@ def generic_failure_counts(labels: dict[str, list[str]],
 
 def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_tool: Path | None = None,
          test_timeout: float = TEST_TIMEOUT, reference_timeout: float = NATIVE_REFERENCE_TIMEOUT,
-         receipt: Receipt | None = None) -> tuple[list[str], list[str], bool]:
+         receipt: Receipt | None = None, protected: frozenset[str] = frozenset()) -> tuple[list[str], list[str], bool]:
     """Collect check labels and, for a check-clean file, failed test labels.
     A test run that outlives `test_timeout` is rerun under the native gate's
     rule when `reference_tool`, the reference's xsht, is itself slow on the
-    file: three times the reference's wall time."""
+    file: three times the reference's wall time. A `protected` case that this
+    host cannot measure adds no label; any other keeps the label it has."""
     discard(workdir)
     stage(workdir, tree.native_files(path))
     needed = fixture_tools_needed(tree.native_files(path), fixture_tools())
@@ -3045,6 +3072,7 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
             stage(workdir, tree.native_files(path))
             output, problems, failure_kinds = candidate_tests(limit, environment(tool, tool.with_name('zxsh')))
     status, stdout = output.status, output.stdout
+    unmeasured: set[str] = set()
     if receipt is not None:
         sections: dict[str, bytearray] = {}
         current: bytearray | None = None
@@ -3066,6 +3094,11 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
             observation = Observation(termination, bytes(section), output.stderr, {}, problems, output.wall_seconds, output.watchdog_only)
             entry = receipt.record(test_id, Outcome('differ', ['frontier test failed'], candidate=observation))
             entry['failure_kind'] = failure_kinds.get(test_id, FrontierFailure.UNKNOWN)
+            message = ' '.join(section.decode('utf-8', 'replace').split())
+            if test_id in protected and (detail := unmeasured_detail(test_id)) and detail in message:
+                unmeasured.add(test_id)
+                entry['needs_environment'] = unmeasured_reason(test_id)
+                print(f'zxsh-parity: frontier: {test_id}: Needs environment: {unmeasured_reason(test_id)}')
     if problems:
         return [], [f'CRASH {problems[0]}'], False
     if status is None:
@@ -3080,6 +3113,9 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
     passed = False
     for line in result.stdout.decode('utf-8', 'replace').splitlines():
         if line.startswith(path + '::') and re.search(r' \.\.\. (?:FAILED|ok|skipped:.*)$', line):
+            if line.removesuffix(' ... FAILED') in unmeasured:
+                failures += 1
+                continue
             if failed and not diagnostic:
                 test_kinds.add(GENERIC_TEST_GAP)
             failed = line.endswith(' ... FAILED')
@@ -3128,7 +3164,10 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
     run_dir.chmod(0o700)
     tree = TargetTree.at(target)
     print_fixture_tools(fixture_tools())
-    results = {path: gaps(tool, tree, path, run_dir / 'check', reference_tool, receipt=receipt) for path in paths}
+    passing = baseline_path.with_name('passing.txt')
+    protected = frozenset(read_lines(passing)) if passing.exists() else frozenset()
+    results = {path: gaps(tool, tree, path, run_dir / 'check', reference_tool, receipt=receipt, protected=protected)
+               for path in paths}
     checks = {path: result[0] for path, result in results.items()}
     now = {path: sorted(set(result[0] + result[1])) for path, result in results.items()}
     before: dict[str, list[str]] = {}
@@ -3803,6 +3842,24 @@ def frontier_evidence_controls(directory: Path, target: str) -> tuple[int, int]:
     ok = found == ([], ['test: in loaded module plugin.xsh: this value'], False)
     print(f'{"ok  " if ok else "FAIL"} control frontier-loaded-module-label: {found}')
     failures += not ok
+    case_id, detail = next(iter(PROC_MODULES_CASES.items()))
+    stem = case_id.partition('::')[0]
+    for label, absent, message, other, protected, expected in (
+        ('unmeasured', True, detail, False, {case_id}, []),
+        ('unprotected', True, detail, False, set(), [GENERIC_TEST_GAP]),
+        ('feature-present', False, detail, False, {case_id}, [GENERIC_TEST_GAP]),
+        ('other-message', True, 'another reason', False, {case_id}, [GENERIC_TEST_GAP]),
+        ('other-failure', True, detail, True, {case_id}, [GENERIC_TEST_GAP]),
+    ):
+        report = ''.join(f'{name} ... FAILED\n---- {name} ----\n{text}\n'
+                         for name, text in [(case_id, message), *([(f'{stem}::other', detail)] if other else [])])
+        stopped = fake(directory, f'zxsht-{label}', 'if [ "$1" = check ]; then exit 0; fi\n'
+                       f'printf %s {shlex.quote(report + "test result: FAILED. 0 passed; 1 failed; 0 skipped" + chr(10))}\nexit 1\n')
+        with patch.dict(globals(), SCRATCH=directory, proc_modules_unavailable=lambda absent=absent: absent):
+            receipt = Receipt('frontier-control', target, stopped, None, stopped, 'control', 'supplied')
+            _, found, _ = gaps(stopped, Tree(), stem, directory / 'stopped', receipt=receipt, protected=frozenset(protected))
+        print(f'{"ok  " if found == expected else "FAIL"} control frontier-host-{label}: {found}')
+        failures += found != expected
     failed = {'schema': 1, 'outcome': 'failed'}
     reason = {'kind': 'test_failure', 'failure_kind': 'unsupported'}
     controls = {
@@ -3820,7 +3877,7 @@ def frontier_evidence_controls(directory: Path, target: str) -> tuple[int, int]:
         actual = frontier_failure(event)
         print(f'{"ok  " if actual == expected else "FAIL"} control frontier-failure-{name}: {actual}')
         failures += actual != expected
-    return 2 + len(controls), failures
+    return 7 + len(controls), failures
 
 
 def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int, int]:
