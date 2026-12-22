@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import re
+import resource
 import select
 import signal
 from statistics import median
@@ -34,6 +35,18 @@ DIST_ARGS = [
     '--bin', 'xsh', '--bin', 'xshi',
 ]
 WARM_CASES = ('workflows', 'languages', 'paths', 'aggregate')
+# Launches that share one fresh home, in order. Only MEASURED launches enter the figures.
+# rust-promote is setup, and the -profile launches attribute ZXSH stages.
+CACHE_HOMES = (
+    ('rust-cold', 'rust-promote', 'rust-warm'),
+    ('zxsh-off', 'zxsh-off-profile'),
+    ('zxsh-fill', 'zxsh-warm', 'zxsh-warm-profile'),
+    ('zxsh-fill-profile',),
+)
+PROBE_HOMES = (('reference',), ('candidate',))
+MEASURED = ('rust-cold', 'rust-warm', 'zxsh-off', 'zxsh-fill', 'zxsh-warm', 'reference', 'candidate')
+RATIOS = (('zxsh-off', 'rust-cold'), ('zxsh-fill', 'rust-cold'), ('zxsh-off', 'rust-warm'),
+          ('zxsh-warm', 'rust-warm'), ('zxsh-warm', 'zxsh-off'), ('candidate', 'reference'))
 ACTION_FILES = [
     *[f'.github/workflows/{job}.yml' for job in ('ci', 'lint', 'release', 'setup')],
     *[f'{action}/action.yml' for action in ('ci-filter', 'forge-restore', 'forge-save', 'kache-restore',
@@ -215,43 +228,86 @@ def reap_leftovers() -> list[int]:
     raise RuntimeError('could not reap descendants')
 
 
-def prepared_bytes(cwd: Path, expected: set[str]) -> int:
-    # Keep cache writes distinct from project and temporary files.
-    total = 0
-    for path in (cwd / '.cache/xsh/prepared').glob('*'):
-        if not path.is_symlink() and path.is_file() and re.fullmatch(
-                r'[a-f0-9]{64}\.(xshexe|(?:cli|whole|manifest|command-\d+)\.xshprep)', path.name):
-            expected.update(('.cache', '.cache/xsh', '.cache/xsh/prepared', str(path.relative_to(cwd))))
-            total += path.stat().st_size
-    return total
+def role_of(launch: str) -> str:
+    return 'candidate' if launch.startswith(('zxsh-', 'candidate')) else 'reference'
 
 
-def check_cache(row: dict, pair: int) -> None:
-    receipt = row['cache_receipt']
+def cache_env(launch: str, record: Path) -> dict[str, str]:
+    """Rust caches by default and reads a relative XSH_PREPARED_CACHE as off.
+    ZXSH caches only when that is on, and never when a Rust receipt is requested."""
+    if launch.startswith('rust-'):
+        return dict(XSH_PREPARED_CACHE_RECEIPT=str(record))
+    env = dict(XSH_PREPARED_CACHE='on') if launch.startswith(('zxsh-fill', 'zxsh-warm')) else {}
+    if launch.endswith('-profile'):
+        env['ZXSH_PREP_PROFILE_FILE'] = str(record)
+    return env
+
+
+def prepared_files(cwd: Path, launch: str) -> dict[str, list[int]]:
+    """Cache files this launch may leave behind. Any other file stays a side-effect failure."""
+    if launch.startswith(('zxsh-fill', 'zxsh-warm')):
+        area, names = '.cache/zxsh/prepared', r'[a-f0-9]{64}\.zxshprep|\.exe-id-v1'
+    elif role_of(launch) == 'reference':
+        area, names = '.cache/xsh/prepared', r'[a-f0-9]{64}\.(xshexe|(?:cli|whole|manifest|command-\d+)\.xshprep)'
+    else:
+        return {}
+    result = {}
+    for path in sorted((cwd / area).glob('*')):
+        if not path.is_symlink() and path.is_file() and re.fullmatch(names, path.name):
+            info = path.stat()
+            result[str(path.relative_to(cwd))] = [info.st_size, info.st_ino, info.st_mtime_ns]
+    return result
+
+
+def check_rust_cache(row: dict, launch: str) -> None:
+    receipt = row['cache_record']
     if (not isinstance(receipt, dict) or receipt['receipt'] != 'xsh-prepared-cache' or receipt['version'] != 1 or
             receipt['pid'] != row['pid'] or receipt['policy'] != 'default' or receipt.get('canceled') or
             row['cache_bytes'] <= 0):
         raise ValueError('missing or invalid Rust prepared cache receipt')
     entries = [receipt['entry'], *receipt.get('preparations', [])]
     for entry in entries:
-        if pair == -2:
+        if launch == 'rust-cold':
             if entry['lookup'] != 'miss' or entry['store'] != 'stored':
                 raise ValueError('expected a cold Rust cache fill')
-        elif entry['lookup'] != 'hit' or entry['proof'] != ('promoted' if pair == -1 else 'trusted'):
+        elif entry['lookup'] != 'hit' or entry['proof'] != ('promoted' if launch == 'rust-promote' else 'trusted'):
             raise ValueError('expected a Rust prepared cache hit')
 
 
-def sample(case: str, source: Path, tool: dict, cwd: Path, pair: int) -> dict:
-    repeated = case in WARM_CASES
-    if not repeated or pair == -2:
+def check_zxsh_cache(row: dict, launch: str) -> None:
+    """ZXSH has no per-process receipt. A miss republishes its entry by rename, so an entry
+    with the same inode and mtime was not refilled. The profiled launch that follows in the
+    same home must then report the hit and its verification."""
+    before, after = row['cache_before'], row['cache_files']
+    state = launch.removeprefix('zxsh-').removesuffix('-profile')
+    if state == 'off':
+        if before or after:
+            raise ValueError('expected no ZXSH prepared cache')
+    elif sorted(Path(name).suffix for name in after) != ['', '.zxshprep']:
+        raise ValueError('expected one ZXSH prepared entry and its executable identity')
+    elif state == 'fill' and before:
+        raise ValueError('expected a fresh ZXSH cache fill')
+    elif state == 'warm' and before != after:
+        raise ValueError('ZXSH prepared entry was refilled')
+    if launch.endswith('-profile'):
+        profile = row['cache_record']
+        status = dict(off='disabled', fill='miss', warm='hit')[state]
+        if not isinstance(profile, dict) or profile['cache_status'] != status or profile['verify_cpu_ns'] <= 0:
+            raise ValueError(f'expected a verified ZXSH launch with cache status {status}')
+        if state == 'warm' and profile['cache_decode_cpu_ns'] <= 0:
+            raise ValueError('expected ZXSH to decode its prepared entry')
+
+
+def sample(case: str, source: Path, tool: dict, cwd: Path, launch: str) -> dict:
+    if not cwd.exists():
         cwd.mkdir()
         (cwd / 'tmp').mkdir()
     argv, data = workload(case, source, cwd)
     env = dict(PATH='/usr/local/bin:/usr/bin:/bin', HOME=str(cwd), TMPDIR=str(cwd / 'tmp'),
                LC_ALL='C.UTF-8', REPOMOD_CATALOG=str(source / 'stuff/fleet/catalog.toml'))
-    receipt = cwd.with_name(f'{cwd.name}-{pair}.receipt')
-    if repeated:
-        env['XSH_PREPARED_CACHE_RECEIPT'] = str(receipt)
+    record = cwd.with_name(f'{cwd.name}-{launch}.json')
+    env.update(cache_env(launch, record))
+    cache_before = prepared_files(cwd, launch)
     if case == 'aggregate':
         env['CI_NEEDS'] = '{"ci-filter":{"result":"failure"}}'
     marker = cwd / 'child.pid'
@@ -260,6 +316,8 @@ def sample(case: str, source: Path, tool: dict, cwd: Path, pair: int) -> dict:
     with tempfile.TemporaryFile() as stdin, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         stdin.write(data)
         stdin.seek(0)
+        # Linux carries the forking process's peak across exec, so this is a floor on the child's reading.
+        launcher_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
         started = time.time()
         start = time.perf_counter_ns()
         proc = subprocess.Popen([tool['path'], *argv], cwd=cwd, env=env, start_new_session=True,
@@ -302,35 +360,39 @@ def sample(case: str, source: Path, tool: dict, cwd: Path, pair: int) -> dict:
         expected.add('child.pid')
         if not marker.exists() or not marker.read_text().strip().isdigit():
             problems.append('child did not start')
-    cache_bytes = prepared_bytes(cwd, expected)
+    cache_files = prepared_files(cwd, launch)
+    for name in cache_files:
+        expected.update([name, *(str(parent) for parent in Path(name).parents if parent != Path('.'))])
     files = sorted(str(p.relative_to(cwd)) for p in cwd.rglob('*'))
     if files != sorted(expected):
         problems.append(f'unexpected files: {files}')
-    cache = json.loads(receipt.read_bytes(), object_pairs_hook=unique_fields) if repeated and receipt.exists() else None
+    cache_record = json.loads(record.read_bytes(), object_pairs_hook=unique_fields) if record.exists() else None
     return dict(status=proc.returncode, signaled=signaled, problems=problems, files=files, cwd=str(cwd),
-                pid=proc.pid, cache_receipt=cache,
+                pid=proc.pid, cache_record=cache_record, cache_before=cache_before, cache_files=cache_files,
                 started=started, ended=ended, wall_ns=wall, cpu_ns=round((usage.ru_utime + usage.ru_stime) * 1e9),
-                maxrss_bytes=usage.ru_maxrss * 1024, inblock=usage.ru_inblock, oublock=usage.ru_oublock,
-                cache_bytes=cache_bytes, stdin_bytes=len(data), stdout=stdout.decode(), stderr=stderr.decode())
+                maxrss_bytes=usage.ru_maxrss * 1024, launcher_maxrss_bytes=launcher_rss, inblock=usage.ru_inblock, oublock=usage.ru_oublock,
+                cache_bytes=sum(info[0] for info in cache_files.values()), stdin_bytes=len(data), stdout=stdout.decode(), stderr=stderr.decode())
 
 
-def cpu_ratio(rows: dict) -> dict:
-    ratios = [z['cpu_ns'] / r['cpu_ns'] for z, r in zip(rows['candidate'], rows['reference'], strict=True)]
-    return dict(median=median(ratios), minimum=min(ratios), maximum=max(ratios))
+def spread(values: list) -> dict:
+    return dict(median=median(values), minimum=min(values), maximum=max(values))
+
+
+def cpu_ratios(rows: dict) -> dict:
+    return {f'{top}/{base}': spread([a['cpu_ns'] / b['cpu_ns'] for a, b in zip(rows[top], rows[base], strict=True)])
+            for top, base in RATIOS if top in rows and base in rows}
 
 
 def throughput(rows: dict) -> dict:
-    """A pair contains one invocation of each operation per role, excluding setup."""
+    """A pair contains one measured launch of each repeated operation, excluding setup and profiling."""
     result = {}
-    for role, samples in rows.items():
+    for launch, samples in rows.items():
         cpu = sum(row['cpu_ns'] for row in samples)
         wall = sum(row['wall_ns'] for row in samples)
         count = len(samples) * len(WARM_CASES)
-        result[role] = dict(invocations=count, cpu_ns=cpu, wall_ns=wall,
-                            per_cpu_second=count * 1e9 / cpu, per_wall_second=count * 1e9 / wall)
-    if 'candidate' in rows:
-        result['cpu_ratio'] = cpu_ratio(rows)
-    return result
+        result[launch] = dict(invocations=count, cpu_ns=cpu, wall_ns=wall,
+                              per_cpu_second=count * 1e9 / cpu, per_wall_second=count * 1e9 / wall)
+    return dict(result, cpu_ratios=cpu_ratios(rows))
 
 
 def measure(root: Path) -> int:
@@ -345,43 +407,54 @@ def measure(root: Path) -> int:
             raise ValueError('executable changed in fixture')
     summary = {}
     differences = []
-    warm = 'production_receipt_sha256' in meta
-    totals = {role: [dict(cpu_ns=0, wall_ns=0) for _ in range(PAIRS)] for role in roles}
+    production = 'production_receipt_sha256' in meta
+    totals = {}
     with (root / 'samples.jsonl').open('x') as stream:
-        for case in (WARM_CASES if warm else (*REPOMOD, *CHECKS)):
-            rows = {role: [] for role in roles}
+        for case in (*(WARM_CASES if production else REPOMOD), *CHECKS):
+            homes = [home for home in (CACHE_HOMES if case in WARM_CASES else PROBE_HOMES) if role_of(home[0]) in roles]
+            rows = {launch: [] for home in homes for launch in home}
             errors = []
-            for i in range(-2 if warm else 0, PAIRS):
+            for i in range(PAIRS):
                 outputs = []
-                for role in list(roles)[::1 if i % 2 == 0 else -1]:
-                    if interrupted or (root / 'stop').exists():
-                        return 1
-                    cwd = root / 'work' / (f'{case}-{role}' if warm else f'{case}-{i}-{role}')
-                    row = sample(case, root / 'source', roles[role], cwd, i)
-                    if i >= 0:
-                        rows[role].append(row)
-                        for metric in totals[role][i]:
-                            totals[role][i][metric] += row[metric]
-                    print(json.dumps(dict(case=case, pair=i, role=role, **row)), file=stream, flush=True)
-                    try:
-                        outputs.append(comparable(case, row))
-                        if warm and role == 'reference':
-                            check_cache(row, i)
-                    except (ValueError, TypeError, KeyError) as problem:
-                        errors.append(f'{case} {i} {role}: {problem}')
+                for home in homes[::1 if i % 2 == 0 else -1]:
+                    for launch in home:
+                        if interrupted or (root / 'stop').exists():
+                            return 1
+                        role = role_of(launch)
+                        row = sample(case, root / 'source', roles[role], root / 'work' / f'{case}-{i}-{home[0]}', launch)
+                        rows[launch].append(row)
+                        print(json.dumps(dict(case=case, pair=i, role=role, launch=launch, **row)), file=stream, flush=True)
+                        try:
+                            outputs.append(comparable(case, row))
+                            if launch.startswith('rust-'):
+                                check_rust_cache(row, launch)
+                            elif launch.startswith('zxsh-'):
+                                check_zxsh_cache(row, launch)
+                        except (ValueError, TypeError, KeyError) as problem:
+                            errors.append(f'{case} {i} {launch}: {problem}')
                 if len(set(outputs)) > 1:
                     errors.append(f'{case} {i}: different output')
             if errors:
                 differences.extend(errors)
                 print(errors, file=sys.stderr, flush=True)
                 continue
-            stats = {role: {k: median(row[k] for row in samples) for k in ('cpu_ns', 'wall_ns', 'maxrss_bytes', 'cache_bytes')}
-                     for role, samples in rows.items()}
-            if 'candidate' in roles:
-                stats['cpu_ratio'] = cpu_ratio(rows)
+            measured = {launch: samples for launch, samples in rows.items() if launch in MEASURED}
+            stats = {launch: {k: spread([row[k] for row in samples])
+                              for k in ('cpu_ns', 'wall_ns', 'maxrss_bytes', 'launcher_maxrss_bytes', 'cache_bytes')}
+                     for launch, samples in measured.items()}
+            stats['cpu_ratios'] = cpu_ratios(measured)
+            stats['profiles'] = {launch: {k: spread([row['cache_record'][k] for row in samples])
+                                          for k, v in samples[0]['cache_record'].items() if isinstance(v, int)}
+                                 for launch, samples in rows.items() if launch.endswith('-profile')}
             summary[case] = stats
-            print(case, stats, flush=True)
-    if warm and not differences:
+            print(case, {launch: stats[launch]['cpu_ns'] for launch in measured}, stats['cpu_ratios'], flush=True)
+            if case in WARM_CASES:
+                for launch, samples in measured.items():
+                    batch = totals.setdefault(launch, [dict(cpu_ns=0, wall_ns=0) for _ in range(PAIRS)])
+                    for total, row in zip(batch, samples, strict=True):
+                        for metric in total:
+                            total[metric] += row[metric]
+    if production and not differences:
         summary['aggregate_throughput'] = throughput(totals)
         print('aggregate_throughput', summary['aggregate_throughput'], flush=True)
     (root / 'pending.json').write_text(json.dumps(dict(**meta, cases=summary, differences=differences), indent=2) + '\n')
@@ -408,7 +481,7 @@ def main() -> int:
                             ('stuff', 'Stuff Git repository'), ('buildlib', 'Buildlib Git repository')]:
         parser.add_argument('--' + name, type=Path, required=True, help=help_text)
     parser.add_argument('--compare-zxsh', type=Path, help='also run this experimental candidate')
-    parser.add_argument('--production-xsh', type=Path, help='measure repeated fleet operations with Rust dist instead of cold probes')
+    parser.add_argument('--production-xsh', type=Path, help='compare prepared cache modes of repeated fleet operations against Rust dist')
     parser.add_argument('--production-receipt', type=Path, help='dist build JSON required with --production-xsh')
     args = parser.parse_args(sys.argv[1:] or ['-h'])
     if bool(args.production_xsh) != bool(args.production_receipt):

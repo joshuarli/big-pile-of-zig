@@ -31,30 +31,107 @@ class Fleet(unittest.TestCase):
         with self.assertRaises(ValueError):
             tool(exe, build, dict(reference=reference | dict(sha256=build['sha256'])))
 
-    def test_cache_must_be_from_this_process_and_trusted_after_promotion(self) -> None:
-        check = fleet['check_cache']
+    def test_each_mode_selects_only_its_own_cache_settings(self) -> None:
+        record = Path('/run/record.json')
+        env = {launch: fleet['cache_env'](launch, record) for home in fleet['CACHE_HOMES'] for launch in home}
+        receipt, profile = dict(XSH_PREPARED_CACHE_RECEIPT=str(record)), dict(ZXSH_PREP_PROFILE_FILE=str(record))
+        cached = dict(XSH_PREPARED_CACHE='on')
+        self.assertEqual(env, {
+            'rust-cold': receipt, 'rust-promote': receipt, 'rust-warm': receipt,
+            'zxsh-off': {}, 'zxsh-off-profile': profile, 'zxsh-fill': cached, 'zxsh-warm': cached,
+            'zxsh-warm-profile': cached | profile, 'zxsh-fill-profile': cached | profile})
+        self.assertEqual(fleet['cache_env']('reference', record) | fleet['cache_env']('candidate', record), {})
+        self.assertFalse([launch for launch in fleet['MEASURED'] if 'profile' in launch or 'promote' in launch])
+
+    def test_rust_cache_must_be_from_this_process_and_trusted_after_promotion(self) -> None:
+        check = fleet['check_rust_cache']
         cold = dict(lookup='miss', store='stored', proof='none')
         promoted = dict(lookup='hit', store='none', proof='promoted')
         trusted = promoted | dict(proof='trusted')
         receipt = dict(receipt='xsh-prepared-cache', version=1, policy='default', pid=9, entry=trusted)
-        row = dict(pid=9, cache_bytes=100, cache_receipt=receipt)
-        check(row | dict(cache_receipt=receipt | dict(entry=cold)), -2)
-        check(row | dict(cache_receipt=receipt | dict(entry=promoted)), -1)
-        check(row, 0)
+        row = dict(pid=9, cache_bytes=100, cache_record=receipt)
+        check(row | dict(cache_record=receipt | dict(entry=cold)), 'rust-cold')
+        check(row | dict(cache_record=receipt | dict(entry=promoted)), 'rust-promote')
+        check(row, 'rust-warm')
         for invalid in (dict(pid=10), dict(canceled=True), dict(entry=promoted), dict(preparations=[cold])):
             with self.assertRaises(ValueError):
-                check(row | dict(cache_receipt=receipt | invalid), 0)
+                check(row | dict(cache_record=receipt | invalid), 'rust-warm')
         with self.assertRaises(ValueError):
-            check(row | dict(cache_receipt=None), 0)
+            check(row | dict(cache_record=None), 'rust-warm')
+
+    def test_zxsh_warm_requires_an_untouched_entry_and_a_verified_hit(self) -> None:
+        check = fleet['check_zxsh_cache']
+        area = '.cache/zxsh/prepared/'
+        files = {area + '.exe-id-v1': [80, 1, 5], area + 'a' * 64 + '.zxshprep': [900, 2, 6]}
+        refilled = files | {area + 'a' * 64 + '.zxshprep': [900, 3, 7]}
+        profile = dict(cache_status='hit', verify_cpu_ns=5, cache_decode_cpu_ns=4)
+        off = dict(cache_before={}, cache_files={}, cache_record=None)
+        fill = off | dict(cache_files=files)
+        warm = dict(cache_before=files, cache_files=files, cache_record=None)
+        check(off, 'zxsh-off')
+        check(off | dict(cache_record=profile | dict(cache_status='disabled')), 'zxsh-off-profile')
+        check(fill, 'zxsh-fill')
+        check(fill | dict(cache_record=profile | dict(cache_status='miss')), 'zxsh-fill-profile')
+        check(warm, 'zxsh-warm')
+        check(warm | dict(cache_record=profile), 'zxsh-warm-profile')
+        for launch, row in [
+            ('zxsh-off', fill), ('zxsh-off-profile', off | dict(cache_record=profile)),
+            ('zxsh-fill', off), ('zxsh-fill', warm), ('zxsh-fill-profile', fill | dict(cache_record=profile)),
+            ('zxsh-warm', off), ('zxsh-warm', fill), ('zxsh-warm', warm | dict(cache_files=refilled)),
+            ('zxsh-warm-profile', warm),
+            *[('zxsh-warm-profile', warm | dict(cache_record=profile | change)) for change in (
+                dict(cache_status='miss'), dict(cache_status='disabled'), dict(verify_cpu_ns=0), dict(cache_decode_cpu_ns=0))],
+        ]:
+            with self.subTest(launch=launch, row=row), self.assertRaises(ValueError):
+                check(row, launch)
+
+    def test_samples_observe_fills_hits_refills_and_stray_files(self) -> None:
+        # Stands in for ZXSH: caches when asked, reports its status, and can be told to misbehave.
+        script = """#!/bin/sh
+dir=$HOME/.cache/zxsh/prepared entry=$HOME/.cache/zxsh/prepared/$(printf %064d 7).zxshprep status=disabled
+if [ "$XSH_PREPARED_CACHE" = on ] && [ -z "$XSH_PREPARED_CACHE_RECEIPT" ]; then
+    status=hit
+    if [ ! -e "$entry" ] || [ -e "$0.stale" ]; then
+        status=miss
+        mkdir -p "$dir" && echo id > "$dir/.exe-id-v1" && echo entry > "$entry.new" && mv "$entry.new" "$entry"
+    fi
+fi
+[ ! -e "$0.stray" ] || : > "$dir/leaked.tmp"
+[ -z "$ZXSH_PREP_PROFILE_FILE" ] ||
+    echo "{\\"cache_status\\":\\"$status\\",\\"verify_cpu_ns\\":1,\\"cache_decode_cpu_ns\\":1}" > "$ZXSH_PREP_PROFILE_FILE"
+printf 'code=false\\ngroups={"code":false}\\n'
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            exe = root / 'zxsh'
+            exe.write_text(script)
+            exe.chmod(0o755)
+
+            def run(home: str, launch: str) -> dict:
+                row = fleet['sample']('paths', root, dict(path=str(exe)), root / home, launch)
+                compare('paths', row)
+                fleet['check_zxsh_cache'](row, launch)
+                return row
+
+            for home in fleet['CACHE_HOMES'][1:]:
+                rows = [run(home[0], launch) for launch in home]
+                self.assertEqual([bool(row['cache_bytes']) for row in rows], ['off' not in launch for launch in home])
+            (root / 'zxsh.stale').touch()
+            with self.assertRaisesRegex(ValueError, 'refilled'):
+                run('zxsh-fill', 'zxsh-warm')
+            (root / 'zxsh.stale').unlink()
+            (root / 'zxsh.stray').touch()
+            with self.assertRaisesRegex(ValueError, 'lifecycle'):
+                run('zxsh-fill', 'zxsh-warm')
 
     def test_throughput_uses_total_time_and_pairs_whole_batches(self) -> None:
         fast = dict(cpu_ns=1000000000, wall_ns=2000000000)
         slow = dict(cpu_ns=3000000000, wall_ns=6000000000)
-        totals = fleet['throughput'](dict(reference=[fast, slow], candidate=[slow, slow]))
-        self.assertEqual(totals['reference']['invocations'], 8)
-        self.assertEqual(totals['reference']['per_wall_second'], 1)
-        self.assertEqual(totals['reference']['per_cpu_second'], 2)
-        self.assertEqual(totals['cpu_ratio'], dict(median=2, minimum=1, maximum=3))
+        totals = fleet['throughput']({'rust-warm': [fast, slow], 'zxsh-warm': [slow, slow]})
+        self.assertEqual(totals['rust-warm']['invocations'], 8)
+        self.assertEqual(totals['rust-warm']['per_wall_second'], 1)
+        self.assertEqual(totals['rust-warm']['per_cpu_second'], 2)
+        self.assertEqual(totals['cpu_ratios'], {'zxsh-warm/rust-warm': dict(median=2, minimum=1, maximum=3)})
 
     def test_repeated_operations_check_actual_results(self) -> None:
         row = dict(status=0, stderr='', problems=[], stdout='code=false\ngroups={"code":false}\n')
@@ -127,16 +204,24 @@ class Fleet(unittest.TestCase):
             with self.assertRaises(ValueError):
                 result(**change)
 
-    def test_only_known_prepared_cache_files_are_counted(self):
+    def test_only_known_prepared_cache_files_are_accepted_for_their_runtime(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            cache = root / '.cache/xsh/prepared'
-            cache.mkdir(parents=True)
-            (cache / ('b' * 64 + '.whole.xshprep')).write_bytes(b'123')
-            (cache / 'leaked.tmp').write_bytes(b'unexpected')
-            expected = set()
-            self.assertEqual(fleet['prepared_bytes'](root, expected), 3)
-            self.assertNotIn('.cache/xsh/prepared/leaked.tmp', expected)
+            rust, zxsh = root / '.cache/xsh/prepared', root / '.cache/zxsh/prepared'
+            entries = [rust / ('b' * 64 + '.whole.xshprep'), zxsh / ('c' * 64 + '.zxshprep'), zxsh / '.exe-id-v1']
+            strays = [rust / 'leaked.tmp', zxsh / ('c' * 64 + '.zxshprep.tmp.9.0'), zxsh / 'notes']
+            for path in (*entries, *strays):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'123')
+            (zxsh / ('d' * 64 + '.zxshprep')).symlink_to(entries[1])
+
+            def accepted(launch: str) -> list[Path]:
+                return [root / name for name in fleet['prepared_files'](root, launch)]
+
+            self.assertEqual(accepted('rust-warm'), entries[:1])
+            self.assertEqual(accepted('reference'), entries[:1])
+            self.assertEqual(accepted('zxsh-warm-profile'), sorted(entries[1:]))
+            self.assertEqual(accepted('zxsh-off') + accepted('candidate'), [])
 
     def test_missing_preserves_bytes(self):
         row = dict(status=1, stderr="repomod: no owned substitute for 'no-such-fleet-tool'\n", problems=[])

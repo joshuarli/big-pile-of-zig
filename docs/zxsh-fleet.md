@@ -16,7 +16,7 @@ docker exec --user 1000:1000 --workdir "$PWD" bpoz-linux-fixtures \
 The script checks executable digests and archives pinned commits into the printed
 `.work/tmp` directory. It calls the unchanged XSH entry points directly. This
 excludes production launcher selection, remote services and fleet writes.
-By default, each process has a fresh home, project and temp directory. Keep
+In the cold probes, each process has a fresh home, project and temp directory. Keep
 `inputs.json`, `samples.jsonl` and `summary.json` together. Samples retain raw
 streams, child status, filesystem inventory and resource counters. A nonzero
 exit or missing summary invalidates a comparison.
@@ -44,13 +44,49 @@ to exercise a warning. Buildlib's CI filter maps `TODO.md` through its checked-i
 path table and reports a failed `ci-filter` dependency from `CI_NEEDS`. Every
 invocation checks status and both output streams, including the expected exit 1.
 
-Each case reuses a private home per interpreter. Two setup launches (pairs −2
-and −1) populate the Rust prepared cache and promote its proof. The next six
-pairs require trusted hits in the Rust process receipts. Both interpreters get
-the same number of fresh processes. Aggregate throughput divides 24 operations
-per interpreter by summed process CPU or elapsed time. Setup and harness work
-are excluded. The paired aggregate ratio uses summed CPU across the four
-operations at each repetition.
+### Cache modes
+
+With `--production-xsh`, each of six repetitions gives every operation four
+fresh homes and launches a new process for each row, in this order. The order
+of homes reverses on every other repetition. Figures use the five measured
+modes only.
+
+| Home | Launch | Measured | Required evidence |
+| --- | --- | --- | --- |
+| Rust | `rust-cold` | yes | receipt: every lookup missed and was stored |
+| | `rust-promote` | no | receipt: hit, proof promoted |
+| | `rust-warm` | yes | receipt: hit, trusted proof |
+| ZXSH, no cache | `zxsh-off` | yes | no cache files |
+| | `zxsh-off-profile` | no | profile: disabled, verified |
+| ZXSH cache | `zxsh-fill` | yes | empty before, one entry and `.exe-id-v1` after |
+| | `zxsh-warm` | yes | entry keeps its size, inode and mtime |
+| | `zxsh-warm-profile` | no | profile: hit, decoded, verified |
+| ZXSH fill profile | `zxsh-fill-profile` | no | profile: miss, verified |
+
+The two warm modes differ. A trusted Rust hit reuses the proof that an earlier
+launch promoted. ZXSH has no trusted state and verifies the program on every
+hit, so it needs no promotion launch. A ZXSH miss replaces its entry by rename,
+so an unchanged entry together with the hit profiled next in the same home
+shows that `zxsh-warm` was not a refill. Profiled launches never enter the
+timing figures.
+
+The runner sets `XSH_PREPARED_CACHE=on` for the ZXSH cached modes only. Rust
+reads any relative value there as off. It requests
+`XSH_PREPARED_CACHE_RECEIPT` from Rust only, because ZXSH disables its cache
+when that variable is set. **Runs before this change set it for both
+interpreters, so their ZXSH figures are uncached.**
+
+Cold means an empty prepared cache in a new home. The OS page cache is left
+intact and holds the executables and sources. `zxsh-fill` also pays for one
+SHA-256 of the executable, which each new home needs once. Linux carries the
+launcher's peak memory across exec, so an RSS reading near
+`launcher_maxrss_bytes` is only an upper bound for the interpreter.
+
+The run then compares the four Buildlib lifecycle probes between the Rust dist
+binary and uncached ZXSH, in fresh homes. Any failed check drops that case from
+the summary and makes the run exit 1. `aggregate_throughput` divides 24
+operations per mode by summed process CPU or elapsed time. Its paired ratios
+use summed CPU across the four operations at each repetition.
 
 ### Published Linux trial against production Rust
 
