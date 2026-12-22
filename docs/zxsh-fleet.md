@@ -79,9 +79,9 @@ when that variable is set. **Earlier runs of this script set it for both
 interpreters, so their ZXSH figures are uncached.**
 
 Cold means an empty prepared cache in a new home. The OS page cache is left
-intact and holds the executables and sources. `zxsh-fill` also digests
-the loaded part of the executable, which each new home needs once. Linux carries the
-launcher's peak memory across exec, so an RSS reading near
+intact and holds the executables and sources. `zxsh-fill` also digests the
+loaded part of the executable, which each new home needs once. Linux carries
+the launcher's peak memory across exec, so an RSS reading near
 `launcher_maxrss_bytes` is only an upper bound for the interpreter.
 
 The run then compares the four Buildlib lifecycle probes between the Rust dist
@@ -90,6 +90,84 @@ and ZXSH has none. Any failed check drops that case's figures and makes the run
 exit 1. `aggregate_throughput` divides 24
 operations per mode by summed process CPU or elapsed time. Its paired ratios
 use summed CPU across the four operations at each repetition.
+
+### Cache modes after the verifier speedups, 2026-12-22
+
+The same runner, Rust binary, inputs and guest as in the next section, with the
+ZXSH that Linux selection receipt `20261222T150412Z-selection-18051` names:
+ReleaseSafe `1ba31e44`, 72,408,256 bytes, SHA-256
+`cedd9dbf35a2cd5fb9c00c1dba3e00fecfa317229145116bfd4a80d2893f9a58`. **Treat
+the timings as exploratory** for the reasons given there.
+
+Every launch agreed on stdout, stderr, status and files, in all four operations
+and all four lifecycle probes, and every cache check held. Medians of six
+launches per mode, CPU ms, then wall ms, then peak RSS MiB:
+
+| Operation | Rust cold | Rust warm | ZXSH uncached | ZXSH fill | ZXSH warm, verified |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Repomod workflows | 3012 / 2981 / 542 | 154 / 155 / 30 | 895 / 916 / 244 | 1289 / 1311 / 252 | 207 / 207 / 45 |
+| Repomod language tags | 3507 / 3483 / 545 | 208 / 208 / 45 | 962 / 980 / 244 | 1353 / 1370 / 252 | 266 / 268 / 45 |
+| Buildlib paths | 19.1 / 19.2 / 29 | 5.7 / 5.8 / ≤23 | 6.8 / 7.1 / ≤23 | 310 / 311 / ≤23 | 3.0 / 3.4 / ≤23 |
+| Buildlib failed job | 19.3 / 19.5 / 29 | 5.6 / 5.7 / ≤23 | 6.4 / 6.6 / ≤23 | 311 / 312 / ≤23 | 2.6 / 3.0 / ≤23 |
+
+Median paired CPU ratio, ZXSH over Rust, at `773bf4f6` and then at `1ba31e44`
+(range). Below 1, ZXSH uses less:
+
+| Operation | Uncached / cold | Fill / cold | Uncached / warm | Warm / warm |
+| --- | ---: | ---: | ---: | ---: |
+| Repomod workflows | 0.43 → 0.30 (0.29–0.30) | 0.55 → 0.43 (0.42–0.44) | 8.28 → 5.84 (4.34–5.91) | 3.20 → 1.34 (1.00–1.40) |
+| Repomod language tags | 0.38 → 0.27 (0.26–0.28) | 0.50 → 0.38 (0.37–0.39) | 6.32 → 4.63 (4.39–4.74) | 2.62 → 1.29 (1.22–1.34) |
+| Buildlib paths | 0.40 → 0.36 (0.33–0.37) | 16.1 → 16.3 (15.7–16.6) | 1.32 → 1.18 (1.14–1.25) | 0.73 → 0.52 (0.50–0.56) |
+| Buildlib failed job | 0.41 → 0.33 (0.24–0.36) | 16.7 → 16.1 (12.4–16.7) | 1.33 → 1.14 (1.06–1.21) | 0.83 → 0.48 (0.45–0.56) |
+| All four, summed | 0.40 → 0.28 (0.28–0.29) | 0.61 → 0.50 (0.49–0.50) | 6.95 → 4.96 (4.42–5.06) | 2.81 → 1.26 (1.13–1.32) |
+
+Operations per CPU-second across the four were 0.61 for Rust cold, 10.43 for
+Rust warm, 2.14 for ZXSH uncached, 1.23 while filling and 8.33 warm. Prepared
+files take the space they did before, to within 25 KB.
+
+**Where ZXSH time goes.** In the profiled warm workflows launches, verification
+took 65 of 203 ms CPU (330 of 473 before), reading, decoding and validating the
+entry 105 ms, and evaluation 32 ms. Uncached, verification took 68 of 888 ms,
+and type checking is now the largest stage at 416 ms. RSS stood at 236 MiB both
+after lowering and after verification.
+
+**Lifecycle probes.** Median CPU ms, Rust / ZXSH uncached: ready 65.9 / 20.8,
+exit 7 64.1 / 20.2, timeout 83.5 / 43.2, SIGTERM 68.1 / 22.9. No live
+descendants remained in any probe.
+
+**Repeatability.** An identical second run also passed. Its Repomod ratios were
+within 2% of these and its summed ratios within 3%. The Buildlib ratios moved
+up to 17% and raw Buildlib CPU up to 35%, so small differences there mean
+little.
+
+**Limits.** Those of the next section apply, except that this candidate
+includes #81. It predates the cheaper executable digest of #92, so filling still
+costs about 300 ms extra here. The selection receipt is qualifying with 6,018
+matches, one difference and one case that needs macOS. The difference is
+`local/bpoz246-request-local-failures`, an error-wording gap seen on hosts
+without IPv6, which does not run these workloads.
+
+Local runs `zxsh-fleet-k8pis59n` (figures above) and `zxsh-fleet-vrmy0670`
+recorded 264 samples each. SHA-256 of their `samples.jsonl` files:
+`39ca67eefc0d811069244921cf0e7c758d37f773d7e82b544b3984df073772e6` and
+`e2f4f50ea9f1b04aeea0630b75fcc9742892f82e122005427f6c9e178b396f8c`.
+
+### Executable digest in the cache, 2026-12-22
+
+Before #92, the first launch with a new cache directory took one SHA-256 of the
+whole executable. #92 digests only the bytes that the kernel loads, with BLAKE3.
+CPU ms on the same guest for a build of `1ba31e44` and the same tree with that
+change, exploratory:
+
+| Script | Uncached | Fill, new directory | Verified hit | Hits to repay that fill |
+| --- | ---: | ---: | ---: | ---: |
+| One line | 1.46 → 1.36 | 304.4 → 12.0 | 1.18 → 1.07 | 1,086 → 38 |
+| Buildlib CI filter | 6.54 → 6.46 | 310.5 → 17.4 | 2.92 → 2.39 | 84 → 3 |
+| Buildlib `--help` | 19.3 → 17.9 | 325.7 → 29.4 | 6.12 → 4.18 | 24 → 1 |
+| Repomod language tags | 955 → 970 | 1347.7 → 1012.7 | 266.6 → 205.9 | 1 → 1 |
+
+Once a directory holds the executable's record, filling costs only the store,
+and one hit repays it for each of these scripts.
 
 ### Cache modes against production Rust, 2026-12-22
 
