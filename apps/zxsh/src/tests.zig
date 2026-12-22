@@ -13290,6 +13290,115 @@ test "dynamic modules match nested data by shape and wire enums by declaration" 
     try runDynamicModuleUnderAllocator(testing.allocator, p, file, "");
 }
 
+test "a module contract can list functions that the module may lack" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "full.xsh", .data = "##! Full.\n## Step.\nexport pure step(x: Int, by: Int = 1) -> Int { x + by }\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "bare.xsh", .data = "##! Bare.\n## Name.\nexport let name: Str = \"bare\"\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "wrong.xsh", .data = "##! Wrong.\n## Step.\nexport pure step(x: Str) -> Int { 1 }\n## Name.\nexport let name: Str = \"wrong\"\n" });
+    const contracts =
+        \\type Opt = module { export optional pure step(x: Int, by: Int = 1) -> Int }
+        \\type Req = module { export pure step(x: Int, by: Int = 1) -> Int }
+        \\proc noisy(n: Int) [io] -> Int { print "arg" $n; n }
+        \\
+    ;
+    const cases = [_]struct { source: []const u8, status: u8, stdout: []const u8 = "", stderr: []const u8 = "" }{
+        .{ .source =
+            \\for file in [p"full.xsh", p"bare.xsh"] {
+            \\  let m = module.load(file)?.require(Opt)?
+            \\  if "step" in m.keys() { print ${m.step(1)} ${m.step(1, by: 5)} } else { print "none" }
+            \\}
+            \\match module.load(p"wrong.xsh")?.require(Opt) { Ok(_) => print "ok"; Err(error) => print ${error is MismatchedExport} }
+            \\let bare = module.load(p"bare.xsh")?.require(Opt)?
+            \\print ${bare.require(Req) is Err(_)}
+            \\
+        , .status = 0, .stdout = "2 6\nnone\ntrue\ntrue\n" },
+        // The missing function is reported before positional arguments run.
+        .{ .source =
+            \\let bare = module.load(p"bare.xsh")?.require(Opt)?
+            \\let r = try { bare.step(noisy(1), noisy(2)) }
+            \\
+        , .status = 3, .stderr = "missing-field: step" },
+        .{ .source =
+            \\type Name = module { export let name: Str }
+            \\use bare
+            \\let named: Name = bare
+            \\let m: Opt = named
+            \\print "none"
+            \\
+        , .status = 0, .stdout = "none\n" },
+        .{ .source =
+            \\type Name = module { export let name: Str }
+            \\use wrong
+            \\let first: Name = wrong
+            \\let m: Opt = first
+            \\
+        , .status = 2, .stderr = "an optional export that the module's first contract leaves out is not supported" },
+        // Named arguments run first.
+        .{ .source =
+            \\let bare = module.load(p"bare.xsh")?.require(Opt)?
+            \\let r = try { bare.step(noisy(1), by: noisy(2)) }
+            \\
+        , .status = 3, .stdout = "arg 1\narg 2\n", .stderr = "missing-field: step" },
+        .{ .source =
+            \\use full
+            \\let m: Opt = full
+            \\print ${m.step(4)}
+            \\
+        , .status = 0, .stdout = "5\n" },
+        .{ .source =
+            \\use full
+            \\let m: Opt = full
+            \\let required: Req = m
+            \\
+        , .status = 2, .stderr = "mismatched export `step`: the value's type marks it optional, the contract requires it" },
+        .{ .source =
+            \\use bare
+            \\let m: Opt = bare
+            \\print ${m.step(4)}
+            \\
+        , .status = 2, .stderr = "calling an optional export that this module lacks is not supported" },
+        .{ .source =
+            \\let full = module.load(p"full.xsh")?.require(Opt)?
+            \\let step = full.step
+            \\
+        , .status = 2, .stderr = "an optional module function used as a value is not supported" },
+    };
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for (cases) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = try std.mem.concat(arena, u8, &.{ contracts, case.source }) });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "main.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, result.term);
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expect(std.mem.indexOf(u8, result.stderr, case.stderr) != null);
+    }
+}
+
+test "verified code reads an optional module function only through its projection" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var program = try prepared(arena,
+        \\type Opt = module { export optional pure step(x: Int) -> Int }
+        \\let m = module.load(p"m.xsh")?.require(Opt)?
+        \\print ${m.step(1)}
+    );
+    const code = try arena.dupe(ir.Inst, program.code);
+    const projection = for (code, 0..) |inst, i| {
+        if (inst.op == .module_callable) break i;
+    } else return error.TestUnexpectedResult;
+    const call = for (code) |*inst| {
+        if (inst.op == .module_call) break inst;
+    } else return error.TestUnexpectedResult;
+    call.b = code[projection].b;
+    program.code = code;
+    try expectRejected(arena, program, "a call reads an optional module export directly");
+}
+
 test "dynamic module Any returns own nested fields across reload and cache hits" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

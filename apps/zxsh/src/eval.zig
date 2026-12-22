@@ -18775,7 +18775,7 @@ const Machine = struct {
             const found = for (program.exports) |exported| {
                 if (std.mem.eql(u8, exported.name, method.name)) break exported;
             } else {
-                try reasons.add(arena, .missing_export, "missing export `{s}`: expected `{s}`", .{ method.name, expected });
+                if (!method.optional) try reasons.add(arena, .missing_export, "missing export `{s}`: expected `{s}`", .{ method.name, expected });
                 continue;
             };
             if (found.kind != .callable) {
@@ -24314,7 +24314,8 @@ const Machine = struct {
                     const method = self.p.types[@intFromEnum(ty)].module_callable;
                     const name = self.p.module_contracts[method.contract].methods[method.index].name;
                     const child = s[inst.b].module_handle;
-                    const export_index = child.exportIndex(name).?;
+                    const export_index = child.exportIndex(name) orelse
+                        return self.fail(.{ .missing_field = .{ .name = name, .span = inst.span } });
                     self.store(&s[inst.a], share(.{ .module_callable = .{ .child = child, .ty = ty, .export_index = export_index } }));
                 },
                 .module_call => {

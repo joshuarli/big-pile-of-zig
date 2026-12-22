@@ -95,7 +95,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
                 for (declared) |effect| bits |= @as(u8, 1) << @intCast(@intFromEnum(effect));
                 effects = bits;
             }
-            result.* = .{ .name = method.syntax.name, .kind = if (method.syntax.kind == .pure) .pure else .proc, .params = method.params, .parameter_names = names, .parameter_defaults = defaults, .parameter_rest = rests, .ret = method.ret, .effects = effects, .let_type = if (method.let_type) |ty| irType(ty) else null };
+            result.* = .{ .name = method.syntax.name, .kind = if (method.syntax.kind == .pure) .pure else .proc, .params = method.params, .parameter_names = names, .parameter_defaults = defaults, .parameter_rest = rests, .ret = method.ret, .effects = effects, .let_type = if (method.let_type) |ty| irType(ty) else null, .optional = method.syntax.optional };
             result.field_defaults = method.field_defaults;
             result.schemas = method.schemas;
         }
@@ -4619,7 +4619,7 @@ const Lowerer = struct {
         if (self.facts.dynamic_projections.get(e.id)) |module| {
             const receiver = try self.read(module, e.span);
             const result = try self.temp(self.typeOf(e));
-            try self.emit(.{ .op = .module_callable, .a = result, .b = receiver });
+            try self.emit(.{ .op = .module_callable, .a = result, .b = receiver, .span = try self.span(e.span) });
             return result;
         }
         if (self.facts.dynamic_calls.get(e.id)) |call| {
@@ -4632,12 +4632,21 @@ const Lowerer = struct {
                 .binding => |ref| try self.read(ref, receiver_span),
                 .expression => |expression| try self.expr(expression),
             };
-            const receiver = if (call.receiver == .binding and call.receiver.binding == .local) snapshot: {
+            const handle = if (call.receiver == .binding and call.receiver.binding == .local) snapshot: {
                 const saved = try self.temp(self.slots.items[source]);
                 try self.copyInto(saved, source);
                 break :snapshot saved;
             } else source;
+            // XSH looks up an optional export before positional arguments, but
+            // after the arguments of a call that names any of them.
+            var receiver = handle;
+            if (named.len == 0) if (call.projection) |ty| {
+                receiver = try self.optionalExport(e, handle, ty);
+            };
             const args = try self.arguments(positional, named, self.facts.call_plans.get(e.id).?);
+            if (named.len != 0) if (call.projection) |ty| {
+                receiver = try self.optionalExport(e, handle, ty);
+            };
             var operands_list: std.ArrayList(u32) = .empty;
             try operands_list.appendSlice(self.arena, &.{ call.contract, call.method, @intCast(args.len) });
             try operands_list.appendSlice(self.arena, args);
@@ -4687,6 +4696,14 @@ const Lowerer = struct {
         }
         if (e.kind == .binary) return self.binary(e, e.kind.binary);
         return self.nonBinaryValue(e);
+    }
+
+    /// Reads an export the module may lack, which fails when it is missing.
+    fn optionalExport(self: *Lowerer, e: *const ast.Expr, module: u32, ty: ir.Type) Error!u32 {
+        const callable = try self.temp(ty);
+        const method = e.kind.method;
+        try self.emit(.{ .op = .module_callable, .a = callable, .b = module, .span = try self.span(method.receiver.span.join(method.name_span)) });
+        return callable;
     }
 
     fn nonBinaryValue(self: *Lowerer, e: *const ast.Expr) Error!u32 {

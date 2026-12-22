@@ -2846,9 +2846,9 @@ const Parser = struct {
             if (optional) self.advance();
             const kind: ?ast.FuncKind = if (self.isIdent("let"))
                 null
-            else if (!optional and self.isIdent("pure"))
+            else if (self.isIdent("pure"))
                 .pure
-            else if (!optional and self.isIdent("proc"))
+            else if (self.isIdent("proc"))
                 .proc
             else
                 return self.unsupported(self.tok.span, "this module contract entry");
@@ -2886,7 +2886,7 @@ const Parser = struct {
                     ret = try self.parseType();
                 }
                 try self.checkModuleEntryName(&names, name, entry_start);
-                try methods.append(self.arena, .{ .name = self.text(name), .span = name, .kind = callable, .params = try params.toOwnedSlice(self.arena), .ret = ret, .effects = effects });
+                try methods.append(self.arena, .{ .name = self.text(name), .span = name, .kind = callable, .params = try params.toOwnedSlice(self.arena), .ret = ret, .effects = effects, .optional = optional });
             } else {
                 _ = try self.expect(.colon, "`:`");
                 const ty = try self.parseType();
