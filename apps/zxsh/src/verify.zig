@@ -417,7 +417,7 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
             if (depth == 0 or open[depth - 1].b != i) return @intCast(i);
             depth -= 1;
         },
-        .result_ok => if (depth != 0 and resultHoldsStream(p, p.slot_types[f.slots.start + inst.a])) return @intCast(i),
+        .result_ok => if (depth != 0 and inst.a < f.slots.len and resultHoldsStream(p, p.slot_types[f.slots.start + inst.a])) return @intCast(i),
         .run_stream => if (inst.a < f.slots.len and resultHoldsStream(p, p.slot_types[f.slots.start + inst.a])) {
             if (boundary == null or boundary.?.a != inst.a or boundary.?.b != i + 1 or boundary.?.c == ir.retry_recovery) return @intCast(i);
         },
