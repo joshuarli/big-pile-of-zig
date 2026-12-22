@@ -118,6 +118,63 @@ pub fn compileCounted(gpa: Allocator, hir: *const Hir, options: Options, diagnos
     return c.b.finish(gpa, c.scratch, starts, if (c.captures) hir else null, options.utf8, 1);
 }
 
+/// No less than what `compile` makes of a pattern without lookaround, and than the bytes it is
+/// charged for: `reversed` in either dialect, and the rest in Rust's, read forward.
+pub const SizeAtMost = struct {
+    states: usize = 0,
+    transitions: usize = 0,
+    alternatives: usize = 0,
+    /// The alternatives of the reverse automaton, or of a part of it: a class lists one for each
+    /// of its sequences there.
+    reversed: usize = 0,
+
+    /// The bytes charged to `Limits.nfa`. A list grows to half as much again as it needs, each
+    /// byte charged once; the table of a class's finished states doubles, each time charged whole.
+    pub fn charged(size: SizeAtMost) usize {
+        const lists = size.states *| @sizeOf(BState) +| size.transitions *| @sizeOf(Trans) +| size.alternatives *| @sizeOf(u32);
+        const table = size.states *| 8 *| (@sizeOf(u64) + @sizeOf(u32) + 4 + 1);
+        return lists *| 2 +| table +| 4096;
+    }
+
+    fn plus(a: SizeAtMost, b: SizeAtMost) SizeAtMost {
+        return .{ .states = a.states +| b.states, .transitions = a.transitions +| b.transitions, .alternatives = a.alternatives +| b.alternatives, .reversed = a.reversed +| b.reversed };
+    }
+
+    fn times(a: SizeAtMost, n: usize) SizeAtMost {
+        return .{ .states = a.states *| n, .transitions = a.transitions *| n, .alternatives = a.alternatives *| n, .reversed = a.reversed *| n };
+    }
+};
+
+/// `SizeAtMost` of `hir`, which holds no lookaround, from its nodes alone.
+pub fn sizeAtMost(arena: Allocator, hir: *const Hir) Allocator.Error!SizeAtMost {
+    const sizes = try arena.alloc(SizeAtMost, hir.nodes.len);
+    for (hir.nodes, sizes) |node, *size| size.* = switch (node) {
+        .empty, .look => .{ .states = 1 },
+        .literal => |bytes| .{ .states = @max(bytes.len, 1) },
+        .byte_class => |ranges| .{ .states = 2, .transitions = ranges.len },
+        // Each byte range of a sequence is a transition at most, and finishes a state at most.
+        .unicode_class => |ranges| blk: {
+            const encoded = utf8.encodedSize(ranges);
+            break :blk .{ .states = encoded.bytes +| 2, .transitions = encoded.bytes, .reversed = encoded.sequences };
+        },
+        .capture => |cap| sizes[@backingInt(cap.sub)].plus(.{ .states = 2 }),
+        // Each time may be optional, a union before it; then an end, and an unbounded loop's two.
+        .repetition => |r| blk: {
+            const count: usize = @max(r.min, r.max orelse 1, 1);
+            const time = sizes[@backingInt(r.sub)].plus(.{ .states = 1, .alternatives = 2, .reversed = 2 });
+            break :blk time.times(count).plus(.{ .states = 3, .alternatives = 4, .reversed = 4 });
+        },
+        .concat, .alternation => |slice| blk: {
+            var sum: SizeAtMost = .{ .states = 2, .alternatives = slice.len, .reversed = slice.len };
+            for (hir.childrenOf(slice)) |child| sum = sum.plus(sizes[@backingInt(child)]);
+            break :blk sum;
+        },
+        .lookaround => aegis.assert.never("a pattern with lookaround is compiled to find its size"),
+    };
+    // The whole match's capture and match states, and the loop before an unanchored search.
+    return sizes[@backingInt(hir.root)].plus(.{ .states = 5, .alternatives = 2 });
+}
+
 /// The automaton of a set: each pattern's match in its own match state (`.match` its index),
 /// no groups but the whole match, an anchored start choosing among the patterns in index order,
 /// and an unanchored one before it. `Limits.nfa` bounds the whole. A refusal points at the

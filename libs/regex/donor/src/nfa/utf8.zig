@@ -26,9 +26,19 @@ pub const Sequence = struct {
 
 pub const Scalars = struct { lo: u32, hi: u32 };
 
-/// The most sequences one range splits into. Surrogates and the encoding's lengths cut it into
-/// pieces of 1, 2, 3, 3 and 4 bytes, and each continuation byte cuts at most two more off a piece.
-pub const most_sequences = 1 + 3 + 5 + 5 + 7;
+/// How many sequences the ranges of a class split into, and the byte ranges in them.
+pub fn encodedSize(ranges: []const [2]u21) struct { sequences: usize, bytes: usize } {
+    var sequences: usize = 0;
+    var bytes: usize = 0;
+    for (ranges) |r| {
+        var split: Sequences = .init(r[0], r[1]);
+        while (split.next()) |sequence| {
+            sequences += 1;
+            bytes += sequence.slice().len;
+        }
+    }
+    return .{ .sequences = sequences, .bytes = bytes };
+}
 
 /// The sequences of one range of code points, in byte order.
 pub const Sequences = struct {
