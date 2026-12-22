@@ -353,6 +353,9 @@ pub const Table = struct {
     unit_data: std.ArrayList(bool) = .empty,
     open_typed_errors: std.ArrayList(bool) = .empty,
     depth_exceeded: bool = false,
+    /// The descriptors `intern` added to `descs` and to `open_descs`, by content.
+    index: DescIndex = .{},
+    open_index: DescIndex = .{},
 
     pub fn init(arena: std.mem.Allocator) error{OutOfMemory}!Table {
         var table: Table = .{};
@@ -524,20 +527,17 @@ pub const Table = struct {
         };
         const typed_error = self.view().descriptorContainsTypedError(d);
         if (open) {
-            for (self.open_descs.items, 0..) |existing, i| {
-                if (equalDesc(existing, d)) return @enumFromInt(open_bit | @as(u32, @intCast(i)));
-            }
+            if (self.open_index.find(self.open_descs.items, d)) |i| return @enumFromInt(open_bit | i);
             const index: u32 = @intCast(self.open_descs.items.len);
             std.debug.assert(index < open_bit);
             try appendViewed(Desc, &self.open_descs, arena, d);
             try self.open_depths.append(arena, @intCast(depth));
             try self.open_sizes.append(arena, self.descriptorSize(d));
             try appendViewed(bool, &self.open_typed_errors, arena, typed_error);
+            try self.open_index.add(arena, self.open_descs.items, index);
             return @enumFromInt(open_bit | index);
         }
-        for (self.descs.items[predefined.len..], predefined.len..) |existing, i| {
-            if (equalDesc(existing, d)) return @enumFromInt(i);
-        }
+        if (self.index.find(self.descs.items, d)) |i| return @enumFromInt(i);
         const index: u32 = @intCast(self.descs.items.len);
         std.debug.assert(index < open_bit);
         try appendViewed(Desc, &self.descs, arena, d);
@@ -545,6 +545,7 @@ pub const Table = struct {
         try self.sizes.append(arena, self.descriptorSize(d));
         try appendViewed(bool, &self.typed_errors, arena, typed_error);
         try self.unit_data.append(arena, self.descriptorUsesUnitData(d));
+        try self.index.add(arena, self.descs.items, index);
         return @enumFromInt(index);
     }
 
@@ -1884,6 +1885,96 @@ pub fn writeEffects(w: *std.Io.Writer, effects: u8) std.Io.Writer.Error!void {
 pub const View = ViewFor(Desc);
 pub const RuntimeView = ViewFor(RuntimeDesc);
 
+const DescIndex = struct {
+    set: std.HashMapUnmanaged(u32, void, Stored, std.hash_map.default_max_load_percentage) = .empty,
+
+    const Stored = struct {
+        descs: []const Desc,
+
+        pub fn hash(self: Stored, i: u32) u64 {
+            return hashDesc(self.descs[i]);
+        }
+
+        pub fn eql(_: Stored, a: u32, b: u32) bool {
+            return a == b;
+        }
+    };
+
+    const Sought = struct {
+        descs: []const Desc,
+
+        pub fn hash(_: Sought, d: Desc) u64 {
+            return hashDesc(d);
+        }
+
+        pub fn eql(self: Sought, d: Desc, i: u32) bool {
+            return equalDesc(self.descs[i], d);
+        }
+    };
+
+    fn find(self: *const DescIndex, descs: []const Desc, d: Desc) ?u32 {
+        return self.set.getKeyAdapted(d, Sought{ .descs = descs });
+    }
+
+    fn add(self: *DescIndex, arena: std.mem.Allocator, descs: []const Desc, i: u32) error{OutOfMemory}!void {
+        try self.set.putNoClobberContext(arena, i, {}, .{ .descs = descs });
+    }
+};
+
+/// Equal for descriptors that `equalDesc` calls equal: what it compares, and nothing else.
+fn hashDesc(d: Desc) u64 {
+    var h: std.hash.Wyhash = .init(@intFromEnum(std.meta.activeTag(d)));
+    const add = std.hash.autoHash;
+    switch (d) {
+        .bounded => |r| add(&h, r),
+        .scalar, .failure, .loaded_module => {},
+        .variable, .module_handle, .function_ref => |id| add(&h, id),
+        .module_callable => |method| {
+            add(&h, method.contract);
+            add(&h, method.index);
+        },
+        .callable => |callable| {
+            add(&h, callable.ret);
+            add(&h, callable.pure);
+            add(&h, callable.effects);
+            hashFields(&h, callable.params);
+        },
+        .list, .nonempty, .set, .stream, .result, .optional => |t| add(&h, t),
+        .map => |m| {
+            add(&h, m.key);
+            add(&h, m.value);
+        },
+        .typed_result => |r| {
+            add(&h, r.item);
+            add(&h, r.failure);
+        },
+        .error_family => |e| {
+            add(&h, e.module);
+            h.update(e.name);
+        },
+        .enumeration => |e| {
+            add(&h, e.module);
+            h.update(e.name);
+        },
+        .nominal_record => |record| {
+            add(&h, record.module);
+            h.update(record.name);
+        },
+        .cli_reset_list => |option| h.update(std.mem.sliceAsBytes(option.members)),
+        .record => |fields| hashFields(&h, fields),
+        .@"union" => |members| h.update(std.mem.sliceAsBytes(members)),
+    }
+    return h.final();
+}
+
+fn hashFields(h: *std.hash.Wyhash, fields: []const Field) void {
+    for (fields) |field| {
+        std.hash.autoHash(h, field.ty);
+        std.hash.autoHash(h, field.name.len);
+        h.update(field.name);
+    }
+}
+
 fn equalDesc(a: Desc, b: Desc) bool {
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     return switch (a) {
@@ -1914,4 +2005,52 @@ fn equalDesc(a: Desc, b: Desc) bool {
         } else true,
         .@"union" => |members| std.mem.eql(Type, members, b.@"union"),
     };
+}
+
+test "interning finds the descriptor a scan would" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var table: Table = try .init(arena);
+    var prng: std.Random.DefaultPrng = .init(1);
+    const r = prng.random();
+    for (0..4000) |_| {
+        const open = table.open_descs.items.len != 0 and r.uintLessThan(u8, 4) == 0;
+        const t: Type = @enumFromInt(if (open)
+            open_bit | r.uintLessThan(u32, @intCast(table.open_descs.items.len))
+        else
+            1 + r.uintLessThan(u32, @min(60, @as(u32, @intCast(table.descs.items.len)) - 1)));
+        // Every name is a new copy, so only its bytes can match.
+        const name = try arena.dupe(u8, &.{'a' + r.uintLessThan(u8, 4)});
+        const fields = try arena.dupe(Field, &.{ .{ .name = name, .ty = t }, .{ .name = "z", .ty = .int } });
+        const d: Desc = switch (r.uintLessThan(u8, 13)) {
+            0 => .{ .variable = r.uintLessThan(u32, 20) },
+            1 => .{ .list = t },
+            2 => .{ .set = t },
+            3 => .{ .stream = t },
+            4 => .{ .result = t },
+            5 => .{ .map = .{ .key = .str, .value = t } },
+            6 => .{ .typed_result = .{ .item = t, .failure = .int } },
+            7 => .{ .record = fields[0..r.intRangeAtMost(usize, 1, 2)] },
+            8 => .{ .@"union" = try arena.dupe(Type, &.{ .int, t }) },
+            9 => .{ .function_ref = r.uintLessThan(u32, 20) },
+            10 => .{ .bounded = .{ .base = .int, .low = r.uintLessThan(u8, 3), .high = 9 } },
+            11 => .{ .enumeration = .{ .module = r.uintLessThan(u32, 2), .name = name, .variants = &.{} } },
+            else => .{ .error_family = .{ .module = if (r.boolean()) null else 1, .name = name, .variants = &.{} } },
+        };
+        const before = [_]usize{ table.descs.items.len, table.open_descs.items.len };
+        const scanned: ?u32 = for (table.descs.items[predefined.len..], predefined.len..) |existing, i| {
+            if (equalDesc(existing, d)) break @intCast(i);
+        } else for (table.open_descs.items, 0..) |existing, i| {
+            if (equalDesc(existing, d)) break open_bit | @as(u32, @intCast(i));
+        } else null;
+        const got = try table.intern(arena, d);
+        if (got == .poison) continue;
+        if (scanned) |want| {
+            try testing.expectEqual(want, @intFromEnum(got));
+            try testing.expectEqual(before, [_]usize{ table.descs.items.len, table.open_descs.items.len });
+        } else try testing.expect(equalDesc(table.desc(got), d));
+    }
+    try testing.expect(table.descs.items.len > 100 and table.open_descs.items.len > 20);
 }

@@ -21,6 +21,7 @@ const std = @import("std");
 const cli_schema = @import("cli_schema.zig");
 const cli_form = @import("cli_form.zig");
 const ir = @import("ir.zig");
+const Patterns = @import("regex_literal.zig").Patterns;
 const BinaryOp = @import("ast.zig").BinaryOp;
 const host = @import("host.zig");
 const sqlite_adapter = @import("sqlite_adapter.zig");
@@ -41,7 +42,7 @@ pub const Result = union(enum) {
 /// `gpa` holds only scratch, all of it freed before returning.
 pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     if (try structure(p)) |failure| return .{ .failed = failure };
-    var patterns: Patterns = .{ .gpa = gpa, .scratch = .init(gpa) };
+    var patterns: Patterns = .init(gpa);
     defer patterns.deinit();
     var flow: Flow = .{ .gpa = gpa };
     defer flow.deinit();
@@ -794,28 +795,6 @@ fn fail(function: u32, inst: u32, reason: []const u8) Result {
     return .{ .failed = .{ .function = function, .inst = inst, .reason = reason } };
 }
 
-/// The regex literals found valid so far. Validity depends on the pattern's
-/// bytes alone, and a program repeats the same pattern at many sites.
-const Patterns = struct {
-    gpa: std.mem.Allocator,
-    scratch: std.heap.ArenaAllocator,
-    valid: std.StringHashMapUnmanaged(void) = .empty,
-
-    fn deinit(self: *Patterns) void {
-        self.valid.deinit(self.gpa);
-        self.scratch.deinit();
-        self.* = undefined;
-    }
-
-    fn accepts(self: *Patterns, pattern: []const u8) error{OutOfMemory}!bool {
-        if (self.valid.contains(pattern)) return true;
-        defer _ = self.scratch.reset(.{ .retain_with_limit = 1 << 20 });
-        if (try @import("regex_literal.zig").validate(self.scratch.allocator(), pattern) != .valid) return false;
-        try self.valid.put(self.gpa, pattern, {});
-        return true;
-    }
-};
-
 const Slots = struct {
     p: *const ir.Program,
     f: *const ir.Function,
@@ -1507,7 +1486,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (s.is(inst.a, .str) and !std.unicode.utf8ValidateSlice(p.strings[inst.b])) return "bad UTF-8 string";
             if (s.is(inst.a, .rel_path) and (std.mem.indexOfScalar(u8, p.strings[inst.b], 0) != null or
                 @import("types.zig").relativePathProblem(p.strings[inst.b]) != null)) return "invalid RelPath literal";
-            if (s.is(inst.a, .regex) and !try patterns.accepts(p.strings[inst.b])) return "bad regex pattern";
+            if (s.is(inst.a, .regex) and try patterns.validate(p.strings[inst.b]) != .valid) return "bad regex pattern";
         },
         .regex_matches => if (!s.is(inst.a, .bool) or !s.is(inst.b, .regex) or !s.is(inst.c, .str) or inst.span == ir.none) return "bad regex match",
         .regex_captures => if (!s.list(inst.a) or s.item(inst.a) != .str or !s.is(inst.b, .regex) or !s.is(inst.c, .str) or inst.span == ir.none) return "bad regex captures",

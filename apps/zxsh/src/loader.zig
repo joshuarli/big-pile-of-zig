@@ -86,6 +86,12 @@ const ParseClosure = struct {
     ranges: std.ArrayList(source_mod.File) = .empty,
     parsed: std.ArrayList(Parsed) = .empty,
     next_id: u32 = 0,
+    patterns: @import("regex_literal.zig").Patterns = .init(std.heap.page_allocator),
+
+    fn deinit(self: *ParseClosure) void {
+        self.patterns.deinit();
+        self.* = undefined;
+    }
 
     fn source(self: ParseClosure) source_mod.Source {
         return .{
@@ -136,7 +142,7 @@ const ParseClosure = struct {
         const prep_profile = @import("prep_profile.zig");
         const parse_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
         const program = if (file.invalid_utf8_offset == null)
-            try parser.parseFile(arena, self.source(), range, self.next_id, &diagnostics)
+            try parser.parseFileSharing(arena, self.source(), range, self.next_id, &diagnostics, &self.patterns)
         else
             null;
         if (prep_profile.current.active) prep_profile.current.parse_cpu_ns += prep_profile.cpuNs() -| parse_start;
@@ -242,6 +248,7 @@ pub fn alone(arena: std.mem.Allocator, path: []const u8, text: []const u8) Error
     var files: std.ArrayList(File) = .empty;
     try files.append(arena, .{ .display = path, .import_path = path, .absolute = path, .text = text, .imports = &.{} });
     var closure: ParseClosure = .{};
+    defer closure.deinit();
     const uses = try discoverUses(arena, try closure.parse(arena, &files.items[0]));
     const imports = try arena.alloc(Target, uses.len);
     for (uses, imports) |segments, *target| {
@@ -261,6 +268,7 @@ pub fn reparse(arena: std.mem.Allocator, loaded: Loaded, texts: []const []const 
     const files = try arena.dupe(File, loaded.files);
     for (texts, 0..) |text, i| files[i].text = text;
     var closure: ParseClosure = .{};
+    defer closure.deinit();
     for (files, loaded.parsed) |*file, before| {
         file.invalid_utf8_offset = null;
         const uses = try discoverUses(arena, try closure.parse(arena, file));
@@ -303,6 +311,7 @@ pub fn load(
     if (try projectRoots(arena, io, cwd, entry_path, entry_abs, &search, &config_files, &absent_paths)) |message| return .{ .project_error = message };
 
     var closure: ParseClosure = .{};
+    defer closure.deinit();
     var next: usize = 0;
     while (next < files.items.len) : (next += 1) {
         const uses = try discoverUses(arena, try closure.parse(arena, &files.items[next]));

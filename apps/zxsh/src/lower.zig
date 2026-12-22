@@ -398,9 +398,10 @@ const Lowerer = struct {
     const FrameCheckTask = union(enum) { expression: *const ast.Expr, complete: u32 };
 
     fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
-        self.body = .empty;
-        self.slots = .empty;
-        self.slot_depths = .empty;
+        // `finish` copied the previous function out of these.
+        self.body.clearRetainingCapacity();
+        self.slots.clearRetainingCapacity();
+        self.slot_depths.clearRetainingCapacity();
         try self.slot_depths.appendNTimes(self.arena, ir.none, locals.len);
         self.loops = .empty;
         self.cleanup_depth = 0;

@@ -2367,6 +2367,7 @@ test {
     _ = @import("origin_layout.zig");
     _ = @import("parser.zig");
     _ = @import("regex_literal.zig");
+    _ = @import("types.zig");
     _ = @import("xsht_format.zig");
     _ = @import("zxsh.zig");
 }
