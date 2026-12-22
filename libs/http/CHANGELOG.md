@@ -142,6 +142,9 @@ All notable changes to http are recorded here. The format follows
 
 ### Fixed
 
+- A dial to an address family the kernel lacks returns
+  `error.AddressFamilyUnsupported`. A refused socket used to report
+  `error.SystemResources`.
 - With a progress hook, HTTP and HTTPS dials check cancellation and the
   dial deadline while waiting for DNS. A blocked cleartext write checks
   the transfer hook before polling and between poll slices.
