@@ -137,6 +137,13 @@ pub const Call = enum(u32) {
     unix_spawn_process_group_log,
     unix_spawn_logged_process_group,
     unix_kill_process_group,
+    unix_reap_child_events,
+    unix_pid1_setup,
+    unix_wait_pid1_event,
+    unix_shutdown_process_groups,
+    unix_spawn_with_tty,
+    unix_notify_ready,
+    unix_kill_all,
     unix_daemon_start,
     unix_exec_env,
     unix_dup_fd,
@@ -825,7 +832,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -923,7 +930,7 @@ pub const Signature = struct {
 /// ends the program there.
 pub fn streamCall(call: Call) bool {
     return switch (call) {
-        .fs_files, .fs_children, .fs_walk, .fs_dirs, .linux_open_files, .process_threads, .process_port, .process_ports => true,
+        .fs_files, .fs_children, .fs_walk, .fs_dirs, .linux_open_files, .process_threads, .process_port, .process_ports, .unix_reap_child_events => true,
         else => false,
     };
 }
@@ -1698,6 +1705,24 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .unix_spawn_process_group_log = .{ .owner = .module, .module = "unix", .name = "spawn_process_group_log", .output = .unix_child, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "log", .arg = .path }, .{ .name = "notify", .arg = .bool, .optional = true }} },
     .unix_spawn_logged_process_group = .{ .owner = .module, .module = "unix", .name = "spawn_logged_process_group", .output = .unix_logged, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "logger", .arg = .command }} },
     .unix_kill_process_group = .{ .owner = .module, .module = "unix", .name = "kill_process_group", .output = .unit, .effects = process, .params = &.{.{ .name = "pid", .arg = .int }, .{ .name = "signal", .arg = .str }} },
+    .unix_reap_child_events = .{ .owner = .module, .module = "unix", .name = "reap_child_events", .output = .unix_child_events, .effects = process, .params = &.{} },
+    .unix_pid1_setup = .{ .owner = .module, .module = "unix", .name = "pid1_setup", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "signals", .arg = .str_list },
+        .{ .name = "subreaper", .arg = .bool, .optional = true },
+        .{ .name = "allow_non_pid1", .arg = .bool, .optional = true },
+    } },
+    .unix_wait_pid1_event = .{ .owner = .module, .module = "unix", .name = "wait_pid1_event", .output = .unix_pid1_event, .effects = process, .params = &.{
+        .{ .name = "timeout", .arg = .duration, .optional = true },
+        .{ .name = "wake_fd", .arg = .optional_int, .optional = true },
+    } },
+    .unix_shutdown_process_groups = .{ .owner = .module, .module = "unix", .name = "shutdown_process_groups", .output = .unix_pid1_shutdown, .effects = process, .params = &.{
+        .{ .name = "groups", .arg = .int_list },
+        .{ .name = "term_timeout", .arg = .duration },
+        .{ .name = "kill_timeout", .arg = .duration, .optional = true },
+    } },
+    .unix_spawn_with_tty = .{ .owner = .module, .module = "unix", .name = "spawn_with_tty", .output = .unix_child, .effects = process, .params = &.{ .{ .name = "command", .arg = .command }, .{ .name = "tty", .arg = .str } } },
+    .unix_notify_ready = .{ .owner = .module, .module = "unix", .name = "notify_ready", .output = .bool, .effects = descriptor_io, .params = &.{.{ .name = "fd", .arg = .int }} },
+    .unix_kill_all = .{ .owner = .module, .module = "unix", .name = "kill_all", .output = .unix_kill_all, .effects = process, .params = &.{ .{ .name = "name", .arg = .str }, .{ .name = "signal", .arg = .str, .optional = true } } },
     .unix_daemon_start = .{ .owner = .module, .module = "unix", .name = "daemon_start", .output = .optional_status, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "signals", .arg = .str_list }} },
     .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
@@ -3164,6 +3189,29 @@ const unix_child_fields = [_]ShapeField{
     .{ .name = "pid", .item = .int },
 };
 
+const unix_child_event_fields = [_]ShapeField{
+    .{ .name = "pid", .item = .int },
+    .{ .name = "status", .item = .process_status },
+};
+
+const unix_pid1_event_fields = [_]ShapeField{
+    .{ .name = "children", .shape = &unix_child_event_fields, .wrap = .list },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "signal", .item = .str },
+};
+
+const unix_pid1_shutdown_fields = [_]ShapeField{
+    .{ .name = "kill_sent", .item = .int },
+    .{ .name = "reaped", .shape = &unix_child_event_fields, .wrap = .list },
+    .{ .name = "remaining", .item = .int, .wrap = .list },
+    .{ .name = "term_sent", .item = .int },
+};
+
+const unix_kill_all_fields = [_]ShapeField{
+    .{ .name = "matched", .item = .int },
+    .{ .name = "signaled", .item = .int },
+};
+
 const unix_logged_fields = [_]ShapeField{
     .{ .name = "argv", .item = .str, .wrap = .list },
     .{ .name = "command", .item = .str },
@@ -3848,6 +3896,11 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
         const shape = try shapeType(&unix_child_fields, table, arena);
         return shape;
     }
+    const lifecycle: ?[]const ShapeField = if (std.mem.eql(u8, name, "UnixChildEvent")) &unix_child_event_fields else if (std.mem.eql(u8, name, "UnixPid1Event")) &unix_pid1_event_fields else if (std.mem.eql(u8, name, "UnixPid1Shutdown")) &unix_pid1_shutdown_fields else if (std.mem.eql(u8, name, "UnixKillAllResult")) &unix_kill_all_fields else null;
+    if (lifecycle) |fields| {
+        const record = try shapeType(fields, table, arena);
+        return record;
+    }
     if (std.mem.eql(u8, name, "UnixLoggedProcessGroup")) {
         const shape = try shapeType(&unix_logged_fields, table, arena);
         return shape;
@@ -4034,6 +4087,10 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .poll_entries => table.list(arena, try shapeType(&poll_fields, table, arena)),
         .unix_child => shapeType(&unix_child_fields, table, arena),
         .unix_logged => shapeType(&unix_logged_fields, table, arena),
+        .unix_child_events => table.stream(arena, try shapeType(&unix_child_event_fields, table, arena)),
+        .unix_pid1_event => shapeType(&unix_pid1_event_fields, table, arena),
+        .unix_pid1_shutdown => shapeType(&unix_pid1_shutdown_fields, table, arena),
+        .unix_kill_all => shapeType(&unix_kill_all_fields, table, arena),
         .unix_pty => shapeType(&unix_pty_fields, table, arena),
         .unix_window_size => shapeType(&unix_window_size_fields, table, arena),
         .unix_tty_table => shapeType(&unix_tty_table_fields, table, arena),
@@ -4174,6 +4231,10 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .poll_entries => view.desc(ty) == .list and matchesShape(&poll_fields, view, view.desc(ty).list),
         .unix_child => matchesShape(&unix_child_fields, view, ty),
         .unix_logged => matchesShape(&unix_logged_fields, view, ty),
+        .unix_child_events => view.desc(ty) == .stream and matchesShape(&unix_child_event_fields, view, view.desc(ty).stream),
+        .unix_pid1_event => matchesShape(&unix_pid1_event_fields, view, ty),
+        .unix_pid1_shutdown => matchesShape(&unix_pid1_shutdown_fields, view, ty),
+        .unix_kill_all => matchesShape(&unix_kill_all_fields, view, ty),
         .unix_pty => matchesShape(&unix_pty_fields, view, ty),
         .unix_window_size => matchesShape(&unix_window_size_fields, view, ty),
         .unix_tty_table => matchesShape(&unix_tty_table_fields, view, ty),

@@ -492,3 +492,30 @@ test "interrupting an exchange leaves its child and open pipes owned" {
     try testing.expect(output.term.succeeded());
     try testing.expectEqualStrings("second", output.stdout);
 }
+
+test "a child that reapAny took is lost to its owner" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{ .argv = &.{ "/bin/sh", "-c", "exit 7" }, .process_group = .new });
+    defer child.deinit(io);
+    const reaped = while (true) {
+        if (try process.reapAny()) |found| break found;
+        try io.sleep(.fromMilliseconds(1), .awake);
+    };
+    try testing.expectEqual(child.status.pid, reaped.pid);
+    try testing.expectEqual(process.Term{ .exited = 7 }, reaped.term);
+    try testing.expect(child.status.isLost());
+    // The real status is gone; the owner sees a failure and signals nothing.
+    try testing.expect(!(try child.wait(io, .none)).?.succeeded());
+    try testing.expect(!child.signalGroup(@intFromEnum(std.posix.SIG.KILL)));
+    try testing.expectError(error.NoChild, process.reapAny());
+}
+
+test "a child reaped behind its owner's back ends the owner's wait" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{ .argv = &.{ "/bin/sh", "-c", ":" } });
+    defer child.deinit(io);
+    var raw: c_int = 0;
+    try testing.expectEqual(child.status.pid, c.waitpid(child.status.pid, &raw, 0));
+    try testing.expect((try child.wait(io, .none)) != null);
+    try testing.expect(child.status.isLost());
+}
