@@ -843,7 +843,14 @@ fn isAssertionFamily(view: ir.types.View, id: u32) bool {
     return family == .error_family and @import("types.zig").isAssertionErrorFamily(family.error_family);
 }
 
+/// One function per opcode: a shared body needs a 423 KiB stack frame, and every call probes each of its pages.
 fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, opaque_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
+    return switch (p.code[f.code.start + offset].op) {
+        inline else => |op| @call(.never_inline, checkOp, .{ op, gpa, p, f, offset, typed_errors, opaque_references, nominal_references }),
+    };
+}
+
+fn checkOp(comptime opcode: ir.Op, gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, opaque_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
     const inst = p.code[f.code.start + offset];
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
@@ -878,7 +885,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
     if (inst.op == .list_get_try or inst.op == .env_int or inst.op == .test_script or (inst.op == .path_read_text or inst.op == .path_read_bytes or inst.op == .path_read_prefix or inst.op == .path_read_lines) or inst.op == .path_exists or inst.op == .path_is_dir or inst.op == .path_write or inst.op == .path_write_atomic or inst.op == .path_mkdir) {
         if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
     }
-    switch (inst.op) {
+    switch (opcode) {
         .match_no_arm => {},
         .register_hook => {
             if (f.kind != .entry or inst.span == ir.none or inst.a >= ir.hook_signal_count or inst.b == 0 or inst.b >= p.functions.len) return "bad signal hook";
