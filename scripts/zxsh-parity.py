@@ -2109,6 +2109,16 @@ def finished_cases(events: Path) -> dict[str, dict]:
     return {item['case_id']: item for item in items if item['event'] == 'case_finished'}
 
 
+def exact_run_cases(observed: Observation, events: Path) -> dict[str, dict]:
+    """The cases a reference run of exact ids finished, or none if it broke.
+    A run that skipped a selected case exits 2 after reporting every case."""
+    if reference_invalid(observed) or not any(observed.exited(status) for status in (0, 1, 2)):
+        return {}
+    cases = finished_cases(events)
+    skipped = any(case['outcome'] == 'skipped' for case in cases.values())
+    return cases if skipped or not observed.exited(2) else {}
+
+
 def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], base: Path,
                           case_ids: list[str], platform: str, candidate_stderr: bytes) -> tuple[dict[str, str], dict[str, str]]:
     """Score against a reference run of the same staged file when the
@@ -2123,8 +2133,7 @@ def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], 
     observed = observe_tool(xsht, ['test', '--events-jsonl', str(events), *selection],
                             Case(f'native/{path}', f'xsh:{path}', []), files, base / 'recorded-failure',
                             NATIVE_REFERENCE_TIMEOUT, tools={'xsht': xsht, 'xsh': reference, **linked})
-    usable = not reference_invalid(observed) and (observed.exited(0) or observed.exited(1))
-    live = finished_cases(events) if usable else {}
+    live = exact_run_cases(observed, events)
     candidate = finished_cases(base / 'events.jsonl')
     fixtures = {case_id: detail for case_id, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items()} if platform == LINUX else {}
     if platform == LINUX and MOUNTPOINT_SHOW_FAILURES.keys() & set(case_ids) and mountpoint_show_unavailable():
@@ -2266,6 +2275,18 @@ def recorded_failure_controls() -> tuple[int, int]:
             verdict = live_failure_verdict(candidate, reference, detail) if needed else None
             print(f'{"ok  " if verdict == expected else "FAIL"} control ipv6-{case_id}-{label}: {verdict}')
             failures += verdict != expected
+            fixture_checks += 1
+    with tempfile.TemporaryDirectory() as directory:
+        events = Path(directory) / 'events.jsonl'
+        for label, status, outcome, expected in (
+            ('skip', 2, 'skipped', ['a::b']), ('refused', 2, 'failed', []), ('failure', 1, 'failed', ['a::b']),
+            ('crash', 101, 'skipped', []),
+        ):
+            events.write_text(json.dumps({'event': 'case_finished', 'case_id': 'a::b', 'outcome': outcome}) + '\n',
+                              encoding='utf-8')
+            found = list(exact_run_cases(Observation(Termination('exit', status), b'', b'', {}), events))
+            print(f'{"ok  " if found == expected else "FAIL"} control exact-run-{label}: {found}')
+            failures += found != expected
             fixture_checks += 1
     return len(table) + fixture_checks, failures
 
