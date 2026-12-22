@@ -131,6 +131,11 @@ pub fn sizes(nfa: *const Nfa) Sizes {
     return .{ .threads = nfa.states.len * n, .slots = nfa.slots(), .stack = (nfa.states.len + nfa.alternatives.len + cleared) * n + 1 };
 }
 
+/// No less than `sizes` for an automaton without clears or empty checks that is no larger.
+pub fn sizesAtMost(states: usize, alternatives: usize, slots: usize) Sizes {
+    return .{ .threads = states, .slots = slots, .stack = states +| alternatives +| 1 };
+}
+
 /// Threads per state: two with empty checks, a bit each, else one.
 pub fn lanes(nfa: *const Nfa) u32 {
     return if (nfa.loop_checks) 2 else 1;
