@@ -6,11 +6,11 @@
 //! Caches only immutable preparation products (`Source`, `ir.Program`, and
 //! preparation `notes`) bound to the complete transitive semantic inputs
 //! (imported modules and `xsht-config.ini` files by probed path, canonical path
-//! and contents, and probed-absent module resolution paths), executable SHA-256, target/ABI, format version, working
-//! directory, and `XSH_MODULE_PATH`.
+//! and contents, and probed-absent module resolution paths), the executable's loaded bytes, target/ABI, format
+//! version, working directory, and `XSH_MODULE_PATH`.
 //!
 //! Every load performs bounded decoding, validates ownership and private
-//! permissions without following symlinks, checks payload SHA-256 and all
+//! permissions without following symlinks, checks the payload digest and all
 //! positive/negative resolution inputs, and runs `verify.verify` independently
 //! before returning the program. Any mismatch, corruption, or truncation fails
 //! closed and falls back to cold preparation.
@@ -25,10 +25,13 @@ const source_mod = @import("source.zig");
 const verify = @import("verify.zig");
 const zxsh = @import("zxsh.zig");
 
-const Sha256 = std.crypto.hash.sha2.Sha256;
+/// The digest of every identity, input and checksum here. A baseline x86-64
+/// build has no SHA-256 instructions, and its software SHA-256 is several
+/// times slower.
+pub const Hash = std.crypto.hash.Blake3;
 
-pub const magic = "ZXSHPR04";
-pub const format_version: u32 = 4;
+pub const magic = "ZXSHPR05";
+pub const format_version: u32 = 5;
 pub const max_entry_bytes: usize = 64 * 1024 * 1024;
 pub const max_slice_len: u32 = 4 * 1024 * 1024;
 pub const max_decode_depth: u32 = 64;
@@ -44,7 +47,7 @@ pub const ManifestEntry = struct {
     /// invalidates the entry even between files with equal contents.
     canonical: []const u8,
     size: u64,
-    digest: [Sha256.digest_length]u8,
+    digest: [Hash.digest_length]u8,
 };
 
 pub const CachedEntry = struct {
@@ -58,13 +61,13 @@ pub const CachedEntry = struct {
 pub const Key = struct {
     dir: []const u8,
     file_path: []const u8,
-    exe_digest: [Sha256.digest_length]u8,
-    config_digest: [Sha256.digest_length]u8,
-    entry_text_digest: [Sha256.digest_length]u8,
+    exe_digest: [Hash.digest_length]u8,
+    config_digest: [Hash.digest_length]u8,
+    entry_text_digest: [Hash.digest_length]u8,
     entry_canonical: []const u8,
 };
 
-var cached_exe_digest: ?[Sha256.digest_length]u8 = null;
+var cached_exe_digest: ?[Hash.digest_length]u8 = null;
 var tmp_counter: std.atomic.Value(u64) = .init(0);
 
 /// Returns whether caching is explicitly enabled for this environment and
@@ -95,10 +98,10 @@ pub fn resolveCacheDir(arena: std.mem.Allocator, env: *const std.process.Environ
 
 const ExeStatKey = [48]u8;
 
-fn readExeStatKey() ?ExeStatKey {
+fn readExeStatKey(exe_path: [:0]const u8) ?ExeStatKey {
     if (comptime builtin.os.tag != .linux) return null;
     var st: std.os.linux.Statx = undefined;
-    if (std.c.statx(std.c.AT.FDCWD, "/proc/self/exe", 0, .{ .INO = true, .SIZE = true, .MTIME = true, .CTIME = true }, &st) != 0) return null;
+    if (std.c.statx(std.c.AT.FDCWD, exe_path, 0, .{ .INO = true, .SIZE = true, .MTIME = true, .CTIME = true }, &st) != 0) return null;
     var key: ExeStatKey = undefined;
     std.mem.writeInt(u32, key[0..4], st.dev_major, .little);
     std.mem.writeInt(u32, key[4..8], st.dev_minor, .little);
@@ -122,10 +125,21 @@ fn verifyPrivateFileFd(fd: std.c.fd_t, expected_max: usize) ?usize {
     return @intCast(st.size);
 }
 
-fn executableDigest(io: std.Io, arena: std.mem.Allocator, cache_dir: []const u8) ?[Sha256.digest_length]u8 {
+fn executableDigest(io: std.Io, arena: std.mem.Allocator, cache_dir: []const u8) ?[Hash.digest_length]u8 {
     if (cached_exe_digest) |d| return d;
+    const exe_path = if (comptime builtin.os.tag == .linux)
+        "/proc/self/exe"
+    else
+        std.process.executablePathAlloc(io, arena) catch return null;
+    cached_exe_digest = recordedDigest(arena, cache_dir, exe_path);
+    return cached_exe_digest;
+}
+
+/// The digest of the executable at `exe_path`, taken from the record in
+/// `cache_dir` while the file's identity, size and times still match it.
+fn recordedDigest(arena: std.mem.Allocator, cache_dir: []const u8, exe_path: [:0]const u8) ?[Hash.digest_length]u8 {
     const id_path = std.fs.path.join(arena, &.{ cache_dir, ".exe-id-v1" }) catch null;
-    const stat_key = readExeStatKey();
+    const stat_key = readExeStatKey(exe_path);
     if (id_path) |path| if (stat_key) |sk| {
         if (verifyPrivateDir(cache_dir)) {
             var path_z: [4096]u8 = undefined;
@@ -135,13 +149,12 @@ fn executableDigest(io: std.Io, arena: std.mem.Allocator, cache_dir: []const u8)
                 const fd = std.c.open(@ptrCast(&path_z), .{ .ACCMODE = .RDONLY, .CLOEXEC = true, .NOFOLLOW = true });
                 if (fd >= 0) {
                     defer _ = std.c.close(fd);
-                    const want_len = @sizeOf(ExeStatKey) + Sha256.digest_length;
+                    const want_len = @sizeOf(ExeStatKey) + Hash.digest_length;
                     if (verifyPrivateFileFd(fd, want_len) == want_len) {
                         var buf: [want_len]u8 = undefined;
                         if (std.c.read(fd, &buf, buf.len) == buf.len and std.mem.eql(u8, buf[0..@sizeOf(ExeStatKey)], &sk)) {
-                            var d: [Sha256.digest_length]u8 = undefined;
+                            var d: [Hash.digest_length]u8 = undefined;
                             @memcpy(&d, buf[@sizeOf(ExeStatKey)..]);
-                            cached_exe_digest = d;
                             return d;
                         }
                     }
@@ -149,15 +162,10 @@ fn executableDigest(io: std.Io, arena: std.mem.Allocator, cache_dir: []const u8)
             }
         }
     };
-    const exe_path = if (comptime builtin.os.tag == .linux)
-        "/proc/self/exe"
-    else
-        std.process.executablePathAlloc(io, arena) catch return null;
-    const digest = hashFile(exe_path) orelse return null;
-    cached_exe_digest = digest;
+    const digest = hashExecutable(exe_path) orelse return null;
     if (id_path) |path| if (stat_key) |sk| {
         if (ensurePrivateDir(cache_dir)) {
-            var buf: [@sizeOf(ExeStatKey) + Sha256.digest_length]u8 = undefined;
+            var buf: [@sizeOf(ExeStatKey) + Hash.digest_length]u8 = undefined;
             @memcpy(buf[0..@sizeOf(ExeStatKey)], &sk);
             @memcpy(buf[@sizeOf(ExeStatKey)..], &digest);
             writeFileAtomic(arena, path, &buf);
@@ -166,7 +174,11 @@ fn executableDigest(io: std.Io, arena: std.mem.Allocator, cache_dir: []const u8)
     return digest;
 }
 
-fn hashFile(path: []const u8) ?[Sha256.digest_length]u8 {
+/// Digests the bytes the kernel loads from the ELF file at `path`, headers
+/// included. The debug data and symbols behind them cannot change what the
+/// interpreter does, and they are most of the file. Any other file is
+/// digested whole.
+fn hashExecutable(path: []const u8) ?[Hash.digest_length]u8 {
     var path_z: [4096]u8 = undefined;
     if (path.len == 0 or path.len >= path_z.len) return null;
     @memcpy(path_z[0..path.len], path);
@@ -175,7 +187,50 @@ fn hashFile(path: []const u8) ?[Sha256.digest_length]u8 {
     const fd = std.c.open(@ptrCast(&path_z), .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
     if (fd < 0) return null;
     defer _ = std.c.close(fd);
-    return hashFd(fd, std.math.maxInt(u64));
+    const loaded = loadedLength(fd) orelse return hashFd(fd, std.math.maxInt(u64));
+    return hashPrefix(fd, loaded);
+}
+
+/// The length of the shortest prefix that holds the headers and every loaded
+/// segment of a little-endian ELF64 file. Null for anything else.
+fn loadedLength(fd: std.c.fd_t) ?u64 {
+    const Ehdr = std.elf.Elf64.Ehdr;
+    const Phdr = std.elf.Elf64.Phdr;
+    if (comptime builtin.cpu.arch.endian() != .little) return null;
+    var header: Ehdr = undefined;
+    const bytes = std.mem.asBytes(&header);
+    if (std.c.pread(fd, bytes, bytes.len, 0) != bytes.len) return null;
+    // Magic, 64-bit class, little-endian data.
+    if (!std.mem.eql(u8, bytes[0..6], std.elf.MAGIC ++ "\x02\x01")) return null;
+    var segments: [64]Phdr = undefined;
+    if (header.phentsize != @sizeOf(Phdr) or header.phnum == 0 or header.phnum > segments.len) return null;
+    const table = std.mem.sliceAsBytes(segments[0..header.phnum]);
+    const table_offset = std.math.cast(std.c.off_t, header.phoff) orelse return null;
+    if (std.c.pread(fd, table.ptr, table.len, table_offset) != table.len) return null;
+    var end = @max(@sizeOf(Ehdr), std.math.add(u64, header.phoff, table.len) catch return null);
+    var loads = false;
+    for (segments[0..header.phnum]) |segment| {
+        if (segment.type != .LOAD) continue;
+        loads = true;
+        end = @max(end, std.math.add(u64, segment.offset, segment.filesz) catch return null);
+    }
+    return if (loads) end else null;
+}
+
+/// Null when reading fails or the file is shorter than `length`.
+fn hashPrefix(fd: std.c.fd_t, length: u64) ?[Hash.digest_length]u8 {
+    var hasher = Hash.init(.{});
+    var buf: [32 * 1024]u8 = undefined;
+    var left = length;
+    while (left > 0) {
+        const n = std.c.read(fd, &buf, @min(buf.len, left));
+        if (n <= 0) return null;
+        hasher.update(buf[0..@intCast(n)]);
+        left -= @intCast(n);
+    }
+    var out: [Hash.digest_length]u8 = undefined;
+    hasher.final(&out);
+    return out;
 }
 
 /// Whether `item.path` still names the recorded file with the recorded bytes.
@@ -205,8 +260,8 @@ fn inputUnchanged(item: ManifestEntry) bool {
 }
 
 /// Null when reading fails or the file holds more than `limit` bytes.
-fn hashFd(fd: std.c.fd_t, limit: u64) ?[Sha256.digest_length]u8 {
-    var hasher = Sha256.init(.{});
+fn hashFd(fd: std.c.fd_t, limit: u64) ?[Hash.digest_length]u8 {
+    var hasher = Hash.init(.{});
     var buf: [32 * 1024]u8 = undefined;
     var total: u64 = 0;
     while (true) {
@@ -217,7 +272,7 @@ fn hashFd(fd: std.c.fd_t, limit: u64) ?[Sha256.digest_length]u8 {
         if (total > limit) return null;
         hasher.update(buf[0..@intCast(n)]);
     }
-    var out: [Sha256.digest_length]u8 = undefined;
+    var out: [Hash.digest_length]u8 = undefined;
     hasher.final(&out);
     return out;
 }
@@ -236,7 +291,7 @@ fn pathIsAbsent(path: []const u8) bool {
     return err == .NOENT or err == .NOTDIR;
 }
 
-fn hashField(hasher: *Sha256, bytes: []const u8) void {
+fn hashField(hasher: *Hash, bytes: []const u8) void {
     var len_buf: [8]u8 = undefined;
     std.mem.writeInt(u64, &len_buf, @intCast(bytes.len), .little);
     hasher.update(&len_buf);
@@ -259,19 +314,19 @@ pub fn buildKey(
         std.fs.path.resolve(arena, &.{ cwd, entry_path }) catch return null;
     const entry_canonical = std.Io.Dir.cwd().realPathFileAlloc(io, entry_abs, arena) catch entry_abs;
 
-    var entry_text_digest: [Sha256.digest_length]u8 = undefined;
-    Sha256.hash(entry_text, &entry_text_digest, .{});
+    var entry_text_digest: [Hash.digest_length]u8 = undefined;
+    Hash.hash(entry_text, &entry_text_digest, .{});
 
-    var cfg = Sha256.init(.{});
+    var cfg = Hash.init(.{});
     cfg.update("zxsh-prep-cfg-v3\x00");
     hashField(&cfg, target_tag);
     hashField(&cfg, cwd);
     hashField(&cfg, entry_path);
     hashField(&cfg, env.get("XSH_MODULE_PATH") orelse "");
-    var config_digest: [Sha256.digest_length]u8 = undefined;
+    var config_digest: [Hash.digest_length]u8 = undefined;
     cfg.final(&config_digest);
 
-    var key_hash = Sha256.init(.{});
+    var key_hash = Hash.init(.{});
     key_hash.update(magic);
     var ver_buf: [4]u8 = undefined;
     std.mem.writeInt(u32, &ver_buf, format_version, .little);
@@ -280,7 +335,7 @@ pub fn buildKey(
     key_hash.update(&config_digest);
     hashField(&key_hash, entry_canonical);
     key_hash.update(&entry_text_digest);
-    var key_digest: [Sha256.digest_length]u8 = undefined;
+    var key_digest: [Hash.digest_length]u8 = undefined;
     key_hash.final(&key_digest);
 
     const hex = std.fmt.bytesToHex(key_digest, .lower);
@@ -510,14 +565,14 @@ pub fn encodeEntry(
     try out.appendSlice(allocator, magic);
     try writeInt(&out, allocator, u32, format_version);
     try writeAny(&out, allocator, []const u8, target_tag);
-    try writeAny(&out, allocator, [Sha256.digest_length]u8, key.exe_digest);
-    try writeAny(&out, allocator, [Sha256.digest_length]u8, key.config_digest);
-    try writeAny(&out, allocator, [Sha256.digest_length]u8, key.entry_text_digest);
+    try writeAny(&out, allocator, [Hash.digest_length]u8, key.exe_digest);
+    try writeAny(&out, allocator, [Hash.digest_length]u8, key.config_digest);
+    try writeAny(&out, allocator, [Hash.digest_length]u8, key.entry_text_digest);
     try writeAny(&out, allocator, []const u8, key.entry_canonical);
     try writeAny(&out, allocator, CachedEntry, entry);
 
-    var digest: [Sha256.digest_length]u8 = undefined;
-    Sha256.hash(out.items, &digest, .{});
+    var digest: [Hash.digest_length]u8 = undefined;
+    Hash.hash(out.items, &digest, .{});
     try out.appendSlice(allocator, &digest);
     return out.toOwnedSlice(allocator);
 }
@@ -563,13 +618,13 @@ fn decodeAndValidate(
     validate_files: bool,
 ) DecodeError!CachedEntry {
     const hash_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
-    if (raw.len < magic.len + Sha256.digest_length or raw.len > max_entry_bytes) return error.Corrupt;
+    if (raw.len < magic.len + Hash.digest_length or raw.len > max_entry_bytes) return error.Corrupt;
     if (!std.mem.eql(u8, raw[0..magic.len], magic)) return error.Corrupt;
 
-    const payload = raw[0 .. raw.len - Sha256.digest_length];
-    const stored_digest = raw[raw.len - Sha256.digest_length ..];
-    var actual_digest: [Sha256.digest_length]u8 = undefined;
-    Sha256.hash(payload, &actual_digest, .{});
+    const payload = raw[0 .. raw.len - Hash.digest_length];
+    const stored_digest = raw[raw.len - Hash.digest_length ..];
+    var actual_digest: [Hash.digest_length]u8 = undefined;
+    Hash.hash(payload, &actual_digest, .{});
     if (!std.mem.eql(u8, &actual_digest, stored_digest)) return error.Corrupt;
     if (prep_profile.current.active) prep_profile.current.cache_read_cpu_ns += prep_profile.cpuNs() -| hash_start;
 
@@ -580,11 +635,11 @@ fn decodeAndValidate(
     if (ver != format_version) return error.Corrupt;
     const hdr_target = try reader.readAny(arena, []const u8, 0);
     if (!std.mem.eql(u8, hdr_target, target_tag)) return error.Corrupt;
-    const hdr_exe = try reader.readAny(arena, [Sha256.digest_length]u8, 0);
+    const hdr_exe = try reader.readAny(arena, [Hash.digest_length]u8, 0);
     if (!std.mem.eql(u8, &hdr_exe, &key.exe_digest)) return error.Corrupt;
-    const hdr_cfg = try reader.readAny(arena, [Sha256.digest_length]u8, 0);
+    const hdr_cfg = try reader.readAny(arena, [Hash.digest_length]u8, 0);
     if (!std.mem.eql(u8, &hdr_cfg, &key.config_digest)) return error.Corrupt;
-    const hdr_entry_digest = try reader.readAny(arena, [Sha256.digest_length]u8, 0);
+    const hdr_entry_digest = try reader.readAny(arena, [Hash.digest_length]u8, 0);
     if (!std.mem.eql(u8, &hdr_entry_digest, &key.entry_text_digest)) return error.Corrupt;
     const hdr_entry_canonical = try reader.readAny(arena, []const u8, 0);
     if (!std.mem.eql(u8, hdr_entry_canonical, key.entry_canonical)) return error.Corrupt;
@@ -709,8 +764,8 @@ pub fn store(
         }
         gop.value_ptr.* = import.file;
         const file = loaded.files[import.file];
-        var digest: [Sha256.digest_length]u8 = undefined;
-        Sha256.hash(file.text, &digest, .{});
+        var digest: [Hash.digest_length]u8 = undefined;
+        Hash.hash(file.text, &digest, .{});
         manifest_list.append(arena, .{ .path = import.path, .canonical = file.absolute, .size = file.text.len, .digest = digest }) catch return;
     }
 
@@ -783,10 +838,10 @@ test "prepared_cache round-trip, mandatory verifier, module-resolution invalidat
     const prepared = try zxsh.prepareLoaded(arena, loaded, .run);
     const prog = prepared.program;
 
-    const exe_digest: [Sha256.digest_length]u8 = @splat(0x11);
-    const cfg_digest: [Sha256.digest_length]u8 = @splat(0x22);
-    var text_digest: [Sha256.digest_length]u8 = undefined;
-    Sha256.hash(entry_text, &text_digest, .{});
+    const exe_digest: [Hash.digest_length]u8 = @splat(0x11);
+    const cfg_digest: [Hash.digest_length]u8 = @splat(0x22);
+    var text_digest: [Hash.digest_length]u8 = undefined;
+    Hash.hash(entry_text, &text_digest, .{});
 
     const cache_file = try std.fs.path.join(arena, &.{ cache_dir, "entry.zxshprep" });
     const key: Key = .{
@@ -809,7 +864,7 @@ test "prepared_cache round-trip, mandatory verifier, module-resolution invalidat
     try testing.expectEqual(prog.notes.len, hit.notes.len);
     try testing.expect(hit.absent_paths.len > 0);
 
-    // Tampering with IR while recomputing a valid payload SHA-256 MUST still
+    // Tampering with IR while recomputing a valid payload digest MUST still
     // be rejected by independent verify.verify at the load boundary.
     var bad_prog = hit.program;
     const bad_code = try arena.dupe(ir.Inst, hit.program.code);
@@ -839,6 +894,11 @@ test "prepared_cache round-trip, mandatory verifier, module-resolution invalidat
     try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, corrupted, true));
     try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, raw[0 .. raw.len - 1], true));
     try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, raw[0..16], true));
+
+    // An entry in an earlier format misses, even at the current entry's path.
+    const earlier = try arena.dupe(u8, raw);
+    @memcpy(earlier[0..magic.len], "ZXSHPR04");
+    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, earlier, true));
 
     // Stray interrupted-publication temp file does not break valid reads.
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "cache/entry.zxshprep.tmp.99999.0", .data = "partial" });
@@ -1019,7 +1079,7 @@ test "prepared_cache refuses inputs replaced by a FIFO or an oversized file" {
     const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const path = try std.fs.path.joinZ(arena, &.{ cwd, "input" });
     var item: ManifestEntry = .{ .path = path, .canonical = path, .size = 3, .digest = undefined };
-    Sha256.hash("abc", &item.digest, .{});
+    Hash.hash("abc", &item.digest, .{});
 
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "input", .data = "abc" });
     try testing.expect(inputUnchanged(item));
@@ -1062,4 +1122,125 @@ test "prepared_cache stores nothing when the loader and the key name different e
         store(arena, key, loaded, program.source, program.ir, program.notes);
         try testing.expectEqual(stored, load(arena, key) != null);
     }
+}
+
+test "prepared_cache identifies an executable by every byte the kernel loads" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fs.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "exe" });
+
+    // Two loaded segments, out of order, then bytes that are never loaded.
+    const Ehdr = std.elf.Elf64.Ehdr;
+    const Phdr = std.elf.Elf64.Phdr;
+    var header = std.mem.zeroes(Ehdr);
+    @memcpy(std.mem.asBytes(&header)[0..6], std.elf.MAGIC ++ "\x02\x01");
+    header.phoff = @sizeOf(Ehdr);
+    header.phentsize = @sizeOf(Phdr);
+    header.phnum = 3;
+    var segments = std.mem.zeroes([3]Phdr);
+    for (&segments, [_]std.elf.PT{ .LOAD, .LOAD, .NOTE }, [_]u64{ 600, 0, 700 }, [_]u64{ 40, 600, 300 }) |*segment, kind, offset, size| {
+        segment.type = kind;
+        segment.offset = offset;
+        segment.filesz = size;
+    }
+    var image: [1000]u8 = @splat(7);
+    @memcpy(image[0..@sizeOf(Ehdr)], std.mem.asBytes(&header));
+    @memcpy(image[@sizeOf(Ehdr)..][0..@sizeOf(@TypeOf(segments))], std.mem.asBytes(&segments));
+
+    const digest = struct {
+        fn of(dir: std.Io.Dir, file: []const u8, bytes: []const u8) !?[Hash.digest_length]u8 {
+            try dir.writeFile(testing.io, .{ .sub_path = "exe", .data = bytes });
+            return hashExecutable(file);
+        }
+    }.of;
+    const original = (try digest(tmp.dir, path, &image)).?;
+    // The debug data can change, or be stripped.
+    try testing.expectEqual(original, (try digest(tmp.dir, path, image[0..640])).?);
+    // Every loaded byte counts, headers included. Changing a header can also
+    // make the file unusable or digested whole, never the same.
+    for (0..640) |at| {
+        var modified = image;
+        modified[at] ^= 1;
+        const other = (try digest(tmp.dir, path, &modified)) orelse continue;
+        try testing.expect(!std.mem.eql(u8, &original, &other));
+    }
+    // A truncated image has no identity, so nothing is cached for it.
+    try testing.expectEqual(null, try digest(tmp.dir, path, image[0..639]));
+    // Without headers this code understands, every byte counts.
+    const magic_byte = 0;
+    const class = 4;
+    const data = 5;
+    const entry_size = @offsetOf(Ehdr, "phentsize");
+    const entry_count = @offsetOf(Ehdr, "phnum");
+    for ([_]usize{ magic_byte, class, data, entry_size, entry_count + 1 }) |at| {
+        var unknown = image;
+        unknown[at] ^= 1;
+        const whole = (try digest(tmp.dir, path, &unknown)).?;
+        unknown[999] ^= 1;
+        try testing.expect(!std.mem.eql(u8, &whole, &(try digest(tmp.dir, path, &unknown)).?));
+    }
+}
+
+test "prepared_cache digests the executable again when the file behind it changes" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const dir = try std.fs.path.join(arena, &.{ root, "cache" });
+    const exe = try std.fs.path.joinZ(arena, &.{ root, "exe" });
+    const record_path = "cache/.exe-id-v1";
+    const planted: [Hash.digest_length]u8 = @splat(0xaa);
+
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "exe", .data = "first" });
+    const first = recordedDigest(arena, dir, exe).?;
+
+    // The record holds the file's identity and times, then the digest.
+    var record: [@sizeOf(ExeStatKey) + Hash.digest_length]u8 = undefined;
+    try testing.expectEqual(record.len, (try tmp.dir.readFile(testing.io, record_path, &record)).len);
+    try testing.expectEqualSlices(u8, &first, record[@sizeOf(ExeStatKey)..]);
+
+    // An unchanged file reuses the record: a planted digest comes back.
+    record[@sizeOf(ExeStatKey)..].* = planted;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = record_path, .data = &record });
+    try testing.expectEqual(planted, recordedDigest(arena, dir, exe).?);
+    // A record for another device, inode, size or time does not.
+    for (0..@sizeOf(ExeStatKey)) |at| {
+        var other = record;
+        other[at] ^= 1;
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = record_path, .data = &other });
+        try testing.expectEqual(first, recordedDigest(arena, dir, exe).?);
+    }
+
+    // A same-sized modification in place counts even with its mtime restored.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = record_path, .data = &record });
+    const before = try tmp.dir.statFile(testing.io, "exe", .{});
+    try testing.io.sleep(.fromMilliseconds(20), .awake);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "exe", .data = "other" });
+    try tmp.dir.setTimestamps(testing.io, "exe", .{ .modify_timestamp = .{ .new = before.mtime } });
+    const after = try tmp.dir.statFile(testing.io, "exe", .{});
+    try testing.expectEqual(before.inode, after.inode);
+    try testing.expectEqual(before.size, after.size);
+    try testing.expectEqual(before.mtime, after.mtime);
+    const modified = recordedDigest(arena, dir, exe).?;
+    try testing.expect(!std.mem.eql(u8, &planted, &modified));
+    try testing.expect(!std.mem.eql(u8, &first, &modified));
+
+    // So does another file renamed over it.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "new", .data = "third" });
+    try tmp.dir.rename("new", tmp.dir, "exe", testing.io);
+    const replaced = recordedDigest(arena, dir, exe).?;
+    try testing.expect(!std.mem.eql(u8, &modified, &replaced));
+    // The record follows, so going back is a change too.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "new", .data = "first" });
+    try tmp.dir.rename("new", tmp.dir, "exe", testing.io);
+    try testing.expectEqual(first, recordedDigest(arena, dir, exe).?);
 }
