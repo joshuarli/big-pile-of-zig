@@ -28,6 +28,9 @@ const result = try parser.parse(input, vx.pasteAllocator());
 if (result.event) |event|
     try tui.dispatch(&sink, &vx, &cache, Event, event, vx.pasteAllocator());
 
+// Once at the start, and again whenever the terminal's size changes.
+try vx.resize(gpa, writer, winsize);
+
 const window = vx.window();
 window.clear();
 _ = window.printSegment(.{ .text = "hello" }, .{});

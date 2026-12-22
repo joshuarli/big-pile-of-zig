@@ -185,9 +185,6 @@ pub fn dispatch(
             // DA1 is sent after both probes, so any probe report that
             // has not arrived by now never will.
             vx.finishQueries();
-            // Stored first, so a reply that beats queryTerminal to its wait
-            // still ends it.
-            vx.query_futex.store(1, .release);
             std.Io.futexWake(vx.io, std.atomic.Value(u32), &vx.query_futex, 10);
         },
         .winsize => |winsize| {

@@ -96,7 +96,7 @@ refresh: bool = false,
 /// differently once graphics turn up, so render redraws everything then.
 rendered_graphics: bool = false,
 
-/// 0 while queryTerminal waits for the DA1 reply, and 1 once it arrived
+/// 0 while the query window is open, which is what queryTerminal waits on
 query_futex: atomic.Value(u32) = atomic.Value(u32).init(0),
 
 /// Serialises opening the capability query window (queryTerminalSend) and
@@ -418,6 +418,9 @@ pub fn finishQueries(vx: *Vaxis) void {
         vx.caps.kitty_graphics_features_guessed = true;
     }
     vx.queries_done.store(true, .unordered);
+    // Set here, under the mutex, so a reply that beats queryTerminal to its
+    // wait still ends it, and a late duplicate cannot end the next one.
+    vx.query_futex.store(1, .release);
 }
 
 /// Adds features from a kitty graphics feature query reply. A reply that
