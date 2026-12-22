@@ -34,6 +34,12 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
             if ((stmt.kind != .func or stmt.kind.func.signal != null) and stmt.kind != .use and stmt.kind != .type_decl) try top.append(arena, stmt);
         }
     }
+    // About what they come to for an expression, since growing these leaves the smaller copies in
+    // the arena.
+    const expressions = facts.types.len;
+    try l.code.ensureTotalCapacityPrecise(arena, expressions * 2);
+    try l.slot_types.ensureTotalCapacityPrecise(arena, expressions + expressions / 4);
+    try l.spans.ensureTotalCapacityPrecise(arena, expressions - expressions / 4);
     const entry = modules[0].program.stmts;
     try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
     for (facts.instances.items) |*instance| try l.lowerFunc(facts.funcs[instance.func], instance);

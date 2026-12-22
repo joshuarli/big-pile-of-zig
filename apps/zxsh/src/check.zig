@@ -1724,6 +1724,7 @@ const Checker = struct {
     diags: *diag.List,
     facts: Facts,
     scopes: std.ArrayList(std.ArrayList(Binding)) = .empty,
+    spare_scopes: std.ArrayList(std.ArrayList(Binding)) = .empty,
     /// Each module's callables by name.
     module_funcs: []std.StringHashMapUnmanaged(u32) = &.{},
     /// The standard modules' functions as `module.function`, once `isModuleFunction` needs them.
@@ -4107,13 +4108,23 @@ const Checker = struct {
     // Scopes -----------------------------------------------------------------
 
     fn pushScope(self: *Checker) error{OutOfMemory}!void {
-        try self.scopes.append(self.arena, .empty);
+        try self.scopes.append(self.arena, self.spare_scopes.pop() orelse .empty);
         try self.narrowing_marks.append(self.arena, self.narrowings.items.len);
     }
 
     fn popScope(self: *Checker) void {
-        _ = self.scopes.pop();
+        self.spareScope(self.scopes.pop().?);
         self.narrowings.shrinkRetainingCapacity(self.narrowing_marks.pop().?);
+    }
+
+    /// Keeps the memory of a scope that ended for a later one. A function's first scope holds every
+    /// global, and the arena would keep a copy for each function.
+    fn spareScope(self: *Checker, scope: std.ArrayList(Binding)) void {
+        if (scope.capacity == 0) return;
+        var spare = scope;
+        spare.clearRetainingCapacity();
+        // Without room to note it, its memory stays unused in the arena.
+        self.spare_scopes.append(self.arena, spare) catch return;
     }
 
     // Narrowing --------------------------------------------------------------
@@ -6393,6 +6404,7 @@ const Checker = struct {
         const saved_hoisting = self.hoisting;
         defer {
             self.ctx = saved_ctx;
+            for (self.scopes.items) |scope| self.spareScope(scope);
             self.scopes = saved_scopes;
             self.narrowings = saved_narrowings;
             self.narrowing_marks = saved_narrowing_marks;
