@@ -472,6 +472,27 @@ test "checking a pattern gives compilation's verdict at every cache limit" {
         tight.limits.cache = .fromRaw(need - 1);
         try testing.expectError(error.TooLarge, regex.Regex.compile(a, pattern, tight));
         try testing.expectError(error.TooLarge, regex.Regex.check(a, pattern, tight));
+        // The least automaton limit that compiles, and one below it.
+        var least = base;
+        var low: usize = 1;
+        var high: usize = base.limits.nfa.raw();
+        while (low < high) {
+            least.limits.nfa = .fromRaw((low + high) / 2);
+            if (regex.Regex.compile(a, pattern, least)) |compiled| {
+                var made = compiled;
+                made.deinit();
+                high = (low + high) / 2;
+            } else |_| low = (low + high) / 2 + 1;
+        }
+        for ([_]usize{ low - 1, low, low + low / 4, 2 * low, 8 * low }) |limit| {
+            least.limits.nfa = .fromRaw(limit);
+            const verdict = if (regex.Regex.compile(a, pattern, least)) |compiled| blk: {
+                var made = compiled;
+                made.deinit();
+                break :blk {};
+            } else |err| err;
+            try testing.expectEqual(verdict, regex.Regex.check(a, pattern, least));
+        }
     }
     for ([_][]const u8{ "(", "[z-a]", "a{100001}", "(a{1000}){1000}", "\\p{L}", "(?<=é|ab)x", "*a", "(?P<n>a)(?P<n>b)" }) |pattern| {
         const refused = if (regex.Regex.compile(a, pattern, base)) |_| return error.TestUnexpectedResult else |err| err;

@@ -64,6 +64,11 @@ pub fn sizes(nfa: *const Nfa, budget: usize) Sizes {
     };
 }
 
+/// `Sizes.bytes` for any automaton, which only the budget decides.
+pub fn bytesAtMost(budget: usize) usize {
+    return (Sizes{ .words = budget / 4 * 3 / @sizeOf(usize), .stack = budget / 4 / @sizeOf(Job), .threads = 0 }).bytes();
+}
+
 pub const Cache = struct {
     visited: []usize,
     stack: []Job,
