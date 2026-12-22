@@ -1806,6 +1806,8 @@ const Frame = struct {
     /// Span index of the call that created this frame.
     call_span: u32,
     observes_result: bool = false,
+    /// Where the entries of the `try`s this frame left early begin.
+    left_recoveries: ?u32 = null,
     boxes_unit: bool = false,
     cache_key: ?[]const u8 = null,
     completes_as_result: bool = false,
@@ -2124,9 +2126,12 @@ const CleanupFailure = struct {
     result: ?*ResultFailure = null,
     from_stream_close: bool = false,
     entry_defer: bool = false,
-    /// A deferred block failed while the script was exiting, so no `try` or
-    /// caller takes the failure.
+    /// A deferred block failed while the script was exiting. A caller's `try`
+    /// takes the failure, but it does not become the function's Result.
     exiting: bool = false,
+    /// A `defer` inside a deferred block failed. XSH does make that failure the
+    /// function's Result, even while the script is exiting.
+    nested: bool = false,
 
     /// A cleanup action's failure becomes its function's error, except this one.
     fn endsProgram(self: CleanupFailure) bool {
@@ -7152,13 +7157,14 @@ const Machine = struct {
         self.cleanups.appendAssumeCapacity(.{ .scope = .{} });
     }
 
+    /// Leaves every `try` of `frame`. A suspended producer may still name an
+    /// entry of `outer_recoveries`, so they stay until the frame is popped.
     fn dropRecoveries(self: *Machine, frame: *Frame) void {
-        if (frame.recovery) |active| if (active.outer) |index| {
-            var bottom = index;
-            while (self.outer_recoveries.items[bottom].outer) |below| bottom = below;
-            self.outer_recoveries.shrinkRetainingCapacity(bottom);
-        };
+        const active = frame.recovery orelse return;
         frame.recovery = null;
+        var bottom = active.outer orelse return;
+        while (self.outer_recoveries.items[bottom].outer) |below| bottom = below;
+        frame.left_recoveries = @min(bottom, frame.left_recoveries orelse bottom);
     }
 
     fn popFrame(self: *Machine) void {
@@ -7171,6 +7177,7 @@ const Machine = struct {
         }
         self.dropRecoveries(&self.frames.items[self.frames.items.len - 1]);
         const frame = self.frames.pop().?;
+        if (frame.left_recoveries) |bottom| self.outer_recoveries.shrinkRetainingCapacity(@min(bottom, self.outer_recoveries.items.len));
         if (frame.stream) |stream| stream.finished = true;
         for (self.slotsOf(frame)) |slot| self.release(slot);
         self.stack.shrinkRetainingCapacity(frame.base);
@@ -19426,6 +19433,8 @@ const Machine = struct {
         const slots = self.slotsOf(frame.*);
         for (slots[job.action_temps.start..job.action_temps.end()]) |*slot| self.store(slot, .none);
         job.action_temps = .{ .start = 0, .len = 0 };
+        frame.recovery = job.recovery;
+        self.outer_recoveries.shrinkRetainingCapacity(@min(job.recovery_depth, self.outer_recoveries.items.len));
         frame.pc = job.saved_pc;
         job.active = false;
         job.cleanup = false;
@@ -19505,8 +19514,12 @@ const Machine = struct {
                 if (failure.recoverable != null) if (frame.recovery) |recovery| {
                     if (self.catchesImplicitFailure(frame, recovery, failure.failure) and (index > action.owner or recovery.cleanup_base > action.action_base)) return self.routeFailure(failure);
                 };
-                if (failure.observed_error != null and index > action.owner and frame.observes_result) return self.routeFailure(failure);
+                if (!failure.exiting and failure.observed_error != null and index > action.owner and frame.observes_result) return self.routeFailure(failure);
                 if (failure.pull_owner == index and index > action.owner) return self.routeFailure(failure);
+            }
+            if (failure.exiting) {
+                self.dropUnwinds(0);
+                return self.routeFailure(failure);
             }
             try self.leaveForAction(target, .{ .action_failure = .{ .target = target, .failure = failure } });
         } else {
@@ -19516,11 +19529,11 @@ const Machine = struct {
 
     fn routeFailure(self: *Machine, failure: CleanupFailure) Error!void {
         const frame = &self.frames.items[self.frames.items.len - 1];
-        if (!failure.exiting) if (frame.recovery) |recovery| {
+        if (frame.recovery) |recovery| {
             if (failure.recoverable != null and self.catchesImplicitFailure(frame.*, recovery, failure.failure)) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
-        };
+        }
         self.dropRecoveries(frame);
-        if (!failure.exiting and failure.pull_owner == self.frames.items.len - 1) {
+        if (failure.pull_owner == self.frames.items.len - 1) {
             return self.beginUnwind(.{ .convert = .{ .failure = failure, .observed = failure.recoverable.? } }, frame.cleanup_base);
         }
         if (!failure.exiting and frame.observes_result) {
@@ -19565,20 +19578,26 @@ const Machine = struct {
         const owner = self.frames.items.len - 1;
         const action = self.unwinds.items[target];
         const frame = &self.frames.items[owner];
-        if (owner == action.owner) self.restoreRecovery(action) else self.dropRecoveries(frame);
+        if (owner == action.owner) frame.recovery = action.recovery else self.dropRecoveries(frame);
         try self.beginUnwind(mode, if (owner == action.owner) action.action_base else frame.cleanup_base);
     }
 
-    fn restoreRecovery(self: *Machine, action: Unwind) void {
-        self.frames.items[action.owner].recovery = action.recovery;
-        self.outer_recoveries.shrinkRetainingCapacity(action.recovery_depth);
+    /// Forgets what the frames from `owner` on were unwinding.
+    fn dropUnwinds(self: *Machine, owner: usize) void {
+        while (self.unwinds.items.len > 0 and self.unwinds.items[self.unwinds.items.len - 1].owner >= owner) {
+            const old = self.unwinds.pop().?;
+            if (old.mode == .returned) self.release(old.mode.returned);
+        }
     }
 
-    /// An exit leaves every `try` and `within` of the script.
+    /// An exit leaves every `try` and `within` of the frame.
     fn beginExit(self: *Machine, status: u8, signal: bool) Error!void {
         const frame = &self.frames.items[self.frames.items.len - 1];
+        self.dropUnwinds(self.frames.items.len - 1);
         self.dropRecoveries(frame);
-        for (self.deadlines.items) |*deadline| deadline.scope.?.action = std.math.maxInt(usize);
+        for (self.deadlines.items) |*deadline| if (deadline.scope.?.owner + 1 == self.frames.items.len) {
+            deadline.scope.?.action = std.math.maxInt(usize);
+        };
         try self.beginUnwind(.{ .exit = status }, frame.cleanup_base);
         self.unwinds.items[self.unwinds.items.len - 1].signal_exit = signal;
     }
@@ -21926,7 +21945,11 @@ const Machine = struct {
                             const ret = self.p.types[@intFromEnum(function.ret)];
                             if (!expired and !inside_action and !recovered and function.worker_slots == null and function.kind == .proc and !failure.endsProgram() and (frame.completes_as_result or ret == .result or (ret == .typed_result and failure.result != null))) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
-                            } else try self.beginFailure(failure);
+                            } else {
+                                var scoped = failure;
+                                scoped.nested = inside_action;
+                                try self.beginFailure(scoped);
+                            }
                         }
                     },
                     .returned => |value| {
@@ -22117,7 +22140,7 @@ const Machine = struct {
                             const explicit_exit = job.mode == .exit and (!job.signal_exit or job.owner == 0);
                             if (explicit_exit and secondary.failure != .abort or secondary.entry_defer or expired_stream) {
                                 var ending = if (job.mode == .exit) try self.exitCleanupFailure(secondary, job.owner) else secondary;
-                                ending.exiting = true;
+                                ending.exiting = !ending.nested;
                                 try self.beginFailure(ending);
                                 continue;
                             }
@@ -22244,8 +22267,6 @@ const Machine = struct {
                         const secondary = try self.cleanupDiagnostic(null, "abort", message, exit.span);
                         try self.beginFailure(.{ .failure = .{ .abort = .{ .status = exit.status, .span = exit.span } }, .rendered = secondary, .secondary = secondary, .identity = message });
                     } else {
-                        for (self.unwinds.items) |old| if (old.mode == .returned) self.release(old.mode.returned);
-                        self.unwinds.clearRetainingCapacity();
                         try self.beginExit(exit.status, exit.signal);
                     }
                 },

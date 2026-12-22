@@ -25427,13 +25427,41 @@ test "a deferred block that fails during an exit does not return to the script" 
         "defer { run sh -c \"exit 4\" }\ndefer { let result = try { if 1 > 0 { exit 5 }\n  1 } }\nexit 3\n",
         // A `within` the exit leaves does not cut the block short.
         "defer { let outer = try { let result = try {\n  let limited = within 50ms { defer { time.sleep(150ms); print \"slept\" }\n    exit 3 }\n  1 }?\n  1 } }\n",
-    }, [_][]const u8{ "", "", "", "slept\n" }) |body, before| {
+        // A stream producer waiting inside nested `try`s is closed on the way out.
+        "stream s() [io] -> Stream[Int] { let t = try { let y = try { yield 1\n  1 }\n  1 } }\ndefer { for i in s() { run sh -c \"exit 5\" } }\n",
+        "stream s() [io] -> Stream[Int] { let t = try { let y = try { yield 1\n  1 }\n  1 } }\nlet a = try { let b = try { for i in s() { exit 3 }\n  1 }\n  1 }\n",
+    }, [_][]const u8{ "", "", "", "slept\n", "", "" }) |body, before| {
         const source = try std.mem.concat(arena, u8, &.{ "defer { print \"cleanup\" }\n", body });
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "exit.xsh", .data = source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "exit.xsh" }, .cwd = .{ .dir = tmp.dir } });
         errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
         try testing.expectEqualStrings(try std.mem.concat(arena, u8, &.{ before, "cleanup\n" }), ran.stdout);
         try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+    }
+}
+
+test "a caller's try takes the failure of a deferred block an exit runs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const command = "proc f() [process, error, io] -> Result[Int, Error] {\n  defer { run sh -c \"exit 4\" }\n  if 1 > 0 { exit 7 }\n  Ok(1)\n}\n";
+    for ([_][]const u8{
+        command ++ "let q = try { let c = f()\n  1 }\nprint (q is Err(_))\n",
+        // A `defer` inside the deferred block does become the Result.
+        "proc f() [process, error, io] -> Result[Int, Error] {\n  defer { if 1 > 0 { defer { run sh -c \"exit 4\" } } }\n  if 1 > 0 { exit 7 }\n  Ok(1)\n}\nlet q = f()\nprint (q is Err(_))\n",
+        // A `within` around the call still ends on time.
+        command ++ "let q = within 100ms { let c = try { let d = f()\n  1 }\n  time.sleep(5s)\n  1 }\nprint (q is Err(_))\n",
+        // The `try` is in a deferred block itself.
+        command ++ "defer { let q = try { let c = f()\n  1 }\n  print (q is Err(_)) }\n",
+    }) |source| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "exit.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "exit.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings("true\n", ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
     }
 }
 
