@@ -2831,7 +2831,6 @@ def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], m
 
 
 GENERIC_TEST_GAP = 'test: FAIL without a diagnostic'
-LOADED_MODULE_PREFIX = re.compile(r'^(?:in loaded module .*?\.xsh: )+')
 
 
 class FrontierFailure(StrEnum):
@@ -3006,7 +3005,8 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
                     end = line.find(UNSUPPORTED_SUFFIX, match.end())
                     if end < 0:
                         continue
-                    label = LOADED_MODULE_PREFIX.sub('', line[match.end():end])
+                    # The fixture directory differs on every run; the module's name does not.
+                    label = re.sub(r'^(in loaded module )/\S*/', r'\1', line[match.end():end])
                 else:
                     label = f'ERR {code}'
                 test_kinds.add(f'test: {label}')
@@ -3699,6 +3699,17 @@ def frontier_evidence_controls(directory: Path, target: str) -> tuple[int, int]:
           and b'timeout detail' in (Path(timeout_entry['evidence']) / 'candidate.stdout').read_bytes())
     print(f'{"ok  " if ok else "FAIL"} control frontier-failure-evidence')
     failures = int(not ok)
+    loaded = fake(directory, 'zxsht-loaded',
+                  'if [ "$1" = check ]; then exit 0; fi\n'
+                  'echo "$2::first ... FAILED"\n'
+                  'echo "err[zxsh.unsupported]: in loaded module /tmp/run.a1/case-1/plugin.xsh: this value is not supported by zxsh yet"\n'
+                  'echo "$2::second ... FAILED"\n'
+                  'echo "err[zxsh.unsupported]: in loaded module /tmp/run.b2/case-2/plugin.xsh: this value is not supported by zxsh yet"\n'
+                  'echo "test result: FAILED. 0 passed; 2 failed; 0 skipped"\nexit 1\n')
+    found = gaps(loaded, Tree(), path, directory / 'loaded')
+    ok = found == ([], ['test: in loaded module plugin.xsh: this value'], False)
+    print(f'{"ok  " if ok else "FAIL"} control frontier-loaded-module-label: {found}')
+    failures += not ok
     failed = {'schema': 1, 'outcome': 'failed'}
     reason = {'kind': 'test_failure', 'failure_kind': 'unsupported'}
     controls = {
@@ -3716,7 +3727,7 @@ def frontier_evidence_controls(directory: Path, target: str) -> tuple[int, int]:
         actual = frontier_failure(event)
         print(f'{"ok  " if actual == expected else "FAIL"} control frontier-failure-{name}: {actual}')
         failures += actual != expected
-    return 1 + len(controls), failures
+    return 2 + len(controls), failures
 
 
 def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int, int]:
@@ -4340,11 +4351,9 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
                          'echo "err[zxsh.unsupported]: \\`a\\` is not supported by zxsh yet"\n'
                          'echo "$2::three ... FAILED"\n'
                          'echo "err: assertion failed: \\"err[check.\\" in output.stderr: err[zxsh.unsupported]: \\`b\\` is not supported by zxsh yet"\n'
-                         'echo "$2::four ... FAILED"\n'
-                         'echo "err[zxsh.unsupported]: in loaded module $PWD/$$/m.xsh: \\`a\\` is not supported by zxsh yet"\n'
                          'echo "$2::two ... ok"\n'
                          'echo "err[ignored]: ignored"\n'
-                         'echo "test result: FAILED. 1 passed; 3 failed; 0 skipped"; exit 1\n'),
+                         'echo "test result: FAILED. 1 passed; 2 failed; 0 skipped"; exit 1\n'),
         'test-leftover': fake(directory, 'test-leftover',
                               'if [ "$1" = check ]; then exit 0; fi\n'
                               'sleep 30 >/dev/null 2>&1 &\n'
