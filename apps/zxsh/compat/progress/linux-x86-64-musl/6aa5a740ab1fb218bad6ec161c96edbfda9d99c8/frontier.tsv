@@ -691,7 +691,7 @@ tests/xsh/binding-defects.xsh	0
 tests/xsh/binding-publication-compact.xsh	0
 tests/xsh/binding-publication-identity.xsh	1	test: FAIL without a diagnostic
 tests/xsh/binding-publication-matrix.xsh	1	test: `xsht profile`
-tests/xsh/binding-publication-readers.xsh	4	test: FAIL without a diagnostic	test: an archive read from a byte stream other than a process's	test: this dynamic module signature	test: this stream yield
+tests/xsh/binding-publication-readers.xsh	4	test: FAIL without a diagnostic	test: an archive read from a byte stream other than a process's	test: in loaded module stream.xsh: this stream yield	test: this dynamic module signature
 tests/xsh/block-parameters.xsh	3	test: FAIL without a diagnostic	test: `with` with `else`	test: this stream producer body
 tests/xsh/block-strings.xsh	0
 tests/xsh/boolean-guards.xsh	0
@@ -934,12 +934,12 @@ tests/xsh/match-else.xsh	1	test: FAIL without a diagnostic
 tests/xsh/match-exhaustive.xsh	0
 tests/xsh/mistakes.xsh	1	test: FAIL without a diagnostic
 tests/xsh/module-command-contracts.xsh	2	test: FAIL without a diagnostic	test: a module function called in command style
-tests/xsh/module-contract-parameters.xsh	8	test: FAIL without a diagnostic	test: `.require` on a statically imported module	test: a function used as a value	test: a module contract with widened parameter types	test: a module type in this position	test: a module used as a value	test: this dynamic module signature	test: this match subject
+tests/xsh/module-contract-parameters.xsh	9	test: FAIL without a diagnostic	test: `.require` on a statically imported module	test: a function used as a value	test: a module contract with widened parameter types	test: a module type in this position	test: a module used as a value	test: in loaded module plugin.xsh: a module type in this position	test: this dynamic module signature	test: this match subject
 tests/xsh/module-contract-types.xsh	11	test: ERR check.unresolved-name	test: FAIL without a diagnostic	test: a module contract with a widened return type	test: a module type in this position	test: a module used as a value	test: calling a stream before stream execution is supported	test: this dynamic module signature	test: this dynamic module value type	test: this match subject	test: this module contract entry	test: this type
 tests/xsh/module-generalized-exports.xsh	1	test: FAIL without a diagnostic
-tests/xsh/module-load-prepared-cache.xsh	8	test: FAIL without a diagnostic	test: prepared image caching	test: this dynamic module initializer	test: this dynamic module signature	test: this match subject	test: this stream binding	test: this stream yield	test: this type
+tests/xsh/module-load-prepared-cache.xsh	8	test: FAIL without a diagnostic	test: in loaded module checked.xsh: this dynamic module initializer	test: prepared image caching	test: this dynamic module signature	test: this match subject	test: this stream binding	test: this stream yield	test: this type
 tests/xsh/module-load-script-arguments.xsh	1	test: FAIL without a diagnostic
-tests/xsh/module-require-match.xsh	4	test: FAIL without a diagnostic	test: a module type in this position	test: a module used as a value	test: this dynamic module initializer
+tests/xsh/module-require-match.xsh	4	test: FAIL without a diagnostic	test: a module type in this position	test: a module used as a value	test: in loaded module plugin.xsh: this dynamic module initializer
 tests/xsh/module-returned-callables.xsh	11	test: ERR check.unresolved-name	test: FAIL without a diagnostic	test: `Next`	test: a function used as a value	test: a module projection outside the checked value exports	test: a module type in this position	test: a recursive callable enum payload	test: calling a local value	test: calling an indexed value	test: this dynamic module signature	test: this match subject
 tests/xsh/named-argument-spreading.xsh	8	ERR check.arity	ERR check.unresolved-name	a named spread in this call	argument spreads to a dynamic module	named argument spreads	this error constructor	this match pattern	this method
 tests/xsh/named-arguments.xsh	0
@@ -1124,7 +1124,7 @@ tests/xsh/stdlib/map.xsh	0
 tests/xsh/stdlib/method_effects.xsh	0
 tests/xsh/stdlib/methods.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/mime.xsh	0
-tests/xsh/stdlib/module.xsh	16	test: ERR check.undefined-name	test: ERR check.unknown-type	test: FAIL without a diagnostic	test: `get` on a module value	test: a function used as a value	test: a generic function used as a value	test: a module type in this position	test: a non-scalar stream item	test: calling an indexed value	test: erasing a typed error or Result	test: this dynamic module initializer	test: this dynamic module signature	test: this dynamic module value type	test: this match subject	test: this module binding	test: this module contract entry
+tests/xsh/stdlib/module.xsh	18	test: ERR check.undefined-name	test: ERR check.unknown-type	test: FAIL without a diagnostic	test: `get` on a module value	test: a function used as a value	test: a generic function used as a value	test: a module type in this position	test: a non-scalar stream item	test: calling an indexed value	test: erasing a typed error or Result	test: in loaded module a.xsh: this dynamic module initializer	test: in loaded module package.xsh: this dynamic module initializer	test: in loaded module shared.xsh: this dynamic module initializer	test: this dynamic module signature	test: this dynamic module value type	test: this match subject	test: this module binding	test: this module contract entry
 tests/xsh/stdlib/module_schema_procedures.xsh	4	test: FAIL without a diagnostic	test: a function used as a value	test: this dynamic module value type	test: this match subject
 tests/xsh/stdlib/net.xsh	0
 tests/xsh/stdlib/net_redirects.xsh	0
