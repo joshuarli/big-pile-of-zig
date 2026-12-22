@@ -110,7 +110,7 @@ launches per mode, CPU ms, then wall ms, then peak RSS MiB:
 | Operation | Rust cold | Rust warm | ZXSH uncached | ZXSH fill | ZXSH warm, verified |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Repomod workflows | 2953 / 2941 / 535 | 151 / 151 / 30 | 1254 / 1283 / 478 | 1626 / 1657 / 492 | 483 / 488 / 178 |
-| Repomod language tags | 3383 / 3367 / 511 | 206 / 208 / 45 | 1309 / 1335 / 478 | 1697 / 1728 / 492 | 540 / 545 / 179 |
+| Repomod language tags | 3383 / 3367 / 511 | 206 / 208 / 45 | 1309 / 1335 / 478 | 1697 / 1728 / 492 | 540 / 545 / 178 |
 | Buildlib paths | 19.1 / 19.4 / 29 | 5.8 / 6.0 / ≤23 | 7.6 / 8.1 / ≤23 | 306 / 308 / ≤23 | 4.2 / 4.7 / ≤23 |
 | Buildlib failed job | 18.4 / 18.6 / 29 | 5.6 / 5.8 / ≤23 | 7.5 / 7.8 / ≤23 | 306 / 308 / ≤23 | 4.6 / 5.2 / ≤23 |
 
