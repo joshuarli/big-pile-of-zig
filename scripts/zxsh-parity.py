@@ -2831,6 +2831,7 @@ def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], m
 
 
 GENERIC_TEST_GAP = 'test: FAIL without a diagnostic'
+LOADED_MODULE_PREFIX = re.compile(r'^(?:in loaded module .*?\.xsh: )+')
 
 
 class FrontierFailure(StrEnum):
@@ -3005,7 +3006,7 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
                     end = line.find(UNSUPPORTED_SUFFIX, match.end())
                     if end < 0:
                         continue
-                    label = line[match.end():end]
+                    label = LOADED_MODULE_PREFIX.sub('', line[match.end():end])
                 else:
                     label = f'ERR {code}'
                 test_kinds.add(f'test: {label}')
@@ -4339,9 +4340,11 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
                          'echo "err[zxsh.unsupported]: \\`a\\` is not supported by zxsh yet"\n'
                          'echo "$2::three ... FAILED"\n'
                          'echo "err: assertion failed: \\"err[check.\\" in output.stderr: err[zxsh.unsupported]: \\`b\\` is not supported by zxsh yet"\n'
+                         'echo "$2::four ... FAILED"\n'
+                         'echo "err[zxsh.unsupported]: in loaded module $PWD/$$/m.xsh: \\`a\\` is not supported by zxsh yet"\n'
                          'echo "$2::two ... ok"\n'
                          'echo "err[ignored]: ignored"\n'
-                         'echo "test result: FAILED. 1 passed; 2 failed; 0 skipped"; exit 1\n'),
+                         'echo "test result: FAILED. 1 passed; 3 failed; 0 skipped"; exit 1\n'),
         'test-leftover': fake(directory, 'test-leftover',
                               'if [ "$1" = check ]; then exit 0; fi\n'
                               'sleep 30 >/dev/null 2>&1 &\n'
