@@ -2059,7 +2059,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const item: ir.Type = if (inst.c == 1) .bytes else .str;
             if (descriptor != .stream or descriptor.stream != item or inst.span == ir.none) return "bad run_stream result";
             const flags: ir.RunFlags = @bitCast(inst.d);
-            if (flags.unused != 0 or flags.duplication != .none or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
+            if (flags.unused != 0 or flags.duplication != .none or flags.redirect_order != 0) return "bad run_stream flags";
+            if (flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run_stream redirection";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len <= flags.trailing()) return "run has no argv";
             return verifyRunOperands(s, args, flags);

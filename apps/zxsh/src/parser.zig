@@ -4669,7 +4669,6 @@ const Parser = struct {
             if (kind == .run and words.items.len != 0) if (redirectOperator(text_all[pos..])) |operator| {
                 const at: Span = .{ .start = pos, .end = pos + operator.len };
                 if (duplication != null) return self.unsupported(at, "combined descriptor redirections");
-                if (self.run_stream_form) return self.unsupported(at, "redirections and pipelines");
                 for (redirects.items) |prior| if (prior.stream == operator.stream) return self.unsupported(at, "redirections and pipelines");
                 pos = at.end;
                 while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;

@@ -1379,11 +1379,18 @@ const ProcessLines = struct {
     pending: std.ArrayList(u8) = .empty,
     start: usize = 0,
     captured: usize = 0,
+    /// The `Bytes` that the child reads as its stdin, and the part still to send.
+    input: []u8 = &.{},
+    unsent: []const u8 = &.{},
     /// `run.stream --bytes`: each pull yields the next stdout chunk.
     bytes: bool = false,
     /// A failed exit XSH reports on the pull after the final unterminated line.
     deferred: ?process.Term = null,
     usage: ?process.Usage = null,
+
+    /// Children of open streams in this process. Their exit statuses must stay
+    /// collectable, so `SIGCHLD` cannot become ignored while any is left.
+    var running: std.atomic.Value(usize) = .init(0);
 };
 
 const ProcessStreamTimeout = struct {
@@ -1411,6 +1418,7 @@ const ProcessStreamTimeout = struct {
 
     io: std.Io,
     when: std.Io.Clock.Timestamp,
+    /// Negative when a redirection took the child's stdout.
     stdout: std.posix.fd_t,
     child: *process.Status,
     state: std.atomic.Value(State) = .init(.watching),
@@ -1424,7 +1432,8 @@ const ProcessStreamTimeout = struct {
                 self.expire();
                 return;
             }
-            if (std.c.poll(@ptrCast(&fd), 1, 0) > 0 and fd.revents & std.posix.POLL.HUP != 0 and self.childExited()) {
+            const closed = self.stdout < 0 or (std.c.poll(@ptrCast(&fd), 1, 0) > 0 and fd.revents & std.posix.POLL.HUP != 0);
+            if (closed and self.childExited()) {
                 const completed_before_deadline = std.Io.Clock.Timestamp.untilNow(self.when, self.io).raw.nanoseconds < 0;
                 if (completed_before_deadline) {
                     _ = self.state.cmpxchgStrong(.watching, .completed, .acq_rel, .acquire);
@@ -1442,7 +1451,7 @@ const ProcessStreamTimeout = struct {
     fn stop(self: *ProcessStreamTimeout) bool {
         _ = self.state.cmpxchgStrong(.watching, .stopped, .acq_rel, .acquire);
         if (self.thread) |thread| thread.join();
-        _ = std.c.close(self.stdout);
+        if (self.stdout >= 0) _ = std.c.close(self.stdout);
         return self.state.load(.acquire) == .expired;
     }
 };
@@ -1897,6 +1906,8 @@ const PropagatedError = struct {
     pulled: bool = false,
     /// The pipeline whose input failed; nothing catches that.
     input: ?u32 = null,
+    /// A child's stream failed, which a script sees as a `ProcessError`.
+    process: bool = false,
 };
 
 const Propagation = struct {
@@ -3351,6 +3362,7 @@ const Machine = struct {
                 .process_lines => |lines| {
                     self.closeProcessLines(stream);
                     lines.pending.deinit(self.heap);
+                    self.heap.free(lines.input);
                     self.heap.free(lines.name);
                     self.heap.destroy(lines);
                 },
@@ -16540,6 +16552,8 @@ const Machine = struct {
                     const message = try std.fmt.allocPrint(scratch, "action must be `ignore` or `default`, found `{s}`", .{action});
                     return self.failureValue(message, "invalid-argument", span);
                 };
+                if (number == .CHLD and handler == std.posix.SIG.IGN and ProcessLines.running.load(.monotonic) != 0)
+                    return self.hostUnit(.BUSY, "process-set-signal-action", null, span);
                 const disposition: std.posix.Sigaction = .{ .handler = .{ .handler = handler }, .mask = std.posix.sigemptyset(), .flags = 0 };
                 return self.hostUnit(std.c.errno(std.c.sigaction(number, &disposition, null)), "process-set-signal-action", null, span);
             },
@@ -19077,7 +19091,6 @@ const Machine = struct {
     }
 
     fn captureProcessFailure(self: *Machine, failure: Failure, base: usize) error{OutOfMemory}!RecoverableError {
-        const types = @import("types.zig");
         var captured: RecoverableError = switch (failure) {
             .stream_exit => |exit| .{
                 .label = "nonzero-exit",
@@ -19103,6 +19116,12 @@ const Machine = struct {
         };
         captured.detail = .fromText(try self.contextMessage(captured.detail.text.bytes, base));
         if (self.host.trace != null) captured.annotations = try self.contextAnnotations(null, base);
+        self.classifyProcessError(&captured);
+        return captured;
+    }
+
+    fn classifyProcessError(self: *const Machine, captured: *RecoverableError) void {
+        const types = @import("types.zig");
         const kind = captured.label.?;
         if (types.processErrorFacet(kind)) |facet| captured.facets.insert(facet);
         for (self.p.types, 0..) |desc, family| {
@@ -19110,7 +19129,6 @@ const Machine = struct {
             captured.error_variant = .{ .family = @enumFromInt(family), .variant = types.processErrorVariant(kind) };
             break;
         }
-        return captured;
     }
 
     fn recoverableResultFailure(self: *Machine, failure: *ResultFailure, base: usize) error{OutOfMemory}!RecoverableError {
@@ -19182,12 +19200,15 @@ const Machine = struct {
                 .errno = @intFromEnum(std.posix.E.NOMEM),
                 .facets = .initOne(@import("types.zig").hostErrorFacet(.NOMEM)),
             },
-            .command, .process => try self.captureProcessFailure(primary, base),
-            .stream_exit => if (pull_owner != null) try self.captureProcessFailure(primary, base) else null,
-            .adapter_error => |failure| if (pull_owner != null or failure.pulled) .{
-                .detail = .fromText(try self.contextMessage(failure.message, base)),
-                .label = failure.kind,
-                .origin = failure.span + 1,
+            .command, .process, .stream_exit => try self.captureProcessFailure(primary, base),
+            .adapter_error => |failure| if (pull_owner != null or failure.pulled) pulled: {
+                var pulled: RecoverableError = .{
+                    .detail = .fromText(try self.contextMessage(failure.message, base)),
+                    .label = failure.kind,
+                    .origin = failure.span + 1,
+                };
+                if (failure.process) self.classifyProcessError(&pulled);
+                break :pulled pulled;
             } else null,
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
@@ -19210,10 +19231,11 @@ const Machine = struct {
         };
         const observed_error: ?RecoverableError = if (observer) |base| switch (primary) {
             .worker_fault => |fault| try self.recoverWorkerFailure(fault, base),
-            .command, .process => if (self.returnsResult(self.frames.items[self.frames.items.len - 1]))
+            .command, .process, .stream_exit => if (self.returnsResult(self.frames.items[self.frames.items.len - 1]))
                 if (recovery == observer) recoverable else try self.captureProcessFailure(primary, base)
             else
                 null,
+            .adapter_error => |failure| if (failure.process and self.returnsResult(self.frames.items[self.frames.items.len - 1])) recoverable else null,
             .assertion => |failure| try self.captureAssertion(failure.info, base),
             .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
             .propagated => |failure| if (failure.kind == .ordinary)
@@ -19480,7 +19502,10 @@ const Machine = struct {
             fault.pulled = true;
             return err;
         }
-        const failed = try self.failureValue(fault.message, fault.kind, fault.span);
+        const failed = if (fault.process)
+            try self.processErrorValue(fault.message, fault.kind, fault.span)
+        else
+            try self.failureValue(fault.message, fault.kind, fault.span);
         defer self.release(failed);
         const propagated = try self.propagatedFailure(failed.result_fail, fault.span, .{ .func = frame.func, .span = frame.call_span });
         self.failure = null;
@@ -24581,6 +24606,9 @@ const Machine = struct {
                 },
                 .run_stream => {
                     try self.runStream(s, inst);
+                    // The child may need its input before the script reads the first item.
+                    const cursor = s[inst.a].stream;
+                    if (cursor.source.process_lines.child.?.stdin != null) try self.feedProcessLines(cursor);
                     if (self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] != .stream) {
                         self.store(&s[inst.a], try self.successValue(share(s[inst.a])));
                     }
@@ -28568,7 +28596,7 @@ const Machine = struct {
         if (observation) |file| try self.notePreparationRefusal(file, argv, inst.span);
         if (!accepted and !status_data) {
             if (accept != null) return switch (status) {
-                .exited => |code| self.rejectedExit(argv[0], code, child.status.usage, inst.span),
+                .exited => |code| self.rejectedExit(argv[0], code, child.status.usage, inst.span, false),
                 .signal => |signal| self.fail(.{ .process = .{ .kind = "signal", .message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ argv[0], signal }), .span = inst.span } }),
                 .exec => unreachable,
             };
@@ -28849,7 +28877,7 @@ const Machine = struct {
     /// As in XSH, the child leads its own process group and takes the
     /// terminal's foreground when the script holds it; lines are read as the
     /// stream is pulled.
-    fn runStream(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+    fn runStream(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
         const io = self.host.io;
         const flags: ir.RunFlags = @bitCast(inst.d);
         const items = self.operands(inst.b);
@@ -28859,6 +28887,9 @@ const Machine = struct {
         const accept = if (flags.accept) try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span) else null;
         const cpu_max = if (flags.cpumax) s[takeOperand(&trailing)] else null;
         if (cpu_max) |value| try self.checkSpawnOperand(value, .cpumax, inst.span);
+        const stdin = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
+        const stdout_path = if (flags.stdout != .none) s[takeOperand(&trailing)].str.bytes else null;
+        const stderr_path = if (flags.stderr != .none) s[takeOperand(&trailing)].str.bytes else null;
         var spliced = std.heap.ArenaAllocator.init(self.heap);
         defer spliced.deinit();
         var argv_items: std.ArrayList([]const u8) = .empty;
@@ -28889,6 +28920,20 @@ const Machine = struct {
             })
         else
             null;
+        const env = if (environment) |*map| map else self.activeEnv();
+        const executable = try self.resolveExec(spliced.allocator(), self.cwd, argv[0], env.get("PATH"));
+        if (executable != .path) {
+            const failure = try execResolutionError(self.arena, executable, argv[0]);
+            return self.fail(.{ .process = .{ .kind = @tagName(failure.kind), .message = failure.message, .span = inst.span, .missing_executable = executable == .not_found } });
+        }
+        const stdin_file = if (flags.stdin == .file) try self.openCommandRedirect(stdin.str.bytes, .none, inst.span, trace_start, argv[0]) else null;
+        defer if (stdin_file) |file| file.close(io);
+        const stdout_file = if (stdout_path) |path| try self.openCommandRedirect(path, flags.stdout, inst.span, trace_start, argv[0]) else null;
+        defer if (stdout_file) |file| file.close(io);
+        const shared = stdout_path != null and stderr_path != null and flags.stdout == flags.stderr and std.mem.eql(u8, stdout_path.?, stderr_path.?);
+        const stderr_file = if (stderr_path != null and !shared) try self.openCommandRedirect(stderr_path.?, flags.stderr, inst.span, trace_start, argv[0]) else null;
+        defer if (stderr_file) |file| file.close(io);
+        if (!collectsChildStatus()) return self.lostCommand(inst.span);
         const foreground = foregroundTerminal();
         const deadline = timeoutDeadline(io, limit);
         var cpu_scope = switch (try self.prepareCpuScope(if (cpu_max) |quota| quota.int else null, .spawn)) {
@@ -28897,14 +28942,14 @@ const Machine = struct {
         };
         defer if (cpu_scope) |*quota| quota.deinit();
         var child = process.Child.spawn(self.host.gpa, io, .{
+            .executable = executable.path,
             .argv = argv,
             .sigpipe_ignored = sigpipeIgnored(),
             .cwd = self.childCwd(),
-            .environ_map = if (environment) |*map| map else self.activeEnv(),
-            .argv0 = .resolved_executable,
-            .stdin = .inherit,
-            .stdout = .pipe,
-            .stderr = .inherit,
+            .environ_map = env,
+            .stdin = if (stdin_file) |file| .{ .file = file } else if (flags.stdin == .bytes) .pipe else .inherit,
+            .stdout = if (stdout_file) |file| .{ .file = file } else .pipe,
+            .stderr = if (if (shared) stdout_file else stderr_file) |file| .{ .file = file } else .inherit,
             .process_group = .new,
             .foreground_tty = foreground,
             .cpu_scope = if (cpu_scope) |*quota| quota else null,
@@ -28920,6 +28965,9 @@ const Machine = struct {
             restoreForeground(foreground);
             child.deinit(io);
         };
+        const input: []u8 = if (flags.stdin == .bytes) try self.heap.dupe(u8, stdin.bytes.bytes) else &.{};
+        errdefer self.heap.free(input);
+        if (child.stdin != null) child.unblockStdin() catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
         const timeout = if (deadline) |when| try self.startProcessStreamTimeout(child, when, inst.span) else null;
         errdefer if (timeout) |watch| {
             _ = watch.stop();
@@ -28946,11 +28994,21 @@ const Machine = struct {
             .timeout = timeout,
             .accept = accept,
             .trace_start = trace_start,
+            .input = input,
+            .unsent = input,
             .bytes = inst.c == 1,
         };
         self.live_process_lines.append(&lines.node);
+        _ = ProcessLines.running.fetchAdd(1, .monotonic);
         owned = false;
         self.store(&s[inst.a], .{ .stream = cursor });
+    }
+
+    /// Whether a child that exits now stays a zombie until this process waits for it.
+    fn collectsChildStatus() bool {
+        var current: std.posix.Sigaction = undefined;
+        if (std.c.errno(std.c.sigaction(.CHLD, null, &current)) != .SUCCESS) return true;
+        return current.handler.handler != std.posix.SIG.IGN and current.flags & std.posix.SA.NOCLDWAIT == 0;
     }
 
     fn restoreForeground(foreground: ?std.Io.File) void {
@@ -28982,6 +29040,7 @@ const Machine = struct {
         lines.child.?.deinit(self.host.io);
         lines.child = null;
         lines.owner.live_process_lines.remove(&lines.node);
+        _ = ProcessLines.running.fetchSub(1, .monotonic);
     }
 
     fn closeLiveProcessLines(self: *Machine) void {
@@ -29005,10 +29064,12 @@ const Machine = struct {
     }
 
     fn startProcessStreamTimeout(self: *Machine, child: process.Child, when: std.Io.Clock.Timestamp, span: u32) (Error || error{Failed})!*ProcessStreamTimeout {
-        const fd = std.c.fcntl(child.stdout.?.handle, std.c.F.DUPFD_CLOEXEC, @as(c_int, 3));
-        const code = std.posix.errno(fd);
+        const fd = if (child.stdout) |stdout| std.c.fcntl(stdout.handle, std.c.F.DUPFD_CLOEXEC, @as(c_int, 3)) else -1;
+        const code: std.posix.E = if (child.stdout == null) .SUCCESS else std.posix.errno(fd);
         if (code != .SUCCESS) return self.fail(.{ .adapter_error = .{ .kind = "io", .message = try osErrorMessage(self.arena, code), .span = span } });
-        errdefer _ = std.c.close(fd);
+        errdefer if (fd >= 0) {
+            _ = std.c.close(fd);
+        };
         const watch = try self.heap.create(ProcessStreamTimeout);
         errdefer self.heap.destroy(watch);
         watch.* = .{ .io = self.host.io, .when = when, .stdout = fd, .child = child.status };
@@ -29095,13 +29156,18 @@ const Machine = struct {
                 lines.start = 0;
             }
             try lines.pending.ensureUnusedCapacity(self.heap, 8192);
-            var fds = [_]std.posix.pollfd{.{ .fd = stdout.handle, .events = std.posix.POLL.IN, .revents = 0 }};
+            var fds = [_]std.posix.pollfd{
+                .{ .fd = stdout.handle, .events = std.posix.POLL.IN, .revents = 0 },
+                .{ .fd = if (lines.child.?.stdin) |stdin| stdin.handle else -1, .events = std.posix.POLL.OUT, .revents = 0 },
+            };
             const ready = std.c.poll(&fds, fds.len, try self.processLineWait(cursor));
             const polled = std.posix.errno(ready);
             if (ready == 0 or polled == .INTR) continue;
+            if (polled == .SUCCESS and fds[1].revents != 0) try self.feedProcessLines(cursor);
+            if (polled == .SUCCESS and fds[0].revents == 0) continue;
             if (polled != .SUCCESS) {
                 self.closeProcessLines(cursor);
-                return self.fail(.{ .adapter_error = .{ .kind = "io", .message = @tagName(polled), .span = cursor.origin } });
+                return self.fail(.{ .adapter_error = .{ .process = true, .kind = "io", .message = @tagName(polled), .span = cursor.origin } });
             }
             const count = stdout.readStreaming(io, &.{lines.pending.unusedCapacitySlice()}) catch |err| switch (err) {
                 error.EndOfStream => {
@@ -29115,27 +29181,33 @@ const Machine = struct {
                 },
                 else => {
                     self.closeProcessLines(cursor);
-                    return self.fail(.{ .adapter_error = .{ .kind = "io", .message = @errorName(err), .span = cursor.origin } });
+                    return self.fail(.{ .adapter_error = .{ .process = true, .kind = "io", .message = @errorName(err), .span = cursor.origin } });
                 },
             };
             lines.captured += count;
             if (lines.captured > capture_limit) {
                 self.closeProcessLines(cursor);
-                return self.fail(.{ .adapter_error = .{ .kind = "capture-limit", .message = "streamed stdout exceeded the capture limit", .span = cursor.origin } });
+                return self.fail(.{ .adapter_error = .{ .process = true, .kind = "capture-limit", .message = "streamed stdout exceeded the capture limit", .span = cursor.origin } });
             }
             lines.pending.items.len += count;
         }
-        var child = lines.child orelse {
+        if (lines.child == null) {
             self.closeProcessLines(cursor);
             return .none;
-        };
+        }
+        while (lines.child.?.stdin) |stdin| {
+            if (lines.child.?.wait(io, .{ .duration = .{ .raw = .zero, .clock = .awake } }) catch null != null) break;
+            var fds = [_]std.posix.pollfd{.{ .fd = stdin.handle, .events = std.posix.POLL.OUT, .revents = 0 }};
+            if (std.c.poll(&fds, fds.len, try self.processLineWait(cursor)) > 0) try self.feedProcessLines(cursor);
+        }
+        var child = lines.child.?;
         const term = while (true) {
             const timeout: std.Io.Timeout = .{
                 .duration = .{ .raw = .fromMilliseconds(try self.processLineWait(cursor)), .clock = .awake },
             };
             if (child.wait(io, timeout) catch |err| {
                 self.closeProcessLines(cursor);
-                return self.fail(.{ .adapter_error = .{ .kind = "io", .message = @errorName(err), .span = cursor.origin } });
+                return self.fail(.{ .adapter_error = .{ .process = true, .kind = "io", .message = @errorName(err), .span = cursor.origin } });
             }) |term| break term;
         };
         const expired = self.stopProcessStreamTimeout(lines);
@@ -29163,7 +29235,7 @@ const Machine = struct {
         }
         if (lost) {
             self.closeProcessLines(cursor);
-            return self.fail(.{ .adapter_error = .{ .kind = "io", .message = try osErrorMessage(self.arena, .CHILD), .span = cursor.origin } });
+            return self.fail(.{ .adapter_error = .{ .process = true, .kind = "io", .message = try osErrorMessage(self.arena, .CHILD), .span = cursor.origin } });
         }
         const rest = lines.pending.items[lines.start..];
         lines.start = lines.pending.items.len;
@@ -29184,9 +29256,18 @@ const Machine = struct {
         return .none;
     }
 
+    fn feedProcessLines(self: *Machine, cursor: *StreamCursor) (Error || error{Failed})!void {
+        const lines = cursor.source.process_lines;
+        lines.unsent = lines.child.?.feedStdin(self.host.io, lines.unsent) catch |err| {
+            self.closeProcessLines(cursor);
+            if (err == error.Canceled) return error.Canceled;
+            return self.fail(.{ .adapter_error = .{ .process = true, .kind = "io", .message = @errorName(err), .span = cursor.origin } });
+        };
+    }
+
     fn signalFailure(self: *Machine, signal: u8, span: u32) Error!Failure {
         const message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{signal});
-        return .{ .adapter_error = .{ .kind = "canceled", .message = message, .span = span } };
+        return .{ .adapter_error = .{ .process = true, .kind = "canceled", .message = message, .span = span } };
     }
 
     fn captureFailureSignal(self: *Machine, span: u32) Error!CleanupFailure {
@@ -29198,7 +29279,7 @@ const Machine = struct {
     fn processLine(self: *Machine, cursor: *StreamCursor, line: []const u8) (Error || error{Failed})!Slot {
         if (!std.unicode.utf8ValidateSlice(line)) {
             self.closeProcessLines(cursor);
-            return self.fail(.{ .adapter_error = .{ .kind = "invalid-utf8", .message = "streamed stdout was not valid UTF-8", .span = cursor.origin } });
+            return self.fail(.{ .adapter_error = .{ .process = true, .kind = "invalid-utf8", .message = "streamed stdout was not valid UTF-8", .span = cursor.origin } });
         }
         return self.ownStr(try self.heap.dupe(u8, line));
     }
@@ -29206,8 +29287,9 @@ const Machine = struct {
     fn processStreamFailed(self: *Machine, lines: *const ProcessLines, term: process.Term, span: u32) (Error || error{Failed}) {
         const kept = try self.arena.dupe(u8, lines.name);
         return switch (term) {
-            .exited => |code| if (lines.accept != null) self.rejectedExit(kept, code, lines.usage, span) else self.fail(.{ .stream_exit = .{ .name = kept, .code = code, .span = span, .usage = lines.usage } }),
+            .exited => |code| if (lines.accept != null) self.rejectedExit(kept, code, lines.usage, span, self.streamFailureNeedsExcerpt()) else self.fail(.{ .stream_exit = .{ .name = kept, .code = code, .span = span, .usage = lines.usage } }),
             .signal, .stopped => |signal| self.fail(.{ .adapter_error = .{
+                .process = true,
                 .kind = "signal",
                 .message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ kept, signal }),
                 .span = span,
@@ -29215,11 +29297,12 @@ const Machine = struct {
         };
     }
 
-    fn rejectedExit(self: *Machine, name: []const u8, code: u32, usage: ?process.Usage, span: u32) (Error || error{Failed}) {
+    fn rejectedExit(self: *Machine, name: []const u8, code: u32, usage: ?process.Usage, span: u32, show_detail: bool) (Error || error{Failed}) {
         return self.fail(.{ .process = .{
             .kind = "unexpected-exit",
             .message = try std.fmt.allocPrint(self.arena, "`{s}` exited with unaccepted status {d}", .{ name, code }),
             .span = span,
+            .show_detail = show_detail,
             .status = .{ .exited = code },
             .usage = usage,
         } });
