@@ -7,13 +7,13 @@ Consolidation resumed 2026-12-22. ZXSH targets `6aa5a740` on native Linux x86-64
 Two results are tracked separately. Neither implies the other.
 
 - **Native ratchet promotion: done.** The committed Linux baseline protects **16,591 / 17,829** outcomes, promoted from two agreeing native runs of `b59c8892`. Those runs had 1,236 unsupported outcomes, no differences and 29 cases that the host could not measure. The baseline says which native outcomes may not regress. The frontier was regenerated at `f08f543d`, which merges `main` at `0abb5aae` with these records (581 gaps). A native run there lost no protected case, matched 67 cases that are not promoted yet and had 13 differences, all in cases that were unsupported in the baseline runs.
-- **Full release qualification: done at `a181c6c5`.** That is `b59c8892` plus the two record files, and its three gate binaries are byte-identical to the ones built there. The complete `zxsh-qualify` gate passed, then unchanged Buildlib and all 1,396 Repomod cases passed on the unpacked artifact. It qualifies that revision only, not later commits on `main`. 27 protected cases were not measured, because the host lacks [features they need](commands.md), and stay protected. The release notes list them. The new artifact is not published yet, so the published [Linux trial](zxsh-experimental.md) is still `9a0a858d`.
+- **Full release qualification: done at `a181c6c5`.** That is `b59c8892` plus the two record files, and its three gate binaries are byte-identical to the ones built there. The complete `zxsh-qualify` gate passed, then unchanged Buildlib and all 1,396 Repomod cases passed on the unpacked artifact. It qualifies that revision only, not later commits on `main`. 27 protected cases were not measured, because the host lacks [features they need](commands.md), and stay protected. The release notes list them. That artifact is the published [Linux trial](zxsh-experimental.md).
 
-**On `main` since the baseline runs, and not in the qualified artifact:** `xsht lint` and `fmt` no longer stop on one-argument map types and `else if let` (#106), the unix calls that PID 1 programs use (#107), typed scopes that never complete and `Status.usage` (#111), loop bodies that run as their pipeline produces each item (#115), signals that stop a script even inside `try` and exits that leave a `try` past a failing `defer` (#117, merged after the runs at `f08f543d`), cheaper checking and lowering (#110, #113), a cheaper size check for regex patterns (#118, merged after the runs at `f08f543d`), and a prepared cache that loads only what the selected command can run (#109) and stores smaller entries (#114, #116). Caching stays opt-in, and every prepared-cache hit is still verified independently.
+**On `main` since the baseline runs, and not in the qualified artifact:** `xsht lint` and `fmt` no longer stop on one-argument map types and `else if let` (#106), the unix calls that PID 1 programs use (#107), typed scopes that never complete and `Status.usage` (#111), loop bodies that run as their pipeline produces each item (#115), signals that stop a script even inside `try` and exits that leave a `try` past a failing `defer` (#117, merged after the runs at `f08f543d`), cheaper checking and lowering (#110, #113), a cheaper size check for regex patterns (#118, merged after the runs at `f08f543d`), direct path existence checks (#119, also merged after those runs), and a prepared cache that loads only what the selected command can run (#109) and stores smaller entries (#114, #116). Caching stays opt-in, and every prepared-cache hit is still verified independently.
 
 **Next:**
 
-1. Publish the artifact qualified at `a181c6c5`, then try it on real fleet work in isolated copies.
+1. Try the published `a181c6c5` build on real fleet work, in isolated copies.
 2. Choose the next performance target from a fresh profile. In the [comparison at `b59c8892`](zxsh-fleet.md#cache-modes-at-the-release-source-2026-12-22), type checking is the largest uncached stage. A warm verified run takes 1.01 times the CPU of warm Rust over the four operations.
 3. Continue semantic closure on the check-blocked files, highest fan-out first.
 
@@ -165,7 +165,7 @@ Then run the [integration gate](commands.md). If a cleanup tool deletes the refe
 
 ### Experimental Linux delivery
 
-The [opt-in Linux prerelease](zxsh-experimental.md) at `9a0a858d` keeps
+The [opt-in Linux prerelease](zxsh-experimental.md) at `a181c6c5` keeps
 Rust as the production default. See the [production comparison](zxsh-fleet.md)
 for cold and warm results. The Linux baseline on `main` protects 16,591 of
 17,829 outcomes, with 1,236 unsupported.
