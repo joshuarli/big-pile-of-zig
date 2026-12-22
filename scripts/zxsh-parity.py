@@ -1980,6 +1980,9 @@ LINUX_ENVIRONMENT_FAILURES = {
     'tests/xsh/stdlib/mime.xsh::test_mime_lookup_path_tries_longest_suffix_first':
         ('assertion failed: (mime.lookup_path(p"a/b/package.tgz") ?? missing_info()).mime == "application/tar+gzip"',
          'host /etc/mime.types overrides the built-in .tgz type'),
+    'formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home':
+        ('bwrap: No permissions to create a new namespace',
+         'the fixture requires unprivileged user namespace support for bwrap'),
 }
 
 NC_DATAGRAM_CASE = NC_NATIVE_FILE + '::test_nc_unix_datagram_listener_answers_a_client'
@@ -2407,7 +2410,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         reference_time += spent
         for verdict in verdicts.values():
             counts[verdict] += 1
-        as_recorded.update(case_id for case_id, verdict in verdicts.items() if verdict in ('passed', 'skipped'))
+        as_recorded.update(case_id for case_id, verdict in verdicts.items()
+                           if verdict in ('passed', 'skipped') and live_outcomes.get(case_id) != 'failed')
         bad = [v for v in verdicts.values() if v in ('differ', 'rejected', 'missing', 'extra', 'spurious')]
         outcome = Outcome('match' if not bad else 'differ',
                           [f'{case_id}: {verdict}' for case_id, verdict in sorted(verdicts.items())
@@ -2611,6 +2615,7 @@ def read_lines(path: Path) -> list[str]:
 def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str, str]], baseline: set[str],
                   *, initial: bool = False) -> set[str]:
     previous = None
+    matched_failures = None
     finished = None
     for run in runs:
         if any(run[key] != value for key, value in expected.items()):
@@ -2624,6 +2629,7 @@ def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str
         counts = dict.fromkeys(('passed', 'skipped', 'unsupported', 'differ', 'rejected', 'spurious',
                                 'needs_environment', 'upstream_race', 'not_ratcheted', 'missing', 'extra'), 0)
         files = {f'native/{path}': tests for path, tests in recorded.items()}
+        run_matched_failures = set()
         for case in run['cases']:
             tests = files.pop(case['id'], None)
             if tests is None:
@@ -2636,7 +2642,9 @@ def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str
                     raise ValueError(f'invalid verdict for {key}')
                 if verdict in ('passed', 'skipped') and verdict != tests[key]:
                     live = case.get('recorded_failures_in_reference_now', {}).get(key)
-                    if live != verdict or not live_reference_needed(key, tests[key], 'differ', {'outcome': verdict}, LINUX):
+                    if tests[key] == 'failed' and live == 'failed':
+                        run_matched_failures.add(key)
+                    elif live != verdict or not live_reference_needed(key, tests[key], 'differ', {'outcome': verdict}, LINUX):
                         raise ValueError(f'unverified live outcome for {key}')
                 counts[verdict] += 1
                 verdicts[key] = verdict
@@ -2651,10 +2659,13 @@ def promotion_ids(runs: list[dict], expected: dict, recorded: dict[str, dict[str
             raise ValueError('need a complete native gain without losses or slow reference cases')
         if previous is not None and verdicts != previous:
             raise ValueError('native runs disagree')
+        if matched_failures is not None and run_matched_failures != matched_failures:
+            raise ValueError('native runs disagree on live failure outcomes')
         previous = verdicts
+        matched_failures = run_matched_failures
     if len(runs) != 2 or not previous:
         raise ValueError('need two complete native receipts')
-    ids = {key for key, verdict in previous.items() if verdict in ('passed', 'skipped')}
+    ids = {key for key, verdict in previous.items() if verdict in ('passed', 'skipped')} - matched_failures
     if not baseline or not baseline < ids:
         raise ValueError('promotion must strictly extend the committed baseline')
     return ids
@@ -4500,6 +4511,18 @@ def promotion_controls(directory: Path) -> dict:
 
     controls = {'promotion-mixed': (check(second), {'f::a', 'f::b'}),
                 'promotion-lost': (check(second, 'old::id'), set())}
+    failed_recorded = {'f': {'f::a': 'passed', 'f::b': 'skipped', 'f::c': 'failed'}}
+    failed_counts = dict(counts, tests=3, passed=2, skipped=1, differ=0, spurious=0)
+    failed_case = {'id': 'native/f', 'verdict': 'match', 'tests': {'f::a': 'passed', 'f::b': 'skipped', 'f::c': 'passed'}}
+    failed_first = dict(expected, run='20260101T000000Z-native-1', finished='2026-01-01T00:01:00+00:00',
+                        cases=[dict(failed_case, recorded_failures_in_reference_now={'f::c': 'failed'})], counts=failed_counts)
+    failed_second = dict(failed_first, run='20260101T000200Z-native-2', finished='2026-01-01T00:03:00+00:00')
+    controls['promotion-recorded-failure'] = (
+        promotion_ids([failed_first, failed_second], expected, failed_recorded, {'f::a'}), {'f::a', 'f::b'})
+    live_pass_first = dict(failed_first, cases=[dict(failed_case, recorded_failures_in_reference_now={'f::c': 'passed'})])
+    live_pass_second = dict(live_pass_first, run='20260101T000200Z-native-2', finished='2026-01-01T00:03:00+00:00')
+    controls['promotion-live-pass'] = (
+        promotion_ids([live_pass_first, live_pass_second], expected, failed_recorded, {'f::a'}), {'f::a', 'f::b', 'f::c'})
     prior = directory / 'history' / 'prior' / 'passing.txt'
     prior.parent.mkdir(parents=True)
     prior.write_text('f::a\nretired::test\n', encoding='utf-8')
