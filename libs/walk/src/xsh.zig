@@ -56,6 +56,7 @@ pub const Diagnostic = struct {
     kind: DiagnosticKind = .read,
     path: []const u8 = &.{},
     message: []const u8 = &.{},
+    cause: ?anyerror = null,
 };
 
 pub const WalkError = Allocator.Error || error{
@@ -131,6 +132,8 @@ pub const Walker = struct {
     /// Path of the entry `next` last returned; freed by the following call.
     current: ?[]const u8 = null,
     diagnostic: Diagnostic = .{},
+    /// A directory that would not open fails after its own entry is returned.
+    unopened: bool = false,
 
     pub fn init(
         backing: Allocator,
@@ -294,6 +297,7 @@ pub const Walker = struct {
             .kind = kind,
             .path = try self.arena.allocator().dupe(u8, path),
             .message = @errorName(err),
+            .cause = err,
         };
     }
 
@@ -379,6 +383,7 @@ pub const Walker = struct {
             };
         }
         while (self.stack.items.len != 0) {
+            if (self.unopened) return error.DescendFailed;
             const frame = &self.stack.items[self.stack.items.len - 1];
             const item = self.pull(frame, io) catch |err| {
                 try self.fail(.read, frame.rel, err);
@@ -405,8 +410,9 @@ pub const Walker = struct {
             if (is_dir and self.options.skip_git_dir and self.options.sources.gitignore and std.mem.eql(u8, name, ".git")) continue;
             if (is_dir) {
                 self.push(backing, io, rel) catch |err| {
+                    if (err == error.OutOfMemory) return error.OutOfMemory;
                     try self.fail(.open, rel, err);
-                    return error.DescendFailed;
+                    self.unopened = true;
                 };
             }
             self.next_index += 1;

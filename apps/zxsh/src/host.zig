@@ -179,6 +179,12 @@ pub const Call = enum(u32) {
     path_with_ext,
     fs_files,
     fs_walk,
+    fs_dirs,
+    fs_lock_identity,
+    fs_install_as,
+    fs_remove_manifest,
+    fs_user_root,
+    fs_project_root,
     status_signal_number,
     env_bool,
     dns_lookup,
@@ -819,7 +825,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -917,7 +923,7 @@ pub const Signature = struct {
 /// ends the program there.
 pub fn streamCall(call: Call) bool {
     return switch (call) {
-        .fs_files, .fs_children, .fs_walk, .linux_open_files, .process_threads, .process_port, .process_ports => true,
+        .fs_files, .fs_children, .fs_walk, .fs_dirs, .linux_open_files, .process_threads, .process_port, .process_ports => true,
         else => false,
     };
 }
@@ -942,6 +948,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .fs_unlock = .{ .owner = .module, .module = "fs", .name = "unlock", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "lock", .arg = .fs_lock },
     } },
+    .fs_lock_identity = .{ .owner = .module, .module = "fs", .name = "lock_identity", .output = .file_identity, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "lock", .arg = .fs_lock }} },
     .fs_rewrite_locked = .{ .owner = .module, .module = "fs", .name = "rewrite_locked", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "lock", .arg = .fs_lock },
         .{ .name = "data", .arg = .bytes },
@@ -1158,8 +1165,8 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "dest_root", .arg = .fs_root },
         .{ .name = "dest", .arg = .rel_path },
         .{ .name = "mode", .arg = .int },
-        .{ .name = "overwrite", .arg = .bool, .optional = true },
         .{ .name = "parents", .arg = .bool, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
     .fs_root_install_file_sha256 = .{ .owner = .module, .module = "fs", .name = "root_install_file_sha256", .output = .digest, .effects = fs, .params = &.{
         .{ .name = "source_root", .arg = .fs_root },
@@ -1167,8 +1174,8 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "dest_root", .arg = .fs_root },
         .{ .name = "dest", .arg = .rel_path },
         .{ .name = "mode", .arg = .int },
-        .{ .name = "overwrite", .arg = .bool, .optional = true },
         .{ .name = "parents", .arg = .bool, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
     .fs_sync = .{ .owner = .module, .module = "fs", .name = "sync", .output = .unit, .effects = fs, .params = &.{} },
     .fs_mounts = .{ .owner = .module, .module = "fs", .name = "mounts", .output = .mounts, .effects = fs, .params = &.{} },
@@ -1981,6 +1988,34 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "stat", .arg = .bool, .optional = true },
         .{ .name = "exts", .arg = .str_list, .optional = true },
         .{ .name = "hidden", .arg = .bool, .optional = true },
+    } },
+    .fs_dirs = .{ .owner = .module, .module = "fs", .name = "dirs", .output = .directory_entries, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "gitignore", .arg = .bool, .optional = true },
+        .{ .name = "stat", .arg = .bool, .optional = true },
+        .{ .name = "hidden", .arg = .bool, .optional = true },
+    } },
+    .fs_install_as = .{ .owner = .module, .module = "fs", .name = "install_as", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "mode", .arg = .int },
+        .{ .name = "owner", .arg = .user_record },
+        .{ .name = "group", .arg = .group_record },
+        .{ .name = "parents", .arg = .bool, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .fs_remove_manifest = .{ .owner = .module, .module = "fs", .name = "remove_manifest", .output = .removed_manifest, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "root", .arg = .path },
+        .{ .name = "manifest", .arg = .path_list },
+        .{ .name = "missing_ok", .arg = .bool, .optional = true },
+        .{ .name = "prune_dirs", .arg = .bool, .optional = true },
+    } },
+    .fs_user_root = .{ .owner = .module, .module = "fs", .name = "user_root", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "kind", .arg = .str }} },
+    .fs_project_root = .{ .owner = .module, .module = "fs", .name = "project_root", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "kind", .arg = .str },
+        .{ .name = "qualifier", .arg = .str },
+        .{ .name = "organization", .arg = .str },
+        .{ .name = "application", .arg = .str },
     } },
     .fs_walk = .{ .owner = .module, .module = "fs", .name = "walk", .output = .directory_entries, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -3343,6 +3378,17 @@ pub const copy_tree_fields = [_]ShapeField{
     .{ .name = "symlinks", .item = .int },
 };
 
+const file_identity_fields = [_]ShapeField{
+    .{ .name = "dev", .item = .int },
+    .{ .name = "ino", .item = .int },
+};
+
+pub const removed_manifest_fields = [_]ShapeField{
+    .{ .name = "missing", .item = .int },
+    .{ .name = "pruned_dirs", .item = .int },
+    .{ .name = "removed", .item = .int },
+};
+
 pub const filesystem_stats_fields = [_]ShapeField{
     .{ .name = "available_1k", .item = .int },
     .{ .name = "blocks_1k", .item = .int },
@@ -3883,6 +3929,8 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .uname => shapeType(&uname_fields, table, arena),
         .path_limits => shapeType(&path_limits_fields, table, arena),
         .copy_tree => shapeType(&copy_tree_fields, table, arena),
+        .removed_manifest => shapeType(&removed_manifest_fields, table, arena),
+        .file_identity => shapeType(&file_identity_fields, table, arena),
         .statvfs => shapeType(&statvfs_fields, table, arena),
         .filesystem_stats => shapeType(&filesystem_stats_fields, table, arena),
         .copy_file => copyFileType(table, arena),
@@ -4021,6 +4069,8 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .uname => matchesShape(&uname_fields, view, ty),
         .path_limits => matchesShape(&path_limits_fields, view, ty),
         .copy_tree => matchesShape(&copy_tree_fields, view, ty),
+        .removed_manifest => matchesShape(&removed_manifest_fields, view, ty),
+        .file_identity => matchesShape(&file_identity_fields, view, ty),
         .statvfs => matchesShape(&statvfs_fields, view, ty),
         .filesystem_stats => matchesShape(&filesystem_stats_fields, view, ty),
         .copy_file => matchesCopyFile(view, ty),

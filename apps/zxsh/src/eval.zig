@@ -32,6 +32,7 @@ const archive_create = @import("archive_create.zig");
 const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
 const host_partitions = @import("host_partitions.zig");
+const host_user_dirs = @import("host_user_dirs.zig");
 const host_namespace = @import("host_namespace.zig");
 const host_identity = @import("host_identity.zig");
 const host_accounts = @import("host_accounts.zig");
@@ -7600,7 +7601,8 @@ const Machine = struct {
     }
 
     fn rootInstallFile(self: *Machine, args: HostOperands, span: u32, want_digest: bool) (Error || error{Failed})!Slot {
-        const kind = if (want_digest) "fs-root-install-file-sha256" else "fs-root-install-file";
+        const io = self.host.io;
+        const kind = "fs-root-install";
         const source_resource = args.get(0).?.fs_root;
         const dest_resource = args.get(2).?.fs_root;
         const source_root = source_resource.root orelse return self.inactiveRoot(span);
@@ -7610,45 +7612,45 @@ const Machine = struct {
         const mode: std.posix.mode_t = @intCast(raw_mode);
         const source_path = args.path(1);
         const dest_path = args.path(3);
-        const overwrite = args.flag(5, false);
-        const source = source_root.openFile(source_path) catch |err| return self.rootFileFailure(kind, err, span);
-        defer source.close(self.host.io);
+        const parents = args.flag(5, true);
+        const overwrite = args.flag(6, false);
+        const source = switch (rootfs.confine.openObservation(source_root.fd, source_path, .read)) {
+            .fd => |fd| fd,
+            .invalid_path => return self.failureValue("rooted path cannot escape the root", kind, span),
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(source);
         if (rootLeaf(dest_path)) |leaf| {
-            if (!std.mem.eql(u8, leaf.parent, ".")) {
+            if (parents and !std.mem.eql(u8, leaf.parent, ".")) {
                 if (try self.makeRootDirs(dest_root.fd, leaf.parent, null, kind, span)) |failure| return failure;
             }
         }
-        const dest_c = std.posix.toPosixPath(dest_path) catch return self.hostFailure(kind, null, .NAMETOOLONG, span);
-        const dest_fd = rootfs.confine.open(dest_root.fd, dest_path, if (overwrite) .write else .create_new, mode, true) catch |err| return self.rootFileFailure(kind, err, span);
-        defer _ = std.c.close(dest_fd);
-        const chmod_code = std.posix.errno(std.c.fchmod(dest_fd, mode));
-        if (chmod_code != .SUCCESS) return self.hostFailure(kind, null, chmod_code, span);
+        const dest = switch (try self.openRootEntry(dest_root.fd, dest_path, kind, span)) {
+            .failure => |failure| return failure,
+            .entry => |entry| entry,
+        };
+        defer _ = std.c.close(dest.parent);
+        // Staged beside the destination: a failed copy leaves the prior file.
+        const parent: std.Io.Dir = .{ .handle = dest.parent };
+        var staged = parent.createFileAtomic(io, std.mem.sliceTo(&dest.name, 0), .{ .replace = overwrite, .permissions = .fromMode(0o600) }) catch |err| return self.rootFileFailure(kind, err, span);
+        defer staged.deinit(io);
+        const output = staged.file.handle;
         var hasher = std.crypto.hash.sha2.Sha256.init(.{});
         var buffer: [8192]u8 = undefined;
         while (true) {
             try self.checkTestDeadline();
-            const count = std.posix.system.read(source.handle, &buffer, buffer.len);
+            const count = std.posix.system.read(source, &buffer, buffer.len);
             const code = std.posix.errno(count);
             if (code == .INTR) continue;
-            if (code != .SUCCESS) {
-                _ = std.c.unlinkat(dest_root.fd, &dest_c, 0);
-                return self.hostFailure(kind, null, code, span);
-            }
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
             if (count == 0) break;
             const chunk = buffer[0..@intCast(count)];
             hasher.update(chunk);
-            var written: usize = 0;
-            while (written < chunk.len) {
-                const put = std.posix.system.write(dest_fd, chunk[written..].ptr, chunk.len - written);
-                const put_code = std.posix.errno(put);
-                if (put_code == .INTR) continue;
-                if (put_code != .SUCCESS) {
-                    _ = std.c.unlinkat(dest_root.fd, &dest_c, 0);
-                    return self.hostFailure(kind, null, put_code, span);
-                }
-                written += @intCast(put);
-            }
+            if (writeAllFd(output, chunk)) |failure| return self.writeFailure(failure, kind, span);
         }
+        const chmod_code = std.posix.errno(std.c.fchmod(output, mode));
+        if (chmod_code != .SUCCESS) return self.hostFailure(kind, null, chmod_code, span);
+        (if (overwrite) staged.replace(io) else staged.link(io)) catch |err| return self.rootFileFailure(kind, err, span);
         if (!want_digest) return self.successValue(.unit);
         var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
         hasher.final(&digest);
@@ -8138,7 +8140,7 @@ const Machine = struct {
                 root.rename(self.host.io, path, args.path(2), args.flag(3, false)) catch |err| return self.rootFileFailure("fs-root-rename", err, span);
                 return .{ .result_ok = null };
             },
-            .root_read_bytes => {
+            .root_read_bytes, .root_read_text => {
                 const kind = "fs-root-read";
                 const fd = switch (rootfs.confine.openObservation(root.fd, path, .read)) {
                     .fd => |fd| fd,
@@ -8157,16 +8159,11 @@ const Machine = struct {
                     if (count == 0) break;
                     try bytes.appendSlice(self.heap, chunk[0..@intCast(count)]);
                 }
-                return self.successValue(.{ .bytes = (try self.ownStr(try bytes.toOwnedSlice(self.heap))).str });
-            },
-            .root_read_text => {
-                const bytes = root.readAlloc(self.host.io, self.heap, path, std.math.maxInt(usize)) catch |err| return self.rootFileFailure("fs-root-read", err, span);
-                if (!std.unicode.utf8ValidateSlice(bytes)) {
-                    const offset = invalidUtf8Offset(bytes);
-                    self.heap.free(bytes);
-                    return self.failureValue(try std.fmt.allocPrint(self.arena, "file is not valid UTF-8 at byte {d}", .{offset}), "invalid-utf8", span);
+                if (call == .root_read_text and !std.unicode.utf8ValidateSlice(bytes.items)) {
+                    return self.failureValue(try std.fmt.allocPrint(self.arena, "file is not valid UTF-8 at byte {d}", .{invalidUtf8Offset(bytes.items)}), "invalid-utf8", span);
                 }
-                return self.successValue(try self.ownStr(bytes));
+                const data = try self.ownStr(try bytes.toOwnedSlice(self.heap));
+                return self.successValue(if (call == .root_read_text) data else .{ .bytes = data.str });
             },
             .root_write => {
                 const value = args.get(2).?;
@@ -8233,6 +8230,14 @@ const Machine = struct {
         defer _ = std.c.close(entry.value);
         self.forgetResource(.{ .fs_lock = lock });
         return self.hostUnit(std.posix.errno(std.c.flock(entry.value, std.posix.LOCK.UN)), "fs-lock", null, span);
+    }
+
+    fn lockIdentity(self: *Machine, lock: FsLock, result_type: ir.Type, span: u32) Error!Slot {
+        const fd = if (lock.owner == self.lock_owner) self.locks.get(lock.id) else null;
+        return switch (hostStat(fd orelse return self.failureValue("lock handle is not active", "fs-lock", span), null, false)) {
+            .stat => |stat| self.rootObservationRecord(result_type, &.{ .{ .int = stat.dev }, .{ .int = stat.ino } }),
+            .errno => |code| self.hostFailure("fs-lock", null, code, span),
+        };
     }
 
     fn rewriteLockedFile(self: *Machine, lock: FsLock, data: []const u8, span: u32) Error!Slot {
@@ -8904,7 +8909,7 @@ const Machine = struct {
     const CopyInput = union(enum) { regular: i64, fifo, device };
     const CopyAttempts = struct { reflink: ?std.posix.E = null, offload: ?std.posix.E = null };
 
-    fn installFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || CopyError)!Slot {
+    fn installFile(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || CopyError)!Slot {
         const kind = "fs-install";
         const source = try self.hostPath(scratch, args.path(0));
         const dest = try self.hostPath(scratch, args.path(1));
@@ -8914,7 +8919,9 @@ const Machine = struct {
         }
         const mode = args.int(2);
         if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", kind, span);
-        const overwrite = args.flag(4, false);
+        const owned = call == .fs_install_as;
+        const parents = args.flag(if (owned) 5 else 3, true);
+        const overwrite = args.flag(if (owned) 6 else 4, false);
         switch (hostStat(-1, dest, false)) {
             .stat => |stat| {
                 if (stat.mode & std.posix.S.IFMT == std.posix.S.IFLNK) return self.failureValue("destination is a symlink", kind, span);
@@ -8924,7 +8931,7 @@ const Machine = struct {
         }
         const io = self.host.io;
         const root = std.Io.Dir.cwd();
-        if (args.flag(3, true)) if (std.fs.path.dirname(dest)) |parent| {
+        if (parents) if (std.fs.path.dirname(dest)) |parent| {
             root.createDirPath(io, parent) catch |err| return self.installFileError(kind, err, span);
         };
         const input = switch (hostOpen(source, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
@@ -8940,10 +8947,136 @@ const Machine = struct {
         }
         const code = std.posix.errno(std.c.fchmod(file.file.handle, @intCast(mode)));
         if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        if (owned) {
+            if (try self.ownInstalled(file.file.handle, args.get(3).?.record, .owner, span)) |failure| return failure;
+            if (try self.ownInstalled(file.file.handle, args.get(4).?.record, .group, span)) |failure| return failure;
+        }
         if (overwrite) {
             file.replace(io) catch |err| return self.installFileError(kind, err, span);
         } else file.link(io) catch |err| return self.installFileError(kind, err, span);
         return self.successValue(.unit);
+    }
+
+    fn ownInstalled(self: *Machine, fd: std.posix.fd_t, record: *const RecordObj, who: enum { owner, group }, span: u32) Error!?Slot {
+        const field: []const u8, const kind: []const u8, const refusal: []const u8 = switch (who) {
+            .owner => .{ "uid", "fs-chown", "uid is out of range" },
+            .group => .{ "gid", "fs-chgrp", "gid is out of range" },
+        };
+        const id = std.math.cast(u32, netField(record, field).?.int) orelse {
+            const refused = try self.failureValue(refusal, kind, span);
+            return refused;
+        };
+        const stat = switch (hostStat(fd, null, true)) {
+            .stat => |stat| stat,
+            .errno => |code| return try self.hostFailure(kind, null, code, span),
+        };
+        if (id == (if (who == .owner) stat.uid else stat.gid)) return null;
+        const unchanged = std.math.maxInt(u32);
+        const code = std.posix.errno(std.c.fchown(fd, if (who == .owner) id else unchanged, if (who == .owner) unchanged else id));
+        return if (code == .SUCCESS) null else try self.hostFailure(kind, null, code, span);
+    }
+
+    fn removeManifest(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "fs-remove-manifest";
+        const root = try self.hostPath(scratch, args.path(0));
+        switch (hostStat(-1, root, false)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFDIR) return self.failureValue("root is not a directory", kind, span),
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        }
+        const missing_ok = args.flag(2, false);
+        var counts: struct { missing: i64 = 0, pruned: i64 = 0, removed: i64 = 0 } = .{};
+        var parents: std.StringArrayHashMapUnmanaged(usize) = .empty;
+        for (args.get(1).?.list.items.items) |entry| {
+            const path = entry.path.bytes;
+            var clean: std.ArrayList(u8) = .empty;
+            var names = std.mem.tokenizeScalar(u8, path, '/');
+            const escapes = "manifest paths must be relative and cannot contain `..`";
+            if (std.mem.startsWith(u8, path, "/")) return self.failureValue(escapes, kind, span);
+            while (names.next()) |name| {
+                if (std.mem.eql(u8, name, ".")) continue;
+                if (std.mem.eql(u8, name, "..")) return self.failureValue(escapes, kind, span);
+                if (clean.items.len != 0) try clean.append(scratch, '/');
+                try clean.appendSlice(scratch, name);
+            }
+            if (clean.items.len == 0) return self.failureValue("manifest path cannot be empty", kind, span);
+            const target = try std.fs.path.joinZ(scratch, &.{ root, clean.items });
+            const stat = switch (hostStat(-1, target, false)) {
+                .stat => |stat| stat,
+                .errno => |code| {
+                    if (code != .NOENT or !missing_ok) return self.hostFailure(kind, null, code, span);
+                    counts.missing += 1;
+                    continue;
+                },
+            };
+            const directory = stat.mode & std.posix.S.IFMT == std.posix.S.IFDIR;
+            const code = std.posix.errno(if (directory) std.c.rmdir(target) else std.c.unlink(target));
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            counts.removed += 1;
+            var parent: []const u8 = clean.items;
+            while (std.fs.path.dirname(parent)) |above| : (parent = above) try parents.put(scratch, above, std.mem.count(u8, above, "/"));
+        }
+        if (args.flag(3, true)) {
+            // Deepest first, so that emptied parents go too.
+            parents.sort(struct {
+                map: *const std.StringArrayHashMapUnmanaged(usize),
+
+                pub fn lessThan(context: @This(), a: usize, b: usize) bool {
+                    const depths = context.map.values();
+                    if (depths[a] != depths[b]) return depths[a] > depths[b];
+                    return std.mem.lessThan(u8, context.map.keys()[a], context.map.keys()[b]);
+                }
+            }{ .map = &parents });
+            for (parents.keys()) |parent| switch (std.posix.errno(std.c.rmdir(try std.fs.path.joinZ(scratch, &.{ root, parent })))) {
+                .SUCCESS => counts.pruned += 1,
+                .NOENT, .NOTEMPTY => {},
+                else => |code| return self.hostFailure(kind, null, code, span),
+            };
+        }
+        return self.rootObservationRecord(result_type, &.{ .{ .int = counts.missing }, .{ .int = counts.pruned }, .{ .int = counts.removed } });
+    }
+
+    fn standardRoot(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) Error!Slot {
+        const kind = "fs-dir";
+        const io = self.host.io;
+        const user = call == .fs_user_root;
+        const scope: []const u8 = if (user) "user" else "project";
+        const home = home: {
+            if (self.host.env.get("HOME")) |home| if (home.len != 0) break :home home;
+            switch (try host_identity.userByUid(scratch, std.c.getuid())) {
+                .found => |entry| if (entry.home.len != 0) break :home entry.home,
+                .failure => {},
+            }
+            return self.failureValue(try std.fmt.allocPrint(scratch, "{s} directories are unavailable", .{scope}), kind, span);
+        };
+        const env: host_user_dirs.Env = .{ .home = home, .map = self.host.env };
+        const name = args.get(0).?.str.bytes;
+        const found = if (user) found: {
+            const wanted = std.meta.stringToEnum(host_user_dirs.UserKind, name) orelse
+                return self.failureValue(try std.fmt.allocPrint(scratch, "unknown user directory kind `{s}`", .{name}), kind, span);
+            break :found try host_user_dirs.userPath(scratch, io, env, wanted) orelse
+                return self.failureValue("user directory is unavailable", kind, span);
+        } else found: {
+            const wanted = std.meta.stringToEnum(host_user_dirs.ProjectKind, name) orelse
+                return self.failureValue(try std.fmt.allocPrint(scratch, "unknown project directory kind `{s}`", .{name}), kind, span);
+            break :found try host_user_dirs.projectPath(scratch, env, wanted, args.get(1).?.str.bytes, args.get(2).?.str.bytes, args.get(3).?.str.bytes) orelse
+                return self.failureValue(try std.fmt.allocPrint(scratch, "{s} directory is unavailable", .{name}), kind, span);
+        };
+        const path = if (std.fs.path.isAbsolute(found)) found else try std.fs.path.join(scratch, &.{ self.cwd, found });
+        if (!user) std.Io.Dir.cwd().createDirPath(io, path) catch |err| return self.standardRootFailure(scratch, "create", found, err, span);
+        const root = Root.open(path) catch |err| return self.standardRootFailure(scratch, "open", found, err, span);
+        const value = try self.ownFsRoot(root, null);
+        errdefer self.release(value);
+        try self.ownHost(value.result_ok.?.value);
+        return value;
+    }
+
+    fn standardRootFailure(self: *Machine, scratch: std.mem.Allocator, operation: []const u8, path: []const u8, err: anyerror, span: u32) Error!Slot {
+        if (err == error.Canceled) return error.Canceled;
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        const detail = try fileErrorDetail(scratch, err);
+        const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s} {s}: {s}", .{ operation, try lossyUtf8(scratch, path), detail.message }), "fs-dir", span);
+        self.setHostFailureErrno(failure.result_fail, detail.errno);
+        return failure;
     }
 
     fn installFileError(self: *Machine, kind: []const u8, err: anyerror, span: u32) Error!Slot {
@@ -14893,6 +15026,7 @@ const Machine = struct {
             },
             .fs_lock => return self.lockFile(scratch, args, span),
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
+            .fs_lock_identity => return self.lockIdentity(args.get(0).?.fs_lock, result_type, span),
             .fs_rewrite_locked => return self.rewriteLockedFile(args.get(0).?.fs_lock, args.get(1).?.bytes.bytes, span),
             .fs_tempdir => return self.temporaryRoot(span, null),
             .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_write, .root_mkdir, .root_symlink, .root_readlink, .root_chmod, .root_remove, .root_rename, .root_read_regular, .root_write_atomic, .root_children, .root_filesystem_stats, .root_fsync, .root_syncfs, .root_tempdir => return self.rootedHostCall(call, args, result_type, span),
@@ -15152,7 +15286,9 @@ const Machine = struct {
                 const absolute = try self.hostPath(scratch, args.path(0));
                 return self.successValue(try self.ownPath(try normalizePath(self.heap, absolute)));
             },
-            .fs_install => return self.installFile(scratch, args, span),
+            .fs_install, .fs_install_as => return self.installFile(scratch, call, args, span),
+            .fs_remove_manifest => return self.removeManifest(scratch, args, result_type, span),
+            .fs_user_root, .fs_project_root => return self.standardRoot(scratch, call, args, span),
             .path_executable => {
                 const path = try self.hostPath(scratch, args.path(0));
                 switch (hostStat(-1, path, true)) {
@@ -15191,10 +15327,14 @@ const Machine = struct {
                 const fields = view.desc(view.desc(result_type).result).record;
                 return self.successValue(try self.metadataEntry(fields, path, stat, hostKind(stat.mode, false)));
             },
-            .fs_children, .fs_walk => |stream_call| {
+            .fs_children, .fs_walk, .fs_dirs => |stream_call| {
                 const view: ir.types.View = .{ .descs = self.p.types };
-                const value = if (stream_call == .fs_children) try self.openDirectory(scratch, args, result_type, span) else try self.openWalk(scratch, args, result_type, span);
+                const value = if (stream_call == .fs_children) try self.openDirectory(scratch, args, result_type, span) else try self.openWalk(scratch, stream_call == .fs_dirs, args, result_type, span);
                 if (view.desc(result_type) != .result and value == .result_fail) return self.failDirectory(value, span);
+                if (stream_call == .fs_dirs and value != .result_fail) {
+                    errdefer self.release(value);
+                    try self.snapshotDirectories(if (value == .result_ok) value.result_ok.?.value.stream else value.stream, span);
+                }
                 return value;
             },
             .archive_list => return self.archiveList(scratch, args, result_type, span),
@@ -15392,10 +15532,13 @@ const Machine = struct {
                 const dest = try self.hostPath(scratch, args.path(1));
                 const overwrite = args.flag(2, false);
                 const shown = try std.fmt.allocPrint(scratch, "{s} -> {s}", .{ try lossyUtf8(scratch, source), try lossyUtf8(scratch, dest) });
-                switch (hostStat(-1, source, false)) {
-                    .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return self.hostRefusal("fs-copy", shown, "source is not a regular file", span),
+                const mode = switch (hostStat(-1, source, false)) {
+                    .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG)
+                        return self.hostRefusal("fs-copy", shown, "source is not a regular file", span)
+                    else
+                        stat.mode & 0o777,
                     .errno => |code| return self.hostFailure("fs-copy", shown, code, span),
-                }
+                };
                 switch (hostStat(-1, dest, false)) {
                     .stat => |stat| {
                         if (stat.mode & std.posix.S.IFMT == std.posix.S.IFLNK) return self.hostRefusal("fs-copy", shown, "destination is a symlink", span);
@@ -15408,7 +15551,7 @@ const Machine = struct {
                     .errno => |code| return self.hostFailure("fs-copy", shown, code, span),
                 };
                 defer _ = std.c.close(input);
-                const output = switch (hostOpen(dest, .{ .ACCMODE = .WRONLY, .CREAT = true, .CLOEXEC = true, .TRUNC = overwrite, .EXCL = !overwrite }, 0o666)) {
+                const output = switch (hostOpen(dest, .{ .ACCMODE = .WRONLY, .CREAT = true, .CLOEXEC = true, .TRUNC = overwrite, .EXCL = !overwrite }, mode)) {
                     .fd => |fd| fd,
                     .errno => |code| return self.hostFailure("fs-copy", shown, code, span),
                 };
@@ -18987,7 +19130,7 @@ const Machine = struct {
             error.IsDir => .{ .message = "Is a directory", .errno = .ISDIR },
             error.PathAlreadyExists => .{ .message = "File exists", .errno = .EXIST },
             error.SymLinkLoop => .{ .message = "Too many levels of symbolic links", .errno = .LOOP },
-            error.NameTooLong => .{ .message = "File name too long", .errno = .NAMETOOLONG },
+            error.NameTooLong => .{ .message = std.mem.span(strerror(@intFromEnum(std.posix.E.NAMETOOLONG))), .errno = .NAMETOOLONG },
             error.NoSpaceLeft => .{ .message = "No space left on device", .errno = .NOSPC },
             // open(2) documents ENXIO for a socket, a FIFO without a reader and a missing device; std.Io folds ENODEV into the same error.
             error.NoDevice => .{ .message = "No such device or address", .errno = .NXIO },
@@ -20025,7 +20168,7 @@ const Machine = struct {
         return share(value);
     }
 
-    fn openWalk(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+    fn openWalk(self: *Machine, scratch: std.mem.Allocator, only_dirs: bool, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const path = try self.hostPath(scratch, args.path(0));
         const stat = switch (hostStat(-1, path, false)) {
             .stat => |value| value,
@@ -20055,14 +20198,33 @@ const Machine = struct {
             const walker = file_walk.Walker.init(self.heap, self.host.io, root, path, .{
                 .sources = .{ .gitignore = ignore, .fdignore = ignore, .dot_ignore = ignore },
                 .hidden = args.flag(3, false),
-                .emit = .all,
+                .emit = if (only_dirs) .dirs else .all,
             }) catch |err| {
                 root.close();
                 return self.rootFileFailure("fs-walk", err, span);
             };
-            break :walk .{ .walk = .{ .root = root, .walker = walker, .pending_root = stat } };
-        } else .{ .single = stat };
+            break :walk .{ .walk = .{ .root = root, .walker = walker, .pending_root = if (only_dirs and format != std.posix.S.IFDIR) null else stat } };
+        } else if (only_dirs) .closed else .{ .single = stat };
         return self.directoryValue(result_type, share(value));
+    }
+
+    /// Reads the whole walk before the caller sees an entry, as XSH does for
+    /// `fs.dirs`: directories made while it is iterated are not visited.
+    fn snapshotDirectories(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
+        const records = try self.newList(&.{}, 0);
+        errdefer self.release(.{ .list = records });
+        while (true) {
+            const entry = try self.nextDirectoryEntry(cursor, span);
+            if (entry == .none) break;
+            errdefer self.release(entry);
+            try records.items.append(self.heap, entry);
+        }
+        self.closeDirectory(cursor);
+        const entries = cursor.source.directory;
+        self.heap.free(entries.path);
+        self.heap.destroy(entries);
+        cursor.finished = false;
+        cursor.source = .{ .directory_snapshot = .{ .entries = records } };
     }
 
     fn closeDirectory(self: *Machine, cursor: *StreamCursor) void {
@@ -20111,7 +20273,11 @@ const Machine = struct {
                     try self.checkInputWait();
                     const entry = (tree.walker.next(self.heap, self.host.io) catch |err| {
                         if (err == error.OutOfMemory) return error.OutOfMemory;
-                        return self.failureValue(tree.walker.diagnostic.message, "fs-walk", cursor.origin);
+                        const diagnostic = tree.walker.diagnostic;
+                        if (diagnostic.cause) |cause| if (cause == error.Canceled) return error.Canceled;
+                        const detail = try fileErrorDetail(scratch, diagnostic.cause orelse return self.failureValue(diagnostic.message, "fs-walk", cursor.origin));
+                        const failed = try lossyUtf8(scratch, try std.fs.path.join(scratch, &.{ entries.path, diagnostic.path }));
+                        return self.failureValue(try std.fmt.allocPrint(scratch, "{s}: IO error for operation on {s}: {s}", .{ failed, failed, detail.message }), "fs-walk", cursor.origin);
                     }) orelse {
                         self.closeDirectory(cursor);
                         return .none;
