@@ -8,6 +8,8 @@ const PageCache = struct {
     const Alignment = std.mem.Alignment;
     const pages = std.heap.page_allocator;
     const max_cached_bytes = 128 * 1024;
+    /// Always holds a whole aligned 2 MiB page.
+    const min_huge_bytes = 4 * 1024 * 1024;
     const bucket_alignment: Alignment = @enumFromInt((std.heap.SafeAllocator.Options{}).bucket_size_log2);
     const bucket_size = bucket_alignment.toByteUnits();
     const bucket_index = max_cached_bytes / std.heap.page_size_min;
@@ -39,7 +41,16 @@ const PageCache = struct {
     fn alloc(ctx: *anyopaque, len: usize, alignment: Alignment, ra: usize) ?[*]u8 {
         const self: *PageCache = @ptrCast(@alignCast(ctx));
         if (class(len, alignment)) |index| if (self.exchange(index, null)) |ptr| return ptr;
-        return pages.rawAlloc(len, alignment, ra);
+        const ptr = pages.rawAlloc(len, alignment, ra) orelse return null;
+        if (len >= min_huge_bytes) preferHugePages(ptr, len);
+        return ptr;
+    }
+
+    /// Preparing a large program fills blocks of many megabytes from start to end. One fault for
+    /// every 4 KiB of them took a quarter of its time. Only a hint: a refusal changes nothing.
+    fn preferHugePages(ptr: [*]u8, len: usize) void {
+        if (builtin.os.tag != .linux) return;
+        _ = std.os.linux.madvise(ptr, len, std.os.linux.MADV.HUGEPAGE);
     }
 
     fn resize(_: *anyopaque, memory: []u8, alignment: Alignment, len: usize, ra: usize) bool {
@@ -104,6 +115,16 @@ test "CLI heap backing reuses freed page classes and aligned buckets" {
     const reused = try allocator.alignedAlloc(u8, PageCache.bucket_alignment, PageCache.bucket_size);
     defer allocator.free(reused);
     try std.testing.expectEqual(bucket_address, @intFromPtr(reused.ptr));
+}
+
+test "CLI heap blocks that ask for huge pages hold what is written to them" {
+    var backing: PageCache = .{};
+    defer backing.deinit();
+    const allocator = backing.allocator();
+    const block = try allocator.alloc(u8, PageCache.min_huge_bytes + 1);
+    defer allocator.free(block);
+    @memset(block, 7);
+    try std.testing.expect(std.mem.allEqual(u8, block, 7));
 }
 
 fn heapOptions(trace: ?[]const u8) std.heap.SafeAllocator.Options {
