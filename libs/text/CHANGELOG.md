@@ -20,6 +20,10 @@ All notable changes to text are recorded here. The format follows
 - `bidi.resolve` implements UAX #9 for one paragraph, and `bidi.mirror` exposes the data rule L4 needs.
 - `unicode.version` names the Unicode release the tables come from, 18.0.0.
 
+### Fixed
+
+- `segment.graphemes` no longer joins an emoji to the one before it across two ZWJs. It now agrees with `isGraphemeBoundary`.
+
 ### Changed
 
 - Property lookups use two-stage tables instead of binary search over ranges. Category lookups are about 13x faster, and grapheme iteration is about 5.7x faster on the local corpus.
