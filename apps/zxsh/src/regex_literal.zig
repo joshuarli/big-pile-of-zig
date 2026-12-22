@@ -1,5 +1,6 @@
 const std = @import("std");
 const regex = @import("regex");
+const regex_literal = @This();
 
 const options: regex.Options = .{ .lookaround = true, .finite_backreference = true, .python_classes = true };
 
@@ -224,6 +225,33 @@ pub fn validate(gpa: std.mem.Allocator, pattern: []const u8) error{OutOfMemory}!
     };
     return .valid;
 }
+
+/// Validates patterns, each valid one once: validity depends on the pattern's bytes alone, and a
+/// program repeats the same pattern at many sites. `gpa` holds scratch and the set, until `deinit`.
+pub const Patterns = struct {
+    gpa: std.mem.Allocator,
+    scratch: std.heap.ArenaAllocator,
+    valid: std.StringHashMapUnmanaged(void) = .empty,
+
+    pub fn init(gpa: std.mem.Allocator) Patterns {
+        return .{ .gpa = gpa, .scratch = .init(gpa) };
+    }
+
+    pub fn deinit(self: *Patterns) void {
+        self.valid.deinit(self.gpa);
+        self.scratch.deinit();
+        self.* = undefined;
+    }
+
+    /// The set keeps `pattern` itself, which must outlive it.
+    pub fn validate(self: *Patterns, pattern: []const u8) error{OutOfMemory}!Validity {
+        if (self.valid.contains(pattern)) return .valid;
+        defer _ = self.scratch.reset(.{ .retain_with_limit = 1 << 20 });
+        const validity = try regex_literal.validate(self.scratch.allocator(), pattern);
+        if (validity == .valid) try self.valid.put(self.gpa, pattern, {});
+        return validity;
+    }
+};
 
 fn validateLegacy(pattern: []const u8) Validity {
     var start: usize = 0;

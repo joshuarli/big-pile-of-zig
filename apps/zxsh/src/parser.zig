@@ -4,6 +4,7 @@
 //! `zxsh.unsupported`, never guessed at.
 
 const std = @import("std");
+const Patterns = @import("regex_literal.zig").Patterns;
 const ast = @import("ast.zig");
 const diag = @import("diag.zig");
 const host = @import("host.zig");
@@ -26,17 +27,27 @@ pub fn parse(arena: std.mem.Allocator, source: Source, diags: *diag.List) error{
 /// `first_id`, so the files of one program share one id space; the result's
 /// `expr_count` is the next free id.
 pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List) error{OutOfMemory}!ast.Program {
-    return parseFileImpl(arena, source, file, first_id, diags, null);
+    var patterns: Patterns = .init(std.heap.page_allocator);
+    defer patterns.deinit();
+    return parseFileImpl(arena, source, file, first_id, diags, &patterns, null);
+}
+
+/// `parseFile` for one of several files whose text outlives `patterns`, which checks a regex
+/// literal that they repeat once. Checking one can take megabytes, so its scratch is not `arena`.
+pub fn parseFileSharing(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List, patterns: *Patterns) error{OutOfMemory}!ast.Program {
+    return parseFileImpl(arena, source, file, first_id, diags, patterns, null);
 }
 
 pub fn handlerHeaderEdits(arena: std.mem.Allocator, source: Source) error{OutOfMemory}![]diag.SourceEdit {
     var diagnostics: diag.List = .{ .arena = arena };
     var edits: std.ArrayList(diag.SourceEdit) = .empty;
-    _ = try parseFileImpl(arena, source, source.files[0], 0, &diagnostics, &edits);
+    var patterns: Patterns = .init(std.heap.page_allocator);
+    defer patterns.deinit();
+    _ = try parseFileImpl(arena, source, source.files[0], 0, &diagnostics, &patterns, &edits);
     return if (diagnostics.has()) &.{} else edits.items;
 }
 
-fn parseFileImpl(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List, handler_edits: ?*std.ArrayList(diag.SourceEdit)) error{OutOfMemory}!ast.Program {
+fn parseFileImpl(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List, patterns: *Patterns, handler_edits: ?*std.ArrayList(diag.SourceEdit)) error{OutOfMemory}!ast.Program {
     var continuation_spans: std.ArrayList(Span) = .empty;
     var scan = lexer.Lexer.init(source.text, file.start, file.end);
     while (true) {
@@ -46,6 +57,7 @@ fn parseFileImpl(arena: std.mem.Allocator, source: Source, file: @import("source
     }
     var p: Parser = .{
         .arena = arena,
+        .patterns = patterns,
         .source = source,
         .diags = diags,
         .lex = .init(source.text, file.start, file.end),
@@ -130,6 +142,7 @@ const Parser = struct {
     loop_break: ?*bool = null,
     export_start: ?Span = null,
     arena: std.mem.Allocator,
+    patterns: *Patterns,
     source: Source,
     diags: *diag.List,
     lex: lexer.Lexer,
@@ -7759,7 +7772,7 @@ const Parser = struct {
                 if (std.mem.startsWith(u8, literal, "rx\"")) {
                     const triple = std.mem.startsWith(u8, literal, "rx\"\"\"");
                     const pattern = if (triple) literal[5 .. literal.len - 3] else literal[3 .. literal.len - 1];
-                    switch (try @import("regex_literal.zig").validate(self.arena, pattern)) {
+                    switch (try self.patterns.validate(pattern)) {
                         .valid => {},
                         .unsupported, .unclosed_class => {
                             const reason = (try @import("regex_literal.zig").refusal(self.arena, pattern)) orelse
@@ -8602,12 +8615,20 @@ const keywords = [_][]const u8{
     "use",   "var",    "wait",       "when",    "while",  "with",  "yield",
 };
 
+const clause_keywords = [_][]const u8{ "until", "every", "backoff", "atomically", "within" };
+
+const keyword_set: std.StaticStringMap(void) = names: {
+    var names: [keywords.len + clause_keywords.len]struct { []const u8 } = undefined;
+    for (&names, keywords ++ clause_keywords) |*name, word| name.* = .{word};
+    break :names .initComptime(names);
+};
+
 fn isKeyword(word: []const u8) bool {
-    return eqlAny(word, &keywords) or isClauseKeyword(word);
+    return keyword_set.has(word);
 }
 
 fn isClauseKeyword(word: []const u8) bool {
-    return eqlAny(word, &.{ "until", "every", "backoff", "atomically", "within" });
+    return eqlAny(word, &clause_keywords);
 }
 
 fn eqlAny(word: []const u8, set: []const []const u8) bool {
