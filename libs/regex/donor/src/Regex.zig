@@ -24,6 +24,7 @@ const translate_mod = @import("hir/translate.zig");
 const Hir = @import("Hir.zig");
 const Nfa = @import("Nfa.zig");
 const compile_mod = @import("nfa/compile.zig");
+const utf8 = @import("nfa/utf8.zig");
 const pikevm = @import("pikevm.zig");
 const lazy = @import("lazy.zig");
 const strategy_mod = @import("strategy.zig");
@@ -213,6 +214,70 @@ pub fn compile(gpa: Allocator, pattern: aegis.input.Untrusted([]const u8), optio
     }
     const stepper = lazy.build(&nfa, options.limits.lazy_dfa.raw(), .forward, .all);
     return .{ .gpa = gpa, .nfa = nfa, .dfa = dfa, .reverse = reverse, .strategy = strategy, .backtracker = backtracker, .onepass = one, .prefilter = prefilter, .suffix = suffix, .inner = inner, .stepper = stepper, .dialect = options.syntax.dialect };
+}
+
+/// Whether `compile` accepts `pattern`, refused with the same error, without building what only a
+/// search needs. Past parsing, only the forward automaton and `Limits.cache` refuse a pattern;
+/// where a bound on the cache already fits the limit, the reverse automaton, the one-pass DFA and
+/// the prefilters go unbuilt. Every other pattern is compiled to find out.
+pub fn check(gpa: Allocator, pattern: aegis.input.Untrusted([]const u8), options: Options) CompileError!void {
+    {
+        var scratch: std.heap.ArenaAllocator = .init(gpa);
+        defer scratch.deinit();
+        const a = scratch.allocator();
+        const ast = try a.create(Ast);
+        ast.* = try parse_mod.parse(a, pattern, options.syntax, options.limits, options.diagnostic);
+        const hir = try translate_mod.translate(a, ast, options.syntax, options.limits, options.diagnostic);
+        if (hir.lookarounds == 0) {
+            const nfa = try compile_mod.compile(a, &hir, .{
+                .limits = options.limits,
+                .utf8 = options.syntax.utf8,
+                .span = ast.node(ast.root).span,
+                .ecma = options.syntax.dialect == .ecmascript,
+            }, options.diagnostic);
+            if (cacheBytesAtMost(&nfa, try reverseAlternativesAtMost(a, &hir), options.limits)) |most| {
+                if (aegis.units.Bytes(usize).fromRaw(most).compare(options.limits.cache) != .gt) return;
+            }
+        }
+    }
+    var re = try compile(gpa, pattern, options);
+    re.deinit();
+}
+
+/// At least `cacheBytesOf` whatever engines `compile` chooses for the pattern of `nfa`: every lazy
+/// DFA is charged its whole store, and each reverse one (the pattern's, and a prefix's for the
+/// inner search) the largest automaton a store that size serves, with `alternatives` of its own.
+/// Null past `usize`.
+fn cacheBytesAtMost(nfa: *const Nfa, alternatives: usize, limits: Limits) ?usize {
+    const add = std.math.add;
+    const capacity = limits.lazy_dfa.raw();
+    const forward = lazy.bytesAtMost(capacity, nfa.states.len, nfa.alternatives.len) orelse return null;
+    const reverse = lazy.bytesAtMost(capacity, lazy.statesAtMost(capacity), alternatives) orelse return null;
+    const pike = pikevm.sizes(nfa).bytes() orelse return null;
+    const forward_only = add(usize, pike, add(usize, forward, backtrack.sizes(nfa, limits.backtrack.raw()).bytes()) catch return null) catch return null;
+    return add(usize, forward_only, std.math.mul(usize, reverse, 2) catch return null) catch null;
+}
+
+/// No fewer alternatives than the reverse automaton of `hir`, or of a part of it, lists: one per
+/// branch, two per time of a repetition, and one per UTF-8 sequence of a class.
+fn reverseAlternativesAtMost(arena: Allocator, hir: *const Hir) Allocator.Error!usize {
+    const most = try arena.alloc(usize, hir.nodes.len);
+    for (hir.nodes, most) |node, *m| m.* = switch (node) {
+        .empty, .literal, .byte_class, .look => 0,
+        .unicode_class => |ranges| ranges.len *| utf8.most_sequences,
+        .capture => |cap| most[@backingInt(cap.sub)],
+        .lookaround => |la| most[@backingInt(la.sub)],
+        .repetition => |r| blk: {
+            const times: usize = @max(r.min, r.max orelse 1, 1);
+            break :blk most[@backingInt(r.sub)] *| times +| 2 *| (times +| 2);
+        },
+        .concat, .alternation => |slice| blk: {
+            var sum: usize = slice.len;
+            for (hir.childrenOf(slice)) |child| sum +|= most[@backingInt(child)];
+            break :blk sum;
+        },
+    };
+    return most[@backingInt(hir.root)];
 }
 
 /// A pattern with lookaround: the main automaton with `check` states, on the PikeVM alone, the
