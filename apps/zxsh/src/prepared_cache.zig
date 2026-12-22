@@ -608,7 +608,8 @@ fn decodeAndValidate(
     }
 
     const verify_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
-    switch (try verify.verify(arena, entry.program)) {
+    // The arena never returns freed memory, so the verifier's scratch comes from its own pages.
+    switch (try verify.verify(std.heap.page_allocator, entry.program)) {
         .ok => {},
         .failed => return error.Corrupt,
     }

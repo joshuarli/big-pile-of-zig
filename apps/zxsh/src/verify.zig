@@ -43,6 +43,8 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     if (try structure(p)) |failure| return .{ .failed = failure };
     var patterns: Patterns = .{ .gpa = gpa, .scratch = .init(gpa) };
     defer patterns.deinit();
+    var flow: Flow = .{ .gpa = gpa };
+    defer flow.deinit();
     const typed_errors = try gpa.alloc(bool, p.types.len);
     defer gpa.free(typed_errors);
     @memset(typed_errors, false);
@@ -66,12 +68,15 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
         for (0..f.code.len) |ii| {
             if (try checkInst(&patterns, p, f, ii, typed_errors, opaque_references, nominal_references)) |reason| return fail(index, @intCast(ii), reason);
         }
-        if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
+        if (try cleanupScopes(&flow, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (deferTemporaryUse(p, f)) |at| return fail(index, at, "defer temporary used outside its action");
-        if (try initialization(gpa, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
+        if (try initialization(&flow, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
     }
+    // Workers share the visited set: what an accepted worker reaches needs no second scan.
+    var reached = try std.DynamicBitSetUnmanaged.initEmpty(gpa, p.functions.len);
+    defer reached.deinit(gpa);
     for (p.functions, 0..) |f, i| {
-        if (f.worker_slots != null and !try workerCode(gpa, p, @intCast(i))) return fail(@intCast(i), ir.none, "worker has effects outside its evaluator");
+        if (f.worker_slots != null and try refusalFrom(gpa, p, @intCast(i), &reached) != null) return fail(@intCast(i), ir.none, "worker has effects outside its evaluator");
     }
     for (p.functions, 0..) |f, i| {
         if (verifyCallEntrypoints(p, type_view, f, @intCast(i))) |reason| return fail(@intCast(i), ir.none, reason);
@@ -206,6 +211,13 @@ const WorkerRefusal = struct { function: []const u8, operation: []const u8 };
 pub fn workerRefusal(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfMemory}!?WorkerRefusal {
     var seen = try std.DynamicBitSetUnmanaged.initEmpty(gpa, p.functions.len);
     defer seen.deinit(gpa);
+    return refusalFrom(gpa, p, root, &seen);
+}
+
+/// The first refusal among the functions `root` reaches that are not in `seen`,
+/// to which it adds every function it scans.
+fn refusalFrom(gpa: std.mem.Allocator, p: ir.Program, root: u32, seen: *std.DynamicBitSetUnmanaged) error{OutOfMemory}!?WorkerRefusal {
+    if (seen.isSet(root)) return null;
     var pending: std.ArrayList(u32) = .empty;
     defer pending.deinit(gpa);
     try pending.append(gpa, root);
@@ -463,50 +475,104 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
     return null;
 }
 
-fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemory}!?u32 {
+/// Buffers the control-flow passes reuse from one function to the next, so
+/// scratch is bounded by the largest function rather than the program.
+const Flow = struct {
+    gpa: std.mem.Allocator,
+    /// Per instruction: its scope depth, or the index of its stored state.
+    marks: std.ArrayList(u32) = .empty,
+    work: std.ArrayList(u32) = .empty,
+    /// The stored states' bits, `width` words each.
+    states: std.ArrayList(usize) = .empty,
+    current: std.ArrayList(usize) = .empty,
+    status: std.ArrayList(PointStatus) = .empty,
+
+    fn deinit(self: *Flow) void {
+        self.marks.deinit(self.gpa);
+        self.work.deinit(self.gpa);
+        self.states.deinit(self.gpa);
+        self.current.deinit(self.gpa);
+        self.status.deinit(self.gpa);
+        self.* = undefined;
+    }
+
+    fn freshStatus(self: *Flow, len: usize) error{OutOfMemory}![]PointStatus {
+        try self.status.resize(self.gpa, len);
+        @memset(self.status.items, .unreached);
+        return self.status.items;
+    }
+
+    fn freshMarks(self: *Flow, len: usize) error{OutOfMemory}![]u32 {
+        try self.marks.resize(self.gpa, len);
+        @memset(self.marks.items, ir.none);
+        self.work.clearRetainingCapacity();
+        return self.marks.items;
+    }
+};
+
+/// Where control may go after an instruction.
+const Successors = struct {
+    /// Whether the next instruction follows.
+    next: bool = false,
+    targets: [2]u32 = undefined,
+    count: u8 = 0,
+};
+
+fn successors(inst: ir.Inst) Successors {
+    return switch (inst.op) {
+        .jump => .{ .targets = .{ inst.a, undefined }, .count = 1 },
+        .branch, .stream_default => .{ .targets = .{ inst.b, inst.c }, .count = 2 },
+        .defer_register => .{ .next = true, .targets = .{ inst.a, undefined }, .count = 1 },
+        .within_begin, .recovery_begin => .{ .next = true, .targets = .{ inst.b, undefined }, .count = 1 },
+        .ret, .exit, .halt, .assert, .assert_capture, .match_no_arm, .test_stop, .defer_end => .{},
+        else => .{ .next = true },
+    };
+}
+
+fn cleanupScopes(flow: *Flow, code: []const ir.Inst) error{OutOfMemory}!?u32 {
     if (code.len == 0) return null;
-    const depths = try gpa.alloc(?usize, code.len);
-    defer gpa.free(depths);
-    @memset(depths, null);
+    const depths = try flow.freshMarks(code.len);
     depths[0] = 0;
-    var work: std.ArrayList(u32) = .empty;
-    defer work.deinit(gpa);
-    try work.append(gpa, 0);
-    const frame_marker = code[0].op == .scope_enter and code[0].c == ir.frame_scope;
-    while (work.pop()) |at| {
-        const inst = code[at];
-        var depth = depths[at].?;
-        if (inst.op == .scope_enter) depth += 1;
-        if (inst.op == .copy or inst.op == .stream_copy or inst.op == .list_extend) {
-            if (inst.c > depth -| @as(usize, @intFromBool(frame_marker))) return at;
-        }
-        if ((inst.op == .stream_open or inst.op == .stream_own or inst.op == .path_lines_open or inst.op == .env_enter or inst.op == .cwd_enter or inst.op == .tempdir_enter or inst.op == .resource_enter or inst.op == .within_begin) and depth == 0) return at;
-        if (inst.op == .scope_leave) {
-            if (depth <= @intFromBool(frame_marker)) return at;
-            depth -= 1;
-        }
-        var targets: [2]u32 = undefined;
-        const count: usize = switch (inst.op) {
-            .jump => blk: { targets[0] = inst.a; break :blk 1; },
-            .branch, .stream_default => blk: { targets[0] = inst.b; targets[1] = inst.c; break :blk 2; },
-            .defer_register => blk: { targets[0] = at + 1; targets[1] = inst.a; break :blk 2; },
-            .within_begin, .recovery_begin => blk: { targets[0] = at + 1; targets[1] = inst.b; break :blk 2; },
-            .ret, .exit, .halt, .assert, .assert_capture, .match_no_arm, .test_stop, .defer_end => 0,
-            else => blk: { targets[0] = at + 1; break :blk 1; },
-        };
-        for (targets[0..count]) |target| {
-            if (target >= code.len) return at;
-            if (depths[target]) |old| {
-                if (old != depth) return at;
-            } else {
-                depths[target] = depth;
-                try work.append(gpa, target);
+    try flow.work.append(flow.gpa, 0);
+    const frame_marker = @intFromBool(code[0].op == .scope_enter and code[0].c == ir.frame_scope);
+    while (flow.work.pop()) |start| {
+        var at = start;
+        while (true) {
+            const inst = code[at];
+            var depth = depths[at];
+            switch (inst.op) {
+                .scope_enter => depth += 1,
+                .copy, .stream_copy, .list_extend => if (inst.c > depth -| frame_marker) return at,
+                .stream_open, .stream_own, .path_lines_open, .env_enter, .cwd_enter, .tempdir_enter, .resource_enter, .within_begin => if (depth == 0) return at,
+                .scope_leave => {
+                    if (depth <= frame_marker) return at;
+                    depth -= 1;
+                },
+                else => {},
             }
+            const after = successors(inst);
+            var follow: ?u32 = null;
+            if (after.next) {
+                if (at + 1 >= code.len) return at;
+                if (depths[at + 1] == ir.none) {
+                    depths[at + 1] = depth;
+                    follow = at + 1;
+                } else if (depths[at + 1] != depth) return at;
+            }
+            for (after.targets[0..after.count]) |target| {
+                if (target >= code.len) return at;
+                if (depths[target] == ir.none) {
+                    depths[target] = depth;
+                    if (follow) |waiting| try flow.work.append(flow.gpa, waiting);
+                    follow = target;
+                } else if (depths[target] != depth) return at;
+            }
+            at = follow orelse break;
         }
     }
-    for (code, 0..) |inst, i| if (inst.op == .defer_register and depths[i] != null) {
-        const start_depth = depths[inst.a] orelse return @intCast(i);
-        if (depths[inst.b]) |end_depth| if (start_depth != end_depth) return @intCast(i);
+    for (code, 0..) |inst, i| if (inst.op == .defer_register and depths[i] != ir.none) {
+        if (depths[inst.a] == ir.none) return @intCast(i);
+        if (depths[inst.b] != ir.none and depths[inst.a] != depths[inst.b]) return @intCast(i);
     };
     return null;
 }
@@ -3130,99 +3196,132 @@ fn writes(inst: ir.Inst) ?u32 {
     };
 }
 
-/// Forward must-initialize analysis. Returns the first instruction that may
-/// read an unwritten slot, or null.
-fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{OutOfMemory}!?u32 {
-    const n = f.code.len;
+/// Forward must-initialize analysis. Returns an instruction that may read an
+/// unwritten slot, or null. A set of written slots is stored only where
+/// control may arrive other than from the instruction before, and those points
+/// are taken in code order, so structured code settles in one sweep.
+fn initialization(flow: *Flow, p: ir.Program, f: ir.Function) error{OutOfMemory}!?u32 {
     const code = p.code[f.code.start..f.code.end()];
-    var states = try gpa.alloc(std.DynamicBitSetUnmanaged, n);
-    var reached = try gpa.alloc(bool, n);
-    defer gpa.free(reached);
-    var made: usize = 0;
-    defer {
-        for (states[0..made]) |*state| state.deinit(gpa);
-        gpa.free(states);
+    const width = std.math.divCeil(usize, f.slots.len, @bitSizeOf(usize)) catch unreachable;
+    const indexes = try flow.freshMarks(code.len);
+    // `work` lists the stored points in code order.
+    indexes[0] = 0;
+    for (code) |inst| {
+        const after = successors(inst);
+        for (after.targets[0..after.count]) |target| indexes[target] = 0;
     }
-    for (states) |*state| {
-        state.* = try .initFull(gpa, f.slots.len);
-        made += 1;
-    }
-    @memset(reached, false);
-    var entry = &states[0];
-    entry.unsetAll();
+    for (indexes, 0..) |*index, at| if (index.* != ir.none) {
+        index.* = @intCast(flow.work.items.len);
+        try flow.work.append(flow.gpa, @intCast(at));
+    };
+    const points = flow.work.items;
+    try flow.states.resize(flow.gpa, points.len * width);
+    try flow.current.resize(flow.gpa, width);
+    var states: PointStates = .{
+        .bits = flow.states.items,
+        .width = width,
+        .indexes = indexes,
+        .status = try flow.freshStatus(points.len),
+    };
+    const current = flow.current.items;
+    @memset(current, 0);
     for (0..f.params) |i| {
-        if (f.stream_defaults.len == 0 or !f.stream_defaults[i]) entry.set(i);
+        if (f.stream_defaults.len == 0 or !f.stream_defaults[i]) mark(current, @intCast(i));
     }
-    if (f.worker_slots) |range| for (p.extra[range.start..range.end()]) |slot| entry.set(slot);
-    reached[0] = true;
-    var worklist: std.ArrayList(u32) = .empty;
-    defer worklist.deinit(gpa);
-    try worklist.append(gpa, 0);
-    var current = try std.DynamicBitSetUnmanaged.initEmpty(gpa, f.slots.len);
-    defer current.deinit(gpa);
-    while (worklist.pop()) |at| {
-        const inst = code[at];
-        current.unsetAll();
-        current.setUnion(states[at]);
-        var buffer: [ir.process_command_operands]u32 = undefined;
-        for (reads(p, inst, &buffer)) |slot| {
-            if (inst.op == .stream_open and slot == ir.none) continue;
-            if (!current.isSet(slot)) return at;
-        }
-        if (inst.op == .par_map) {
-            const captures = p.functions[inst.d].worker_slots.?;
-            for (p.extra[captures.start + 1..captures.end()]) |slot| {
-                if (!current.isSet(slot)) return at;
+    if (f.worker_slots) |range| for (p.extra[range.start..range.end()]) |slot| mark(current, slot);
+    states.merge(0, current);
+    var buffer: [ir.process_command_operands]u32 = undefined;
+    while (states.lowest < points.len) {
+        const point = states.lowest;
+        states.lowest += 1;
+        if (states.status[point] != .pending) continue;
+        states.status[point] = .settled;
+        @memcpy(current, states.of(point));
+        var at = points[point];
+        while (true) : (at += 1) {
+            const inst = code[at];
+            for (reads(p, inst, &buffer)) |slot| {
+                if (inst.op == .stream_open and slot == ir.none) continue;
+                if (!marked(current, slot)) return at;
             }
-        }
-        if (writes(inst)) |slot| current.set(slot);
-        var successors: [2]u32 = undefined;
-        var count: usize = 0;
-        switch (inst.op) {
-            .jump => {
-                successors[0] = inst.a;
-                count = 1;
-            },
-            .branch => {
-                successors[0] = inst.b;
-                successors[1] = inst.c;
-                count = 2;
-            },
-            .stream_default => {
-                // The supplied edge establishes that the cursor initialized the parameter.
-                successors[0] = inst.c;
-                successors[1] = inst.b;
-                count = 2;
-            },
-            .defer_register => {
-                successors[0] = at + 1;
-                successors[1] = inst.a;
-                count = 2;
-            },
-            .within_begin, .recovery_begin => {
-                successors[0] = at + 1;
-                successors[1] = inst.b;
-                count = 2;
-            },
-            .ret, .exit, .halt, .assert, .assert_capture, .match_no_arm, .test_stop, .defer_end => {},
-            else => {
-                successors[0] = at + 1;
-                count = 1;
-            },
-        }
-        for (successors[0..count], 0..) |next, edge| {
-            if (edge == 1 and (inst.op == .within_begin or inst.op == .recovery_begin or inst.op == .stream_default)) current.set(inst.a);
-            if (!reached[next]) {
-                reached[next] = true;
-                states[next].unsetAll();
-                states[next].setUnion(current);
-                try worklist.append(gpa, next);
-            } else {
-                const before = states[next].count();
-                states[next].setIntersection(current);
-                if (states[next].count() != before) try worklist.append(gpa, next);
+            if (inst.op == .par_map) {
+                const captures = p.functions[inst.d].worker_slots.?;
+                for (p.extra[captures.start + 1 .. captures.end()]) |slot| {
+                    if (!marked(current, slot)) return at;
+                }
+            }
+            if (writes(inst)) |slot| mark(current, slot);
+            const after = successors(inst);
+            switch (inst.op) {
+                // The second edge arrives with the result written. For a stream default
+                // that is the supplied edge: the cursor initialized the parameter.
+                .stream_default => {
+                    states.merge(inst.c, current);
+                    mark(current, inst.a);
+                    states.merge(inst.b, current);
+                },
+                .within_begin, .recovery_begin => {
+                    const written = marked(current, inst.a);
+                    mark(current, inst.a);
+                    states.merge(inst.b, current);
+                    if (!written) unmark(current, inst.a);
+                },
+                else => for (after.targets[0..after.count]) |target| states.merge(target, current),
+            }
+            if (!after.next) break;
+            if (indexes[at + 1] != ir.none) {
+                states.merge(at + 1, current);
+                break;
             }
         }
     }
     return null;
 }
+
+const word_bits = @bitSizeOf(usize);
+
+fn marked(set: []const usize, slot: u32) bool {
+    return set[slot / word_bits] >> @intCast(slot % word_bits) & 1 != 0;
+}
+
+fn mark(set: []usize, slot: u32) void {
+    set[slot / word_bits] |= @as(usize, 1) << @intCast(slot % word_bits);
+}
+
+fn unmark(set: []usize, slot: u32) void {
+    set[slot / word_bits] &= ~(@as(usize, 1) << @intCast(slot % word_bits));
+}
+
+const PointStatus = enum { unreached, pending, settled };
+
+/// The slots written on every path found so far to each stored point.
+const PointStates = struct {
+    bits: []usize,
+    width: usize,
+    indexes: []const u32,
+    status: []PointStatus,
+    /// No point below this one is pending.
+    lowest: usize = 0,
+
+    fn of(self: PointStates, point: usize) []usize {
+        return self.bits[point * self.width ..][0..self.width];
+    }
+
+    /// Joins `arriving` into the point at `target`, which is pending again when that shrinks its set.
+    fn merge(self: *PointStates, target: u32, arriving: []const usize) void {
+        const point = self.indexes[target];
+        const state = self.of(point);
+        if (self.status[point] == .unreached) {
+            @memcpy(state, arriving);
+        } else {
+            var lost: usize = 0;
+            for (state, arriving) |*word, other| {
+                lost |= word.* & ~other;
+                word.* &= other;
+            }
+            if (lost == 0) return;
+        }
+        self.status[point] = .pending;
+        self.lowest = @min(self.lowest, point);
+    }
+};
