@@ -3005,7 +3005,8 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
                     end = line.find(UNSUPPORTED_SUFFIX, match.end())
                     if end < 0:
                         continue
-                    label = line[match.end():end]
+                    # The fixture directory differs on every run; the module's name does not.
+                    label = re.sub(r'^(in loaded module )/\S*/', r'\1', line[match.end():end])
                 else:
                     label = f'ERR {code}'
                 test_kinds.add(f'test: {label}')
@@ -3698,6 +3699,17 @@ def frontier_evidence_controls(directory: Path, target: str) -> tuple[int, int]:
           and b'timeout detail' in (Path(timeout_entry['evidence']) / 'candidate.stdout').read_bytes())
     print(f'{"ok  " if ok else "FAIL"} control frontier-failure-evidence')
     failures = int(not ok)
+    loaded = fake(directory, 'zxsht-loaded',
+                  'if [ "$1" = check ]; then exit 0; fi\n'
+                  'echo "$2::first ... FAILED"\n'
+                  'echo "err[zxsh.unsupported]: in loaded module /tmp/run.a1/case-1/plugin.xsh: this value is not supported by zxsh yet"\n'
+                  'echo "$2::second ... FAILED"\n'
+                  'echo "err[zxsh.unsupported]: in loaded module /tmp/run.b2/case-2/plugin.xsh: this value is not supported by zxsh yet"\n'
+                  'echo "test result: FAILED. 0 passed; 2 failed; 0 skipped"\nexit 1\n')
+    found = gaps(loaded, Tree(), path, directory / 'loaded')
+    ok = found == ([], ['test: in loaded module plugin.xsh: this value'], False)
+    print(f'{"ok  " if ok else "FAIL"} control frontier-loaded-module-label: {found}')
+    failures += not ok
     failed = {'schema': 1, 'outcome': 'failed'}
     reason = {'kind': 'test_failure', 'failure_kind': 'unsupported'}
     controls = {
@@ -3715,7 +3727,7 @@ def frontier_evidence_controls(directory: Path, target: str) -> tuple[int, int]:
         actual = frontier_failure(event)
         print(f'{"ok  " if actual == expected else "FAIL"} control frontier-failure-{name}: {actual}')
         failures += actual != expected
-    return 1 + len(controls), failures
+    return 2 + len(controls), failures
 
 
 def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int, int]:
