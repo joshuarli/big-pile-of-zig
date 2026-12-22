@@ -456,6 +456,8 @@ CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir(\.parent\(\))?\}/')
 TEST_BENCH = 'dev/tests/test-bench.xsh'
 TEST_ROUTE = 'bench/codemode/harness_xsh/tests/test-route.xsh'
 TEST_CHECK_INVENTORY = 'formal/tests/scripts/test-check-inventory.xsh'
+TEST_CHECK_FRESH = 'formal/tests/scripts/test-check-fresh.xsh'
+TEST_ORCHESTRATION = 'bench/codemode/harness_xsh/tests/test-orchestration.xsh'
 TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
 TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
 TEST_FROZEN_WITNESSES = 'dev/tests/test-performance-corpus-frozen-witnesses.xsh'
@@ -471,6 +473,14 @@ DEV_FIXTURES = {
     ),
     TEST_ROUTE: ('bench/codemode/harness_xsh/tests/muse-reply.jsonl', 'bench/codemode/harness/fixtures.py',
                  'bench/codemode/harness/service.mjs', 'bench/codemode/harness_xsh/fixture_host.py'),
+    TEST_CHECK_FRESH: (
+        'formal/scripts/check-fresh.xsh',
+        'formal/scripts/check-sandbox.xsh',
+        'formal/lakefile.toml',
+        'formal/lean-toolchain',
+        'formal/Xsh.lean',
+        'formal/Xsh/Collections/KeyOrder.lean',
+    ),
     'dev/tests/test-aeneas-mutate.xsh': ('xsht-config.ini',),
     'dev/tests/test-consolidation-fixtures.xsh': (
         'dev/performance/consolidation-fixtures.xsh',
@@ -670,6 +680,10 @@ class TargetTree:
                           if path.startswith(('bench/codemode/tasks/dev/', 'bench/codemode/tasks/held/'))
                           or (posixpath.dirname(path) == 'bench/codemode/contexts' and path.endswith('.md'))
                           or (posixpath.dirname(path) == 'bench/codemode/harness_xsh' and path.endswith('.xsh')))
+        if entry == TEST_ORCHESTRATION:
+            staged.update((path, self.staged(path)) for path in self.paths
+                          if path.startswith('bench/codemode/tasks/dev/')
+                          or (posixpath.dirname(path) == 'bench/codemode/contexts' and path.endswith('.md')))
         if entry == TEST_FROZEN_WITNESSES:
             corpus = self.read('dev/performance/corpus/frozen_witness_corpus.xsh') or b''
             commits = re.findall(rb'^export const CHECKPOINT = "([0-9a-f]{40})"$', corpus, re.M)
