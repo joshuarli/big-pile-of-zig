@@ -272,6 +272,8 @@ def check_rust_cache(row: dict, launch: str) -> None:
                 raise ValueError('expected a cold Rust cache fill')
         elif entry['lookup'] != 'hit' or entry['proof'] != ('promoted' if launch == 'rust-promote' else 'trusted'):
             raise ValueError('expected a Rust prepared cache hit')
+    if launch != 'rust-cold' and (any(receipt['modules'][k] for k in ('disabled', 'miss', 'rejected')) or receipt['units']['built']):
+        raise ValueError('a warm Rust launch prepared a loaded module')
 
 
 def check_zxsh_cache(row: dict, launch: str) -> None:
@@ -294,8 +296,9 @@ def check_zxsh_cache(row: dict, launch: str) -> None:
         status = dict(off='disabled', fill='miss', warm='hit')[state]
         if not isinstance(profile, dict) or profile['cache_status'] != status or profile['verify_cpu_ns'] <= 0:
             raise ValueError(f'expected a verified ZXSH launch with cache status {status}')
-        if state == 'warm' and profile['cache_decode_cpu_ns'] <= 0:
-            raise ValueError('expected ZXSH to decode its prepared entry')
+        prepared = profile['parse_cpu_ns'] or profile['check_cpu_ns'] or profile['lower_cpu_ns']
+        if state == 'warm' and (profile['cache_decode_cpu_ns'] <= 0 or prepared):
+            raise ValueError('expected ZXSH to decode its prepared entry and prepare nothing')
 
 
 def sample(case: str, source: Path, tool: dict, cwd: Path, launch: str) -> dict:
@@ -525,10 +528,10 @@ def main() -> int:
     if load == 0 and subprocess.run(['perf-gate-ready', '-1']).returncode:
         raise RuntimeError('discarding measurements due to overlapping load')
     pending = root / 'pending.json'
-    if not interrupted and pending.exists():
+    if not interrupted and run.returncode == 0:
+        if not pending.exists():
+            raise RuntimeError('missing summary')
         pending.replace(root / 'summary.json')
-    elif run.returncode == 0:
-        raise RuntimeError('missing summary')
     return int(run.returncode != 0)
 
 

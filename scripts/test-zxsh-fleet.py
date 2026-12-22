@@ -1,5 +1,7 @@
 """Negative controls for the offline fleet comparison."""
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
+from io import StringIO
 import json
 from pathlib import Path
 import runpy
@@ -8,6 +10,53 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+# Stands in for either interpreter on the paths and languages cases, by file name. Caches when its own settings
+# ask for it and reports what it did. A file named after it with a fault suffix makes it misbehave.
+STAND_IN = """#!/bin/sh
+case $0 in
+    *rust) dir=$HOME/.cache/xsh/prepared name=$(printf %064d 7).whole.xshprep on=1 ;;
+    *) dir=$HOME/.cache/zxsh/prepared name=$(printf %064d 7).zxshprep on=
+       [ "$XSH_PREPARED_CACHE" != on ] || [ -n "$XSH_PREPARED_CACHE_RECEIPT" ] || on=1 ;;
+esac
+status=disabled work=1
+if [ -n "$on" ]; then
+    status=hit work=0
+    if [ ! -e "$dir/$name" ] || [ -e "$0.stale" ]; then
+        status=miss work=1
+        mkdir -p "$dir" && echo entry > "$dir/new" && mv "$dir/new" "$dir/$name"
+        case $0 in *zxsh) echo id > "$dir/.exe-id-v1" ;; esac
+    fi
+fi
+[ ! -e "$0.stray" ] || : > "$HOME/leaked.tmp"
+[ -z "$ZXSH_PREP_PROFILE_FILE" ] || cat > "$ZXSH_PREP_PROFILE_FILE" <<END
+{"cache_status":"$status","verify_cpu_ns":1,"cache_decode_cpu_ns":1,"parse_cpu_ns":$work,"check_cpu_ns":$work,"lower_cpu_ns":$work}
+END
+if [ -n "$XSH_PREPARED_CACHE_RECEIPT" ]; then
+    store=none proof=none
+    if [ $status = miss ]; then store=stored
+    elif [ -e "$HOME.promoted" ]; then proof=trusted
+    else proof=promoted; : > "$HOME.promoted"; fi
+    cat > "$XSH_PREPARED_CACHE_RECEIPT" <<END
+{"receipt":"xsh-prepared-cache","version":1,"pid":$$,"policy":"default",
+"entry":{"lookup":"$status","store":"$store","proof":"$proof"},
+"modules":{"disabled":0,"miss":0,"rejected":0},"units":{"built":0}}
+END
+fi
+[ ! -e "$0.wrong" ] || echo
+case $* in
+    *language-tags*) echo '[{"rule":"language-tags","repository":"laputa-systems/buildlib","message":"XSH source is present but the catalog has no xsh tag"}]' ;;
+    *) echo code=false; echo 'groups={"code":false}' ;;
+esac
+"""
+
+
+def stand_in(path: Path) -> Path:
+    path.write_text(STAND_IN)
+    path.chmod(0o755)
+    return path
+
 
 fleet = runpy.run_path(str(Path(__file__).with_name('zxsh-fleet.py')))
 compare = fleet['comparable']
@@ -48,14 +97,19 @@ class Fleet(unittest.TestCase):
         cold = dict(lookup='miss', store='stored', proof='none')
         promoted = dict(lookup='hit', store='none', proof='promoted')
         trusted = promoted | dict(proof='trusted')
-        receipt = dict(receipt='xsh-prepared-cache', version=1, policy='default', pid=9, entry=trusted)
+        idle = dict(modules=dict(disabled=0, miss=0, rejected=0), units=dict(built=0))
+        receipt = dict(receipt='xsh-prepared-cache', version=1, policy='default', pid=9, entry=trusted, **idle)
         row = dict(pid=9, cache_bytes=100, cache_record=receipt)
         check(row | dict(cache_record=receipt | dict(entry=cold)), 'rust-cold')
         check(row | dict(cache_record=receipt | dict(entry=promoted)), 'rust-promote')
         check(row, 'rust-warm')
-        for invalid in (dict(pid=10), dict(canceled=True), dict(entry=promoted), dict(preparations=[cold])):
+        for invalid in (dict(pid=10), dict(canceled=True), dict(entry=promoted), dict(preparations=[cold]),
+                        dict(modules=idle['modules'] | dict(miss=1)), dict(units=dict(built=1))):
             with self.assertRaises(ValueError):
                 check(row | dict(cache_record=receipt | invalid), 'rust-warm')
+        for entry in (trusted, promoted, cold | dict(store='store_failed'), cold | dict(lookup='rejected')):
+            with self.assertRaises(ValueError):
+                check(row | dict(cache_record=receipt | dict(entry=entry)), 'rust-cold')
         with self.assertRaises(ValueError):
             check(row | dict(cache_record=None), 'rust-warm')
 
@@ -64,7 +118,7 @@ class Fleet(unittest.TestCase):
         area = '.cache/zxsh/prepared/'
         files = {area + '.exe-id-v1': [80, 1, 5], area + 'a' * 64 + '.zxshprep': [900, 2, 6]}
         refilled = files | {area + 'a' * 64 + '.zxshprep': [900, 3, 7]}
-        profile = dict(cache_status='hit', verify_cpu_ns=5, cache_decode_cpu_ns=4)
+        profile = dict(cache_status='hit', verify_cpu_ns=5, cache_decode_cpu_ns=4, parse_cpu_ns=0, check_cpu_ns=0, lower_cpu_ns=0)
         off = dict(cache_before={}, cache_files={}, cache_record=None)
         fill = off | dict(cache_files=files)
         warm = dict(cache_before=files, cache_files=files, cache_record=None)
@@ -80,32 +134,16 @@ class Fleet(unittest.TestCase):
             ('zxsh-warm', off), ('zxsh-warm', fill), ('zxsh-warm', warm | dict(cache_files=refilled)),
             ('zxsh-warm-profile', warm),
             *[('zxsh-warm-profile', warm | dict(cache_record=profile | change)) for change in (
-                dict(cache_status='miss'), dict(cache_status='disabled'), dict(verify_cpu_ns=0), dict(cache_decode_cpu_ns=0))],
+                dict(cache_status='miss'), dict(cache_status='disabled'), dict(verify_cpu_ns=0), dict(cache_decode_cpu_ns=0),
+                dict(parse_cpu_ns=1), dict(check_cpu_ns=1), dict(lower_cpu_ns=1))],
         ]:
             with self.subTest(launch=launch, row=row), self.assertRaises(ValueError):
                 check(row, launch)
 
     def test_samples_observe_fills_hits_refills_and_stray_files(self) -> None:
-        # Stands in for ZXSH: caches when asked, reports its status, and can be told to misbehave.
-        script = """#!/bin/sh
-dir=$HOME/.cache/zxsh/prepared entry=$HOME/.cache/zxsh/prepared/$(printf %064d 7).zxshprep status=disabled
-if [ "$XSH_PREPARED_CACHE" = on ] && [ -z "$XSH_PREPARED_CACHE_RECEIPT" ]; then
-    status=hit
-    if [ ! -e "$entry" ] || [ -e "$0.stale" ]; then
-        status=miss
-        mkdir -p "$dir" && echo id > "$dir/.exe-id-v1" && echo entry > "$entry.new" && mv "$entry.new" "$entry"
-    fi
-fi
-[ ! -e "$0.stray" ] || : > "$dir/leaked.tmp"
-[ -z "$ZXSH_PREP_PROFILE_FILE" ] ||
-    echo "{\\"cache_status\\":\\"$status\\",\\"verify_cpu_ns\\":1,\\"cache_decode_cpu_ns\\":1}" > "$ZXSH_PREP_PROFILE_FILE"
-printf 'code=false\\ngroups={"code":false}\\n'
-"""
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            exe = root / 'zxsh'
-            exe.write_text(script)
-            exe.chmod(0o755)
+            exe = stand_in(root / 'zxsh')
 
             def run(home: str, launch: str) -> dict:
                 row = fleet['sample']('paths', root, dict(path=str(exe)), root / home, launch)
@@ -123,6 +161,43 @@ printf 'code=false\\ngroups={"code":false}\\n'
             (root / 'zxsh.stray').touch()
             with self.assertRaisesRegex(ValueError, 'lifecycle'):
                 run('zxsh-fill', 'zxsh-warm')
+
+    def test_measure_orders_modes_and_withholds_figures_after_any_failure(self) -> None:
+        def measure(*faults: str, case: str = 'paths') -> tuple[int, list[dict], dict]:
+            with tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / 'work').mkdir()
+                tools = {role: stand_in(root / name) for role, name in (('reference', 'rust'), ('candidate', 'zxsh'))}
+                for fault in faults:
+                    (root / fault).touch()
+                (root / 'inputs.json').write_text(json.dumps(dict(
+                    script_sha256=fleet['digest'](Path(fleet['__file__'])), production_receipt_sha256='0' * 64,
+                    tools={role: dict(path=str(exe), sha256=fleet['digest'](exe)) for role, exe in tools.items()})))
+                cases = dict(WARM_CASES=(case,), CHECKS={})
+                with patch.dict(fleet['measure'].__globals__, cases), redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                    status = fleet['measure'](root)
+                rows = [json.loads(line) for line in (root / 'samples.jsonl').read_text().splitlines()]
+                return status, rows, json.loads((root / 'pending.json').read_text())
+
+        status, rows, result = measure()
+        self.assertEqual((status, result['differences']), (0, []))
+        forward = [launch for home in fleet['CACHE_HOMES'] for launch in home]
+        backward = [launch for home in reversed(fleet['CACHE_HOMES']) for launch in home]
+        self.assertEqual([row['launch'] for row in rows], (forward + backward) * 3)
+        self.assertEqual(len({row['cwd'] for row in rows}), 6 * len(fleet['CACHE_HOMES']))
+        modes = {'rust-cold', 'rust-warm', 'zxsh-off', 'zxsh-fill', 'zxsh-warm'}
+        self.assertEqual(set(result['cases']['paths']) - {'cpu_ratios', 'profiles'}, modes)
+        self.assertEqual(set(result['cases']['aggregate_throughput']) - {'cpu_ratios'}, modes)
+        for faults in (['rust.stale'], ['zxsh.stale'], ['zxsh.stray'], ['zxsh.wrong'], ['rust.wrong', 'zxsh.wrong']):
+            with self.subTest(faults=faults):
+                status, rows, result = measure(*faults)
+                self.assertEqual((status, result['cases'], len(rows)), (1, {}, 54))
+                self.assertTrue(result['differences'])
+        # A blank line is valid JSON padding, so only comparing the interpreters can notice it.
+        self.assertEqual(measure(case='languages')[0], 0)
+        status, _, result = measure('zxsh.wrong', case='languages')
+        self.assertEqual((status, result['cases']), (1, {}))
+        self.assertEqual(result['differences'], [f'languages {i}: different output' for i in range(6)])
 
     def test_throughput_uses_total_time_and_pairs_whole_batches(self) -> None:
         fast = dict(cpu_ns=1000000000, wall_ns=2000000000)

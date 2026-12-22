@@ -19,7 +19,8 @@ excludes production launcher selection, remote services and fleet writes.
 In the cold probes, each process has a fresh home, project and temp directory. Keep
 `inputs.json`, `samples.jsonl` and `summary.json` together. Samples retain raw
 streams, child status, filesystem inventory and resource counters. A nonzero
-exit or missing summary invalidates a comparison.
+exit or missing summary invalidates a comparison. A failed run leaves
+`pending.json`, with its `differences`, instead of a summary.
 
 ## Repeated fleet operations
 
@@ -53,22 +54,23 @@ modes only.
 
 | Home | Launch | Measured | Required evidence |
 | --- | --- | --- | --- |
-| Rust | `rust-cold` | yes | receipt: every lookup missed and was stored |
+| Rust | `rust-cold` | yes | receipt: every entry lookup missed and was stored |
 | | `rust-promote` | no | receipt: hit, proof promoted |
-| | `rust-warm` | yes | receipt: hit, trusted proof |
+| | `rust-warm` | yes | receipt: hit, trusted proof, no module prepared |
 | ZXSH, no cache | `zxsh-off` | yes | no cache files |
 | | `zxsh-off-profile` | no | profile: disabled, verified |
 | ZXSH cache | `zxsh-fill` | yes | empty before, one entry and `.exe-id-v1` after |
 | | `zxsh-warm` | yes | entry keeps its size, inode and mtime |
-| | `zxsh-warm-profile` | no | profile: hit, decoded, verified |
+| | `zxsh-warm-profile` | no | profile: hit, decoded, verified, nothing prepared |
 | ZXSH fill profile | `zxsh-fill-profile` | no | profile: miss, verified |
 
 The two warm modes differ. A trusted Rust hit reuses the proof that an earlier
 launch promoted. ZXSH has no trusted state and verifies the program on every
 hit, so it needs no promotion launch. A ZXSH miss replaces its entry by rename,
 so an unchanged entry together with the hit profiled next in the same home
-shows that `zxsh-warm` was not a refill. Profiled launches never enter the
-timing figures.
+establishes `zxsh-warm` indirectly. Profiled launches never enter the timing
+figures. Measured Rust launches write their short receipt and measured ZXSH
+launches write no record.
 
 The runner sets `XSH_PREPARED_CACHE=on` for the ZXSH cached modes only. Rust
 reads any relative value there as off. It requests
@@ -83,8 +85,9 @@ launcher's peak memory across exec, so an RSS reading near
 `launcher_maxrss_bytes` is only an upper bound for the interpreter.
 
 The run then compares the four Buildlib lifecycle probes between the Rust dist
-binary and uncached ZXSH, in fresh homes. Any failed check drops that case from
-the summary and makes the run exit 1. `aggregate_throughput` divides 24
+binary and ZXSH with default settings, in fresh homes. Rust fills its cache there
+and ZXSH has none. Any failed check drops that case's figures and makes the run
+exit 1. `aggregate_throughput` divides 24
 operations per mode by summed process CPU or elapsed time. Its paired ratios
 use summed CPU across the four operations at each repetition.
 
