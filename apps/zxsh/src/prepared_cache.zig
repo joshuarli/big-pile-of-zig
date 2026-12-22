@@ -30,8 +30,8 @@ const zxsh = @import("zxsh.zig");
 /// times slower.
 pub const Hash = std.crypto.hash.Blake3;
 
-pub const magic = "ZXSHPR05";
-pub const format_version: u32 = 5;
+pub const magic = "ZXSHPR06";
+pub const format_version: u32 = 6;
 pub const max_entry_bytes: usize = 64 * 1024 * 1024;
 pub const max_slice_len: u32 = 4 * 1024 * 1024;
 pub const max_decode_depth: u32 = 64;
@@ -403,10 +403,95 @@ fn ensurePrivateDir(dir_path: []const u8) bool {
 
 const DecodeError = error{ OutOfMemory, Corrupt };
 
+// The wire format. Integers are LEB128 varints: signed ones zigzag first, and
+// a `u32` one higher with wraparound, so `ir.none` takes one byte. A string
+// is written once and referred to by its order of appearance after that.
+// Instructions, spans and line starts, most of an entry, have layouts of their
+// own. Decoding checks structure only; `positionsInBounds` and `verify` judge
+// the values.
+
+/// Starts each instruction. The operands follow in this order, each taking the
+/// bytes its field says, so that decoding one needs no branches.
+const InstHeader = packed struct(u24) {
+    op: u10,
+    checkpoint: bool,
+    a: Width,
+    b: Width,
+    c: Width,
+    /// One higher with wraparound.
+    d: Width,
+    /// Zero for no span, else one more than the zigzag difference from the
+    /// last span. Spans are far fewer than the 2^31 that could overflow it.
+    span: Width,
+    unused: u3 = 0,
+
+    const Width = enum(u2) { zero, one, two, four };
+    const widths = [_]u3{ 0, 1, 2, 4 };
+    const masks = [_]u32{ 0, 0xff, 0xffff, 0xffffffff };
+    /// The longest instruction. This many bytes also follow the last one, so
+    /// decoding always reads from a whole window.
+    const window = 3 + 5 * 4;
+
+    /// An instruction's length by its five widths. Finding the next one from
+    /// a single load lets the processor decode several at once.
+    const lengths = lengths: {
+        @setEvalBranchQuota(10_000);
+        var table: [1 << 10]u8 = undefined;
+        for (&table, 0..) |*length, fields| {
+            length.* = 3;
+            for (0..5) |field| length.* += widths[fields >> 2 * field & 3];
+        }
+        break :lengths table;
+    };
+
+    fn width(value: u32) Width {
+        return if (value == 0) .zero else if (value <= 0xff) .one else if (value <= 0xffff) .two else .four;
+    }
+};
+
+const op_count = @typeInfo(ir.Op).@"enum".field_names.len;
+comptime {
+    std.debug.assert(op_count <= 1 << 10);
+    std.debug.assert(@intFromEnum(std.enums.values(ir.Op)[op_count - 1]) == op_count - 1);
+    std.debug.assert(@typeInfo(ir.Inst).@"struct".field_names.len == 7);
+}
+
+/// Memory that is about to be filled. `Allocator.alloc` would write a pattern
+/// over it first, and for large slices the page faults of that extra pass took
+/// about as long as decoding.
+fn allocUnfilled(arena: std.mem.Allocator, comptime T: type, len: usize) error{OutOfMemory}![]T {
+    if (len == 0) return &.{};
+    const size = std.math.mul(usize, len, @sizeOf(T)) catch return error.OutOfMemory;
+    const items: [*]T = @ptrCast(@alignCast(arena.rawAlloc(size, .of(T), @returnAddress()) orelse return error.OutOfMemory));
+    return items[0..len];
+}
+
+fn zigzag(comptime T: type, value: T) @Int(.unsigned, @bitSizeOf(T)) {
+    return @bitCast((value << 1) ^ (value >> (@bitSizeOf(T) - 1)));
+}
+
+fn unzigzag(comptime T: type, value: @Int(.unsigned, @bitSizeOf(T))) T {
+    return @bitCast((value >> 1) ^ (0 -% (value & 1)));
+}
+
+/// The memory an entry may take when decoded. The writer keeps to it as well,
+/// so that it stores no entry that every later run would reject.
+const Budget = struct {
+    left: usize = max_entry_bytes * 2,
+
+    fn take(self: *Budget, count: usize, item_size: usize) error{TooLarge}!void {
+        if (count > max_slice_len) return error.TooLarge;
+        const size = count * item_size;
+        if (size > @min(self.left, max_entry_bytes)) return error.TooLarge;
+        self.left -= size;
+    }
+};
+
 const Reader = struct {
     bytes: []const u8,
     pos: usize = 0,
-    allocated_bytes: usize = 0,
+    budget: Budget = .{},
+    strings: std.ArrayList([]const u8) = .empty,
 
     fn readBytes(self: *Reader, n: usize) DecodeError![]const u8 {
         if (n > self.bytes.len - self.pos) return error.Corrupt;
@@ -415,15 +500,115 @@ const Reader = struct {
         return out;
     }
 
-    fn readInt(self: *Reader, comptime T: type) DecodeError!T {
-        const size = @sizeOf(T);
-        const raw = try self.readBytes(size);
-        return std.mem.readInt(T, raw[0..size], .little);
+    inline fn readByte(self: *Reader) DecodeError!u8 {
+        if (self.pos == self.bytes.len) return error.Corrupt;
+        const byte = self.bytes[self.pos];
+        self.pos += 1;
+        return byte;
     }
 
-    fn checkAlloc(self: *Reader, bytes: usize) DecodeError!void {
-        if (bytes > max_entry_bytes or self.allocated_bytes + bytes > max_entry_bytes * 2) return error.Corrupt;
-        self.allocated_bytes += bytes;
+    /// Inline for the single byte that most varints take.
+    inline fn readVarint(self: *Reader, comptime T: type) DecodeError!T {
+        const first = try self.readByte();
+        const value = if (first < 0x80) first else try self.readLongVarint(first);
+        return std.math.cast(T, value) orelse error.Corrupt;
+    }
+
+    fn readLongVarint(self: *Reader, first: u8) DecodeError!u64 {
+        var value: u64 = first & 0x7f;
+        var shift: u6 = 7;
+        while (true) {
+            const byte = try self.readByte();
+            // The tenth byte holds the last bit, and the last byte is never padding.
+            if (shift == 63 and byte > 1) return error.Corrupt;
+            value |= @as(u64, byte & 0x7f) << shift;
+            if (byte < 0x80) {
+                if (byte == 0) return error.Corrupt;
+                return value;
+            }
+            shift += 7;
+        }
+    }
+
+    fn readDelta(self: *Reader, previous: u32) DecodeError!u32 {
+        return previous +% @as(u32, @bitCast(unzigzag(i32, try self.readVarint(u32))));
+    }
+
+    /// The length of a slice whose items take at least a byte each.
+    fn readLen(self: *Reader) DecodeError!u32 {
+        const len = try self.readVarint(u32);
+        if (len > self.bytes.len - self.pos) return error.Corrupt;
+        return len;
+    }
+
+    fn alloc(self: *Reader, arena: std.mem.Allocator, comptime T: type, len: u32) DecodeError![]T {
+        self.budget.take(len, @sizeOf(T)) catch return error.Corrupt;
+        return allocUnfilled(arena, T, len);
+    }
+
+    /// The result borrows the entry's bytes. A repeated string counts against
+    /// the budget each time, since checking the program can cost its length.
+    fn readString(self: *Reader, arena: std.mem.Allocator) DecodeError![]const u8 {
+        const reference = try self.readVarint(u32);
+        if (reference > self.strings.items.len) return error.Corrupt;
+        const string = if (reference != 0) self.strings.items[reference - 1] else try self.readBytes(try self.readLen());
+        self.budget.take(string.len, 1) catch return error.Corrupt;
+        if (reference == 0) try self.strings.append(arena, string);
+        return string;
+    }
+
+    fn readCode(self: *Reader, arena: std.mem.Allocator) DecodeError![]const ir.Inst {
+        const code = try self.alloc(arena, ir.Inst, try self.readLen());
+        var span: u32 = 0;
+        var rest = self.bytes[self.pos..];
+        for (code) |*inst| {
+            if (rest.len < InstHeader.window) return error.Corrupt;
+            const window = rest[0..InstHeader.window];
+            const header: InstHeader = @bitCast(window[0..3].*);
+            if (header.op >= op_count or header.unused != 0) return error.Corrupt;
+            rest = rest[InstHeader.lengths[@as(u24, @bitCast(header)) >> @bitOffsetOf(InstHeader, "a") & 0x3ff]..];
+            var at: usize = 3;
+            var operands: [5]u32 = undefined;
+            for (&operands, [_]InstHeader.Width{ header.a, header.b, header.c, header.d, header.span }) |*operand, width| {
+                operand.* = std.mem.readInt(u32, window[at..][0..4], .little) & InstHeader.masks[@intFromEnum(width)];
+                at += InstHeader.widths[@intFromEnum(width)];
+            }
+            const located = operands[4] != 0;
+            const next = span +% @as(u32, @bitCast(unzigzag(i32, operands[4] -% 1)));
+            span = if (located) next else span;
+            inst.* = .{
+                .op = @enumFromInt(header.op),
+                .checkpoint = header.checkpoint,
+                .a = operands[0],
+                .b = operands[1],
+                .c = operands[2],
+                .d = operands[3] -% 1,
+                .span = if (located) next else ir.none,
+            };
+        }
+        self.pos = self.bytes.len - rest.len;
+        _ = try self.readBytes(InstHeader.window);
+        return code;
+    }
+
+    fn readSpans(self: *Reader, arena: std.mem.Allocator) DecodeError![]const source_mod.Span {
+        const spans = try self.alloc(arena, source_mod.Span, try self.readLen());
+        var start: u32 = 0;
+        for (spans) |*span| {
+            start = try self.readDelta(start);
+            span.* = .{ .start = start, .end = start +% try self.readVarint(u32) };
+        }
+        return spans;
+    }
+
+    fn readLineStarts(self: *Reader, arena: std.mem.Allocator) DecodeError![]const u32 {
+        const starts = try self.alloc(arena, u32, try self.readLen());
+        var previous: u32 = 0;
+        for (starts) |*start| {
+            previous +%= try self.readVarint(u32);
+            start.* = previous;
+        }
+        return starts;
     }
 
     fn readAny(self: *Reader, arena: std.mem.Allocator, comptime T: type, depth: u32) DecodeError!T {
@@ -431,57 +616,53 @@ const Reader = struct {
         const info = @typeInfo(T);
         switch (info) {
             .bool => {
-                const b = try self.readInt(u8);
+                const b = try self.readByte();
                 if (b > 1) return error.Corrupt;
                 return b == 1;
             },
-            .int => return try self.readInt(T),
-            .@"enum" => |e| {
-                const Wire = if (@bitSizeOf(e.tag_type) <= 32) u32 else u64;
-                const raw = try self.readInt(Wire);
-                return std.enums.fromInt(T, raw) orelse return error.Corrupt;
+            .int => |int| {
+                if (T == u8) return self.readByte();
+                if (T == u32) return (try self.readVarint(u32)) -% 1;
+                if (int.signedness == .signed) return unzigzag(T, try self.readVarint(@Int(.unsigned, int.bits)));
+                return self.readVarint(T);
             },
+            .@"enum" => |e| return std.enums.fromInt(T, try self.readVarint(e.tag_type)) orelse error.Corrupt,
             .optional => |opt| {
                 const present = try self.readAny(arena, bool, depth + 1);
                 if (!present) return null;
                 return try self.readAny(arena, opt.child, depth + 1);
             },
             .array => |arr| {
+                if (arr.child == u8) return (try self.readBytes(arr.len))[0..arr.len].*;
                 var out: T = undefined;
-                if (arr.child == u8) {
-                    const raw = try self.readBytes(arr.len);
-                    @memcpy(&out, raw);
-                    return out;
-                }
                 for (&out) |*slot| slot.* = try self.readAny(arena, arr.child, depth + 1);
                 return out;
             },
             .pointer => |ptr| {
                 if (ptr.size == .one) {
-                    try self.checkAlloc(@sizeOf(ptr.child));
+                    self.budget.take(1, @sizeOf(ptr.child)) catch return error.Corrupt;
                     const item = try arena.create(ptr.child);
                     item.* = try self.readAny(arena, ptr.child, depth + 1);
                     return item;
                 }
                 if (ptr.size != .slice) @compileError("unsupported pointer type in prepared_cache: " ++ @typeName(T));
-                const len = try self.readInt(u32);
-                if (len > max_slice_len) return error.Corrupt;
-                if (len == 0) return &.{};
-                if (ptr.child == u8) {
-                    const raw = try self.readBytes(len);
-                    try self.checkAlloc(len);
-                    return try arena.dupe(u8, raw);
+                switch (ptr.child) {
+                    u8 => return self.readString(arena),
+                    ir.Inst => return self.readCode(arena),
+                    source_mod.Span => return self.readSpans(arena),
+                    else => {},
                 }
-                const byte_size = std.math.mul(usize, len, @sizeOf(ptr.child)) catch return error.Corrupt;
-                try self.checkAlloc(byte_size);
-                const items = try arena.alloc(ptr.child, len);
+                const items = try self.alloc(arena, ptr.child, try self.readLen());
                 for (items) |*slot| slot.* = try self.readAny(arena, ptr.child, depth + 1);
                 return items;
             },
             .@"struct" => |st| {
                 var out: T = undefined;
                 inline for (st.field_names, st.field_types) |name, FieldType| {
-                    @field(out, name) = try self.readAny(arena, FieldType, depth + 1);
+                    @field(out, name) = if (comptime isLineStarts(T, name))
+                        try self.readLineStarts(arena)
+                    else
+                        try self.readAny(arena, FieldType, depth + 1);
                 }
                 return out;
             },
@@ -505,93 +686,178 @@ const Reader = struct {
     }
 };
 
-fn writeInt(out: *std.ArrayList(u8), allocator: std.mem.Allocator, comptime T: type, value: T) error{OutOfMemory}!void {
-    var buf: [@sizeOf(T)]u8 = undefined;
-    std.mem.writeInt(T, &buf, value, .little);
-    try out.appendSlice(allocator, &buf);
+fn isLineStarts(comptime T: type, comptime field: []const u8) bool {
+    return T == source_mod.Source and std.mem.eql(u8, field, "line_starts");
 }
 
-fn writeAny(out: *std.ArrayList(u8), allocator: std.mem.Allocator, comptime T: type, value: T) error{OutOfMemory}!void {
-    const info = @typeInfo(T);
-    switch (info) {
-        .bool => try writeInt(out, allocator, u8, if (value) 1 else 0),
-        .int => try writeInt(out, allocator, T, value),
-        .@"enum" => |e| {
-            const Wire = if (@bitSizeOf(e.tag_type) <= 32) u32 else u64;
-            try writeInt(out, allocator, Wire, @intCast(@backingInt(value)));
-        },
-        .optional => |opt| {
-            if (value) |inner| {
-                try writeAny(out, allocator, bool, true);
-                try writeAny(out, allocator, opt.child, inner);
-            } else {
-                try writeAny(out, allocator, bool, false);
-            }
-        },
-        .array => |arr| {
-            if (arr.child == u8) {
-                try out.appendSlice(allocator, &value);
-            } else {
-                for (value) |item| try writeAny(out, allocator, arr.child, item);
-            }
-        },
-        .pointer => |ptr| {
-            if (ptr.size == .one) {
-                try writeAny(out, allocator, ptr.child, value.*);
-                return;
-            }
-            if (ptr.size != .slice) @compileError("unsupported pointer type in prepared_cache: " ++ @typeName(T));
-            try writeInt(out, allocator, u32, @intCast(value.len));
-            if (ptr.child == u8) {
-                try out.appendSlice(allocator, value);
-            } else {
-                for (value) |item| try writeAny(out, allocator, ptr.child, item);
-            }
-        },
-        .@"struct" => |st| {
-            inline for (st.field_names, st.field_types) |name, FieldType| {
-                try writeAny(out, allocator, FieldType, @field(value, name));
-            }
-        },
-        .@"union" => |un| {
-            const Tag = un.tag_type orelse @compileError("untagged union in prepared_cache: " ++ @typeName(T));
-            const active = std.meta.activeTag(value);
-            try writeAny(out, allocator, Tag, active);
-            inline for (un.field_names, un.field_types) |name, FieldType| {
-                if (active == @field(Tag, name)) {
-                    if (FieldType != void) {
-                        try writeAny(out, allocator, FieldType, @field(value, name));
-                    }
-                    return;
-                }
-            }
-        },
-        .void => {},
-        else => @compileError("unsupported type in prepared_cache: " ++ @typeName(T)),
+const Writer = struct {
+    allocator: std.mem.Allocator,
+    out: std.ArrayList(u8) = .empty,
+    strings: std.StringHashMapUnmanaged(u32) = .empty,
+    budget: Budget = .{},
+
+    const Error = error{ OutOfMemory, TooLarge };
+
+    fn deinit(self: *Writer) void {
+        self.out.deinit(self.allocator);
+        self.strings.deinit(self.allocator);
+        self.* = undefined;
     }
-}
+
+    fn writeBytes(self: *Writer, bytes: []const u8) Error!void {
+        try self.out.appendSlice(self.allocator, bytes);
+    }
+
+    fn writeVarint(self: *Writer, value: u64) Error!void {
+        var rest = value;
+        while (rest >= 0x80) : (rest >>= 7) try self.out.append(self.allocator, @as(u8, @truncate(rest)) | 0x80);
+        try self.out.append(self.allocator, @intCast(rest));
+    }
+
+    fn writeLen(self: *Writer, len: usize, item_size: usize) Error!void {
+        try self.budget.take(len, item_size);
+        try self.writeVarint(len);
+    }
+
+    fn writeDelta(self: *Writer, previous: u32, value: u32) Error!void {
+        try self.writeVarint(zigzag(i32, @bitCast(value -% previous)));
+    }
+
+    fn writeString(self: *Writer, string: []const u8) Error!void {
+        try self.budget.take(string.len, 1);
+        const gop = try self.strings.getOrPut(self.allocator, string);
+        if (gop.found_existing) return self.writeVarint(gop.value_ptr.*);
+        gop.value_ptr.* = self.strings.count();
+        try self.writeVarint(0);
+        try self.writeVarint(string.len);
+        try self.writeBytes(string);
+    }
+
+    fn writeCode(self: *Writer, code: []const ir.Inst) Error!void {
+        try self.writeLen(code.len, @sizeOf(ir.Inst));
+        var span: u32 = 0;
+        for (code) |inst| {
+            const located = inst.span != ir.none;
+            const operands = [5]u32{ inst.a, inst.b, inst.c, inst.d +% 1, if (located) zigzag(i32, @bitCast(inst.span -% span)) +% 1 else 0 };
+            if (located) span = inst.span;
+            const header: InstHeader = .{
+                .op = @intCast(@intFromEnum(inst.op)),
+                .checkpoint = inst.checkpoint,
+                .a = InstHeader.width(operands[0]),
+                .b = InstHeader.width(operands[1]),
+                .c = InstHeader.width(operands[2]),
+                .d = InstHeader.width(operands[3]),
+                .span = InstHeader.width(operands[4]),
+            };
+            try self.writeBytes(&@as([3]u8, @bitCast(header)));
+            for (operands) |operand| {
+                try self.writeBytes(std.mem.asBytes(&std.mem.nativeToLittle(u32, operand))[0..InstHeader.widths[@intFromEnum(InstHeader.width(operand))]]);
+            }
+        }
+        try self.writeBytes(&@as([InstHeader.window]u8, @splat(0)));
+    }
+
+    fn writeSpans(self: *Writer, spans: []const source_mod.Span) Error!void {
+        try self.writeLen(spans.len, @sizeOf(source_mod.Span));
+        var start: u32 = 0;
+        for (spans) |span| {
+            try self.writeDelta(start, span.start);
+            try self.writeVarint(span.end -% span.start);
+            start = span.start;
+        }
+    }
+
+    fn writeLineStarts(self: *Writer, starts: []const u32) Error!void {
+        try self.writeLen(starts.len, @sizeOf(u32));
+        var previous: u32 = 0;
+        for (starts) |start| {
+            try self.writeVarint(start -% previous);
+            previous = start;
+        }
+    }
+
+    fn writeAny(self: *Writer, comptime T: type, value: T) Error!void {
+        const info = @typeInfo(T);
+        switch (info) {
+            .bool => try self.writeBytes(&.{@intFromBool(value)}),
+            .int => |int| {
+                if (T == u8) return self.writeBytes(&.{value});
+                if (T == u32) return self.writeVarint(value +% 1);
+                try self.writeVarint(if (int.signedness == .signed) zigzag(T, value) else value);
+            },
+            .@"enum" => try self.writeVarint(@intCast(@backingInt(value))),
+            .optional => |opt| {
+                try self.writeAny(bool, value != null);
+                if (value) |inner| try self.writeAny(opt.child, inner);
+            },
+            .array => |arr| {
+                if (arr.child == u8) return self.writeBytes(&value);
+                for (value) |item| try self.writeAny(arr.child, item);
+            },
+            .pointer => |ptr| {
+                if (ptr.size == .one) {
+                    try self.budget.take(1, @sizeOf(ptr.child));
+                    return self.writeAny(ptr.child, value.*);
+                }
+                if (ptr.size != .slice) @compileError("unsupported pointer type in prepared_cache: " ++ @typeName(T));
+                switch (ptr.child) {
+                    u8 => return self.writeString(value),
+                    ir.Inst => return self.writeCode(value),
+                    source_mod.Span => return self.writeSpans(value),
+                    else => {},
+                }
+                try self.writeLen(value.len, @sizeOf(ptr.child));
+                for (value) |item| try self.writeAny(ptr.child, item);
+            },
+            .@"struct" => |st| {
+                inline for (st.field_names, st.field_types) |name, FieldType| {
+                    if (comptime isLineStarts(T, name)) {
+                        try self.writeLineStarts(@field(value, name));
+                    } else {
+                        try self.writeAny(FieldType, @field(value, name));
+                    }
+                }
+            },
+            .@"union" => |un| {
+                const Tag = un.tag_type orelse @compileError("untagged union in prepared_cache: " ++ @typeName(T));
+                const active = std.meta.activeTag(value);
+                try self.writeAny(Tag, active);
+                inline for (un.field_names, un.field_types) |name, FieldType| {
+                    if (active == @field(Tag, name)) {
+                        if (FieldType != void) {
+                            try self.writeAny(FieldType, @field(value, name));
+                        }
+                        return;
+                    }
+                }
+            },
+            .void => {},
+            else => @compileError("unsupported type in prepared_cache: " ++ @typeName(T)),
+        }
+    }
+};
 
 pub fn encodeEntry(
     allocator: std.mem.Allocator,
     key: Key,
     entry: CachedEntry,
-) error{OutOfMemory}![]u8 {
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(allocator);
+) error{ OutOfMemory, TooLarge }![]u8 {
+    var writer: Writer = .{ .allocator = allocator };
+    defer writer.deinit();
 
-    try out.appendSlice(allocator, magic);
-    try writeInt(&out, allocator, u32, format_version);
-    try writeAny(&out, allocator, []const u8, target_tag);
-    try writeAny(&out, allocator, [Hash.digest_length]u8, key.exe_digest);
-    try writeAny(&out, allocator, [Hash.digest_length]u8, key.config_digest);
-    try writeAny(&out, allocator, [Hash.digest_length]u8, key.entry_text_digest);
-    try writeAny(&out, allocator, []const u8, key.entry_canonical);
-    try writeAny(&out, allocator, CachedEntry, entry);
+    try writer.writeBytes(magic);
+    try writer.writeAny(u32, format_version);
+    try writer.writeString(target_tag);
+    try writer.writeBytes(&key.exe_digest);
+    try writer.writeBytes(&key.config_digest);
+    try writer.writeBytes(&key.entry_text_digest);
+    try writer.writeString(key.entry_canonical);
+    try writer.writeAny(CachedEntry, entry);
 
     var digest: [Hash.digest_length]u8 = undefined;
-    Hash.hash(out.items, &digest, .{});
-    try out.appendSlice(allocator, &digest);
-    return out.toOwnedSlice(allocator);
+    Hash.hash(writer.out.items, &digest, .{});
+    try writer.writeBytes(&digest);
+    return writer.out.toOwnedSlice(allocator);
 }
 
 /// Whether every position a diagnostic could render lies in the source text.
@@ -628,6 +894,8 @@ fn spanInBounds(span: source_mod.Span, len: usize) bool {
     return span.start <= span.end and span.end <= len;
 }
 
+/// Decodes an entry, which borrows `raw`, and accepts it only after checking
+/// its inputs and verifying its program.
 fn decodeAndValidate(
     arena: std.mem.Allocator,
     key: Key,
@@ -648,9 +916,8 @@ fn decodeAndValidate(
     const decode_start = if (prep_profile.current.active) prep_profile.cpuNs() else 0;
     var reader: Reader = .{ .bytes = payload };
     _ = try reader.readBytes(magic.len);
-    const ver = try reader.readInt(u32);
-    if (ver != format_version) return error.Corrupt;
-    const hdr_target = try reader.readAny(arena, []const u8, 0);
+    if (try reader.readAny(arena, u32, 0) != format_version) return error.Corrupt;
+    const hdr_target = try reader.readString(arena);
     if (!std.mem.eql(u8, hdr_target, target_tag)) return error.Corrupt;
     const hdr_exe = try reader.readAny(arena, [Hash.digest_length]u8, 0);
     if (!std.mem.eql(u8, &hdr_exe, &key.exe_digest)) return error.Corrupt;
@@ -658,7 +925,7 @@ fn decodeAndValidate(
     if (!std.mem.eql(u8, &hdr_cfg, &key.config_digest)) return error.Corrupt;
     const hdr_entry_digest = try reader.readAny(arena, [Hash.digest_length]u8, 0);
     if (!std.mem.eql(u8, &hdr_entry_digest, &key.entry_text_digest)) return error.Corrupt;
-    const hdr_entry_canonical = try reader.readAny(arena, []const u8, 0);
+    const hdr_entry_canonical = try reader.readString(arena);
     if (!std.mem.eql(u8, hdr_entry_canonical, key.entry_canonical)) return error.Corrupt;
 
     const entry = try reader.readAny(arena, CachedEntry, 0);
@@ -715,7 +982,7 @@ fn loadEntry(arena: std.mem.Allocator, key: Key, validate_files: bool) ?CachedEn
     defer _ = std.c.close(fd);
 
     const len = verifyPrivateFileFd(fd, max_entry_bytes) orelse return null;
-    const buf = arena.alloc(u8, len) catch return null;
+    const buf = allocUnfilled(arena, u8, len) catch return null;
     var offset: usize = 0;
     while (offset < len) {
         const n = std.c.read(fd, buf[offset..].ptr, len - offset);
@@ -902,9 +1169,9 @@ test "prepared_cache round-trip, mandatory verifier, module-resolution invalidat
     try testing.expect(std.mem.startsWith(u8, raw, magic));
 
     const hit = load(arena, key) orelse return error.TestUnexpectedResult;
-    try testing.expectEqual(prog.ir.code.len, hit.program.code.len);
-    try testing.expectEqual(prog.ir.functions.len, hit.program.functions.len);
-    try testing.expectEqual(prog.notes.len, hit.notes.len);
+    try testing.expectEqualDeep(prog.ir, hit.program);
+    try testing.expectEqualDeep(prog.source, hit.source);
+    try testing.expectEqualDeep(prog.notes, hit.notes);
     try testing.expect(hit.absent_paths.len > 0);
 
     // Tampering with IR while recomputing a valid payload digest MUST still
@@ -938,10 +1205,15 @@ test "prepared_cache round-trip, mandatory verifier, module-resolution invalidat
     try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, raw[0 .. raw.len - 1], true));
     try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, raw[0..16], true));
 
-    // An entry in an earlier format misses, even at the current entry's path.
-    const earlier = try arena.dupe(u8, raw);
-    @memcpy(earlier[0..magic.len], "ZXSHPR04");
-    try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, earlier, true));
+    // An entry in an earlier format misses, even whole and at the current
+    // entry's path: by its magic and, on its own, by its version.
+    const payload_len = raw.len - Hash.digest_length;
+    for ([_]usize{ magic.len - 1, magic.len }) |at| {
+        const earlier = try arena.dupe(u8, raw);
+        earlier[at] -= 1;
+        Hash.hash(earlier[0..payload_len], earlier[payload_len..][0..Hash.digest_length], .{});
+        try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, earlier, true));
+    }
 
     // Stray interrupted-publication temp file does not break valid reads.
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "cache/entry.zxshprep.tmp.99999.0", .data = "partial" });
@@ -1106,6 +1378,169 @@ test "prepared_cache rejects positions outside the cached source" {
     cases[9].source.files = &.{.{ .path = "main.xsh", .start = 14, .end = end, .first_line = 1 }};
     for (cases) |case| {
         try testing.expectError(error.Corrupt, decodeAndValidate(arena, key, try encodeEntry(arena, key, case), false));
+    }
+}
+
+test "prepared_cache wire format keeps every value and repeats no string" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+
+    const edges = [_]u32{ 0, 1, 0x7f, 0x80, 0xff, 0x100, 0xffff, 0x10000, 0x7ffffffe, 0x7fffffff, 0x80000000, ir.none - 1, ir.none };
+    var code: std.ArrayList(ir.Inst) = .empty;
+    var spans: std.ArrayList(source_mod.Span) = .empty;
+    for (edges, 0..) |x, i| {
+        const y = edges[(i + 5) % edges.len];
+        const op = std.enums.values(ir.Op)[if (i % 2 == 0) i else op_count - 1 - i];
+        // Span indexes stay under the limit on slices.
+        const span = if (x == ir.none) x else x % max_slice_len;
+        try code.append(arena, .{ .op = op, .checkpoint = i % 3 == 0, .a = x, .b = y, .c = x ^ y, .d = x, .span = span });
+        try code.append(arena, .{ .op = op, .a = y, .d = y, .span = span });
+        try spans.append(arena, .{ .start = x, .end = y });
+    }
+    const Sample = struct {
+        code: []const ir.Inst,
+        spans: []const source_mod.Span,
+        source: source_mod.Source,
+        words: []const u32,
+        ints: []const i64,
+        long: u64,
+        strings: []const []const u8,
+        optional: ?ir.Type,
+    };
+    const sample: Sample = .{
+        .code = code.items,
+        .spans = spans.items,
+        .source = .{ .path = "p", .text = "text", .line_starts = &edges, .files = &.{} },
+        .words = &edges,
+        .ints = &.{ 0, -1, 1, -64, 64, std.math.minInt(i64), std.math.maxInt(i64) },
+        .long = std.math.maxInt(u64),
+        .strings = &.{ "", "text", "a long string that is stored once", "", "a long string that is stored once" },
+        .optional = null,
+    };
+    var writer: Writer = .{ .allocator = arena };
+    try writer.writeAny(Sample, sample);
+    const bytes = writer.out.items;
+    try testing.expectEqual(1, std.mem.count(u8, bytes, "stored once"));
+    var reader: Reader = .{ .bytes = bytes };
+    try testing.expectEqualDeep(sample, try reader.readAny(arena, Sample, 0));
+    try testing.expectEqual(bytes.len, reader.pos);
+}
+
+test "prepared_cache rejects malformed varints, lengths, references and instructions" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const Read = struct {
+        fn one(allocator: std.mem.Allocator, comptime T: type, bytes: []const u8) DecodeError!T {
+            var reader: Reader = .{ .bytes = bytes };
+            return reader.readAny(allocator, T, 0);
+        }
+    };
+    const max_u64 = "\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01";
+    try testing.expectEqual(std.math.maxInt(u64), try Read.one(arena, u64, max_u64));
+    // Cut short, padded, past 64 bits, and past the type.
+    for ([_][]const u8{ "", "\x80", "\x80\x00", "\xff\xff\xff\xff\xff\xff\xff\xff\xff\x02", "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01" }) |bytes| {
+        try testing.expectError(error.Corrupt, Read.one(arena, u64, bytes));
+    }
+    try testing.expectError(error.Corrupt, Read.one(arena, u32, "\x80\x80\x80\x80\x10"));
+    try testing.expectError(error.Corrupt, Read.one(arena, bool, "\x02"));
+    try testing.expectError(error.Corrupt, Read.one(arena, ir.FuncKind, "\x05"));
+    // More items than bytes left, before anything is allocated for them.
+    try testing.expectError(error.Corrupt, Read.one(.failing, []const u32, "\x03\x01\x01"));
+    try testing.expectError(error.Corrupt, Read.one(.failing, []const ir.Function, "\xff\xff\xff\x01" ++ @as([64]u8, @splat(0))));
+    try testing.expectError(error.Corrupt, Read.one(arena, []const u8, "\x00\x05four"));
+    // A reference to a string that has not appeared.
+    try testing.expectError(error.Corrupt, Read.one(arena, []const []const u8, "\x02\x00\x01a\x02"));
+
+    const padding: [InstHeader.window]u8 = @splat(0);
+    const valid = [_]u8{ 1, 1, 0, 0 } ++ padding;
+    try testing.expectEqual(1, (try Read.one(arena, []const ir.Inst, &valid)).len);
+    try testing.expectError(error.Corrupt, Read.one(arena, []const ir.Inst, valid[0 .. valid.len - 1]));
+    for ([_]InstHeader{
+        .{ .op = op_count, .checkpoint = false, .a = .zero, .b = .zero, .c = .zero, .d = .zero, .span = .zero },
+        .{ .op = 0, .checkpoint = false, .a = .zero, .b = .zero, .c = .zero, .d = .zero, .span = .zero, .unused = 1 },
+    }) |header| {
+        const bytes = [_]u8{1} ++ @as([3]u8, @bitCast(header)) ++ padding;
+        try testing.expectError(error.Corrupt, Read.one(arena, []const ir.Inst, &bytes));
+    }
+}
+
+test "prepared_cache keeps writing and reading to one budget" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const words = try arena.alloc(u32, 100_000);
+    for (words, 0..) |*word, i| word.* = @truncate(i *% 0x9e3779b1);
+    var writer: Writer = .{ .allocator = arena };
+    try writer.writeAny([]const u32, words);
+    var reader: Reader = .{ .bytes = writer.out.items };
+    try testing.expectEqualSlices(u32, words, try reader.readAny(arena, []const u32, 0));
+    try testing.expectEqual(writer.budget, reader.budget);
+
+    // One long string many times is short on disk and refused by both sides.
+    const long = try arena.alloc(u8, 1 << 20);
+    @memset(long, 'x');
+    const repeats: [200][]const u8 = @splat(long);
+    writer = .{ .allocator = arena };
+    try testing.expectError(error.TooLarge, writer.writeAny([]const []const u8, &repeats));
+    writer = .{ .allocator = arena, .budget = .{ .left = std.math.maxInt(usize) } };
+    try writer.writeAny([]const []const u8, &repeats);
+    reader = .{ .bytes = writer.out.items };
+    try testing.expectError(error.Corrupt, reader.readAny(arena, []const []const u8, 0));
+}
+
+test "prepared_cache survives changed and missing bytes under a valid checksum" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const text =
+        \\pure twice(value: Int) -> Int { value * 2 }
+        \\let names = ["a", "b"]
+        \\for name in names { print $name }
+        \\assert twice(21) == 42
+        \\
+    ;
+    const loaded = try loader.alone(arena, "main.xsh", text);
+    const program = (try zxsh.prepareLoaded(arena, loaded, .run)).program;
+    const key: Key = .{
+        .dir = "",
+        .file_path = "",
+        .exe_digest = @splat(0x11),
+        .config_digest = @splat(0x22),
+        .entry_text_digest = @splat(0x33),
+        .entry_canonical = "/main.xsh",
+    };
+    const encoded = try encodeEntry(arena, key, .{
+        .source = program.source,
+        .program = program.ir,
+        .notes = &.{.{ .severity = .warn, .code = "test.note", .message = "note", .span = .{ .start = 4, .end = 9 }, .label = "" }},
+        .manifest = &.{.{ .path = "/lib/a.xsh", .canonical = "/real/a.xsh", .size = 300, .digest = @splat(0x44) }},
+        .absent_paths = &.{"/lib/b.xsh"},
+    });
+    const payload_len = encoded.len - Hash.digest_length;
+    var scratch: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer scratch.deinit();
+    _ = try decodeAndValidate(scratch.allocator(), key, encoded, false);
+    const damaged = try arena.dupe(u8, encoded);
+    for (0..payload_len) |at| {
+        for ([_]u8{ 0x01, 0x80, 0xff }) |flip| {
+            damaged[at] ^= flip;
+            defer damaged[at] ^= flip;
+            Hash.hash(damaged[0..payload_len], damaged[payload_len..][0..Hash.digest_length], .{});
+            _ = scratch.reset(.retain_capacity);
+            // The change may leave another valid program; `verify` decides that.
+            _ = decodeAndValidate(scratch.allocator(), key, damaged, false) catch |err| try testing.expectEqual(error.Corrupt, err);
+        }
+        const cut = try arena.dupe(u8, encoded[0 .. at + Hash.digest_length]);
+        Hash.hash(cut[0..at], cut[at..][0..Hash.digest_length], .{});
+        _ = scratch.reset(.retain_capacity);
+        try testing.expectError(error.Corrupt, decodeAndValidate(scratch.allocator(), key, cut, false));
+        arena.free(cut);
     }
 }
 
