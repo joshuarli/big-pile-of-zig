@@ -2124,6 +2124,9 @@ const CleanupFailure = struct {
     result: ?*ResultFailure = null,
     from_stream_close: bool = false,
     entry_defer: bool = false,
+    /// A deferred block failed while the script was exiting, so no `try` or
+    /// caller takes the failure.
+    exiting: bool = false,
 
     /// A cleanup action's failure becomes its function's error, except this one.
     fn endsProgram(self: CleanupFailure) bool {
@@ -2153,7 +2156,7 @@ const Step = union(enum) {
     scope: ScopeLeave,
     returned: Slot,
     halt: EntryCompletion,
-    exit: struct { status: u8, span: u32, hook_return: bool = false },
+    exit: struct { status: u8, span: u32, hook_return: bool = false, signal: bool = false },
     action_end: u32,
     yielded: Slot,
 };
@@ -2183,8 +2186,13 @@ const Unwind = struct {
     entry_defer_span: ?u32 = null,
     cleanup_span: ?u32 = null,
     hook_return: bool = false,
-    /// Caller defers report secondary failures after an exit from a signal hook.
+    /// Caller defers report secondary failures after an exit from a stop signal.
     signal_exit: bool = false,
+    /// A second stop signal arrived while this action ran.
+    interrupted: bool = false,
+    /// The `try` its frame was in when this action started.
+    recovery: ?Recovery = null,
+    recovery_depth: usize = 0,
     failure: ?CleanupFailure = null,
 };
 
@@ -7144,6 +7152,15 @@ const Machine = struct {
         self.cleanups.appendAssumeCapacity(.{ .scope = .{} });
     }
 
+    fn dropRecoveries(self: *Machine, frame: *Frame) void {
+        if (frame.recovery) |active| if (active.outer) |index| {
+            var bottom = index;
+            while (self.outer_recoveries.items[bottom].outer) |below| bottom = below;
+            self.outer_recoveries.shrinkRetainingCapacity(bottom);
+        };
+        frame.recovery = null;
+    }
+
     fn popFrame(self: *Machine) void {
         if (self.hook_frame == self.frames.items.len) {
             self.swapHookCaptures(self.running_hook);
@@ -7152,12 +7169,8 @@ const Machine = struct {
             self.stopLiveHandles();
             self.closeLiveProcessLines();
         }
+        self.dropRecoveries(&self.frames.items[self.frames.items.len - 1]);
         const frame = self.frames.pop().?;
-        if (frame.recovery) |active| if (active.outer) |index| {
-            var bottom = index;
-            while (self.outer_recoveries.items[bottom].outer) |below| bottom = below;
-            self.outer_recoveries.shrinkRetainingCapacity(bottom);
-        };
         if (frame.stream) |stream| stream.finished = true;
         for (self.slotsOf(frame)) |slot| self.release(slot);
         self.stack.shrinkRetainingCapacity(frame.base);
@@ -19484,7 +19497,6 @@ const Machine = struct {
     }
 
     fn beginFailure(self: *Machine, failure: CleanupFailure) Error!void {
-        const owner = self.frames.items.len - 1;
         if (self.activeAction()) |target| {
             const action = self.unwinds.items[target];
             // A try entered during cleanup can handle this failure before it
@@ -19496,22 +19508,22 @@ const Machine = struct {
                 if (failure.observed_error != null and index > action.owner and frame.observes_result) return self.routeFailure(failure);
                 if (failure.pull_owner == index and index > action.owner) return self.routeFailure(failure);
             }
-            const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
-            try self.unwinds.append(self.heap, .{ .owner = owner, .base = base, .mode = .{ .action_failure = .{ .target = target, .failure = failure } } });
+            try self.leaveForAction(target, .{ .action_failure = .{ .target = target, .failure = failure } });
         } else {
             try self.routeFailure(failure);
         }
     }
 
     fn routeFailure(self: *Machine, failure: CleanupFailure) Error!void {
-        const frame = self.frames.items[self.frames.items.len - 1];
-        if (frame.recovery) |recovery| {
-            if (failure.recoverable != null and self.catchesImplicitFailure(frame, recovery, failure.failure)) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
-        }
-        if (failure.pull_owner == self.frames.items.len - 1) {
+        const frame = &self.frames.items[self.frames.items.len - 1];
+        if (!failure.exiting) if (frame.recovery) |recovery| {
+            if (failure.recoverable != null and self.catchesImplicitFailure(frame.*, recovery, failure.failure)) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
+        };
+        self.dropRecoveries(frame);
+        if (!failure.exiting and failure.pull_owner == self.frames.items.len - 1) {
             return self.beginUnwind(.{ .convert = .{ .failure = failure, .observed = failure.recoverable.? } }, frame.cleanup_base);
         }
-        if (frame.observes_result) {
+        if (!failure.exiting and frame.observes_result) {
             if (failure.observed_error) |observed| {
                 return self.beginUnwind(.{ .convert = .{ .failure = failure, .observed = observed } }, frame.cleanup_base);
             }
@@ -19544,6 +19556,31 @@ const Machine = struct {
         std.mem.copyBackwards(Cleanup, entries[base + 1 .. index + 1], entries[base..index]);
         entries[base] = cleanup;
         return true;
+    }
+
+    /// Leaves the current frame, or only `action` when the frame runs it. A
+    /// deferred block that fails on the way out cannot return to a `try`
+    /// that is being left.
+    fn leaveForAction(self: *Machine, target: usize, mode: @FieldType(Unwind, "mode")) Error!void {
+        const owner = self.frames.items.len - 1;
+        const action = self.unwinds.items[target];
+        const frame = &self.frames.items[owner];
+        if (owner == action.owner) self.restoreRecovery(action) else self.dropRecoveries(frame);
+        try self.beginUnwind(mode, if (owner == action.owner) action.action_base else frame.cleanup_base);
+    }
+
+    fn restoreRecovery(self: *Machine, action: Unwind) void {
+        self.frames.items[action.owner].recovery = action.recovery;
+        self.outer_recoveries.shrinkRetainingCapacity(action.recovery_depth);
+    }
+
+    /// An exit leaves every `try` and `within` of the script.
+    fn beginExit(self: *Machine, status: u8, signal: bool) Error!void {
+        const frame = &self.frames.items[self.frames.items.len - 1];
+        self.dropRecoveries(frame);
+        for (self.deadlines.items) |*deadline| deadline.scope.?.action = std.math.maxInt(usize);
+        try self.beginUnwind(.{ .exit = status }, frame.cleanup_base);
+        self.unwinds.items[self.unwinds.items.len - 1].signal_exit = signal;
     }
 
     fn exitsWithError(self: *const Machine, job: Unwind) bool {
@@ -19686,7 +19723,7 @@ const Machine = struct {
         if (self.hook_frame != null) {
             self.forwardOverdueHook();
             if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) return error.ShutdownPending;
-        } else if (self.shutdown_handled and !self.hook_escalated and shutdown.escalated() and self.activeAction() != null) return error.ShutdownPending;
+        } else if (self.stopsWaiting()) return error.ShutdownPending;
         try self.checkWorkerStop();
         try self.checkWithin();
         try self.checkTestDeadline();
@@ -21823,10 +21860,14 @@ const Machine = struct {
                                 if (job.mode != .captured_result) self.unwinds.items[index].entry_defer_span = self.p.code[code + registration.b].span;
                             }
                             if (registration.d != ir.none) self.unwinds.items[index].action_temps = .{ .start = registration.d, .len = self.p.code[code + registration.b].a - registration.d };
+                            // A second signal only stops what ran when it arrived.
+                            if (self.hook_frame == null and !self.inCleanup() and shutdown.escalated()) self.hook_escalated = true;
                             self.unwinds.items[index].active = true;
                             self.unwinds.items[index].cleanup = true;
                             self.unwinds.items[index].saved_pc = self.frames.items[job.owner].pc;
                             self.unwinds.items[index].action_base = self.cleanups.items.len;
+                            self.unwinds.items[index].recovery = self.frames.items[job.owner].recovery;
+                            self.unwinds.items[index].recovery_depth = self.outer_recoveries.items.len;
                             self.frames.items[job.owner].pc = registration.a;
                         },
                         .stream => |stream| {
@@ -21855,6 +21896,8 @@ const Machine = struct {
                                 self.unwinds.items[index].active = true;
                                 self.unwinds.items[index].saved_pc = self.frames.items[job.owner].pc;
                                 self.unwinds.items[index].action_base = self.cleanups.items.len;
+                                self.unwinds.items[index].recovery = self.frames.items[job.owner].recovery;
+                                self.unwinds.items[index].recovery_depth = self.outer_recoveries.items.len;
                                 try self.resumeStream(stream, ir.none, ir.none, index, machine_depth);
                                 owned = false;
                                 const producer = self.frames.items[self.frames.items.len - 1];
@@ -21961,6 +22004,7 @@ const Machine = struct {
                             self.releaseCapturedPayload(secondary);
                         }
                         const interrupted = self.hook_frame == self.frames.items.len and self.interrupted_command != null;
+                        const interrupted_stream = self.hook_frame == self.frames.items.len and self.interrupted_stream != null;
                         if (self.hook_frame == self.frames.items.len) try self.traceHookEnd();
                         if (self.frames.items[job.owner].stream) |stream| stream.finished = true;
                         try self.popTracedFrame();
@@ -21968,6 +22012,12 @@ const Machine = struct {
                             self.releaseCapturedPayload(failure);
                             try self.beginUnwind(.{ .exit = 3 }, self.frames.items[self.frames.items.len - 1].cleanup_base);
                             continue;
+                        }
+                        if (interrupted_stream) {
+                            self.interrupted_stream = null;
+                            self.failForShutdown();
+                            // XSH exits 0 when the script catches the hook's own failure.
+                            if (self.shutdown_exit != null) self.shutdown_exit = 0;
                         }
                         if (self.frames.items.len == 0) {
                             self.releaseCapturedPayload(failure);
@@ -22044,9 +22094,7 @@ const Machine = struct {
                         const action = self.unwinds.items[context.target];
                         if (job.owner > action.owner) {
                             try self.popTracedFrame();
-                            const owner = self.frames.items.len - 1;
-                            const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
-                            try self.beginUnwind(.{ .action_failure = context }, base);
+                            try self.leaveForAction(context.target, .{ .action_failure = context });
                         } else {
                             self.finishAction(context.target);
                             try self.addCleanupFailure(context.target, context.failure);
@@ -22056,9 +22104,7 @@ const Machine = struct {
                         const action = self.unwinds.items[target];
                         if (job.owner > action.owner) {
                             try self.popTracedFrame();
-                            const owner = self.frames.items.len - 1;
-                            const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
-                            try self.beginUnwind(.{ .interrupt_action = target }, base);
+                            try self.leaveForAction(target, .{ .interrupt_action = target });
                         } else {
                             self.finishAction(target);
                         }
@@ -22070,7 +22116,9 @@ const Machine = struct {
                             const expired_stream = secondary.from_stream_close and secondary.failure == .process and secondary.failure.process.show_detail;
                             const explicit_exit = job.mode == .exit and (!job.signal_exit or job.owner == 0);
                             if (explicit_exit and secondary.failure != .abort or secondary.entry_defer or expired_stream) {
-                                try self.beginFailure(if (job.mode == .exit) try self.exitCleanupFailure(secondary, job.owner) else secondary);
+                                var ending = if (job.mode == .exit) try self.exitCleanupFailure(secondary, job.owner) else secondary;
+                                ending.exiting = true;
+                                try self.beginFailure(ending);
                                 continue;
                             }
                             try self.host.err.writeAll(secondary.secondary);
@@ -22086,7 +22134,10 @@ const Machine = struct {
                                 if (!job.hook_return and status != 0) {
                                     if (!self.hook_escalated) try self.host.err.print("signal {s} hook ended cleanup with status {d}\n", .{ ir.hookSignalName(self.running_hook), status });
                                     self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = status } };
-                                    try self.interruptAction(self.activeAction().?);
+                                    {
+                                        const target = self.activeAction().?;
+                                        try self.leaveForAction(target, .{ .interrupt_action = target });
+                                    }
                                 }
                             } else {
                                 self.shutdown_exit = status;
@@ -22095,13 +22146,13 @@ const Machine = struct {
                         }
                         if (stream) |origin| {
                             self.interrupted_stream = null;
+                            self.failForShutdown();
+                            if (self.shutdown_exit != null) self.shutdown_exit = status;
                             try self.beginFailure(try self.captureFailureSignal(origin));
                             continue;
                         }
                         if (self.frames.items.len == 0) return if (job.mode == .halt) self.shutdown_exit orelse status else status;
-                        const frame = self.frames.items[self.frames.items.len - 1];
-                        try self.beginUnwind(.{ .exit = status }, frame.cleanup_base);
-                        self.unwinds.items[self.unwinds.items.len - 1].signal_exit = signal_exit;
+                        try self.beginExit(status, signal_exit);
                     },
                 }
                 continue;
@@ -22113,6 +22164,12 @@ const Machine = struct {
                     continue;
                 },
                 error.Failed => {
+                    // The next instruction stops for the second signal instead.
+                    if (self.secondSignalPending()) {
+                        if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
+                        self.failure = null;
+                        continue;
+                    }
                     if (self.nearestWithin()) |scope| if (deadlineReached(self.host.io, scope.when)) {
                         if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
                         self.failure = null;
@@ -22144,7 +22201,7 @@ const Machine = struct {
                             const failure = try self.cleanupResultFailure(value.result_fail, self.frames.items[action.owner].call_span);
                             self.release(value);
                             owned = false;
-                            try self.beginUnwind(.{ .action_failure = .{ .target = action_index, .failure = failure } }, action.action_base);
+                            try self.leaveForAction(action_index, .{ .action_failure = .{ .target = action_index, .failure = failure } });
                             continue;
                         }
                     };
@@ -22189,8 +22246,7 @@ const Machine = struct {
                     } else {
                         for (self.unwinds.items) |old| if (old.mode == .returned) self.release(old.mode.returned);
                         self.unwinds.clearRetainingCapacity();
-                        const frame = self.frames.items[self.frames.items.len - 1];
-                        try self.beginUnwind(.{ .exit = exit.status }, frame.cleanup_base);
+                        try self.beginExit(exit.status, exit.signal);
                     }
                 },
                 .action_end => |span| {
@@ -22274,7 +22330,7 @@ const Machine = struct {
             }
         }
         while (true) {
-            if (self.shutdownRequested() or (self.shutdown_handled and !self.hook_escalated and shutdown.escalated())) return;
+            if (self.shutdownRequested() or self.secondSignalPending() or self.stopsWaiting()) return;
             if (self.hook_frame != null) self.forwardOverdueHook();
             if (self.cleanupShutdownPending() and self.pendingHook() != null and !self.propagatingInterruptedPlan()) {
                 frame.pc -= 1;
@@ -22368,6 +22424,14 @@ const Machine = struct {
         return !self.shutdown_handled and self.parallel_worker == null and shutdown.requested() and !self.unwindingDeadline() and self.inCleanup();
     }
 
+    /// Records that a stop signal is about to raise a failure. The failure may
+    /// be caught, so the script also exits once its cleanup is done. Deferred
+    /// work at the end of the script no longer changes how it ended.
+    fn failForShutdown(self: *Machine) void {
+        self.shutdown_handled = true;
+        if (self.parallel_worker == null and self.decidedEntryOutcome() == null) self.shutdown_exit = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire));
+    }
+
     fn decidedEntryOutcome(self: *const Machine) ?usize {
         for (self.unwinds.items, 0..) |job, index| {
             if (job.owner == 0 and job.mode == .halt and job.failure == null and
@@ -22378,10 +22442,35 @@ const Machine = struct {
 
     const SignalEvent = enum { received, enter, exit, escalate, forward };
 
-    fn interruptAction(self: *Machine, target: usize) Error!void {
-        const action = self.unwinds.items[target];
-        const base = if (self.frames.items.len == action.owner + 1) action.action_base else self.frames.items[self.frames.items.len - 1].cleanup_base;
-        try self.beginUnwind(.{ .interrupt_action = target }, base);
+    /// Whether a second stop signal still has to stop the running hook or
+    /// deferred action.
+    fn secondSignalPending(self: *Machine) bool {
+        if (self.hook_escalated or !shutdown.escalated()) return false;
+        return self.hook_frame != null or (self.shutdown_handled and self.activeAction() != null);
+    }
+
+    /// Whether a wait in the running deferred action ends now. After a second
+    /// stop signal, later actions still start but do not wait.
+    fn stopsWaiting(self: *Machine) bool {
+        if (self.hook_frame != null or !self.shutdown_handled or !shutdown.escalated()) return false;
+        const target = self.activeAction() orelse return false;
+        if (self.hook_escalated) self.unwinds.items[target].interrupted = true;
+        return true;
+    }
+
+    /// A second stop signal stops every deferred action it arrived in, the
+    /// innermost one first.
+    fn escalateCleanup(self: *Machine) Error!bool {
+        const target = self.activeAction() orelse return false;
+        if (self.secondSignalPending()) {
+            try self.reportEscalation();
+            if (self.decidedEntryOutcome()) |outcome| self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = 3 } };
+            for (self.unwinds.items) |*job| job.interrupted = job.active;
+        }
+        if (!self.unwinds.items[target].interrupted) return false;
+        self.unwinds.items[target].interrupted = false;
+        try self.leaveForAction(target, .{ .interrupt_action = target });
+        return true;
     }
 
     fn reportEscalation(self: *Machine) Error!void {
@@ -22577,9 +22666,10 @@ const Machine = struct {
                 if (self.live_handles.first != null or self.live_process_lines.first != null) {
                     self.stopLiveHandles();
                     self.closeLiveProcessLines();
+                    self.failForShutdown();
                     return self.fail(try self.signalFailure(shutdown.primary.load(.acquire), span));
                 }
-                return .{ .exit = .{ .status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire)), .span = span } };
+                return .{ .exit = .{ .status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire)), .span = span, .signal = true } };
             }
             if (self.cleanupShutdownPending() and !self.propagatingInterruptedPlan()) {
                 const pending = self.pendingHook();
@@ -22593,13 +22683,14 @@ const Machine = struct {
                 if (self.live_handles.first != null or self.live_process_lines.first != null) {
                     self.stopLiveHandles();
                     self.closeLiveProcessLines();
+                    self.failForShutdown();
                     return self.fail(try self.signalFailure(shutdown.primary.load(.acquire), self.shutdownSpan()));
                 }
                 self.shutdown_exit = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire));
             }
             if (self.shutdown_exit) |status| if (self.hook_frame == null and !self.inCleanup() and !self.propagatingFailure(false)) {
                 self.shutdown_exit = null;
-                return .{ .exit = .{ .status = status, .span = self.shutdownSpan() } };
+                return .{ .exit = .{ .status = status, .span = self.shutdownSpan(), .signal = true } };
             };
             if (self.hook_frame != null) {
                 self.forwardOverdueHook();
@@ -22608,14 +22699,7 @@ const Machine = struct {
                     try self.traceSignal(.escalate, self.running_hook, self.shutdownSpan());
                     return .{ .exit = .{ .status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire)), .span = self.frames.items[self.frames.items.len - 1].call_span } };
                 }
-            } else if (self.shutdown_handled and !self.hook_escalated and shutdown.escalated()) {
-                if (self.activeAction()) |target| {
-                    try self.reportEscalation();
-                    if (self.decidedEntryOutcome()) |outcome| self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = 3 } };
-                    try self.interruptAction(target);
-                    return .next;
-                }
-            }
+            } else if (try self.escalateCleanup()) return .next;
             const frame = &self.frames.items[self.frames.items.len - 1];
             try self.checkWorkerStopAt(frame.pc);
             const f = self.p.functions[frame.func];
@@ -23995,6 +24079,7 @@ const Machine = struct {
                             self.returnsResult(frame.*));
                         const returns_text = returns_result and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .typed_result;
                         const call: ?ResultCall = if (returns_result and !returns_text and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
+                        if (prior.plan_shutdown and self.parallel_worker == null and (self.pendingHook() == null or shutdown.escalated())) self.failForShutdown();
                         const failure = try self.propagatedFailure(prior, inst.span, call);
                         if (inst.op == .result_unwrap and (inst.d == ir.fatal_propagation or (worker_transfer and f.worker_fatal)) and failure.payload_span == null)
                             failure.payload_span = inst.span + 1;
@@ -24034,7 +24119,7 @@ const Machine = struct {
                             self.parallel_worker.?.propagated = true;
                         }
                         if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
-                        if (prior.plan_shutdown) self.shutdown_handled = true;
+                        if (prior.plan_shutdown) self.failForShutdown();
                         return self.fail(.{ .result_failure = failure });
                     } else if (inst.op == .result_unwrap or inst.op == .result_value) {
                         self.store(&s[inst.a], if (result.result_ok) |ok| share(ok.value) else .unit);
@@ -26708,7 +26793,7 @@ const Machine = struct {
         defer if (handle.child == null) self.forgetResource(.{ .process_handle = handle });
         errdefer self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
         const term = while (true) {
-            if (self.pendingHook() != null) return null;
+            if (self.pendingHook() != null or self.stopsWaiting()) return null;
             if (self.hook_frame != null) self.forwardOverdueHook();
             try self.checkWithin();
             try self.checkTestDeadline();
@@ -28931,7 +29016,7 @@ const Machine = struct {
         if (self.hook_frame != null) {
             self.forwardOverdueHook();
             if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) return error.ShutdownPending;
-        }
+        } else if (self.stopsWaiting()) return error.ShutdownPending;
         const lines = cursor.source.process_lines;
         if (!self.shutdown_handled) Relay.relay(&lines.relay, lines.child.?.status);
         return @intCast(@min(10, @divTrunc(remaining + std.time.ns_per_ms - 1, std.time.ns_per_ms)));
@@ -29030,7 +29115,7 @@ const Machine = struct {
         }
         if (lines.relay.signal != 0) {
             self.closeProcessLines(cursor);
-            self.shutdown_handled = true;
+            self.failForShutdown();
             return self.fail(try self.signalFailure(lines.relay.signal, cursor.origin));
         }
         if (lost) {
@@ -29063,6 +29148,7 @@ const Machine = struct {
 
     fn captureFailureSignal(self: *Machine, span: u32) Error!CleanupFailure {
         self.failure = try self.signalFailure(shutdown.primary.load(.acquire), span);
+        self.failure.?.adapter_error.pulled = true;
         return self.captureFailure();
     }
 
