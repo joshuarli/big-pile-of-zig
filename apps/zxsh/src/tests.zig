@@ -13311,17 +13311,18 @@ test "the verifier rejects escaping Result unwrapping in a worker" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
+        \\error Refused = Always : InvalidData
         \\proc parse(x: Int) [error] -> Result[Int, Str] {
         \\  if x == 0 { return Err("bad") }
         \\  Ok(x)
         \\}
-        \\proc total() -> Int {
+        \\proc total() -> Result[Int, Refused] {
         \\  let results = [1, 0] |> par-map(jobs: 2) { |x|
         \\    { if let Ok(value) = parse(x) { value } else { 0 } }
         \\  }
-        \\  results.len()
+        \\  Ok(results.len())
         \\}
-        \\assert total() == 2
+        \\assert total()? == 2
         \\
     ;
     const p = try prepared(arena, source);
@@ -13393,9 +13394,9 @@ test "the verifier rejects worker returns with a mismatched enclosing type" {
         if (std.mem.eql(u8, function.name, "choose")) break @intCast(i);
     } else return error.TestUnexpectedResult;
     const worker = mutable.code[mutable.find(parent, .par_map)].d;
-    mutable.functions[worker].worker_fatal = true;
+    mutable.functions[worker].worker_fatal = .none;
     try expectRejected(arena, mutable.program(), "bad par-map failure policy");
-    mutable.functions[worker].worker_fatal = false;
+    mutable.functions[worker].worker_fatal = .proc;
     const ret = mutable.find(worker, .ret);
     mutable.code[ret].a = mutable.program().extra[mutable.program().functions[worker].worker_slots.?.start];
     try expectRejected(arena, mutable.program(), "return value does not match the return type");
@@ -26428,6 +26429,1092 @@ test "a stop signal ends the script even where its failure is caught" {
     }
 }
 
+test "a failure or a stop signal in one parallel job ends the others and their commands" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // The waiting command names itself, so the test can see that it is gone.
+    const wait = "sh -c r\"echo $$ >pid.new; mv pid.new pid; exec sleep 30\"";
+    const plan = "process.command_argv(\"sh\", [\"sh\", \"-c\", r\"echo $$ >pid.new; mv pid.new pid; exec sleep 30\"])";
+    const waits = [_][]const u8{
+        "run " ++ wait,
+        "let _ = run.text " ++ wait ++ "?",
+        "let _ = run.status " ++ wait,
+        "run " ++ wait ++ " | run cat",
+        "let _ = process.run(" ++ plan ++ ")?",
+        "let command = " ++ plan ++ "\n  let child = spawn command?\n  let _ = wait child?",
+        "let _ = [1, 2] |> par-map(jobs: 2) { |k| if k == 1 { run " ++ wait ++ " } else { time.sleep(30s) }; k } |> collect()",
+        "let _ = ([1, 2] |> par-map(jobs: 2) { |k| if k == 1 { run " ++ wait ++ " } else { time.sleep(30s) }; k } |> collect())[0] + 1",
+        "for _ in [1, 2] |> par-map(jobs: 2) { |k| if k == 1 { run " ++ wait ++ " } else { time.sleep(30s) }; k } { print \"row\" }",
+    };
+    const ready = "while !p\"pid\".exists()? { time.sleep(5ms) }";
+    const Stop = struct { act: []const u8, stderr: []const u8 = "" };
+    for (waits) |waiting| for ([_]Stop{
+        .{ .act = "run false", .stderr = "err: `false` exited 1\n" },
+        .{ .act = "assert n == 0", .stderr = "err: AssertionError.Failed: assertion failed: n == 0\n" },
+        .{ .act = "run sh -c r\"kill -TERM $PPID\"; time.sleep(30s)" },
+        .{ .act = "run sh -c r\"kill -INT $PPID\"; time.sleep(30s)" },
+    }) |stop| {
+        const source = try std.fmt.allocPrint(arena,
+            \\defer {{ print "cleanup" }}
+            \\let done = [1, 2, 3, 4] |> par-map(jobs: 2) {{ |n|
+            \\  if n == 2 {{ {s}; {s} }} else {{
+            \\  {s} }}
+            \\  n
+            \\}} |> collect()
+            \\print "continued"
+            \\
+        , .{ ready, stop.act, waiting });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
+        const started = std.Io.Clock.Timestamp.now(testing.io, .awake);
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expectEqualStrings("cleanup\n", ran.stdout);
+        if (stop.stderr.len == 0) try testing.expectEqualStrings("", ran.stderr) else try testing.expect(std.mem.startsWith(u8, ran.stderr, stop.stderr));
+        try testing.expect(std.Io.Clock.Timestamp.untilNow(started, testing.io).raw.nanoseconds < 20 * std.time.ns_per_s);
+        const pid = std.mem.trim(u8, try tmp.dir.readFileAlloc(testing.io, "pid", arena, .limited(32)), "\n");
+        try testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(testing.io, try std.fmt.allocPrint(arena, "/proc/{s}", .{pid}), .{}));
+        try tmp.dir.deleteFile(testing.io, "pid");
+    };
+    // Work that runs no command stops too, and what answers the signal still runs.
+    for ([_][2][]const u8{
+        .{ "let _ = [1, 2, 3, 4] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r\"kill -TERM $PPID\" }; time.sleep(30s); n } |> collect()\n", "" },
+        .{ "let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r\"kill -TERM $PPID\" }; while true { }; n } |> collect()\n", "" },
+        .{ "proc f() [process, error, io, time] {\n  defer { print ([1, 2, 3] |> par-map(jobs: 2) { |n| time.sleep(20ms); n } |> collect() |> count()) }\n  run sh -c r\"kill -TERM $PPID; sleep 30\"\n}\nf()\n", "3\n" },
+        .{ "on term [io, time, error] { print ([1, 2, 3] |> par-map(jobs: 2) { |n| time.sleep(20ms); n } |> collect() |> count()) }\nlet _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r\"kill -TERM $PPID\" }; time.sleep(30s); n } |> collect()\n", "3\n" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = try std.mem.concat(arena, u8, &.{ case[0], "print \"continued\"\n" }) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case[0], ran.stdout, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expectEqualStrings(case[1], ran.stdout);
+    }
+}
+
+test "every parallel job can fail at once, nested or not" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][2][]const u8{
+        .{ "run false; n", "err: `false` exited 1\n" },
+        .{ "assert n == 0; n", "err: AssertionError.Failed: assertion failed: n == 0\n" },
+        .{ "[1][n + 5]", "err: index-out-of-range: stream stage `par-map` item " },
+        .{ "error.fail(\"bad\")?; n", "err: validation: bad\n" },
+        .{ "outside[n]", "err: index-out-of-range: stream stage `par-map` item " },
+    }) |case| for ([_][]const u8{
+        "let _ = [1, 2, 3, 4] |> par-map(jobs: 4) { |n| BODY } |> collect()\n",
+        "for _ in [1, 2, 3, 4] |> par-map(jobs: 4) { |n| BODY } { print \"row\" }\n",
+        "let _ = [1, 2] |> par-map(jobs: 2) { |a| let q = [1, 2] |> par-map(jobs: 2) { |n| BODY } |> collect(); q.len() + a } |> collect()\n",
+    }) |form| {
+        const source = try std.mem.concat(arena, u8, &.{ "let outside = [1]\n", try std.mem.replaceOwned(u8, arena, form, "BODY", case[0]), "print \"continued\"\n" });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "fail.xsh", .data = source });
+        // The end of a stopped job's command is never reported as the failure.
+        for (0..8) |_| {
+            const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "fail.xsh" }, .cwd = .{ .dir = tmp.dir } });
+            errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+            try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+            try testing.expectEqualStrings("", ran.stdout);
+            try testing.expect(std.mem.indexOf(u8, ran.stderr, case[1]) != null);
+        }
+    };
+}
+
+test "a parallel map ends as XSH ends it: cleanup, output, caught failures and signals" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const Case = struct { source: []const u8, status: u8 = 0, stdout: []const u8 = "", stderr: ?[]const u8 = "" };
+    for ([_]Case{
+        // What the cleanup of a stopped job starts runs to its end.
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n|
+            \\  defer { let made = ["x", "y"] |> par-map(jobs: 2) { |s| s + "1" } |> collect(); print (made.join(",")) }
+            \\  if n == 1 { time.sleep(100ms); run false } else { time.sleep(5s) }
+            \\  n
+            \\} |> collect()
+            \\
+            ,
+            .status = 3, .stdout = "x1,y1\nx1,y1\n", .stderr = "err: `false` exited 1",
+        },
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n|
+            \\  defer { var seen = 0; for x in [1, 2, 3] |> par-map(jobs: 2) { |k| k * 10 } { seen += x }; print (seen) }
+            \\  if n == 1 { time.sleep(100ms); run false } else { time.sleep(5s) }
+            \\  n
+            \\} |> collect()
+            \\
+            ,
+            .status = 3, .stdout = "60\n60\n", .stderr = "err: `false` exited 1",
+        },
+        .{
+            .source =
+            \\let _ = try { [1, 2] |> par-map(jobs: 2) { |n|
+            \\  defer { run sh -c "sleep 0.05; echo done >>log"; let t = run.text sh -c "sleep 0.05; echo captured"; run sh -c f"echo {t} >>log" }
+            \\  if n == 1 { time.sleep(100ms); assert n == 0 } else { run sleep 5 }
+            \\  n
+            \\} |> collect() }
+            \\run sort log
+            \\
+            ,
+            .stdout = "captured\ncaptured\ndone\ndone\n",
+        },
+        // A failure that leaves the callback keeps what the jobs printed.
+        .{
+            .source =
+            \\let done = try { [1, 2] |> par-map(jobs: 2) { |n|
+            \\  if n == 2 { time.sleep(50ms) }
+            \\  print f"job {n}"
+            \\  if n == 1 { time.sleep(100ms); assert n == 0 } else { time.sleep(200ms) }
+            \\  n
+            \\} |> collect() }
+            \\print (done is Err(_))
+            \\
+            ,
+            .stdout = "job 1\njob 2\ntrue\n",
+        },
+        .{
+            .source =
+            \\proc f() [error, io, time] -> Result[Int, Error] {
+            \\  let r = [1, 2] |> par-map(jobs: 2) { |n|
+            \\    if n == 2 { time.sleep(50ms) }
+            \\    print f"job {n}"
+            \\    if n == 1 { time.sleep(100ms); assert n == 0 } else { time.sleep(200ms) }
+            \\    n
+            \\  } |> collect()
+            \\  Ok(r.len())
+            \\}
+            \\match f() { Ok(_) => { print "ok" }, Err(e) => { print "caught" } }
+            \\
+            ,
+            .stdout = "caught\njob 1\njob 2\n",
+        },
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n|
+            \\  if n == 2 { time.sleep(50ms) }
+            \\  print f"job {n}"
+            \\  if n == 1 { time.sleep(100ms); run false } else { time.sleep(200ms) }
+            \\  n
+            \\} |> collect()
+            \\
+            ,
+            .status = 3, .stdout = "job 1\njob 2\n", .stderr = "err: `false` exited 1",
+        },
+        .{
+            .source =
+            \\for x in [1, 2].to_queue() |> par-map(jobs: 2) { |n|
+            \\  if n == 2 { time.sleep(50ms) }
+            \\  print f"job {n}"
+            \\  if n == 1 { time.sleep(100ms); error.fail("no")? } else { time.sleep(200ms) }
+            \\  n
+            \\} { print (x) }
+            \\
+            ,
+            .status = 3, .stdout = "job 1\njob 2\n", .stderr = "err: validation: no",
+        },
+        // A `try` or a Result catches what fails in the callback itself.
+        .{
+            .source =
+            \\let e = try { ([1, 2] |> par-map(jobs: 2) { |n| run false; n } |> collect()).len() }
+            \\match e { Ok(_) => { print "ok" }, Err(ProcessError.NonzeroExit {..}) => { print "nonzero" }, Err(_) => { print "other" } }
+            \\
+            ,
+            .stdout = "nonzero\n",
+        },
+        .{
+            .source =
+            \\let n = try { ([1, 2] |> par-map(jobs: 2) { |n| run true | run false; n } |> collect()).len() } ?? 77
+            \\print (n)
+            \\
+            ,
+            .stdout = "77\n",
+        },
+        .{
+            .source =
+            \\let n = try { ([1, 2] |> par-map(jobs: 2) { |n| run --timeout=50ms sleep 5; n } |> collect()).len() } ?? 77
+            \\print (n)
+            \\
+            ,
+            .stdout = "77\n",
+        },
+        .{
+            .source =
+            \\proc bad(n: Int) [error] -> Int { error.fail(f"no {n}")?; n }
+            \\let e = try { ([1, 2] |> par-map(jobs: 2) { |n| if n == 1 { let _ = bad(n) }; n } |> collect()).len() }
+            \\match e { Ok(_) => { print "ok" }, Err(x) => { print (x.message) } }
+            \\
+            ,
+            .stdout = "stream stage `par-map` item 0 failed: no 1\n",
+        },
+        // A failure inside a plain function ends the script, as it does outside a job.
+        .{
+            .source =
+            \\proc bad(n: Int) [process, error] -> Int { run false; n }
+            \\proc f() [process, error] -> Result[Int, Error] {
+            \\  let r = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { let _ = bad(n) }; n } |> collect()
+            \\  Ok(r.len())
+            \\}
+            \\match f() { Ok(_) => { print "ok" }, Err(_) => { print "caught" } }
+            \\
+            ,
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: `false` exited with status 1",
+        },
+        .{
+            .source =
+            \\proc bad(n: Int) [error] -> Int { assert n == 9; n }
+            \\proc f() [process, error] -> Result[Int, Error] {
+            \\  let r = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { let _ = bad(n) }; n } |> collect()
+            \\  Ok(r.len())
+            \\}
+            \\match f() { Ok(_) => { print "ok" }, Err(_) => { print "caught" } }
+            \\
+            ,
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: assertion failed: n == 9",
+        },
+        .{
+            .source =
+            \\proc f(on: Bool) [time, error] -> Int {
+            \\  let r = [1, 2] |> par-map(jobs: 2) { |n| time.sleep(1ms); if n == 1 and on { error.fail("no")? }; n } |> collect()
+            \\  r.len()
+            \\}
+            \\print (f(false))
+            \\print (f(true))
+            \\
+            ,
+            .status = 3, .stdout = "2\n", .stderr = "err[runtime.error]: no",
+        },
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n| defer { if n == 1 { error.fail("late")? } }; n } |> collect()
+            \\
+            ,
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: late",
+        },
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n| defer { if n == 1 { run false } }; n } |> collect()
+            \\
+            ,
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: `false` exited with status 1",
+        },
+        // The stop reaches a queue inside a job.
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |a|
+            \\  if a == 1 { time.sleep(100ms); run false }
+            \\  var total = 0
+            \\  for x in [1, 2, 3].to_queue() |> par-map(jobs: 2) { |b| time.sleep(20s); b } { total += x }
+            \\  total
+            \\} |> collect()
+            \\
+            ,
+            .status = 3, .stderr = "err: `false` exited 1",
+        },
+        // Work that answers a signal finishes, and a second signal ends it.
+        .{
+            .source =
+            \\on term [io, process, error] { let r = [1, 2, 3] |> par-map(jobs: 2) { |n| run sleep 0.05; let t = run.text sh -c "sleep 0.05; echo ok"; f"{n}{t.trim()}" } |> collect(); print (r.join(",")) }
+            \\run sh -c r"kill -TERM $PPID"
+            \\time.sleep(30s)
+            \\
+            ,
+            .status = 3, .stdout = "1ok,2ok,3ok\n",
+        },
+        .{
+            .source =
+            \\proc f() [process, error, io, time] {
+            \\  defer { let r = [1, 2, 3] |> par-map(jobs: 2) { |n| run sleep 0.05; n } |> collect(); print (r.len()) }
+            \\  run sh -c r"kill -TERM $PPID"
+            \\  time.sleep(30s)
+            \\}
+            \\f()
+            \\
+            ,
+            .status = 3, .stdout = "3\n",
+        },
+        .{
+            .source =
+            \\on term [io, process, error] { let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r"kill -TERM $PPID" }; while true { }; n } |> collect(); print "hook ended" }
+            \\run sh -c r"kill -TERM $PPID"
+            \\time.sleep(30s)
+            \\
+            ,
+            .status = 3, .stderr = "signal TERM escalated cleanup after TERM",
+        },
+        .{
+            .source =
+            \\on term [io, process, error] { let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r"kill -TERM $PPID" } else { run sleep 30 }; n } |> collect(); print "hook ended" }
+            \\run sh -c r"kill -TERM $PPID"
+            \\time.sleep(30s)
+            \\
+            ,
+            .status = 3, .stderr = "signal TERM escalated cleanup after TERM",
+        },
+        .{
+            .source =
+            \\proc f() [process, error, io, time] {
+            \\  defer { print "last" }
+            \\  defer { let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r"kill -TERM $PPID" }; time.sleep(30s); n } |> collect(); print "cleaned up" }
+            \\  run sh -c r"kill -TERM $PPID"
+            \\  time.sleep(30s)
+            \\}
+            \\f()
+            \\
+            ,
+            .status = 3, .stdout = "last\n", .stderr = "signal TERM escalated cleanup after TERM",
+        },
+        // A plain function around the stage ends the script too, and its item is named.
+        .{
+            .source =
+            \\proc g() [process, error] -> Int {
+            \\  let r = [1, 2] |> par-map(jobs: 2) { |k| run false; k } |> collect()
+            \\  r.len()
+            \\}
+            \\proc f() [process, error] -> Result[Int, Error] { let a = g(); Ok(a) }
+            \\let _ = f() ?? 42
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stderr = "err[runtime.error]: `false` exited with status 1",
+        },
+        .{
+            .source =
+            \\proc g() [process, error, io] -> Int {
+            \\  let r = [1, 2] |> par-map(jobs: 2) { |k| run false; k } |> collect()
+            \\  r.len()
+            \\}
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n| print "dropped"; if n == 1 { let _ = g() }; n } |> collect()
+            \\
+            ,
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: `false` exited with status 1",
+        },
+        // A stream hands the failure to its reader.
+        .{
+            .source =
+            \\stream numbers(n: Int) [process, error] -> Stream[Int] { yield n; run false }
+            \\proc f() [process, error] -> Result[Int, Error] {
+            \\  let r = [1, 2] |> par-map(jobs: 2) { |n| var total = 0; for x in numbers(n) { total += x }; total } |> collect()
+            \\  Ok(r.len())
+            \\}
+            \\match f() { Ok(_) => { print "ok" }, Err(_) => { print "caught" } }
+            \\
+            ,
+            .stdout = "caught\n",
+        },
+        // Every kind of failure is tried again.
+        .{
+            .source =
+            \\let r = retry [5ms, 5ms] { print "try"; let q = [1] |> par-map(jobs: 2) { |n| run false; n } |> collect(); q.len() }
+            \\print (r is Err(_))
+            \\
+            ,
+            .stdout = "true\ntry\ntry\ntry\n",
+        },
+        .{
+            .source =
+            \\let r = retry [5ms] { print "try"; let q = [1, 2] |> par-map(jobs: 2) { |n| assert n == 7; n } |> collect(); q.len() }
+            \\print (r is Err(_))
+            \\
+            ,
+            .stdout = "true\ntry\ntry\n",
+        },
+        // A `return` from a queue loop lets the job beside it finish.
+        .{
+            .source =
+            \\proc f() [io, error, time] -> Int {
+            \\  for x in [1, 2, 3, 4].to_queue() |> par-map(jobs: 2) { |n|
+            \\    if n == 1 { time.sleep(50ms); return 9 }
+            \\    time.sleep(200ms)
+            \\    print f"job {n}"
+            \\    n
+            \\  } { print (x) }
+            \\  1
+            \\}
+            \\print (f())
+            \\
+            ,
+            .stdout = "9\njob 2\n",
+        },
+        // A signal that arrives during cleanup ends its parallel map, runs the hook and stops the script.
+        .{
+            .source =
+            \\proc f() [process, error, io, time] {
+            \\  defer { print "last" }
+            \\  defer { let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r"kill -TERM $PPID; sleep 0.05; kill -INT $PPID" }; time.sleep(30s); n } |> collect(); print "cleaned up" }
+            \\  print "body"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "body\nlast\n", .stderr = null,
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io, time] {
+            \\  defer { let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r"kill -TERM $PPID" }; run sleep 30; n } |> collect(); print "cleaned up" }
+            \\  print "body"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "body\nhook\n", .stderr = "err: canceled: process work was canceled by signal 15",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\let _ = [1] |> par-map(jobs: 2) { |a|
+            \\  defer { let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r"kill -TERM $PPID" }; run sleep 30; n } |> collect(); print "cleaned up" }
+            \\  a
+            \\} |> collect()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "hook\n",
+        },
+        .{
+            .source =
+            \\print "before"
+            \\let _ = [1] |> par-map(jobs: 2) { |n| defer { run sh -c r"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &"; let r = run.status sleep 30; print (r.ok) }; n } |> collect()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "before\n",
+        },
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { let _ = [1] |> par-map(jobs: 2) { |n| run sh -c r"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &"; let r = run.status sleep 30; print (r.ok); n } |> collect() }
+            \\  print "body"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "body\n",
+        },
+        // A signal answered in the cleanup of a job still ends the job and its parallel map.
+        .{
+            .source =
+            \\let _ = [1, 2, 3, 4, 5, 6] |> par-map(jobs: 2) { |n| defer { if n < 3 { let _ = run.status sleep 30 } }; if n == 1 { run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &" }; print f"job {n}"; n } |> collect()
+            \\print "went on"
+            \\
+            ,
+            .status = 3,
+        },
+        .{
+            .source =
+            \\proc f(n: Int) [process, error, io] { defer { let _ = run.status sleep 30 }; if n == 1 { run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &" } }
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n| f(n); run sleep 30; n } |> collect()
+            \\print "went on"
+            \\
+            ,
+            .status = 3,
+        },
+        // A command killed in cleanup fails, and its status can be ignored.
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"; let _ = run.status sleep 30; print "cleaned" }
+            \\  print "body"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "body\ncleaned\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"; run sh -c "sleep 30; echo copied"; run echo "original removed" }
+            \\  print "body"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "body\nhook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"; let t = run.text sleep 30; print f"got {t}" }
+            \\  print "body"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "body\nhook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"; let _ = run.status sleep 30; print "cleaned" }
+            \\  print "body"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "body\ncleaned\nhook\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\defer { run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"; run sh -c "sleep 0.5; echo done"; print "cleaned" }
+            \\print "end"
+            \\
+            ,
+            .stdout = "cleaned\ndone\nend\nhook\n",
+        },
+        // A timeout or a redirection makes a killed status command fail.
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let _ = run.status --timeout=9s sleep 30; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "last\n", .stderr = "err: canceled: process work was canceled by signal 15",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let _ = run.status sleep 30 >&2; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
+        },
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let _ = run.status sleep 30 | run cat; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "cleaned\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let _ = run.status sleep 30 | run cat; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "cleaned\nhook\nlast\n",
+        },
+        // Every wait in cleanup is cut the same way.
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { run sleep 30 | run cat; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let c = spawn run sleep 30 ?; let _ = wait c?; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { for row in run.stream --text sh -c "echo a; sleep 30; echo b" { print $row }; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "a\nhook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { run echo later | run cat; let c = spawn run sleep 0 ?; let _ = wait c?; print "last" }
+            \\  defer { run sleep 30; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\nlater\n", .stderr = "err: canceled: process work was canceled by signal 15",
+        },
+        // A script that was leaving keeps its status.
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { run sleep 30; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\  exit 6
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled]",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { run sleep 30; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\  exit 6
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 6, .stdout = "hook\nlast\n", .stderr = "cleanup error [canceled]",
+        },
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let c = spawn run sleep 30 ?; let _ = wait c?; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\  exit 6
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled]",
+        },
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { for row in run.stream --text sleep 30 { print $row }; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\  exit 6
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled]",
+        },
+        // At the end of the script the work finishes before the hook runs.
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { run sh -c "sleep 0.5; echo done" | run cat; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .stdout = "cleaned\ndone\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\defer { print "last" }
+            \\defer { run sh -c "sleep 0.5; echo done" | run cat; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .stdout = "cleaned\ndone\nhook\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\defer { print "last" }
+            \\defer { let c = spawn run sh -c "sleep 0.5; echo done" ?; let _ = wait c?; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .stdout = "cleaned\ndone\nhook\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\defer { print "last" }
+            \\defer { for row in run.stream --text sh -c "echo a; sleep 0.5; echo b" { print $row }; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .stdout = "a\nb\ncleaned\nhook\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook"; exit 5 }
+            \\proc g() [process, error, io] { defer { print "inner" }; run sh -c "sleep 0.5" | run cat; print "finished" }
+            \\defer { print "last" }
+            \\defer { g(); print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 5, .stdout = "hook\ninner\nlast\n", .stderr = "signal TERM hook ended cleanup with status 5",
+        },
+        // A second signal ends one piece of cleanup, and the others still run.
+        .{
+            .source =
+            \\proc g() [process, error, io] { defer { print "inner" }; run sh -c "sleep 30" | run cat; print "missed" }
+            \\defer { print "last" }
+            \\defer { g(); print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "inner\nlast\n", .stderr = "signal TERM escalated cleanup after TERM",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\defer { print "last" }
+            \\defer { run sleep 30; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "last\n", .stderr = "signal TERM escalated cleanup after TERM",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { let _ = run.status sleep 30; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "cleaned\nlast\n", .stderr = "signal TERM escalated cleanup after TERM",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\defer { print "last" }
+            \\defer { let _ = [1, 2] |> par-map(jobs: 2) { |n| run sleep 30; n } |> collect(); print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "signal TERM escalated cleanup after TERM",
+        },
+        // A failure in the last defers of the script fails it, whatever its kind.
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { run sh -c "exit 4" | run cat; print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err: pipeline segment 0 `sh` exited 4",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { let _ = [1, 2] |> par-map(jobs: 2) { |n| run sh -c "exit 4"; n } |> collect(); print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err[runtime.error]: `sh` exited with status 4",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { run --timeout=50ms sleep 9 | run cat; print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err: timeout: process pipeline timed out",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { assert 1 == 2; print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err: AssertionError.Failed: assertion failed: 1 == 2",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { let l = [1]; let t = l[5]; print $t; print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err[runtime.error]: list index",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { for row in run.stream --text sh -c "exit 3" { print $row }; print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err[runtime.error]: `sh` exited with status 3",
+        },
+        .{
+            .source =
+            \\proc bad() [process, error, io] { defer { print "inner" }; run sh -c "exit 4" | run cat }
+            \\defer { print "last" }
+            \\defer { bad(); print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\ninner\nlast\n", .stderr = "err: pipeline segment 0 `sh` exited 4",
+        },
+        // The defers after such a failure, or after an exit, finish as well.
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { run sleep 0.4; print "kept" }
+            \\defer { run sh -c "exit 4" | run cat; print "missed" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "kept\nlast\n", .stderr = "err: pipeline segment 0 `sh` exited 4",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { run sleep 0.4; run sh -c "exit 4" | run cat; print "missed" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "last\n", .stderr = "err: pipeline segment 0 `sh` exited 4",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook"; exit 5 }
+            \\defer { print "last" }
+            \\defer { run sleep 0.4; print "kept" }
+            \\defer { run sh -c "exit 4" | run cat; print "missed" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "signal TERM hook ended cleanup with status 5",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook"; exit 5 }
+            \\defer { print "last" }
+            \\defer { run sleep 0.4; print "kept" }
+            \\defer { exit 7; print "missed" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 7, .stdout = "hook\nlast\n", .stderr = "signal TERM hook ended cleanup with status 5",
+        },
+        // An error of its own that is called canceled is still a failure.
+        .{
+            .source =
+            \\error E = Bad(kind: Str)
+            \\proc g() -> Result[Int, E] { Err(E.Bad(kind: "canceled")) }
+            \\defer { let x = g()?; print "missed" }
+            \\defer { run sleep 0.4; print "kept" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "kept\n", .stderr = "err[runtime.error]: canceled",
+        },
+        // What answers no signal any more finishes.
+        .{
+            .source =
+            \\defer { run sh -c r"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &"; run sleep 0.3; print "finished" }
+            \\print "end"
+            \\
+            ,
+            .stdout = "end\nfinished\n",
+        },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = case.source });
+        const started = std.Io.Clock.Timestamp.now(testing.io, .awake);
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+        // Which worker takes which item varies, and output follows the workers.
+        var lines: std.ArrayList([]const u8) = .empty;
+        var split = std.mem.tokenizeScalar(u8, ran.stdout, '\n');
+        while (split.next()) |line| try lines.append(arena, line);
+        std.mem.sort([]const u8, lines.items, {}, struct {
+            fn before(_: void, a: []const u8, b: []const u8) bool {
+                return std.mem.lessThan(u8, a, b);
+            }
+        }.before);
+        const sorted = if (lines.items.len == 0) "" else try std.mem.concat(arena, u8, &.{ try std.mem.join(arena, "\n", lines.items), "\n" });
+        try testing.expectEqualStrings(case.stdout, sorted);
+        // Whether the second signal is reported depends on when it is seen.
+        if (case.stderr) |stderr| {
+            if (stderr.len == 0) try testing.expectEqualStrings("", ran.stderr) else try testing.expect(std.mem.startsWith(u8, ran.stderr, stderr));
+        }
+        try testing.expect(std.Io.Clock.Timestamp.untilNow(started, testing.io).raw.nanoseconds < 15 * std.time.ns_per_s);
+    }
+    // Every job that a signal stops cleans up, also after the first one ended.
+    try tmp.dir.deleteFile(testing.io, "log");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data =
+        \\let _ = [1, 2] |> par-map(jobs: 2) { |n|
+        \\  defer { run sleep f"0.{n}"; run sh -c "echo done >>log" }
+        \\  if n == 1 { run sh -c r"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &" }
+        \\  run sleep 30
+        \\  n
+        \\} |> collect()
+        \\
+    });
+    const stopped = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, stopped.term);
+    try testing.expectEqualStrings("done\ndone\n", try tmp.dir.readFileAlloc(testing.io, "log", arena, .limited(64)));
+    // A capture that a stop or a signal cancels leaves nothing in its group,
+    // also where the leader exits at once and a process it started does not.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "hold.sh", .data = "trap '' TERM\necho $$ >pid.new\nmv pid.new pid\nexec sleep 30\n" });
+    const capture = "let _ = run.text sh -c \"sh hold.sh & wait\"?";
+    for ([_][]const u8{
+        "let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { while !p\"pid\".exists()? { time.sleep(5ms) }; run false } else { " ++ capture ++ " }; n } |> collect()\n",
+        "let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { while !p\"pid\".exists()? { time.sleep(5ms) }; run sh -c r\"kill -TERM $PPID\" } else { " ++ capture ++ " }; n } |> collect()\n",
+    }) |source| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        const pid = try std.fmt.parseInt(std.posix.pid_t, std.mem.trim(u8, try tmp.dir.readFileAlloc(testing.io, "pid", arena, .limited(32)), "\n"), 10);
+        const stat = std.Io.Dir.cwd().readFileAlloc(testing.io, try std.fmt.allocPrint(arena, "/proc/{d}/stat", .{pid}), arena, .limited(4096)) catch "";
+        // A container without a reaper keeps the killed process as a zombie.
+        try testing.expect(stat.len == 0 or std.mem.indexOf(u8, stat, ") Z ") != null);
+        try tmp.dir.deleteFile(testing.io, "pid");
+    }
+    try expectFirstCode(arena, "let r = try { [1, 2] |> par-map(jobs: 2) { |n| within 50ms { time.sleep(1s) }?; n } |> collect() }\n", "zxsh.unsupported");
+}
+
+test "nested parallel maps read globals and the locals around both" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let xs = [1, 2]
+        \\pure add(n: Int) -> Int { n + xs[0] }
+        \\proc deep(n: Int, s: Str) -> List[Str] {
+        \\  let ends = [s, "z"]
+        \\  [1, 2] |> par-map(jobs: 2) { |a|
+        \\    let r = [1, 2] |> par-map(jobs: 2) { |b|
+        \\      let t = [1, 2] |> par-map(jobs: 2) { |c| f"{n}{a}{b}{c}{ends[c - 1]}" } |> collect()
+        \\      t.join(",")
+        \\    } |> collect()
+        \\    r.join(";")
+        \\  } |> collect()
+        \\}
+        \\print (deep(7, "s").join("|"))
+        \\let sums = [1, 2] |> par-map(jobs: 2) { |n|
+        \\  var total = 0
+        \\  for x in [1, 2] |> par-map(jobs: 2) { |m| xs[m - 1] + add(m) + n } { total += x }
+        \\  total
+        \\} |> collect()
+        \\print (json.encode(sums)?)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("7111s,7112z;7121s,7122z|7211s,7212z;7221s,7222z\n[10,12]\n", ran.stdout);
+}
+
+test "`?.` calls a built-in method where the receiver is present" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure words(on: Bool) -> List[Str]? { if on { return ["b", "a", "b"] }; null }
+        \\pure table(on: Bool) -> Map[Int]? { let m: Map[Int] = {a: 1}; if on { return m }; null }
+        \\for on in [true, false] {
+        \\  let set = words(on)?.to_set() ?? set.empty()
+        \\  let grown = table(on)?.set("b", 2)
+        \\  let pushed = words(on)?.push("c")
+        \\  let found = words(on)?.get(9)
+        \\  print (set.len()) (pushed?.len() ?? 0) (table(on)?.len() ?? 0) (grown?.len() ?? 0) (found is null)
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("2 4 1 2 false\n0 0 0 0 true\n", ran.stdout);
+    try expectFirstCode(state.allocator(), "let p: Path? = null\nlet w = p?.write(\"x\")\n", "zxsh.unsupported");
+}
+
+test "parallel jobs copy files and trees" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy.xsh", .data =
+        \\p"src/sub".mkdir()?
+        \\p"src/a".write("one")?
+        \\p"src/sub/b".write("two")?
+        \\let made = [1, 2, 3, 4] |> par-map(jobs: 3) { |n|
+        \\  let tree = fs.copy_tree(p"src", fp"t{n}")?
+        \\  let file = fs.copy_file(p"src/a", fp"f{n}")?
+        \\  let spare = fs.temp_sibling(fp"f{n}")?
+        \\  assert spare.name().starts_with(f".f{n}.") and !spare.exists()?
+        \\  [tree.files, tree.dirs, file.bytes]
+        \\} |> collect()?
+        \\print (json.encode(made)?)
+        \\for n in [1, 2, 3, 4] { print (fp"t{n}/sub/b".read_text()?) (fp"f{n}".read_text()?) }
+        \\
+    });
+    const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "copy.xsh" }, .cwd = .{ .dir = tmp.dir } });
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("[[2,2,3],[2,2,3],[2,2,3],[2,2,3]]\ntwo one\ntwo one\ntwo one\ntwo one\n", ran.stdout);
+}
+
 test "deferred work still runs and stops on a second signal after a caught stop" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -28191,6 +29278,54 @@ test "every regex constant is validated, however often its text recurs" {
         var m = try Mutable.init(arena, p);
         m.code[at].b = plain.?;
         try expectRejected(arena, m.program(), "bad regex pattern");
+    }
+}
+
+test "a declared error's message includes the context added to it" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\error Foo = Bad(message: Str) | Other(message: Str)
+        \\proc f() -> Result[Int, Foo] { Err(Foo.Bad(message: "m")) }
+        \\match f().context("hi") { Ok(_) => {}
+        \\  Err(e) => { print ${e.message} } }
+        \\
+        , .stdout = "m (hi)\n" },
+        .{ .source =
+        \\error Foo = Bad(message: Str)
+        \\proc f() -> Result[Int, Foo] { Err(Foo.Bad(message: "m")) }
+        \\proc g() -> Result[Int, Foo] { Ok(f().context("a")?) }
+        \\match g().context("b") { Ok(_) => {}
+        \\  Err(e) => { print ${e.message}
+        \\    print (e == Foo.Bad(message: "m")) } }
+        \\
+        , .stdout = "m (a) (b)\nfalse\n" },
+        .{ .source =
+        \\error Foo = Bad(message: Int, x: Str)
+        \\proc f() -> Result[Int, Foo] { Err(Foo.Bad(message: 3, x: "q")) }
+        \\match f().context("c") { Ok(_) => {}
+        \\  Err(e) => { print ${e.message} } }
+        \\
+        , .stdout = "Foo.Bad (c)\n" },
+        .{ .source =
+        \\error Foo = Bad(message: Str)
+        \\proc f() -> Result[Int, Foo] { Err(Foo.Bad(message: "")) }
+        \\match f().context("a").context("b", "c") { Ok(_) => {}
+        \\  Err(e) => { print ${e.message} } }
+        \\
+        , .stdout = "a (b: c)\n" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     }
 }
 

@@ -1148,6 +1148,9 @@ pub const Facts = struct {
     record_gets: std.AutoHashMapUnmanaged(u32, RecordGet) = .empty,
     guarded_method_receivers: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
     guarded_optional_calls: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
+    /// The type of a guarded built-in method's result where its receiver is
+    /// present, by call id. The call lowers as it would without the guard.
+    guarded_builtins: std.AutoHashMapUnmanaged(u32, Type) = .empty,
 
     fn validateRuntimeTypes(self: *const Facts, entry_operands: []const u32) error{VerificationFailed}!void {
         for (entry_operands) |id| if (self.types[id] == .poison) return error.VerificationFailed;
@@ -3754,7 +3757,7 @@ const Checker = struct {
 
     fn requireResultPropagation(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
         if (self.ctx.retry_attempt != null) return self.unsupported(span, "implicit errors in a retry attempt");
-        if (self.ctx.parallel_worker and self.ctx.kind == .proc and self.ctx.ret != .unit and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) != .result) return self.unsupported(span, "Result propagation from a worker without a Result-returning enclosing function");
+        if (self.ctx.parallel_worker and self.ctx.kind == .proc and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(span, "Result propagation from a worker in a function with a typed error");
         try self.noteInferredFailure(.ordinary, span);
         if (self.ctx.inferred_pure and !self.ctx.in_default)
             try self.notePurePropagation(try self.facts.table.errorValue(self.arena), span);
@@ -18326,9 +18329,15 @@ const Checker = struct {
                     try self.facts.guarded_optional_calls.put(self.arena, e.id, inner);
                 } else switch (self.facts.builtins[e.id]) {
                     .str_trim, .str_upper, .str_lower, .str_is_empty, .list_is_empty, .str_starts_with, .str_ends_with, .path_dirname, .path_name, .path_basename, .path_is_dir, .path_exists => try self.facts.guarded_method_receivers.put(self.arena, e.id, inner),
-                    else => {
-                        try self.unsupported(e.span, "`?.` on this method");
-                        return .poison;
+                    else => |builtin| {
+                        const item = self.solver.resolve(ty);
+                        // A write whose Result is Unit runs as a statement does,
+                        // so there is no value to hold.
+                        if (builtin == .none or item == .unit or self.facts.table.isOpen(item)) {
+                            try self.unsupported(e.span, "`?.` on this method");
+                            return .poison;
+                        }
+                        try self.facts.guarded_builtins.put(self.arena, e.id, item);
                     },
                 }
                 const wrapped = try self.facts.table.optional(self.arena, ty);
@@ -19574,8 +19583,22 @@ const Checker = struct {
                     try self.facts.guarded_method_receivers.put(self.arena, e.id, source);
                     return self.facts.table.optional(self.arena, .int);
                 }
+                const payload = view.present(receiver);
+                const counted = payload == .bytes or view.desc(payload) == .map or view.desc(payload) == .set;
+                if (view.isOptional(receiver) and counted and !self.facts.table.isOpen(payload)) {
+                    self.facts.builtins[e.id] = if (payload == .bytes) .str_byte_len else if (view.desc(payload) == .set) .list_len else .map_len;
+                    return self.guardedBuiltin(e, payload, .int);
+                }
             }
         }
+        if (!propagated and m.args.len == 1 and m.named.len == 0) if (guardedRecordReceiver(m) != null and self.facts.table.view().isOptional(receiver)) {
+            const payload = self.facts.table.view().present(receiver);
+            if (self.isList(payload) and !self.facts.table.isOpen(payload)) {
+                try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
+                self.facts.builtins[e.id] = .list_get;
+                return self.guardedBuiltin(e, payload, try self.facts.table.result(self.arena, self.itemOf(payload)));
+            }
+        };
         if (!propagated and self.facts.table.isOpen(receiver) and self.facts.table.desc(receiver) == .set and isSetMethod(m.name)) return self.setMethodType(e, m, receiver);
         if (!propagated and self.facts.table.isOpen(receiver) and self.facts.table.desc(receiver) == .map and m.named.len == 0) {
             const map = self.facts.table.desc(receiver).map;
@@ -20526,6 +20549,14 @@ const Checker = struct {
         }
         self.facts.builtins[e.id] = .list_join;
         return .str;
+    }
+
+    /// Types a guarded built-in call that works on `payload`, its receiver
+    /// where present, and gives `item`.
+    fn guardedBuiltin(self: *Checker, e: *const ast.Expr, payload: Type, item: Type) error{OutOfMemory}!Type {
+        self.facts.types[e.kind.method.receiver.id] = payload;
+        try self.facts.guarded_builtins.put(self.arena, e.id, item);
+        return self.facts.table.optional(self.arena, item);
     }
 
     fn guardedBuiltinReceiver(method: anytype) ?*const ast.Expr {
@@ -23481,6 +23512,7 @@ const Checker = struct {
             const context = if (item) |want| try self.facts.table.result(self.arena, want) else null;
             const ty = try self.checkExprExpected(inner, context);
             if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
+            if (self.ctx.in_recovery and self.ctx.parallel_worker) return self.unsupportedTypeExpr(e, "Result propagation out of a multi-worker par-map callback");
             return self.checkPropagationType(ty, e.span);
         }
         if (operand.kind == .run_capture) {
@@ -23663,7 +23695,7 @@ const Checker = struct {
                 const view = self.facts.table.view();
                 if (view.isOptional(ty)) {
                     const item = view.present(ty);
-                    if (item == .str or item == .path or item == .rel_path or view.desc(item) == .variable or view.desc(item) == .map or item == .erased_record or view.isRecord(item) or self.isList(item)) return ty;
+                    if (item == .str or item == .path or item == .rel_path or view.desc(item) == .variable or view.desc(item) == .map or view.desc(item) == .set or item == .bytes or item == .erased_record or view.isRecord(item) or self.isList(item)) return ty;
                 }
             }
             if (self.guarded_optional_receiver == e.id) {
