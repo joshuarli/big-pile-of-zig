@@ -585,14 +585,25 @@ pub const shutdown = struct {
     var primary: std.atomic.Value(u8) = .init(0);
     var escalation: std.atomic.Value(u8) = .init(0);
 
+    var primary_at: std.atomic.Value(u64) = .init(0);
+    var apart: std.atomic.Value(bool) = .init(false);
+
     /// Async-signal-safe: the first signal starts shutdown, a later one escalates it.
     pub fn record(signal: u8) void {
-        if (primary.cmpxchgStrong(0, signal, .acq_rel, .acquire) != null) _ = escalation.cmpxchgStrong(0, signal, .acq_rel, .acquire);
+        var now: std.c.timespec = undefined;
+        const at: u64 = if (std.c.clock_gettime(.MONOTONIC, &now) == 0) @as(u64, @intCast(now.sec)) * std.time.ns_per_s + @as(u64, @intCast(now.nsec)) else 0;
+        if (primary.cmpxchgStrong(0, signal, .acq_rel, .acquire) == null) return primary_at.store(at, .release);
+        if (escalation.load(.acquire) != 0) return;
+        const first = primary_at.load(.acquire);
+        apart.store(first != 0 and at -| first >= 2 * std.time.ns_per_ms, .release);
+        _ = escalation.cmpxchgStrong(0, signal, .acq_rel, .acquire);
     }
 
     pub fn clear() void {
         primary.store(0, .release);
         escalation.store(0, .release);
+        primary_at.store(0, .release);
+        apart.store(false, .release);
     }
 
     fn requested() bool {
@@ -601,6 +612,11 @@ pub const shutdown = struct {
 
     fn escalated() bool {
         return escalation.load(.acquire) != 0;
+    }
+
+    /// Whether the second signal came before a hook could start for the first.
+    fn hookLost() bool {
+        return escalated() and !apart.load(.acquire);
     }
 };
 
@@ -652,7 +668,7 @@ const Relay = struct {
             return;
         }
         const escalated = shutdown.escalation.load(.acquire) != 0;
-        if (self.hook_owner) |machine| if (!escalated) {
+        if (self.hook_owner) |machine| if (escalated) machine.loseHook() else {
             if (machine.hook_frame != null) machine.forwardOverdueHook();
             if (machine.shutdown_handled or (self.pauses and machine.pendingHook() != null) or machine.finishesWork()) return;
         };
@@ -865,6 +881,8 @@ const SpawnObservation = struct {
 
 const handle_release_grace_ms = 250;
 const cancel_grace_ms = 2000;
+/// How long a hook that never waits runs on after a second stop signal.
+const hook_stop_ms = 150;
 
 const FsLock = struct {
     owner: u64,
@@ -3194,8 +3212,37 @@ const Machine = struct {
     /// Where the test runner's deadline stopped the test: the test body's
     /// call or instruction then running, as XSH reports a harness cancellation.
     test_cancel: ?union(enum) { at: u32, command } = null,
+    /// How this machine meets stop signals. The rules, which are XSH's:
+    ///
+    /// 1. The first signal is answered at the next step or wait. Its hook runs,
+    ///    once. Without a hook the running command gets the signal, spawned
+    ///    ones are canceled and the stop status is set; when the script has
+    ///    ended well and only its last cleanup is left, nothing is stopped.
+    /// 2. After the answer, the body exits with the stop status at its next
+    ///    step. Cleanup first goes on to its end, new commands included.
+    /// 3. A second signal kills the running commands and sets the stop status
+    ///    again, over a hook's `exit N` and over an outcome that was a success.
+    ///    A hook that has not started is lost. In cleanup and in a hook the
+    ///    code goes on, and every wait ends the action or the hook it is in.
+    /// 4. Later signals change nothing.
+    ///
+    /// `shutdown_handled` is the answer to the first signal, `stop_escalated`
+    /// the one to the second.
     shutdown_handled: bool = false,
+    stop_escalated: bool = false,
+    escalation_reported: bool = false,
+    /// The stop status the script exits with once its cleanup is done.
     shutdown_exit: ?u8 = null,
+    /// The status a wait ended cleanup with. No later signal changes it.
+    stop_aborted: ?u8 = null,
+    /// A wait ended for the second signal, and what it was in ends next.
+    wait_stopped: bool = false,
+    /// When a hook that does not wait is stopped after the second signal.
+    hook_stop_at: ?std.Io.Clock.Timestamp = null,
+    /// The hook can no longer start.
+    hook_lost: bool = false,
+    /// The hook ended in a failure, which gives the stop status.
+    hook_failed: bool = false,
     hook_in_cleanup: bool = false,
     sleep_resume: ?struct { frame: usize, pc: u32, wake: std.Io.Clock.Timestamp } = null,
     signal_capture: ?*SignalCapture = null,
@@ -3205,7 +3252,6 @@ const Machine = struct {
     hook_frame: ?usize = null,
     running_hook: ir.HookSignal = .interrupt,
     hook_deadline: ?std.Io.Clock.Timestamp = null,
-    hook_escalated: bool = false,
     interrupted_trace: ?struct { start: RuntimeTrace.Start, target: []const u8, span: u32 } = null,
     trace_calls: std.ArrayList(TraceCall) = .empty,
 
@@ -3215,7 +3261,7 @@ const Machine = struct {
     /// Where a stop signal with a hook cut the running deferred action. The
     /// action fails there once the hook has run.
     cleanup_cut: ?u32 = null,
-    interrupted_stream: ?u32 = null,
+    interrupted_work: ?u32 = null,
     live_handles: std.DoublyLinkedList = .{},
     live_process_lines: std.DoublyLinkedList = .{},
     next_process_handle_id: u64 = 1,
@@ -7521,8 +7567,14 @@ const Machine = struct {
             self.swapHookCaptures(self.running_hook);
             self.hook_frame = null;
             self.hook_in_cleanup = false;
-            self.stopLiveHandles();
-            self.closeLiveProcessLines();
+            // However the hook ended, the script stops. An `exit N` in it
+            // replaces this status.
+            self.hook_failed = !self.stop_escalated;
+            if (self.shutdown_exit == null) self.failForShutdown();
+            if (self.decidedEntryOutcome() == null) {
+                self.stopLiveHandles();
+                self.closeLiveProcessLines();
+            }
         }
         self.dropRecoveries(&self.frames.items[self.frames.items.len - 1]);
         const frame = self.frames.pop().?;
@@ -20000,6 +20052,7 @@ const Machine = struct {
         frame.pc = job.saved_pc;
         job.active = false;
         job.cleanup = false;
+        job.interrupted = false;
         job.entry_defer_span = null;
     }
 
@@ -20321,10 +20374,8 @@ const Machine = struct {
 
     fn checkInputWait(self: *Machine) error{Failed, WithinExpired, ShutdownPending}!void {
         if (self.shutdownRequested()) return error.ShutdownPending;
-        if (self.hook_frame != null) {
-            self.forwardOverdueHook();
-            if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) return error.ShutdownPending;
-        } else if (self.stopsWaiting()) return error.ShutdownPending;
+        if (self.hook_frame != null) self.forwardOverdueHook();
+        if (self.endsWait()) return error.ShutdownPending;
         try self.checkWorkerStop();
         try self.checkWithin();
         try self.checkTestDeadline();
@@ -22561,8 +22612,6 @@ const Machine = struct {
                                 if (job.mode != .captured_result) self.unwinds.items[index].entry_defer_span = self.p.code[code + registration.b].span;
                             }
                             if (registration.d != ir.none) self.unwinds.items[index].action_temps = .{ .start = registration.d, .len = self.p.code[code + registration.b].a - registration.d };
-                            // A second signal only stops what ran when it arrived.
-                            if (self.hook_frame == null and !self.inCleanup() and shutdown.escalated()) self.hook_escalated = true;
                             self.unwinds.items[index].active = true;
                             self.unwinds.items[index].cleanup = true;
                             self.unwinds.items[index].saved_pc = self.frames.items[job.owner].pc;
@@ -22704,7 +22753,7 @@ const Machine = struct {
                             self.releaseCapturedPayload(secondary);
                         }
                         const interrupted = self.hook_frame == self.frames.items.len and self.interrupted_command != null;
-                        const interrupted_stream = self.hook_frame == self.frames.items.len and self.interrupted_stream != null;
+                        const interrupted_work = self.hook_frame == self.frames.items.len and self.interrupted_work != null;
                         if (self.hook_frame == self.frames.items.len) try self.traceHookEnd();
                         if (self.frames.items[job.owner].stream) |stream| stream.finished = true;
                         try self.popTracedFrame();
@@ -22713,8 +22762,8 @@ const Machine = struct {
                             try self.beginUnwind(.{ .exit = 3 }, self.frames.items[self.frames.items.len - 1].cleanup_base);
                             continue;
                         }
-                        if (interrupted_stream) {
-                            self.interrupted_stream = null;
+                        if (interrupted_work) {
+                            self.interrupted_work = null;
                             self.failForShutdown();
                             // XSH exits 0 when the script catches the hook's own failure.
                             if (self.shutdown_exit != null) self.shutdown_exit = 0;
@@ -22815,7 +22864,11 @@ const Machine = struct {
                         if (job.failure) |secondary| {
                             const expired_stream = secondary.from_stream_close and secondary.failure == .process and secondary.failure.process.show_detail;
                             const explicit_exit = job.mode == .exit and (!job.signal_exit or job.owner == 0);
-                            if (((explicit_exit and secondary.failure != .abort) or secondary.entry_defer) and !secondary.canceled_by_signal or expired_stream) {
+                            // What first failed in the script's last cleanup is its failure.
+                            const ends_script = job.mode == .halt and job.owner == 0 and self.stop_aborted == null;
+                            const stopping = self.shutdown_exit != null and !self.hook_failed;
+                            const replaces_exit = (explicit_exit or secondary.entry_defer) and !stopping and !secondary.canceled_by_signal;
+                            if ((secondary.failure != .abort and (ends_script or replaces_exit)) or expired_stream) {
                                 var ending = if (job.mode == .exit) try self.exitCleanupFailure(secondary, job.owner) else secondary;
                                 ending.exiting = true;
                                 try self.beginFailure(ending);
@@ -22824,39 +22877,41 @@ const Machine = struct {
                             try self.host.err.writeAll(secondary.secondary);
                             self.releaseCapturedPayload(secondary);
                         }
-                        const stream = if (self.hook_frame == self.frames.items.len) self.interrupted_stream else null;
+                        const stream = if (self.hook_frame == self.frames.items.len) self.interrupted_work else null;
                         const cleanup_hook = self.hook_in_cleanup and self.hook_frame == self.frames.items.len;
+                        const command = self.interrupted_command != null;
                         const signal_exit = job.signal_exit or self.hook_frame == self.frames.items.len;
                         if (self.hook_frame == self.frames.items.len) try self.traceHookEnd();
                         try self.popTracedFrame();
                         if (cleanup_hook) {
                             if (self.decidedEntryOutcome()) |outcome| {
                                 if (!job.hook_return and status != 0) {
-                                    if (!self.hook_escalated) try self.host.err.print("signal {s} hook ended cleanup with status {d}\n", .{ ir.hookSignalName(self.running_hook), status });
-                                    if (!self.unwinds.items[outcome].after_outcome) self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = status } };
-                                    {
-                                        const target = self.activeAction().?;
-                                        try self.leaveForAction(target, .{ .interrupt_action = target });
+                                    try self.host.err.print("signal {s} hook ended cleanup with status {d}\n", .{ ir.hookSignalName(self.running_hook), status });
+                                    const ending = &self.unwinds.items[outcome];
+                                    if (!ending.after_outcome and ending.failure == null) {
+                                        ending.mode = .{ .halt = .{ .failure = status } };
+                                        self.stop_aborted = self.stop_aborted orelse status;
                                     }
+                                    const target = self.activeAction().?;
+                                    try self.leaveForAction(target, .{ .interrupt_action = target });
                                     self.cleanup_cut = null;
+                                    continue;
                                 }
                             } else {
-                                self.shutdown_exit = status;
+                                self.hookExit(status);
                             }
-                            const cut = self.cleanup_cut orelse continue;
+                            const cut = self.cleanup_cut;
                             self.cleanup_cut = null;
-                            if (self.hook_escalated) {
-                                if (self.activeAction()) |action| self.unwinds.items[action].interrupted = true;
-                                continue;
-                            }
-                            self.failure = .{ .process = .{ .kind = "canceled", .message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{shutdown.primary.load(.acquire)}), .span = cut } };
+                            if (if (command) self.stopsWaiting() else cut != null and self.endsWait()) continue;
+                            if (cut == null) continue;
+                            self.failure = .{ .process = .{ .kind = "canceled", .message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{shutdown.primary.load(.acquire)}), .span = cut.? } };
                             try self.beginFailure(try self.captureFailure());
                             continue;
                         }
                         if (stream) |origin| {
-                            self.interrupted_stream = null;
+                            self.interrupted_work = null;
                             self.failForShutdown();
-                            if (self.shutdown_exit != null) self.shutdown_exit = status;
+                            if (self.shutdown_exit != null) self.hookExit(status);
                             try self.beginFailure(try self.captureFailureSignal(origin));
                             continue;
                         }
@@ -22873,10 +22928,8 @@ const Machine = struct {
                     continue;
                 },
                 error.Failed => {
-                    // The next instruction stops for the second signal instead.
-                    if (self.cleanupShutdownPending() and shutdown.escalated()) self.shutdown_handled = true;
                     const command = if (self.failure) |failure| failure == .command or failure == .process or failure.stopsWithWorker() else false;
-                    if (self.secondSignalPending() or (command and self.stopsWaiting())) {
+                    if (command and self.stopsWaiting()) {
                         if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
                         self.failure = null;
                         continue;
@@ -23035,10 +23088,9 @@ const Machine = struct {
             }
         }
         while (true) {
-            if (self.shutdownRequested() or self.secondSignalPending() or self.stopsWaiting()) return;
-            if (self.cleanupShutdownPending() and shutdown.escalated()) return;
+            if (self.shutdownRequested() or self.endsWait()) return;
             if (self.hook_frame != null) self.forwardOverdueHook();
-            if (self.cleanupShutdownPending() and self.pendingHook() != null and !self.propagatingInterruptedPlan()) {
+            if (self.cleanupShutdownPending() and !self.propagatingInterruptedPlan()) {
                 frame.pc -= 1;
                 self.sleep_resume = .{ .frame = self.frames.items.len, .pc = frame.pc, .wake = wake };
                 return;
@@ -23127,8 +23179,6 @@ const Machine = struct {
     /// worker around it is canceled with it.
     fn answerWorkerShutdown(self: *Machine, worker: *const ParallelWorker, span: u32) (Error || error{ Failed, ShutdownPending })!void {
         if (!worker.machine.shutdown_handled) return;
-        // The hook still runs when a second signal stopped the jobs.
-        if (self.pendingHook() != null) try self.answerEscalation();
         try self.leaveForSignal(span);
         return self.failStoppedStage(span);
     }
@@ -23139,13 +23189,14 @@ const Machine = struct {
     /// this machine.
     fn leaveForSignal(self: *Machine, span: u32) error{ShutdownPending}!void {
         if (self.parallel_worker != null) self.shutdown_handled = true;
-        if (self.hook_frame != null) {
-            if (shutdown.escalated() and !self.hook_escalated) return error.ShutdownPending;
-        } else if (self.activeAction()) |action| {
+        if (self.endsWait()) return error.ShutdownPending;
+        if (self.hook_frame != null) return;
+        if (self.activeAction()) |action| {
             // After a hook the action fails where it was cut.
             if (self.cleanupShutdownPending() and self.pendingHook() != null) self.cleanup_cut = span else self.unwinds.items[action].interrupted = true;
             return error.ShutdownPending;
-        } else if (self.shutdownRequested()) return error.ShutdownPending;
+        }
+        if (self.shutdownRequested()) return error.ShutdownPending;
     }
 
     /// The worker whose stop also stops the stage this machine starts now.
@@ -23202,7 +23253,17 @@ const Machine = struct {
     /// work at the end of the script no longer changes how it ended.
     fn failForShutdown(self: *Machine) void {
         self.shutdown_handled = true;
-        if (self.parallel_worker == null and self.decidedEntryOutcome() == null) self.shutdown_exit = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire));
+        if (self.parallel_worker == null and self.decidedEntryOutcome() == null) self.shutdown_exit = stopStatus();
+    }
+
+    /// Takes the status a hook ended with, unless a second signal came.
+    fn hookExit(self: *Machine, status: u8) void {
+        self.shutdown_exit = if (self.stop_escalated) stopStatus() else status;
+        self.hook_failed = false;
+    }
+
+    fn stopStatus() u8 {
+        return ir.defaultHookSignalStatus(shutdown.primary.load(.acquire));
     }
 
     fn decidedEntryOutcome(self: *const Machine) ?usize {
@@ -23221,53 +23282,116 @@ const Machine = struct {
 
     const SignalEvent = enum { received, enter, exit, escalate, forward };
 
-    /// Whether a second stop signal still has to stop the running hook or
-    /// deferred action.
-    fn secondSignalPending(self: *Machine) bool {
-        if (self.hook_escalated or !shutdown.escalated()) return false;
-        return self.hook_frame != null or (self.shutdown_handled and self.activeAction() != null);
+    /// Answers the second stop signal: its status replaces the one before.
+    fn escalateStop(self: *Machine) void {
+        if (self.stop_escalated or !shutdown.escalated() or self.unwindingDeadline()) return;
+        self.stop_escalated = true;
+        self.hook_stop_at = timeoutDeadline(self.host.io, hook_stop_ms);
+        if (self.pendingHook() == null) self.shutdown_handled = true;
+        if (self.parallel_worker != null or self.stop_aborted != null) return;
+        if (self.decidedEntryOutcome()) |outcome| {
+            if (!self.unwinds.items[outcome].after_outcome) self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = stopStatus() } };
+        } else self.shutdown_exit = stopStatus();
     }
 
-    /// Whether a wait in the running deferred action ends now. After a second
-    /// stop signal, later actions still start but do not wait.
+    /// Whether the second stop signal ends a command that just finished: only
+    /// one that followed an answered first signal.
     fn stopsWaiting(self: *Machine) bool {
-        if (self.hook_frame != null or !self.shutdown_handled or !shutdown.escalated()) return false;
-        if (self.activeAction() == null) return false;
-        if (self.hook_escalated) for (self.unwinds.items) |*job| {
-            if (job.active) job.interrupted = true;
-        };
+        if (!self.shutdown_handled or !shutdown.escalated()) return false;
+        if (self.hook_frame == null and self.activeAction() == null) return false;
+        self.wait_stopped = true;
         return true;
     }
 
-    /// A second stop signal stops every deferred action it arrived in, the
-    /// innermost one first.
-    fn escalateCleanup(self: *Machine) Error!bool {
-        const target = self.activeAction() orelse return false;
-        if (self.secondSignalPending()) {
-            try self.reportEscalation();
-            if (self.decidedEntryOutcome()) |outcome| self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = 3 } };
-            for (self.unwinds.items) |*job| job.interrupted = job.active;
+    /// Whether any other wait ends now.
+    fn endsWait(self: *Machine) bool {
+        self.escalateStop();
+        return self.stopsWaiting();
+    }
+
+    /// The first signal left a command alone in the script's last cleanup, and
+    /// the second one came before its hook could run.
+    fn loseHook(self: *Machine) void {
+        if (!self.shutdown_handled and self.decidedEntryOutcome() != null) self.hook_lost = true;
+    }
+
+    /// Ends the hook or the deferred actions that a stopped wait was in.
+    fn leaveStoppedWait(self: *Machine) Error!?Step {
+        self.wait_stopped = false;
+        const status = self.shutdown_exit orelse stopStatus();
+        self.escalateStop();
+        try self.reportEscalation();
+        const action = self.activeAction();
+        const first = if (self.hook_frame) |frames| frames - 1 else 0;
+        if (action == null or self.unwinds.items[action.?].owner < first) {
+            if (self.hook_frame != null) return self.stoppedHook();
+            return null;
         }
+        if (self.hook_frame == null and self.stop_aborted == null) {
+            self.stop_aborted = status;
+            if (self.parallel_worker == null) if (self.decidedEntryOutcome()) |outcome| {
+                if (!self.unwinds.items[outcome].after_outcome) self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = status } };
+            };
+        }
+        for (self.unwinds.items) |*job| if (job.active and job.owner >= first) {
+            job.interrupted = true;
+        };
+        return null;
+    }
+
+    fn stoppedHook(self: *const Machine) Step {
+        return .{ .exit = .{ .status = stopStatus(), .span = self.frames.items[self.frames.items.len - 1].call_span } };
+    }
+
+    /// Leaves an interrupted deferred action, the innermost one first.
+    fn leaveInterruptedAction(self: *Machine) Error!bool {
+        const target = self.activeAction() orelse return false;
         if (!self.unwinds.items[target].interrupted) return false;
         self.unwinds.items[target].interrupted = false;
         try self.leaveForAction(target, .{ .interrupt_action = target });
         return true;
     }
 
-    /// Answers a second stop signal that already stopped the running work.
-    fn answerEscalation(self: *Machine) Error!void {
-        if (self.hook_escalated or !shutdown.escalated()) return;
-        if (self.decidedEntryOutcome()) |outcome| self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = 3 } };
-        try self.reportEscalation();
-    }
-
+    /// The script's own machine names the second signal, once.
     fn reportEscalation(self: *Machine) Error!void {
-        self.hook_escalated = true;
-        // The script's own machine says so for its workers.
-        if (self.parallel_worker != null) return;
+        if (self.escalation_reported or self.parallel_worker != null) return;
+        self.escalation_reported = true;
         const primary = ir.hookSignalFromNumber(shutdown.primary.load(.acquire)) orelse return;
         const second = ir.hookSignalFromNumber(shutdown.escalation.load(.acquire)) orelse return;
         try self.host.err.print("signal {s} escalated cleanup after {s}\n", .{ ir.hookSignalName(second), ir.hookSignalName(primary) });
+        if (self.hook_frame != null) try self.traceSignal(.escalate, self.running_hook, self.shutdownSpan());
+    }
+
+    /// Answers stop signals between two instructions.
+    fn answerSignals(self: *Machine) (Error || error{ Failed, WithinExpired })!?Step {
+        if (!shutdown.requested() or self.parallel_worker != null or self.unwindingDeadline()) return null;
+        if (shutdown.escalated()) {
+            self.escalateStop();
+            try self.reportEscalation();
+            if (self.hook_frame != null and deadlineReached(self.host.io, self.hook_stop_at)) return self.stoppedHook();
+        }
+        if (self.shutdown_handled or self.propagatingInterruptedPlan()) return null;
+        const cleanup = self.inCleanup();
+        if (!cleanup) try self.checkWithin();
+        const hook = self.pendingHook();
+        self.shutdown_handled = true;
+        if (hook) |signal| {
+            try self.startHook(signal);
+            self.hook_stop_at = timeoutDeadline(self.host.io, hook_stop_ms);
+            self.hook_in_cleanup = cleanup;
+            return null;
+        }
+        if (self.decidedEntryOutcome() != null) return null;
+        const span = self.shutdownSpan();
+        self.failForShutdown();
+        if (self.live_handles.first != null or self.live_process_lines.first != null) {
+            self.stopLiveHandles();
+            self.closeLiveProcessLines();
+            return self.fail(try self.signalFailure(shutdown.primary.load(.acquire), span));
+        }
+        if (cleanup) return null;
+        self.shutdown_exit = null;
+        return .{ .exit = .{ .status = stopStatus(), .span = span, .signal = true } };
     }
 
     fn traceSignal(self: *Machine, event: SignalEvent, signal: ir.HookSignal, at: u32) Error!void {
@@ -23326,7 +23450,7 @@ const Machine = struct {
     }
 
     fn pendingHook(self: *const Machine) ?ir.HookSignal {
-        if (self.parallel_worker != null or self.shutdown_handled or self.unwindingDeadline()) return null;
+        if (self.parallel_worker != null or self.shutdown_handled or self.hook_lost or shutdown.hookLost() or self.unwindingDeadline()) return null;
         const signal = ir.hookSignalFromNumber(shutdown.primary.load(.acquire)) orelse return null;
         const hook = self.signal_hooks[@intFromEnum(signal)] orelse return null;
         return if (hook.ignore_pending_primary) null else signal;
@@ -23445,52 +23569,14 @@ const Machine = struct {
 
     fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         while (true) {
-            if (self.shutdownRequested() and !self.propagatingInterruptedPlan()) {
-                try self.checkWithin();
-                const pending = self.pendingHook();
-                self.shutdown_handled = true;
-                if (pending) |signal| {
-                    try self.startHook(signal);
-                    continue;
-                }
-                const span = self.shutdownSpan();
-                if (self.live_handles.first != null or self.live_process_lines.first != null) {
-                    self.stopLiveHandles();
-                    self.closeLiveProcessLines();
-                    self.failForShutdown();
-                    return self.fail(try self.signalFailure(shutdown.primary.load(.acquire), span));
-                }
-                return .{ .exit = .{ .status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire)), .span = span, .signal = true } };
-            }
-            if (self.cleanupShutdownPending() and !self.propagatingInterruptedPlan()) {
-                const pending = self.pendingHook();
-                self.shutdown_handled = true;
-                if (pending) |signal| {
-                    try self.startHook(signal);
-                    self.hook_in_cleanup = true;
-                    continue;
-                }
-                if (self.decidedEntryOutcome() != null) continue;
-                if (self.live_handles.first != null or self.live_process_lines.first != null) {
-                    self.stopLiveHandles();
-                    self.closeLiveProcessLines();
-                    self.failForShutdown();
-                    return self.fail(try self.signalFailure(shutdown.primary.load(.acquire), self.shutdownSpan()));
-                }
-                self.shutdown_exit = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire));
-            }
+            if (self.wait_stopped) if (try self.leaveStoppedWait()) |event| return event;
+            if (try self.answerSignals()) |event| return event;
             if (self.shutdown_exit) |status| if (self.hook_frame == null and !self.inCleanup() and !self.propagatingFailure(false)) {
                 self.shutdown_exit = null;
-                return .{ .exit = .{ .status = status, .span = self.shutdownSpan(), .signal = true } };
+                return .{ .exit = .{ .status = self.stop_aborted orelse status, .span = self.shutdownSpan(), .signal = true } };
             };
-            if (self.hook_frame != null) {
-                self.forwardOverdueHook();
-                if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) {
-                    try self.reportEscalation();
-                    try self.traceSignal(.escalate, self.running_hook, self.shutdownSpan());
-                    return .{ .exit = .{ .status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire)), .span = self.frames.items[self.frames.items.len - 1].call_span } };
-                }
-            } else if (try self.escalateCleanup()) return .next;
+            if (self.hook_frame != null) self.forwardOverdueHook();
+            if (try self.leaveInterruptedAction()) return .next;
             const frame = &self.frames.items[self.frames.items.len - 1];
             try self.checkWorkerStopAt(frame.pc);
             const f = self.p.functions[frame.func];
@@ -27396,7 +27482,7 @@ const Machine = struct {
             return self.propagate("process-spawn", "could not write standard input", span);
         var written: usize = 0;
         while (written < input.len) {
-            if (self.shutdownRequested() or (self.hook_frame != null and shutdown.escalation.load(.acquire) != 0)) return;
+            if (self.shutdownRequested() or self.endsWait()) return;
             try self.checkWithin();
             try self.checkWorkerStop();
             try self.checkTestDeadline();
@@ -27584,21 +27670,14 @@ const Machine = struct {
             return null;
         }
         if (!kept) return null;
-        try self.endWithStatus();
+        if (self.pendingHook() != null) self.cleanup_cut = span;
+        if (self.cleanup_cut != null or self.stopsWaiting()) return error.ShutdownPending;
         const term: ProcessStatus = if (child.result()) |term| switch (term) {
             .exited => |code| .{ .exited = code },
             .signal, .stopped => |number| .{ .signal = number },
         } else .{ .signal = signal };
         const slot = try self.singleStatus(target, term, null, child.status.usage);
         return slot;
-    }
-
-    /// After the script's outcome, a second signal that ended the command whose
-    /// status the cleanup keeps stops nothing else.
-    fn endWithStatus(self: *Machine) Error!void {
-        if (self.decidedEntryOutcome() == null or !self.cleanupShutdownPending() or !shutdown.escalated()) return;
-        self.shutdown_handled = true;
-        try self.answerEscalation();
     }
 
     /// Takes ownership of `segments` on success.
@@ -27658,9 +27737,10 @@ const Machine = struct {
         defer if (handle.child == null) self.forgetResource(.{ .process_handle = handle });
         errdefer self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
         const term = while (true) {
-            if (self.stopsWaiting()) return null;
+            if (shutdown.escalated()) self.loseHook();
+            if (self.endsWait()) return null;
             if (self.pendingHook() != null and !self.finishesWork()) {
-                if (self.activeAction() != null) self.cleanup_cut = span;
+                if (self.activeAction() != null) self.cleanup_cut = span else self.interrupted_work = span;
                 return null;
             }
             if (self.hook_frame != null) self.forwardOverdueHook();
@@ -29046,8 +29126,10 @@ const Machine = struct {
         // Cleanup that asked for the status goes on with it.
         const status_kept = kind == .status and !explicit_accept and !first_flags.timeout and self.parallel_worker == null and self.activeAction() != null;
         if (relay.signal != 0) {
-            if (!status_kept or captured.timed_out) return self.commandCanceled(relay.signal, inst.span);
-            try self.endWithStatus();
+            if (!status_kept or captured.timed_out) {
+                if (kind != .text and self.pendingHook() != null and self.activeAction() == null) self.interrupted_work = inst.span;
+                return self.commandCanceled(relay.signal, inst.span);
+            }
         }
         if (captured.timed_out) {
             if (scope_first) return error.WithinExpired;
@@ -29930,14 +30012,13 @@ const Machine = struct {
             try self.cancelProcessLines(cursor);
             return error.WithinExpired;
         }
+        if (shutdown.escalated()) self.loseHook();
         if (self.pendingHook() != null and shutdown.escalation.load(.acquire) == 0 and !self.finishesWork()) {
-            if (self.activeAction() != null) self.cleanup_cut = cursor.origin else self.interrupted_stream = cursor.origin;
+            if (self.activeAction() != null) self.cleanup_cut = cursor.origin else self.interrupted_work = cursor.origin;
             return error.ShutdownPending;
         }
-        if (self.hook_frame != null) {
-            self.forwardOverdueHook();
-            if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) return error.ShutdownPending;
-        } else if (self.stopsWaiting()) return error.ShutdownPending;
+        if (self.hook_frame != null) self.forwardOverdueHook();
+        if (self.endsWait()) return error.ShutdownPending;
         const lines = cursor.source.process_lines;
         if (if (self.parallel_worker) |worker| worker.signalEndsCommand() else !self.shutdown_handled and !self.finishesWork()) Relay.relay(&lines.relay, lines.child.?.status);
         return @intCast(@min(10, @divTrunc(remaining + std.time.ns_per_ms - 1, std.time.ns_per_ms)));

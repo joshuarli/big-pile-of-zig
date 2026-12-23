@@ -29547,3 +29547,78 @@ test "a queue holds floats, records, lists and paths, and a work loop refuses a 
         "let q = [\"1\", \"null\", \"3\"].to_queue()\nfor x in q |> par-map(jobs: 1) { |r| json.decode(r)? } { print (x == null) }\n",
     }) |source| try expectFirstCode(arena, source, "zxsh.unsupported");
 }
+
+test "a second stop signal at any distance ends cleanup, hooks and the script as XSH does" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const term = "run sh -c r\"(sleep 0.1; kill -TERM $PPID; sleep GAP; kill -INT $PPID) >/dev/null 2>&1 &\"\n";
+    const function = "proc f() [io, error, process, time] { defer { print \"last\" }\n  defer { WORK; print \"cleaned\" }\n" ++ term ++ "}\nf()\nprint \"went on\"\n";
+    const ending = "defer { print \"last\" }\ndefer { WORK; print \"cleaned\" }\n" ++ term;
+    const jobs = "let _ = [1, 2] |> par-map(jobs: 2) { |n| run sleep 5; n } |> collect()";
+    const print_hook = "on term [io] { print \"hook\" }\n";
+    const loop_hook = "on term [io, time, error] { print \"hook\"; while true { time.sleep(10ms) } }\n";
+    const Case = struct { gaps: []const []const u8 = &.{ "0", "0.01", "0.08" }, hook: []const u8 = "", body: []const u8, work: []const u8 = "", stdout: []const u8, status: u8 = 3 };
+    // Expected output is the pinned Rust XSH's.
+    for ([_]Case{
+        // Both signals came during a function's cleanup: the script must not go on.
+        .{ .body = function, .work = "run sleep 5", .stdout = "last\n" },
+        .{ .body = function, .work = "time.sleep(5s)", .stdout = "last\n" },
+        .{ .body = function, .work = jobs, .stdout = "last\n" },
+        // Cleanup that asked for the status goes on with it.
+        .{ .body = function, .work = "let _ = run.status sleep 5", .stdout = "cleaned\nlast\n" },
+        // Two signals at once: the hook never starts. Otherwise its wait ends.
+        .{ .gaps = &.{"0"}, .hook = loop_hook, .body = ending, .work = jobs, .stdout = "last\n" },
+        .{ .gaps = &.{ "0.02", "0.3" }, .hook = loop_hook, .body = ending, .work = jobs, .stdout = "hook\nlast\n" },
+        .{ .gaps = &.{ "0.02", "0.3" }, .hook = loop_hook, .body = function, .work = "run sleep 5", .stdout = "hook\nlast\n" },
+        // A hook that never waits stops as well.
+        .{ .gaps = &.{"0.02"}, .hook = "on term [io] { print \"hook\"; while true { } }\n", .body = function, .work = "run sleep 5", .stdout = "hook\nlast\n" },
+        // The second signal's status replaces the one of `exit N` in the hook.
+        .{ .gaps = &.{"0.05"}, .hook = "on term [io] { print \"hook\"; exit 5 }\n", .body = function, .work = "time.sleep(5s)", .stdout = "hook\nlast\n" },
+        .{ .gaps = &.{""}, .hook = "on term [io] { print \"hook\"; exit 5 }\n", .body = function, .work = "time.sleep(300ms)", .stdout = "hook\ncleaned\nlast\n", .status = 5 },
+        // A canceled pipeline is a failure, which `exit 0` in a hook does not hide.
+        .{ .gaps = &.{ "0.02", "" }, .hook = "on term [io] { print \"hook\"; exit 0 }\n", .body = "defer { print \"last\" }\n" ++ term ++ "run sleep 5 | run cat\nprint \"went on\"\n", .stdout = "hook\nlast\n" },
+        // A hook that fails still stops the script.
+        .{ .gaps = &.{""}, .hook = "on term [error, process] { run false }\n", .body = "let r = try {\n" ++ term ++ "time.sleep(5s)\n1 }\nprint \"went on\"\n", .stdout = "" },
+        // Commands started before the last cleanup outlive a hook that runs in it.
+        .{ .gaps = &.{""}, .hook = print_hook, .body = ending, .work = "let c = spawn run sleep 0.5 ?; time.sleep(300ms); let _ = wait c?", .stdout = "hook\ncleaned\nlast\n", .status = 0 },
+    }) |case| for (case.gaps) |gap| {
+        const script = try std.mem.concat(arena, u8, &.{ case.hook, case.body });
+        const worked = try std.mem.replaceOwned(u8, arena, script, "WORK", case.work);
+        // An empty gap leaves the second signal out.
+        const source = if (gap.len != 0)
+            try std.mem.replaceOwned(u8, arena, worked, "GAP", gap)
+        else
+            try std.mem.replaceOwned(u8, arena, worked, "; sleep GAP; kill -INT $PPID", "");
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+    };
+}
+
+test "a failure in a function that the script's last cleanup calls is the script's failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const last = "defer { print \"last\" }\ndefer { g(); print \"missed\" }\n";
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source = "proc g() [error, io, process] { defer { run false }; print \"g\" }\n" ++ last ++ "print \"end\"\n", .stdout = "end\ng\nlast\n" },
+        .{ .source = "proc g() [error, io, process] { defer { assert 1 == 2 }; print \"g\" }\n" ++ last ++ "exit 0\n", .stdout = "g\nlast\n" },
+        .{ .source = "proc h() [error, io, process] { defer { run false }; print \"h\" }\nproc g() [error, io, process] { h(); print \"missed\" }\n" ++ last, .stdout = "h\nlast\n" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "last.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "last.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, "err"));
+    }
+}
