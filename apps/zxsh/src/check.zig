@@ -12311,6 +12311,75 @@ const Checker = struct {
         }
     }
 
+    /// What an unquoted redirection target names. Only a variable declared above it counts, although
+    /// constants are in scope from the start of their block. A function is checked for the first
+    /// declaration that calls it, and does not see the names declared after that one.
+    fn redirectName(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!enum { variable, literal, unclear } {
+        const name = e.kind.name;
+        const visible = self.bindingInScope(name) orelse
+            return if (self.forward_missing != null and self.pendingGlobal(name)) .unclear else .literal;
+        var level = self.scopes.items.len;
+        const found: Binding = found: while (level > 0) {
+            level -= 1;
+            const scope = self.scopes.items[level].items;
+            var i = scope.len;
+            while (i > 0) {
+                i -= 1;
+                const binding = scope[i];
+                if (!std.mem.eql(u8, binding.name, name)) continue;
+                if (binding.ref == .constant and self.constants.items[binding.ref.constant].stmt.span.start > e.span.start) continue;
+                break :found binding;
+            }
+        } else return .literal;
+        if (!std.meta.eql(found.ref, visible.ref)) return .unclear;
+        if (level == 0 and self.ctx.func != null) {
+            const declared = if (found.ref == .constant) self.constants.items[found.ref.constant].stmt.span else found.declaration_span orelse return .variable;
+            if (try self.mayBeCheckedBefore(self.ctx.func.?, declared.start)) return .unclear;
+        }
+        return .variable;
+    }
+
+    /// Whether a declaration above the module's statement at `declared` may call `func`, itself or
+    /// through others. Every identifier that is spelled like a function counts as a call of it.
+    fn mayBeCheckedBefore(self: *Checker, func: u32, declared: u32) error{OutOfMemory}!bool {
+        const target = self.facts.funcs[func].decl;
+        const reached = try self.arena.alloc(bool, self.module_statements.len);
+        for (self.module_statements, reached) |stmt, *mark| mark.* = stmt.span.end <= declared and switch (stmt.kind) {
+            .expr, .command, .use, .type_decl => false,
+            else => true,
+        };
+        var changed = true;
+        while (changed) {
+            changed = false;
+            for (self.module_statements, reached) |callee, *mark| {
+                if (mark.* or callee.kind != .func) continue;
+                for (self.module_statements, reached) |caller, from| {
+                    if (!from or !mentions(self.source.text[caller.span.start..caller.span.end], callee.kind.func.name)) continue;
+                    mark.* = true;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        return for (self.module_statements, reached) |stmt, mark| {
+            if (stmt.kind == .func and stmt.kind.func == target) break mark;
+        } else false;
+    }
+
+    fn isWordByte(c: u8) bool {
+        return std.ascii.isAlphanumeric(c) or c == '_';
+    }
+
+    fn mentions(text: []const u8, name: []const u8) bool {
+        var at: usize = 0;
+        while (std.mem.indexOfPos(u8, text, at, name)) |found| {
+            at = found + 1;
+            const end = found + name.len;
+            if ((found == 0 or !isWordByte(text[found - 1])) and (end == text.len or !isWordByte(text[end]))) return true;
+        }
+        return false;
+    }
+
     const RunWord = enum { text, env, input, output, spawn_input, spawn_output, pipeline_output };
 
     fn checkRunWord(self: *Checker, word: ast.Word, kind: RunWord) error{OutOfMemory}!void {
@@ -12319,11 +12388,18 @@ const Checker = struct {
             .value => |e| {
                 // An unquoted identifier names an in-scope binding, otherwise
                 // it is the literal filename. Explicit $names must resolve.
-                if (kind == .pipeline_output and word.bare == .ident and self.lookup(e.kind.name) == null) {
-                    try self.facts.literal_redirects.put(self.arena, e.id, {});
-                    self.facts.types[e.id] = .str;
-                    continue;
-                }
+                if (kind != .text and kind != .env and word.bare == .ident) switch (try self.redirectName(e)) {
+                    .variable => {},
+                    .literal => {
+                        try self.facts.literal_redirects.put(self.arena, e.id, {});
+                        self.facts.types[e.id] = .str;
+                        continue;
+                    },
+                    .unclear => {
+                        try self.unsupported(word.span, "redirecting to a name that is declared below a caller of this function");
+                        continue;
+                    },
+                };
                 const ty = try self.checkExpr(e);
                 if (self.facts.table.isOpen(ty)) {
                     try self.unsupported(e.span, "display of an inferred type");
@@ -12339,6 +12415,10 @@ const Checker = struct {
                     },
                     .spawn_input, .spawn_output => {
                         if (ty == .str or (kind == .spawn_input and ty == .bytes)) continue;
+                        if (word.bare == .ident) {
+                            if (ty != .poison and !self.facts.table.view().isArgvItem(ty)) try self.unsupported(word.span, "this redirection target");
+                            continue;
+                        }
                         try self.mismatch(word.span, .path, ty);
                         continue;
                     },
@@ -12350,6 +12430,10 @@ const Checker = struct {
                     },
                     .input, .output => {
                         if (ty == .str or ty == .rel_path or ty == .poison or (kind == .input and ty == .bytes)) continue;
+                        if (word.bare == .ident) {
+                            if (!self.facts.table.view().isArgvItem(ty)) try self.unsupported(word.span, "this redirection target");
+                            continue;
+                        }
                         if (ty != .any) {
                             try self.mismatch(word.span, .path, ty);
                             continue;
