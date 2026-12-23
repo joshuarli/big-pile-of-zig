@@ -1,6 +1,6 @@
 //! Interned types. A `Type` indexes a `Table`, so two types are equal
 //! exactly when their indexes are. The first indexes are the scalar types;
-//! only lists back to an owning enum may follow that enum in the table.
+//! only types an enum's own payloads build from that enum may follow it.
 
 const std = @import("std");
 const Effect = @import("ast.zig").Effect;
@@ -815,19 +815,22 @@ fn ViewFor(comptime Descriptor: type) type {
     /// Why the descriptors are not a table interning could have built, or
     /// null: the predefined entries first, optionals not nested, record
     /// fields sorted and unique. Components precede their owners except
-    /// for enum payloads consisting of lists of the owning enum.
+    /// for enum payloads that lead back to the owning enum.
     pub fn malformed(self: Self) ?[]const u8 {
         if (self.descs.len < predefined.len) return "the type table lacks the predefined types";
         for (self.descs[0..predefined.len]) |d| if (d != .scalar) return "a predefined type is not scalar";
         return self.malformedFrom(predefined.len);
     }
 
-    fn selfList(self: Self, ty: Type, owner: usize) bool {
+    /// An enum's own type, or lists, maps and optionals that lead back to it.
+    fn leadsToOwner(self: Self, ty: Type, owner: usize) bool {
         var index: usize = @intFromEnum(ty);
+        if (index == owner) return true;
         for (0..max_type_depth) |_| {
             if (index <= owner or index >= self.descs.len) return false;
             const inner = switch (self.descs[index]) {
-                .list => |element| @intFromEnum(element),
+                .list, .optional => |element| @intFromEnum(element),
+                .map => |map| @intFromEnum(map.value),
                 else => return false,
             };
             if (inner == owner) return true;
@@ -865,7 +868,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     if (e.payloads) |payloads| {
                         if (payloads.len != e.variants.len or e.wire_values != null) return "an enum with invalid payloads";
                         for (payloads) |payload| for (payload) |ty| {
-                            if (self.selfList(ty, i)) continue;
+                            if (self.leadsToOwner(ty, i)) continue;
                             if (!earlier(ty, i) or ty == .unit or self.isOpaqueReference(ty)) return "an enum with an invalid payload type";
                         };
                     }

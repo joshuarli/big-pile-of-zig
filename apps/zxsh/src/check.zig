@@ -5261,14 +5261,36 @@ const Checker = struct {
         return .poison;
     }
 
-    fn selfListDepth(field: *const ast.TypeExpr, name: []const u8) usize {
+    /// Whether an enum payload is the enum being declared, or lists, maps and
+    /// optionals that lead back to it.
+    fn namesOwner(field: *const ast.TypeExpr, name: []const u8) bool {
         var inner = field;
-        var depth: usize = 0;
-        while (inner.module == null and !inner.optional and inner.args.len == 1 and std.mem.eql(u8, inner.name, "List")) {
-            inner = inner.args[0];
-            depth += 1;
-        }
-        return if (inner.module == null and !inner.optional and inner.args.len == 0 and std.mem.eql(u8, inner.name, name)) depth else 0;
+        while (inner.module == null and containerElement(inner) != null) inner = containerElement(inner).?;
+        return inner.module == null and inner.args.len == 0 and inner.callable_type == null and std.mem.eql(u8, inner.name, name);
+    }
+
+    fn containerElement(t: *const ast.TypeExpr) ?*const ast.TypeExpr {
+        if (std.mem.eql(u8, t.name, "List") and t.args.len == 1) return t.args[0];
+        if (std.mem.eql(u8, t.name, "Map") and (t.args.len == 1 or t.args.len == 2)) return t.args[t.args.len - 1];
+        return null;
+    }
+
+    fn ownerPayload(self: *Checker, field: *const ast.TypeExpr, owner: Type) error{OutOfMemory}!Type {
+        const element = containerElement(field) orelse
+            return if (field.optional) self.facts.table.optional(self.arena, owner) else owner;
+        const inner = try self.ownerPayload(element, owner);
+        if (inner == .poison) return .poison;
+        const ty = if (std.mem.eql(u8, field.name, "List")) try self.facts.table.list(self.arena, inner) else map: {
+            const key: Type = if (field.args.len == 2) try self.resolveType(field.args[0]) else .str;
+            if (key == .poison) return .poison;
+            if (!mapKeyType(key)) {
+                const message = "Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration";
+                try self.err("check.map-key-type", message, field.span, message);
+                return .poison;
+            }
+            break :map try self.facts.table.map(self.arena, key, inner);
+        };
+        return if (field.optional) self.facts.table.optional(self.arena, ty) else ty;
     }
 
     /// The type a declaration names, resolved once, in the declaring
@@ -5360,7 +5382,7 @@ const Checker = struct {
                     const items = try self.arena.alloc(Type, fields.len);
                     var count: usize = 0;
                     for (fields) |field| {
-                        if (selfListDepth(field, name) != 0) continue;
+                        if (namesOwner(field, name)) continue;
                         const item = &items[count];
                         count += 1;
                         if (field.callable_type) |signature| {
@@ -5384,15 +5406,13 @@ const Checker = struct {
                     const complete = try self.arena.alloc(Type, fields.len);
                     var next: usize = 0;
                     for (fields, complete) |field, *item| {
-                        const depth = selfListDepth(field, name);
-                        if (depth == 0) {
+                        if (!namesOwner(field, name)) {
                             item.* = payload.*[next];
                             next += 1;
-                        } else {
-                            item.* = ty;
-                            for (0..depth) |_| item.* = try self.facts.table.list(self.arena, item.*);
-                            if (item.* == .poison) return .poison;
+                            continue;
                         }
+                        item.* = try self.ownerPayload(field, ty);
+                        if (item.* == .poison) return .poison;
                     }
                     payload.* = complete;
                 }
@@ -12196,7 +12216,7 @@ const Checker = struct {
         const operand = unparen(value);
         if (operand.kind != .@"try" or !self.facts.plain_propagations.contains(operand.id)) return false;
         const inner = operand.kind.@"try";
-        if (inner.kind != .method or !infallibleTextMethod(inner.kind.method)) return false;
+        if (inner.kind != .method or !infallibleMethod(inner.kind.method)) return false;
         const context = if (self.isResultType(want)) want else try self.facts.table.result(self.arena, want);
         try self.mismatch(inner.span, context, self.facts.types[inner.id]);
         return true;
@@ -23423,7 +23443,7 @@ const Checker = struct {
     }
 
     fn recoveryMethodOperand(self: *Checker, inner: *const ast.Expr, at: Span, expected: ?Type) error{OutOfMemory}!Type {
-        const ty = try self.methodType(inner, inner.kind.method, !infallibleTextMethod(inner.kind.method), expected);
+        const ty = try self.methodType(inner, inner.kind.method, !infallibleMethod(inner.kind.method), expected);
         self.facts.types[inner.id] = ty;
         if (ty == .any and self.facts.builtins[inner.id] == .json_get) {
             const label = "unchecked Any used as a propagated value must be validated";
@@ -23463,7 +23483,7 @@ const Checker = struct {
         if (!self.plainPostfixOperand(ty)) return false;
         // Collecting propagates the source's own failures, so nothing is left for `?`.
         if (self.facts.bound_stream_collections.contains(inner.id) or self.facts.value_collections.contains(inner.id) or
-            self.facts.range_collections.contains(inner.id) or infallibleTextMethod(inner.kind.method)) return true;
+            self.facts.range_collections.contains(inner.id) or infallibleMethod(inner.kind.method)) return true;
         if (self.facts.host_calls.get(inner.id)) |call| return !call.signature().fallible;
         return switch (self.facts.builtins[inner.id]) {
             .status_exited, .status_signaled, .status_exited_with, .int_float, .time_millis => true,
@@ -23472,6 +23492,11 @@ const Checker = struct {
     }
 
     fn plainMethodPropagation(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr, ty: Type, expected: ?Type) error{OutOfMemory}!Type {
+        if (e.guarded_method_span) |span| {
+            const message = "`?.` requires an Optional or Result value";
+            try self.err("check.null-safe-field", message, span, message);
+            return .poison;
+        }
         if (expected == .bool) {
             try self.mismatch(inner.span, try self.facts.table.result(self.arena, .bool), ty);
             return .poison;
@@ -23760,7 +23785,7 @@ const Checker = struct {
             return .poison;
         }
         const guarded_keys = (self.optional_record_receiver == e.id or self.guarded_optional_receiver == e.id) and std.mem.eql(u8, inner.kind.method.name, "keys") and guardedBuiltinReceiver(inner.kind.method) != null;
-        const infallible = infallibleTextMethod(inner.kind.method);
+        const infallible = infallibleMethod(inner.kind.method);
         const ty = try self.methodType(inner, inner.kind.method, !guarded_keys and !infallible, expected);
         self.facts.types[inner.id] = ty;
         if (infallible and self.facts.table.view().isOptional(ty)) {
@@ -23791,11 +23816,6 @@ const Checker = struct {
             try self.rejectTryOnPlainValue(e.span, ty, inner, true);
             return .poison;
         }
-        if (e.guarded_method_span) |span| if (std.mem.eql(u8, inner.kind.method.name, "collect") and self.isPlainMethod(inner, ty)) {
-            const message = "`?.` requires an Optional or Result value";
-            try self.err("check.null-safe-field", message, span, message);
-            return .poison;
-        };
         if (!self.facts.host_calls.contains(inner.id) and self.isPlainMethod(inner, ty)) return self.plainMethodPropagation(e, inner, ty, expected);
         if (self.facts.builtins[inner.id] == .module_load or self.facts.builtins[inner.id] == .module_check or self.facts.builtins[inner.id] == .process_run) {
             return self.checkPropagationType(ty, e.span);
@@ -33255,8 +33275,13 @@ fn errorBranches(conditional: anytype) bool {
 
 /// Methods whose every overload returns a plain value, so `?` after them has
 /// nothing to unwrap.
-fn infallibleTextMethod(method: anytype) bool {
-    for ([_][]const u8{ "replace", "upper", "lower", "trim" }) |name| {
+fn infallibleMethod(method: anytype) bool {
+    // No receiver that has one of these can fail in it.
+    for ([_][]const u8{
+        "replace",     "upper",     "lower",    "trim",    "keys",      "values",    "len",         "is_empty",
+        "push",        "extend",    "set",      "display", "normalize", "parent",    "starts_with", "ends_with",
+        "byte_len",    "join",      "contains", "split",   "to_set",    "to_list",   "count_chars", "slice",
+    }) |name| {
         if (std.mem.eql(u8, method.name, name)) return true;
     }
     return false;
