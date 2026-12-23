@@ -1940,6 +1940,15 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const cursor_type = s.typeOf(inst.a) orelse return "bad limited stream cursor";
             if (pure or s.table().desc(cursor_type) != .stream or !(s.is(inst.b, .int) or s.is(inst.b, .uint))) return "bad stream limit";
         },
+        .stream_end => {
+            const ended = s.typeOf(inst.a) orelse return "bad ended stream";
+            const item = switch (s.table().desc(ended)) {
+                .result => |item| item,
+                .typed_result => |result| result.item,
+                else => ended,
+            };
+            if (pure or s.table().desc(item) != .stream) return "bad ended stream";
+        },
         .list_to_queue => {
             const dst = s.typeOf(inst.a) orelse return "bad queue destination";
             const source = s.typeOf(inst.b) orelse return "bad queue source";
@@ -2008,7 +2017,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (pure) return "a pure function runs a command";
             if (inst.op == .run_capture and s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const flags: ir.RunFlags = @bitCast(if (inst.op == .run) inst.b else inst.c);
-            if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run flags";
+            if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
+                (flags.propagates and (inst.op == .run or inst.d != @intFromEnum(ir.RunForm.status)))) return "bad run flags";
             if (flags.duplication == .invalid or (flags.duplication != .none and
                 (flags.stdin != .none or flags.stdout != .none or flags.stderr != .none))) return "bad run descriptor duplication";
             if (inst.op == .run_capture) {
@@ -2053,6 +2063,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
                 const flags: ir.RunFlags = @bitCast(stages[i]);
                 if (inst.d == ir.none and (flags.stdin != .none or flags.stderr != .none or
                     (flags.stdout != .none and i + 2 != stages.len))) return "bad statement pipeline";
+                if (flags.propagates and (i != 0 or pipeline_form != .status)) return "bad pipeline flags";
                 if (flags.unused != 0 or flags.duplication != .none or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
                     (i != 0 and (flags.stdin != .none or flags.cpumax))) return "bad pipeline flags";
                 const len = stages[i + 1];
@@ -2080,7 +2091,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const item: ir.Type = if (inst.c == 1) .bytes else .str;
             if (descriptor != .stream or descriptor.stream != item or inst.span == ir.none) return "bad run_stream result";
             const flags: ir.RunFlags = @bitCast(inst.d);
-            if (flags.unused != 0 or flags.duplication != .none or flags.redirect_order != 0) return "bad run_stream flags";
+            if (flags.unused != 0 or flags.propagates or flags.duplication != .none or flags.redirect_order != 0) return "bad run_stream flags";
             if (flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run_stream redirection";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len <= flags.trailing()) return "run has no argv";
@@ -2314,11 +2325,14 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         },
         .map_set, .map_remove, .map_push => {
             const args = operands(p, inst.b) orelse return "bad map_set operands";
-            if (args.len != @as(usize, if (inst.op == .map_remove) 2 else 3)) return "bad map_set operands";
+            if (args.len != @as(usize, if (inst.op == .map_remove) 2 else 3) and
+                (inst.op != .map_set or args.len < 3 or args.len % 2 == 0)) return "bad map_set operands";
             const ty = s.typeOf(args[0]) orelse return "bad map_set";
             const descriptor = s.table().desc(ty);
             if (descriptor != .map or !s.is(inst.a, ty) or !s.flows(args[1], descriptor.map.key)) return "bad map_set";
-            if (inst.op == .map_set and !s.flows(args[2], descriptor.map.value)) return "bad map_set";
+            if (inst.op == .map_set) for (args[1..], 0..) |arg, i| {
+                if (!s.flows(arg, if (i % 2 == 0) descriptor.map.key else descriptor.map.value)) return "bad map_set";
+            };
             if (inst.op == .map_push and (!s.table().isList(descriptor.map.value) or
                 !s.flows(args[2], s.table().item(descriptor.map.value)))) return "bad map_push";
             if (inst.op == .map_remove and inst.d != ir.none) return "bad map_set";
@@ -2382,7 +2396,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
                 if (args.len != 1 or !s.is(args[0], .command)) return "bad spawn plan";
             } else {
                 const flags: ir.RunFlags = @bitCast(inst.c);
-                if (flags.unused != 0 or flags.duplication != .none or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad spawn run flags";
+                if (flags.unused != 0 or flags.propagates or flags.duplication != .none or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad spawn run flags";
                 var seen: std.EnumSet(ir.RunFlags.Stream) = .empty;
                 for (0..3) |index| {
                     const stream = flags.redirectStream(@intCast(index));
@@ -2870,6 +2884,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             break :blk buffer[0..len];
         },
         .map_reduce => blk: { buffer[0] = inst.a; buffer[1] = inst.b; buffer[2] = inst.c; break :blk buffer[0..3]; },
+        .stream_end => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .stream_limit, .stream_push => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
         .require_fs_entry_list => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .stream_own => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },

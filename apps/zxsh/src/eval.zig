@@ -1331,6 +1331,8 @@ const StreamCursor = struct {
     release_next: ?*StreamCursor = null,
     remaining: ?u64 = null,
     finished: bool = false,
+    /// Whether the scope that owns the stream has ended.
+    owner_ended: bool = false,
     /// The stream's name once a consumer has left it before its end. Its host
     /// source is closed, and another pull is an error.
     canceled: ?[]const u8 = null,
@@ -3385,6 +3387,7 @@ const Machine = struct {
             if (unwind) |index| {
                 try self.closeOwnedProcessLines(node.value.stream, index);
             } else self.closeProcessLines(node.value.stream);
+            node.value.stream.owner_ended = true;
         }
         var link = &scope.hosts;
         while (link.*) |node| {
@@ -3485,6 +3488,36 @@ const Machine = struct {
                 current = children[0];
             } else current = remaining.pop() orelse break;
         }
+    }
+
+    /// Whether the value that the scope being cleaned up gives its caller holds the stream.
+    fn leavesWith(self: *Machine, stream: *StreamCursor) bool {
+        const job = self.unwinds.items[self.activeAction() orelse return false];
+        const value = switch (job.mode) {
+            .returned => |value| value,
+            .scope => |leave| if (leave.value == ir.none) return false else self.slotsOf(self.frames.items[job.owner])[leave.value],
+            .captured_result => self.slotsOf(self.frames.items[job.owner])[self.frames.items[job.owner].recovery.?.slot],
+            else => return false,
+        };
+        return slotHoldsStream(value, stream, 0);
+    }
+
+    fn slotHoldsStream(value: Slot, stream: *StreamCursor, depth: usize) bool {
+        if (depth == @import("types.zig").max_type_depth) return false;
+        const children: []const Slot = switch (value) {
+            .stream => |held| if (held.host() == stream) return true else if (held.source == .producer) held.source.producer.slots else return false,
+            .result_ok => |ok| if (ok) |box| @as(*const [1]Slot, &box.value) else return false,
+            .list, .map, .set => |list| list.items.items,
+            .record => |record| record.values,
+            .tag => |tag| if (tag.payload) |payload| payload.items.items else return false,
+            else => return false,
+        };
+        for (children) |child| if (slotHoldsStream(child, stream, depth + 1)) return true;
+        return false;
+    }
+
+    fn failEndedStream(self: *Machine, span: u32) error{Failed} {
+        return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream owner is no longer active", .span = span } });
     }
 
     fn transferToGlobal(self: *Machine, value: Slot) Error!void {
@@ -4057,6 +4090,16 @@ const Machine = struct {
         }
     }
 
+    /// Gives `copy`, which holds the same entries as `map`, the index that `map` already has.
+    fn copyMapIndex(self: *Machine, map: *const ListObj, copy: *ListObj) Error!void {
+        const index = map.map_index orelse return;
+        const buckets = try self.heap.dupe(u32, index.buckets);
+        errdefer self.heap.free(buckets);
+        const copied = try self.heap.create(MapIndex);
+        copied.* = .{ .buckets = buckets, .count = index.count };
+        copy.map_index = copied;
+    }
+
     fn buildMapIndex(self: *Machine, map: *ListObj, min_entries: usize) Error!bool {
         const items = map.items.items;
         const entries = @max(items.len / 2, min_entries);
@@ -4253,6 +4296,14 @@ const Machine = struct {
         if (place.found) return;
         try set.items.insert(self.heap, place.index, item);
         _ = share(item);
+    }
+
+    /// Sets the keys of a map that nothing else holds, from the slots of keys and values in turn.
+    fn setPairsInMap(self: *Machine, map: *ListObj, s: []const Slot, pairs: []const u32) Error!void {
+        var i: usize = 0;
+        while (i < pairs.len) : (i += 2) {
+            try self.setInMap(map, try self.findMapKey(map, s[pairs[i]]), s[pairs[i]], share(s[pairs[i + 1]]));
+        }
     }
 
     /// Sets a key of a map that nothing else holds. `value` is the map's from here on.
@@ -5037,7 +5088,7 @@ const Machine = struct {
     fn elfInspect(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
         const host = try self.scopedPath(args.path(0));
         defer host.deinit(self.heap);
-        const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .unlimited) catch |err| switch (err) {
+        const bytes = self.readWholeFile(scratch, host.bytes, .unlimited) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return self.stdinFailureAs(err, "elf-read", span),
         };
@@ -5081,7 +5132,7 @@ const Machine = struct {
         var texts: [2][]const u8 = undefined;
         for (&texts, 0..) |*text, index| {
             const host = try self.hostPath(scratch, args.path(index));
-            text.* = std.Io.Dir.cwd().readFileAlloc(self.host.io, host, scratch, .unlimited) catch |err| switch (err) {
+            text.* = self.readWholeFile(scratch, host, .unlimited) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => return self.stdinFailureAs(err, "diff-read", span),
             };
@@ -5726,7 +5777,7 @@ const Machine = struct {
                 const host = try self.scopedPath(args.path(0));
                 defer host.deinit(self.heap);
                 const limit = (json_codec.Options{}).input_limit;
-                const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .limited(limit + 1)) catch |err| switch (err) {
+                const bytes = self.readWholeFile(scratch, host.bytes, .limited(limit + 1)) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     error.StreamTooLong => return self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span),
                     else => return self.pathFailure("fs-read", err, args.path(0), span),
@@ -6308,7 +6359,7 @@ const Machine = struct {
         const host = try self.scopedPath(path);
         defer host.deinit(self.heap);
         const limit = (json_codec.Options{}).input_limit;
-        const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .limited(limit + 1)) catch |err| switch (err) {
+        const bytes = self.readWholeFile(scratch, host.bytes, .limited(limit + 1)) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.StreamTooLong => return .{ .failed = try self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span) },
             else => return .{ .failed = try self.pathFailure("fs-read", err, path, span) },
@@ -6502,7 +6553,7 @@ const Machine = struct {
                 const host = try self.scopedPath(args.path(0));
                 defer host.deinit(self.heap);
                 const limit = (json_codec.Options{}).input_limit;
-                const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, self.heap, .limited(limit + 1)) catch |err| switch (err) {
+                const bytes = self.readWholeFile(self.heap, host.bytes, .limited(limit + 1)) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     error.StreamTooLong => return self.jsonDecodeFailure("codec input exceeds 64 MiB", .limit, span),
                     else => {
@@ -12526,7 +12577,7 @@ const Machine = struct {
 
     fn readUtmp(self: *Machine, scratch: std.mem.Allocator, path: []const u8, result_type: ir.Type, span: u32) Error!Slot {
         const host = try self.hostPath(scratch, path);
-        const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, host, scratch, .unlimited) catch |err| switch (err) {
+        const data = self.readWholeFile(scratch, host, .unlimited) catch |err| switch (err) {
             error.OutOfMemory, error.Canceled => |failure| return failure,
             else => {
                 const detail = try fileErrorDetail(scratch, err);
@@ -21010,6 +21061,17 @@ const Machine = struct {
         return value;
     }
 
+    /// All of a file. `readFileAlloc` takes the size a file reports, and the
+    /// files under /proc report none.
+    fn readWholeFile(self: *Machine, gpa: std.mem.Allocator, path: []const u8, limit: std.Io.Limit) anyerror![]u8 {
+        if (try self.readFifo(path)) |bytes| {
+            defer self.heap.free(bytes);
+            if (limit.toInt()) |most| if (bytes.len >= most) return error.StreamTooLong;
+            return gpa.dupe(u8, bytes);
+        }
+        return std.Io.Dir.cwd().readFileAlloc(self.host.io, path, gpa, limit);
+    }
+
     fn scopedPath(self: *const Machine, path: []const u8) error{OutOfMemory}!HostPath {
         if (std.fs.path.isAbsolute(path) or std.mem.eql(u8, self.cwd, self.process_cwd)) return .{ .bytes = path };
         const joined = try joinCwd(self.heap, self.cwd, path);
@@ -25285,6 +25347,8 @@ const Machine = struct {
                     const source = s[inst.b].stream;
                     const kind: ir.StreamReader = @enumFromInt(inst.c);
                     if (source.source == .foreign or (source.crossed and kind != .loop and kind != .comprehension)) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
+                    // A listing was read whole, so a loop still goes over it.
+                    if (source.host().owner_ended and !(listingEntries(source.host()) != null and (kind == .loop or kind == .comprehension))) return self.failEndedStream(inst.span);
                     const stream = if (source.source == .producer) share(s[inst.b]) else reader: {
                         const shared = source.host();
                         const cursor = try self.heap.create(StreamCursor);
@@ -25302,6 +25366,11 @@ const Machine = struct {
                 .digest_begin => try self.beginDigest(s[inst.a].stream, s[inst.b].str.bytes, if (inst.c == ir.none) 0 else s[inst.c].int, inst.span),
                 .digest_update => if (s[inst.a].stream.digest) |digest| digest.state.update(s[inst.b].bytes.bytes),
                 .digest_end => self.store(&s[inst.a], try self.endDigest(s[inst.b].stream, inst.span)),
+                .stream_end => {
+                    const held = if (s[inst.a] == .result_ok) s[inst.a].result_ok.?.value else s[inst.a];
+                    // One that the scope returns belongs to the caller by now.
+                    if (held == .stream and !self.leavesWith(held.stream.host())) held.stream.host().owner_ended = true;
+                },
                 .stream_limit => s[inst.a].stream.remaining = @intCast(@max(0, s[inst.b].int)),
                 .path_lines_open => self.store(&s[inst.a], try self.openFileLines(s[inst.b].path.bytes, inst.span)),
                 .list_to_queue => {
@@ -25315,6 +25384,7 @@ const Machine = struct {
                     const cursor = s[inst.a].stream;
                     if (cursor.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "par-map-captured-write", .message = "a par-map callback cannot push to a queue its caller owns", .span = inst.span } });
                     if (cursor.source != .queue) return self.fail(.{ .runtime_error = .{ .kind = "stream-push", .message = "only a queue from `List.to_queue()` accepts pushed items", .span = inst.span } });
+                    if (cursor.owner_ended) return self.failEndedStream(inst.span);
                     if (cursor.canceled != null) return self.fail(.{ .runtime_error = .{ .kind = "stream-canceled", .message = "queue stream was canceled", .span = inst.span } });
                     if (cursor.finished) return self.fail(.{ .runtime_error = .{ .kind = "stream-push", .message = "the queue was already drained to its end", .span = inst.span } });
                     const queue = &cursor.source.queue;
@@ -25411,7 +25481,7 @@ const Machine = struct {
                         if (self.frames.items.len - 1 >= max_call_depth) return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = producer_state.function } });
                         const callee = self.p.functions[producer_state.function];
                         for (callee.requiredCaptures(self.p.captures)) |g| {
-                            if (!self.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
+                            if (!self.globalOwner().initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
                         }
                         producer_state.delegated = delegated;
                         try self.resumeStream(cursor, inst.a, inst.span, null, machine_depth);
@@ -25604,7 +25674,11 @@ const Machine = struct {
                     const joined = try self.ownStr(try std.mem.join(self.heap, separator, parts));
                     self.store(&s[inst.a], if (bytes_only) .{ .bytes = joined.str } else joined);
                 },
-                .exit => return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } },
+                .exit => {
+                    // A callback that could end the program is refused before it runs. A stream it pulls is not.
+                    if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "`exit` in a stream that a multi-worker par-map callback pulls is not supported by zxsh yet", .span = inst.span } });
+                    return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } };
+                },
                 .halt => return .{ .halt = .{ .value = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) } },
                 .list_len => s[inst.a] = .{ .int = @intCast((switch (s[inst.b]) { .list, .set => |items| items, else => unreachable }).items.items.len) },
                 .worker_count => if (s[inst.a].int <= 0) return self.fail(.{ .stream_jobs = inst.span }),
@@ -25848,9 +25922,10 @@ const Machine = struct {
                         continue;
                     }
                     // A map stored in itself is held by the operand's slot too, without a count of its own.
-                    if (args[1] != args[0] and args[2] != args[0] and self.unsharedCollection(s, inst, args[0]) != null) {
+                    if (std.mem.indexOfScalar(u32, args[1..], args[0]) == null and self.unsharedCollection(s, inst, args[0]) != null) {
                         if (inst.op == .map_set) {
                             try self.setInMap(map, found, s[args[1]], share(s[args[2]]));
+                            try self.setPairsInMap(map, s, args[3..]);
                         } else if (found == null) {
                             const single: Slot = .{ .list = try self.newList(&.{s[args[2]..][0..1]}, 0) };
                             try self.setInMap(map, null, s[args[1]], single);
@@ -25868,14 +25943,19 @@ const Machine = struct {
                         const prior: []const Slot = if (position == items.len) &.{} else items[position + 1].list.items.items;
                         break :blk .{ .list = try self.newList(&.{ prior, s[args[2]..][0..1] }, 0) };
                     } else share(s[args[2]]);
-                    const copy = self.newList(&.{items}, 2) catch |failure| {
+                    const copy = self.newList(&.{items}, args.len - 1) catch |failure| {
                         self.release(value);
                         return failure;
                     };
-                    if (position == items.len) {
-                        copy.items.appendAssumeCapacity(share(s[args[1]]));
-                        copy.items.appendAssumeCapacity(value);
-                    } else self.store(&copy.items.items[position + 1], value);
+                    {
+                        errdefer self.release(.{ .map = copy });
+                        self.copyMapIndex(map, copy) catch |failure| {
+                            self.release(value);
+                            return failure;
+                        };
+                        try self.setInMap(copy, found, s[args[1]], value);
+                        try self.setPairsInMap(copy, s, args[3..]);
+                    }
                     self.store(&s[inst.a], .{ .map = copy });
                     try self.settle(s, inst);
                 },
@@ -27708,7 +27788,7 @@ const Machine = struct {
         return failure;
     }
 
-    fn appendSegment(self: *Machine, list: *ListObj, target: []const u8, term: ProcessStatus, failure: ?ExecFailure) Error!void {
+    fn appendSegment(self: *Machine, list: *ListObj, target: []const u8, term: ProcessStatus, cut_short: bool, failure: ?ExecFailure) Error!void {
         const fields = &[_]ir.types.Field{
             .{ .name = "code", .ty = .any },
             .{ .name = "error_kind", .ty = .any },
@@ -27723,7 +27803,7 @@ const Machine = struct {
         defer self.release(name);
         const message: Slot = if (failure) |err| try self.ownStr(try self.heap.dupe(u8, err.message)) else .none;
         defer self.release(message);
-        const success = term == .exited and term.exited == 0;
+        const success = cut_short or (term == .exited and term.exited == 0);
         const record = try self.newRecord(fields, &.{
             switch (term) { .exited, .signal => |code| .{ .int = code }, .exec => .none },
             if (failure) |err| staticText(@tagName(err.kind)) else .none,
@@ -27740,7 +27820,7 @@ const Machine = struct {
     fn singleStatus(self: *Machine, target: []const u8, term: ProcessStatus, failure: ?ExecFailure, usage: ?process.Usage) Error!Slot {
         const list = try self.newList(&.{}, 1);
         errdefer self.release(.{ .list = list });
-        try self.appendSegment(list, target, term, failure);
+        try self.appendSegment(list, target, term, false, failure);
         return .{ .process_status = .{ .term = term, .segments = .{ .available = try self.statusRecord(list, usage) } } };
     }
 
@@ -28997,6 +29077,8 @@ const Machine = struct {
         accept: ?std.StaticBitSet(256),
         observation: ?std.Io.File,
         term: process.Term = undefined,
+        /// It stopped writing because a later segment, which is accepted, stopped reading.
+        cut_short: bool = false,
     };
 
     fn runPipelineCapture(self: *Machine, s: []Slot, inst: ir.Inst, result_type: ir.Type) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
@@ -29034,11 +29116,13 @@ const Machine = struct {
         const statement = inst.d == ir.none;
         const kind: ir.RunForm = if (statement) .bytes else @enumFromInt(inst.d);
         const capture_stderr = kind == .capture_text or kind == .capture_bytes;
+        const shapes = self.operands(inst.c);
+        const first_flags: ir.RunFlags = @bitCast(shapes[0]);
+        // A program that can't be run is part of a status or a capture, and a failure otherwise.
+        const exec_fails = statement or kind == .text or kind == .bytes or first_flags.propagates;
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const allocator = scratch.allocator();
-        const shapes = self.operands(inst.c);
-        const first_flags: ir.RunFlags = @bitCast(shapes[0]);
         const first_items = self.operands(inst.b)[0..shapes[1]];
         const cpu_max = if (first_flags.cpumax) s[first_items[first_items.len - first_flags.trailing() +
             @as(usize, @intFromBool(first_flags.timeout)) + @as(usize, @intFromBool(first_flags.accept))]] else null;
@@ -29084,18 +29168,28 @@ const Machine = struct {
         var input: ?[]const u8 = null;
         var limit: ?u64 = null;
         var explicit_accept = false;
+        // The options of every segment hold, also when an earlier program can't be run.
+        var options_left = operands_left;
+        for (0..stages.len) |i| {
+            const flags: ir.RunFlags = @bitCast(shapes[i * 2]);
+            const items = options_left[0..shapes[i * 2 + 1]];
+            options_left = options_left[items.len..];
+            var trailing = items[items.len - flags.trailing() ..];
+            if (flags.timeout) {
+                const ms = s[takeOperand(&trailing)].duration;
+                limit = @min(limit orelse ms, ms);
+            }
+            if (flags.accept) _ = try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span);
+            explicit_accept = explicit_accept or flags.accept;
+        }
         for (stages, 0..) |*stage, i| {
             const flags: ir.RunFlags = @bitCast(shapes[i * 2]);
-            explicit_accept = explicit_accept or flags.accept;
             const len = shapes[i * 2 + 1];
             const items = operands_left[0..len];
             operands_left = operands_left[len..];
             const args = items[0 .. items.len - flags.trailing()];
             var trailing = items[args.len..];
-            if (flags.timeout) {
-                const ms = s[takeOperand(&trailing)].duration;
-                limit = @min(limit orelse ms, ms);
-            }
+            if (flags.timeout) _ = takeOperand(&trailing);
             const accept = if (flags.accept) try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span) else null;
             if (flags.cpumax) try self.checkSpawnOperand(s[takeOperand(&trailing)], .cpumax, inst.span);
             const stdin = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
@@ -29125,19 +29219,19 @@ const Machine = struct {
             const executable = try self.resolveExec(allocator, self.cwd, target, env.get("PATH"));
             if (executable != .path) {
                 const failure = try execResolutionError(self.arena, executable, target);
-                if (statement or kind == .status) {
-                    unresolved = .{ .argv = argv, .failure = failure };
-                    if (i == 0) {
-                        if (event) |trace| try self.tracePipelineExec(trace, inst.span, i, failure);
-                        if (statement or explicit_accept) return self.failPipelineExec(i, argv, failure, inst.span);
-                        self.store(&s[inst.a], try self.singleStatus(target, .exec, failure, null));
-                        return;
-                    }
-                    if (stages[i - 1].child.takeStdout()) |file| file.close(io);
-                    stages = stages[0..i];
-                    break;
+                // Capture policies reject before XSH attaches invocation details.
+                const describes = statement or kind == .status or !explicit_accept;
+                unresolved = .{ .argv = argv, .failure = failure };
+                if (i == 0) {
+                    if (event) |trace| try self.tracePipelineExec(trace, inst.span, i, failure);
+                    if (exec_fails or explicit_accept) return self.failPipelineExec(i, argv, failure, describes, inst.span);
+                    const status = try self.singleStatus(target, .exec, failure, null);
+                    defer self.release(status);
+                    return self.storeRunCapture(&s[inst.a], kind, result_type, status, null, inst.span);
                 }
-                return self.fail(.{ .process = .{ .kind = @tagName(failure.kind), .message = failure.message, .span = inst.span, .missing_executable = executable == .not_found } });
+                if (stages[i - 1].child.takeStdout()) |file| file.close(io);
+                stages = stages[0..i];
+                break;
             }
             const previous = if (i != 0) stages[i - 1].child.takeStdout() else null;
             defer if (previous) |file| file.close(io);
@@ -29159,7 +29253,7 @@ const Machine = struct {
                 .environ_map = env,
                 .sigpipe_ignored = sigpipeIgnored(),
                 .stdin = if (stdin_file orelse previous) |file| .{ .file = file } else if (i != 0) .ignore else if (input != null) .pipe else .inherit,
-                .stdout = if (stdout_file) |file| .{ .file = file } else if (statement and i + 1 == stages.len) .inherit else .pipe,
+                .stdout = if (stdout_file) |file| .{ .file = file } else if ((statement or kind == .status) and i + 1 == stages.len) .inherit else .pipe,
                 .stderr = if ((if (shared) stdout_file else stderr_file) orelse stderr_write) |file| .{ .file = file } else .inherit,
                 .inherited_file = observation orelse relayed,
                 .process_group = if (i == 0) .new else .{ .join = stages[0].child.status.pid },
@@ -29234,9 +29328,10 @@ const Machine = struct {
         var remaining = stages.len;
         while (remaining != 0) {
             remaining -= 1;
-            const stage = stages[remaining];
+            const stage = &stages[remaining];
             const sigpipe = stage.term == .signal and stage.term.signal == @intFromEnum(std.posix.SIG.PIPE);
-            if (sigpipe and downstream_accepted) continue;
+            stage.cut_short = sigpipe and downstream_accepted;
+            if (stage.cut_short) continue;
             const success = stage.term == .exited and stage.term.exited == 0;
             if (!success) {
                 if (sigpipe) first_sigpipe = stage.term else first_failure = stage.term;
@@ -29246,7 +29341,7 @@ const Machine = struct {
             else
                 success;
             downstream_accepted = downstream_accepted or accepted;
-            if (!accepted and (explicit_accept or (!capture_stderr and kind != .status))) {
+            if (!accepted and (explicit_accept or first_flags.propagates or (!capture_stderr and kind != .status))) {
                 if (sigpipe) broken_pipe = remaining else rejected = remaining;
             }
         }
@@ -29263,8 +29358,10 @@ const Machine = struct {
             if (unresolved) |missing| try self.tracePipelineExec(trace, inst.span, started, missing.failure);
             trace.status = traceStatus(status);
         }
+        // Capture policies reject before XSH attaches invocation details.
+        const describes = statement or kind == .status or !explicit_accept;
         if (unresolved) |missing| {
-            if (rejected == null and (statement or explicit_accept)) return self.failPipelineExec(started, missing.argv, missing.failure, inst.span);
+            if (rejected == null and (exec_fails or explicit_accept)) return self.failPipelineExec(started, missing.argv, missing.failure, describes, inst.span);
         }
         if (rejected orelse broken_pipe) |index| {
             const stage = stages[index];
@@ -29274,9 +29371,8 @@ const Machine = struct {
                 .exited => |code| message.writer.print("exited with {s}status {d}", .{ if (stage.accept != null) "unaccepted " else "", code }) catch return error.OutOfMemory,
                 .signal, .stopped => |signal| message.writer.print("was terminated by signal {d}", .{signal}) catch return error.OutOfMemory,
             }
-            // Capture policies reject before XSH attaches invocation details.
             // Format here while the selected stage's argv is still alive.
-            if (statement or kind == .status or !explicit_accept) {
+            if (describes) {
                 message.writer.writeByte('\n') catch return error.OutOfMemory;
                 try self.appendInvocation(&message, stage.argv);
             }
@@ -29284,25 +29380,29 @@ const Machine = struct {
         }
         if (statement) return;
         if (kind == .text or kind == .bytes) return self.storeRunCapture(&s[inst.a], kind, result_type, .none, &captured, inst.span);
-        if (kind == .status) try self.host.out.writeAll(captured.stdout);
         const list = try self.newList(&.{}, stages.len + @as(usize, @intFromBool(unresolved != null)));
         defer self.release(.{ .list = list });
         var usage: ?process.Usage = null;
         for (stages) |stage| if (stage.child.status.usage) |charged| {
             usage = if (usage) |total| total.combined(charged) else charged;
         };
-        for (stages) |stage| try self.appendSegment(list, stage.argv[0], statusSlot(stage.term).process_status.term, null);
-        if (unresolved) |missing| try self.appendSegment(list, missing.argv[0], .exec, missing.failure);
+        for (stages) |stage| try self.appendSegment(list, stage.argv[0], statusSlot(stage.term).process_status.term, stage.cut_short, null);
+        if (unresolved) |missing| try self.appendSegment(list, missing.argv[0], .exec, false, missing.failure);
         const value: Slot = .{ .process_status = .{ .term = status, .segments = .{ .available = try self.statusRecord(list, usage) } } };
         _ = share(.{ .list = list });
         defer self.release(value);
         return self.storeRunCapture(&s[inst.a], kind, result_type, value, &captured, inst.span);
     }
 
-    fn failPipelineExec(self: *Machine, index: usize, argv: [][]const u8, failure: ExecFailure, span: u32) (Error || error{Failed})!void {
+    fn failPipelineExec(self: *Machine, index: usize, argv: [][]const u8, failure: ExecFailure, describes: bool, span: u32) (Error || error{Failed})!void {
         var message: std.Io.Writer.Allocating = .init(self.arena);
-        message.writer.print("pipeline segment {d} `{s}` failed to execute: {s}\n", .{ index, argv[0], failure.message }) catch return error.OutOfMemory;
-        try self.appendInvocation(&message, argv);
+        // XSH numbers the segments it started, and a first program that is missing ends the pipeline.
+        if (index != 0) message.writer.print("pipeline segment {d} ", .{index}) catch return error.OutOfMemory;
+        message.writer.print("`{s}` failed to execute: {s}", .{ argv[0], failure.message }) catch return error.OutOfMemory;
+        if (describes) {
+            message.writer.writeByte('\n') catch return error.OutOfMemory;
+            try self.appendInvocation(&message, argv);
+        }
         return self.fail(.{ .process = .{ .kind = @tagName(failure.kind), .message = message.written(), .span = span, .missing_executable = failure.kind == .@"not-found" } });
     }
 
@@ -29346,7 +29446,7 @@ const Machine = struct {
         const argv = argv_items.items;
         try self.host.out.flush();
         try self.host.err.flush();
-        const unchecked_status = form == .status and accept == null;
+        const unchecked_status = form == .status and accept == null and !flags.propagates;
         const launch_form = if (form == .status and !unchecked_status) null else form;
         // Cleanup goes on with the status of a command that a signal ended,
         // unless the command has a timeout or a redirection.
@@ -29566,7 +29666,7 @@ const Machine = struct {
             .exited => |code| if (accept) |codes| code < 256 and codes.isSet(code) else code == 0,
             .signal, .exec => false,
         };
-        const status_data = accept == null and (form == .status or form == .capture_text or form == .capture_bytes);
+        const status_data = unchecked_status or accept == null and (form == .capture_text or form == .capture_bytes);
         if (started) |start| {
             const failure: ?RuntimeTrace.Failure = if (!accepted and !status_data) failed: {
                 const summary = try self.commandSummary(argv, switch (status) {

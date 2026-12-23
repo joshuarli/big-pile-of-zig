@@ -12632,6 +12632,118 @@ test "rebinding a collection to its update keeps other holders and survives any 
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "a slice reads its start and its list before its end assigns them" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc f() {
+        \\  let ys = [1, 2, 3, 4]
+        \\  var n = 1
+        \\  let w = ys[n..if n == 1 { n = 3; 4 } else { 2 }]
+        \\  print ${w.len()} $n
+        \\  var zs = [5, 6, 7, 8, 9]
+        \\  let t = zs[1..if n > 0 { zs = [1]; 4 } else { 1 }]
+        \\  print ${t.len()} ${t[0]} ${zs.len()}
+        \\}
+        \\f()
+    , &.{});
+    try testing.expectEqualStrings("3 3\n3 6 1\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "chained map updates of a variable are one instruction, which nothing can stop halfway" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "proc f() -> Int {\n  var m: Map[Int] = {}\n  m = m.set(\"a\", 1).set(f\"b{2}\", 2).set(\"c\" + \"d\", 3)\n  m.len()\n}\nprint ${f()}\n",
+        "var m: Map[Int] = {}\nm = m.set(\"a\", 1).set(f\"b{2}\", 2).set(\"c\" + \"d\", 3)\nprint ${m.len()}\n",
+    }) |source| {
+        const program = try prepared(arena, source);
+        var mutated = try Mutable.init(arena, program);
+        var update: ?usize = null;
+        for (program.code, 0..) |instruction, i| if (instruction.op == .map_set) {
+            try testing.expectEqual(null, update);
+            update = i;
+        };
+        const at = program.code[update.?].b;
+        try testing.expectEqual(@as(u32, 7), program.extra[at]);
+        try testing.expectEqualStrings("3\n", (try runCounted(arena, source, &.{})).stdout);
+        mutated.extra[at] = 6;
+        try expectRejected(arena, mutated.program(), "bad map_set operands");
+        mutated.extra[at] = 7;
+        mutated.extra[at + 6] = program.extra[at + 7];
+        try expectRejected(arena, mutated.program(), "bad map_set");
+    }
+}
+
+test "chained map updates change only the chain's own map" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc f() {
+        \\  var m: Map[Str, Int] = {}
+        \\  for i in range(80) { m = m.set(f"k{i}", i).set(f"k{i}/", -i) }
+        \\  let before = m
+        \\  let both = m.set("a", 1).set("b", 2).set("a", 3)
+        \\  m = m.set("k3", 100).set("k4/", 101).set("c", m.len())
+        \\  print ${before.len()} ${both.len()} ${m.len()} ${before["k3"]} ${m["k3"]} ${m["k4/"]} ${m["c"]} ${both["a"]} ${both["b"]}
+        \\  print ${"a" in before} ${"a" in m} ${"c" in before}
+        \\  let lists: Map[Str, List[Int]] = {}
+        \\  let pushed = lists.push("x", 1).push("x", 2).push("y", 3)
+        \\  print ${lists.len()} ${pushed["x"].len()} ${pushed["y"].len()}
+        \\}
+        \\f()
+        \\proc g() {
+        \\  var m: Map[Str, Int] = {z: 0}
+        \\  let bad = try { m = m.set("a", 1).set("b", "x".parse_int()?) }
+        \\  print ${m.len()}
+        \\  let other = "o"
+        \\  m = m.set("a", 1).set("b", m.len()).set(f"{other}", 7)
+        \\  print ${m.len()} ${m["b"]}
+        \\  var u: Map[Str, UInt] = {}
+        \\  let minus = -1
+        \\  if minus > 0 { u = u.set("a", 1).set("b", minus) }
+        \\  print ${u.len()}
+        \\  var l: Map[Str, List[Str]] = {}
+        \\  l = l.push("a", "1").push("a", other + "2").set("b", []).push("b", "q")
+        \\  print ${l["a"].join(",")} ${l["b"].join(",")}
+        \\  let kept = l
+        \\  l = l.push("a", "3").push("a", "4")
+        \\  print ${kept["a"].len()} ${l["a"].len()}
+        \\}
+        \\g()
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("160 162 161 3 100 101 160 3 2\nfalse false false\n0 2 1\n1\n4 1\n0\n1,o2 q\n2 4\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const program = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "a loop that updates a local map from slices, records, branches and chains does not copy it" {
+    for ([_][]const u8{
+        "Map[Bool]|x = x.set(f\"{i}\", true).set(f\"{i}/\", true)",
+        "Map[Bool]|let k = f\"a/{i}\".split(\"/\"); x = x.set(k[1..].join(\"/\"), if i > 5 { true } else { false })",
+        "Map[Int]|x = x.set(f\"{i}\", [{n: i}].len())",
+    }) |update| {
+        const split = std.mem.indexOfScalar(u8, update, '|').?;
+        var bytes: [2]u64 = undefined;
+        for (&bytes, [_]usize{ 1000, 4000 }) |*allocated, count| {
+            var state: std.heap.ArenaAllocator = .init(testing.allocator);
+            defer state.deinit();
+            const text = try std.fmt.allocPrint(state.allocator(), "proc f() {{\n  var x: {s} = {{}}\n  for i in range({d}) {{ {s} }}\n}}\nf()\n", .{ update[0..split], count, update[split + 1 ..] });
+            const ran = try runCounted(state.allocator(), text, &.{});
+            try testing.expectEqualStrings("", ran.stderr);
+            allocated.* = ran.stats.allocated_bytes;
+        }
+        // Copying would cost about sixteen times as much.
+        try testing.expect(bytes[1] < bytes[0] * 7);
+    }
+}
+
 test "a loop that rebinds a collection to its update does not copy it" {
     const updates = [_][]const u8{
         "Map[Str, Int] = {}|x = x.set(f\"{i}\", i)",
@@ -13518,6 +13630,20 @@ test "a worker refuses external effects reached through a proc" {
             try testing.expectEqualStrings("external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", r.diagnostics[0].message);
             try testing.expectEqualStrings("worker reaches `io_stdin_bytes` in `slurp`", r.diagnostics[0].note.?);
         },
+    }
+}
+
+test "a worker pulls streams, and refuses the `exit` one reaches" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    inline for (.{ .{ "9", 0, "2 3\n", "" }, .{ "1", 2, "", "`exit` in a stream" } }) |case| {
+        const ran = try runCounted(state.allocator(),
+            "let base = 3\nstream rows(n: Int) [io] -> Stream[Int] { yield base; if n == " ++ case[0] ++ " { exit 4 } }\n" ++
+            "let values = [1, 2] |> par-map(jobs: 2) { |n| (rows(n) |> collect()).len() + n } |> collect()\nprint ${values[0]} ${values[1]}\n", &.{});
+        try testing.expectEqual(case[1], ran.status);
+        try testing.expectEqualStrings(case[2], ran.stdout);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case[3]) != null);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
     }
 }
 
@@ -27945,6 +28071,301 @@ test "a redirection to or from a variable's bare name uses the variable" {
     }
 }
 
+test "a pipeline whose program is missing fails, or has a failed status when captured" {
+    for ([_][2][]const u8{
+        .{
+            \\let a = try run.capture --text --accept=[1] nosuch1 | run cat
+            \\match a {
+            \\  Ok(x) => { print "a ok" $x.status.ok }
+            \\  Err(e) => { print "a" ${e.message.split("\n")[0]} }
+            \\}
+            \\let b = try run.capture --text printf a | run --accept=[0, 1] nosuch1 | run cat
+            \\match b {
+            \\  Ok(x) => { print "b ok" $x.status.ok }
+            \\  Err(e) => { print "b" ${e.message.split("\n")[0]} }
+            \\}
+            \\let c = try run.capture --text sh -c "exit 3" | run nosuch1
+            \\match c {
+            \\  Ok(x) => { print "c ok" $x.status.ok $x.status.kind ${x.stdout} }
+            \\  Err(e) => { print "c" ${e.message.split("\n")[0]} }
+            \\}
+            \\let d = try run.text sh -c "exit 3" | run nosuch1
+            \\match d {
+            \\  Ok(x) => { print "d ok" }
+            \\  Err(e) => { print "d" ${e.message.split("\n")[0]} }
+            \\}
+            \\let e1 = try run.bytes sh -c "exit 0" | run nosuch1
+            \\match e1 {
+            \\  Ok(x) => { print "e ok" }
+            \\  Err(e) => { print "e" ${e.message.split("\n")[0]} }
+            \\}
+            \\let f = try run.capture --text sh -c "exit 0" | run nosuch1
+            \\match f {
+            \\  Ok(x) => { print "f ok" $x.stderr ${x.status.segments.len()} }
+            \\  Err(e) => { print "f" ${e.message.split("\n")[0]} }
+            \\}
+            \\let g = try run.capture --text nosuch1 | run nosuch2
+            \\match g {
+            \\  Ok(x) => { print "g ok" $x.stderr ${x.status.segments.len()}
+            \\  }
+            \\  Err(e) => { print "g" ${e.message.split("\n")[0]} }
+            \\}
+            \\let h = run.capture --text nosuch1 | run cat
+            \\print ${h.status.kind} ${h.status.segments.len()}
+            \\let i = run.capture --text /etc | run cat
+            \\print ${i.status.kind}
+            \\let j = try run.text --timeout=1s nosuch1 | run cat
+            \\match j {
+            \\  Ok(_) => { print "j ok" }
+            \\  Err(e) => { print "j" ${e.message.split("\n")[0]} ${e is NotFound} }
+            \\}
+            ,
+            "a `nosuch1` failed to execute: executable not found: \"nosuch1\"\nb pipeline segment 1 `nosuch1` failed to execute: executable not found: \"nosuch1\"\nc ok false exit \nd pipeline segment 0 `sh` exited with status 3\ne pipeline segment 1 `nosuch1` failed to execute: executable not found: \"nosuch1\"\nf ok  2\ng ok  1\nexec 1\nexec\nj `nosuch1` failed to execute: executable not found: \"nosuch1\" true\n",
+        },
+        .{
+            \\let a = try run.capture --text nosuch1 | run --accept=[0, 1] cat
+            \\match a {
+            \\  Ok(x) => { print "a ok" ${x.status.kind} }
+            \\  Err(e) => { print "a" ${e.message} }
+            \\}
+            \\let b = try run.bytes sh -c "exit 0" | run nosuch1 | run --accept=[0] cat
+            \\match b {
+            \\  Ok(_) => { print "b ok" }
+            \\  Err(e) => { print "b" ${e.message} }
+            \\}
+            \\let c = try run.capture --text sh -c "sleep 5" | run nosuch1 | run --timeout=50ms cat
+            \\match c {
+            \\  Ok(x) => { print "c ok" ${x.status.kind} }
+            \\  Err(e) => { print "c" ${e.message} }
+            \\}
+            ,
+            "a `nosuch1` failed to execute: executable not found: \"nosuch1\"\nb pipeline segment 1 `nosuch1` failed to execute: executable not found: \"nosuch1\"\nc process pipeline timed out\n",
+        },
+        .{
+            \\for command in ["yes", "cat"] {
+            \\  let r = run.capture --text $command < "/dev/zero" | run head -c 1
+            \\  print ${r.status.ok} ${json.encode([[s.ok, s.success, s.kind] for s in r.status.segments])?}
+            \\}
+            \\let last = run yes | run sh -c "exit 1"
+            \\print ${last.kind} ${json.encode([s.ok for s in last.segments])?}
+            ,
+            "true [[true,true,\"signal\"],[true,true,\"exit\"]]\ntrue [[true,true,\"signal\"],[true,true,\"exit\"]]\nexit [false,false]\n",
+        },
+    }) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case[0], &.{.{ "PATH", "/usr/bin:/bin" }});
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqualStrings(case[1], ran.stdout);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+}
+
+test "a saved stream is refused before a stage that may stop early or act on each item" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{
+        "print ${s |> any { |l| l == \"y\" }}",
+        "print ${s |> fold(0) { |n, l| n + l.len() }}",
+        "print ${s |> map { |l| l + \"!\" } |> collect() |> count()}",
+        "for p in s |> enumerate() { if p.index == 2 { break } }",
+        // A key that ends the program leaves the rest of the stream unread.
+        "print ${(s |> sort-by() { |l| exit 4 }).len()}",
+        "print ${(s |> sort-by() { |l| l.parse_int()? }).len()}",
+        "print ${(s |> sort-by(desc: true) { |l| l.byte_len() }).len()}",
+    }) |use| try expectFirstCode(state.allocator(), try std.fmt.allocPrint(state.allocator(), "let s = run.stream --text yes\n{s}\n", .{use}), "zxsh.unsupported");
+}
+
+test "a deferred block that reads a stream of its own scope fails, as the stream has ended" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{
+        "let s = run.stream --text echo x\ndefer { print ${s |> count()} }",
+        "let s = run.stream --text echo x\ndefer { for l in s { print $l } }",
+        "let s = run.stream --text echo x\ndefer { if true { print ${(s |> collect()).len()} } }",
+        "let s = run.stream --text echo x\ndefer { let t = s; for l in t { print $l } }",
+        "let r = try run.stream --text echo x\ndefer { for l in r? { print $l } }",
+        "stream g() [] -> Stream[Int] { yield 1 }\nlet s = g()\nlet t = s\ndefer { for l in t { print $l } }",
+        "stream g() [] -> Stream[Int] { yield 1 }\nproc c(s: Stream[Int]) [io, error] { for l in s { print $l } }\nlet s = g()\ndefer { c(s) }",
+        "stream g() [] -> Stream[Int] { yield 1 }\nstream w(s: Stream[Int]) [error] -> Stream[Int] { for l in s { yield l } }\nlet s = g()\ndefer { for l in w(s) { print $l } }",
+        "let v = try run.stream --text echo a\nfor l in v? { let _ = l }\ndefer { for l in v? { print $l } }",
+        "let q = [1].to_queue()\ndefer { q.push(2) }",
+        "let r = p\"/etc/passwd\".lines()\nlet s = r.context(\"x\")?\ndefer { for l in s { print $l } }",
+        "let s = fs.children(p\"/\")?\ndefer { print ${(s |> collect()).len()} }",
+        "stream g() [] -> Stream[Int] { yield 1 }\nproc f() [io, error] {\n  var s = g()\n  defer { for l in s { print $l } }\n}\nf()",
+        "stream g() [] -> Stream[Int] { yield 1 }\ndefer {\n  let s = g()\n  defer { for l in s { print $l } }\n}",
+    }) |source| {
+        errdefer std.debug.print("{s}\n", .{source});
+        const ran = try runCounted(state.allocator(), try std.fmt.allocPrint(state.allocator(), "{s}\n", .{source}), &.{.{ "PATH", "/usr/bin:/bin" }});
+        try testing.expectEqual(3, ran.status);
+        try testing.expectEqualStrings("", ran.stdout);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "stream owner is no longer active") != null);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+    const ran = try runCounted(state.allocator(),
+        \\proc f(s: Stream[Str]) [process, io, error] {
+        \\  defer { print ${s |> count()} }
+        \\  print "f"
+        \\}
+        \\let given = run.stream --text echo x
+        \\f(given)
+        \\let s = run.stream --text echo y
+        \\let listed = fs.children(p"/")?
+        \\let r = try run.stream --text echo r
+        \\# Neither the outer stream nor one handed to an outer variable ends with the block.
+        \\if true {
+        \\  let q = r.context("a").context("b")
+        \\  defer { let u = q; print "q" }
+        \\}
+        \\var out = p"/etc/passwd".lines()
+        \\if true {
+        \\  let made = p"/etc/passwd".lines()
+        \\  out = made
+        \\  defer { let u = made; print "handed" }
+        \\}
+        \\for l in out? { print "line"; break }
+        \\if true {
+        \\  let t = r?
+        \\  defer { for l in t { print $l } }
+        \\}
+        \\if true {
+        \\  let t = s
+        \\  defer { for l in t { print $l } }
+        \\  print "if"
+        \\}
+        \\defer {
+        \\  let t = run.stream --text echo z
+        \\  for l in t { print $l }
+        \\  let kept = s
+        \\  if false { for l in s { print $l } }
+        \\  for e in listed { print "listed"; break }
+        \\}
+    , &.{.{ "PATH", "/usr/bin:/bin" }});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("f\n1\nq\nhanded\nline\nr\nif\ny\nz\nlisted\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "the `?` a statement puts after a status pipeline fails it when any program failed" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // The last program writes to the script's own output.
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for ([_]struct { []const u8, u8, []const u8, []const u8 }{
+        .{ "let a = run.status echo x | run sh -c \"cat; exit 4\" ?", 3, "x\n", "pipeline segment 1 `sh` exited 4" },
+        .{ "let a = run false | run true ?", 3, "", "pipeline segment 0 `false` exited 1" },
+        .{ "var a = run true\na = run.status true | run false ?", 3, "", "pipeline segment 1 `false` exited 1" },
+        .{ "run.status echo x | run sh -c \"cat; exit 4\" ?", 3, "x\n", "pipeline segment 1 `sh` exited 4" },
+        .{ "run.status echo x | run sed s/x/y/ ?", 0, "y\non\n", "" },
+        .{ "let a = run.status echo x | run nosuch1 ?", 3, "", "pipeline segment 1 `nosuch1` failed to execute" },
+        .{ "let a = run.status --accept=[1] false | run true ?", 0, "on\n", "" },
+        // The output of the last program is shown when an accepted set refuses the pipeline too.
+        .{ "let a = run.status true | run --accept=[4] echo x", 3, "x\n", "pipeline segment 1 `echo` exited with unaccepted status 0" },
+        .{ "within 5s { run.status true | run false ? }", 3, "", "pipeline segment 1 `false` exited 1" },
+        .{ "defer { run.status true | run false ? }", 3, "on\n", "pipeline segment 1 `false` exited 1" },
+        .{ "let a = try { run.status true | run false ? }\nmatch a { Ok(_) => { print \"ok\" }, Err(_) => { print \"err\" } }", 0, "err\non\n", "" },
+        .{ "proc f() [process, error] -> Status { return run.status true | run false ? }\nprint ${f().ok}", 3, "", "pipeline segment 1 `false` exited with status 1" },
+        .{ "let a = try { run.status false ? }\nmatch a { Ok(_) => { print \"ok\" }, Err(_) => { print \"err\" } }", 0, "err\non\n", "" },
+        .{ "within 200ms { run.status echo x | run sh -c \"cat; exec sleep 5\" ? }", 3, "x\n", "" },
+        // Anywhere else, Rust XSH ignores it.
+        .{ "let a = run.status false ?\nprint ${a.ok}", 0, "false\non\n", "" },
+        .{ "let a = (run.status true | run false ?).ok\nprint $a", 0, "false\non\n", "" },
+        .{ "let a = (run.status true | run false)?\nprint ${a.ok}", 0, "false\non\n", "" },
+        .{ "let a = [(run.status true | run false ?)]\nprint ${a[0].ok}", 0, "false\non\n", "" },
+        .{ "let a = run.status true | run false\nprint ${a.ok}", 0, "false\non\n", "" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = try std.fmt.allocPrint(arena, "{s}\nprint \"on\"\n", .{case[0]}) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "main.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}", .{ case[0], ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = case[1] }, ran.term);
+        try testing.expectEqualStrings(case[2], ran.stdout);
+        if (case[1] == 0) try testing.expectEqualStrings("", ran.stderr) else try testing.expect(std.mem.indexOf(u8, ran.stderr, case[3]) != null);
+    }
+}
+
+test "a saved stream feeds the stages that read all of it, and nested matches may only leave" {
+    for ([_][2][]const u8{
+        .{
+            \\tempdir dir {
+            \\  fp"{dir}/b".write("1")?
+            \\  fp"{dir}/a".write("22")?
+            \\  let rows = fs.children(dir, stat: true)?
+            \\  print ${(rows |> sort-by() { |e| e.name } |> collect()).len()}
+            \\  print ${rows |> count()}
+            \\  let listed = match fs.children(dir, stat: true) {
+            \\    Ok(entries) => entries |> sort-by(desc: true) { |e| e.name } |> collect()
+            \\    Err(_) => []
+            \\  }
+            \\  for e in listed { print ${e.name} }
+            \\}
+            \\let words = run.stream --text printf "b\\nc\\na\\n"
+            \\for w in words |> sort-by(desc: true) { |w| w } { print $w }
+            ,
+            "2\n2\nb\na\nc\nb\na\n",
+        },
+        .{
+            \\proc l(t: Str) -> List[Str] {
+            \\  match t.parse_int() {
+            \\    Ok(n) => {
+            \\      match t.parse_int() {
+            \\        Ok(_) => { return ["alive"] }
+            \\        Err(_) => { return [] }
+            \\      }
+            \\    }
+            \\    Err(_) => { return [] }
+            \\  }
+            \\}
+            \\print ${l("x").len()} ${l("1").len()}
+            \\proc a(t: Str) -> Str {
+            \\  let s = match t.parse_int() {
+            \\    Ok(n) => {
+            \\      match t.parse_int() {
+            \\        Ok(_) => { return "number" }
+            \\        Err(_) => { return "gone" }
+            \\      }
+            \\    }
+            \\    Err(_) => "text"
+            \\  }
+            \\  s + "!"
+            \\}
+            \\print ${a("x")} ${a("999999")}
+            \\proc c(t: Str) {
+            \\  match t.parse_int() {
+            \\    Ok(n) => {
+            \\      match t.parse_int() {
+            \\        Ok(k) => { print $k; return }
+            \\        Err(_) => { return }
+            \\      }
+            \\    }
+            \\    Err(_) => { print "no" }
+            \\  }
+            \\  print "after"
+            \\}
+            \\c("4")
+            \\c("x")
+            \\proc d(t: Str) -> Int {
+            \\  match t.parse_int() {
+            \\    Err(_) => { return 3 }
+            \\    Ok(n) => { match t.parse_int() { Ok(q) => { match t.parse_int() { Ok(_) => { return q }, Err(_) => { return 8 } } }, Err(_) => { return 9 } } }
+            \\  }
+            \\}
+            \\print ${d("5")} ${d("x")}
+            ,
+            "0 1\ntext! number\n4\nno\nafter\n5 3\n",
+        },
+    }) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case[0], &.{.{ "PATH", "/usr/bin:/bin" }});
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqualStrings(case[1], ran.stdout);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+}
+
 test "a redirection names its file with a Str or a Path" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -30718,4 +31139,37 @@ test "the jobs of a work loop that ends early all end before any is released" {
             if (case.stdout) |stdout| try testing.expectEqualStrings(stdout, ran.stdout);
         }
     }
+}
+
+test "files that report no size are read whole, and a directory named for a cache only goes unused" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    // The files under /proc report a size of zero.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data =
+        \\let ostype = p"/proc/sys/kernel/ostype"
+        \\p"empty".write("")?
+        \\print ${json.encode(yaml.read(ostype)?)?} ${json.encode(csv.read(ostype)?)?}
+        \\print ${match ini.read(ostype) { Ok(_) => "read", Err(problem) => problem.message }}
+        \\print ${match json.read(ostype) { Ok(_) => "read", Err(problem) => problem.message }}
+        \\print ${"+Linux" in diff.unified(p"empty", ostype)?.text}
+        \\print ${json.encode(yaml.read(p"empty")?)?}
+        \\
+    });
+    var env = std.process.Environ.Map.init(arena);
+    try env.put("XSH_PREPARED_CACHE", try std.fs.path.join(arena, &.{ std.fs.path.dirname(tool).?, "no-such-cache" }));
+    const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir }, .environ_map = &env });
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings(
+        \\"Linux" []
+        \\expected `=` or `:` after the key
+        \\unexpected character
+        \\true
+        \\null
+        \\
+    , ran.stdout);
 }

@@ -258,9 +258,19 @@ fn assignmentFree(e: *const ast.Expr) bool {
         .variant_payload => |v| argumentsAssignmentFree(v.args, v.named),
         .list => |items| argumentsAssignmentFree(items, &.{}),
         .index => |i| assignmentFree(i.target) and assignmentFree(i.index),
+        .slice => |s| assignmentFree(s.target) and (s.start == null or assignmentFree(s.start.?)) and (s.end == null or assignmentFree(s.end.?)),
         .field => |f| assignmentFree(f.target),
+        .record => |fields| for (fields) |field| {
+            if (!assignmentFree(field.value)) break false;
+        } else true,
+        .if_expr => |branch| assignmentFree(branch.cond) and blockAssignmentFree(branch.then) and blockAssignmentFree(branch.otherwise),
         else => false,
     };
+}
+
+fn blockAssignmentFree(block: *const ast.Block) bool {
+    for (block.stmts) |statement| if (statement.kind != .expr or !assignmentFree(statement.kind.expr)) return false;
+    return true;
 }
 
 fn argumentsAssignmentFree(positional: []const *ast.Expr, named: []const ast.NamedArg) bool {
@@ -324,6 +334,10 @@ const Lowerer = struct {
     facts: *const check.Facts,
     diags: *diag.List,
     default_depth: u32 = 0,
+    /// The value a statement is written with. Only there does the `?` of a status pipeline fail it.
+    statement_run: ?u32 = null,
+    /// The statement whose value is its block's.
+    tail_run: ?u32 = null,
     inline_defaults: [64]*const ast.Expr = undefined,
     default_frames: std.ArrayList(DefaultFrame) = .empty,
     default_items: ?struct { start: u32, slots: []const u32 } = null,
@@ -376,7 +390,8 @@ const Lowerer = struct {
 
     /// `name = name.set(key, value)` and the like, while its call is lowered. The variable gives
     /// the collection up, so the call can change it in place.
-    const Rebinding = struct { call: u32, ref: check.Ref, span: Span, done: bool = false };
+    /// `call` is the first update of a chain, and `rest` the ones after it that are made with it.
+    const Rebinding = struct { call: u32, ref: check.Ref, span: Span, rest: []const *const ast.Expr = &.{}, done: bool = false };
 
     const ParallelCallback = struct {
         parent: usize,
@@ -495,7 +510,7 @@ const Lowerer = struct {
             self.entry_statement_span = s.span;
             const last = i + 1 == stmts.len;
             if (last and self.facts.exit_value) {
-                const slot = try self.expr(s.kind.expr);
+                const slot = try self.statementValue(s.kind.expr);
                 // XSH locates an out-of-range final status at the script's
                 // first statement, through the end of its line.
                 try self.emit(.{ .op = .halt, .a = slot, .span = try self.span(self.entry_status_span) });
@@ -3173,6 +3188,57 @@ const Lowerer = struct {
         return rebinding.ref;
     }
 
+    /// The rebinding of `ref` to `value`. The chained map updates in `x = x.set(…).set(…)` are made as
+    /// one, when nothing that follows the first can fail or read the variable: a stop between two
+    /// updates would show cleanup a map that the script never made.
+    fn rebindingOf(self: *Lowerer, value: *const ast.Expr, ref: check.Ref, at: Span) Error!Rebinding {
+        const whole: Rebinding = .{ .call = value.id, .ref = ref, .span = at };
+        var rest: std.ArrayList(*const ast.Expr) = .empty;
+        var link = value;
+        while (link.kind == .method and self.isMapSet(link)) : (link = link.kind.method.receiver) {
+            const args = link.kind.method.args;
+            if (link.kind.method.receiver.kind == .name) {
+                std.mem.reverse(*const ast.Expr, rest.items);
+                return .{ .call = link.id, .ref = ref, .span = at, .rest = rest.items };
+            }
+            const map = switch (self.facts.table.desc(self.typeOf(link))) {
+                .map => |map| map,
+                else => return whole,
+            };
+            if (args.len != 2 or !self.plainArgument(args[0], map.key, ref) or !self.plainArgument(args[1], map.value, ref)) return whole;
+            try rest.append(self.arena, link);
+        }
+        return whole;
+    }
+
+    fn isMapSet(self: *const Lowerer, e: *const ast.Expr) bool {
+        return (self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id]) == .map_set;
+    }
+
+    fn plainArgument(self: *Lowerer, e: *const ast.Expr, wanted: ir.Type, ref: check.Ref) bool {
+        const ty = self.typeOf(e);
+        if (ty != wanted or (ty != .str and ty != .int and ty != .bool)) return false;
+        return switch (e.kind) {
+            .string, .int, .boolean => true,
+            .name => self.facts.refs[e.id] == .local and !std.meta.eql(self.facts.refs[e.id], ref),
+            .fstring => |parts| for (parts) |part| {
+                if (part == .dollar_name or (part == .expr and !self.plainArgument(part.expr, self.typeOf(part.expr), ref))) break false;
+            } else true,
+            .binary => |b| b.op == .add and ty == .str and self.plainArgument(b.lhs, .str, ref) and self.plainArgument(b.rhs, .str, ref),
+            else => false,
+        };
+    }
+
+    /// Whether the receiver is what another collection update just made, so that only `receiver`
+    /// holds it and the next update of the chain may change it there.
+    fn updatesChain(self: *const Lowerer, receiver_expr: *const ast.Expr, receiver: u32, existing_slots: usize, ty: ir.Type) bool {
+        if (receiver_expr.kind != .method or receiver < existing_slots or self.slots.items[receiver] != ty) return false;
+        return switch (self.facts.inferred_methods.get(receiver_expr.id) orelse self.facts.builtins[receiver_expr.id]) {
+            .map_set, .map_push => true,
+            else => false,
+        };
+    }
+
     /// Emits a collection update on the slot of the variable that takes its result.
     fn emitRebound(self: *Lowerer, ref: check.Ref, slot: u32, inst: ir.Inst) Error!u32 {
         var update = inst;
@@ -3345,6 +3411,16 @@ const Lowerer = struct {
         const previous_span = self.statement_span;
         self.statement_span = s.span;
         defer self.statement_span = previous_span;
+        const previous_run = self.statement_run;
+        defer self.statement_run = previous_run;
+        const written: ?*const ast.Expr = switch (s.kind) {
+            .let => |binding| binding.value,
+            .assign => |assignment| assignment.value,
+            .@"return" => |value| value,
+            .expr => |value| value,
+            else => null,
+        };
+        self.statement_run = if (written) |value| value.id else null;
         switch (s.kind) {
             .result_match => |m| {
                 if (self.facts.result_match_value_forms.get(s)) |expression| {
@@ -3510,7 +3586,7 @@ const Lowerer = struct {
                 }
                 if (a.target) |target| return self.assignPlace(s, target, a.op, a.value, ref);
                 const outer_rebinding = self.rebinding;
-                self.rebinding = if (a.op == .set) .{ .call = a.value.id, .ref = ref, .span = s.span } else null;
+                self.rebinding = if (a.op == .set) try self.rebindingOf(a.value, ref, s.span) else null;
                 const lowered = self.dataExpr(a.value);
                 const rebound_call = if (self.rebinding) |rebinding| rebinding.done else false;
                 self.rebinding = outer_rebinding;
@@ -3600,6 +3676,9 @@ const Lowerer = struct {
                 if (body.deferred_call != .none) self.deferred_try = body.stmts[0].kind.expr.id;
                 defer self.deferred_try = saved_try;
                 self.body.items[registration].d = @intCast(self.slots.items.len);
+                for (self.facts.ended_streams.get(body).?) |stream| {
+                    if (stream.named and !stream.stream.handed) try self.emit(.{ .op = .stream_end, .a = stream.slot });
+                }
                 try self.block(body);
                 self.body.items[registration].b = self.here();
                 var defer_span = self.throughTerminator(s.span);
@@ -4211,16 +4290,18 @@ const Lowerer = struct {
         try self.emit(.{ .op = .run_stream, .a = dst, .b = operands, .c = @intFromBool(cmd.stream_bytes), .d = @bitCast(flags), .span = at });
     }
 
-    fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
+    fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture, propagated: bool) Error!u32 {
         const at = try self.span(e.span);
         if (capture.tail.len != 0) {
             var shapes: std.ArrayList(u32) = .empty;
             var slots: std.ArrayList(u32) = .empty;
             var command_node = capture.command;
             for (0..capture.tail.len + 1) |i| {
-                const operands = try self.runOperands(command_node, self.runFlags(command_node), at, false);
+                var flags = self.runFlags(command_node);
+                const operands = try self.runOperands(command_node, flags, at, false);
                 const len = self.extra.items[operands];
-                try shapes.appendSlice(self.arena, &.{ @bitCast(self.runFlags(command_node)), len });
+                flags.propagates = i == 0 and propagated and capture.form == .status;
+                try shapes.appendSlice(self.arena, &.{ @bitCast(flags), len });
                 try slots.appendSlice(self.arena, self.extra.items[operands + 1 ..][0..len]);
                 if (i < capture.tail.len) command_node = capture.tail[i];
             }
@@ -4237,7 +4318,10 @@ const Lowerer = struct {
         }
         const operands = try self.runOperands(capture.command, self.runFlags(capture.command), at, false);
         const dst = try self.temp(self.typeOf(e));
-        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(self.runFlags(capture.command)), .d = @intFromEnum(runForm(capture.form)), .span = at });
+        var flags = self.runFlags(capture.command);
+        // One program's status keeps its failure when a name takes it, but not as a block's value.
+        flags.propagates = propagated and capture.form == .status and self.tail_run != null and self.tail_run == self.statement_run;
+        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(flags), .d = @intFromEnum(runForm(capture.form)), .span = at });
         return dst;
     }
 
@@ -4688,6 +4772,9 @@ const Lowerer = struct {
             try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
             return .{ value, ir.none };
         }
+        const previous_run = self.statement_run;
+        self.statement_run = expression.id;
+        defer self.statement_run = previous_run;
         return self.returnExpression(expression);
     }
 
@@ -5082,6 +5169,15 @@ const Lowerer = struct {
                 return self.interpolatePath(self.typeOf(e), operands.items, e.span);
             },
             .name => |name| {
+                if (self.facts.bound_stream_collections.get(e.id)) |bound| {
+                    const where = try self.span(e.span);
+                    try self.emit(.{ .op = .scope_enter, .span = where });
+                    self.cleanup_depth += 1;
+                    defer self.cleanup_depth -= 1;
+                    const rows = try self.collectStream(try self.ownStream(bound.slot, where, .stage), bound.next, self.typeOf(e), where);
+                    try self.leaveWithValue(rows, where);
+                    return rows;
+                }
                 if (self.facts.builtins[e.id] == .enum_variant) {
                     const ty = self.typeOf(e);
                     const variants = self.facts.table.desc(ty).enumeration.variants;
@@ -5201,8 +5297,12 @@ const Lowerer = struct {
             .slice => |slice| {
                 const receiver = try self.expr(slice.target);
                 const guard = if (slice.access == .guarded) try self.beginGuardedSelection(receiver, self.typeOf(e), slice.target.span) else null;
-                const source = if (guard) |g| g.present else receiver;
-                const start = if (slice.start) |bound| try self.expr(bound) else ir.none;
+                var source = if (guard) |g| g.present else receiver;
+                // A bound that assigns variables must not change what came before it.
+                const end_assigns = slice.end != null and !assignmentFree(slice.end.?);
+                if (end_assigns or (slice.start != null and !assignmentFree(slice.start.?))) source = try self.savedCopy(source);
+                var start = if (slice.start) |bound| try self.expr(bound) else ir.none;
+                if (end_assigns and start != ir.none) start = try self.savedCopy(start);
                 const end = if (slice.end) |bound| try self.expr(bound) else ir.none;
                 const ty = if (guard) |g| switch (g.completion) {
                     .optional => self.facts.table.view().present(self.typeOf(e)),
@@ -6061,13 +6161,15 @@ const Lowerer = struct {
                 }
                 const lookup_builtin = self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id];
                 if (lookup_builtin == .map_set or lookup_builtin == .map_remove or lookup_builtin == .map_push) {
+                    if (self.rebinding) |rebinding| if (rebinding.done) for (rebinding.rest) |made| if (made == e) return receiver;
                     const ty = self.typeOf(e);
                     const target = if (lookup_builtin == .map_remove) null else self.rebound(e, checked_receiver, receiver, existing_slots);
-                    const original = if (target != null) receiver else try self.temp(ty);
-                    if (target == null) try self.copyInto(original, receiver);
+                    const in_place = target != null or (lookup_builtin != .map_remove and self.updatesChain(checked_receiver, receiver, existing_slots, ty));
+                    const original = if (in_place) receiver else try self.temp(ty);
+                    if (!in_place) try self.copyInto(original, receiver);
                     const map = self.facts.table.desc(ty).map;
                     const key = try self.mapSetKey(m.args[0], map.key);
-                    const updated = if (target != null) receiver else try self.temp(ty);
+                    const updated = if (in_place) receiver else try self.temp(ty);
                     if (lookup_builtin == .map_remove) {
                         try self.emit(.{ .op = .map_remove, .a = updated, .b = try self.list(&.{ original, key }) });
                     } else {
@@ -6075,7 +6177,12 @@ const Lowerer = struct {
                         const input = try self.lowerGivenArgument(m.args[1], .snapshot);
                         const expected = if (push) self.facts.table.item(map.value) else map.value;
                         const value = try self.guardUint(input, self.facts.table.view().present(expected), m.args[1].span);
-                        const update: ir.Inst = .{ .op = if (push) .map_push else .map_set, .a = updated, .b = try self.list(&.{ original, key, value }), .span = try self.span(e.span) };
+                        var args: std.ArrayList(u32) = .empty;
+                        try args.appendSlice(self.arena, &.{ original, key, value });
+                        if (target != null) for (self.rebinding.?.rest) |link| for (link.kind.method.args) |argument| {
+                            try args.append(self.arena, try self.lowerGivenArgument(argument, .snapshot));
+                        };
+                        const update: ir.Inst = .{ .op = if (push) .map_push else .map_set, .a = updated, .b = try self.list(args.items), .span = try self.span(e.span) };
                         if (target) |ref| return self.emitRebound(ref, receiver, update);
                         try self.emit(update);
                     }
@@ -6447,7 +6554,7 @@ const Lowerer = struct {
                 if (guard) |selection| return self.finishGuardedSelection(selection, result);
                 return result;
             },
-            .run_capture => |capture| return self.runCapture(e, capture),
+            .run_capture => |capture| return self.runCapture(e, capture, false),
             .run_stream => {
                 const dst = try self.temp(self.typeOf(e));
                 try self.emitRunStream(e, dst);
@@ -6477,6 +6584,7 @@ const Lowerer = struct {
                 if (self.facts.plain_propagations.contains(e.id)) return self.expr(inner);
                 if (inner.kind == .scope and check.withExpressionDiverges(inner)) return self.expr(inner);
                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
+                if (inner.kind == .run_capture) return self.runCapture(inner, inner.kind.run_capture, self.statement_run == e.id);
                 if (runCaptureOperand(inner)) return self.expr(inner);
                 if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);
                 if (self.facts.cli_calls.contains(inner.id) or self.facts.dynamic_calls.contains(inner.id)) {
@@ -6976,6 +7084,12 @@ const Lowerer = struct {
         const item = if (held == self.slots.items[dst]) dst else try self.temp(held);
         try self.emit(.{ .op = .list_get, .a = item, .b = items, .c = index, .span = where });
         if (item != dst) try self.copyInto(dst, item);
+    }
+
+    fn savedCopy(self: *Lowerer, slot: u32) Error!u32 {
+        const saved = try self.temp(self.slots.items[slot]);
+        try self.copyInto(saved, slot);
+        return saved;
     }
 
     fn copyInto(self: *Lowerer, dst: u32, src: u32) Error!void {
@@ -8007,7 +8121,7 @@ const Lowerer = struct {
                 value = try self.expr(expression);
             } else if (tail.kind != .expr or self.eagerResultTail(tail.kind.expr)) {
                 try self.stmt(tail);
-            } else value = try self.expr(tail.kind.expr);
+            } else value = try self.statementValue(tail.kind.expr);
         }
         if (value != ir.none) {
             const snapshot = try self.temp(self.slots.items[value]);
@@ -8027,7 +8141,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = op, .a = slot, .b = subject, .span = try self.spanPair(arm.span, arm.span) });
             }
         }
-        if (self.facts.diverging_match_arms.contains(arm.value.id)) return self.block(arm.value.kind.block);
+        if (self.facts.diverging_match_arms.contains(arm.value.id) or check.divergingArm(arm.value)) return self.block(arm.value.kind.block);
         const value = try self.expr(arm.value);
         try self.copyIfValue(dst, value, at);
     }
@@ -8346,7 +8460,7 @@ const Lowerer = struct {
             } else if (tail.kind != .expr or self.eagerResultTail(tail.kind.expr)) {
                 try self.stmt(tail);
             } else {
-                value = try self.expr(tail.kind.expr);
+                value = try self.statementValue(tail.kind.expr);
             }
         }
         try self.copyIfValue(chain[chain.len - 1].slot, value, b.span);
@@ -8791,6 +8905,16 @@ const Lowerer = struct {
         return .{ .subject = payload, .side_branch = side_branch, .variant_branch = variant_branch };
     }
 
+    fn statementValue(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        const previous = self.statement_run;
+        self.statement_run = e.id;
+        defer self.statement_run = previous;
+        const previous_tail = self.tail_run;
+        self.tail_run = e.id;
+        defer self.tail_run = previous_tail;
+        return self.expr(e);
+    }
+
     fn statusRunTry(e: *const ast.Expr) ?*const ast.Expr {
         if (e.kind != .@"try") return null;
         var inner = e.kind.@"try";
@@ -8802,6 +8926,11 @@ const Lowerer = struct {
     fn statementExpr(self: *Lowerer, e: *const ast.Expr) Error!void {
         if (e.kind == .block) return self.block(e.kind.block);
         if (statusRunTry(e)) |inner| {
+            if (inner.kind.run_capture.tail.len != 0) {
+                // The `?` of a pipeline in parentheses has no effect in Rust XSH.
+                _ = try self.runCapture(inner, inner.kind.run_capture, inner == e.kind.@"try");
+                return;
+            }
             if (self.deferred_try == e.id) {
                 _ = try self.expr(e.kind.@"try");
                 return;
