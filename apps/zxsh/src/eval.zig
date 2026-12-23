@@ -3136,8 +3136,10 @@ const WorkList = struct {
 
     fn close(work: *WorkList, parent: *Machine) void {
         if (!work.finishes) for (work.running.items) |item| item.stage.stop.canceled.store(true, .release);
+        // An item that ends links itself to the one that ended before it, so all
+        // of them end before any is freed.
+        for (work.running.items) |item| item.thread.join();
         for (work.running.items) |item| {
-            item.thread.join();
             item.keepOutput(parent);
             item.destroy(parent);
         }

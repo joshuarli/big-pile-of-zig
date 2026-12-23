@@ -30578,3 +30578,52 @@ test "write_atomic flushes the new file before it replaces the old one" {
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqualStrings("written\nnew\n", ran.stdout);
 }
+
+test "the jobs of a work loop that ends early all end before any is released" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for ([_]struct { source: []const u8, exit: u8, stdout: ?[]const u8 }{
+        .{
+            .source =
+            \\proc w(n: Int) -> Result[Int, Error] {
+            \\  if n == 2 { time.sleep(5ms)
+            \\    error.fail("boom")? }
+            \\  time.sleep(1ms * n)
+            \\  Ok(n) }
+            \\let q = [1,2,3,4,5,6,7,8].to_queue()
+            \\for v in q |> par-map(jobs: 6) { |n| w(n)? } { print $v }
+            \\
+            ,
+            .exit = 3, .stdout = null,
+        },
+        .{
+            .source =
+            \\proc slow(n: Int) -> Result[Int, Error] {
+            \\  if n > 1 { time.sleep(5s) }
+            \\  Ok(n)
+            \\}
+            \\for v in [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40].to_queue() |> par-map(jobs: 32) { |n| slow(n)? } {
+            \\  print $v
+            \\  break
+            \\}
+            \\print done
+            \\
+            ,
+            .exit = 0, .stdout = "1\ndone\n",
+        },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        // Which jobs end together differs from run to run.
+        for (0..25) |_| {
+            const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+            errdefer std.debug.print("{s}\n", .{ran.stderr});
+            try testing.expectEqual(std.process.Child.Term{ .exited = case.exit }, ran.term);
+            // How many jobs end before the one that fails differs too.
+            if (case.stdout) |stdout| try testing.expectEqualStrings(stdout, ran.stdout);
+        }
+    }
+}
