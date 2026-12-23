@@ -12,3 +12,4 @@ Each snapshot keeps its unmodified `LICENSE` and `.donor` marker. The rest
 of `src/` is first-party code. The spectra snapshot carries a local regex-lite
 mode in `Syntax.zig`, `syntax/parse.zig`, and `hir/translate.zig`. The mode
 matches Unicode scalars with ASCII shorthands, boundaries and case folding.
+`Regex.zig` reads a group number in a template as Rust does.

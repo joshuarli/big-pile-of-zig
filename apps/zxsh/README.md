@@ -781,7 +781,10 @@ and 8,192 items) and nothing is live at the end.
   Alternatives can bind the fields of different error variants, as in
   `RE.B {name: x} | RE.C {title: x}` or `Err(RE.B {name: x}) | Err(Q.Z {who: x})`.
   Each alternative binds the same names with the same types. A line can end
-  after `|`.
+  after `|`. `Ok` and `Err` alternatives that bind nothing can stand in one arm,
+  as in `Ok(1) | Err(_)`. A guard on such an arm is refused when it would run
+  twice for one value, as with `Ok(1) | Ok(_) if ready()`.
+  An Int literal pattern can match a UInt.
   A two-arm Result match expression evaluates its subject once and returns
   the value of its selected arm. Both arms can bind or discard the payload.
   An arm can be another value-producing match or `if`. An arm that is `null`

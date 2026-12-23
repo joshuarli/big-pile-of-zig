@@ -26384,6 +26384,52 @@ test "return Err takes any error value, const lists spread, and arms bind fields
         \\print ${json.encode(f(1))?} ${json.encode(f(2))?}
         \\
         , .stdout = "[] {\"a\":2}\n" },
+        .{ .source =
+        \\enum X { P(Int), Q, R(Str, Int) }
+        \\proc go(r: Result[X, Str]) { match r { Ok(.P(_)) | Err("e") if true => print hit
+        \\ Ok(.P(x)) | Ok(.R(_, x)) if x > 1 => print $x
+        \\ Ok(.Q | .P(_)) | Err(_) => print q
+        \\ else => print three } }
+        \\go(Ok(P(3)))
+        \\go(Ok(R("a", 4)))
+        \\go(Ok(R("a", 0)))
+        \\go(Ok(Q))
+        \\go(Err("e"))
+        \\go(Err("f"))
+        \\
+        , .stdout = "hit\n4\nthree\nq\nhit\nq\n" },
+        .{ .source =
+        \\proc f(n: Int) -> Result[Int, Str] { if n > 4 { return Err("z") }
+        \\ Ok(n) }
+        \\var c = 0
+        \\proc g() -> Bool { c += 1
+        \\ c % 2 == 0 }
+        \\for n in [1, 2, 3, 4, 5] { match f(n) { Ok(1) | Ok(2) | Err("z") | Ok(4) if g() => print hit $n
+        \\ Ok(3) | Err("y") => print three
+        \\ else => print no $n } }
+        \\print $c
+        \\
+        , .stdout = "no 1\nhit 2\nthree\nno 4\nhit 5\n4\n" },
+        .{ .source =
+        \\type A = {n: UInt, m: UInt?}
+        \\let a: A = {n: 4, m: 5}
+        \\match a.n { 4 | 5 => print y
+        \\ else => print n }
+        \\match a.m { 5 => print y
+        \\ null => print z
+        \\ else => print n }
+        \\let k = match a.n { 1 => 2
+        \\ else => 3 }
+        \\print $k
+        \\
+        , .stdout = "y\ny\n3\n" },
+        .{ .source =
+        \\pure f(n: UInt) -> Str { match n { 1 => "one"
+        \\ 2 | 3 => "few"
+        \\ else => "many" } }
+        \\print ${f(1)} ${f(3)} ${f(9)}
+        \\
+        , .stdout = "one few many\n" },
     }) |case| {
         const ran = try runCounted(arena, case.source, &.{});
         errdefer std.debug.print("{s}\n{s}\n", .{ case.source, ran.stderr });
@@ -26456,6 +26502,60 @@ test "return Err takes any error value, const lists spread, and arms bind fields
         \\print ${A.len()} ${json.encode(B)?}
         \\
         , .code = "check.const" },
+        .{ .source =
+        \\var n = 0
+        \\proc next() -> Bool { n += 1
+        \\ n == 2 }
+        \\let r: Result[Int, Str] = Ok(1)
+        \\match r { Ok(1) | Err("z") | Ok(_) if next() => print yes
+        \\ else => print no }
+        \\print ${n}
+        \\
+        , .code = "zxsh.unsupported" },
+        .{ .source =
+        \\enum X { P(Int), Q, R(Str, Int) }
+        \\proc go(r: Result[X, Str]) { match r { Ok(.P(x)) | Ok(.Q) => print $x
+        \\ else => print three } }
+        \\go(Ok(P(1)))
+        \\
+        , .code = "check.pattern-alternative-binding" },
+        .{ .source =
+        \\enum X { P(Int), Q, R(Str, Int) }
+        \\let x = 9
+        \\proc go(r: Result[X, Str]) { match r { Err(_) | Ok(.P(x)) => print $x
+        \\ else => print three } }
+        \\go(Ok(P(1)))
+        \\
+        , .code = "zxsh.unsupported" },
+        .{ .source =
+        \\enum X { P(Int), Q, R(Str, Int) }
+        \\let x = 9
+        \\proc go(r: Result[X, Str]) { match r { Ok(.P(x)) | Err(_) => print $x
+        \\ else => print three } }
+        \\go(Ok(P(3)))
+        \\
+        , .code = "zxsh.unsupported" },
+        .{ .source =
+        \\enum X { P(Int), Q, R(Str, Int) }
+        \\proc go(r: X) { match r { P(x) | Q => print $x
+        \\ else => print three } }
+        \\go(P(3))
+        \\
+        , .code = "check.pattern-alternative-binding" },
+        .{ .source =
+        \\proc go(r: Result[Int, Str]) { match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => print deep
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no } }
+        \\go(Ok(1))
+        \\
+        , .code = "zxsh.unsupported" },
     }) |case| try expectFirstCode(arena, case.source, case.code);
 }
 

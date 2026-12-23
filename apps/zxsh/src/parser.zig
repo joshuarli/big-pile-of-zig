@@ -18,6 +18,8 @@ const Token = lexer.Token;
 pub const Error = error{ OutOfMemory, Reported, RecoverFromToken };
 
 pub const max_depth = 128;
+/// How many copies of one body nested match alternatives may ask for.
+const max_arm_copies = 256;
 
 pub fn parse(arena: std.mem.Allocator, source: Source, diags: *diag.List) error{OutOfMemory}!ast.Program {
     return parseFile(arena, source, source.files[0], 0, diags);
@@ -170,6 +172,9 @@ const Parser = struct {
     /// Open parentheses inside the current expression; newlines inside them
     /// are insignificant.
     bracket_depth: u32 = 0,
+    /// How many times the program will hold the match arm being parsed: an
+    /// arm with alternatives on both sides is checked and compiled for each.
+    arm_copies: u32 = 1,
     parenthesized_expr_depth: u32 = 0,
     typed_argument_group: bool = false,
     field_before_block: bool = false,
@@ -2540,6 +2545,23 @@ const Parser = struct {
         }
     }
 
+    /// Whether a pattern binds a payload value to a name.
+    fn bindsPatternName(pattern: *const ast.Expr) bool {
+        if (pattern.kind == .name) return isPatternBinding(pattern);
+        const payload = pattern.patternArguments() orelse return false;
+        for (payload.args) |arg| {
+            if (isPatternBinding(arg)) return true;
+            if (arg.kind == .list) for (arg.kind.list) |entry| if (isPatternBinding(entry)) return true;
+        }
+        return false;
+    }
+
+    fn isPatternBinding(expression: *const ast.Expr) bool {
+        if (expression.kind != .name) return false;
+        const name = expression.kind.name;
+        return name.len == 0 or !(std.ascii.isUpper(name[0]) or std.mem.eql(u8, name, "_"));
+    }
+
     fn parseScalarPattern(self: *Parser, constructed: bool) Error!*ast.Expr {
         if (self.tok.tag == .minus) {
             const sign = self.tok.span;
@@ -2800,11 +2822,18 @@ const Parser = struct {
                         var others: std.ArrayList(*ast.Expr) = .empty;
                         while (true) {
                             const pattern = try self.parseScalarPattern(true);
-                            if (pattern.kind == .name) return self.unsupported(pattern.span, "this match pattern");
+                            if (bindsPatternName(pattern)) return self.unsupported(pattern.span, "this match pattern");
                             try self.appendScalarMatchPattern(&others, pattern);
                             if (self.tok.tag != .pipe) break;
                             self.advance();
                             self.skipNewlines();
+                        }
+                        // One arm holds the patterns of its own side.
+                        if (other == side.? and patterns.items.len != 0 and !wildcard) {
+                            try patterns.appendSlice(self.arena, others.items);
+                            const close = try self.expect(.rparen, "`)`");
+                            constructor.?.span = constructor_start.join(close.span);
+                            continue;
                         }
                         alternative.pattern = others.items[0];
                         alternative.alternatives = others.items[1..];
@@ -2814,6 +2843,9 @@ const Parser = struct {
                     try alternative_arms.append(self.arena, alternative);
                 }
             }
+            if (alternative_arms.items.len != 0) for (patterns.items) |pattern| {
+                if (bindsPatternName(pattern)) return self.unsupported(pattern.span, "this match pattern");
+            };
             if (side == null and wildcard and patterns.items.len == 0 and !current_else and !self.isIdent("if")) {
                 const file = self.source.fileAt(constructor_start.start);
                 const input = self.source.text;
@@ -2839,9 +2871,21 @@ const Parser = struct {
                 self.advance();
                 break :blk try self.parseExpr();
             } else null;
+            // The arm stands once for each side, so a guard would run again
+            // where two of them match the same value.
+            if (guard != null and constructor != null) for (alternative_arms.items, 0..) |alternative, i| {
+                const repeated = alternative.constructor.?.side == constructor.?.side or for (alternative_arms.items[0..i]) |earlier| {
+                    if (earlier.constructor.?.side == alternative.constructor.?.side) break true;
+                } else false;
+                if (repeated) return self.unsupported(alternative.constructor.?.span, "a guard on these alternatives");
+            };
             _ = try self.expect(.fat_arrow, "`=>`");
             const values = try patterns.toOwnedSlice(self.arena);
             const conditional_arm = context == .statement and self.isIdent("if");
+            const copies = self.arm_copies;
+            defer self.arm_copies = copies;
+            self.arm_copies *|= @intCast(alternative_arms.items.len + 1);
+            if (alternative_arms.items.len != 0 and self.arm_copies > max_arm_copies) return self.unsupported(constructor_start, "this many nested match alternatives");
             const body = try self.parseMatchArm(context);
             try arms.append(self.arena, .{ .arm_span = constructor_start.join(body.span), .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .structural_pattern = structural_pattern, .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .alternative_fields = try alternative_fields.toOwnedSlice(self.arena), .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = body });
             for (alternative_arms.items) |*alternative| {

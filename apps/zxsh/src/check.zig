@@ -11350,6 +11350,16 @@ const Checker = struct {
         return self.err("check.pattern-type", message, span, message);
     }
 
+    /// Whether a later alternative of `arm` binds `count` names where the
+    /// first binds another number of them.
+    fn missesPatternBindings(self: *Checker, arm: *const ast.ScalarMatchArm, count: usize, span: Span) error{OutOfMemory}!bool {
+        const first = self.facts.scalar_pattern_bindings.get(arm) orelse &.{};
+        if (count == first.len) return false;
+        const message = "pattern alternatives must bind the same names with identical resolved types";
+        try self.err("check.pattern-alternative-binding", message, span, message);
+        return true;
+    }
+
     /// Whether `original` is an alternative after the first with field
     /// patterns. Its names take the places that the first pattern gave them.
     fn alternativeFields(self: *Checker, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, ordinal: u32, variant: types.ErrorVariant) error{OutOfMemory}!bool {
@@ -11647,13 +11657,7 @@ const Checker = struct {
                 }
                 if (arm.alternatives.len != 0) {
                     const plan = if (first_pattern) try bindings.toOwnedSlice(self.arena) else try alt_bindings.toOwnedSlice(self.arena);
-                    if (!first_pattern) if (self.facts.scalar_pattern_bindings.get(arm)) |first| {
-                        if (plan.len != first.len) {
-                            const message = "pattern alternatives must bind the same names with identical resolved types";
-                            try self.err("check.pattern-alternative-binding", message, pattern.span, message);
-                            return;
-                        }
-                    };
+                    if (!first_pattern and try self.missesPatternBindings(arm, plan.len, pattern.span)) return;
                     try self.facts.scalar_pattern_alternative_bindings.put(self.arena, original, plan);
                     if (first_pattern and plan.len != 0) try self.facts.scalar_pattern_bindings.put(self.arena, arm, plan);
                 } else if (bindings.items.len != 0) {
@@ -11669,7 +11673,7 @@ const Checker = struct {
                     return;
                 }
                 return self.unsupported(pattern.span, "this enum payload pattern");
-            }
+            } else if (original != arm.pattern.? and try self.missesPatternBindings(arm, 0, pattern.span)) return;
             try self.facts.scalar_pattern_variants.put(self.arena, original, @intCast(ordinal));
             if (unguarded and total) covered[ordinal] = true;
             return;
@@ -11687,7 +11691,7 @@ const Checker = struct {
                 try self.unifyTypes(subject.*, ty, pattern.span);
                 subject.* = self.solver.resolve(subject.*);
             }
-        } else try self.mismatch(pattern.span, subject.*, ty);
+        } else if (!(ty == .int and self.facts.table.view().present(subject.*) == .uint)) try self.mismatch(pattern.span, subject.*, ty);
         if (ast.literalBool(pattern)) |value| bool_patterns[@intFromBool(value)] = true;
     }
 
