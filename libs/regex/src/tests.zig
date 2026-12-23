@@ -679,3 +679,84 @@ test "a cache leaves most of its memory unwritten and never reads it first" {
         try testing.expect(filled.untouched * 4 > filled.large * 3);
     }
 }
+
+test "the backtracker finds what regex-lite finds" {
+    const a = testing.allocator;
+    const Case = struct { pattern: []const u8, text: []const u8, spans: []const ?Span };
+    for ([_]Case{
+        .{ .pattern = "(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\\s\\S])+?)(?<!`)\\1(?!`)", .text = "a ``b ` c`` d", .spans = &.{ .{ .start = 2, .end = 11 }, .{ .start = 2, .end = 4 }, .{ .start = 4, .end = 9 } } },
+        .{ .pattern = "(?!(z))(a)", .text = "a", .spans = &.{ .{ .start = 0, .end = 1 }, null, .{ .start = 0, .end = 1 } } },
+        .{ .pattern = "(?=(\\d+))a?\\d", .text = "a12", .spans = &.{ .{ .start = 1, .end = 2 }, .{ .start = 1, .end = 3 } } },
+        .{ .pattern = "^(a*)*\\1b", .text = "aab", .spans = &.{ .{ .start = 0, .end = 3 }, .{ .start = 2, .end = 2 } } },
+        .{ .pattern = "(?i)(?P<q>ab)-(?P=q)", .text = "Ab-aB", .spans = &.{ .{ .start = 0, .end = 5 }, .{ .start = 0, .end = 2 } } },
+        .{ .pattern = "(?<=\u{e9})x|(a){0}(b)\\2", .text = "xbb", .spans = &.{ .{ .start = 1, .end = 3 }, null, .{ .start = 1, .end = 2 } } },
+        .{ .pattern = "(?u)(\\w+) \\1", .text = "\u{e9}t\u{e9} \u{e9}t\u{e9}", .spans = &.{ .{ .start = 0, .end = 11 }, .{ .start = 0, .end = 5 } } },
+    }) |case| {
+        var message: []const u8 = "";
+        var program = (try regex.Backtrack.compile(a, case.pattern, &message)).?;
+        defer program.deinit();
+        var cache: regex.Backtrack.Cache = try .init(a, &program);
+        defer cache.deinit();
+        try testing.expect(try program.search(&cache, case.text, 0));
+        try testing.expectEqual(case.spans.len, program.captureCount());
+        for (case.spans, 0..) |span, index| try testing.expectEqual(span, cache.group(index));
+    }
+}
+
+test "the backtracker replaces matches and never repeats an empty one" {
+    const a = testing.allocator;
+    for ([_][4][]const u8{
+        .{ "(?P<c>.)(?P=c)", "aabbc dd", "$c", "abc d" },
+        .{ "(?=b)", "abb", "-", "a-b-b" },
+        .{ "(a)(?!b)", "ab a", "${1}1$$$2$x$1a$", "ab a1$$" },
+        .{ "(a)\\1", "aa", "${+1}${++1}${01}", "aa" },
+    }) |case| {
+        var message: []const u8 = "";
+        var program = (try regex.Backtrack.compile(a, case[0], &message)).?;
+        defer program.deinit();
+        var cache: regex.Backtrack.Cache = try .init(a, &program);
+        defer cache.deinit();
+        var output: std.Io.Writer.Allocating = .init(a);
+        defer output.deinit();
+        try program.replace(&cache, &output.writer, case[1], case[2]);
+        try testing.expectEqualStrings(case[3], output.written());
+    }
+}
+
+test "unspaced drops the spaces of counted repetitions alone" {
+    const a = testing.allocator;
+    const spelled = (try regex.Backtrack.unspaced(a, "(?u)[{1, 2}]a{ 1 , 2 }? b{3,}")).?;
+    defer a.free(spelled);
+    try testing.expectEqualStrings("(?u)[{1, 2}]a{1,2}? b{3,}", spelled);
+    for ([_][]const u8{ "a{1,2} b", "a{1, 2", "a{2, 1}", "a{1, }" }) |pattern| try testing.expectEqual(null, try regex.Backtrack.unspaced(a, pattern));
+}
+
+test "the backtracker gives up on exponential work and refuses what regex-lite refuses" {
+    const a = testing.allocator;
+    var message: []const u8 = "";
+    var program = (try regex.Backtrack.compile(a, "(a+)+\\1b", &message)).?;
+    defer program.deinit();
+    var cache: regex.Backtrack.Cache = try .init(a, &program);
+    defer cache.deinit();
+    try testing.expectError(error.BacktrackLimit, program.search(&cache, &@as([60]u8, @splat('a')), 0));
+    try testing.expectEqual(null, try regex.Backtrack.compile(a, "\\(?=a", &message));
+    for ([_][2][]const u8{
+        .{ "(?<=a+)b", "look-behind requires fixed-width pattern" },
+        .{ "(a\\1)", "invalid group reference" },
+        .{ "(?=a", "found open group without closing ')'" },
+        .{ "[z-a]", "invalid range in character class" },
+        .{ "a{2,1}", "found counted repetition with a min bigger than its max" },
+        .{ "(?:a{1000}){400}", "compiled regex exceeded size limit" },
+        .{ &(@as([60]u8, @splat('(')) ++ @as([60]u8, @splat(')'))), "pattern has too much nesting" },
+    }) |case| try testing.expectEqualStrings(case[1], (try regex.Backtrack.refusal(a, case[0])).?);
+    try testing.checkAllAllocationFailures(a, struct {
+        fn run(gpa: std.mem.Allocator) !void {
+            var ignored: []const u8 = "";
+            var compiled = (try regex.Backtrack.compile(gpa, "(?:a|(b)\\1)+(?<!a)", &ignored)).?;
+            defer compiled.deinit();
+            var state: regex.Backtrack.Cache = try .init(gpa, &compiled);
+            defer state.deinit();
+            try testing.expect(try compiled.search(&state, "aabb", 0));
+        }
+    }.run, .{});
+}

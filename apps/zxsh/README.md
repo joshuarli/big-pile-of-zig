@@ -130,7 +130,9 @@ callback reports its input index and a producer error retains its detail.
 empty strings for unmatched groups and an empty list for no match. Captures
 and replacements use `libs/regex`. Dot and bracket classes match Unicode
 scalar values, including negated classes and ranges such as
-`[\x{300}-\x{36f}]`. Inline flags in zxsh regex literals remain unsupported.
+`[\x{300}-\x{36f}]`. A pattern with a backreference
+or a group inside a look-around is matched by backtracking under the same step
+limit as XSH; a search that exceeds it stops the script with `regex-match`.
 
 | Exit status | Meaning |
 | --- | --- |

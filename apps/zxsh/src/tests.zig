@@ -11287,26 +11287,72 @@ test "regex lookaround agrees across literals, dynamic compilation and cached se
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try expectFirstCode(arena, "let invalid = rx\"(?<=a+)b\"\n", "check.regex-literal");
-    for ([_][]const u8{ "(?=(x))x", "(?!(z))(a)", "(a+)\\1", "^(a)(a+)+\\1b$", "^(a)(b?)*\\1$", "(?P<n>x)(?P=n)" }) |pattern| {
-        const literal = try std.fmt.allocPrint(arena, "let r = rx\"{s}\"\n", .{pattern});
-        try expectFirstCode(arena, literal, "zxsh.unsupported");
-        const dynamic = try runCounted(arena, try std.fmt.allocPrint(arena, "let r = regex.compile(r\"{s}\")\nprint reached\n", .{pattern}), &.{});
-        try testing.expectEqual(@as(u8, 2), dynamic.status);
-        try testing.expectEqualStrings("", dynamic.stdout);
-        try testing.expect(std.mem.indexOf(u8, dynamic.stderr, "err[zxsh.unsupported]") != null);
+    for ([_][2][]const u8{
+        .{ "(?=(x))x", "x|x" },
+        .{ "(?!(z))(a)", "a||a" },
+        .{ "(a+)\\1", "aa|a" },
+        .{ "^(a)(a+)+\\1b$", "aaaab|a|aa" },
+        .{ "^(a)(b?)*\\1$", "aa|a|" },
+        .{ "(?P<n>x)(?P=n)", "xx|x" },
+    }) |case| {
+        const source = try std.fmt.allocPrint(arena,
+            \\for r in [rx"{0s}", regex.compile(r"{0s}")?] {{
+            \\  let found = [r.captures(text) for text in ["zx", "a", "aa", "xx", "aaaab"]]
+            \\  let some = [groups.join("|") for groups in found if ! groups.is_empty()]
+            \\  assert "{1s}" in some, some.join(" ")
+            \\}}
+            \\
+        , .{ case[0], case[1] });
+        const each = try runCounted(arena, source, &.{});
+        errdefer std.debug.print("{s}\n{s}\n", .{ source, each.stderr });
+        try testing.expectEqual(@as(u8, 0), each.status);
     }
 }
 
-test "regex.compile aborts as unsupported on a pattern only over the engine's limits" {
+test "a regex search that backtracks too long stops the script" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    for ([_][]const u8{ "a{100001}", "(a{1000}){1000}" }) |pattern| {
-        const ran = try runCounted(arena, try std.fmt.allocPrint(arena, "let r = regex.compile(\"{s}\")\nprint \"reached\"\n", .{pattern}), &.{});
-        try testing.expectEqual(@as(u8, 2), ran.status);
+    for ([_][]const u8{ "matches(long)", "find(long)", "captures(long)", "replace(long, with: \"x\")" }) |call| {
+        const ran = try runCounted(arena, try std.fmt.allocPrint(arena, "let long = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nlet r = rx\"(a+)+\\1b\"\nlet v = r.{s}\nprint \"reached\"\n", .{call}), &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
         try testing.expectEqualStrings("", ran.stdout);
-        try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet") != null);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "err: regex-match: look-around or backreference search exceeded its backtracking limit") != null);
     }
+}
+
+test "regex.compile holds a pattern to the size limit of XSH" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let stacked = "(?<=a" + ["{2}" for _ in range(10000)].join("") + ")b"
+        \\for pattern in ["(a{1000}){1000}", r"(?u)\w{120000}", stacked] {
+        \\  match regex.compile(pattern) {
+        \\    Ok(_) => { print "compiled" }
+        \\    Err(e) => { print ${e.message} }
+        \\  }
+        \\}
+        \\let _ = regex.compile("a{100001}")
+        \\print "unreached"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 2), ran.status);
+    try testing.expectEqualStrings("compiled regex exceeded size limit\ncompiled regex exceeded size limit\nlook-behind requires fixed-width pattern\n", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet") != null);
+}
+
+test "a counted repetition may hold spaces and keeps the captures of the linear engine" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let r = rx"^(\w?)*-[0-9]{1, 2}$"
+        \\print ${r.captures("ab-12")[1]} ${r.replace("ab-12", with: r"$1")}
+        \\print ${rx"(\w+\s?)*:[0-9]{ 1 , 2 }".matches("the quick brown fox jumps over the lazy dog")}
+        \\print ${rx"(a)\1{ 2 }".replace("aaaa", with: r"[${+1}|${01}|${1+}]")}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("b b\nfalse\n[a|a|]a\n", ran.stdout);
 }
 
 test "run passes a standalone Path as raw argv bytes" {

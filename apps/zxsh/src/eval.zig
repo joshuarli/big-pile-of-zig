@@ -6269,13 +6269,11 @@ const Machine = struct {
 
     const RegexSearch = struct {
         pattern: []const u8,
-        compiled: regex.Regex,
-        cache: regex.Cache,
+        search: @import("regex_literal.zig").Search,
     };
 
     fn freeRegexSearch(self: *Machine, previous: *RegexSearch) void {
-        previous.cache.deinit();
-        previous.compiled.deinit();
+        previous.search.deinit();
         self.heap.free(previous.pattern);
         self.heap.destroy(previous);
     }
@@ -6286,10 +6284,10 @@ const Machine = struct {
         return search;
     }
 
-    fn cachedRegexSearch(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!*RegexSearch {
+    fn cachedRegexSearch(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!*@import("regex_literal.zig").Search {
         for (self.regex_searches, 0..) |entry, index| {
             const previous = entry orelse continue;
-            if (std.mem.eql(u8, previous.pattern, pattern)) return self.promoteRegexSearch(index, previous);
+            if (std.mem.eql(u8, previous.pattern, pattern)) return &self.promoteRegexSearch(index, previous).search;
         }
         const last = self.regex_searches.len - 1;
         if (self.regex_searches[last]) |old| {
@@ -6300,13 +6298,19 @@ const Machine = struct {
         errdefer self.heap.destroy(search);
         search.pattern = try self.heap.dupe(u8, pattern);
         errdefer self.heap.free(search.pattern);
-        search.compiled = @import("regex_literal.zig").compile(self.heap, search.pattern) catch |err| switch (err) {
+        search.search = @import("regex_literal.zig").Search.compile(self.heap, search.pattern) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
         };
-        errdefer search.compiled.deinit();
-        search.cache = try search.compiled.cache(self.heap);
-        return self.promoteRegexSearch(last, search);
+        return &self.promoteRegexSearch(last, search).search;
+    }
+
+    fn regexSearchFailed(self: *Machine, err: @import("regex_literal.zig").Search.Error, span: u32) (Error || error{Failed}) {
+        return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.BacktrackLimit => self.raise("regex-match", "look-around or backreference search exceeded its backtracking limit", span),
+            else => self.propagate("RegexError", "regular expression input is too large", span),
+        };
     }
 
     fn regexSearch(self: *Machine, op: enum { matches, captures }, pattern: []const u8, text: []const u8, span: u32) (Error || error{Failed})!Slot {
@@ -6321,12 +6325,12 @@ const Machine = struct {
         }
         const search = try self.cachedRegexSearch(pattern, span);
         if (op == .matches) {
-            const found = search.compiled.isMatch(&search.cache, text) catch return self.propagate("RegexError", "regular expression input is too large", span);
+            const found = search.isMatch(text) catch |err| return self.regexSearchFailed(err, span);
             return .{ .boolean = found };
         }
-        const groups = try self.heap.alloc(?regex.Span, search.compiled.captureCount());
+        const groups = try self.heap.alloc(?regex.Span, search.captureCount());
         defer self.heap.free(groups);
-        const found = search.compiled.captures(&search.cache, text, groups) catch return self.propagate("RegexError", "regular expression input is too large", span);
+        const found = search.captures(text, groups) catch |err| return self.regexSearchFailed(err, span);
         return self.regexCaptureList(text, if (found) groups else &.{});
     }
 
@@ -6361,13 +6365,13 @@ const Machine = struct {
 
     fn regexReplace(self: *Machine, pattern: []const u8, text: []const u8, replacement: []const u8, span: u32) (Error || error{Failed})!Slot {
         const search = try self.cachedRegexSearch(pattern, span);
-        const groups = try self.heap.alloc(?regex.Span, search.compiled.captureCount());
+        const groups = try self.heap.alloc(?regex.Span, search.captureCount());
         defer self.heap.free(groups);
         var output: std.Io.Writer.Allocating = .init(self.heap);
         defer output.deinit();
-        _ = search.compiled.replace(&search.cache, &output.writer, text, replacement, groups, null) catch |err| switch (err) {
+        search.replace(&output.writer, text, replacement, groups) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
-            else => return self.propagate("RegexError", "regular expression input is too large", span),
+            else => |failure| return self.regexSearchFailed(failure, span),
         };
         return self.ownStr(try output.toOwnedSlice());
     }
@@ -6389,8 +6393,8 @@ const Machine = struct {
         const fields = view.desc(view.desc(result_type).list).record;
         const list = try self.newList(&.{}, 0);
         errdefer self.release(.{ .list = list });
-        var all = search.compiled.findAll(&search.cache, text);
-        while (all.next() catch return self.propagate("RegexError", "regular expression input is too large", span)) |found| {
+        var all = search.findAll(text);
+        while (all.next() catch |err| return self.regexSearchFailed(err, span)) |found| {
             const matched = try self.ownStr(try self.heap.dupe(u8, text[found.start..found.end]));
             defer self.release(matched);
             const values = [_]Slot{ .{ .int = @intCast(found.end) }, .{ .int = @intCast(found.start) }, matched };
