@@ -258,9 +258,19 @@ fn assignmentFree(e: *const ast.Expr) bool {
         .variant_payload => |v| argumentsAssignmentFree(v.args, v.named),
         .list => |items| argumentsAssignmentFree(items, &.{}),
         .index => |i| assignmentFree(i.target) and assignmentFree(i.index),
+        .slice => |s| assignmentFree(s.target) and (s.start == null or assignmentFree(s.start.?)) and (s.end == null or assignmentFree(s.end.?)),
         .field => |f| assignmentFree(f.target),
+        .record => |fields| for (fields) |field| {
+            if (!assignmentFree(field.value)) break false;
+        } else true,
+        .if_expr => |branch| assignmentFree(branch.cond) and blockAssignmentFree(branch.then) and blockAssignmentFree(branch.otherwise),
         else => false,
     };
+}
+
+fn blockAssignmentFree(block: *const ast.Block) bool {
+    for (block.stmts) |statement| if (statement.kind != .expr or !assignmentFree(statement.kind.expr)) return false;
+    return true;
 }
 
 fn argumentsAssignmentFree(positional: []const *ast.Expr, named: []const ast.NamedArg) bool {

@@ -12678,9 +12678,11 @@ test "chained map updates change only the chain's own map" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
-test "a loop of chained map updates on a local does not copy the map" {
+test "a loop that updates a local map from slices, records, branches and chains does not copy it" {
     for ([_][]const u8{
         "Map[Bool]|x = x.set(f\"{i}\", true).set(f\"{i}/\", true)",
+        "Map[Bool]|let k = f\"a/{i}\".split(\"/\"); x = x.set(k[1..].join(\"/\"), if i > 5 { true } else { false })",
+        "Map[{n: Int}]|x = x.set(f\"{i}\", {n: i})",
         "Map[List[Int]]|let k = f\"{i}\"; x = x.push(k, 1).push(k, i).push(k + \"/\", 2)",
     }) |update| {
         const split = std.mem.indexOfScalar(u8, update, '|').?;
