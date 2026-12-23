@@ -1233,33 +1233,13 @@ const Lowerer = struct {
         const result_type = self.typeOf(expression);
         const result = if (pipeline.stage == .each or consumer != null) ir.none else try self.temp(result_type);
         const count_suffix = pipeline.suffix == .count;
-        const list_result = if (count_suffix) blk: {
-            if (pipeline.stage == .where or pipeline.stage == .tee) {
-                const binding = self.facts.map_pipelines.get(last.id).?.item;
-                break :blk try self.temp(self.shapeListType(self.slots.items[binding]));
-            }
-            const item_ty = blk2: {
-                const tail = pipeline.body.stmts[pipeline.body.stmts.len - 1];
-                break :blk2 if (tail.kind == .expr) self.typeOf(tail.kind.expr) else self.slots.items[item];
-            };
-            var list_ty: ir.Type = .poison;
-            for (self.facts.table.view().descs, 0..) |desc, i| {
-                const matches = switch (desc) {
-                    .list => |element| element == item_ty,
-                    else => false,
-                };
-                if (matches) {
-                    list_ty = @enumFromInt(i);
-                    break;
-                }
-            }
-            break :blk try self.temp(list_ty);
-        } else result;
         const stop_on = pipeline.stage.stopOn();
         if (stop_on) |value| {
             try self.emit(.{ .op = .const_bool, .a = result, .b = @intFromBool(!value) });
-        } else if (list_result != ir.none) {
-            try self.emit(.{ .op = .list_new, .a = list_result, .b = try self.list(&.{}) });
+        } else if (count_suffix) {
+            try self.copyInto(result, try self.constInt(0));
+        } else if (result != ir.none) {
+            try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
         }
         if (!streaming and range == null) {
             try self.emit(.{ .op = .list_len, .a = limit, .b = source });
@@ -1317,7 +1297,7 @@ const Lowerer = struct {
             try self.copyInto(item, step.item);
             break :blk step.end_branch;
         } else blk: {
-            if (range != null) try self.copyInto(item, cursor) else try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = cursor, .span = where });
+            if (range != null) try self.copyInto(item, cursor) else try self.loopItem(item, source, cursor, where);
             break :blk ir.none;
         };
         const Skip = struct { branch: u32, depth: usize };
@@ -1417,10 +1397,16 @@ const Lowerer = struct {
             consumer_loop = self.loops.pop();
             for (consumer_loop.?.continues.items) |at| self.patchTarget(at, self.here());
         }
-        if (stop_on == null and list_result != ir.none) {
+        if (count_suffix) {
             if (pipeline.stage == .flat_map and take_count == null) {
-                try self.emit(.{ .op = .list_extend, .a = list_result, .b = value });
-            } else try self.appendPipelineItem(list_result, value);
+                const produced_items = try self.temp(.int);
+                try self.emit(.{ .op = .list_len, .a = produced_items, .b = value });
+                try self.emit(.{ .op = .add, .a = result, .b = result, .c = produced_items, .span = where });
+            } else try self.emit(.{ .op = .inc, .a = result, .b = result, .span = where });
+        } else if (stop_on == null and result != ir.none) {
+            if (pipeline.stage == .flat_map and take_count == null) {
+                try self.emit(.{ .op = .list_extend, .a = result, .b = value });
+            } else try self.appendPipelineItem(result, value);
         }
         const matched = if (self.facts.map_pipelines.get(last.id).?.mode == .first_match) blk: {
             const exit = self.here();
@@ -1465,9 +1451,6 @@ const Lowerer = struct {
         if (pipeline.suffix == .sort) {
             const sort = pipeline.suffix.sort;
             try self.sortList(result, sort.descending, try self.span(sort.span));
-        }
-        if (count_suffix) {
-            try self.emit(.{ .op = .list_len, .a = result, .b = list_result, .span = try self.span(expression.span) });
         }
         return result;
     }
@@ -2668,12 +2651,20 @@ const Lowerer = struct {
         const values = try self.arena.dupe(u32, try self.arguments(positional, named, plan));
         const dst = try self.temp(self.typeOf(e));
         for (values, fields) |*value, field| {
-            if (field.ty != .uint or self.slots.items[value.*] != .int) continue;
+            const view = self.facts.table.view();
+            const held = self.slots.items[value.*];
+            const wanted = view.present(field.ty);
+            const nested = held != field.ty and view.recordUintConvertible(held, wanted);
+            if (!nested and (wanted != .uint or held != .int)) continue;
             const name = switch (e.kind) {
                 .call => |call| call.callee,
                 .method => |method| method.name,
                 else => unreachable,
             };
+            if (nested) {
+                value.* = try self.convertRecordUint(value.*, wanted, e.span, try std.fmt.allocPrint(self.arena, "value violates UInt constraint in {s}", .{name}));
+                continue;
+            }
             const message = try self.string(try std.fmt.allocPrint(self.arena, "value violates UInt constraint in {s}", .{name}));
             const converted = try self.temp(.uint);
             try self.emit(.{ .op = .require_uint, .a = converted, .b = value.*, .c = message + 2, .span = try self.span(e.span) });
@@ -2952,6 +2943,22 @@ const Lowerer = struct {
 
     fn constInt(self: *Lowerer, value: i64) Error!u32 {
         return self.integerLiteral(.int, value);
+    }
+
+    /// A value on its way into a list or queue, with its integers checked
+    /// where the item type asks for UInt.
+    fn pushedItem(self: *Lowerer, argument: *const ast.Expr, wanted: ir.Type) Error!u32 {
+        const item = try self.dataExpr(argument);
+        const view = self.facts.table.view();
+        if (view.present(wanted) == .uint and self.slots.items[item] == .int) {
+            const converted = try self.temp(.uint);
+            const message = try self.string("value violates UInt constraint in UInt");
+            try self.emit(.{ .op = .require_uint, .a = converted, .b = item, .c = message + 2, .span = try self.span(argument.span) });
+            return converted;
+        }
+        if (self.slots.items[item] != wanted and view.recordUintConvertible(self.slots.items[item], wanted))
+            return self.convertRecordUint(item, wanted, argument.span, "value violates UInt constraint in List[Record]");
+        return item;
     }
 
     fn integerLiteral(self: *Lowerer, ty: ir.Type, value: i64) Error!u32 {
@@ -3792,7 +3799,7 @@ const Lowerer = struct {
                     .record => try self.temp(self.facts.table.item(self.slots.items[source.list])),
                 };
                 switch (source) {
-                    .list => |list_slot| try self.emit(.{ .op = .list_get, .a = item, .b = list_slot, .c = cursor, .span = iterable_span }),
+                    .list => |list_slot| try self.loopItem(item, list_slot, cursor, iterable_span),
                     .bytes => |bytes| try self.emit(.{ .op = .bytes_get, .a = item, .b = bytes, .c = cursor, .span = iterable_span }),
                     .text => |text| try self.emit(.{ .op = .str_scalar_at, .a = item, .b = text, .c = cursor, .span = iterable_span }),
                     .range => try self.copyInto(item, cursor),
@@ -6198,7 +6205,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (method_builtin == .stream_push) {
-                    const item = try self.expr(m.args[0]);
+                    const item = try self.pushedItem(m.args[0], self.facts.table.desc(self.slots.items[receiver]).stream);
                     try self.emit(.{ .op = .stream_push, .a = receiver, .b = item, .span = try self.span(e.span) });
                     return ir.none;
                 }
@@ -6245,17 +6252,7 @@ const Lowerer = struct {
                 if (method_builtin == .list_push) {
                     const ty = self.typeOf(e);
                     const argument = if (m.args.len == 1) m.args[0] else m.named[0].value;
-                    var item = try self.dataExpr(argument);
-                    const view = self.facts.table.view();
-                    const wanted_item = view.item(ty);
-                    if (view.present(wanted_item) == .uint and self.slots.items[item] == .int) {
-                        const converted = try self.temp(.uint);
-                        const message = try self.string("value violates UInt constraint in UInt");
-                        try self.emit(.{ .op = .require_uint, .a = converted, .b = item, .c = message + 2, .span = try self.span(argument.span) });
-                        item = converted;
-                    } else if (self.slots.items[item] != wanted_item and view.recordUintConvertible(self.slots.items[item], wanted_item)) {
-                        item = try self.convertRecordUint(item, wanted_item, argument.span, "value violates UInt constraint in List[Record]");
-                    }
+                    const item = try self.pushedItem(argument, self.facts.table.view().item(ty));
                     const appended = try self.temp(ty);
                     try self.emit(.{ .op = .list_new, .a = appended, .b = try self.list(&.{item}) });
                     if (self.rebound(e, checked_receiver, receiver, existing_slots)) |ref|
@@ -7000,6 +6997,15 @@ const Lowerer = struct {
         const dst = try self.temp(ty);
         try self.emit(.{ .op = .any_require, .a = dst, .b = input, .c = @intFromEnum(mode), .d = if (returns_result) ir.none else ir.schema_unwrapped, .span = try self.spanPair(method_span, use_span) });
         return dst;
+    }
+
+    /// An inferred parameter's list can hold the plain type where the loop
+    /// variable was inferred to be optional.
+    fn loopItem(self: *Lowerer, dst: u32, items: u32, index: u32, where: u32) Error!void {
+        const held = self.facts.table.item(self.slots.items[items]);
+        const item = if (held == self.slots.items[dst]) dst else try self.temp(held);
+        try self.emit(.{ .op = .list_get, .a = item, .b = items, .c = index, .span = where });
+        if (item != dst) try self.copyInto(dst, item);
     }
 
     fn copyInto(self: *Lowerer, dst: u32, src: u32) Error!void {

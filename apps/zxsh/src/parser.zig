@@ -6426,7 +6426,22 @@ const Parser = struct {
                     lhs = table;
                     continue;
                 }
-                if (try self.extendValuePipeline(lhs, operator)) continue;
+                if (try self.extendValuePipeline(lhs, operator)) {
+                    if (lhs.kind.pipeline.suffix == .count) lhs = try self.stagePropagation(lhs);
+                    continue;
+                }
+                if (self.isIdent("count")) {
+                    var following = self.lex;
+                    if (following.next().tag != .lbrace) {
+                        const name = self.tok.span;
+                        self.advance();
+                        lhs = try self.newExpr(lhs.span.join(name), .{ .method = .{
+                            .receiver = lhs, .name = "len", .name_span = name, .args = &.{}, .pipeline_count = true,
+                        } });
+                        lhs = try self.stagePropagation(lhs);
+                        continue;
+                    }
+                }
                 if (try self.parseSortStage(lhs, operator)) |sorted| {
                     lhs = try self.stagePropagation(sorted);
                     continue;
