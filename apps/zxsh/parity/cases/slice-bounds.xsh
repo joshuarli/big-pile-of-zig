@@ -19,6 +19,12 @@ assert text[..-99] == ""
 assert text[minimum..maximum] == text
 assert text[maximum..minimum] == ""
 assert text[1..5][1..-1] == "🦀e"
+let long = "a line of plain text longer than one block, then é漢🦎 and é漢🦎 again, and plain text after it"
+assert long[49..52] == "é漢🦎"
+assert long[50..99999] == long[50..]
+assert long[-40..-28] == long[long.count_chars() - 40..long.count_chars() - 28]
+assert long[..-42] == long[..49]
+assert long[-42..52] == "é漢🦎"
 let data = b"a\0\xffbcd"
 assert data[1..3] == b"\0\xff"
 assert data[..2] == b"a\0"

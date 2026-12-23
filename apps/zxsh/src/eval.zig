@@ -25325,29 +25325,14 @@ const Machine = struct {
                             const result = try self.newList(&.{items[start..end]}, 0);
                             self.store(&s[inst.a], .{ .list = result });
                         },
-                        .str, .bytes => |text| {
-                            const is_text = value == .str;
-                            var count: usize = 0;
-                            if (is_text) {
-                                for (text.bytes) |byte| if (byte & 0xc0 != 0x80) { count += 1; };
-                            } else count = text.bytes.len;
-                            const start = if (start_offset) |offset| sliceOffset(count, offset) else 0;
-                            const end = @max(start, if (end_offset) |offset| sliceOffset(count, offset) else count);
-                            var byte_start = start;
-                            var byte_end = end;
-                            if (is_text) {
-                                byte_start = 0;
-                                var position: usize = 0;
-                                while (position < start) : (position += 1) {
-                                    byte_start += std.unicode.utf8ByteSequenceLength(text.bytes[byte_start]) catch unreachable;
-                                }
-                                byte_end = byte_start;
-                                while (position < end) : (position += 1) {
-                                    byte_end += std.unicode.utf8ByteSequenceLength(text.bytes[byte_end]) catch unreachable;
-                                }
-                            }
-                            const result: Str = .{ .bytes = text.bytes[byte_start..byte_end], .obj = if (is_text) share(value).str.obj else share(value).bytes.obj };
-                            self.store(&s[inst.a], if (is_text) .{ .str = result } else .{ .bytes = result });
+                        .str => |text| {
+                            const range = textRange(text.bytes, start_offset, end_offset);
+                            self.store(&s[inst.a], .{ .str = .{ .bytes = text.bytes[range[0]..range[1]], .obj = share(value).str.obj } });
+                        },
+                        .bytes => |bytes| {
+                            const start = if (start_offset) |offset| sliceOffset(bytes.bytes.len, offset) else 0;
+                            const end = @max(start, if (end_offset) |offset| sliceOffset(bytes.bytes.len, offset) else bytes.bytes.len);
+                            self.store(&s[inst.a], .{ .bytes = .{ .bytes = bytes.bytes[start..end], .obj = share(value).bytes.obj } });
                         },
                         else => unreachable,
                     }
@@ -30558,6 +30543,43 @@ fn sliceOffset(length: usize, offset: i64) usize {
     if (offset >= 0) return @intCast(@min(@as(u64, @intCast(offset)), length));
     const magnitude: u64 = @intCast(-(@as(i128, offset)));
     return if (magnitude >= length) 0 else length - @as(usize, @intCast(magnitude));
+}
+
+/// The bytes that `text[start..end]` selects by characters. An offset past either end stops there, a
+/// negative one counts from the end, and an end before the start selects nothing. A loop that takes
+/// one character at a time asks this for every character, so it reads no more text than it needs.
+fn textRange(text: []const u8, start: ?i64, end: ?i64) [2]usize {
+    const from = textOffset(text, start orelse 0);
+    const last = end orelse return .{ from, text.len };
+    const first = start orelse 0;
+    if (first < 0 or last < 0) return .{ from, @max(from, textOffset(text, last)) };
+    if (last <= first) return .{ from, from };
+    return .{ from, from + source_mod.scalarOffset(text[from..], @intCast(last - first)) };
+}
+
+fn textOffset(text: []const u8, offset: i64) usize {
+    if (offset >= 0) return source_mod.scalarOffset(text, @intCast(offset));
+    return source_mod.scalarOffsetFromEnd(text, @intCast(@abs(offset)));
+}
+
+test "text slices select the characters their clamped offsets name" {
+    const texts = [_][]const u8{ "", "a", "plain", "é", "aéb漢c🦎d", "🦎🦎", "a line of plain text longer than a vector, then é漢🦎 and more plain text after them" };
+    const least = std.math.minInt(i64);
+    const most = std.math.maxInt(i64);
+    const offsets = [_]?i64{ null, 0, 1, 2, 3, 5, 7, 40, 60, 90, most - 1, most, -1, -2, -3, -7, -40, -90, least + 1, least };
+    for (texts) |text| {
+        const count = source_mod.scalarCount(text);
+        for (offsets) |start| for (offsets) |end| {
+            const first = if (start) |offset| sliceOffset(count, offset) else 0;
+            const last = @max(first, if (end) |offset| sliceOffset(count, offset) else count);
+            var position: usize = 0;
+            var from: usize = 0;
+            while (position < first) : (position += 1) from += try std.unicode.utf8ByteSequenceLength(text[from]);
+            var to = from;
+            while (position < last) : (position += 1) to += try std.unicode.utf8ByteSequenceLength(text[to]);
+            try std.testing.expectEqual([2]usize{ from, to }, textRange(text, start, end));
+        };
+    }
 }
 
 fn textBoundary(text: []const u8, offset: usize) bool {

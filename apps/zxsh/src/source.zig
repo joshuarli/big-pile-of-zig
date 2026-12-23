@@ -161,6 +161,99 @@ pub fn scalarCount(bytes: []const u8) usize {
     return count;
 }
 
+const Block = @Vector(std.simd.suggestVectorLength(u8) orelse 16, u8);
+const block_len = @typeInfo(Block).vector.len;
+const BlockMask = @Int(.unsigned, block_len);
+
+/// A bit for each byte of the block that starts a scalar.
+fn scalarStarts(bytes: *const [block_len]u8) BlockMask {
+    const block: Block = bytes.*;
+    return @bitCast((block & @as(Block, @splat(0xC0))) != @as(Block, @splat(0x80)));
+}
+
+/// The byte offset of scalar `index` of valid UTF-8, or the length when it has no such scalar.
+/// Reads no further than that scalar's block.
+pub fn scalarOffset(bytes: []const u8, index: usize) usize {
+    var remaining = index;
+    var offset: usize = 0;
+    while (bytes.len - offset >= block_len) : (offset += block_len) {
+        var starts = scalarStarts(bytes[offset..][0..block_len]);
+        const count = @popCount(starts);
+        if (count <= remaining) {
+            remaining -= count;
+            continue;
+        }
+        while (remaining != 0) : (remaining -= 1) starts &= starts - 1;
+        return offset + @ctz(starts);
+    }
+    while (offset < bytes.len) : (offset += 1) {
+        if (bytes[offset] & 0xC0 == 0x80) continue;
+        if (remaining == 0) return offset;
+        remaining -= 1;
+    }
+    return bytes.len;
+}
+
+/// The byte offset of the scalar with `count` scalars from it to the end of valid UTF-8, or 0 when
+/// there are fewer.
+pub fn scalarOffsetFromEnd(bytes: []const u8, count: usize) usize {
+    if (count == 0) return bytes.len;
+    var remaining = count;
+    var offset = bytes.len;
+    while (offset >= block_len) {
+        offset -= block_len;
+        var starts = scalarStarts(bytes[offset..][0..block_len]);
+        const found = @popCount(starts);
+        if (found < remaining) {
+            remaining -= found;
+            continue;
+        }
+        // The scalar has `remaining - 1` later starts in this block.
+        for (0..found - remaining) |_| starts &= starts - 1;
+        return offset + @ctz(starts);
+    }
+    while (offset != 0) {
+        offset -= 1;
+        if (bytes[offset] & 0xC0 == 0x80) continue;
+        remaining -= 1;
+        if (remaining == 0) return offset;
+    }
+    return 0;
+}
+
+test "scalar offsets agree with decoding from either end" {
+    const pieces = [_][]const u8{ "a", "\n", "é", "漢", "🦎", "plain ascii text of some length", "éééééééééé" };
+    var random_state: std.Random.DefaultPrng = .init(7);
+    const random = random_state.random();
+    var buffer: [512]u8 = undefined;
+    var offsets: [buffer.len + 1]usize = undefined;
+    for (0..400) |_| {
+        const wanted = random.uintAtMost(usize, 200);
+        var len: usize = 0;
+        while (len < wanted) {
+            const piece = pieces[random.uintLessThan(usize, pieces.len)];
+            @memcpy(buffer[len..][0..piece.len], piece);
+            len += piece.len;
+        }
+        const text = buffer[0..len];
+        var count: usize = 0;
+        var offset: usize = 0;
+        while (offset < len) : (count += 1) {
+            offsets[count] = offset;
+            offset += try std.unicode.utf8ByteSequenceLength(text[offset]);
+        }
+        offsets[count] = len;
+        for (offsets[0 .. count + 1], 0..) |expected, index| {
+            try std.testing.expectEqual(expected, scalarOffset(text, index));
+            try std.testing.expectEqual(expected, scalarOffsetFromEnd(text, count - index));
+        }
+        for ([_]usize{ count + 1, count + block_len, std.math.maxInt(usize) }) |beyond| {
+            try std.testing.expectEqual(len, scalarOffset(text, beyond));
+            try std.testing.expectEqual(0, scalarOffsetFromEnd(text, beyond));
+        }
+    }
+}
+
 pub fn invalidUtf8Offset(data: []const u8) usize {
     var index: usize = 0;
     while (index < data.len) {

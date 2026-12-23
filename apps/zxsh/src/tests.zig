@@ -2333,6 +2333,7 @@ test {
     // The linked C objects need the Zig shims even when no eval tests are selected.
     _ = @import("posix-regex");
     _ = @import("archive_list.zig");
+    _ = @import("source.zig");
     _ = @import("host_bytes.zig");
     _ = @import("archive_create.zig");
     _ = @import("archive_extract.zig");
