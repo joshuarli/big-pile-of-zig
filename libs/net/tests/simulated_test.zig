@@ -1,5 +1,6 @@
 //! The runtime and `tcp.Pipeline` on Marionette's simulated network, with lost
-//! packets and varied delay. The code under test is the package's own,
+//! packets, varied delay, a server that sometimes hangs up early and a port that
+//! nobody listens on. The code under test is the package's own,
 //! unchanged, on the `std.Io` that the simulator provides.
 //!
 //! The build compiles this file twice. The second time, `net` is a copy with
@@ -14,9 +15,21 @@ const testing = std.testing;
 
 const ms = std.time.ns_per_ms;
 const seeds = 300;
-/// One deadline per operation: some end before the server can answer.
-const deadlines_ms = [_]i64{ 12, 24, 40 };
-const operations = deadlines_ms.len;
+const server_port = 7000;
+const closed_port = 7001;
+/// Some deadlines end before the server can answer. The test waits in this
+/// order, so each deadline must be no earlier than the one before.
+const cases = [_]struct { port: u16, deadline_ms: i64 }{
+    .{ .port = server_port, .deadline_ms = 12 },
+    .{ .port = server_port, .deadline_ms = 24 },
+    .{ .port = closed_port, .deadline_ms = 24 },
+    .{ .port = server_port, .deadline_ms = 40 },
+};
+const operations = cases.len;
+/// Every way that an operation here may end.
+const outcomes = [_][]const u8{
+    "ok", "OperationTimedOut", "ConnectFailed", "HandshakeFailed", "TransferFailed",
+};
 const greeting = 1;
 const reply = 2;
 const line = "payload from the simulated server";
@@ -44,7 +57,7 @@ const App = struct {
             try control.network.setLossiness(.{ .drop_rate = .percent(5) });
         }
 
-        var listener = try mar.AnyNetworkControl.hostIp4(0, 7000).listen(server_io, .{});
+        var listener = try mar.AnyNetworkControl.hostIp4(0, server_port).listen(server_io, .{});
         var server = try server_io.concurrent(serve, .{ server_io, &listener });
         var client = try client_io.concurrent(run, .{ &case.app, client_io });
         const outcome = client.await(client_io);
@@ -56,17 +69,17 @@ const App = struct {
     }
 
     fn run(app: *App, io: Io) anyerror!void {
-        var runtime: net.runtime.Runtime = .init(testing.allocator, .{ .max_active = 2, .max_pending = 1 });
+        var runtime: net.runtime.Runtime = .init(testing.allocator, .{ .max_active = 3, .max_pending = 1 });
         defer runtime.deinit(io);
 
         var buffers: [operations][3][64]u8 = undefined;
         var pipelines: [operations]net.tcp.Pipeline = undefined;
         var handles: [operations]net.runtime.Handle = undefined;
         const started = Io.Clock.awake.now(io);
-        for (&pipelines, &handles, &buffers, deadlines_ms) |*pipeline, *handle, *buffer, deadline_ms| {
+        for (&pipelines, &handles, &buffers, cases) |*pipeline, *handle, *buffer, planned| {
             pipeline.* = .{
                 .host = "10.0.0.1",
-                .port = 7000,
+                .port = planned.port,
                 .read_buffer = &buffer[0],
                 .write_buffer = &buffer[1],
                 .line_buffer = &buffer[2],
@@ -74,15 +87,15 @@ const App = struct {
                 .expected = reply,
             };
             handle.* = try runtime.submit(io, pipeline.steps(), .{ .duration = .{
-                .raw = .fromMilliseconds(deadline_ms),
+                .raw = .fromMilliseconds(planned.deadline_ms),
                 .clock = .awake,
             } });
         }
-        for (&pipelines, handles, deadlines_ms, 0..) |*pipeline, handle, deadline_ms, i| {
+        for (&pipelines, handles, cases, 0..) |*pipeline, handle, planned, i| {
             app.results[i] = runtime.wait(io, handle);
             if (pipeline.received) |text| app.received[i] = std.mem.eql(u8, text, line);
             const elapsed = started.durationTo(Io.Clock.awake.now(io));
-            if (elapsed.nanoseconds > deadline_ms * ms) return error.FinishedAfterItsDeadline;
+            if (elapsed.nanoseconds > planned.deadline_ms * ms) return error.FinishedAfterItsDeadline;
         }
         for (handles) |handle| {
             if (!runtime.retire(io, handle)) return error.HandleLost;
@@ -106,6 +119,10 @@ const App = struct {
 
     fn answer(io: Io, stream: Io.net.Stream) void {
         defer stream.close(io);
+        // The simulator records this draw, so a replay makes the same one.
+        var draw: [1]u8 = .{0xff};
+        if (Harness.input().faulty) io.random(&draw);
+        if (draw[0] < 32) return;
         var byte: [1]u8 = undefined;
         var into = [_][]u8{&byte};
         const count = stream.read(io, &into) catch return;
@@ -113,23 +130,29 @@ const App = struct {
         var buffer: [64]u8 = undefined;
         var writer = stream.writer(io, &buffer);
         writer.interface.writeByte(reply) catch return;
-        writer.interface.writeAll(line ++ "\n") catch return;
+        const cut_short = draw[0] < 64;
+        writer.interface.writeAll(if (cut_short) line[0..4] else line ++ "\n") catch return;
         writer.interface.flush() catch return;
+        if (cut_short) return;
         _ = stream.read(io, &into) catch return;
     }
 
     fn consistent(case: *const Case) !void {
-        for (case.app.results) |result| {
-            case.env().record("net.operation result={s}", .{@tagName(result)});
+        for (case.app.results, case.app.received, cases) |result, received, planned| {
+            const name = switch (result) {
+                .pending => return error.NoResult,
+                .ok => "ok",
+                .failed => |err| @errorName(err),
+            };
+            case.env().record("net.operation result={s}", .{name});
+            for (outcomes) |known| {
+                if (std.mem.eql(u8, known, name)) break;
+            } else return error.UnexpectedOutcome;
+            if (result == .ok) {
+                if (!received) return error.SucceededWithoutTheLine;
+                if (planned.port == closed_port) return error.ReachedAClosedPort;
+            }
         }
-        for (case.app.results, case.app.received) |result, received| switch (result) {
-            .pending => return error.NoResult,
-            .ok => if (!received) return error.SucceededWithoutTheLine,
-            .failed => |err| switch (err) {
-                error.OperationTimedOut, error.ConnectFailed, error.HandshakeFailed, error.TransferFailed => {},
-                else => return err,
-            },
-        };
     }
 
     const Harness = mar.Harness(.{
@@ -173,7 +196,7 @@ test {
 
 const ProductionTests = struct {
     test "every operation ends once, in time, and closes its connection" {
-        var succeeded: usize = 0;
+        var seen: [outcomes.len]usize = @splat(0);
         for (0..seeds) |seed| {
             var report = try runSeed(seed, true);
             defer report.deinit();
@@ -181,12 +204,19 @@ const ProductionTests = struct {
                 report.failed.print();
                 return error.SimulatedRunFailed;
             }
-            succeeded += std.mem.count(u8, report.passed.trace, "net.operation result=ok");
+            for (&seen, outcomes) |*count, name| {
+                var buffer: [64]u8 = undefined;
+                const event = try std.fmt.bufPrint(&buffer, "net.operation result={s}\n", .{name});
+                count.* += std.mem.count(u8, report.passed.trace, event);
+            }
             if (seed == 0) try expectExactReplay(&report);
         }
-        // Both outcomes must be common, or the checks above say little.
-        try testing.expect(succeeded > seeds / 2);
-        try testing.expect(succeeded < seeds * operations - seeds / 2);
+        // A check on an outcome that never happens would say nothing.
+        for (seen, outcomes) |count, name| {
+            if (count >= 10) continue;
+            std.debug.print("only {d} operations ended with {s}\n", .{ count, name });
+            return error.OutcomeTooRare;
+        }
     }
 };
 
