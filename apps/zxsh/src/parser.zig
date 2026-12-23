@@ -6233,7 +6233,14 @@ const Parser = struct {
         self.advance();
         self.advance();
         var end = start;
-        const key = try self.parseKeyCallback(null, start, pipe, &end);
+        const named = if (self.tok.tag == .lparen) blk: {
+            const args = try self.parseArgs(start);
+            end = args.close;
+            if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind != .named_spread) break :blk args.positional[0];
+            if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "block")) break :blk args.named[0].value;
+            return self.unsupported(pipe, "the `|>` operator");
+        } else null;
+        const key = try self.parseKeyCallback(named, start, pipe, &end);
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
         return self.newExpr(source.span.join(end), .{ .key_pipeline = .{
             .source = source, .stage = start.join(end), .key = key, .operator = operator,

@@ -10881,10 +10881,27 @@ const Machine = struct {
         if (netField(record, "ca_certificate")) |value| options.ca_certificate = try self.netPath(scratch, value, "ca_certificate", span);
         options.cert_file = self.activeEnv().get("SSL_CERT_FILE");
         options.cert_dir = self.activeEnv().get("SSL_CERT_DIR");
-        if (self.parallel_worker != null and options.tls_verify and (options.ca_certificate != null or options.cert_file != null or options.cert_dir != null)) {
-            return self.fail(.{ .dynamic_unsupported = .{ .message = "custom trust paths in a parallel network request are not supported by zxsh yet", .span = span } });
+        if (self.parallel_worker != null and options.tls_verify and try trustPathMayBlock(scratch, options)) {
+            return self.fail(.{ .dynamic_unsupported = .{ .message = "trust paths that are not files in a parallel network request are not supported by zxsh yet", .span = span } });
         }
         return options;
+    }
+
+    /// A worker can't be stopped while it opens a FIFO or a device. A regular
+    /// file, a directory and a missing path answer at once.
+    fn trustPathMayBlock(scratch: std.mem.Allocator, options: host_http.CallOptions) error{OutOfMemory}!bool {
+        var paths: std.ArrayList([]const u8) = .empty;
+        if (options.ca_certificate) |path| try paths.append(scratch, path);
+        if (options.cert_file) |path| try paths.append(scratch, path);
+        if (options.cert_dir) |listed| {
+            var directories = std.mem.splitScalar(u8, listed, ':');
+            while (directories.next()) |path| try paths.append(scratch, path);
+        }
+        for (paths.items) |path| switch (host_stat.at(std.c.AT.FDCWD, try scratch.dupeSentinel(u8, path, 0), true)) {
+            .stat => |info| if (!std.posix.S.ISREG(info.mode) and !std.posix.S.ISDIR(info.mode)) return true,
+            .errno => {},
+        };
+        return false;
     }
 
     const NetPlan = union(enum) { request: host_http.Request, refused: host_http.Failure };

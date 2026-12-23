@@ -13472,19 +13472,24 @@ test "parallel downloads refuse direct writes before transfer" {
     try testing.expectEqual(@as(usize, 0), ran.stats.live_bytes);
 }
 
-test "parallel requests refuse custom trust paths before opening them" {
+test "parallel requests refuse a trust path that could block before opening it" {
     if (@import("builtin").os.tag != .linux or !@import("builtin").abi.isMusl()) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", state.allocator());
+    const fifo = try std.fs.path.joinZ(state.allocator(), &.{ directory, "roots" });
+    try testing.expectEqual(@as(usize, 0), std.os.linux.mknodat(std.os.linux.AT.FDCWD, fifo, std.os.linux.S.IFIFO | 0o600, 0));
     const ran = try runCounted(state.allocator(),
         \\let rows = ["a", "b"] |> par-map(jobs: 2) { |item|
         \\  let reply = net.request({method: "GET", url: f"http://127.0.0.1:1/{item}"})?
         \\  reply.body
         \\} |> collect()
         \\
-    , &.{.{ "SSL_CERT_FILE", "unavailable" }});
+    , &.{.{ "SSL_CERT_FILE", fifo }});
     try testing.expectEqual(@as(u8, 2), ran.status);
-    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: custom trust paths") != null);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: trust paths that are not files") != null);
     try testing.expectEqual(@as(usize, 0), ran.stats.live_bytes);
 }
 
@@ -28364,5 +28369,68 @@ test "forms usr scripts use: nullable growing lists, computed defaults, error va
         const ran = try runCounted(arena, try std.fmt.allocPrint(arena, "print ${{\"a\".close_matches([\"a\"], {s}).len()}}\n", .{case[0]}), &.{});
         try testing.expectEqual(@as(u8, 3), ran.status);
         try testing.expect(std.mem.indexOf(u8, ran.stderr, case[1]) != null);
+    }
+}
+
+test "forms current Stuff scripts use: named key stages, empty lists in optional variables and open maps, if-let maps" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\type Crate = {name: Str, version: Str}
+        \\pure crate_key(crate: Crate) -> Str { f"{crate.name} {crate.version}" }
+        \\let crates = [Crate(name: "b", version: "1"), Crate(name: "a", version: "2"), Crate(name: "b", version: "1")]
+        \\for crate in crates |> unique-by(crate_key) |> sort-by .name |> collect() { print $crate.name }
+        \\let groups = crates |> group-by(block: crate_key)
+        \\print ${groups.len()}
+        \\
+        , .stdout = "a\nb\n2\n" },
+        .{ .source =
+        \\proc triage(compact: Bool) -> Result[List[Record]?] { var found: List[Record]? = null
+        \\  if compact and found == null { found = [] }
+        \\  Ok(found) }
+        \\print ${triage(true)? == null} ${triage(false)? == null}
+        \\
+        , .stdout = "false true\n" },
+        .{ .source =
+        \\let repository = "me/repo"
+        \\let checks: Map[Str, Any] = {[f"{repository}@1"]: {state: "passed", checks: []}, [repository]: [], n: 1}
+        \\print ${json.encode(checks)?}
+        \\
+        , .stdout = "{\"me/repo\":[],\"me/repo@1\":{\"checks\":[],\"state\":\"passed\"},\"n\":1}\n" },
+        .{ .source =
+        \\pure compiler(root: Str?) -> Map[Str] { if let found = root { {RUSTC: f"{found}/bin/rustc"} } else { {} } }
+        \\pure returned(root: Str?) -> Map[Str] { return if let found = root { {RUSTC: found} } else { {} } }
+        \\let toolchain: Str? = "/opt"
+        \\let chosen: Map[Str, Any] = if let root = toolchain { {root, extra: []} } else { {} }
+        \\var kept: Map[Str] = {}
+        \\kept = if let root = toolchain { {root} } else { {} }
+        \\print ${json.encode([compiler("/x"), compiler(null), returned("/y"), kept])?} ${json.encode(chosen)?}
+        \\
+        , .stdout = "[{\"RUSTC\":\"/x/bin/rustc\"},{},{\"RUSTC\":\"/y\"},{\"root\":\"/opt\"}] {\"extra\":[],\"root\":\"/opt\"}\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+    for ([_]struct { code: []const u8, source: []const u8 }{
+        .{ .code = "err[check.optional-method]", .source = "proc f() -> Result[List[Str]?] { Ok([\"a\"]) }\nprint ${f()?.len() ?? 9}\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "var paths: List[Path]? = null\npaths = [\"a/b\"]\nprint x\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "let root: Int? = 4\nlet m: Map[Str] = if let r = root { {a: r} } else { {} }\nprint x\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, ran.term);
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, case.code));
     }
 }

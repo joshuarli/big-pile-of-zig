@@ -8139,6 +8139,7 @@ const Checker = struct {
                     if (kind == .record_spread and self.facts.table.view().isOptional(ret)) break :blk try self.checkExprExpected(stmt.kind.expr, self.facts.table.view().present(ret));
                     const contextual = kind == .scalar_match or (kind == .method and ast.SchemaPolicy.fromMethod(kind.method.name) != null and self.isResultType(ret)) or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and (self.facts.table.view().isRecord(ret) or self.facts.table.view().isOptional(ret) or self.facts.table.view().isUnion(ret))) or
                         (kind == .if_expr and (ret == .any or self.facts.table.desc(ret) == .enumeration)) or
+                        ((kind == .if_expr or kind == .if_let_expr) and self.facts.table.desc(ret) == .map) or
                         ((kind == .record or kind == .record_spread or kind == .block) and opaqueRecordLiteralMessage(ret) != null) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
                     if (inferredRequire(stmt.kind.expr)) break :blk try self.checkExprExpected(stmt.kind.expr, return_item orelse ret);
@@ -8970,6 +8971,7 @@ const Checker = struct {
                         if (node.kind == .record_spread and self.facts.table.view().isOptional(self.ctx.ret)) break :blk try self.checkExprExpected(v, self.facts.table.view().present(self.ctx.ret));
                         const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isRecord(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret) or self.facts.table.view().isUnion(self.ctx.ret))) or
                             (node.kind == .if_expr and (self.ctx.ret == .any or self.facts.table.desc(self.ctx.ret) == .enumeration)) or
+                            ((node.kind == .if_expr or node.kind == .if_let_expr) and self.facts.table.desc(self.ctx.ret) == .map) or
                             ((node.kind == .record or node.kind == .record_spread or node.kind == .block) and opaqueRecordLiteralMessage(self.ctx.ret) != null) or
                             (node.kind == .@"try" and isErrorConstructor(unparen(node.kind.@"try"))) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
@@ -9694,12 +9696,18 @@ const Checker = struct {
         var expected: ?Type = null;
         if (target_type) |ty| {
             if (a.value.kind == .list or unparen(a.value).kind == .collect) {
-                const operand = if (a.op == .add and self.facts.table.desc(ty) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(ty)) else ty;
+                const operand = if (a.op == .add and self.facts.table.desc(ty) == .nonempty)
+                    try self.facts.table.list(self.arena, self.itemOf(ty))
+                else if (a.op == .set and a.value.kind == .list and a.value.kind.list.len == 0 and self.isList(self.facts.table.view().present(ty)))
+                    self.facts.table.view().present(ty)
+                else
+                    ty;
                 self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(operand)) try self.solver.substitute(operand, &.{}, &.{}) else operand;
             }
             const kind = unparen(a.value).kind;
             if (a.op == .set and self.setContext(ty) != null and (setFromEmptyList(a.value) or setConstructor(a.value) == .empty)) expected = ty;
             if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
+            if (a.op == .set and kind == .if_let_expr and self.facts.table.desc(ty) == .map) expected = ty;
             if (a.op == .set and kind == .if_expr and (ty == .any or self.facts.table.desc(ty) == .enumeration or self.facts.table.desc(ty) == .map or self.facts.table.view().isUnion(ty))) expected = ty;
             if (a.op == .set and (kind == .scalar_match or kind == .variant or kind == .variant_payload or (kind == .record_spread and (self.facts.table.view().isRecord(ty) or self.facts.table.desc(ty) == .map)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
             if (!self.facts.table.isOpen(ty) and self.storeInfersSchema(a.value)) expected = ty;
@@ -17302,6 +17310,9 @@ const Checker = struct {
             }
             if (expr.kind == .list or expr.kind == .map) self.list_expected = ty;
         }
+        const erased = expected != null and (expected.? == .any or expected.? == .erased_record);
+        if (erased) self.erased_record_literal_depth += 1;
+        defer if (erased) { self.erased_record_literal_depth -= 1; };
         return self.checkExprExpected(expr, expected);
     }
 
@@ -23687,7 +23698,8 @@ const Checker = struct {
                 };
             }
             const payload = try self.checkPropagationType(ty, e.span);
-            if (self.guarded_optional_receiver == e.id and self.facts.table.view().isOptional(payload)) {
+            const guarded = self.guarded_optional_receiver == e.id or (self.optional_record_receiver == e.id and e.guarded_method_span != null);
+            if (guarded and self.facts.table.view().isOptional(payload)) {
                 return self.rejectHeldOptional(e.guarded_method_span.?, "check.optional-method");
             }
             return payload;
@@ -24414,7 +24426,7 @@ const Checker = struct {
             return .unit;
         }
         const view = self.facts.table.view();
-        const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .enumeration or view.desc(ty) == .result or view.desc(ty) == .typed_result or
+        const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .map or view.desc(ty) == .enumeration or view.desc(ty) == .result or view.desc(ty) == .typed_result or
             (view.isRecord(ty) and (recordBlockMatches(branch.then, view, ty) or
                 (if (branch.otherwise) |other| recordBlockMatches(other, view, ty) else false) or (if (branch.otherwise) |other| spreadBlockTail(branch.then) and spreadBlockTail(other) else false))) or
             requiresTarget(branch.then) or (if (branch.otherwise) |other| requiresTarget(other) else false) or
@@ -24608,7 +24620,7 @@ const Checker = struct {
                 self.facts.funcs[function].guard_evidence_complete = false;
             };
             const view = self.facts.table.view();
-            const expected = if (contextual) |ty| if (ty.isScalar() or view.isOptional(ty) or view.isRecord(ty) or view.desc(ty) == .result or view.desc(ty) == .typed_result) ty else null else null;
+            const expected = if (contextual) |ty| if (ty.isScalar() or view.desc(ty) == .map or view.isOptional(ty) or view.isRecord(ty) or view.desc(ty) == .result or view.desc(ty) == .typed_result) ty else null else null;
             return self.checkIfLet(stmt, if (position == .proc_completion) .proc_completion else .value, expected);
         }
         const i = stmt.kind.@"if";
