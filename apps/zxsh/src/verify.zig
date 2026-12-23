@@ -241,7 +241,7 @@ fn refusalFrom(gpa: std.mem.Allocator, p: ir.Program, root: u32, seen: *std.Dyna
             .test_stop, .test_timeout, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .main_arity,
-            .pure_call, .run_stream, .tempdir_enter => return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
+            .pure_call, .run_stream => return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
             else => {},
         };
     }
@@ -935,7 +935,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
     if (f.worker_slots != null and ir.escapesWorker(inst)) return "a worker propagates control out of its callback";
     if (writes(inst)) |destination| {
         if (s.typeOf(destination)) |ty| if (s.table().desc(ty) == .nonempty) switch (inst.op) {
-            .list_new, .list_set, .list_nonempty, .copy, .load_global, .call, .field_get, .list_get, .list_index, .list_place_get, .result_value, .result_unwrap, .unwrap, .list_concat, .list_shuffle, .list_sort, .any_require, .map_get, .map_index => {},
+            .list_new, .list_set, .list_nonempty, .copy, .load_global, .call, .field_get, .error_field, .list_get, .list_index, .list_place_get, .result_value, .result_unwrap, .unwrap, .list_concat, .list_shuffle, .list_sort, .any_require, .map_get, .map_index => {},
             else => return "an operation cannot establish a NonEmpty value",
         };
     }
@@ -1000,7 +1000,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         .recovery_end => {},
         .resource_enter => {
             const ty = s.typeOf(inst.a) orelse return "bad resource entry";
-            if (pure or inst.span == ir.none or (ty != .sqlite_db and ty != .ssh_session and ty != .fs_root and ty != .fs_lock and ty != .tcp_listener and ty != .tcp_connection)) return "bad resource entry";
+            if (pure or inst.span == ir.none or (ty != .sqlite_db and ty != .ssh_session and ty != .fs_root and ty != .fs_lock and ty != .tcp_listener and ty != .tcp_connection and ty != .udp_socket)) return "bad resource entry";
         },
         .env_enter, .env_set => {
             const value = s.typeOf(inst.a) orelse return "bad environment scope";
@@ -1269,7 +1269,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const src = s.typeOf(inst.b) orelse return "bad Error operand";
             const dst = s.typeOf(inst.a) orelse return "bad Error errno projection";
             const view = s.table();
-            if (view.desc(src) != .failure or !view.isOptional(dst) or view.present(dst) != .int) return "bad Error errno projection";
+            const readable = view.desc(src) == .failure or view.desc(src) == .error_family;
+            if (!readable or !view.isOptional(dst) or view.present(dst) != .int) return "bad Error errno projection";
         },
         .failure_kind => {
             const src = s.typeOf(inst.b) orelse return "bad Error operand";

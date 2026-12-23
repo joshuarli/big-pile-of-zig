@@ -232,6 +232,7 @@ const Analyzer = struct {
                 .net_job_wait, .net_job_cancel => .{ .expression = method.receiver, .ty = .net_job },
                 .tcp_listener_close => .{ .expression = method.receiver, .ty = .tcp_listener },
                 .tcp_connection_close => .{ .expression = method.receiver, .ty = .tcp_connection },
+                .udp_close => .{ .expression = method.receiver, .ty = .udp_socket },
                 else => null,
             },
             else => null,
@@ -291,7 +292,7 @@ fn hasResources(facts: *const check.Facts) bool {
 
 fn tracks(ty: Type) bool {
     return switch (ty) {
-        .process_handle, .fs_root, .fs_lock, .sqlite_db, .ssh_session, .net_job, .tcp_listener, .tcp_connection => true,
+        .process_handle, .fs_root, .fs_lock, .sqlite_db, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket => true,
         else => false,
     };
 }

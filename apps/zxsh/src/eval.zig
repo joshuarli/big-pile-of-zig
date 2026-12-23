@@ -1317,6 +1317,8 @@ const ResultFailure = struct {
 const error_cause_depth_limit = 32;
 
 const TypedError = struct {
+    /// How many errors deep its fields go. Releasing and comparing recurse.
+    nesting: u8 = 0,
     refs: u32,
     family: ir.Type,
     variant: u32,
@@ -1709,6 +1711,7 @@ const Slot = union(enum) {
     net_job: *NetJobs.Job,
     tcp_listener: *Tcp,
     tcp_connection: *Tcp,
+    udp_socket: *Tcp,
     fs_root: *FsRoot,
     process_handle: *ProcessHandle,
     fs_lock: FsLock,
@@ -1743,9 +1746,33 @@ fn errorCarriesResource(typed: ?*TypedError, annotations: ?*FailureAnnotations) 
     return false;
 }
 
+const max_error_nesting = 64;
+
+/// How many errors deep `value` goes, itself included.
+fn errorNesting(value: Slot) u8 {
+    switch (value) {
+        .typed_error => |typed| return typed.nesting + 1,
+        .result_fail => |failure| {
+            const inner = if (failure.typed) |typed| typed.nesting else if (failure.typed_payload) |payload| errorNesting(payload) else 0;
+            return inner + 1;
+        },
+        .result_ok => |ok| return if (ok) |payload| errorNesting(payload.value) else 0,
+        .list, .map, .set => |list| return deepest(list.items.items),
+        .record => |record| return deepest(record.values),
+        .tag => |tag| return if (tag.payload) |payload| deepest(payload.items.items) else 0,
+        else => return 0,
+    }
+}
+
+fn deepest(values: []const Slot) u8 {
+    var most: u8 = 0;
+    for (values) |value| most = @max(most, errorNesting(value));
+    return most;
+}
+
 fn carriesResource(value: Slot) bool {
     const children = switch (value) {
-        .stream, .process_handle, .net_job, .tcp_listener, .tcp_connection => return true,
+        .stream, .process_handle, .net_job, .tcp_listener, .tcp_connection, .udp_socket => return true,
         .result_ok => |ok| return if (ok) |payload| carriesResource(payload.value) else false,
         .result_fail => |failure| {
             if (failure.typed_payload) |nested| if (carriesResource(nested)) return true;
@@ -1901,7 +1928,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -3087,6 +3114,7 @@ const WorkList = struct {
             .cwd = try arena.dupe(u8, parent.cwd), .process_cwd = parent.process_cwd,
             .inherited_deadline = if (parent.nearestWithin()) |scope| scope.when else null,
             .parallel_depth = parent.parallel_depth + 1,
+            .linux_fake = parent.linux_fake, .unix_fake = parent.unix_fake,
         };
         item.snapshot = .{ .arena = arena, .heap = arena, .host = parent.host, .p = parent.p };
         const snapshot = &item.snapshot;
@@ -3126,8 +3154,10 @@ const WorkList = struct {
 
     fn close(work: *WorkList, parent: *Machine) void {
         if (!work.finishes) for (work.running.items) |item| item.stage.stop.canceled.store(true, .release);
+        // An item that ends links itself to the one that ended before it, so all
+        // of them end before any is freed.
+        for (work.running.items) |item| item.thread.join();
         for (work.running.items) |item| {
-            item.thread.join();
             item.keepOutput(parent);
             item.destroy(parent);
         }
@@ -3354,7 +3384,7 @@ const Machine = struct {
             .database => |db| db.refs += 1,
             .ssh_session => |session| _ = session.refs.fetchAdd(1, .monotonic),
             .net_job => |job| job.refs += 1,
-            .tcp_listener, .tcp_connection => |socket| socket.refs += 1,
+            .tcp_listener, .tcp_connection, .udp_socket => |socket| socket.refs += 1,
             .fs_root => |root| root.refs += 1,
             .process_handle => |handle| handle.refs += 1,
             .fs_lock => |lock| if (lock.path.obj) |path| { path.refs += 1; },
@@ -3411,7 +3441,7 @@ const Machine = struct {
                     self.dropHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), 150);
                 },
                 .net_job => |job| self.dropNetJob(job),
-                .tcp_listener, .tcp_connection => |socket| if (builtin.os.tag == .linux) socket.close(self.heap),
+                .tcp_listener, .tcp_connection, .udp_socket => |socket| if (builtin.os.tag == .linux) socket.close(self.heap),
                 .fs_lock, .fs_root => {
                     link = &node.next;
                     continue;
@@ -3431,6 +3461,7 @@ const Machine = struct {
             .net_job => |job| owned == .net_job and job == owned.net_job,
             .tcp_listener => |socket| owned == .tcp_listener and socket == owned.tcp_listener,
             .tcp_connection => |socket| owned == .tcp_connection and socket == owned.tcp_connection,
+            .udp_socket => |socket| owned == .udp_socket and socket == owned.udp_socket,
             .fs_root => |root| owned == .fs_root and root == owned.fs_root,
             else => false,
         };
@@ -3474,7 +3505,7 @@ const Machine = struct {
         var current = value;
         while (true) {
             const children: []const Slot, const identity: usize = switch (current) {
-                .fs_lock, .fs_root, .process_handle, .stream, .net_job, .tcp_listener, .tcp_connection => leaf: {
+                .fs_lock, .fs_root, .process_handle, .stream, .net_job, .tcp_listener, .tcp_connection, .udp_socket => leaf: {
                     if (current == .stream and current.stream.source == .producer) break :leaf .{ current.stream.source.producer.slots, @intFromPtr(current.stream) };
                     if (takeOwnedResource(sources, current)) |node| {
                         node.next = destination.hosts;
@@ -3679,7 +3710,7 @@ const Machine = struct {
                     self.heap.destroy(session);
                 }
             },
-            .tcp_listener, .tcp_connection => |socket| {
+            .tcp_listener, .tcp_connection, .udp_socket => |socket| {
                 socket.refs -= 1;
                 if (socket.refs == 0) {
                     if (builtin.os.tag == .linux) socket.close(self.heap);
@@ -3954,19 +3985,27 @@ const Machine = struct {
     fn typedErrorErrno(self: *const Machine, value: *const TypedError) ?i64 {
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         for (family.variants[value.variant].fields, 0..) |field, index| {
-            if (std.mem.eql(u8, field.name, "errno") and (field.ty == .int or field.ty == .uint)) return value.fields[index].int;
+            if (std.mem.eql(u8, field.name, "errno") and value.fields[index] == .int) return value.fields[index].int;
         }
         return null;
+    }
+
+    /// What an error's `.message` reads: its context-decorated message, its
+    /// message field when it holds text, or its name. The text is borrowed.
+    fn typedErrorMessage(self: *Machine, value: *const TypedError) Error!Str {
+        if (value.contextual_message) |text| return text;
+        const variant = self.p.types[@intFromEnum(value.family)].error_family.variants[value.variant];
+        for (variant.fields, value.fields) |field, payload| {
+            if (payload == .str and std.mem.eql(u8, field.name, "message")) return payload.str;
+        }
+        return .{ .bytes = if (value.process_kind) |kind| kind else try self.variantLabel(value), .obj = null };
     }
 
     fn typedErrorFailure(self: *Machine, value: *TypedError) Error!ResultFailure {
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         const variant = family.variants[value.variant];
         const label = try self.namedFailureLabel(value);
-        const message = if (value.contextual_message) |text| share(.{ .str = text }).str else if (@import("types.zig").streamErrorMessageField(variant)) |index|
-            share(value.fields[index]).str
-        else
-            Str{ .bytes = label, .obj = null };
+        const message = share(.{ .str = try self.typedErrorMessage(value) }).str;
         var facets: std.EnumSet(ir.ErrorFacet) = .empty;
         for (variant.facets) |name| if (ir.ErrorFacet.fromName(name)) |facet| {
             facets.insert(facet);
@@ -3978,8 +4017,7 @@ const Machine = struct {
     /// The typed error a failure holds, carrying the failure's cause and
     /// contexts, and its context-decorated message when it has contexts.
     fn annotatedTypedError(self: *Machine, typed: *TypedError, failure: *const ResultFailure) Error!*TypedError {
-        const variant = self.p.types[@intFromEnum(typed.family)].error_family.variants[typed.variant];
-        const plain = if (typed.contextual_message) |text| text.bytes else if (@import("types.zig").streamErrorMessageField(variant)) |index| typed.fields[index].str.bytes else try self.namedFailureLabel(typed);
+        const plain = (try self.typedErrorMessage(typed)).bytes;
         const decorated = failure.detail == .text and !std.mem.eql(u8, failure.detail.text.bytes, plain);
         if (typed.annotations == failure.annotations and !decorated) return share(.{ .typed_error = typed }).typed_error;
         const fields = try self.heap.alloc(Slot, typed.fields.len);
@@ -3990,13 +4028,12 @@ const Machine = struct {
         errdefer if (message) |value| self.release(.{ .str = value });
         const copy = try self.heap.create(TypedError);
         if (failure.annotations) |annotations| annotations.refs += 1;
-        copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = typed.process_kind, .annotations = failure.annotations };
+        copy.* = .{ .refs = 1, .nesting = typed.nesting, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = typed.process_kind, .annotations = failure.annotations };
         return copy;
     }
 
     fn namedFailureLabel(self: *Machine, value: *const TypedError) Error![]const u8 {
         if (value.process_kind) |kind| return kind;
-        const identity: ErrorVariantIdentity = .{ .family = value.family, .variant = value.variant };
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         const variant = family.variants[value.variant];
         for (variant.fields, value.fields) |field, payload| {
@@ -4004,6 +4041,13 @@ const Machine = struct {
                 return self.arena.dupe(u8, payload.str.bytes);
             }
         }
+        return self.variantLabel(value);
+    }
+
+    fn variantLabel(self: *Machine, value: *const TypedError) Error![]const u8 {
+        const identity: ErrorVariantIdentity = .{ .family = value.family, .variant = value.variant };
+        const family = self.p.types[@intFromEnum(value.family)].error_family;
+        const variant = family.variants[value.variant];
         if (self.named_failure_labels.get(identity)) |label| return label;
         const label = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
         try self.named_failure_labels.put(self.arena, identity, label);
@@ -4436,7 +4480,7 @@ const Machine = struct {
                 const annotations = if (typed.annotations) |notes| try self.transferAnnotations(notes, span) else null;
                 errdefer if (annotations) |notes| self.releaseAnnotations(notes);
                 const kind = if (typed.process_kind) |label| try self.arena.dupe(u8, label) else null;
-                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = kind, .annotations = annotations };
+                copy.* = .{ .refs = 1, .nesting = typed.nesting, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = kind, .annotations = annotations };
                 break :blk .{ .typed_error = copy };
             },
             .result_fail => |failure| blk: {
@@ -4519,7 +4563,7 @@ const Machine = struct {
                 copy.* = .{ .root = null, .temporary_path = null };
                 break :blk .{ .fs_root = copy };
             },
-            .tcp_listener, .tcp_connection => if (self.shares_resources) share(value) else self.unsupportedModuleData(span),
+            .tcp_listener, .tcp_connection, .udp_socket => if (self.shares_resources) share(value) else self.unsupportedModuleData(span),
             .net_job => |job| blk: {
                 if (self.shares_resources) break :blk share(value);
                 if (self.exporting) return self.fail(.{ .dynamic_unsupported = .{
@@ -4751,7 +4795,7 @@ const Machine = struct {
         for (workers) |*worker| worker.* = .{
             .stage = &stage,
             .arena = .init(heap),
-            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1, .shares_resources = count == 1 },
+            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1, .linux_fake = self.linux_fake, .unix_fake = self.unix_fake, .shares_resources = count == 1 },
             .environment = .{ .base = self.activeEnv(), .parallel_depth = if (self.host.environment) |env| env.parallel_depth else 0 },
         };
         defer {
@@ -6182,10 +6226,7 @@ const Machine = struct {
                 return self.codecDecode(scratch, format, bytes, context, span);
             },
             .codec_read => {
-                const input = if (self.parallel_worker != null)
-                    try self.workerCodecText(scratch, args.path(1), context, span)
-                else
-                    try self.readCodecTextWithContext(scratch, args.path(1), context, span);
+                const input = try self.readCodecTextWithContext(scratch, args.path(1), context, span);
                 const text = switch (input) {
                     .text => |text| text,
                     .failed => |failed| return failed,
@@ -6267,7 +6308,7 @@ const Machine = struct {
 
     const CodecText = union(enum) { text: []const u8, failed: Slot };
 
-    fn workerCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: CodecContext, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!CodecText {
+    fn workerCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: ?CodecContext, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!CodecText {
         try self.checkInputWait();
         const name = try self.hostPath(scratch, path);
         const fd = switch (hostOpen(name, .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true }, 0)) {
@@ -6282,7 +6323,7 @@ const Machine = struct {
         const kind = stat.mode & std.posix.S.IFMT;
         if (kind == std.posix.S.IFDIR) return .{ .failed = try self.pathErrnoFailure("fs-read", .ISDIR, path, span) };
         if (kind != std.posix.S.IFREG) return self.fail(.{ .dynamic_unsupported = .{
-            .message = "codec.read in a parallel worker requires a regular file", .span = span,
+            .message = "reading a structured file that is not a regular file in a parallel worker is not supported by zxsh yet", .span = span,
         } });
         const limit = (json_codec.Options{}).input_limit;
         var bytes: std.ArrayList(u8) = .empty;
@@ -6304,11 +6345,12 @@ const Machine = struct {
         return self.validateCodecText(bytes.items, context, span);
     }
 
-    fn readCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, span: u32) Error!CodecText {
+    fn readCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!CodecText {
         return self.readCodecTextWithContext(scratch, path, null, span);
     }
 
-    fn readCodecTextWithContext(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: ?CodecContext, span: u32) Error!CodecText {
+    fn readCodecTextWithContext(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: ?CodecContext, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!CodecText {
+        if (self.parallel_worker != null) return self.workerCodecText(scratch, path, context, span);
         const host = try self.scopedPath(path);
         defer host.deinit(self.heap);
         const limit = (json_codec.Options{}).input_limit;
@@ -7615,7 +7657,7 @@ const Machine = struct {
                 }
                 break :blk .{ .result_ok = null };
             },
-            .tcp_listener, .tcp_connection => |socket| blk: {
+            .tcp_listener, .tcp_connection, .udp_socket => |socket| blk: {
                 if (builtin.os.tag == .linux) socket.close(self.heap);
                 self.forgetResource(value);
                 break :blk .{ .result_ok = null };
@@ -7840,7 +7882,7 @@ const Machine = struct {
         for (value.fields, fields) |field, *copy| copy.* = share(field);
         errdefer for (fields) |field| self.release(field);
         const replacement = try self.heap.create(TypedError);
-        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit, .process_span = value.process_span, .process_kind = value.process_kind };
+        replacement.* = .{ .refs = 1, .nesting = value.nesting, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit, .process_span = value.process_span, .process_kind = value.process_kind };
         self.release(.{ .typed_error = value });
         failure.typed = replacement;
         failure.rendered_trace = null;
@@ -10707,7 +10749,7 @@ const Machine = struct {
 
     /// A transfer failure as XSH reports it: a `NetError` variant when the
     /// program names the family, and an untyped failure of its kind otherwise.
-    fn tcpFailure(self: *Machine, call: host_api.Call, err: Tcp.Error, cause: Tcp.Failure, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
+    fn tcpFailure(self: *Machine, call: host_api.Call, err: Tcp.Error, cause: Tcp.Failure, size: usize, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
         if (err == error.Timeout) {
             try self.checkWithin();
             try self.checkTestDeadline();
@@ -10715,13 +10757,24 @@ const Machine = struct {
         const failure: host_http.Failure = switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = "this TCP address is not supported by zxsh yet", .span = span } }),
-            error.Timeout => .{ .kind = "net-timeout", .message = "TCP operation timed out" },
+            error.Timeout => .{ .kind = "net-timeout", .message = if (call == .tcp_send) try std.fmt.allocPrint(self.arena, "send: sent {d} of {d} bytes", .{ cause.sent, size }) else try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ call.signature().name, switch (call) {
+                .tcp_accept => "no connection arrived in time",
+                .tcp_recv => "no bytes arrived in time",
+                .tcp_tls_accept => "the handshake did not finish in time",
+                .udp_recv_from => "no datagram arrived in time",
+                else => "the connection was not shut down in time",
+            } }) },
             error.Closed => .{ .kind = "net-closed", .message = try std.fmt.allocPrint(self.arena, "{s}: the socket is closed", .{call.signature().name}) },
             error.Credentials => .{ .kind = "net-credentials", .message = if (cause.credential) |key_error| try std.fmt.allocPrint(self.arena, "tls_accept: invalid server credentials ({s})", .{@errorName(key_error)}) else "invalid TLS server credentials" },
+            error.PeerLeft => .{ .kind = "net-io", .message = if (call == .tcp_tls_accept)
+                "tls_accept: the client closed the connection during the handshake"
+            else
+                try std.fmt.allocPrint(self.arena, "{s}: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof", .{call.signature().name}) },
+            error.WriteClosed => .{ .kind = "net-io", .message = "send: the write side is shut down" },
             error.Tls => .{ .kind = "net-tls", .message = "TLS operation failed" },
             error.Interrupted => if (self.shutdownRequested()) return error.ShutdownPending else .{ .kind = "net-io", .message = "TCP operation interrupted" },
             error.IoFailure => .{ .kind = "net-io", .message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{
-                if (call == .net_listen) "net.listen" else call.signature().name,
+                if (call == .net_listen or call == .net_connect or call == .net_udp_bind) try std.fmt.allocPrint(self.arena, "net.{s}", .{call.signature().name}) else call.signature().name,
                 if (cause.errno) |code| try osErrorMessage(self.arena, code) else "invalid socket address",
             }) },
         };
@@ -10743,25 +10796,62 @@ const Machine = struct {
         return self.successValue(value);
     }
 
-    fn tcpCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
+    const SocketAddresses = union(enum) { addresses: []const host_net.LinuxSocket.Address, answer: Slot };
+
+    fn socketAddresses(self: *Machine, scratch: std.mem.Allocator, operation: []const u8, host: []const u8, number: i64, span: u32) (Error || error{Failed})!SocketAddresses {
+        const port = std.math.cast(u16, number) orelse
+            return self.raise("invalid-argument", try std.fmt.allocPrint(self.arena, "{s} port {d} is not between 0 and 65535", .{ operation, number }), span);
+        return switch (try Tcp.resolve(scratch, host, port)) {
+            .addresses => |addresses| .{ .addresses = addresses },
+            .failure => |message| .{ .answer = try self.netFailure(.{ .kind = "dns-lookup", .message = try std.fmt.allocPrint(scratch, "{s}: {s}", .{ operation, message }) }, span) },
+        };
+    }
+
+    fn tcpCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
         if (builtin.os.tag != .linux) return self.fail(.{ .dynamic_unsupported = .{ .message = "TCP server operations require Linux", .span = span } });
         var cause: Tcp.Failure = .{};
         switch (call) {
             .net_listen => {
-                const port = std.math.cast(u16, args.int(1)) orelse return self.propagate("invalid-argument", try std.fmt.allocPrint(self.arena, "net.listen port {d} is not between 0 and 65535", .{args.int(1)}), span);
-                const opened = Tcp.listen(args.get(0).?.str.bytes, port, &cause) catch |err| return self.tcpFailure(call, err, cause, span);
+                const addresses = switch (try self.socketAddresses(scratch, "net.listen", args.get(0).?.str.bytes, args.int(1), span)) {
+                    .addresses => |found| found,
+                    .answer => |answer| return answer,
+                };
+                const opened = Tcp.listen(addresses, &cause) catch |err| return self.tcpFailure(call, err, cause, 0, span);
                 return self.tcpOwned(opened, .tcp_listener);
             },
-            .tcp_port => return .{ .int = args.get(0).?.tcp_listener.port },
-            .tcp_listener_close, .tcp_connection_close => {
-                const socket = if (call == .tcp_listener_close) args.get(0).?.tcp_listener else args.get(0).?.tcp_connection;
-                if (socket.fd == null) return self.tcpFailure(call, error.Closed, cause, span);
+            .net_udp_bind => {
+                const addresses = switch (try self.socketAddresses(scratch, "net.udp_bind", args.get(0).?.str.bytes, args.int(1), span)) {
+                    .addresses => |found| found,
+                    .answer => |answer| return answer,
+                };
+                const interface = if (args.get(2)) |name| name.str.bytes else null;
+                // The kernel cuts a longer name, which would bind some other device.
+                if (interface) |name| if (name.len == 0 or name.len >= std.posix.IFNAMESIZE)
+                    return self.netFailure(.{ .kind = "net-io", .message = "net.udp_bind: not an interface name" }, span);
+                const opened = Tcp.bindDatagram(addresses, interface, args.flag(3, false), &cause) catch |err| return self.tcpFailure(call, err, cause, 0, span);
+                return self.tcpOwned(opened, .udp_socket);
+            },
+            .tcp_host, .tcp_port, .tcp_local_host, .tcp_local_port, .tcp_peer_host, .tcp_peer_port, .udp_host, .udp_port => {
+                const socket = switch (args.get(0).?) {
+                    .tcp_listener, .tcp_connection, .udp_socket => |socket| socket,
+                    else => unreachable,
+                };
+                const fields = try (if (call == .tcp_peer_host or call == .tcp_peer_port) &socket.peer else &socket.local).decode(scratch);
+                if (call.signature().output == .int) return .{ .int = fields.port };
+                return try self.ownStr(try self.heap.dupe(u8, fields.address));
+            },
+            .tcp_listener_close, .tcp_connection_close, .udp_close => {
+                const socket = switch (args.get(0).?) {
+                    .tcp_listener, .tcp_connection, .udp_socket => |socket| socket,
+                    else => unreachable,
+                };
+                if (socket.fd == null) return self.tcpFailure(call, error.Closed, cause, 0, span);
                 socket.close(self.heap);
                 return .{ .result_ok = null };
             },
             else => {},
         }
-        const timeout = if (call == .tcp_shutdown) null else args.get(args.indexes.len - 1);
+        const timeout = if (call == .tcp_shutdown or call == .udp_send_to) null else args.get(args.indexes.len - 1);
         const io = self.host.io;
         const limit = if (self.host.scripts) |host| if (host.clock) |clock| clock.deadline() else host.deadline else .none;
         const scoped = earlierDeadline(io, if (self.nearestWithin()) |scope| scope.when else null, limit);
@@ -10772,9 +10862,65 @@ const Machine = struct {
             .end = if (wake == .deadline) wake.deadline else null,
             .cancelled = if (shutdown.requested()) shutdown.escalated else shutdown.requested,
         };
+        if (call == .net_connect) {
+            const host = args.get(0).?.str.bytes;
+            const addresses = switch (try self.socketAddresses(scratch, "net.connect", host, args.int(1), span)) {
+                .addresses => |found| found,
+                .answer => |answer| return answer,
+            };
+            for (addresses) |*address| {
+                const opened = Tcp.connect(address, deadline) catch |err| switch (err) {
+                    error.IoFailure => continue,
+                    error.Timeout => {
+                        try self.checkWithin();
+                        try self.checkTestDeadline();
+                        return self.netFailure(.{ .kind = "net-connect-timeout", .message = try std.fmt.allocPrint(scratch, "net.connect: {s}: timed out", .{try address.text(scratch)}) }, span);
+                    },
+                    else => return self.tcpFailure(call, err, cause, 0, span),
+                };
+                return self.tcpOwned(opened, .tcp_connection);
+            }
+            const refusal = if (cause.errno) |code| try osErrorMessage(scratch, code) else "the name has no address";
+            return self.netFailure(.{ .kind = "net-connect", .message = try std.fmt.allocPrint(scratch, "net.connect: {s}:{d}: {s}", .{ host, args.int(1), refusal }) }, span);
+        }
         if (call == .tcp_accept) {
-            const opened = args.get(0).?.tcp_listener.accept(deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+            const opened = args.get(0).?.tcp_listener.accept(deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
             return self.tcpOwned(opened, .tcp_connection);
+        }
+        if (call == .udp_send_to) {
+            const socket = args.get(0).?.udp_socket;
+            const host = args.get(2).?.str.bytes;
+            // XSH reads the port before it looks at the socket.
+            if (socket.fd == null and std.math.cast(u16, args.int(3)) != null) return self.tcpFailure(call, error.Closed, cause, 0, span);
+            const addresses = switch (try self.socketAddresses(scratch, "send_to", host, args.int(3), span)) {
+                .addresses => |found| found,
+                .answer => |answer| return answer,
+            };
+            const address = for (addresses) |*address| {
+                if (address.family() == socket.local.family()) break address;
+            } else return self.netFailure(.{ .kind = "dns-lookup", .message = try std.fmt.allocPrint(scratch, "send_to: {s} has no address of the socket's family", .{host}) }, span);
+            const sent = socket.sendTo(args.get(1).?.bytes.bytes, address, deadline) catch |err| switch (err) {
+                error.IoFailure => return self.netFailure(.{ .kind = "net-io", .message = try std.fmt.allocPrint(scratch, "send_to: {s}: {s}", .{ try address.text(scratch), try osErrorMessage(scratch, cause.errno.?) }) }, span),
+                else => return self.tcpFailure(call, err, cause, 0, span),
+            };
+            return self.successValue(.{ .int = @intCast(sent) });
+        }
+        if (call == .udp_recv_from) {
+            const buffer = try scratch.alloc(u8, 1 << 16);
+            var sender: host_net.LinuxSocket.Address = .{};
+            const count = args.get(0).?.udp_socket.receiveFrom(buffer, &sender, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
+            const from = try sender.decode(scratch);
+            const data = (try self.ownStr(try self.heap.dupe(u8, buffer[0..count]))).str;
+            defer self.release(.{ .bytes = data });
+            const text = try self.ownStr(try self.heap.dupe(u8, from.address));
+            defer self.release(text);
+            const view: ir.types.View = .{ .descs = self.p.types };
+            const item = switch (view.desc(result_type)) {
+                .result => |item| item,
+                .typed_result => |result| result.item,
+                else => unreachable,
+            };
+            return self.successValue(.{ .record = try self.newRecord(view.desc(item).record, &.{ .{ .bytes = data }, text, .{ .int = from.port } }) });
         }
         const peer = args.get(0).?.tcp_connection;
         switch (call) {
@@ -10791,19 +10937,19 @@ const Machine = struct {
                     };
                 }
                 defer std.crypto.secureZero(u8, files[1]);
-                peer.upgrade(self.heap, scratch, files[0], files[1], deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+                peer.upgrade(self.heap, scratch, files[0], files[1], deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
             },
             .tcp_recv => {
-                if (args.int(1) <= 0) return self.propagate("invalid-argument", "recv max_bytes must be positive", span);
+                if (args.int(1) <= 0) return self.raise("invalid-argument", "recv max_bytes must be positive", span);
                 const len: usize = @intCast(@min(args.int(1), 1 << 20));
                 const buffer = try scratch.alloc(u8, len);
-                const n = peer.recv(buffer, deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+                const n = peer.recv(buffer, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
                 return self.hostBytes(buffer[0..n]);
             },
-            .tcp_send => peer.send(args.get(1).?.bytes.bytes, deadline) catch |err| return self.tcpFailure(call, err, cause, span),
+            .tcp_send => peer.send(args.get(1).?.bytes.bytes, deadline) catch |err| return self.tcpFailure(call, err, cause, args.get(1).?.bytes.bytes.len, span),
             .tcp_shutdown => {
                 const how: host_net.Shutdown = if (args.get(1)) |option| @enumFromInt(option.tag.ordinal) else .Write;
-                peer.shutdown(how, deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+                peer.shutdown(how, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
             },
             else => unreachable,
         }
@@ -11065,10 +11211,27 @@ const Machine = struct {
         if (netField(record, "ca_certificate")) |value| options.ca_certificate = try self.netPath(scratch, value, "ca_certificate", span);
         options.cert_file = self.activeEnv().get("SSL_CERT_FILE");
         options.cert_dir = self.activeEnv().get("SSL_CERT_DIR");
-        if (self.parallel_worker != null and options.tls_verify and (options.ca_certificate != null or options.cert_file != null or options.cert_dir != null)) {
-            return self.fail(.{ .dynamic_unsupported = .{ .message = "custom trust paths in a parallel network request are not supported by zxsh yet", .span = span } });
+        if (self.parallel_worker != null and options.tls_verify and try trustPathMayBlock(scratch, options)) {
+            return self.fail(.{ .dynamic_unsupported = .{ .message = "trust paths that are not files in a parallel network request are not supported by zxsh yet", .span = span } });
         }
         return options;
+    }
+
+    /// A worker can't be stopped while it opens a FIFO or a device. A regular
+    /// file, a directory and a missing path answer at once.
+    fn trustPathMayBlock(scratch: std.mem.Allocator, options: host_http.CallOptions) error{OutOfMemory}!bool {
+        var paths: std.ArrayList([]const u8) = .empty;
+        if (options.ca_certificate) |path| try paths.append(scratch, path);
+        if (options.cert_file) |path| try paths.append(scratch, path);
+        if (options.cert_dir) |listed| {
+            var directories = std.mem.splitScalar(u8, listed, ':');
+            while (directories.next()) |path| try paths.append(scratch, path);
+        }
+        for (paths.items) |path| switch (host_stat.at(std.c.AT.FDCWD, try scratch.dupeSentinel(u8, path, 0), true)) {
+            .stat => |info| if (!std.posix.S.ISREG(info.mode) and !std.posix.S.ISDIR(info.mode)) return true,
+            .errno => {},
+        };
+        return false;
     }
 
     const NetPlan = union(enum) { request: host_http.Request, refused: host_http.Failure };
@@ -17047,7 +17210,7 @@ const Machine = struct {
             .net_pool => return self.netPool(args, result_type, span),
             .net_close_pool => return self.netClosePool(args),
             .net_close_all_pools => return self.netCloseAllPools(),
-            .net_listen, .tcp_port, .tcp_accept, .tcp_tls_accept, .tcp_recv, .tcp_send, .tcp_shutdown, .tcp_listener_close, .tcp_connection_close => return self.tcpCall(scratch, call, args, span),
+            .net_listen, .net_connect, .net_udp_bind, .tcp_host, .tcp_port, .tcp_local_host, .tcp_local_port, .tcp_peer_host, .tcp_peer_port, .udp_host, .udp_port, .udp_send_to, .udp_recv_from, .udp_close, .tcp_accept, .tcp_tls_accept, .tcp_recv, .tcp_send, .tcp_shutdown, .tcp_listener_close, .tcp_connection_close => return self.tcpCall(scratch, call, args, result_type, span),
             .net_job_wait, .net_job_cancel => return self.netJobFinish(call, args, span),
             .process_signal_action, .process_set_signal_action => {
                 const signal = host_process.parseSignal(args.get(0).?.str.bytes) catch |err|
@@ -20701,7 +20864,6 @@ const Machine = struct {
     }
 
     fn enterTempdir(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
-        if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "a `tempdir` scope in a parallel worker is not supported by zxsh yet", .span = inst.span } });
         try self.cleanups.ensureUnusedCapacity(self.heap, 1);
         const io = self.host.io;
         var fresh_value: Slot = .none;
@@ -21089,7 +21251,11 @@ const Machine = struct {
         var written: usize = 0;
         while (written < data.len) {
             const result = std.c.write(temp_fd, data[written..].ptr, data.len - written);
-            if (result < 0) return self.pathCodeFailure(std.posix.errno(result), path, span);
+            if (result < 0) {
+                const code = std.posix.errno(result);
+                if (code == .INTR) continue;
+                return self.pathCodeFailure(code, path, span);
+            }
             written += @intCast(result);
         }
         const synced = syncDurable(temp_fd, how.atomic);
@@ -24615,7 +24781,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                     if (self.host.trace != null and inst.span != ir.none) try self.traceReturned();
@@ -24837,11 +25003,17 @@ const Machine = struct {
                 },
                 .typed_error_new => {
                     const sources = self.operands(inst.b);
+                    var nesting: u8 = 0;
+                    for (sources) |source| nesting = @max(nesting, errorNesting(s[source]));
+                    if (nesting >= max_error_nesting) return self.fail(.{ .dynamic_unsupported = .{
+                        .message = std.fmt.comptimePrint("an error holding errors more than {d} deep is not supported by zxsh yet", .{max_error_nesting}),
+                        .span = inst.span,
+                    } });
                     const value = try self.heap.create(TypedError);
                     errdefer self.heap.destroy(value);
                     const fields = try self.heap.alloc(Slot, sources.len);
                     for (sources, fields) |source, *field| field.* = share(s[source]);
-                    value.* = .{ .refs = 1, .family = self.p.slot_types[f.slots.start + inst.a], .variant = inst.c, .fields = fields };
+                    value.* = .{ .refs = 1, .nesting = nesting, .family = self.p.slot_types[f.slots.start + inst.a], .variant = inst.c, .fields = fields };
                     self.store(&s[inst.a], .{ .typed_error = value });
                 },
                 .result_error => {
@@ -24902,13 +25074,7 @@ const Machine = struct {
                     const source = s[inst.b];
                     if (source == .typed_error) {
                         const value = source.typed_error;
-                        const family = self.p.types[@intFromEnum(value.family)].error_family;
-                        const variant = family.variants[value.variant];
-                        const message = if (value.contextual_message) |text| share(.{ .str = text }) else if (@import("types.zig").streamErrorMessageField(variant)) |index|
-                            share(value.fields[index])
-                        else
-                            Slot{ .str = .{ .bytes = try self.namedFailureLabel(value), .obj = null } };
-                        self.store(&s[inst.a], message);
+                        self.store(&s[inst.a], share(.{ .str = try self.typedErrorMessage(value) }));
                     } else {
                         const failure = source.result_fail;
                         const message = try failure.detail.display(self.arena);
@@ -26322,8 +26488,10 @@ const Machine = struct {
     }
 
     fn checkIndirectTarget(self: *Machine, target: u32, span: u32) (Error || error{Failed})!void {
-        if (self.parallel_worker != null and !try @import("verify.zig").workerCode(self.heap, self.p, target)) {
-            return self.fail(.{ .dynamic_unsupported = .{ .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = span } });
+        if (self.parallel_worker == null) return;
+        if (try @import("verify.zig").workerRefusal(self.heap, self.p, target)) |refusal| {
+            const message = try std.fmt.allocPrint(self.arena, "external effects or nested workers in a multi-worker par-map callback (`{s}` in `{s}`) are not supported by zxsh yet", .{ refusal.operation, refusal.function });
+            return self.fail(.{ .dynamic_unsupported = .{ .message = message, .span = span } });
         }
         try self.checkCallTarget(target, span);
     }
@@ -26714,6 +26882,7 @@ const Machine = struct {
             .net_job => v == .net_job,
             .tcp_listener => v == .tcp_listener,
             .tcp_connection => v == .tcp_connection,
+            .udp_socket => v == .udp_socket,
             .fs_root => v == .fs_root,
             .process_handle => v == .process_handle,
             .fs_lock => v == .fs_lock,
@@ -30701,7 +30870,10 @@ const Machine = struct {
                 } else if (e.typed) |typed| {
                     const family = self.p.types[@intFromEnum(typed.family)].error_family;
                     const variant = family.variants[typed.variant];
-                    if (typed.contextual_message == null and @import("types.zig").streamErrorMessageField(variant) == null and std.mem.eql(u8, message, e.kindName()))
+                    const named = for (variant.fields, typed.fields) |field, payload| {
+                        if (payload == .str and std.mem.eql(u8, field.name, "message")) break true;
+                    } else false;
+                    if (typed.contextual_message == null and !named and std.mem.eql(u8, message, e.kindName()))
                         try w.print("err: {s}\nexecutable: {s}\nat ", .{ e.kindName(), self.host.executable })
                     else
                         try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), message, self.host.executable });
@@ -30922,7 +31094,7 @@ const DebugStyle = enum { debug, assertion };
 fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize, style: DebugStyle) std.Io.Writer.Error!void {
     if (depth == debug_depth_limit) return w.writeAll(slotTypeName(v));
     switch (v) {
-        .typed_error, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
+        .typed_error, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .digest => try w.writeAll("Digest"),
@@ -31384,6 +31556,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .net_job => |job| job == b.net_job,
         .tcp_listener => |socket| socket == b.tcp_listener,
         .tcp_connection => |socket| socket == b.tcp_connection,
+        .udp_socket => |socket| socket == b.udp_socket,
         .fs_root => |root| root == b.fs_root,
         .process_handle => |handle| handle == b.process_handle,
         .fs_lock => |lock| lock.owner == b.fs_lock.owner and lock.id == b.fs_lock.id,

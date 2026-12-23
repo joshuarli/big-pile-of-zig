@@ -83,7 +83,7 @@ test "plain stream observation stops before result ownership transfer" {
     , "zxsh.unsupported");
 }
 
-test "enum forward payloads may only be lists of the declaring enum" {
+test "enum forward payloads may only lead back to the declaring enum" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -95,10 +95,18 @@ test "enum forward payloads may only be lists of the declaring enum" {
     fields[0] = try table.list(arena, row);
     try testing.expect(table.view().malformed() == null);
     fields[0] = tree;
-    try testing.expect(table.view().malformed() != null);
+    try testing.expect(table.view().malformed() == null);
+    fields[0] = try table.optional(arena, tree);
+    try testing.expect(table.view().malformed() == null);
+    fields[0] = try table.map(arena, .str, try table.optional(arena, row));
+    try testing.expect(table.view().malformed() == null);
     fields[0] = try table.list(arena, .str);
     try testing.expect(table.view().malformed() != null);
-    fields[0] = try table.optional(arena, tree);
+    fields[0] = try table.optional(arena, .bytes);
+    try testing.expect(table.view().malformed() != null);
+    fields[0] = try table.map(arena, .str, .bool);
+    try testing.expect(table.view().malformed() != null);
+    fields[0] = try table.stream(arena, tree);
     try testing.expect(table.view().malformed() != null);
     fields[0] = @enumFromInt(table.view().descs.len);
     try testing.expect(table.view().malformed() != null);
@@ -10537,7 +10545,7 @@ test "other shared error payload fields are not exposed as family fields" {
     ;
     switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+        .rejected => |result| try testing.expectEqualStrings("check.unknown-field", result.diagnostics[0].code),
     }
 }
 
@@ -13176,7 +13184,7 @@ test "worker codec reads refuse a FIFO without waiting for a writer" {
         \\
     , &.{});
     try testing.expectEqual(@as(u8, 2), ran.status);
-    try testing.expect(std.mem.indexOf(u8, ran.stderr, "requires a regular file") != null);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "that is not a regular file in a parallel worker") != null);
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
@@ -13473,19 +13481,24 @@ test "parallel downloads refuse direct writes before transfer" {
     try testing.expectEqual(@as(usize, 0), ran.stats.live_bytes);
 }
 
-test "parallel requests refuse custom trust paths before opening them" {
+test "parallel requests refuse a trust path that could block before opening it" {
     if (@import("builtin").os.tag != .linux or !@import("builtin").abi.isMusl()) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", state.allocator());
+    const fifo = try std.fs.path.joinZ(state.allocator(), &.{ directory, "roots" });
+    try testing.expectEqual(@as(usize, 0), std.os.linux.mknodat(std.os.linux.AT.FDCWD, fifo, std.os.linux.S.IFIFO | 0o600, 0));
     const ran = try runCounted(state.allocator(),
         \\let rows = ["a", "b"] |> par-map(jobs: 2) { |item|
         \\  let reply = net.request({method: "GET", url: f"http://127.0.0.1:1/{item}"})?
         \\  reply.body
         \\} |> collect()
         \\
-    , &.{.{ "SSL_CERT_FILE", "unavailable" }});
+    , &.{.{ "SSL_CERT_FILE", fifo }});
     try testing.expectEqual(@as(u8, 2), ran.status);
-    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: custom trust paths") != null);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: trust paths that are not files") != null);
     try testing.expectEqual(@as(usize, 0), ran.stats.live_bytes);
 }
 
@@ -24792,8 +24805,9 @@ test "Linux TCP connections shut down one direction and close" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     var cause: Tcp.Failure = .{};
-    var reserved = try Tcp.listen("127.0.0.1", 0, &cause);
-    const port = reserved.port;
+    const loopback = try Tcp.resolve(state.allocator(), "127.0.0.1", 0);
+    var reserved = try Tcp.listen(loopback.addresses, &cause);
+    const port: u16 = @intCast((try reserved.local.decode(state.allocator())).port);
     reserved.close(testing.allocator);
     var client: TcpClient = .{ .port = port };
     const thread = try std.Thread.spawn(.{}, TcpClient.run, .{&client});
@@ -27371,7 +27385,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
             \\
             ,
-            .status = 3, .stdout = "kept\n", .stderr = "err[runtime.error]: canceled",
+            .status = 3, .stdout = "kept\n", .stderr = "err[runtime.error]: E.Bad",
         },
         // What answers no signal any more finishes.
         .{
@@ -29503,6 +29517,803 @@ test "forms usr scripts use: nullable growing lists, computed defaults, error va
     }
 }
 
+test "forms current Stuff scripts use: named key stages, empty lists in optional variables and open maps, if-let maps" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\type Crate = {name: Str, version: Str}
+        \\pure crate_key(crate: Crate) -> Str { f"{crate.name} {crate.version}" }
+        \\let crates = [Crate(name: "b", version: "1"), Crate(name: "a", version: "2"), Crate(name: "b", version: "1")]
+        \\for crate in crates |> unique-by(crate_key) |> sort-by .name |> collect() { print $crate.name }
+        \\let groups = crates |> group-by(block: crate_key)
+        \\print ${groups.len()}
+        \\
+        , .stdout = "a\nb\n2\n" },
+        .{ .source =
+        \\proc triage(compact: Bool) -> Result[List[Record]?] { var found: List[Record]? = null
+        \\  if compact and found == null { found = [] }
+        \\  Ok(found) }
+        \\print ${triage(true)? == null} ${triage(false)? == null}
+        \\
+        , .stdout = "false true\n" },
+        .{ .source =
+        \\let repository = "me/repo"
+        \\let checks: Map[Str, Any] = {[f"{repository}@1"]: {state: "passed", checks: []}, [repository]: [], n: 1}
+        \\print ${json.encode(checks)?}
+        \\
+        , .stdout = "{\"me/repo\":[],\"me/repo@1\":{\"checks\":[],\"state\":\"passed\"},\"n\":1}\n" },
+        .{ .source =
+        \\pure compiler(root: Str?) -> Map[Str] { if let found = root { {RUSTC: f"{found}/bin/rustc"} } else { {} } }
+        \\pure returned(root: Str?) -> Map[Str] { return if let found = root { {RUSTC: found} } else { {} } }
+        \\let toolchain: Str? = "/opt"
+        \\let chosen: Map[Str, Any] = if let root = toolchain { {root, extra: []} } else { {} }
+        \\var kept: Map[Str] = {}
+        \\kept = if let root = toolchain { {root} } else { {} }
+        \\print ${json.encode([compiler("/x"), compiler(null), returned("/y"), kept])?} ${json.encode(chosen)?}
+        \\
+        , .stdout = "[{\"RUSTC\":\"/x/bin/rustc\"},{},{\"RUSTC\":\"/y\"},{\"root\":\"/opt\"}] {\"extra\":[],\"root\":\"/opt\"}\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+    for ([_]struct { code: []const u8, source: []const u8 }{
+        .{ .code = "err[check.optional-method]", .source = "proc f() -> Result[List[Str]?] { Ok([\"a\"]) }\nprint ${f()?.len() ?? 9}\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "var paths: List[Path]? = null\npaths = [\"a/b\"]\nprint x\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "let root: Int? = 4\nlet m: Map[Str] = if let r = root { {a: r} } else { {} }\nprint x\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, ran.term);
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, case.code));
+    }
+}
+
+test "sockets report their addresses and failures as XSH does" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\let l = net.listen("127.0.0.1", 0)?
+        \\let c = net.connect("127.0.0.1", l.port, timeout: 2s)?
+        \\let s = l.accept(timeout: 2s)?
+        \\print (s.peer_port == c.local_port) (c.peer_port == l.port)
+        \\print ${c.peer_host} ${l.host}
+        \\c.send(b"ping", timeout: 1s)?
+        \\print ${s.recv(10, timeout: 1s)?.len()}
+        \\c.close()
+        \\print ${s.recv(10, timeout: 1s)?.len()}
+        \\
+        , .stdout = "true true\n127.0.0.1 127.0.0.1\n4\n0\n" },
+        .{ .source =
+        \\let a = net.udp_bind("127.0.0.1", 0)?
+        \\let b = net.udp_bind("127.0.0.1", 0)?
+        \\let _ = a.send_to(b"one", b.host, port: b.port)?
+        \\let _ = a.send_to(b"three", host: b.host, port: b.port)?
+        \\let port = b.port
+        \\let x = b.recv_from(timeout: 2s)?
+        \\let y = b.recv_from(timeout: 2s)?
+        \\print ${x.data.len()} ${y.data.len()}
+        \\print (x.port == a.port)
+        \\match b.recv_from(timeout: 10ms) {
+        \\  Ok(_) => { print "data" }
+        \\  Err(NetError.Timeout) => { print "timeout" }
+        \\  Err(e) => { print (e.message.replace(f"{port}", with: "PORT")) }
+        \\}
+        \\b.close()
+        \\
+        , .stdout = "3 5\ntrue\ntimeout\n" },
+        .{ .source =
+        \\let l = net.listen("127.0.0.1", 0)?
+        \\let options = {timeout: 20ms}
+        \\match l.accept(...options) {
+        \\  Ok(_) => { print "open" }
+        \\  Err(e) => { print ${e.message} }
+        \\}
+        \\let port = l.port
+        \\l.close()
+        \\match net.connect("127.0.0.1", port, ...options) {
+        \\  Ok(_) => { print "open" }
+        \\  Err(e) => { print (e.message.replace(f"{port}", with: "PORT")) }
+        \\}
+        \\
+        , .stdout = "accept: no connection arrived in time\nnet.connect: 127.0.0.1:PORT: Connection refused (os error 111)\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+}
+
+test "a named spread fills a host call, and `?` keeps the value of a call that cannot fail" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\let o = {host: "127.0.0.1", port: 1, timeout: 100ms}
+        \\match net.connect(...o) { Ok(_) => { print "z" }
+        \\Err(e) => { print ${e.message} } }
+        \\
+        , .stdout = "net.connect: 127.0.0.1:1: Connection refused (os error 111)\n" },
+        .{ .source =
+        \\let n = p"/etc/hosts".lines()?.collect()?
+        \\print (n.len() > 0)
+        \\
+        , .stdout = "true\n" },
+        .{ .source =
+        \\let n = [1, 2].collect()?
+        \\print (n.len())
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\let n = range(3).collect()?
+        \\print (n.len())
+        \\
+        , .stdout = "3\n" },
+        .{ .source =
+        \\let n = ([1, 2] |> collect())?
+        \\print (n.len())
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\p"tree/a".mkdir()?
+        \\let n = (fs.walk(p"tree")? |> collect)?
+        \\print (n.len())
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\p"tree/a".mkdir()?
+        \\let s = fs.walk(p"tree")?
+        \\let n = (s |> collect())?
+        \\print (n.len())
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\let m: Map[Any] = {a: 1}
+        \\let grown = m.set("a", 2)?
+        \\let q = grown.set("b", 3)?
+        \\let keys = q.keys()?
+        \\print ${json.encode(q)?} ${keys.len()}
+        \\
+        , .stdout = "{\"a\":2,\"b\":3} 2\n" },
+        .{ .source =
+        \\let m: Map[Any] = {a: 1}
+        \\let grown = m.set("a", 2)?
+        \\print ${json.encode(grown.set("b", 3))?}
+        \\let parts = "a-b".split("-")?
+        \\let joined = parts.join("+")?
+        \\print $joined
+        \\let size = parts.len()?
+        \\print $size
+        \\
+        , .stdout = "{\"a\":2,\"b\":3}\na+b\n2\n" },
+        .{ .source =
+        \\pure count(xs) { let n = xs.len()?
+        \\  n }
+        \\print ${count([1])}
+        \\
+        , .stdout = "1\n" },
+        .{ .source =
+        \\let parts = p"/a/b".parent()?
+        \\print $parts
+        \\let started = [p.starts_with("a")? for p in ["ab", "b"]]
+        \\print (started == [true, false])
+        \\
+        , .stdout = "/a\ntrue\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+    for ([_]struct { code: []const u8, source: []const u8 }{
+        .{ .code = "err[check.null-safe-field]", .source = "let n = fs.walk(p\"tree\")?.collect()?.len()\nprint (n)\n" },
+        .{ .code = "err[check.null-safe-field]", .source = "let n = [1, 2].collect()?.len()\nprint (n)\n" },
+        .{ .code = "err[check.null-safe-field]", .source = "let r = range(3).collect()?.len()\nprint (r)\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "if [1].is_empty()? { print \"a\" } else { print \"b\" }\n" },
+        .{ .code = "err[check.null-safe-field]", .source = "let v = try { [1].push(2)?.len() }\nprint \"x\"\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, result.term);
+        try testing.expect(std.mem.startsWith(u8, result.stderr, case.code));
+    }
+}
+
+test "a declared error's fields read as its message and errno, whatever they are called" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\error Foo = Bad(message: Str, errno: Int) | Other(message: Str)
+        \\proc f(x: Bool) -> Result[Int, Foo] { if x { Err(Foo.Bad(message: "m", errno: 7)) } else { Err(Foo.Other(message: "q")) } }
+        \\for x in [true, false] {
+        \\match f(x) { Ok(_) => { print "z" }
+        \\Err(e) => { print ${e.errno ?? 0} } }
+        \\}
+        \\
+        , .stdout = "7\n0\n" },
+        .{ .source =
+        \\error Foo = Bad(message: Str, errno: Str) | Two
+        \\proc f() -> Result[Int, Foo] { Err(Foo.Bad(message: "m", errno: "7")) }
+        \\match f() { Ok(_) => { print "z" }
+        \\Err(e) => { print (e.errno ?? 5) } }
+        \\
+        , .stdout = "5\n" },
+        .{ .source =
+        \\error Foo = Bad(message: Str) | Other(message: Str)
+        \\let e = Foo.Bad(message: "x")
+        \\print (e.errno ?? 9)
+        \\
+        , .stdout = "9\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+    for ([_]struct { code: []const u8, source: []const u8 }{
+        .{ .code = "err[check.error-removed]", .source = "match net.connect(\"127.0.0.1\", 1) { Ok(_) => { print \"z\" }\nErr(e) => { print ${e.kind} } }\n" },
+        .{ .code = "err[check.unknown-field]", .source = "match net.connect(\"127.0.0.1\", 1) { Ok(_) => { print \"z\" }\nErr(e) => { print ${e.nope} } }\n" },
+        .{ .code = "err[check.unknown-field]", .source = "error Foo = Bad(message: Str, n: Int)\nproc f() -> Result[Int, Foo] { Err(Foo.Bad(message: \"m\", n: 7)) }\nmatch f() { Ok(_) => { print \"z\" }\nErr(e) => { print (e.n) } }\n" },
+        .{ .code = "err[check.display-conversion]", .source = "error Foo = Bad(message: Str, errno: Int)\nproc f() -> Result[Int, Foo] { Err(Foo.Bad(message: \"m\", errno: 7)) }\nmatch f() { Ok(_) => { print \"z\" }\nErr(e) => { print ${e.errno} } }\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, result.term);
+        try testing.expect(std.mem.startsWith(u8, result.stderr, case.code));
+    }
+}
+
+test "errors hold lists, enums, maps and other errors" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\error E = Io(file: Path, cause: Error) | Other(n: Int)
+        \\proc f(p: Path) -> Result[Str, E] { match p.read_text() {
+        \\ Ok(t) => Ok(t)
+        \\ Err(error) => Err(E.Io(file: p, cause: error)) } }
+        \\match f(p"/nope") {
+        \\ Ok(_) => {}
+        \\ Err(E.Io {file, cause}) => { print ${file} ${cause.message} ${cause.errno ?? 0} }
+        \\ Err(E.Other {n}) => { print ${n} } }
+        \\
+        , .stdout = "/nope /nope: No such file or directory (os error 2) 2\n" },
+        .{ .source =
+        \\error E = Io(file: Path, cause: Error) | Other(n: Int)
+        \\proc f(p: Path) -> Result[Str, E] { match p.read_text() {
+        \\ Ok(t) => Ok(t)
+        \\ Err(error) => Err(E.Io(file: p, cause: error)) } }
+        \\proc main_() -> Result[Unit, Error] { let _ = f(p"/nope")?; Ok() }
+        \\match main_() {
+        \\ Ok(_) => {}
+        \\ Err(e) => { print ${e.message}
+        \\print (e is E.Io) (e is NotFound) } }
+        \\
+        , .stdout = "E.Io\ntrue false\n" },
+        .{ .source =
+        \\error E = Io(file: Path, cause: Error) | Other(n: Int)
+        \\proc f(p: Path) -> Result[Str, E] { match p.read_text() {
+        \\ Ok(t) => Ok(t)
+        \\ Err(error) => Err(E.Io(file: p, cause: error)) } }
+        \\let rs = [p"/nope", p"/etc/hostname"] |> par-map(jobs: 2) { |p|
+        \\ match f(p) {
+        \\ Ok(_) => "ok"
+        \\ Err(E.Io {file, cause}) => cause.message
+        \\ Err(_) => "o" } }
+        \\for r in rs { print $r }
+        \\
+        , .stdout = "/nope: No such file or directory (os error 2)\nok\n" },
+        .{ .source =
+        \\error E = Io(file: Path, cause: Error) | Other(n: Int)
+        \\proc f(p: Path) -> Result[Str, E] { match p.read_text() {
+        \\ Ok(t) => Ok(t)
+        \\ Err(error) => Err(E.Io(file: p, cause: error)) } }
+        \\let rs = [p"/nope", p"/etc/hostname"] |> par-map(jobs: 2) { |p| f(p) }
+        \\for r in rs { match r {
+        \\ Ok(_) => { print "ok" }
+        \\ Err(e) => { print ${e.message} } } }
+        \\
+        , .stdout = "E.Io\nok\n" },
+        .{ .source =
+        \\error E = M(m: Map[List[Int]]) | N(x: Error?)
+        \\proc f() -> Result[Str, E] { Err(E.M(m: {a: [1, 2]})) }
+        \\match f() {
+        \\ Ok(_) => {}
+        \\ Err(E.M {m}) => { print ${json.encode(m)?} }
+        \\ Err(_) => {} }
+        \\
+        , .stdout = "{\"a\":[1,2]}\n" },
+        .{ .source =
+        \\error E = Io(cause: Error) | Other(n: Int)
+        \\proc f() -> Result[Int, E] { let e = E.Io(cause: E.Other(n: 1))
+        \\ Err(e) }
+        \\match f() {
+        \\ Ok(_) => {}
+        \\ Err(E.Io {cause}) => { match cause {
+        \\   E.Other {n} => { print ${n} }
+        \\   else => { print "u" } } }
+        \\ Err(_) => {} }
+        \\
+        , .stdout = "1\n" },
+        .{ .source =
+        \\error E = Io(cause: Error) | Other(n: Int)
+        \\proc f() -> Result[Int, E] { Err(E.Io(cause: E.Other(n: 1))) }
+        \\proc g() -> Result[Int, E] { Err(E.Io(cause: E.Other(n: 1))) }
+        \\proc h() -> Result[Int, E] { Err(E.Io(cause: E.Other(n: 2))) }
+        \\print (f() == g())
+        \\print (f() == h())
+        \\
+        , .stdout = "true\nfalse\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+}
+
+test "enums hold maps, optionals and lists of themselves" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\enum V { M(Map[V]), T(Str) }
+        \\pure show(v: V) -> Str {
+        \\  match v {
+        \\    M(m) => [f"{e.key}={show(e.value)}" for e in m].join(",")
+        \\    T(s) => s
+        \\  }
+        \\}
+        \\print ${show(M({a: T("x"), b: M({c: T("y")})}))}
+        \\
+        , .stdout = "a=x,b=c=y\n" },
+        .{ .source =
+        \\enum V { M(V?), T(Str) }
+        \\let v = M(T("a"))
+        \\print (v == M(T("a")))
+        \\
+        , .stdout = "true\n" },
+        .{ .source =
+        \\enum V { M(V), T(Str) }
+        \\let v = M(T("a"))
+        \\print (v == M(T("a")))
+        \\
+        , .stdout = "true\n" },
+        .{ .source =
+        \\enum V { M(Map[Int, V]), T(Str) }
+        \\let v = M({[3]: T("a")})
+        \\print (v == T("q"))
+        \\
+        , .stdout = "false\n" },
+        .{ .source =
+        \\enum V { M(List[Map[V]]), T(Str) }
+        \\let v = M([{a: T("a")}])
+        \\print (v == T("q"))
+        \\
+        , .stdout = "false\n" },
+        .{ .source =
+        \\enum V { D(Map[V]), A(List[V]), T(Str), N(Int) }
+        \\var m: Map[V] = {}
+        \\m = m.set("a", N(1))
+        \\m = m.set("b", A([T("x"), D({})]))
+        \\let v = D(m)
+        \\match v {
+        \\  D(d) => { for e in d { print ${e.key} }
+        \\    print ${d.len()}
+        \\    print (d.get("a")? == N(1))
+        \\    match d.get("zz") { Ok(_) => { print "?" }
+        \\      Err(_) => { print "none" } } }
+        \\  else => {}
+        \\}
+        \\print (v == D(m))
+        \\
+        , .stdout = "a\nb\n2\ntrue\nnone\ntrue\n" },
+        .{ .source =
+        \\enum V { D(Map[V]), T(Str) }
+        \\pure depth(v: V) -> Int {
+        \\  match v {
+        \\    D(m) => { var best = 0
+        \\      for e in m { let d = depth(e.value)
+        \\        if d > best { best = d } }
+        \\      best + 1 }
+        \\    T(_) => 0
+        \\  }
+        \\}
+        \\var v = T("x")
+        \\for i in range(40) { v = D({k: v}) }
+        \\print ${depth(v)}
+        \\
+        , .stdout = "40\n" },
+        .{ .source =
+        \\enum V { D(Map[V]), T(Str) }
+        \\let rs = [D({a: T("q")}), T("w")] |> par-map(jobs: 2) { |v| match v {
+        \\  D(m) => m.len()
+        \\  T(_) => 0 } }
+        \\for r in rs { print ${r} }
+        \\
+        , .stdout = "1\n0\n" },
+        .{ .source =
+        \\enum V { D(Map[V]), T(Str) }
+        \\type Step = {value: V, next: Int}
+        \\pure f() -> Result[Step, Error] { var out: Map[V] = {}
+        \\  out = out.set("k", T("z"))
+        \\  Ok({value: D(out), next: 3}) }
+        \\let s = f()?
+        \\print ${s.next}
+        \\if let D(m) = s.value { print ${m.len()} }
+        \\
+        , .stdout = "3\n1\n" },
+        .{ .source =
+        \\enum V { D(Map[V], Int), A(List[V]) }
+        \\let v = D({b: A([]), a: D({}, 3)}, 4)
+        \\match v {
+        \\  D(m, n) => { print ${m.len()} $n }
+        \\  A(_) => {} }
+        \\
+        , .stdout = "2 4\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+    for ([_]struct { code: []const u8, source: []const u8 }{
+        .{ .code = "err[check.type-mismatch]", .source = "enum V { M(Map[V]?), T(Str) }\nlet v = M({a: T(\"a\")})\nprint (v == M(null))\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "enum V { D(Map[V]), T(Str) }\nlet x = {a: 1}\nlet v = D(x)\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, result.term);
+        try testing.expect(std.mem.startsWith(u8, result.stderr, case.code));
+    }
+}
+
+test "both sides of a joined list are written for the list it is" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\proc f(rs: List[Str], w: Bool) -> Int { let sources: List[Str?] = [r for r in rs] + (if w { [null] } else { [] })
+        \\ sources.len() }
+        \\print ${f(["a"], true)}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\let rs = ["a"]
+        \\let w = false
+        \\let sources: List[Str?] = ["b"] + (if w { ["c"] } else { [] })
+        \\for s in sources { print ${s ?? "-"} }
+        \\
+        , .stdout = "b\n" },
+        .{ .source =
+        \\let rs = ["a"]
+        \\let w = true
+        \\let sources: List[Str?] = [r for r in rs] + (if w { [null] } else { [] })
+        \\for s in sources { print ${s ?? "-"} }
+        \\
+        , .stdout = "a\n-\n" },
+        .{ .source =
+        \\let a: List[Str?] = ["z"]
+        \\let sources: List[Str?] = ["b"] + a
+        \\print ${sources.len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\let sources: List[Str?] = ["b"] + ["c"] + [null]
+        \\print ${sources.len()}
+        \\
+        , .stdout = "3\n" },
+        .{ .source =
+        \\let sources: List[Path] = ["b"] + [p"c"]
+        \\print ${sources.len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\proc f() -> List[Str?] { ["b"] + [null] }
+        \\print ${f().len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\proc f(x: List[Str?]) -> Int { x.len() }
+        \\print ${f(["b"] + [null])}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\var out: List[Str?] = []
+        \\out = ["b"] + [null]
+        \\print ${out.len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\let sources: List[Map[Any]] = [{a: 1}] + [{b: "x"}]
+        \\print ${sources.len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\type R = {a: Int, b: Str?}
+        \\let sources: List[R] = [{a: 1, b: null}] + [{a: 2, b: "x"}]
+        \\print ${sources.len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\let sources: List[UInt] = [1] + [2]
+        \\print ${sources.len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\let sources: List[List[Str]] = [[]] + [["a"]]
+        \\print ${sources.len()}
+        \\
+        , .stdout = "2\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+    for ([_]struct { code: []const u8, source: []const u8 }{
+        .{ .code = "err[check.type-mismatch]", .source = "proc f(rs: List[Str], w: Bool) -> Int { let sources: List[Str?] = rs + (if w { [null] } else { [] })\n sources.len() }\nprint ${f([\"a\"], true)}\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "let sources: List[Str?] = \"a b\".split(\" \") + [null]\nprint ${sources.len()}\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "let sources: List[Str?]? = [\"b\"] + [null]\nprint ${sources == null}\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, result.term);
+        try testing.expect(std.mem.startsWith(u8, result.stderr, case.code));
+    }
+}
+
+test "a socket argument out of range ends the script, and an error's own fields read through" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\error Foo = Bad(message: Str, errno: Int?) | Other
+        \\let f = Foo.Bad(message: "x", errno: 4)
+        \\print (f.errno ?? 9)
+        \\let g = Foo.Bad(message: "x", errno: null)
+        \\print (g.errno ?? 9)
+        \\
+        , .stdout = "4\n9\n" },
+        .{ .source =
+        \\error E = Io(message: Str?)
+        \\let f = E.Io(message: "kk")
+        \\print (f.message)
+        \\let g = E.Io(message: null)
+        \\print (g.message)
+        \\
+        , .stdout = "kk\nE.Io\n" },
+        .{ .source =
+        \\error E = Io(kind: Str)
+        \\let e = E.Io(kind: "k")
+        \\print (e.message)
+        \\proc f() -> Result[Int, E] { Err(E.Io(kind: "k")) }
+        \\match f().context("cc") {
+        \\  Ok(_) => {}
+        \\  Err(e) => { print ${e.message} }
+        \\}
+        \\
+        , .stdout = "E.Io\nE.Io (cc)\n" },
+        .{ .source =
+        \\error E = B(c: Error?) | Z(n: Int)
+        \\var e: Error? = null
+        \\for i in range(60) { e = E.B(c: e) }
+        \\print (e == null)
+        \\
+        , .stdout = "false\n" },
+        .{ .source =
+        \\error E = A(v: NonEmpty[Int]) | B(m: Int)
+        \\let r: Result[Int, E] = Err(E.B(m: 2))
+        \\match r {
+        \\  Ok(_) => print "o"
+        \\  Err(E.A {v}) => print ${v.len()}
+        \\  Err(_) => print "b"
+        \\}
+        \\
+        , .stdout = "b\n" },
+        .{ .source =
+        \\error E = Io(errno: Int?)
+        \\proc f() -> Result[Int, Error] { Err(E.Io(errno: 5)) }
+        \\match f() {
+        \\  Ok(_) => {}
+        \\  Err(e) => { print (e.errno ?? 0) }
+        \\}
+        \\
+        , .stdout = "5\n" },
+        .{ .source =
+        \\error E = Io(message: Str?)
+        \\proc f() -> Result[Int, E] { Err(E.Io(message: "zz")) }
+        \\match f().context("cc") {
+        \\  Ok(_) => {}
+        \\  Err(e) => { print ${e.message} }
+        \\}
+        \\
+        , .stdout = "zz (cc)\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+    for ([_]struct { code: []const u8, source: []const u8 }{
+        .{ .code = "err[check.type-mismatch]", .source = "let r: List[Int] = [1].collect()?\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, result.term);
+        try testing.expect(std.mem.startsWith(u8, result.stderr, case.code));
+    }
+}
+
+test "both sides of a joined list are written for the list in every place that names one" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\let q: List[Int]? = [5]
+        \\let a: List[Int?] = [1] + (if let v = q { [v[0], null] } else { [] })
+        \\print ${a.len()}
+        \\
+        , .stdout = "3\n" },
+        .{ .source =
+        \\let a: List[Int?] = [1] + (match 3 {
+        \\  3 => [null]
+        \\  else => []
+        \\})
+        \\print ${a.len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\type R = {xs: List[Int?]}
+        \\var r = R(xs: [])
+        \\r.xs = [1] + [null]
+        \\print ${r.xs.len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\var m: Map[List[Int?]] = {}
+        \\m["a"] = [1] + [null]
+        \\print ${m.len()}
+        \\
+        , .stdout = "1\n" },
+        .{ .source =
+        \\let a: List[List[Int?]] = [[1] + [null]] + [[null]]
+        \\print ${a.len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\let r: Str? = "a"
+        \\let m: List[Str?] = if let x = r { [x, null] } else { [] }
+        \\print ${m.len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\let a: List[Str?] = if true { ["a", null] } else { [] }
+        \\print ${a.len()}
+        \\
+        , .stdout = "2\n" },
+        .{ .source =
+        \\let a: List[Str?] = if true { ["a"] } else { [] }
+        \\print ${a.len()}
+        \\
+        , .stdout = "1\n" },
+        .{ .source =
+        \\let a: List[Str?] = match 3 {
+        \\  3 => ["a"]
+        \\  else => [null]
+        \\}
+        \\print ${a.len()}
+        \\
+        , .stdout = "1\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+}
+
+test "a bad port or size ends the script even inside try" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for ([_]struct { source: []const u8, exit: u8, stderr: []const u8 }{
+        .{ .source = "let r = try { net.connect(\"127.0.0.1\", 70000)? }\nprint done\n", .exit = 3, .stderr = "port 70000 is not between 0 and 65535" },
+        .{ .source = "let a = net.udp_bind(\"127.0.0.1\", 0)?\nlet r = try { a.send_to(b\"x\", \"127.0.0.1\", 99999)? }\nprint ${r ?? 7}\n", .exit = 3, .stderr = "send_to port 99999 is not between 0 and 65535" },
+        .{ .source = "let l = net.listen(\"127.0.0.1\", 0)?\nlet c = net.connect(\"127.0.0.1\", l.port, timeout: 1s)?\nlet r = try { c.recv(0)? }\nprint (r == Ok(b\"\"))\n", .exit = 3, .stderr = "recv max_bytes must be positive" },
+        // XSH has no limit here. Releasing a deeper chain would exhaust the stack.
+        .{ .source = "error E = B(c: Error?) | Z(n: Int)\nvar e: Error? = null\nfor i in range(500) { e = E.B(c: e) }\nprint (e == null)\n", .exit = 2, .stderr = "err[zxsh.unsupported]: an error holding errors more than 64 deep" },
+        .{ .source = "pure f(x) { x.trim()? }\nprint ${f(\" a \")}\n", .exit = 2, .stderr = "err[zxsh.unsupported]" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, ran.stderr });
+        try testing.expectEqualStrings("", ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.exit }, ran.term);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case.stderr) != null);
+    }
+}
+
 test "a queue holds floats, records, lists and paths, and a work loop refuses a result that can be null" {
     var state = std.heap.ArenaAllocator.init(testing.allocator);
     defer state.deinit();
@@ -29547,6 +30358,275 @@ test "a queue holds floats, records, lists and paths, and a work loop refuses a 
         // A null result would end the work before its other items.
         "let q = [\"1\", \"null\", \"3\"].to_queue()\nfor x in q |> par-map(jobs: 1) { |r| json.decode(r)? } { print (x == null) }\n",
     }) |source| try expectFirstCode(arena, source, "zxsh.unsupported");
+}
+
+test "parallel jobs read data files, ask the host and write files of their own" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\p"a.json".write("{\"n\": 4}")?
+        \\p"a.toml".write("n = 5\n")?
+        \\p"a.yaml".write("n: 6\n")?
+        \\p"a.csv".write("n,m\n7,8\n")?
+        \\p"a.ini".write("[s]\nn = 9\n")?
+        \\proc f(x: Int) -> Result[Str, Error] {
+        \\  let j = json.encode(json.read(p"a.json")?)?
+        \\  let t = json.encode(toml.read(p"a.toml")?)?
+        \\  let y = json.encode(yaml.read(p"a.yaml")?)?
+        \\  let c = json.encode(csv.read(p"a.csv")?)?
+        \\  json.write(p"." / f"o{x}.json", {x: x})?
+        \\  toml.write(p"." / f"o{x}.toml", {x: x})?
+        \\  Ok(f"{x} {j} {t} {y} {c}")
+        \\}
+        \\let r = [1, 2, 3] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${r.join("\n")}
+        \\print ${p"o2.json".read_text()?} ${p"o3.toml".read_text()?}
+        \\
+        , .stdout = "1 {\"n\":4} {\"n\":5} {\"n\":6} [{\"m\":\"8\",\"n\":\"7\"}]\n2 {\"n\":4} {\"n\":5} {\"n\":6} [{\"m\":\"8\",\"n\":\"7\"}]\n3 {\"n\":4} {\"n\":5} {\"n\":6} [{\"m\":\"8\",\"n\":\"7\"}]\n{\"x\":2} x = 3\n\n" },
+        .{ .source =
+        \\p"bad.json".write("{nope")?
+        \\proc f(x: Path) -> Result[Str, Error] { json.encode(json.read(x)?) }
+        \\proc g(x: Path) -> Str { match f(x) { Ok(v) => v
+        \\ Err(e) => e.message } }
+        \\let r = [p"bad.json", p"none.json", p"."] |> par-map(jobs: 2) { |x| g(x) } |> collect()
+        \\print ${r.join("\n")}
+        \\
+        , .stdout = "expected map key\nNo such file or directory (os error 2)\nIs a directory (os error 21)\n" },
+        .{ .source =
+        \\p"x".write("one\n")?
+        \\proc f(x: Int) -> Result[Str, Error] {
+        \\  let a = fs.access(p"x", read: true)?
+        \\  fs.fsync(p"x")?
+        \\  let l = fs.path_limits(p".")?.name_max
+        \\  let u = user.by_uid(0)?.name
+        \\  let g = group.by_gid(0)?.name
+        \\  let id = unix.id()?.uid
+        \\  let h = system.hostname()? != ""
+        \\  let e = env.path_list("PATH")?.len() > 0
+        \\  let m = fs.umask()?
+        \\  Ok(f"{x} {a} {l} {u} {g} {id == user.current()?.uid} {h} {e} {m}")
+        \\}
+        \\let r = [1, 2, 3] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${r.join("\n")}
+        \\
+        , .stdout = "1 true 255 root root true true true 18\n2 true 255 root root true true true 18\n3 true 255 root root true true true 18\n" },
+        .{ .source =
+        \\proc f(x: Int) -> Result[Str, Error] {
+        \\  let t = fs.tempfile()?
+        \\  t.root.write("file", f"{x}")?
+        \\  let v = t.root.read_text("file")?
+        \\  io.write_stderr_bytes(b"")?
+        \\  Ok(v)
+        \\}
+        \\let r = [1, 2, 3] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${r.join(",")}
+        \\
+        , .stdout = "1,2,3\n" },
+        .{ .source =
+        \\p"x".write("1\n2\n")?
+        \\p"y".write("1\n3\n")?
+        \\proc f(x: Int) -> Result[Str, Error] {
+        \\  let d = diff.unified(p"x", p"y")?
+        \\  let me = process.parent_pid()? > 0
+        \\  Ok(f"{x} {d.text.split("\n").len()} {me}")
+        \\}
+        \\let r = [1, 2, 3] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${r.join("\n")}
+        \\
+        , .stdout = "1 7 true\n2 7 true\n3 7 true\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+}
+
+test "a parallel job has temporary directories of its own" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\proc f(x: Int) -> Result[Str, Error] { tempdir d { fp"{d}/a".write(f"{x}")?
+        \\ fp"{d}/a".read_text()? } }
+        \\let out = [1,2,3,4] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${out.join(",")}
+        \\
+        , .stdout = "1,2,3,4\n" },
+        .{ .source =
+        \\proc f(x: Int) -> Result[Str, Error] { tempdir d { if x == 2 { error.fail("boom")? }
+        \\ fp"{d}/a".write(f"{x}")?
+        \\ fp"{d}/a".read_text()? } }
+        \\proc all() -> Result[List[Str], Error] { [1,2,3] |> par-map(jobs: 3) { |x| f(x)? } |> collect() }
+        \\print ${match all() { Ok(v) => v.join(","), Err(e) => e.message }}
+        \\
+        , .stdout = "boom\n" },
+        .{ .source =
+        \\proc f(x: Int) -> Result[Str, Error] { tempdir d at p"work" / f"{x}" { fp"{d}/a".write(f"{x}")?
+        \\ fp"{d}/a".read_text()? } }
+        \\let out = [1,2,3,4] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${out.join(",")}
+        \\print ${p"work/1".exists()?} ${p"work".exists()?}
+        \\
+        , .stdout = "1,2,3,4\nfalse true\n" },
+        .{ .source =
+        \\proc f(base: Path, x: Int) -> Result[Int, Error] { tempdir d at base / f"{x}" { if x == 1 { time.sleep(200ms)
+        \\ error.fail("stop")? }
+        \\ run sleep 4
+        \\ 1 } }
+        \\proc g(base: Path) -> Result[List[Int], Error] { [1,2,3] |> par-map(jobs: 3) { |x| f(base, x)? } |> collect() }
+        \\tempdir base {
+        \\  print ${match g(base) { Ok(_) => "ok", Err(e) => e.message }}
+        \\  print ${(fs.children(base)? |> collect()).len()}
+        \\}
+        \\
+        , .stdout = "stop\n0\n" },
+        .{ .source =
+        \\proc f(x: Int) -> Result[Str, Error] { tempdir d { run sh -c f"echo {x} > {d}/o"
+        \\ fp"{d}/o".read_text()? } }
+        \\for v in [1,2,3,4,5,6] |> par-map(jobs: 3) { |x| f(x)? } { print ${v.trim()} }
+        \\
+        , .stdout = "1\n2\n3\n4\n5\n6\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+}
+
+test "write_atomic flushes the new file before it replaces the old one" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    const linux = std.os.linux;
+    const arch: u32 = switch (@import("builtin").cpu.arch) {
+        .x86_64 => 0xc000003e, // AUDIT_ARCH_X86_64
+        .aarch64 => 0xc00000b7, // AUDIT_ARCH_AARCH64
+        else => return error.SkipZigTest,
+    };
+    const Runner = struct {
+        const Instruction = extern struct { code: u16, jt: u8 = 0, jf: u8 = 0, k: u32 };
+        const Program = extern struct { len: u16, filter: [*]const Instruction };
+
+        /// Makes every flush of this thread, and of what it starts, fail.
+        fn refuseFlushes() !void {
+            const load = 0x20;
+            const equal = 0x15;
+            const answer = 0x06;
+            const refuse = linux.SECCOMP.RET.ERRNO | @as(u32, @intFromEnum(linux.E.IO));
+            const filter = [_]Instruction{
+                .{ .code = load, .k = @offsetOf(linux.SECCOMP.data, "arch") },
+                .{ .code = equal, .jf = 4, .k = arch },
+                .{ .code = load, .k = @offsetOf(linux.SECCOMP.data, "nr") },
+                .{ .code = equal, .jt = 1, .k = @intCast(@intFromEnum(linux.SYS.fsync)) },
+                .{ .code = equal, .jf = 1, .k = @intCast(@intFromEnum(linux.SYS.fdatasync)) },
+                .{ .code = answer, .k = refuse },
+                .{ .code = answer, .k = linux.SECCOMP.RET.ALLOW },
+            };
+            const program: Program = .{ .len = filter.len, .filter = &filter };
+            if (linux.errno(linux.prctl(@intFromEnum(linux.PR.SET_NO_NEW_PRIVS), 1, 0, 0, 0)) != .SUCCESS) return error.SkipZigTest;
+            if (linux.errno(linux.seccomp(linux.SECCOMP.SET_MODE_FILTER, 0, &program)) != .SUCCESS) return error.SkipZigTest;
+        }
+
+        fn run(arena: std.mem.Allocator, argv: []const []const u8, dir: std.Io.Dir, answer: *anyerror!std.process.RunResult) void {
+            refuseFlushes() catch |err| {
+                answer.* = err;
+                return;
+            };
+            answer.* = std.process.run(arena, testing.io, .{ .argv = argv, .cwd = .{ .dir = dir } });
+        }
+    };
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data =
+        \\let kept = p"kept"
+        \\kept.write("old")?
+        \\match kept.write_atomic("new") {
+        \\  Ok(_) => print "written"
+        \\  Err(problem) => print ${problem.errno ?? 0}
+        \\}
+        \\print ${kept.read_text()?}
+        \\
+    });
+    // A failed flush is a failed write: the old file stays, and nothing else.
+    var answer: anyerror!std.process.RunResult = error.Unexpected;
+    const thread = try std.Thread.spawn(.{}, Runner.run, .{ arena, &.{ tool, "case.xsh" }, tmp.dir, &answer });
+    thread.join();
+    const refused = try answer;
+    try testing.expectEqualStrings("", refused.stderr);
+    try testing.expectEqualStrings("5\nold\n", refused.stdout);
+    var names = tmp.dir.iterate();
+    while (try names.next(testing.io)) |entry| {
+        try testing.expect(std.mem.eql(u8, entry.name, "kept") or std.mem.eql(u8, entry.name, "case.xsh"));
+    }
+    const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("written\nnew\n", ran.stdout);
+}
+
+test "the jobs of a work loop that ends early all end before any is released" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for ([_]struct { source: []const u8, exit: u8, stdout: ?[]const u8 }{
+        .{
+            .source =
+            \\proc w(n: Int) -> Result[Int, Error] {
+            \\  if n == 2 { time.sleep(5ms)
+            \\    error.fail("boom")? }
+            \\  time.sleep(1ms * n)
+            \\  Ok(n) }
+            \\let q = [1,2,3,4,5,6,7,8].to_queue()
+            \\for v in q |> par-map(jobs: 6) { |n| w(n)? } { print $v }
+            \\
+            ,
+            .exit = 3, .stdout = null,
+        },
+        .{
+            .source =
+            \\proc slow(n: Int) -> Result[Int, Error] {
+            \\  if n > 1 { time.sleep(5s) }
+            \\  Ok(n)
+            \\}
+            \\for v in [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40].to_queue() |> par-map(jobs: 32) { |n| slow(n)? } {
+            \\  print $v
+            \\  break
+            \\}
+            \\print done
+            \\
+            ,
+            .exit = 0, .stdout = "1\ndone\n",
+        },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        // Which jobs end together differs from run to run.
+        for (0..25) |_| {
+            const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+            errdefer std.debug.print("{s}\n", .{ran.stderr});
+            try testing.expectEqual(std.process.Child.Term{ .exited = case.exit }, ran.term);
+            // How many jobs end before the one that fails differs too.
+            if (case.stdout) |stdout| try testing.expectEqualStrings(stdout, ran.stdout);
+        }
+    }
 }
 
 test "a second stop signal at any distance ends cleanup, hooks and the script as XSH does" {
