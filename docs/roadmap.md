@@ -14,7 +14,7 @@ Two results are tracked separately. Neither implies the other.
 **Next:**
 
 1. Try the published `a181c6c5` build on real fleet work, in isolated copies.
-2. Choose the next performance target from a fresh profile. In the [comparison at `b59c8892`](zxsh-fleet.md#cache-modes-at-the-release-source-2026-12-22), type checking is the largest uncached stage. A warm verified run takes 1.01 times the CPU of warm Rust over the four operations.
+2. Choose the next performance target from a fresh profile. In the [comparison at `803c911d`](zxsh-fleet.md#cache-modes-on-main-with-the-shipped-rust-binary-2026-12-22), type checking is the largest uncached stage. A warm verified run takes 0.28 times the CPU of warm Rust over the four operations, and 1.01 times at the release source.
 3. Continue semantic closure on the check-blocked files, highest fan-out first.
 
 **Hosts.** `Dockerfile.test` needs `adx`. On overlayfs roots where `stat(dir).st_dev != stat(new_file).st_dev`, the `Linux mountpoint observation` app test fails and pinned Rust gives the same answer. Without IPv6 the native gate reports the [listed cases](commands.md) as not measured (#94).

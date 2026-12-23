@@ -39,6 +39,15 @@ python3 -I scripts/zxsh-fleet.py --receipt "$SELECTION" --xsh "$XSH" \
   --production-xsh "$DIST_XSH" --production-receipt "$DIST_BUILD_JSON"
 ```
 
+XSH's published Linux binaries link the Crabc C library, while the dist build
+above links stock musl. Add `--shipped-xsh "$SHIPPED_XSH"` to run the published
+binary beside it, as further launches that leave the others and their order
+unchanged. No release exists at `6aa5a740`. The runner accepts only the x86-64
+Linux executable of `release-dfc8c4a9`, by its SHA-256. That is two commits
+later, which change only Lean proof sources. Its ratio to the dist build covers
+the whole shipped configuration: besides the C library, it routes Rustix through
+libc instead of raw system calls and links with mold as a static PIE.
+
 Repomod inventories four workflows and seven composite actions in the archived
 Buildlib tree. It then checks language tags with the XSH tag deliberately omitted
 to exercise a warning. Buildlib's CI filter maps `TODO.md` through its checked-in
@@ -48,9 +57,9 @@ invocation checks status and both output streams, including the expected exit 1.
 ### Cache modes
 
 With `--production-xsh`, each of six repetitions gives every operation four
-fresh homes and launches a new process for each row, in this order. The order
-of homes reverses on every other repetition. Figures use the five measured
-modes only.
+fresh homes, or five with `--shipped-xsh`, and launches a new process for each
+row, in this order. The order of homes reverses on every other repetition.
+Figures use the measured modes only.
 
 | Home | Launch | Measured | Required evidence |
 | --- | --- | --- | --- |
@@ -59,18 +68,22 @@ modes only.
 | | `rust-warm` | yes | receipt: hit, trusted proof, no module prepared |
 | ZXSH, no cache | `zxsh-off` | yes | no cache files |
 | | `zxsh-off-profile` | no | profile: disabled, verified |
-| ZXSH cache | `zxsh-fill` | yes | empty before, one entry and `.exe-id-v1` after |
-| | `zxsh-warm` | yes | entry keeps its size, inode and mtime |
+| ZXSH cache | `zxsh-fill` | yes | empty before, the program's entries and `.exe-id-v1` after |
+| | `zxsh-warm` | yes | every entry keeps its size, inode and mtime |
 | | `zxsh-warm-profile` | no | profile: hit, decoded, verified, nothing prepared |
 | ZXSH fill profile | `zxsh-fill-profile` | no | profile: miss, verified |
+| Shipped Rust | `shipped-cold`, `-promote`, `-warm` | cold and warm | as for Rust |
 
 The two warm modes differ. A trusted Rust hit reuses the proof that an earlier
 launch promoted. ZXSH has no trusted state and verifies the program on every
-hit, so it needs no promotion launch. A ZXSH miss replaces its entry by rename,
-so an unchanged entry together with the hit profiled next in the same home
-establishes `zxsh-warm` indirectly. Profiled launches never enter the timing
-figures. Measured Rust launches write their short receipt and measured ZXSH
-launches write no record.
+hit, so it needs no promotion launch. A program with commands is stored whole,
+as its interface and as the command that ran, and a hit loads only the last two.
+The runner requires those three entries, so it rejects builds before #109, such
+as the published `a181c6c5`. Measure those with the runner of their revision.
+A ZXSH miss replaces its entries by rename, so unchanged entries together with
+the hit profiled next in the same home establish `zxsh-warm` indirectly.
+Profiled launches never enter the timing figures. Measured Rust launches write
+their short receipt and measured ZXSH launches write no record.
 
 The runner sets `XSH_PREPARED_CACHE=on` for the ZXSH cached modes only. Rust
 reads any relative value there as off. It requests
@@ -84,12 +97,104 @@ loaded part of the executable, which each new home needs once. Linux carries
 the launcher's peak memory across exec, so an RSS reading near
 `launcher_maxrss_bytes` is only an upper bound for the interpreter.
 
-The run then compares the four Buildlib lifecycle probes between the Rust dist
-binary and ZXSH with default settings, in fresh homes. Rust fills its cache there
-and ZXSH has none. Any failed check drops that case's figures and makes the run
-exit 1. `aggregate_throughput` divides 24
-operations per mode by summed process CPU or elapsed time. Its paired ratios
-use summed CPU across the four operations at each repetition.
+The run then compares the four Buildlib lifecycle probes between the Rust
+binaries and ZXSH with default settings, in fresh homes. Rust fills its cache
+there and ZXSH has none. Any failed check drops that case's figures and makes
+the run exit 1. `aggregate_throughput` divides 24 operations per mode by summed
+process CPU or elapsed time. Its paired ratios use summed CPU across the four
+operations at each repetition.
+
+### Cache modes on main with the shipped Rust binary, 2026-12-22
+
+The same Rust dist binary, inputs, modes and guest as at the release source
+below, with two additions. The ZXSH is the one that Linux selection receipt
+`20261222T233344Z-selection-3026` names: main at `803c911d`, ReleaseSafe,
+73,737,128 bytes, SHA-256
+`62bc0fd023b7f2aeb8eb8622406d10d925e609f18269d50d3f7122c02d193792`. It has the
+command-specific and compact cache entries, the filesystem and regex work and
+the preparation savings merged from #106 to #122. The published Rust binary of
+`release-dfc8c4a9` (32,240,512 bytes, SHA-256
+`633c29623823c9d6b1305822936ba70320eb9750541f63ce6d946d18d26d26b2`) runs beside
+the dist build. **Treat the timings as exploratory**: the guest is shared.
+
+Every launch of the three runtimes agreed on stdout, stderr, status and files,
+in all four operations and all four lifecycle probes, and every cache check
+held. Medians of six launches per mode, CPU ms, then wall ms, then peak RSS MiB:
+
+| Operation | Rust dist cold | Rust dist warm | Shipped cold | Shipped warm | ZXSH uncached | ZXSH fill | ZXSH warm, verified |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Repomod workflows | 2981 / 2954 / 538 | 151 / 152 / 30 | 2782 / 2758 / 539 | 146 / 146 / 31 | 630 / 642 / 169 | 681 / 696 / 181 | 26.5 / 26.8 / ≤23 |
+| Repomod language tags | 3466 / 3442 / 544 | 207 / 207 / 45 | 3257 / 3226 / 545 | 194 / 194 / 46 | 651 / 663 / 170 | 716 / 725 / 194 | 74.1 / 74.7 / 25 |
+| Buildlib paths | 18.7 / 18.9 / 29 | 5.6 / 5.8 / ≤23 | 17.8 / 18.1 / 29 | 5.3 / 5.5 / ≤23 | 5.6 / 5.9 / ≤23 | 16.4 / 16.8 / ≤23 | 2.2 / 2.5 / ≤23 |
+| Buildlib failed job | 18.5 / 18.6 / 29 | 5.5 / 5.6 / ≤23 | 18.2 / 18.4 / 30 | 5.2 / 5.5 / ≤23 | 5.4 / 5.7 / ≤23 | 15.9 / 16.3 / ≤23 | 1.9 / 2.2 / ≤23 |
+
+Median paired CPU ratio, ZXSH over the Rust dist build, at `b59c8892` and then
+at `803c911d` (range). Below 1, ZXSH uses less:
+
+| Operation | Uncached / cold | Fill / cold | Uncached / warm | Warm / warm |
+| --- | ---: | ---: | ---: | ---: |
+| Repomod workflows | 0.24 → 0.21 (0.20–0.23) | 0.25 → 0.23 (0.22–0.23) | 5.39 → 4.18 (4.12–4.40) | 0.99 → 0.18 (0.17–0.20) |
+| Repomod language tags | 0.23 → 0.19 (0.19–0.19) | 0.24 → 0.21 (0.20–0.21) | 4.15 → 3.14 (3.08–3.17) | 1.09 → 0.36 (0.35–0.37) |
+| Buildlib paths | 0.32 → 0.30 (0.29–0.35) | 0.83 → 0.87 (0.86–1.08) | 1.05 → 0.99 (0.97–1.13) | 0.41 → 0.40 (0.37–0.41) |
+| Buildlib failed job | 0.31 → 0.29 (0.27–0.32) | 0.85 → 0.87 (0.82–0.92) | 1.04 → 0.97 (0.69–1.05) | 0.40 → 0.35 (0.22–0.38) |
+| All four, summed | 0.23 → 0.20 (0.20–0.21) | 0.25 → 0.22 (0.22–0.22) | 4.45 → 3.49 (3.45–3.59) | 1.01 → 0.28 (0.28–0.29) |
+
+The same ratios over the shipped binary, and the shipped binary over dist:
+
+| Operation | Uncached / shipped cold | Fill / shipped cold | Warm / shipped warm | Shipped / dist, cold | Shipped / dist, warm |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Repomod workflows | 0.23 (0.22–0.24) | 0.24 (0.24–0.25) | 0.18 (0.17–0.21) | 0.94 (0.90–0.95) | 0.97 (0.96–0.97) |
+| Repomod language tags | 0.20 (0.19–0.20) | 0.22 (0.21–0.22) | 0.38 (0.38–0.39) | 0.94 (0.93–1.02) | 0.94 (0.91–0.95) |
+| Buildlib paths | 0.31 (0.30–0.34) | 0.92 (0.88–1.09) | 0.41 (0.39–0.43) | 0.94 (0.93–1.04) | 0.95 (0.93–1.00) |
+| Buildlib failed job | 0.30 (0.29–0.31) | 0.87 (0.83–0.98) | 0.37 (0.35–0.39) | 0.96 (0.94–1.08) | 0.95 (0.62–1.03) |
+| All four, summed | 0.21 (0.21–0.21) | 0.24 (0.23–0.24) | 0.30 (0.30–0.31) | 0.94 (0.92–0.99) | 0.95 (0.94–0.96) |
+
+**Warm ZXSH now uses less CPU than warm Rust in every operation**, while it
+still verifies the program it runs on every hit and Rust reuses a stored proof.
+The largest ratio of any pair in either run is 0.45. An uncached ZXSH
+launch still costs 3.5 times a warm Rust one, summed, so the gain needs
+the cache, which stays off by default. The shipped binary is about 5% cheaper
+than dist. Over both runs single warm pairs ranged from 0.62 to 1.32, so read
+that as a small difference.
+
+Rust's warm Repomod launches took about 16% more CPU than in the first run at
+`b59c8892`, and 8% and 12% more than in the second, with the same binary. The
+cause is not established, and it may flatter the warm ratios. Against that first
+run's Rust medians, warm ZXSH would be at 0.20 and 0.41 on the two Repomod
+operations.
+
+Operations per CPU-second across the four were 0.62 for Rust dist cold, 10.8
+warm, 0.66 and 11.4 for the shipped binary, 3.08 for ZXSH uncached, 2.80 while
+filling and 37.8 warm. Rust's prepared files hold 1.9 MB for workflows and 9.8 MB
+for language tags. ZXSH's hold 4.5 and 5.5 MB, of which a hit reads the interface
+(0.1 MB) and the command (0.9 or 1.9 MB). Each was 14.9 MB at `b59c8892`.
+
+**Where ZXSH time goes.** In the profiled warm workflows launches, reading,
+decoding and validating took 9 of 24 ms CPU, evaluation 14 ms and verification
+1 ms, because that command reaches little of the program. For language tags,
+verification took 26 of 73 ms and evaluation 35 ms. Uncached, type checking took
+281 of 626 ms and stays the largest stage.
+
+**Lifecycle probes.** Median CPU ms, Rust dist / shipped / ZXSH uncached: ready
+64.4 / 60.7 / 17.9, exit 7 63.7 / 60.6 / 17.8, timeout 79.8 / 77.3 / 38.9,
+SIGTERM 63.9 / 59.9 / 18.2. No live descendants remained in any probe.
+
+**Repeatability.** An identical second run also passed. Its summed warm ratios
+were 0.28 (0.25–0.32) over dist and 0.29 (0.26–0.33) over the shipped binary.
+All its summed ratios were within 3% of these, and those of each operation
+within 6%.
+
+**Limits.** Those listed for `773bf4f6` below apply, except that this candidate
+includes #81 and #92 and that a Crabc-linked binary is now measured. The
+selection receipt is qualifying with 6,019 matches, no difference and one case
+that needs macOS. This revision has no full release
+qualification. All four operations are short, so they say little about programs
+that spend most of their time running, such as a whole-repository lint.
+
+Local runs `zxsh-fleet-1cbdtm0n` (figures above) and `zxsh-fleet-oiff1_k8`
+recorded 360 samples each. SHA-256 of their `samples.jsonl` files:
+`d80594322a7ea1716a38d08a9f19ecf5f64e6a85160aedff381e5d99d7f3fa82` and
+`5fdc729e0b4c9d09706dbf61914d476729a244122f005c5c8bcc81f0b4b46afd`.
 
 ### Cache modes at the release source, 2026-12-22
 
