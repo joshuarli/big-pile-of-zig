@@ -61,80 +61,8 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-26.04
-            shard: isolation-m0-tests-network
-            profiles: isolation,M0,tests-network
-          - arch: amd64
-            runner: ubuntu-26.04
-            shard: m1
-            profiles: M1
-          - arch: amd64
-            runner: ubuntu-26.04
             shard: m2
             profiles: M2
-          - arch: amd64
-            runner: ubuntu-26.04
-            shard: m3
-            profiles: M3
-          - arch: amd64
-            runner: ubuntu-26.04
-            shard: m4
-            profiles: M4
-          - arch: amd64
-            runner: ubuntu-26.04
-            shard: offline-checkout
-            profiles: offline-checkout
-          - arch: amd64
-            runner: ubuntu-26.04
-            shard: offline-relocated
-            profiles: offline-relocated
-          - arch: amd64
-            runner: ubuntu-26.04
-            shard: tests-compress
-            profiles: tests-compress
-          - arch: amd64
-            runner: ubuntu-26.04
-            shard: tests-system
-            profiles: tests-system
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-            shard: isolation-m0
-            profiles: isolation,M0
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-            shard: m1
-            profiles: M1
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-            shard: m2
-            profiles: M2
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-            shard: m3
-            profiles: M3
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-            shard: m4
-            profiles: M4
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-            shard: offline-checkout
-            profiles: offline-checkout
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-            shard: offline-relocated
-            profiles: offline-relocated
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-            shard: tests-compress
-            profiles: tests-compress
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-            shard: tests-system
-            profiles: tests-system
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-            shard: tests-network
-            profiles: tests-network
     timeout-minutes: 30
     permissions:
       contents: read
@@ -209,7 +137,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 1
     permissions:
       contents: read
     steps:

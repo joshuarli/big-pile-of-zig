@@ -28193,7 +28193,3 @@ test "every regex constant is validated, however often its text recurs" {
         try expectRejected(arena, m.program(), "bad regex pattern");
     }
 }
-
-test "temporary: this failure must turn the check red" {
-    try testing.expectEqual(1, 2);
-}
