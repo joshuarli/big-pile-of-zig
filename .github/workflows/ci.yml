@@ -203,11 +203,28 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # The one result of the workflow: it always runs, passes when the shards passed or the filter
-  # skipped them, and fails on a failed or cancelled shard or a failed filter. Its evidence steps
-  # run only when the shards did.
+  # The shards build ZXSH and run its scripts, but not its own test suite.
+  zxsh-suite:
+    name: zxsh-suite
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: ZXSH test suite
+        run: ./zig build test-unit-zxsh -Dtarget=x86_64-linux-musl --summary all
+
+  # The one result of the workflow: it always runs, passes when the shards and the ZXSH suite passed
+  # or the filter skipped them, and fails when one of them or the filter failed or was cancelled. Its
+  # evidence steps run only when the shards did.
   linux-evidence:
-    needs: [changes, linux]
+    needs: [changes, linux, zxsh-suite]
     if: ${{ always() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
