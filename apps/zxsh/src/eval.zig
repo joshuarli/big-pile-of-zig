@@ -29030,7 +29030,9 @@ const Machine = struct {
         const prior = earlierDeadline(io, own, test_deadline);
         const deadline = earlierDeadline(io, if (scope) |active| active.when else null, prior);
         const scope_first = if (scope) |active| prior == .none or active.when.compare(.lte, prior.deadline) else false;
-        var relay: Relay = .{ .io = io, .hook_owner = self, .worker = self.parallel_worker };
+        // Uncaptured, the loop below sees the stage stop. A child that failed by
+        // itself just before keeps its own failure there.
+        var relay: Relay = .{ .io = io, .hook_owner = self, .worker = if (capturing or stdin_bytes != null) self.parallel_worker else null };
         var captured: ?process.Output = null;
         defer if (captured) |*output| output.deinit(self.heap);
         const term: process.Term = if (capturing or stdin_bytes != null) term: {

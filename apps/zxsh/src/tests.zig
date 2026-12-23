@@ -26515,11 +26515,14 @@ test "every parallel job can fail at once, nested or not" {
     }) |form| {
         const source = try std.mem.concat(arena, u8, &.{ "let outside = [1]\n", try std.mem.replaceOwned(u8, arena, form, "BODY", case[0]), "print \"continued\"\n" });
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "fail.xsh", .data = source });
-        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "fail.xsh" }, .cwd = .{ .dir = tmp.dir } });
-        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
-        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
-        try testing.expectEqualStrings("", ran.stdout);
-        try testing.expect(std.mem.indexOf(u8, ran.stderr, case[1]) != null);
+        // The end of a stopped job's command is never reported as the failure.
+        for (0..8) |_| {
+            const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "fail.xsh" }, .cwd = .{ .dir = tmp.dir } });
+            errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+            try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+            try testing.expectEqualStrings("", ran.stdout);
+            try testing.expect(std.mem.indexOf(u8, ran.stderr, case[1]) != null);
+        }
     };
 }
 
