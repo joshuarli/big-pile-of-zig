@@ -29161,3 +29161,44 @@ test "every regex constant is validated, however often its text recurs" {
         try expectRejected(arena, m.program(), "bad regex pattern");
     }
 }
+
+test "a declared error's message includes the context added to it" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\error Foo = Bad(message: Str) | Other(message: Str)
+        \\proc f() -> Result[Int, Foo] { Err(Foo.Bad(message: "m")) }
+        \\match f().context("hi") { Ok(_) => {}
+        \\  Err(e) => { print ${e.message} } }
+        \\
+        , .stdout = "m (hi)\n" },
+        .{ .source =
+        \\error Foo = Bad(message: Str)
+        \\proc f() -> Result[Int, Foo] { Err(Foo.Bad(message: "m")) }
+        \\proc g() -> Result[Int, Foo] { Ok(f().context("a")?) }
+        \\match g().context("b") { Ok(_) => {}
+        \\  Err(e) => { print ${e.message}
+        \\    print (e == Foo.Bad(message: "m")) } }
+        \\
+        , .stdout = "m (a) (b)\nfalse\n" },
+        .{ .source =
+        \\error Foo = Bad(message: Int, x: Str)
+        \\proc f() -> Result[Int, Foo] { Err(Foo.Bad(message: 3, x: "q")) }
+        \\match f().context("c") { Ok(_) => {}
+        \\  Err(e) => { print ${e.message} } }
+        \\
+        , .stdout = "Foo.Bad (c)\n" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+}

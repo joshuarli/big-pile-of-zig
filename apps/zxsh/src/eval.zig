@@ -3927,8 +3927,8 @@ const Machine = struct {
     /// contexts, and its context-decorated message when it has contexts.
     fn annotatedTypedError(self: *Machine, typed: *TypedError, failure: *const ResultFailure) Error!*TypedError {
         const variant = self.p.types[@intFromEnum(typed.family)].error_family.variants[typed.variant];
-        const plain = if (typed.contextual_message) |text| text.bytes else if (@import("types.zig").streamErrorMessageField(variant)) |index| typed.fields[index].str.bytes else null;
-        const decorated = failure.detail == .text and if (plain) |text| !std.mem.eql(u8, failure.detail.text.bytes, text) else false;
+        const plain = if (typed.contextual_message) |text| text.bytes else if (@import("types.zig").streamErrorMessageField(variant)) |index| typed.fields[index].str.bytes else try self.namedFailureLabel(typed);
+        const decorated = failure.detail == .text and !std.mem.eql(u8, failure.detail.text.bytes, plain);
         if (typed.annotations == failure.annotations and !decorated) return share(.{ .typed_error = typed }).typed_error;
         const fields = try self.heap.alloc(Slot, typed.fields.len);
         errdefer self.heap.free(fields);
@@ -31228,7 +31228,11 @@ fn valuesEqual(a: Slot, b: Slot) bool {
             const other = b.typed_error;
             if (value.family != other.family or value.variant != other.variant or value.fields.len != other.fields.len) break :blk false;
             for (value.fields, other.fields) |left, right| if (!valuesEqual(left, right)) break :blk false;
-            break :blk true;
+            if (value.contextual_message) |message| {
+                const text = other.contextual_message orelse break :blk false;
+                if (!std.mem.eql(u8, message.bytes, text.bytes)) break :blk false;
+            } else if (other.contextual_message != null) break :blk false;
+            break :blk annotationsEqual(value.annotations, other.annotations);
         },
         .none, .unit, .function_ref => true,
         .pure_handle => |target| target == b.pure_handle,

@@ -5496,6 +5496,12 @@ const Lowerer = struct {
                     return result;
                 }
                 const target_desc = self.facts.table.desc(self.slots.items[target]);
+                // `.context` adds to the message without changing the declared field.
+                if (target_desc == .error_family and std.mem.eql(u8, f.name, "message")) {
+                    const dst = try self.temp(.str);
+                    try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
+                    return dst;
+                }
                 if (self.facts.common_error_fields.get(e.id)) |indexes| {
                     const dst = try self.temp(self.typeOf(e));
                     const exits = try self.arena.alloc(u32, indexes.len - 1);
@@ -5531,11 +5537,6 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .error_field, .a = dst, .b = target, .c = @intCast(index), .d = 0 });
                         return dst;
                     }
-                }
-                if (target_desc == .error_family and std.mem.eql(u8, f.name, "message")) {
-                    const dst = try self.temp(.str);
-                    try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
-                    return dst;
                 }
                 if (target_desc == .error_family and std.mem.eql(u8, f.name, "kind")) {
                     const dst = try self.temp(.str);
