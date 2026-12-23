@@ -1,0 +1,33 @@
+Hide a simulated file until its inode is known
+
+Marionette v0.13.0 caches a file that `createFile` makes under a placeholder
+inode, asks the disk for the real one, and then fills it in. With disk latency
+that question suspends the task. Until it resumes, two other tasks go wrong:
+
+- A lookup of any file asks the disk about every cached inode. The disk has no
+  placeholder, so the lookup marks the new file deleted, and the task that
+  created it gets `FileNotFound`.
+- A directory listing reports the placeholder as the new file's inode.
+
+Lookups and listings already skip deleted entries, so the entry starts as one.
+No other task can want this path meanwhile: the creating task has reserved it.
+
+--- a/src/io/file.zig
++++ b/src/io/file.zig
+@@ -279,12 +279,16 @@
+                     };
+                 }
+                 const index = backend.fileStore().create(backend.allocator, path) catch return error.SystemResources;
++                // The entry holds a placeholder inode, and stat can suspend. Hide
++                // the entry from other tasks until it has the disk's inode.
++                backend.fileStore().files.items[index].deleted = true;
+                 const stat_result = backend.disk.stat(.{ .path = path }) catch |err| {
+                     backend.fileStore().discard(index);
+                     return backend.faultEffect("open", err, errors.mapDiskOpenError(err));
+                 };
+                 backend.fileStore().files.items[index].len = stat_result.size;
+                 backend.fileStore().files.items[index].inode = stat_result.inode;
++                backend.fileStore().files.items[index].deleted = false;
+                 backend.fileStore().clearSocketInode(stat_result.inode);
+                 backend.releaseFileMutationPaths(path, null);
+                 path_reserved = false;

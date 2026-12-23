@@ -1679,7 +1679,7 @@ component they qualify.
 | `jcollie/zig-expect` (`tools/conformance/expect`) | Bounded PTY and child automation for terminal conformance against both implementations. |
 | `tigerbeetle/tigerbeetle` (into `libs/testingx`) | Extract `src/testing/exhaustigen.zig`, `src/stdx/testing/snaptest.zig` and the frozen PRNG in `src/stdx/prng.zig`. |
 | `squeek502/zig-std-lib-fuzzing` | Port the DEFLATE-versus-puff and zstd-versus-reference differential harnesses. |
-| `sb2bg/marionette` | Deterministic `std.Io` simulation. Pilot against Shakedown on one network or storage component, then keep one. |
+| `sb2bg/marionette` (`libs/testingx/donor/marionette`) | Deterministic `std.Io` simulation, for tests only. It covers code on an injected `std.Io`, first `libs/net`. Shakedown stays for code that reaches the filesystem directly. |
 
 ## Donor code
 
@@ -1723,7 +1723,7 @@ URL, commit, license and notices. Import source and a chosen fixture subset only
 | `jcollie/zig-expect` (git.jcollie.dev) | `070c6218ebdb37a50f669af5cb532eaddbf685eb` | MIT |
 | `tigerbeetle/tigerbeetle` (extracts) | `7d7d78c46bdca3eeeff0ba4e435ed591ca8a397e` | Apache-2.0 |
 | `squeek502/zig-std-lib-fuzzing` | `5d75ea81718f0f10f7df810efc4e32c986006f2b` | 0BSD, vendored C licenses separate |
-| `sb2bg/marionette` | `a0e2d39eb28c1bcfdbae5c3af21f4e680bb687c8` | MIT |
+| `sb2bg/marionette` | `d0e76df4b20f9de6100d4052c4317b4315f20667` | MIT |
 
 The commits are the revisions a source audit inspected on 2026-11-25. None was
 built here. Rebuild and run each donor's own tests at import before changing it.
