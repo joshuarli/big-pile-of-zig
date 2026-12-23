@@ -574,7 +574,10 @@ and 8,192 items) and nothing is live at the end.
   `{field: T = default}`, aliases and module-qualified `alias.Name`;
   schemas are structural. Constructors take positional arguments in field
   order (refused where one value could fill two of them), then named ones
-  and puns, with constant defaults. Enums support bare or target-typed
+  and puns, with constant defaults. A default can name an enum variant
+  without a payload when its module, or one that module uses, declares a
+  `const`, the rule XSH applies.
+  A constant list can spread other constant lists. Enums support bare or target-typed
   variants, positional payloads and string-backed nominal variants.
   Display of string-backed variants and named payload arguments remain open.
   Record templates such as `type Box[T] = {value: T}`
@@ -773,6 +776,10 @@ and 8,192 items) and nothing is live at the end.
   has type `List[T]` and can be empty.
   Record arms and `is` can test literal fields of checked records.
   A record pattern after `is` cannot bind names.
+  Alternatives can bind the fields of different error variants, as in
+  `RE.B {name: x} | RE.C {title: x}` or `Err(RE.B {name: x}) | Err(Q.Z {who: x})`.
+  Each alternative binds the same names with the same types. A line can end
+  after `|`.
   A two-arm Result match expression evaluates its subject once and returns
   the value of its selected arm. Both arms can bind or discard the payload.
   An arm can be another value-producing match or `if`. An arm that is `null`
@@ -1040,7 +1047,9 @@ parameter takes its success and failure types from each call.
 A private ground proc can infer a value from a final conditional
 whose branches end in literals.
 `error.failure(message)` produces an ordinary `Error` value.
-`Err(error)` preserves that value in an ordinary `Result`.
+`Err(error)` preserves that value in an ordinary `Result`. The argument of
+`Err` can be any expression of the failure type, such as a call or a `match`.
+A record or list literal assigned to `Any` may hold empty lists at any depth.
 An Error exposes its `message` and optional `errno`.
 A proc exported from a statically imported module can infer its
 parameters and result. Direct calls and immutable aliases specialize it

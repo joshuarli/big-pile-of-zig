@@ -929,7 +929,7 @@ const GenericCallEntry = struct {
 pub const PolyCall = struct { selector: Ref, alternatives: []const GenericCall };
 
 const ScalarPatternBinding = struct { ref: Ref, field: u32, element: ?u32 = null };
-const ScalarErrorFields = struct { variant: u32, bindings: []const BindingField, literals: []const u32 };
+pub const ScalarErrorFields = struct { variant: u32, bindings: []const BindingField, literals: []const u32 };
 
 pub const Reveal = struct {
     call_span: Span,
@@ -1737,6 +1737,9 @@ const Checker = struct {
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     const_default_module: ?u32 = null,
+    /// Record defaults that name an enum variant. XSH accepts them only in a
+    /// program that declares a constant.
+    variant_defaults: std.ArrayList(*const ast.Expr) = .empty,
     unknown_expressions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     source: Source,
     diags: *diag.List,
@@ -2067,7 +2070,18 @@ const Checker = struct {
         const list_str = try self.facts.table.list(self.arena, if (raw_args) .bytes else .str);
         try self.facts.globals.append(self.arena, list_str);
         try self.facts.global_names.append(self.arena, "args");
-        for (order) |mi| try self.checkModule(modules[mi], mi, list_str);
+        // A record default can name an enum variant only in a module that has
+        // a constant, itself or in a module it uses.
+        const has_constants = try self.arena.alloc(bool, modules.len);
+        for (order) |mi| {
+            const constants = self.facts.constants.items.len;
+            const defaults = self.variant_defaults.items.len;
+            try self.checkModule(modules[mi], mi, list_str);
+            has_constants[mi] = self.facts.constants.items.len != constants or for (modules[mi].file.imports) |import| {
+                if (import == .module and has_constants[import.module]) break true;
+            } else false;
+            if (!has_constants[mi]) for (self.variant_defaults.items[defaults..]) |default| try self.recordDefaultError(default.span);
+        }
         const affected = try self.arena.alloc(bool, self.facts.funcs.len);
         @memset(affected, false);
         for (self.facts.funcs, 0..) |info, index| {
@@ -2117,6 +2131,11 @@ const Checker = struct {
         if (!self.diags.has()) try self.closeInstances();
         const script = modules[0].program.stmts;
         _ = try self.refuseInvalidTypes(if (script.len != 0) script[0].span else .{ .start = 0, .end = 0 });
+    }
+
+    fn recordDefaultError(self: *Checker, span: Span) error{OutOfMemory}!void {
+        const message = "record default must be a literal or a previously declared immutable literal constant";
+        try self.err("check.record-default", message, span, message);
     }
 
     fn directGuardedExpression(self: *const Checker, expression: *const ast.Expr, block: *const ast.Block, function: u32, depth: usize) bool {
@@ -2899,10 +2918,13 @@ const Checker = struct {
             }
             const prepared_name = if (default.kind == .name) if (self.lookup(default.kind.name)) |binding|
                 binding.ref == .constant or (!binding.mutable and binding.literal_data)
-            else false else false;
+            else variant: {
+                if (try self.nullaryEnumVariant(self.module, default.kind.name, default.span) != .found) break :variant false;
+                try self.variant_defaults.append(self.arena, default);
+                break :variant true;
+            } else false;
             if (!constantShaped(default) and default.kind != .bytes and !prepared_name) {
-                const message = "record default must be a literal or a previously declared immutable literal constant";
-                try self.err("check.record-default", message, default.span, message);
+                try self.recordDefaultError(default.span);
                 if (default.kind == .@"try") {
                     try self.redundantParens(default.kind.@"try", .postfix);
                     continue;
@@ -7905,7 +7927,7 @@ const Checker = struct {
     }
 
     fn returnedRecordContext(self: *Checker, value: *const ast.Expr, ret: Type) ?Type {
-        if (value.kind != .record and value.kind != .record_spread) return null;
+        if (value.kind != .record and value.kind != .record_spread and value.kind != .list) return null;
         const view = self.facts.table.view();
         const item = switch (view.desc(ret)) {
             .result => |item| item,
@@ -7913,7 +7935,8 @@ const Checker = struct {
             else => ret,
         };
         const context = view.present(item);
-        return if ((value.kind == .record and view.isRecord(context)) or context == .erased_record or view.desc(context) == .map) context else null;
+        if (value.kind == .list) return if (item == .any) .any else null;
+        return if ((value.kind == .record and view.isRecord(context)) or context == .erased_record or item == .any or view.desc(context) == .map) context else null;
     }
 
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
@@ -9252,7 +9275,12 @@ const Checker = struct {
         if (l.value.kind == .list and self.facts.table.desc(record_expected) == .nonempty) self.list_expected = record_expected;
         const aggregate_initializer = self.aggregate_initializer;
         if (l.ty == null and l.name != null and (l.value.kind == .record or l.value.kind == .record_spread or l.value.kind == .list) and freshEmptyListWithin(l.value, null)) self.aggregate_initializer = l.value;
-        var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(record_expected) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
+        const erased_literal = early != null and early.? == .any and (l.value.kind == .record or l.value.kind == .record_spread or l.value.kind == .list);
+        var ty = if (erased_literal) erased: {
+            self.list_expected = null;
+            _ = try self.checkArgType(l.value, .any, .expression);
+            break :erased self.facts.types[l.value.id];
+        } else if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(record_expected) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
             self.list_expected = null;
             const found = try self.checkArgType(l.value, if (self.facts.table.view().isRecord(record_expected)) record_expected else early.?, .expression);
             break :blk if (l.fields != null) found else self.facts.types[l.value.id];
@@ -11044,9 +11072,16 @@ const Checker = struct {
                 try self.unsupported(pattern.span, "this error match pattern");
                 return false;
             };
+            // Alternatives can name different families, so the payload stays an `Error`.
             if (arm.alternatives.len != 0) {
-                try self.unsupported(pattern.span, "alternative patterns for an untyped failure");
-                return false;
+                for (arm.alternatives) |alternative| if ((try self.errorPatternFamily(alternative)) == null) {
+                    try self.unsupported(alternative.span, "this error match pattern");
+                    return false;
+                };
+                var unused: [2]bool = @splat(false);
+                try self.checkScalarPattern(payload, arm, pattern, &unused, &.{}, false, false);
+                for (arm.alternatives) |alternative| try self.checkScalarPattern(payload, arm, alternative, &unused, &.{}, false, false);
+                return true;
             }
             var bools: [2]bool = @splat(false);
             const covered = try self.arena.alloc(bool, self.facts.table.desc(family).error_family.variants.len);
@@ -11315,6 +11350,65 @@ const Checker = struct {
         return self.err("check.pattern-type", message, span, message);
     }
 
+    /// Whether `original` is an alternative after the first with field
+    /// patterns. Its names take the places that the first pattern gave them.
+    fn alternativeFields(self: *Checker, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, ordinal: u32, variant: types.ErrorVariant) error{OutOfMemory}!bool {
+        const position = for (arm.alternatives, 0..) |alternative, i| {
+            if (alternative == original) break i;
+        } else return false;
+        const first = self.facts.scalar_error_fields.get(arm) orelse return true;
+        const names = arm.error_fields.?;
+        if (arm.error_literals.len != 0) {
+            try self.unsupported(original.span, "alternative error field patterns");
+            return true;
+        }
+        const fields = if (arm.alternative_fields.len == 0) names else arm.alternative_fields[position];
+        var bindings: std.ArrayList(BindingField) = .empty;
+        var bound: usize = 0;
+        for (names) |name| {
+            if (name.target == .name and name.target.name != null) bound += 1;
+        }
+        for (fields, 0..) |field, field_index| {
+            for (fields[0..field_index]) |previous| {
+                if (std.mem.eql(u8, previous.name, field.name)) {
+                    try self.err("check.pattern-field", "duplicate pattern field", field.span, "duplicate pattern field");
+                    return true;
+                }
+                const known = if (previous.target == .name) previous.target.name orelse continue else continue;
+                const name = if (field.target == .name) field.target.name orelse continue else continue;
+                if (!std.mem.eql(u8, known, name)) continue;
+                try self.err("check.pattern-binding", "duplicate name in pattern", field.span, "duplicate name in pattern");
+                return true;
+            }
+            const index = for (variant.fields, 0..) |entry, i| {
+                if (std.mem.eql(u8, entry.name, field.name)) break i;
+            } else {
+                try self.err("check.pattern-field", "unknown error payload field", field.span, "unknown error payload field");
+                return true;
+            };
+            if (field.target != .name) {
+                try self.unsupported(original.span, "a nested error field pattern");
+                return true;
+            }
+            const target = field.target.name orelse continue;
+            const prior: ?BindingField = for (names, first.bindings) |name, binding| {
+                if (name.target.name) |known| if (std.mem.eql(u8, known, target)) break binding;
+            } else null;
+            if (prior == null or prior.?.ty != variant.fields[index].ty) {
+                bound = std.math.maxInt(usize);
+                break;
+            }
+            try bindings.append(self.arena, .{ .index = @intCast(index), .ty = prior.?.ty, .ref = prior.?.ref });
+        }
+        if (bindings.items.len != bound) {
+            const message = "pattern alternatives must bind the same names with identical resolved types";
+            try self.err("check.pattern-alternative-binding", message, original.span, message);
+            return true;
+        }
+        try self.facts.scalar_error_alternative_fields.put(self.arena, original, .{ .variant = ordinal, .bindings = try bindings.toOwnedSlice(self.arena), .literals = &.{} });
+        return true;
+    }
+
     fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool, pattern_condition: bool) error{OutOfMemory}!void {
         const pattern = unparen(original);
         const descriptor = self.facts.table.desc(subject.*);
@@ -11334,10 +11428,13 @@ const Checker = struct {
             };
             try self.facts.scalar_failure_variants.put(self.arena, original, .{ .family = family, .variant = @intCast(ordinal) });
             if (arm.error_fields) |fields| {
-                if (arm.alternatives.len != 0 or arm.error_literals.len != 0) return self.unsupported(pattern.span, "this error field pattern on an `Error` value");
+                if (arm.error_literals.len != 0) return self.unsupported(pattern.span, "this error field pattern on an `Error` value");
+                if (try self.alternativeFields(arm, original, @intCast(ordinal), declared.variants[ordinal])) return;
                 var bindings: std.ArrayList(BindingField) = .empty;
                 if (!try self.bindVariantFields(pattern, declared.variants[ordinal], fields, &bindings)) return;
-                try self.facts.scalar_error_fields.put(self.arena, arm, .{ .variant = @intCast(ordinal), .bindings = try bindings.toOwnedSlice(self.arena), .literals = &.{} });
+                const plan: ScalarErrorFields = .{ .variant = @intCast(ordinal), .bindings = try bindings.toOwnedSlice(self.arena), .literals = &.{} };
+                try self.facts.scalar_error_fields.put(self.arena, arm, plan);
+                if (arm.alternatives.len != 0) try self.facts.scalar_error_alternative_fields.put(self.arena, original, plan);
             }
             return;
         };
@@ -11360,20 +11457,10 @@ const Checker = struct {
             try self.facts.scalar_error_variants.put(self.arena, original, @intCast(ordinal));
             if (arm.error_fields) |fields| {
                 const variant = descriptor.error_family.variants[ordinal];
-                if (arm.alternatives.len != 0) if (self.facts.scalar_error_fields.get(arm)) |first| {
-                    if (arm.error_literals.len != 0 or first.bindings.len != fields.len) return self.unsupported(pattern.span, "alternative error field patterns");
-                    const bindings = try self.arena.alloc(BindingField, fields.len);
-                    for (fields, first.bindings, bindings) |field, prior, *binding| {
-                        const index = for (variant.fields, 0..) |entry, position| {
-                            if (std.mem.eql(u8, entry.name, field.name)) break position;
-                        } else return self.unsupported(field.span, "alternative error field patterns");
-                        if (variant.fields[index].ty != prior.ty) return self.unsupported(field.span, "alternative error field patterns");
-                        binding.* = .{ .index = @intCast(index), .ty = prior.ty, .ref = prior.ref };
-                    }
-                    try self.facts.scalar_error_alternative_fields.put(self.arena, original, .{ .variant = @intCast(ordinal), .bindings = bindings, .literals = &.{} });
+                if (try self.alternativeFields(arm, original, @intCast(ordinal), variant)) {
                     if (unguarded) covered[ordinal] = true;
                     return;
-                };
+                }
                 var bindings: std.ArrayList(BindingField) = .empty;
                 if (!try self.bindVariantFields(pattern, variant, fields, &bindings)) return;
                 const literals = try self.arena.alloc(u32, arm.error_literals.len);
@@ -12427,7 +12514,7 @@ const Checker = struct {
             return .{ .failed = .{ .span = c.stmt.span, .message = "const requires a concrete data type" } };
         };
         var result: ConstResult = result: {
-            if (c.declared) |declared| if (self.isList(declared) and self.itemOf(declared) == .uint and expr.kind == .list) {
+            if (c.declared) |declared| if (self.isList(declared) and self.itemOf(declared) == .uint and expr.kind == .list and !hasListSpread(expr.kind.list)) {
                 var values: std.ArrayList(u64) = .empty;
                 for (expr.kind.list) |item| {
                     const value = try self.constExpr(item, 0);
@@ -12578,13 +12665,15 @@ const Checker = struct {
             return .{ .value = .{ .optional = .{ .ty = expected, .value = stored } } };
         }
         if (expected == .path and e.kind == .string and std.mem.indexOfScalar(u8, e.kind.string, 0) == null) return .{ .value = .{ .path = e.kind.string } };
+        if (expected == .uint and unparen(e).kind == .int and unparen(e).kind.int >= 0) return .{ .value = .{ .uint = @intCast(unparen(e).kind.int) } };
         if (expected == .int and unparen(e).kind == .uint) return .{ .value = .{ .int = @intCast(unparen(e).kind.uint) } };
         if (setConstructor(e) != null and self.lookup("set") == null) return self.constSet(e, expected, depth);
         if (self.facts.table.desc(expected) == .map and (e.kind == .map or e.kind == .record or e.kind == .record_spread)) return self.constMap(e, expected, depth);
         if (e.kind == .list and self.isList(expected)) {
             if (e.kind.list.len == 0) return .{ .value = .{ .list = .{ .ty = expected, .values = &.{} } } };
+            if (hasListSpread(e.kind.list)) return self.constListSpread(e, expected, depth);
             const item_type = self.itemOf(expected);
-            if (item_type == .path or item_type == .int or self.facts.table.desc(item_type) == .enumeration) {
+            if (item_type == .path or item_type == .int or self.facts.table.desc(item_type) == .enumeration or self.facts.table.desc(item_type) == .optional or item_type == .uint or self.isList(item_type)) {
                 const values = try self.arena.alloc(ConstValue, e.kind.list.len);
                 for (e.kind.list, values) |item, *out| {
                     const value = try self.constExprAs(item, item_type, depth + 1);
@@ -12592,6 +12681,7 @@ const Checker = struct {
                     if (value.value.typeOf() != item_type) return .{ .failed = .{ .span = item.span, .message = "constant value does not match its expected type", .typecheck_reports = true } };
                     out.* = value.value;
                 }
+                if (item_type == .uint) return self.constUints(expected, values);
                 return .{ .value = .{ .list = .{ .ty = expected, .values = values } } };
             }
             if (descriptor == .list and self.facts.table.view().isRecord(item_type)) {
@@ -12706,6 +12796,52 @@ const Checker = struct {
         const element = self.itemOf(list.ty);
         if (!element.isSetItem()) return outside;
         return .{ .value = .{ .set = .{ .ty = try self.facts.table.set(self.arena, element), .list = list.ty, .values = list.values } } };
+    }
+
+    /// A constant list that splices other constant lists of its own type.
+    fn constListSpread(self: *Checker, e: *const ast.Expr, expected: ?Type, depth: u32) error{OutOfMemory}!ConstResult {
+        const context: ConstResult = .{ .failed = .{ .span = e.span, .message = "constant containers require concrete type context" } };
+        const mistyped: ConstResult = .{ .failed = .{ .span = e.span, .message = "constant value does not match its expected type", .typecheck_reports = true } };
+        var item_type = if (expected) |ty| self.itemOf(ty) else null;
+        var values: std.ArrayList(ConstValue) = .empty;
+        for (e.kind.list) |item| {
+            if (item.kind != .spread) {
+                const value = if (expected != null) try self.constExprAs(item, item_type.?, depth + 1) else try self.constExpr(item, depth + 1);
+                if (value == .failed) return value;
+                const wanted = item_type orelse value.value.typeOf();
+                if (value.value.typeOf() != wanted) return if (expected == null) context else mistyped;
+                item_type = wanted;
+                try values.append(self.arena, value.value);
+                continue;
+            }
+            const inner = item.kind.spread;
+            const spliced = if (expected) |ty| try self.constExprAs(inner, ty, depth + 1) else try self.constExpr(inner, depth + 1);
+            if (spliced == .failed) return spliced;
+            if (spliced.value != .list and spliced.value != .uint_list) return .{ .failed = .{ .span = item.span, .message = "expression is outside the bounded constant data subset" } };
+            const wanted = item_type orelse self.itemOf(spliced.value.typeOf());
+            if (self.itemOf(spliced.value.typeOf()) != wanted) return if (expected == null) context else .{ .failed = .{ .span = inner.span, .message = "constant reference does not match its expected type" } };
+            item_type = wanted;
+            switch (spliced.value) {
+                .list => |list| try values.appendSlice(self.arena, list.values),
+                .uint_list => |list| for (list.values) |number| try values.append(self.arena, .{ .uint = number }),
+                else => unreachable,
+            }
+            if (values.items.len > max_const_steps) return .{ .failed = .{ .span = e.span, .message = "constant preparation limit exceeded" } };
+        }
+        if (expected == null and values.items.len == 0) return context;
+        const ty = expected orelse (try self.listOf(item_type.?)) orelse return context;
+        if (item_type != null and item_type.? == .uint) {
+            if (expected == null) return context;
+            const numbers = try self.constUints(ty, values.items);
+            return numbers;
+        }
+        return .{ .value = .{ .list = .{ .ty = ty, .values = try values.toOwnedSlice(self.arena) } } };
+    }
+
+    fn constUints(self: *Checker, ty: Type, values: []const ConstValue) error{OutOfMemory}!ConstResult {
+        const numbers = try self.arena.alloc(u64, values.len);
+        for (values, numbers) |value, *number| number.* = value.uint;
+        return .{ .value = .{ .uint_list = .{ .ty = ty, .values = numbers } } };
     }
 
     fn constRecordSpread(self: *Checker, entries: []const ast.RecordEntry, depth: u32) error{OutOfMemory}!ConstResult {
@@ -12845,6 +12981,7 @@ const Checker = struct {
             },
             .list => |items| {
                 if (items.len == 0) return .{ .failed = .{ .span = e.span, .message = "constant containers require concrete type context" } };
+                if (hasListSpread(items)) return self.constListSpread(e, null, depth);
                 const values = try self.arena.alloc(ConstValue, items.len);
                 for (items, values) |item, *slot| {
                     const result = try self.constExpr(item, depth + 1);
@@ -26523,49 +26660,43 @@ const Checker = struct {
                     return self.checkArgType(call.args[0], try self.facts.table.errorValue(self.arena), .result_constructor);
                 }
                 const branch = if (self.ctx.result_branch) |site| if (site.expression == e.id) site.span else null else null;
-                if (branch != null or argument_expr.kind == .method or argument_expr.kind == .call or argument_expr.kind == .field or
-                    argument_expr.kind == .if_expr or argument_expr.kind == .if_let_expr or
-                    argument_expr.kind == .binary or argument_expr.kind == .string or argument_expr.kind == .int or
-                    argument_expr.kind == .null or argument_expr.kind == .name)
-                {
-                    const failure = try self.checkExpr(call.args[0]);
-                    if (failure == .poison) return .poison;
-                    const failure_desc = self.facts.table.desc(failure);
-                    if (branch == null and self.ctx.inferred_pure and failure == .str) {
-                        const typed = try self.facts.table.typedResult(self.arena, wanted_desc.result, .str);
-                        if (self.facts.table.isOpen(typed)) {
-                            try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
-                        } else {
-                            self.facts.builtins[e.id] = .result_error;
-                        }
-                        return typed;
+                const failure = try self.checkExpr(call.args[0]);
+                if (failure == .poison) return .poison;
+                const failure_desc = self.facts.table.desc(failure);
+                if (branch == null and self.ctx.inferred_pure and failure == .str) {
+                    const typed = try self.facts.table.typedResult(self.arena, wanted_desc.result, .str);
+                    if (self.facts.table.isOpen(typed)) {
+                        try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
+                    } else {
+                        self.facts.builtins[e.id] = .result_error;
                     }
-                    if (failure_desc == .error_family or failure_desc == .failure) {
-                        if (self.facts.table.isOpen(wanted)) {
-                            try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
-                        } else {
-                            self.facts.builtins[e.id] = .result_error;
-                        }
-                        // A direct Err(...)? in a producer needs the nominal
-                        // variant for stream_propagate, just like a typed call.
-                        if (failure_desc == .error_family and self.ctx.callback_try == e.id and self.ctx.func != null and
-                            self.facts.funcs[self.ctx.func.?].decl.kind == .stream)
-                            return self.facts.table.typedResult(self.arena, wanted_desc.result, failure);
-                        return wanted;
-                    }
-                    if (branch) |join| {
-                        try self.rejectResultBranch(e.span, join, wanted, wanted_desc.result, failure);
-                        return .poison;
-                    }
-                    if (argument_expr.kind == .string or argument_expr.kind == .int or argument_expr.kind == .null) {
-                        const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
-                            try self.typeName(wanted), try self.typeName(wanted_desc.result), try self.typeName(failure),
-                        });
-                        try self.err("check.type-mismatch", "type mismatch", e.span, label);
-                        return .poison;
-                    }
-                    return self.unsupportedTypeExpr(e, "`Err` with this failure payload");
+                    return typed;
                 }
+                if (failure_desc == .error_family or failure_desc == .failure) {
+                    if (self.facts.table.isOpen(wanted)) {
+                        try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
+                    } else {
+                        self.facts.builtins[e.id] = .result_error;
+                    }
+                    // A direct Err(...)? in a producer needs the nominal
+                    // variant for stream_propagate, just like a typed call.
+                    if (failure_desc == .error_family and self.ctx.callback_try == e.id and self.ctx.func != null and
+                        self.facts.funcs[self.ctx.func.?].decl.kind == .stream)
+                        return self.facts.table.typedResult(self.arena, wanted_desc.result, failure);
+                    return wanted;
+                }
+                if (branch) |join| {
+                    try self.rejectResultBranch(e.span, join, wanted, wanted_desc.result, failure);
+                    return .poison;
+                }
+                if (argument_expr.kind == .string or argument_expr.kind == .int or argument_expr.kind == .null) {
+                    const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
+                        try self.typeName(wanted), try self.typeName(wanted_desc.result), try self.typeName(failure),
+                    });
+                    try self.err("check.type-mismatch", "type mismatch", e.span, label);
+                    return .poison;
+                }
+                return self.unsupportedTypeExpr(e, "`Err` with this failure payload");
             }
         }
         if (std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1 and wanted_desc == .typed_result) {
@@ -32158,6 +32289,11 @@ fn hasUnitAlternative(stmt: *const ast.Stmt) bool {
     if (alternative != .block) return false;
     return endsInValue(branch.then) != endsInValue(alternative.block) and
         !diverges(branch.then) and !diverges(alternative.block);
+}
+
+fn hasListSpread(items: []const *ast.Expr) bool {
+    for (items) |item| if (item.kind == .spread) return true;
+    return false;
 }
 
 /// How many item names the comprehensions of an expression bind, or null if

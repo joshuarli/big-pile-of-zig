@@ -2540,6 +2540,46 @@ const Parser = struct {
         }
     }
 
+    fn parseScalarPattern(self: *Parser, constructed: bool) Error!*ast.Expr {
+        if (self.tok.tag == .minus) {
+            const sign = self.tok.span;
+            self.advance();
+            if (self.tok.tag != .int and self.tok.tag != .number_other) return self.unsupported(sign, "this match pattern");
+            const literal = try self.parsePrimary();
+            const negated = try self.newExpr(sign.join(literal.span), .{ .unary = .{ .op = .neg, .operand = literal } });
+            return negated;
+        }
+        if (!self.startsScalarMatchArm() or self.tok.tag == .lbracket or self.isIdent("else")) return self.unsupported(self.tok.span, "this match pattern");
+        const saved = self.field_before_block;
+        const saved_item = self.key_item;
+        const saved_explicit = self.explicit_item;
+        self.field_before_block = true;
+        if (constructed) {
+            self.key_item = null;
+            self.explicit_item = null;
+        }
+        defer {
+            self.field_before_block = saved;
+            self.key_item = saved_item;
+            self.explicit_item = saved_explicit;
+        }
+        const pattern = try self.parsePostfix();
+        return pattern;
+    }
+
+    /// Whether `| Err(Family.Variant` or `| Err(.Variant` follows, with the
+    /// constructor `name`.
+    fn nextAlternativeNamesVariant(self: *Parser, name: []const u8) bool {
+        if (self.tok.tag != .pipe) return false;
+        var probe = self.lex;
+        var next = probe.next();
+        while (next.tag == .newline) next = probe.next();
+        if (next.tag != .ident or !std.mem.eql(u8, self.text(next.span), name)) return false;
+        if (probe.next().tag != .lparen) return false;
+        next = probe.next();
+        return next.tag == .dot or (next.tag == .ident and probe.next().tag == .dot);
+    }
+
     fn nextStartsStructuralPattern(self: *const Parser) bool {
         if (self.tok.tag != .lparen) return false;
         var probe = self.lex;
@@ -2628,6 +2668,7 @@ const Parser = struct {
             var type_pattern: ?*ast.TypeExpr = null;
             var error_fields: ?[]const ast.BindingField = null;
             var error_literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+            var alternative_fields: std.ArrayList([]const ast.BindingField) = .empty;
             const structural = structural_pattern != null;
             const current_else = !structural and self.isIdent("else");
             if (structural) {
@@ -2684,39 +2725,24 @@ const Parser = struct {
                         }
                         wildcard = true;
                     } else {
-                        const pattern = if (self.tok.tag == .minus) negative: {
-                            const sign = self.tok.span;
-                            self.advance();
-                            if (self.tok.tag != .int and self.tok.tag != .number_other) return self.unsupported(sign, "this match pattern");
-                            const literal = try self.parsePrimary();
-                            break :negative try self.newExpr(sign.join(literal.span), .{ .unary = .{ .op = .neg, .operand = literal } });
-                        } else if (self.startsScalarMatchArm() and self.tok.tag != .lbracket and !self.isIdent("else")) pattern: {
-                            const saved = self.field_before_block;
-                            const saved_item = self.key_item;
-                            const saved_explicit = self.explicit_item;
-                            self.field_before_block = true;
-                            if (side != null) {
-                                self.key_item = null;
-                                self.explicit_item = null;
-                            }
-                            defer {
-                                self.field_before_block = saved;
-                                self.key_item = saved_item;
-                                self.explicit_item = saved_explicit;
-                            }
-                            break :pattern try self.parsePostfix();
-                        } else return self.unsupported(self.tok.span, "this match pattern");
+                        const pattern = try self.parseScalarPattern(side != null);
                         try self.appendScalarMatchPattern(&patterns, pattern);
                     }
                     if (self.tok.tag != .pipe) break;
                     self.advance();
+                    self.skipNewlines();
                 }
             }
             if (self.tok.tag == .lbrace and patterns.items.len == 1 and (patterns.items[0].kind == .field or inferred_head or (side != null and patterns.items[0].kind == .variant))) {
                 error_fields = (try self.parseBindingFields(&error_literals)).fields;
+                while (self.tok.tag == .pipe and error_literals.items.len == 0 and !inferred_head) {
+                    self.advance();
+                    self.skipNewlines();
+                    try self.parseFieldAlternative(&patterns, &alternative_fields, side != null);
+                }
             }
             if (self.isIdent("as")) {
-                if (patterns.items.len == 0 and structural_pattern == null) return self.unsupported(self.tok.span, "this match binding");
+                if ((patterns.items.len == 0 and structural_pattern == null) or alternative_fields.items.len != 0) return self.unsupported(self.tok.span, "this match binding");
                 self.advance();
                 alias = try self.parsePatternAlias();
             }
@@ -2737,10 +2763,26 @@ const Parser = struct {
                     try alternative_arms.append(self.arena, .{ .pattern = null, .type_pattern = try self.parseType(), .value = undefined });
                 }
             }
+            // `Err(A {x}) | Err(B {x})` reads as `Err(A {x} | B {x})`.
+            if (constructor != null and patterns.items.len != 0 and !wildcard and alias == null and error_literals.items.len == 0) {
+                while (self.nextAlternativeNamesVariant(if (side.? == .ok) "Ok" else "Err")) {
+                    self.advance();
+                    self.skipNewlines();
+                    self.advance();
+                    _ = try self.expect(.lparen, "`(`");
+                    if (error_fields != null)
+                        try self.parseFieldAlternative(&patterns, &alternative_fields, true)
+                    else
+                        try patterns.append(self.arena, try self.parseScalarPattern(true));
+                    const close = try self.expect(.rparen, "`)`");
+                    constructor.?.span = constructor_start.join(close.span);
+                }
+            }
             if (constructor != null and self.tok.tag == .pipe) {
                 if (binding != null or alias != null or error_fields != null or type_pattern != null) return self.unsupported(self.tok.span, "this match pattern");
                 while (self.tok.tag == .pipe) {
                     self.advance();
+                    self.skipNewlines();
                     const head = self.tok.span;
                     const other: @FieldType(ast.ResultConstructor, "side") = if (self.isIdent("Ok")) .ok else if (self.isIdent("Err")) .err else return self.unsupported(head, "this match pattern");
                     self.advance();
@@ -2754,7 +2796,19 @@ const Parser = struct {
                         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this match facet");
                         alternative.facet = self.tok.span;
                         self.advance();
-                    } else return self.unsupported(self.tok.span, "this match pattern");
+                    } else {
+                        var others: std.ArrayList(*ast.Expr) = .empty;
+                        while (true) {
+                            const pattern = try self.parseScalarPattern(true);
+                            if (pattern.kind == .name) return self.unsupported(pattern.span, "this match pattern");
+                            try self.appendScalarMatchPattern(&others, pattern);
+                            if (self.tok.tag != .pipe) break;
+                            self.advance();
+                            self.skipNewlines();
+                        }
+                        alternative.pattern = others.items[0];
+                        alternative.alternatives = others.items[1..];
+                    }
                     const close = try self.expect(.rparen, "`)`");
                     alternative.constructor = .{ .side = other, .span = head.join(close.span) };
                     try alternative_arms.append(self.arena, alternative);
@@ -2789,7 +2843,7 @@ const Parser = struct {
             const values = try patterns.toOwnedSlice(self.arena);
             const conditional_arm = context == .statement and self.isIdent("if");
             const body = try self.parseMatchArm(context);
-            try arms.append(self.arena, .{ .arm_span = constructor_start.join(body.span), .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .structural_pattern = structural_pattern, .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = body });
+            try arms.append(self.arena, .{ .arm_span = constructor_start.join(body.span), .constructor = constructor, .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .structural_pattern = structural_pattern, .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .type_pattern = type_pattern, .error_fields = error_fields, .alternative_fields = try alternative_fields.toOwnedSlice(self.arena), .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = body });
             for (alternative_arms.items) |*alternative| {
                 alternative.guard = guard;
                 alternative.value = arms.items[arms.items.len - 1].value;
@@ -2806,6 +2860,19 @@ const Parser = struct {
         }
         const close = (try self.expect(.rbrace, "`}`")).span;
         return self.newExpr(start.join(close), .{ .scalar_match = .{ .subject = subject, .arms = try arms.toOwnedSlice(self.arena) } });
+    }
+
+    /// One more `Family.Variant {field}` pattern of an arm that has one.
+    fn parseFieldAlternative(self: *Parser, patterns: *std.ArrayList(*ast.Expr), fields: *std.ArrayList([]const ast.BindingField), inferred: bool) Error!void {
+        if (self.tok.tag != .ident and !(inferred and self.tok.tag == .dot)) return self.unsupported(self.tok.span, "this match pattern");
+        const saved = self.field_before_block;
+        self.field_before_block = true;
+        defer self.field_before_block = saved;
+        const pattern = try self.parsePostfix();
+        if (pattern.kind != .field and !(inferred and pattern.kind == .variant)) return self.unsupported(pattern.span, "this match pattern");
+        if (self.tok.tag != .lbrace) return self.unsupported(self.tok.span, "alternative error field patterns");
+        try patterns.append(self.arena, pattern);
+        try fields.append(self.arena, (try self.parseBindingFields(null)).fields);
     }
 
     fn parseMatchArm(self: *Parser, context: MatchArmContext) Error!*ast.Expr {

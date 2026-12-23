@@ -10159,8 +10159,9 @@ test "a value Result match needs a catch-all for each side" {
         "pure f() -> Result[Bool] { Ok(true) }\nlet v = match f() {\n  Ok(true) => 1\n  Ok(false) => 2\n  Err(_) => 3\n}\n",
     }) |source| try expectFirstCode(state.allocator(), source, "check.match-value-exhaustive");
     try expectFirstCode(state.allocator(), "pure f() -> Result[Int] { Ok(1) }\nmatch f() { Ok(P) => print $P; Err(_) => print \"e\" }\n", "check.pattern-capitalized-binding");
+    const shadowed = try runCounted(state.allocator(), "pure f() -> Result[Int] { Ok(1) }\nmatch f() {\n  Ok(_) => print \"a\"\n  Ok(1) | Ok(2) => print \"b\"\n  Err(_) => print \"c\"\n}\n", &.{});
+    try testing.expectEqualStrings("a\n", shadowed.stdout);
     for ([_][]const u8{
-        "pure f() -> Result[Int] { Ok(1) }\nmatch f() {\n  Ok(_) => print \"a\"\n  Ok(1) | Ok(2) => print \"b\"\n  Err(_) => print \"c\"\n}\n",
         "enum E { P, Q }\npure f() -> Result[E] { Ok(P) }\nproc show() {\n  match f() {\n    Ok(P) => print \"p\"\n    Err(_) => print \"e\"\n  }\n}\n",
     }) |source| try expectRefusedSource(state.allocator(), source);
 }
@@ -26188,6 +26189,230 @@ test "a Result match gives a value through nested matches and null arms" {
     }
 }
 
+test "return Err takes any error value, const lists spread, and arms bind fields of several errors" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\error Fetch = Status(code: Int) | Gone(n: Int)
+        \\pure make(c: Int) -> Error { Fetch.Status(c) }
+        \\pure text(c: Int) -> Str { f"s{c}" }
+        \\proc call(c: Int) -> Result[Int, Error] {
+        \\  if c == 1 { return Err(make(c)) }
+        \\  if c == 2 { return Err(match c { 1 => Fetch.Status(1), else => Fetch.Gone(3) }) }
+        \\  if c == 3 { let held = make(3); return Err(held) }
+        \\  if c == 4 { match p"/none".read_text() { Ok(_) => { return Ok(9) }, Err(e) => { return Err(e) } } }
+        \\  Ok(c)
+        \\}
+        \\pure named(c: Int) -> Result[Int, Str] {
+        \\  if c > 1 { return Err(text(c)) }
+        \\  Ok(1)
+        \\}
+        \\for c in range(5) {
+        \\  match call(c) { Ok(v) => { print $v }, Err(e) => { print ${e.message.split(" ")[0]} } }
+        \\}
+        \\match named(5) { Ok(v) => { print $v }, Err(e) => { print $e } }
+        \\
+        , .stdout = "0\nFetch.Status\nFetch.Gone\nFetch.Status\n/none:\ns5\n" },
+        .{ .source =
+        \\const A = [{n: 1}, {n: 2}]
+        \\const B = [@A, {n: 3}]
+        \\const C = [@B, @[{n: 4}]]
+        \\const D = ["x"]
+        \\const E: List[Str] = [@D, "q", @D]
+        \\print ${C.len()} ${C[2].n} ${E.join("-")}
+        \\
+        , .stdout = "4 3 x-q-x\n" },
+        .{ .source =
+        \\error RE = A(spec: Str) | B(name: Str, n: Int) | C(title: Str)
+        \\error Q = Z(who: Str)
+        \\pure of(e: RE) -> Str {
+        \\  match e {
+        \\    RE.A {spec} => spec
+        \\    RE.B {name: x} |
+        \\    RE.C {title: x} => x
+        \\  }
+        \\}
+        \\proc f(n: Int) -> Result[Int, Error] {
+        \\  if n == 0 { return Err(RE.A("s")) }
+        \\  if n == 1 { return Err(RE.B("b", 1)) }
+        \\  if n == 2 { return Err(RE.C("c")) }
+        \\  if n == 3 { return Err(Q.Z("z")) }
+        \\  Ok(n)
+        \\}
+        \\print ${of(RE.A("a"))} ${of(RE.B("b", 1))} ${of(RE.C("c"))}
+        \\for n in range(5) {
+        \\  match f(n) {
+        \\    Err(RE.B {name: x, n: _}) | Err(RE.C {title: x}) | Err(Q.Z {who: x}) => print $x
+        \\    Err(RE.A) => print a
+        \\    Ok(v) => print $v
+        \\    Err(e) => print ${e.message}
+        \\  }
+        \\  let t = match f(n) {
+        \\    Ok(v) => f"{v}"
+        \\    Err(RE.A {spec: x} | Q.Z {who: x}) if x != "s" => x
+        \\    Err(e) => e.message
+        \\  }
+        \\  print $t
+        \\}
+        \\
+        , .stdout = "a b c\na\nRE.A\nb\nRE.B\nc\nRE.C\nz\nz\n4\n4\n" },
+        .{ .source =
+        \\enum P: Str { Every = "any", Darwin = "darwin" }
+        \\type C = {id: Str, p: P = Every, n: Int = 1}
+        \\const X = 1
+        \\print ${C(id: "a").p} ${C(id: "b", p: Darwin).p} $X
+        \\
+        , .stdout = "any darwin 1\n" },
+        .{ .source =
+        \\proc f(s: Str) -> Any {
+        \\  let found: Any = {a: s, c: [], d: {e: []}}
+        \\  found
+        \\}
+        \\pure g(s: Str) -> Any {
+        \\  if s == "x" { {a: s, c: [[], [1]]} } else { {b: [[]]} }
+        \\}
+        \\var held: Any = {a: []}
+        \\held = {b: [], c: {d: []}}
+        \\type T = {a: Str, c: List[Int], d: Any}
+        \\let typed = f("x").require(T)?
+        \\print ${json.encode(f("x"))?} ${json.encode(g("x"))?} ${json.encode(g("y"))?} ${json.encode(held)?} ${typed.c.len()}
+        \\
+        , .stdout = "{\"a\":\"x\",\"c\":[],\"d\":{\"e\":[]}} {\"a\":\"x\",\"c\":[[],[1]]} {\"b\":[[]]} {\"b\":[],\"c\":{\"d\":[]}} 0\n" },
+        .{ .source =
+        \\const A: List[Str?] = [null]
+        \\const B: List[Str?] = [@A, "x"]
+        \\print ${B.len()} ${json.encode(B)?}
+        \\
+        , .stdout = "2 [null,\"x\"]\n" },
+        .{ .source =
+        \\const E: List[UInt] = [1, 2]
+        \\const F: List[UInt] = [@E, 3, @E]
+        \\print ${F.len()} ${json.encode(F)?}
+        \\
+        , .stdout = "5 [1,2,3,1,2]\n" },
+        .{ .source =
+        \\type R = {a: Str?, b: List[Str?]}
+        \\const A: List[R] = [{a: "x", b: ["y", null]}, {a: null, b: []}]
+        \\print ${A.len()} ${json.encode(A)?}
+        \\
+        , .stdout = "2 [{\"a\":\"x\",\"b\":[\"y\",null]},{\"a\":null,\"b\":[]}]\n" },
+        .{ .source =
+        \\type R = {a: List[UInt], b: List[List[Str?]]}
+        \\const A: R = {a: [1, 2], b: [["x", null], [null]]}
+        \\print ${json.encode(A)?}
+        \\
+        , .stdout = "{\"a\":[1,2],\"b\":[[\"x\",null],[null]]}\n" },
+        .{ .source =
+        \\const E: List[UInt] = [1]
+        \\const A: List[List[UInt]] = [E, [@E, 2]]
+        \\print ${json.encode(A)?}
+        \\
+        , .stdout = "[[1],[1,2]]\n" },
+        .{ .source =
+        \\error E = A(s: Str) | B(t: Str)
+        \\pure f(n: Int) -> Result[Int, E] { if n == 0 { return Err(E.A("q")) }
+        \\ if n == 1 { return Err(E.B("z")) }
+        \\ Ok(n) }
+        \\for n in range(4) {
+        \\match f(n) { Err(E.A | E.B) | Ok(_) => print b }
+        \\match f(n) { Err(.A) | Err(_) => print e
+        \\ Ok(1 | 2) | Err(_) => print two
+        \\ Ok(_) => print o }
+        \\match f(n) { Ok(2) | Err(_) => print two
+        \\ Ok(x) => print $x }
+        \\match f(n) { Err(E.A) | Err(E.B) | Ok(3) => print two
+        \\ Ok(x) => print $x }
+        \\match f(n) { Err(E.A) | Err(E.B) | Ok(_) => print all }
+        \\match f(n) { Err(E.A) | Ok(_) | Err(E.B) => print all }
+        \\match f(n) { Err(E.A {s: x}) | Err(E.B {t: x}) if x == "z" => print $x
+        \\ Err(E.B) | Ok(_) if n > 2 => print big
+        \\ else => print rest }
+        \\}
+        \\
+        , .stdout = "b\ne\ntwo\ntwo\nall\nall\nrest\nb\ne\ntwo\ntwo\nall\nall\nz\nb\ntwo\ntwo\n2\nall\nall\nrest\nb\no\n3\ntwo\nall\nall\nbig\n" },
+        .{ .source =
+        \\pure f(n: Int) -> Any { if n == 1 { return [] }
+        \\ {a: n} }
+        \\print ${json.encode(f(1))?} ${json.encode(f(2))?}
+        \\
+        , .stdout = "[] {\"a\":2}\n" },
+    }) |case| {
+        const ran = try runCounted(arena, case.source, &.{});
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+    for ([_]struct { source: []const u8, code: []const u8 }{
+        .{ .source =
+        \\error RE = A(spec: Str) | B(name: Str, n: Int) | C(title: Str)
+        \\pure p(e: RE) -> Str { match e { RE.A => "a"
+        \\ RE.B {name: x} | RE.C {title: _} => "y" } }
+        \\
+        , .code = "check.pattern-alternative-binding" },
+        .{ .source =
+        \\error RE = A(spec: Str) | B(name: Str, n: Int) | C(title: Str)
+        \\pure p(e: RE) -> Str { match e { RE.B {name: x} | RE.C {title: x} => x } }
+        \\
+        , .code = "check.match-value-exhaustive" },
+        .{ .source =
+        \\proc go(n: Int) -> Result[Int, Error] {
+        \\  return Err([1, 2])
+        \\}
+        \\go(1)?
+        \\
+        , .code = "zxsh.unsupported" },
+        .{ .source =
+        \\let a = ["x"]
+        \\const B = [@a]
+        \\
+        , .code = "check.const" },
+        .{ .source =
+        \\const A = "ab"
+        \\const B = [@A]
+        \\
+        , .code = "check.const" },
+        .{ .source =
+        \\enum P: Str { Every = "any", Darwin = "darwin" }
+        \\type C = {id: Str, p: P = Every, n: Int = 1}
+        \\print ${C(id: "a").p}
+        \\
+        , .code = "check.record-default" },
+        .{ .source =
+        \\enum P { Every, Darwin }
+        \\type C = {id: Str, p: Int = Every, n: Int = 1}
+        \\const X = 1
+        \\print ${C(id: "a").n}
+        \\
+        , .code = "check.type-mismatch" },
+        .{ .source =
+        \\let found: Any = [[], 1]
+        \\print ${json.encode(found)?}
+        \\
+        , .code = "check.type-mismatch" },
+        .{ .source =
+        \\error E = A(s: Str, n: Str) | B(t: Str, u: Str)
+        \\pure f(e: E) -> Str { match e { E.A {s: x, n: y} | E.B {t: y, u: y} => x } }
+        \\print ${f(E.B(t: "1", u: "2"))}
+        \\
+        , .code = "check.pattern-binding" },
+        .{ .source =
+        \\error E = A(s: Str, n: Str) | B(t: Str, u: Str)
+        \\pure f(e: E) -> Str { match e { E.A {s: x, n: y} | E.B {t: y, u: y} => "q" } }
+        \\print ${f(E.B(t: "1", u: "2"))}
+        \\
+        , .code = "check.pattern-binding" },
+        .{ .source =
+        \\const A: List[Str] = ["a"]
+        \\const B: List[Str?] = [@A, null]
+        \\print ${A.len()} ${json.encode(B)?}
+        \\
+        , .code = "check.const" },
+    }) |case| try expectFirstCode(arena, case.source, case.code);
+}
+
 test "Status and Any values travel in errors, and a parameter default can hold a comprehension" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -26279,6 +26504,30 @@ test "Status and Any values travel in errors, and a parameter default can hold a
         try testing.expectEqualStrings(case.stdout, ran.stdout);
         try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
         try testing.expect(std.mem.indexOf(u8, ran.stderr, case.stderr) != null);
+    }
+}
+
+test "a record default names an enum variant only where a constant is in reach" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const plain = "enum P: Str { X = \"xx\", Y = \"yy\" }\ntype K = {id: Str, p: P = Y}\n";
+    const exported = "##! m\n## y\nexport enum P: Str { X = \"xx\", Y = \"yy\" }\n## y\nexport type K = {id: Str, p: P = Y}\n";
+    const constant = "##! m\n## y\nexport const Z = 1\n";
+    for ([_]struct { module: []const u8, source: []const u8, accepted: bool }{
+        .{ .module = constant, .source = "use m\n" ++ plain ++ "print ${K(id: \"a\").p}\n", .accepted = true },
+        .{ .module = exported, .source = "use m\nconst Z = 1\nprint ${m.K(id: \"a\").p}\n", .accepted = false },
+        .{ .module = exported ++ "const Z = 1\n", .source = "use m\nprint ${m.K(id: \"a\").p}\n", .accepted = true },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = case.source });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "m.xsh", .data = case.module });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "main.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(if (case.accepted) "yy\n" else "", ran.stdout);
+        if (!case.accepted) try testing.expect(std.mem.startsWith(u8, ran.stderr, "err[check.record-default]"));
     }
 }
 
