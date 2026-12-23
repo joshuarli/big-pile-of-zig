@@ -27853,6 +27853,98 @@ test "SIGCHLD cannot become ignored while a streamed command runs" {
     try testing.expectEqualStrings("busy\nignore\nnot started\n", ran.stdout);
 }
 
+test "a redirection to or from a variable's bare name uses the variable" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\proc spawned(target: Path, src: Path, data: Bytes) {
+        \\  let first = spawn run cat < src > target?
+        \\  let one = wait first
+        \\  assert one?.ok
+        \\  assert target.read_text()? == "source"
+        \\  let second = spawn run cat < data >> target?
+        \\  let two = wait second
+        \\  assert two?.ok
+        \\  assert target.read_text()? == "sourcedata"
+        \\}
+        \\tempdir dir {
+        \\  cd (dir) {
+        \\  p"input".write("wrong")?
+        \\  let input = b"bytes"
+        \\  let from = "source.txt"
+        \\  p"source.txt".write("source")?
+        \\  let out = p"out.txt"
+        \\  let log = "log.txt"
+        \\  let n = 7
+        \\  run cat < input > out
+        \\  assert out.read_text()? == "bytes"
+        \\  run cat < from >> out
+        \\  assert out.read_text()? == "bytessource"
+        \\  run sh -c "printf e >&2" 2> log
+        \\  run --timeout=9s sh -c "printf f >&2" 2>> log
+        \\  assert p"log.txt".read_text()? == "ef"
+        \\  run printf seven > n
+        \\  assert p"7".read_text()? == "seven"
+        \\  let captured = run.capture --text cat < input
+        \\  assert captured.stdout == "bytes"
+        \\  let raw = run.capture --bytes cat < from
+        \\  assert raw.stdout == b"source"
+        \\  for line in run.stream --text cat < input { assert line == "bytes" }
+        \\  let status = run.status cat < input > out
+        \\  assert status.ok
+        \\  run printf bytes | run tr a-z A-Z > out
+        \\  assert out.read_text()? == "BYTES"
+        \\  if true { let out = p"inner.txt"; run printf i > out }
+        \\  assert p"inner.txt".read_text()? == "i"
+        \\  spawned(p"spawned.txt", p"source.txt", b"data")
+        \\  run printf later > later
+        \\  assert p"later".read_text()? == "later"
+        \\  let later = 1
+        \\  assert later == 1
+        \\  run printf q > "out"
+        \\  assert p"out".read_text()? == "q"
+        \\  for name in ["log", "n", "from"] { assert !Path(name).exists()? }
+        \\  }
+        \\}
+    , &.{.{ "PATH", "/usr/bin:/bin" }});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    // Rust stops these when they run. None of them may write a file called `target`.
+    for ([_][]const u8{ "[\"a\"]", "b\"a\"", "1.5" }) |value| {
+        const source = try std.fmt.allocPrint(arena, "let target = {s}\nrun echo x > target\n", .{value});
+        try testing.expect(try zxsh.prepare(arena, "t.xsh", source, .run) == .rejected);
+    }
+    // A name counts from its declaration on, also a constant's. XSH checks a function for its first
+    // caller, so that `log` is a file name in the last case, which is refused here.
+    for ([_]struct { []const u8, ?[]const u8 }{
+        .{ "run printf p > OUT\nconst OUT = \"G\"\n", "OUT" },
+        .{ "proc f() { run printf p > OUT }\nconst OUT = \"G\"\nf()\n", "OUT" },
+        .{ "proc f() { run printf p > log }\nlet log = \"L\"\nf()\n", "log" },
+        .{ "let log = \"L\"\nproc f() { run printf p > log }\nproc g() { f() }\ng()\n", "L" },
+        .{ "proc other() { print \"other\" }\nlet log = \"L\"\nproc f() { run printf p > log }\nf()\n", "L" },
+        .{ "const F = \"f\"\nproc h(f: Int) { print \"f\" }\nlet log = \"L\"\nproc f() { run printf p > log }\nf()\n", "L" },
+        .{ "let log = pick(false)\nproc pick(b: Bool) -> Str { if b { save() }; \"L\" }\nproc save() { run printf p > log }\nsave()\n", null },
+        .{ "proc h() { let _s = f\"{1}\" + f() + \"\" }\nlet log = \"L\"\nproc f() -> Str { run printf p > log; \"\" }\nh()\n", null },
+        .{ "proc f() { g() }\nlet log = \"L\"\nproc g() { run printf p > log }\nf()\n", null },
+        .{ "proc f() { let _t = g() }\nlet log = \"L\"\nproc g() -> Int { run printf p > log; 4 }\nf()\n", null },
+    }) |case| {
+        const written = case.@"1" orelse {
+            try testing.expect(try zxsh.prepare(arena, "t.xsh", case.@"0", .run) == .rejected);
+            continue;
+        };
+        const cut = std.mem.lastIndexOfScalar(u8, std.mem.trimEnd(u8, case.@"0", "\n"), '\n').?;
+        const at_end = std.mem.startsWith(u8, case.@"0"[cut + 1 ..], "const");
+        const source = if (at_end)
+            try std.fmt.allocPrint(arena, "tempdir dir {{ cd (dir) {{\n{s}assert p\"{s}\".read_text()? == \"p\"\n}} }}\n", .{ case.@"0", written })
+        else
+            try std.fmt.allocPrint(arena, "{s}tempdir dir {{ cd (dir) {{ {s}\nassert p\"{s}\".read_text()? == \"p\" }} }}\n", .{ case.@"0"[0 .. cut + 1], case.@"0"[cut + 1 ..], written });
+        const later = try runCounted(arena, source, &.{.{ "PATH", "/usr/bin:/bin" }});
+        try testing.expectEqualStrings("", later.stderr);
+    }
+}
+
 test "a redirection names its file with a Str or a Path" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

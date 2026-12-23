@@ -4882,7 +4882,7 @@ const Parser = struct {
                 if (grouped and text_all[pos] == ')') return self.unsupported(at, "redirections and pipelines");
                 var target = try self.parseWord(&pos, grouped, mode);
                 if (target.splice) return self.unsupported(target.span, "splices");
-                if (mode == .pipeline_statement and target.bare == .ident) {
+                if (target.bare == .ident) {
                     const name = try self.newExpr(target.span, .{ .name = self.text(target.span) });
                     target.parts = try self.arena.dupe(ast.WordPart, &.{.{ .value = name }});
                 }
