@@ -29676,12 +29676,14 @@ test "a named spread fills a host call, and `?` keeps the value of a call that c
         \\
         , .stdout = "2\n" },
         .{ .source =
-        \\let n = (fs.walk(p"/tmp/zz_c5")? |> collect)?
+        \\p"tree/a".mkdir()?
+        \\let n = (fs.walk(p"tree")? |> collect)?
         \\print (n.len())
         \\
         , .stdout = "2\n" },
         .{ .source =
-        \\let s = fs.walk(p"/tmp/zz_c5")?
+        \\p"tree/a".mkdir()?
+        \\let s = fs.walk(p"tree")?
         \\let n = (s |> collect())?
         \\print (n.len())
         \\
@@ -29728,7 +29730,7 @@ test "a named spread fills a host call, and `?` keeps the value of a call that c
         try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     }
     for ([_]struct { code: []const u8, source: []const u8 }{
-        .{ .code = "err[check.null-safe-field]", .source = "let n = fs.walk(p\"/tmp/zz_c5\")?.collect()?.len()\nprint (n)\n" },
+        .{ .code = "err[check.null-safe-field]", .source = "let n = fs.walk(p\"tree\")?.collect()?.len()\nprint (n)\n" },
         .{ .code = "err[check.null-safe-field]", .source = "let n = [1, 2].collect()?.len()\nprint (n)\n" },
         .{ .code = "err[check.null-safe-field]", .source = "let r = range(3).collect()?.len()\nprint (r)\n" },
         .{ .code = "err[check.type-mismatch]", .source = "if [1].is_empty()? { print \"a\" } else { print \"b\" }\n" },
