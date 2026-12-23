@@ -26854,7 +26854,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             .source =
             \\proc f() [process, error, io, time] {
             \\  defer { print "last" }
-            \\  defer { let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r"kill -TERM $PPID; kill -INT $PPID" }; time.sleep(30s); n } |> collect(); print "cleaned up" }
+            \\  defer { let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r"kill -TERM $PPID; sleep 0.05; kill -INT $PPID" }; time.sleep(30s); n } |> collect(); print "cleaned up" }
             \\  print "body"
             \\}
             \\f()
@@ -26991,6 +26991,267 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\
             ,
             .stdout = "cleaned\ndone\nend\nhook\n",
+        },
+        // A timeout or a redirection makes a killed status command fail.
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let _ = run.status --timeout=9s sleep 30; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "last\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let _ = run.status sleep 30 >&2; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+        },
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let _ = run.status sleep 30 | run cat; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "cleaned\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let _ = run.status sleep 30 | run cat; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "cleaned\nhook\nlast\n",
+        },
+        // Every wait in cleanup is cut the same way.
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { run sleep 30 | run cat; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let c = spawn run sleep 30 ?; let _ = wait c?; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { for row in run.stream --text sh -c "echo a; sleep 30; echo b" { print $row }; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "a\nhook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { run echo later | run cat; let c = spawn run sleep 0 ?; let _ = wait c?; print "last" }
+            \\  defer { run sleep 30; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\nlater\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+        },
+        // A script that was leaving keeps its status.
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { run sleep 30; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\  exit 6
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled] at a.xsh:3:11: process work was canceled by signal 15\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { run sleep 30; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\  exit 6
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 6, .stdout = "hook\nlast\n", .stderr = "cleanup error [canceled] at a.xsh:4:11: process work was canceled by signal 15\n",
+        },
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { let c = spawn run sleep 30 ?; let _ = wait c?; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\  exit 6
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled] at a.xsh:7:1: process work was canceled by signal 15\n",
+        },
+        .{
+            .source =
+            \\proc f() [process, error, io] {
+            \\  defer { print "last" }
+            \\  defer { for row in run.stream --text sleep 30 { print $row }; print "cleaned" }
+            \\  run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\  exit 6
+            \\}
+            \\f()
+            \\print "went on"
+            \\
+            ,
+            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled] at a.xsh:7:1: process work was canceled by signal 15\n",
+        },
+        // At the end of the script the work finishes before the hook runs.
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { run sh -c "sleep 0.5; echo done" | run cat; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .stdout = "cleaned\ndone\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\defer { print "last" }
+            \\defer { run sh -c "sleep 0.5; echo done" | run cat; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .stdout = "cleaned\ndone\nhook\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\defer { print "last" }
+            \\defer { let c = spawn run sh -c "sleep 0.5; echo done" ?; let _ = wait c?; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .stdout = "cleaned\ndone\nhook\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\defer { print "last" }
+            \\defer { for row in run.stream --text sh -c "echo a; sleep 0.5; echo b" { print $row }; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .stdout = "a\nb\ncleaned\nhook\nlast\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook"; exit 5 }
+            \\proc g() [process, error, io] { defer { print "inner" }; run sh -c "sleep 0.5" | run cat; print "finished" }
+            \\defer { print "last" }
+            \\defer { g(); print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 5, .stdout = "hook\ninner\nlast\n", .stderr = "signal TERM hook ended cleanup with status 5\n",
+        },
+        // A second signal ends one piece of cleanup, and the others still run.
+        .{
+            .source =
+            \\proc g() [process, error, io] { defer { print "inner" }; run sh -c "sleep 30" | run cat; print "missed" }
+            \\defer { print "last" }
+            \\defer { g(); print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "inner\nlast\n", .stderr = "signal TERM escalated cleanup after TERM\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\defer { print "last" }
+            \\defer { run sleep 30; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "last\n", .stderr = "signal TERM escalated cleanup after TERM\n",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { let _ = run.status sleep 30; print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "cleaned\nlast\n", .stderr = "signal TERM escalated cleanup after TERM\n",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook" }
+            \\defer { print "last" }
+            \\defer { let _ = [1, 2] |> par-map(jobs: 2) { |n| run sleep 30; n } |> collect(); print "cleaned" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "signal TERM escalated cleanup after TERM\n",
         },
         // What answers no signal any more finishes.
         .{
