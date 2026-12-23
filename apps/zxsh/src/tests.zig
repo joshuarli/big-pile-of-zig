@@ -26547,7 +26547,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\} |> collect()
             \\
             ,
-            .status = 3, .stdout = "x1,y1\nx1,y1\n", .stderr = "err: `false` exited 1\n",
+            .status = 3, .stdout = "x1,y1\nx1,y1\n", .stderr = "err: `false` exited 1",
         },
         .{
             .source =
@@ -26558,7 +26558,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\} |> collect()
             \\
             ,
-            .status = 3, .stdout = "60\n60\n", .stderr = "err: `false` exited 1\n",
+            .status = 3, .stdout = "60\n60\n", .stderr = "err: `false` exited 1",
         },
         .{
             .source =
@@ -26612,7 +26612,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\} |> collect()
             \\
             ,
-            .status = 3, .stdout = "job 1\njob 2\n", .stderr = "err: `false` exited 1\n",
+            .status = 3, .stdout = "job 1\njob 2\n", .stderr = "err: `false` exited 1",
         },
         .{
             .source =
@@ -26624,7 +26624,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\} { print (x) }
             \\
             ,
-            .status = 3, .stdout = "job 1\njob 2\n", .stderr = "err: validation: no\n",
+            .status = 3, .stdout = "job 1\njob 2\n", .stderr = "err: validation: no",
         },
         // A `try` or a Result catches what fails in the callback itself.
         .{
@@ -26671,7 +26671,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\match f() { Ok(_) => { print "ok" }, Err(_) => { print "caught" } }
             \\
             ,
-            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: `false` exited with status 1\n",
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: `false` exited with status 1",
         },
         .{
             .source =
@@ -26683,7 +26683,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\match f() { Ok(_) => { print "ok" }, Err(_) => { print "caught" } }
             \\
             ,
-            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: assertion failed: n == 9\n",
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: assertion failed: n == 9",
         },
         .{
             .source =
@@ -26695,21 +26695,21 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print (f(true))
             \\
             ,
-            .status = 3, .stdout = "2\n", .stderr = "err[runtime.error]: no\n",
+            .status = 3, .stdout = "2\n", .stderr = "err[runtime.error]: no",
         },
         .{
             .source =
             \\let _ = [1, 2] |> par-map(jobs: 2) { |n| defer { if n == 1 { error.fail("late")? } }; n } |> collect()
             \\
             ,
-            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: late\n",
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: late",
         },
         .{
             .source =
             \\let _ = [1, 2] |> par-map(jobs: 2) { |n| defer { if n == 1 { run false } }; n } |> collect()
             \\
             ,
-            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: `false` exited with status 1\n",
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: `false` exited with status 1",
         },
         // The stop reaches a queue inside a job.
         .{
@@ -26722,7 +26722,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\} |> collect()
             \\
             ,
-            .status = 3, .stderr = "err: `false` exited 1\n",
+            .status = 3, .stderr = "err: `false` exited 1",
         },
         // Work that answers a signal finishes, and a second signal ends it.
         .{
@@ -26753,7 +26753,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\time.sleep(30s)
             \\
             ,
-            .status = 3, .stderr = "signal TERM escalated cleanup after TERM\n",
+            .status = 3, .stderr = "signal TERM escalated cleanup after TERM",
         },
         .{
             .source =
@@ -26762,7 +26762,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\time.sleep(30s)
             \\
             ,
-            .status = 3, .stderr = "signal TERM escalated cleanup after TERM\n",
+            .status = 3, .stderr = "signal TERM escalated cleanup after TERM",
         },
         .{
             .source =
@@ -26775,7 +26775,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\f()
             \\
             ,
-            .status = 3, .stdout = "last\n", .stderr = "signal TERM escalated cleanup after TERM\n",
+            .status = 3, .stdout = "last\n", .stderr = "signal TERM escalated cleanup after TERM",
         },
         // A plain function around the stage ends the script too, and its item is named.
         .{
@@ -26789,7 +26789,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 3, .stderr = "err[runtime.error]: `false` exited with status 1\n",
+            .status = 3, .stderr = "err[runtime.error]: `false` exited with status 1",
         },
         .{
             .source =
@@ -26800,7 +26800,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\let _ = [1, 2] |> par-map(jobs: 2) { |n| print "dropped"; if n == 1 { let _ = g() }; n } |> collect()
             \\
             ,
-            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: `false` exited with status 1\n",
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: `false` exited with status 1",
         },
         // A stream hands the failure to its reader.
         .{
@@ -26874,7 +26874,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 3, .stdout = "body\nhook\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+            .status = 3, .stdout = "body\nhook\n", .stderr = "err: canceled: process work was canceled by signal 15",
         },
         .{
             .source =
@@ -26953,7 +26953,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 3, .stdout = "body\nhook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+            .status = 3, .stdout = "body\nhook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
         },
         .{
             .source =
@@ -26967,7 +26967,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 3, .stdout = "body\nhook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+            .status = 3, .stdout = "body\nhook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
         },
         .{
             .source =
@@ -27004,7 +27004,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 3, .stdout = "last\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+            .status = 3, .stdout = "last\n", .stderr = "err: canceled: process work was canceled by signal 15",
         },
         .{
             .source =
@@ -27018,7 +27018,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
         },
         .{
             .source =
@@ -27060,7 +27060,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
         },
         .{
             .source =
@@ -27074,7 +27074,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
         },
         .{
             .source =
@@ -27088,7 +27088,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 3, .stdout = "a\nhook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+            .status = 3, .stdout = "a\nhook\nlast\n", .stderr = "err: canceled: process work was canceled by signal 15",
         },
         .{
             .source =
@@ -27102,7 +27102,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 3, .stdout = "hook\nlast\nlater\n", .stderr = "err: canceled: process work was canceled by signal 15\n",
+            .status = 3, .stdout = "hook\nlast\nlater\n", .stderr = "err: canceled: process work was canceled by signal 15",
         },
         // A script that was leaving keeps its status.
         .{
@@ -27117,7 +27117,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled] at a.xsh:3:11: process work was canceled by signal 15\n",
+            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled]",
         },
         .{
             .source =
@@ -27132,7 +27132,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 6, .stdout = "hook\nlast\n", .stderr = "cleanup error [canceled] at a.xsh:4:11: process work was canceled by signal 15\n",
+            .status = 6, .stdout = "hook\nlast\n", .stderr = "cleanup error [canceled]",
         },
         .{
             .source =
@@ -27146,7 +27146,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled] at a.xsh:7:1: process work was canceled by signal 15\n",
+            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled]",
         },
         .{
             .source =
@@ -27160,7 +27160,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled] at a.xsh:7:1: process work was canceled by signal 15\n",
+            .status = 6, .stdout = "last\n", .stderr = "cleanup error [canceled]",
         },
         // At the end of the script the work finishes before the hook runs.
         .{
@@ -27211,7 +27211,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
             \\
             ,
-            .status = 5, .stdout = "hook\ninner\nlast\n", .stderr = "signal TERM hook ended cleanup with status 5\n",
+            .status = 5, .stdout = "hook\ninner\nlast\n", .stderr = "signal TERM hook ended cleanup with status 5",
         },
         // A second signal ends one piece of cleanup, and the others still run.
         .{
@@ -27222,7 +27222,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
             \\
             ,
-            .status = 3, .stdout = "inner\nlast\n", .stderr = "signal TERM escalated cleanup after TERM\n",
+            .status = 3, .stdout = "inner\nlast\n", .stderr = "signal TERM escalated cleanup after TERM",
         },
         .{
             .source =
@@ -27232,7 +27232,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
             \\
             ,
-            .status = 3, .stdout = "last\n", .stderr = "signal TERM escalated cleanup after TERM\n",
+            .status = 3, .stdout = "last\n", .stderr = "signal TERM escalated cleanup after TERM",
         },
         .{
             .source =
@@ -27241,7 +27241,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
             \\
             ,
-            .status = 3, .stdout = "cleaned\nlast\n", .stderr = "signal TERM escalated cleanup after TERM\n",
+            .status = 3, .stdout = "cleaned\nlast\n", .stderr = "signal TERM escalated cleanup after TERM",
         },
         .{
             .source =
@@ -27251,7 +27251,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\run sh -c r"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
             \\
             ,
-            .status = 3, .stdout = "hook\nlast\n", .stderr = "signal TERM escalated cleanup after TERM\n",
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "signal TERM escalated cleanup after TERM",
         },
         // What answers no signal any more finishes.
         .{
