@@ -26378,9 +26378,10 @@ test "interrupt cleanup stops background jobs after their group leader exits" {
         .argv = &.{ tool, "hook.xsh" },
         .cwd = .{ .dir = tmp.dir },
     });
-    try testing.expectEqual(std.process.Child.Term{ .exited = 42 }, ran.term);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
     try testing.expectEqualStrings("", ran.stdout);
-    try testing.expectEqualStrings("", ran.stderr);
+    // The canceled wait fails the script, as in the pinned Rust XSH.
+    try testing.expect(std.mem.startsWith(u8, ran.stderr, "err: canceled: "));
 }
 
 test "a stop signal ends the script even where its failure is caught" {

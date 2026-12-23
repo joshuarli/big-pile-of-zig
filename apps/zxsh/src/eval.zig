@@ -22880,6 +22880,7 @@ const Machine = struct {
                         const stream = if (self.hook_frame == self.frames.items.len) self.interrupted_work else null;
                         const cleanup_hook = self.hook_in_cleanup and self.hook_frame == self.frames.items.len;
                         const command = self.interrupted_command != null;
+                        const hook = self.hook_frame == self.frames.items.len;
                         const signal_exit = job.signal_exit or self.hook_frame == self.frames.items.len;
                         if (self.hook_frame == self.frames.items.len) try self.traceHookEnd();
                         try self.popTracedFrame();
@@ -22916,6 +22917,11 @@ const Machine = struct {
                             continue;
                         }
                         if (self.frames.items.len == 0) return if (job.mode == .halt) self.shutdown_exit orelse status else status;
+                        // The hook interrupted a wait whose failure the script passes on.
+                        if (hook and self.propagatingFailure(false)) {
+                            self.hookExit(status);
+                            continue;
+                        }
                         try self.beginExit(status, signal_exit);
                     },
                 }
@@ -23286,7 +23292,8 @@ const Machine = struct {
     fn escalateStop(self: *Machine) void {
         if (self.stop_escalated or !shutdown.escalated() or self.unwindingDeadline()) return;
         self.stop_escalated = true;
-        self.hook_stop_at = timeoutDeadline(self.host.io, hook_stop_ms);
+        // A hook that interrupted the body stops at once, one in cleanup at a wait.
+        self.hook_stop_at = timeoutDeadline(self.host.io, if (self.hook_frame != null and !self.hook_in_cleanup) 0 else hook_stop_ms);
         if (self.pendingHook() == null) self.shutdown_handled = true;
         if (self.parallel_worker != null or self.stop_aborted != null) return;
         if (self.decidedEntryOutcome()) |outcome| {
@@ -27740,8 +27747,10 @@ const Machine = struct {
             if (shutdown.escalated()) self.loseHook();
             if (self.endsWait()) return null;
             if (self.pendingHook() != null and !self.finishesWork()) {
-                if (self.activeAction() != null) self.cleanup_cut = span else self.interrupted_work = span;
-                return null;
+                // The wait has its result before the hook runs, which ends the
+                // command. A script that passes the failure on fails with it.
+                const failure = try self.failureValue(try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{shutdown.primary.load(.acquire)}), "canceled", span);
+                return failure;
             }
             if (self.hook_frame != null) self.forwardOverdueHook();
             try self.checkWithin();
@@ -29127,7 +29136,7 @@ const Machine = struct {
         const status_kept = kind == .status and !explicit_accept and !first_flags.timeout and self.parallel_worker == null and self.activeAction() != null;
         if (relay.signal != 0) {
             if (!status_kept or captured.timed_out) {
-                if (kind != .text and self.pendingHook() != null and self.activeAction() == null) self.interrupted_work = inst.span;
+                if (statement and self.pendingHook() != null and self.activeAction() == null) self.interrupted_work = inst.span;
                 return self.commandCanceled(relay.signal, inst.span);
             }
         }
