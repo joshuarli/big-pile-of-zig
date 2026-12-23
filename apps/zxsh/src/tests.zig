@@ -10159,8 +10159,9 @@ test "a value Result match needs a catch-all for each side" {
         "pure f() -> Result[Bool] { Ok(true) }\nlet v = match f() {\n  Ok(true) => 1\n  Ok(false) => 2\n  Err(_) => 3\n}\n",
     }) |source| try expectFirstCode(state.allocator(), source, "check.match-value-exhaustive");
     try expectFirstCode(state.allocator(), "pure f() -> Result[Int] { Ok(1) }\nmatch f() { Ok(P) => print $P; Err(_) => print \"e\" }\n", "check.pattern-capitalized-binding");
+    const shadowed = try runCounted(state.allocator(), "pure f() -> Result[Int] { Ok(1) }\nmatch f() {\n  Ok(_) => print \"a\"\n  Ok(1) | Ok(2) => print \"b\"\n  Err(_) => print \"c\"\n}\n", &.{});
+    try testing.expectEqualStrings("a\n", shadowed.stdout);
     for ([_][]const u8{
-        "pure f() -> Result[Int] { Ok(1) }\nmatch f() {\n  Ok(_) => print \"a\"\n  Ok(1) | Ok(2) => print \"b\"\n  Err(_) => print \"c\"\n}\n",
         "enum E { P, Q }\npure f() -> Result[E] { Ok(P) }\nproc show() {\n  match f() {\n    Ok(P) => print \"p\"\n    Err(_) => print \"e\"\n  }\n}\n",
     }) |source| try expectRefusedSource(state.allocator(), source);
 }
@@ -11366,26 +11367,72 @@ test "regex lookaround agrees across literals, dynamic compilation and cached se
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try expectFirstCode(arena, "let invalid = rx\"(?<=a+)b\"\n", "check.regex-literal");
-    for ([_][]const u8{ "(?=(x))x", "(?!(z))(a)", "(a+)\\1", "^(a)(a+)+\\1b$", "^(a)(b?)*\\1$", "(?P<n>x)(?P=n)" }) |pattern| {
-        const literal = try std.fmt.allocPrint(arena, "let r = rx\"{s}\"\n", .{pattern});
-        try expectFirstCode(arena, literal, "zxsh.unsupported");
-        const dynamic = try runCounted(arena, try std.fmt.allocPrint(arena, "let r = regex.compile(r\"{s}\")\nprint reached\n", .{pattern}), &.{});
-        try testing.expectEqual(@as(u8, 2), dynamic.status);
-        try testing.expectEqualStrings("", dynamic.stdout);
-        try testing.expect(std.mem.indexOf(u8, dynamic.stderr, "err[zxsh.unsupported]") != null);
+    for ([_][2][]const u8{
+        .{ "(?=(x))x", "x|x" },
+        .{ "(?!(z))(a)", "a||a" },
+        .{ "(a+)\\1", "aa|a" },
+        .{ "^(a)(a+)+\\1b$", "aaaab|a|aa" },
+        .{ "^(a)(b?)*\\1$", "aa|a|" },
+        .{ "(?P<n>x)(?P=n)", "xx|x" },
+    }) |case| {
+        const source = try std.fmt.allocPrint(arena,
+            \\for r in [rx"{0s}", regex.compile(r"{0s}")?] {{
+            \\  let found = [r.captures(text) for text in ["zx", "a", "aa", "xx", "aaaab"]]
+            \\  let some = [groups.join("|") for groups in found if ! groups.is_empty()]
+            \\  assert "{1s}" in some, some.join(" ")
+            \\}}
+            \\
+        , .{ case[0], case[1] });
+        const each = try runCounted(arena, source, &.{});
+        errdefer std.debug.print("{s}\n{s}\n", .{ source, each.stderr });
+        try testing.expectEqual(@as(u8, 0), each.status);
     }
 }
 
-test "regex.compile aborts as unsupported on a pattern only over the engine's limits" {
+test "a regex search that backtracks too long stops the script" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    for ([_][]const u8{ "a{100001}", "(a{1000}){1000}" }) |pattern| {
-        const ran = try runCounted(arena, try std.fmt.allocPrint(arena, "let r = regex.compile(\"{s}\")\nprint \"reached\"\n", .{pattern}), &.{});
-        try testing.expectEqual(@as(u8, 2), ran.status);
+    for ([_][]const u8{ "matches(long)", "find(long)", "captures(long)", "replace(long, with: \"x\")" }) |call| {
+        const ran = try runCounted(arena, try std.fmt.allocPrint(arena, "let long = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nlet r = rx\"(a+)+\\1b\"\nlet v = r.{s}\nprint \"reached\"\n", .{call}), &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
         try testing.expectEqualStrings("", ran.stdout);
-        try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet") != null);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "err: regex-match: look-around or backreference search exceeded its backtracking limit") != null);
     }
+}
+
+test "regex.compile holds a pattern to the size limit of XSH" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let stacked = "(?<=a" + ["{2}" for _ in range(10000)].join("") + ")b"
+        \\for pattern in ["(a{1000}){1000}", r"(?u)\w{120000}", stacked] {
+        \\  match regex.compile(pattern) {
+        \\    Ok(_) => { print "compiled" }
+        \\    Err(e) => { print ${e.message} }
+        \\  }
+        \\}
+        \\let _ = regex.compile("a{100001}")
+        \\print "unreached"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 2), ran.status);
+    try testing.expectEqualStrings("compiled regex exceeded size limit\ncompiled regex exceeded size limit\nlook-behind requires fixed-width pattern\n", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet") != null);
+}
+
+test "a counted repetition may hold spaces and keeps the captures of the linear engine" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let r = rx"^(\w?)*-[0-9]{1, 2}$"
+        \\print ${r.captures("ab-12")[1]} ${r.replace("ab-12", with: r"$1")}
+        \\print ${rx"(\w+\s?)*:[0-9]{ 1 , 2 }".matches("the quick brown fox jumps over the lazy dog")}
+        \\print ${rx"(a)\1{ 2 }".replace("aaaa", with: r"[${+1}|${01}|${1+}]")}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("b b\nfalse\n[a|a|]a\n", ran.stdout);
 }
 
 test "run passes a standalone Path as raw argv bytes" {
@@ -12507,6 +12554,203 @@ fn runUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, expected_status: 
         .source = p.program.source,
     }, p.program.ir);
     try testing.expectEqual(expected_status, status);
+}
+
+const rebound_collections =
+    \\var map: Map[Str, List[Int]] = {}
+    \\var names: Set[Str] = set.empty()
+    \\var order: List[Str] = []
+    \\proc local() {
+    \\  var map: Map[Str, List[Int]] = {}
+    \\  var names: Set[Str] = set.empty()
+    \\  var order: List[Str] = []
+    \\  for i in range(50) {
+    \\    let key = f"key {i * 7 % 50}"
+    \\    map = map.set(key, [i])
+    \\    map = map.push(key, i)
+    \\    names = names.add(key)
+    \\    order = order.push(key)
+    \\  }
+    \\  let kept = {map, names, order}
+    \\  map = map.push("key 7", 1).set("key 9", [])
+    \\  map = map.push("key 7", 2)
+    \\  map = map.set("key 3", [])
+    \\  names = names.add("late")
+    \\  names = names.add("key 1")
+    \\  order = order.push("late")
+    \\  assert kept.map.get("key 7")? == [1, 1]
+    \\  assert kept.map.get("key 3")? == [29, 29]
+    \\  assert map.get("key 7")? == [1, 1, 1, 2]
+    \\  assert map.get("key 3")? == []
+    \\  assert map.len() == 50 and [@map.keys()] == kept.names.to_list()
+    \\  assert kept.names.len() == 50 and names.len() == 51
+    \\  assert kept.order.len() == 50 and order.len() == 51
+    \\}
+    \\local()
+    \\for i in range(50) {
+    \\  let key = f"key {i * 7 % 50}"
+    \\  map = map.set(key, [i])
+    \\  map[key] = [i]
+    \\  map = map.push(key, i)
+    \\  names = names.add(key)
+    \\  order = order.push(key)
+    \\}
+    \\let kept = {map, names, order}
+    \\map = map.push("key 7", 1)
+    \\map["key 3"] = []
+    \\names = names.add("late")
+    \\order = order.push("late")
+    \\assert kept.map.get("key 7")? == [1, 1]
+    \\assert kept.map.get("key 3")? == [29, 29]
+    \\assert map.get("key 7")? == [1, 1, 1]
+    \\assert map.get("key 3")? == []
+    \\assert map.len() == 50 and [@map.keys()] == kept.names.to_list()
+    \\assert kept.names.len() == 50 and names.len() == 51
+    \\assert kept.order.len() == 50 and order.len() == 51
+;
+
+test "rebinding a collection to its update keeps other holders and survives any failed allocation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(), rebound_collections, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const program = try zxsh.prepare(state.allocator(), "t.xsh", rebound_collections, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "a loop that rebinds a collection to its update does not copy it" {
+    const updates = [_][]const u8{
+        "Map[Str, Int] = {}|x = x.set(f\"{i}\", i)",
+        "Map[Str, Int] = {}|x[f\"{i}\"] = i",
+        "Map[Str, List[Int]] = {}|x = x.push(f\"{i % 9}\", i)",
+        "Set[Str] = set.empty()|x = x.add(f\"{i}\")",
+        "List[Str] = []|x = x.push(f\"{i}\")",
+        // The update also reads the collection.
+        "Map[Str, Int] = {}|x = x.set(f\"{i}\", (x.get(f\"{i}\") ?? 0) + x.len())",
+        "Map[Str, Int] = {}|if f\"{i}\" in x { x[f\"{i}\"] = x[f\"{i}\"] + 1 } else { x[f\"{i}\"] = 1 }",
+        "Set[Str] = set.empty()|if !(f\"{i}\" in x) { x = x.add(f\"{i}\") }",
+        "List[Int] = [0]|x = x.push(x.len() + x[0] + (x.get(-1) ?? 0))",
+    };
+    for (updates) |update| {
+        const split = std.mem.indexOfScalar(u8, update, '|').?;
+        for (0..2) |form| {
+            var bytes: [2]u64 = undefined;
+            for (&bytes, [_]usize{ 2000, 8000 }) |*allocated, count| {
+                var state: std.heap.ArenaAllocator = .init(testing.allocator);
+                defer state.deinit();
+                const arena = state.allocator();
+                const initial, const step = .{ update[0..split], update[split + 1 ..] };
+                const text = if (form == 0)
+                    try std.fmt.allocPrint(arena, "var x: {s}\nfor i in range({d}) {{ {s} }}\n", .{ initial, count, step })
+                else
+                    try std.fmt.allocPrint(arena, "proc f() {{\n  var x: {s}\n  for i in range({d}) {{ if i >= 0 {{ {s} }} }}\n}}\nf()\n", .{ initial, count, step });
+                const ran = try runCounted(arena, text, &.{});
+                try testing.expectEqualStrings("", ran.stderr);
+                allocated.* = ran.stats.allocated_bytes;
+            }
+            // Copying would cost about sixteen times as much.
+            if (bytes[1] >= bytes[0] * 7) {
+                std.debug.print("form {d} of `{s}` allocated {d}, then {d} bytes\n", .{ form, update, bytes[0], bytes[1] });
+                return error.TestUnexpectedResult;
+            }
+        }
+    }
+}
+
+test "the verifier checks the global that a collection update stores its result in" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\var x: Map[Str, Int] = {}
+        \\var s: Set[Str] = set.empty()
+        \\var l: List[Str] = []
+        \\proc f() { x = x.set("a", 1); s = s.add("a"); l = l.push("a") }
+        \\f()
+    );
+    for ([_]ir.Op{ .map_set, .set_add, .list_concat }) |op| {
+        const at = for (p.code, 0..) |inst, index| {
+            if (inst.op == op and inst.d != ir.none) break index;
+        } else return error.TestUnexpectedResult;
+        {
+            var m = try Mutable.init(arena, p);
+            m.code[at].d = @intCast(p.global_types.len);
+            try expectRejected(arena, m.program(), "bad global collection update");
+        }
+        {
+            var m = try Mutable.init(arena, p);
+            // The global of the update before or after, whose type differs.
+            m.code[at].d = if (op == .map_set) p.code[at].d + 1 else p.code[at].d - 1;
+            try expectRejected(arena, m.program(), "bad global collection update");
+        }
+    }
+    const at = for (p.code, 0..) |inst, index| {
+        if (inst.op == .set_add) break index;
+    } else unreachable;
+    var m = try Mutable.init(arena, p);
+    m.code[at].op = .set_remove;
+    try expectRejected(arena, m.program(), "bad set update");
+
+    m = try Mutable.init(arena, p);
+    m.code[at].d = ir.none;
+    m.code[at].a = p.code[at].c;
+    try expectRejected(arena, m.program(), "bad set update");
+    for (p.functions, 0..) |function, index| {
+        if (function.kind != .proc) continue;
+        m = try Mutable.init(arena, p);
+        m.functions[index].captures.len = 0;
+        try expectRejected(arena, m.program(), "a function accesses a global it does not capture");
+    }
+    m = try Mutable.init(arena, p);
+    const store = for (p.code, 0..) |inst, index| {
+        if (inst.op == .store_global) break index;
+    } else return error.TestUnexpectedResult;
+    m.code[store] = .{ .op = .forget, .a = std.math.maxInt(u32) - 1 };
+    try expectRejected(arena, m.program(), "bad forgotten slot");
+}
+
+test "a par-map worker cannot store a collection update in a global when its check is missing" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "var x: Map[Str, Int] = {}\nproc hit(k: Str) -> Int { x = x.set(k, 1); 1 }",
+        "var x: Map[Str, Int] = {}\nproc hit(k: Str) -> Int { x[k] = 1; 1 }",
+        "var x: Set[Str] = set.empty()\nproc hit(k: Str) -> Int { x = x.add(k); 1 }",
+        "var x: List[Str] = []\nproc hit(k: Str) -> Int { x = x.push(k); 1 }",
+    }) |declarations| {
+        const text = try std.fmt.allocPrint(arena, "{s}\nlet got = [1, 2] |> par-map(jobs: 2) {{ |i| hit(f\"{{i}}\") }} |> collect()\n", .{declarations});
+        const program = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
+            .program => |program| program,
+            .rejected => return error.TestUnexpectedResult,
+        };
+        for ([_]bool{ false, true }) |forged| {
+            var m = try Mutable.init(arena, program.ir);
+            if (forged) for (m.functions) |function| {
+                for (m.code[function.code.start..function.code.end()], 1..) |*inst, next| {
+                    if (inst.op == .check_global_write) inst.* = .{ .op = .jump, .a = @intCast(next) };
+                }
+            };
+            var environ: std.process.Environ.Map = .init(arena);
+            var out: std.Io.Writer.Allocating = .init(arena);
+            var err: std.Io.Writer.Allocating = .init(arena);
+            const status = try zxsh.eval.run(arena, .{
+                .gpa = testing.allocator,
+                .io = testing.io,
+                .out = &out.writer,
+                .err = &err.writer,
+                .executable = "zxsh",
+                .args = &.{},
+                .env = &environ,
+                .source = program.source,
+            }, m.program());
+            try testing.expectEqual(@as(u8, 3), status);
+            try testing.expect(std.mem.indexOf(u8, err.written(), "a par-map callback cannot assign to captured binding `x`") != null);
+        }
+    }
 }
 
 test "text adapters release allocations on failure" {
@@ -26401,6 +26645,330 @@ test "a Result match gives a value through nested matches and null arms" {
     }
 }
 
+test "return Err takes any error value, const lists spread, and arms bind fields of several errors" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\error Fetch = Status(code: Int) | Gone(n: Int)
+        \\pure make(c: Int) -> Error { Fetch.Status(c) }
+        \\pure text(c: Int) -> Str { f"s{c}" }
+        \\proc call(c: Int) -> Result[Int, Error] {
+        \\  if c == 1 { return Err(make(c)) }
+        \\  if c == 2 { return Err(match c { 1 => Fetch.Status(1), else => Fetch.Gone(3) }) }
+        \\  if c == 3 { let held = make(3); return Err(held) }
+        \\  if c == 4 { match p"/none".read_text() { Ok(_) => { return Ok(9) }, Err(e) => { return Err(e) } } }
+        \\  Ok(c)
+        \\}
+        \\pure named(c: Int) -> Result[Int, Str] {
+        \\  if c > 1 { return Err(text(c)) }
+        \\  Ok(1)
+        \\}
+        \\for c in range(5) {
+        \\  match call(c) { Ok(v) => { print $v }, Err(e) => { print ${e.message.split(" ")[0]} } }
+        \\}
+        \\match named(5) { Ok(v) => { print $v }, Err(e) => { print $e } }
+        \\
+        , .stdout = "0\nFetch.Status\nFetch.Gone\nFetch.Status\n/none:\ns5\n" },
+        .{ .source =
+        \\const A = [{n: 1}, {n: 2}]
+        \\const B = [@A, {n: 3}]
+        \\const C = [@B, @[{n: 4}]]
+        \\const D = ["x"]
+        \\const E: List[Str] = [@D, "q", @D]
+        \\print ${C.len()} ${C[2].n} ${E.join("-")}
+        \\
+        , .stdout = "4 3 x-q-x\n" },
+        .{ .source =
+        \\error RE = A(spec: Str) | B(name: Str, n: Int) | C(title: Str)
+        \\error Q = Z(who: Str)
+        \\pure of(e: RE) -> Str {
+        \\  match e {
+        \\    RE.A {spec} => spec
+        \\    RE.B {name: x} |
+        \\    RE.C {title: x} => x
+        \\  }
+        \\}
+        \\proc f(n: Int) -> Result[Int, Error] {
+        \\  if n == 0 { return Err(RE.A("s")) }
+        \\  if n == 1 { return Err(RE.B("b", 1)) }
+        \\  if n == 2 { return Err(RE.C("c")) }
+        \\  if n == 3 { return Err(Q.Z("z")) }
+        \\  Ok(n)
+        \\}
+        \\print ${of(RE.A("a"))} ${of(RE.B("b", 1))} ${of(RE.C("c"))}
+        \\for n in range(5) {
+        \\  match f(n) {
+        \\    Err(RE.B {name: x, n: _}) | Err(RE.C {title: x}) | Err(Q.Z {who: x}) => print $x
+        \\    Err(RE.A) => print a
+        \\    Ok(v) => print $v
+        \\    Err(e) => print ${e.message}
+        \\  }
+        \\  let t = match f(n) {
+        \\    Ok(v) => f"{v}"
+        \\    Err(RE.A {spec: x} | Q.Z {who: x}) if x != "s" => x
+        \\    Err(e) => e.message
+        \\  }
+        \\  print $t
+        \\}
+        \\
+        , .stdout = "a b c\na\nRE.A\nb\nRE.B\nc\nRE.C\nz\nz\n4\n4\n" },
+        .{ .source =
+        \\enum P: Str { Every = "any", Darwin = "darwin" }
+        \\type C = {id: Str, p: P = Every, n: Int = 1}
+        \\const X = 1
+        \\print ${C(id: "a").p} ${C(id: "b", p: Darwin).p} $X
+        \\
+        , .stdout = "any darwin 1\n" },
+        .{ .source =
+        \\proc f(s: Str) -> Any {
+        \\  let found: Any = {a: s, c: [], d: {e: []}}
+        \\  found
+        \\}
+        \\pure g(s: Str) -> Any {
+        \\  if s == "x" { {a: s, c: [[], [1]]} } else { {b: [[]]} }
+        \\}
+        \\var held: Any = {a: []}
+        \\held = {b: [], c: {d: []}}
+        \\type T = {a: Str, c: List[Int], d: Any}
+        \\let typed = f("x").require(T)?
+        \\print ${json.encode(f("x"))?} ${json.encode(g("x"))?} ${json.encode(g("y"))?} ${json.encode(held)?} ${typed.c.len()}
+        \\
+        , .stdout = "{\"a\":\"x\",\"c\":[],\"d\":{\"e\":[]}} {\"a\":\"x\",\"c\":[[],[1]]} {\"b\":[[]]} {\"b\":[],\"c\":{\"d\":[]}} 0\n" },
+        .{ .source =
+        \\const A: List[Str?] = [null]
+        \\const B: List[Str?] = [@A, "x"]
+        \\print ${B.len()} ${json.encode(B)?}
+        \\
+        , .stdout = "2 [null,\"x\"]\n" },
+        .{ .source =
+        \\const E: List[UInt] = [1, 2]
+        \\const F: List[UInt] = [@E, 3, @E]
+        \\print ${F.len()} ${json.encode(F)?}
+        \\
+        , .stdout = "5 [1,2,3,1,2]\n" },
+        .{ .source =
+        \\type R = {a: Str?, b: List[Str?]}
+        \\const A: List[R] = [{a: "x", b: ["y", null]}, {a: null, b: []}]
+        \\print ${A.len()} ${json.encode(A)?}
+        \\
+        , .stdout = "2 [{\"a\":\"x\",\"b\":[\"y\",null]},{\"a\":null,\"b\":[]}]\n" },
+        .{ .source =
+        \\type R = {a: List[UInt], b: List[List[Str?]]}
+        \\const A: R = {a: [1, 2], b: [["x", null], [null]]}
+        \\print ${json.encode(A)?}
+        \\
+        , .stdout = "{\"a\":[1,2],\"b\":[[\"x\",null],[null]]}\n" },
+        .{ .source =
+        \\const E: List[UInt] = [1]
+        \\const A: List[List[UInt]] = [E, [@E, 2]]
+        \\print ${json.encode(A)?}
+        \\
+        , .stdout = "[[1],[1,2]]\n" },
+        .{ .source =
+        \\error E = A(s: Str) | B(t: Str)
+        \\pure f(n: Int) -> Result[Int, E] { if n == 0 { return Err(E.A("q")) }
+        \\ if n == 1 { return Err(E.B("z")) }
+        \\ Ok(n) }
+        \\for n in range(4) {
+        \\match f(n) { Err(E.A | E.B) | Ok(_) => print b }
+        \\match f(n) { Err(.A) | Err(_) => print e
+        \\ Ok(1 | 2) | Err(_) => print two
+        \\ Ok(_) => print o }
+        \\match f(n) { Ok(2) | Err(_) => print two
+        \\ Ok(x) => print $x }
+        \\match f(n) { Err(E.A) | Err(E.B) | Ok(3) => print two
+        \\ Ok(x) => print $x }
+        \\match f(n) { Err(E.A) | Err(E.B) | Ok(_) => print all }
+        \\match f(n) { Err(E.A) | Ok(_) | Err(E.B) => print all }
+        \\match f(n) { Err(E.A {s: x}) | Err(E.B {t: x}) if x == "z" => print $x
+        \\ Err(E.B) | Ok(_) if n > 2 => print big
+        \\ else => print rest }
+        \\}
+        \\
+        , .stdout = "b\ne\ntwo\ntwo\nall\nall\nrest\nb\ne\ntwo\ntwo\nall\nall\nz\nb\ntwo\ntwo\n2\nall\nall\nrest\nb\no\n3\ntwo\nall\nall\nbig\n" },
+        .{ .source =
+        \\pure f(n: Int) -> Any { if n == 1 { return [] }
+        \\ {a: n} }
+        \\print ${json.encode(f(1))?} ${json.encode(f(2))?}
+        \\
+        , .stdout = "[] {\"a\":2}\n" },
+        .{ .source =
+        \\enum X { P(Int), Q, R(Str, Int) }
+        \\proc go(r: Result[X, Str]) { match r { Ok(.P(_)) | Err("e") if true => print hit
+        \\ Ok(.P(x)) | Ok(.R(_, x)) if x > 1 => print $x
+        \\ Ok(.Q | .P(_)) | Err(_) => print q
+        \\ else => print three } }
+        \\go(Ok(P(3)))
+        \\go(Ok(R("a", 4)))
+        \\go(Ok(R("a", 0)))
+        \\go(Ok(Q))
+        \\go(Err("e"))
+        \\go(Err("f"))
+        \\
+        , .stdout = "hit\n4\nthree\nq\nhit\nq\n" },
+        .{ .source =
+        \\proc f(n: Int) -> Result[Int, Str] { if n > 4 { return Err("z") }
+        \\ Ok(n) }
+        \\var c = 0
+        \\proc g() -> Bool { c += 1
+        \\ c % 2 == 0 }
+        \\for n in [1, 2, 3, 4, 5] { match f(n) { Ok(1) | Ok(2) | Err("z") | Ok(4) if g() => print hit $n
+        \\ Ok(3) | Err("y") => print three
+        \\ else => print no $n } }
+        \\print $c
+        \\
+        , .stdout = "no 1\nhit 2\nthree\nno 4\nhit 5\n4\n" },
+        .{ .source =
+        \\type A = {n: UInt, m: UInt?}
+        \\let a: A = {n: 4, m: 5}
+        \\match a.n { 4 | 5 => print y
+        \\ else => print n }
+        \\match a.m { 5 => print y
+        \\ null => print z
+        \\ else => print n }
+        \\let k = match a.n { 1 => 2
+        \\ else => 3 }
+        \\print $k
+        \\
+        , .stdout = "y\ny\n3\n" },
+        .{ .source =
+        \\pure f(n: UInt) -> Str { match n { 1 => "one"
+        \\ 2 | 3 => "few"
+        \\ else => "many" } }
+        \\print ${f(1)} ${f(3)} ${f(9)}
+        \\
+        , .stdout = "one few many\n" },
+    }) |case| {
+        const ran = try runCounted(arena, case.source, &.{});
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+    for ([_]struct { source: []const u8, code: []const u8 }{
+        .{ .source =
+        \\error RE = A(spec: Str) | B(name: Str, n: Int) | C(title: Str)
+        \\pure p(e: RE) -> Str { match e { RE.A => "a"
+        \\ RE.B {name: x} | RE.C {title: _} => "y" } }
+        \\
+        , .code = "check.pattern-alternative-binding" },
+        .{ .source =
+        \\error RE = A(spec: Str) | B(name: Str, n: Int) | C(title: Str)
+        \\pure p(e: RE) -> Str { match e { RE.B {name: x} | RE.C {title: x} => x } }
+        \\
+        , .code = "check.match-value-exhaustive" },
+        .{ .source =
+        \\proc go(n: Int) -> Result[Int, Error] {
+        \\  return Err([1, 2])
+        \\}
+        \\go(1)?
+        \\
+        , .code = "zxsh.unsupported" },
+        .{ .source =
+        \\let a = ["x"]
+        \\const B = [@a]
+        \\
+        , .code = "check.const" },
+        .{ .source =
+        \\const A = "ab"
+        \\const B = [@A]
+        \\
+        , .code = "check.const" },
+        .{ .source =
+        \\enum P: Str { Every = "any", Darwin = "darwin" }
+        \\type C = {id: Str, p: P = Every, n: Int = 1}
+        \\print ${C(id: "a").p}
+        \\
+        , .code = "check.record-default" },
+        .{ .source =
+        \\enum P { Every, Darwin }
+        \\type C = {id: Str, p: Int = Every, n: Int = 1}
+        \\const X = 1
+        \\print ${C(id: "a").n}
+        \\
+        , .code = "check.type-mismatch" },
+        .{ .source =
+        \\let found: Any = [[], 1]
+        \\print ${json.encode(found)?}
+        \\
+        , .code = "check.type-mismatch" },
+        .{ .source =
+        \\error E = A(s: Str, n: Str) | B(t: Str, u: Str)
+        \\pure f(e: E) -> Str { match e { E.A {s: x, n: y} | E.B {t: y, u: y} => x } }
+        \\print ${f(E.B(t: "1", u: "2"))}
+        \\
+        , .code = "check.pattern-binding" },
+        .{ .source =
+        \\error E = A(s: Str, n: Str) | B(t: Str, u: Str)
+        \\pure f(e: E) -> Str { match e { E.A {s: x, n: y} | E.B {t: y, u: y} => "q" } }
+        \\print ${f(E.B(t: "1", u: "2"))}
+        \\
+        , .code = "check.pattern-binding" },
+        .{ .source =
+        \\const A: List[Str] = ["a"]
+        \\const B: List[Str?] = [@A, null]
+        \\print ${A.len()} ${json.encode(B)?}
+        \\
+        , .code = "check.const" },
+        .{ .source =
+        \\var n = 0
+        \\proc next() -> Bool { n += 1
+        \\ n == 2 }
+        \\let r: Result[Int, Str] = Ok(1)
+        \\match r { Ok(1) | Err("z") | Ok(_) if next() => print yes
+        \\ else => print no }
+        \\print ${n}
+        \\
+        , .code = "zxsh.unsupported" },
+        .{ .source =
+        \\enum X { P(Int), Q, R(Str, Int) }
+        \\proc go(r: Result[X, Str]) { match r { Ok(.P(x)) | Ok(.Q) => print $x
+        \\ else => print three } }
+        \\go(Ok(P(1)))
+        \\
+        , .code = "check.pattern-alternative-binding" },
+        .{ .source =
+        \\enum X { P(Int), Q, R(Str, Int) }
+        \\let x = 9
+        \\proc go(r: Result[X, Str]) { match r { Err(_) | Ok(.P(x)) => print $x
+        \\ else => print three } }
+        \\go(Ok(P(1)))
+        \\
+        , .code = "zxsh.unsupported" },
+        .{ .source =
+        \\enum X { P(Int), Q, R(Str, Int) }
+        \\let x = 9
+        \\proc go(r: Result[X, Str]) { match r { Ok(.P(x)) | Err(_) => print $x
+        \\ else => print three } }
+        \\go(Ok(P(3)))
+        \\
+        , .code = "zxsh.unsupported" },
+        .{ .source =
+        \\enum X { P(Int), Q, R(Str, Int) }
+        \\proc go(r: X) { match r { P(x) | Q => print $x
+        \\ else => print three } }
+        \\go(P(3))
+        \\
+        , .code = "check.pattern-alternative-binding" },
+        .{ .source =
+        \\proc go(r: Result[Int, Str]) { match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => match r { Err("a") | Ok(1) => print deep
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no }
+        \\ else => print no } }
+        \\go(Ok(1))
+        \\
+        , .code = "zxsh.unsupported" },
+    }) |case| try expectFirstCode(arena, case.source, case.code);
+}
+
 test "Status and Any values travel in errors, and a parameter default can hold a comprehension" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -26492,6 +27060,30 @@ test "Status and Any values travel in errors, and a parameter default can hold a
         try testing.expectEqualStrings(case.stdout, ran.stdout);
         try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
         try testing.expect(std.mem.indexOf(u8, ran.stderr, case.stderr) != null);
+    }
+}
+
+test "a record default names an enum variant only where a constant is in reach" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const plain = "enum P: Str { X = \"xx\", Y = \"yy\" }\ntype K = {id: Str, p: P = Y}\n";
+    const exported = "##! m\n## y\nexport enum P: Str { X = \"xx\", Y = \"yy\" }\n## y\nexport type K = {id: Str, p: P = Y}\n";
+    const constant = "##! m\n## y\nexport const Z = 1\n";
+    for ([_]struct { module: []const u8, source: []const u8, accepted: bool }{
+        .{ .module = constant, .source = "use m\n" ++ plain ++ "print ${K(id: \"a\").p}\n", .accepted = true },
+        .{ .module = exported, .source = "use m\nconst Z = 1\nprint ${m.K(id: \"a\").p}\n", .accepted = false },
+        .{ .module = exported ++ "const Z = 1\n", .source = "use m\nprint ${m.K(id: \"a\").p}\n", .accepted = true },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = case.source });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "m.xsh", .data = case.module });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "main.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(if (case.accepted) "yy\n" else "", ran.stdout);
+        if (!case.accepted) try testing.expect(std.mem.startsWith(u8, ran.stderr, "err[check.record-default]"));
     }
 }
 

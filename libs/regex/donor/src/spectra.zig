@@ -12,6 +12,8 @@ pub const syntax = struct {
     pub const Reason = @import("syntax/parse.zig").Reason;
     pub const Error = @import("syntax/parse.zig").Error;
 };
+/// The scalars of Python's `\d` and `\w`.
+pub const python_classes = @import("python_classes.zig");
 /// ECMA-262's patterns apart from what spectra runs.
 pub const ecmascript = struct {
     pub const validate = @import("syntax/ecma.zig").validate;

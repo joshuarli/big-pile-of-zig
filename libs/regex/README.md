@@ -90,6 +90,33 @@ diagnostic. The search oracle stores one bit per stored assertion row per
 input position within `limits.oracle` (2 MiB by default). Searches exceeding
 that budget return `error.HaystackTooLong`.
 
+## Look-around and backreferences without limits on form
+
+`regex.Backtrack` runs what the linear engine cannot: any numbered or named
+backreference, and groups inside an assertion. It is a port of XSH's
+regex-lite with its parser, preference order and messages. `suspects`
+tells which patterns may need it, `compile` returns null for one with neither
+construct. `unspaced` rewrites `a{1, 2}` as `a{1,2}`, a form that regex-lite
+reads and the linear engine does not.
+
+A search can take exponential time. As in regex-lite it may take 1,000,000
+steps plus 200 per byte of text, then returns `error.BacktrackLimit`. A
+replacement or a walk over matches gets that much for each search.
+
+```zig
+var message: []const u8 = "";
+var program = (try regex.Backtrack.compile(gpa, "(a+)-\\1", &message)).?;
+defer program.deinit();
+var cache: regex.Backtrack.Cache = try .init(gpa, &program);
+defer cache.deinit();
+if (try program.search(&cache, "aa-aa", 0)) {
+    // cache.group(1).? is the first group
+}
+```
+
+`Backtrack.refusal(gpa, pattern)` gives regex-lite's message for any pattern
+it refuses. ZXSH uses it to decide which patterns are valid.
+
 ## Differences from XSH regex-lite
 
 - By default the module follows regex-lite and rejects

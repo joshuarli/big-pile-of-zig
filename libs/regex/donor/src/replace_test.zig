@@ -45,6 +45,8 @@ test "Rust's templates: $n, $name, ${...}, $$, and what names nothing" {
     try expectReplaced("$ $", "a", .{}, "a", t("$ $$"), null);
     try expectReplaced("", "(a)", .{}, "a", t("$9"), null);
     try expectReplaced("${", "a", .{}, "a", t("${"), null);
+    try expectReplaced("xy", "a", .{}, "a", t("x${}y"), null);
+    try expectReplaced("a||", "(a)", .{}, "a", t("${+1}|${-0}|$0_0"), null);
     try expectReplaced("[]b", "(x)?b", .{}, "b", t("[$1]b"), null);
 }
 

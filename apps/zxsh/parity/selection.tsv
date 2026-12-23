@@ -1831,6 +1831,8 @@ local/inferred-constructor-optional-default	local:cases/inferred-constructor-opt
 local/inferred-constructor-context-alias	local:cases/inferred-constructor-context-alias.xsh	[]
 local/inferred-constructor-context-list	local:cases/inferred-constructor-context-list.xsh	[]
 local/inferred-constructor-default-effects	local:cases/inferred-constructor-default-effects.xsh	[]
+local/collection-rebinding	local:cases/collection-rebinding.xsh	[]
+local/collection-rebinding-reads	local:cases/collection-rebinding-reads.xsh	[]
 local/slice-bounds	local:cases/slice-bounds.xsh	[]
 local/slice-bounds-inferred	local:cases/slice-bounds-inferred.xsh	[]
 local/slice-bounds-order	local:cases/slice-bounds-order.xsh	[]

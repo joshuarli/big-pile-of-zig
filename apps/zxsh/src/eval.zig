@@ -1780,6 +1780,30 @@ fn sortKeyOrder(left: Slot, right: Slot) std.math.Order {
     return std.mem.order(u8, slotTypeName(left), slotTypeName(right));
 }
 
+/// Where an item is in a set's ordered items, or would be.
+fn setPosition(items: []const Slot, item: Slot) struct { index: usize, found: bool } {
+    var low: usize = 0;
+    var high = items.len;
+    // Items often arrive in order.
+    if (high != 0 and setKeyOrder(items[high - 1], item) == .lt) low = high;
+    while (low < high) {
+        const middle = low + (high - low) / 2;
+        switch (setKeyOrder(items[middle], item)) {
+            .lt => low = middle + 1,
+            .eq => return .{ .index = middle, .found = true },
+            .gt => high = middle,
+        }
+    }
+    return .{ .index = low, .found = false };
+}
+
+fn collectionOf(value: Slot) ?*ListObj {
+    return switch (value) {
+        .list, .map, .set => |items| items,
+        else => null,
+    };
+}
+
 fn setKeyOrder(left: Slot, right: Slot) std.math.Order {
     if (left == .bytes) return std.mem.order(u8, left.bytes.bytes, right.bytes.bytes);
     return orderValues(left, right);
@@ -2696,9 +2720,10 @@ test "worker interruption points precede new statements, calls, loops, effects a
             .{ .op = .scope_enter },
             .{ .op = .load_global, .checkpoint = true },
             .{ .op = .list_index },
+            .{ .op = .forget },
             .{ .op = op },
         };
-        try testing.expectEqual(@as(u32, 3), ParallelWorker.firstCheckpoint(&code));
+        try testing.expectEqual(@as(u32, 4), ParallelWorker.firstCheckpoint(&code));
     }
     try testing.expectEqual(@as(u32, 2), ParallelWorker.firstCheckpoint(&.{
         .{ .op = .scope_enter },
@@ -2732,7 +2757,7 @@ const ParallelWorker = struct {
             switch (inst.op) {
                 .scope_enter => if (pc != 0 or inst.d != ir.none) return @intCast(pc),
                 .const_int, .const_float, .const_bool, .const_unsigned, .const_str, .const_null,
-                .load_global, .copy, .field_get, .list_new, .list_index, .list_len, .bytes_get,
+                .load_global, .copy, .field_get, .list_new, .list_index, .list_len, .forget, .bytes_get,
                 .add, .sub, .mul, .div, .rem, .neg, .not, .require_uint,
                 => {},
                 else => return @intCast(pc),
@@ -2982,6 +3007,9 @@ const Machine = struct {
     cli_values: []const cli.Value = &.{},
     cli_selected: u32 = 0,
     globals: []Slot = &.{},
+    /// The empty collection that `settle` leaves behind. This machine always holds it, so no
+    /// update finds it unshared.
+    empty_collection: ListObj = .{ .refs = 1, .items = .empty },
     /// Whether each global's initializer has run.
     initialized: []bool = &.{},
     frames: std.ArrayList(Frame) = .empty,
@@ -3991,6 +4019,66 @@ const Machine = struct {
             result.items.appendAssumeCapacity(try self.ownPath(try self.heap.dupe(u8, joined)));
         }
         return self.successValue(.{ .list = result });
+    }
+
+    /// The collection in `s[operand]` when the update `inst` may change it in place: it writes back
+    /// to that slot, and only the slot and the global it also writes hold the collection.
+    fn unsharedCollection(self: *Machine, s: []Slot, inst: ir.Inst, operand: u32) ?*ListObj {
+        if (inst.a != operand) return null;
+        const collection = collectionOf(s[operand]).?;
+        const in_global = inst.d != ir.none and collectionOf(self.globals[inst.d]) == collection;
+        return if (collection.refs == @as(u32, 1) + @intFromBool(in_global)) collection else null;
+    }
+
+    /// Moves a finished update from its slot to the global that takes it.
+    fn settle(self: *Machine, s: []Slot, inst: ir.Inst) Error!void {
+        if (inst.d == ir.none) return;
+        const slot = &s[inst.a];
+        try self.transferToGlobal(slot.*);
+        const result = slot.*;
+        slot.* = self.emptyLike(result);
+        self.store(&self.globals[inst.d], result);
+    }
+
+    fn emptyLike(self: *Machine, collection: Slot) Slot {
+        self.empty_collection.refs += 1;
+        return switch (collection) {
+            .list => .{ .list = &self.empty_collection },
+            .map => .{ .map = &self.empty_collection },
+            .set => .{ .set = &self.empty_collection },
+            else => unreachable,
+        };
+    }
+
+    /// Refuses what `store_global` would, before the update changes anything.
+    fn checkRebinding(self: *Machine, s: []const Slot, inst: ir.Inst, added: []const u32) (Error || error{Failed})!void {
+        if (inst.d == ir.none) return;
+        if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.d, worker.stage.span);
+        try self.checkOuterAssignment(s[inst.a], ir.none, inst.span);
+        for (added) |slot| try self.checkOuterAssignment(s[slot], ir.none, inst.span);
+    }
+
+    /// Adds an item to a set that nothing else holds.
+    fn insertInSet(self: *Machine, set: *ListObj, item: Slot) Error!void {
+        const place = setPosition(set.items.items, item);
+        if (place.found) return;
+        try set.items.insert(self.heap, place.index, item);
+        _ = share(item);
+    }
+
+    /// Sets a key of a map that nothing else holds. `value` is the map's from here on.
+    fn setInMap(self: *Machine, map: *ListObj, found: ?usize, key: Slot, value: Slot) Error!void {
+        if (found) |position| return self.store(&map.items.items[position + 1], value);
+        const position = map.items.items.len;
+        {
+            errdefer self.release(value);
+            try map.items.ensureUnusedCapacity(self.heap, 2);
+        }
+        map.items.appendAssumeCapacity(share(key));
+        map.items.appendAssumeCapacity(value);
+        // An index that could not take the key would hide it.
+        errdefer self.dropMapIndex(map);
+        try self.mapIndexInsert(map, key, position);
     }
 
     fn combineSets(self: *Machine, op: ir.Op, left: []const Slot, right: []const Slot) Error!*ListObj {
@@ -6269,13 +6357,11 @@ const Machine = struct {
 
     const RegexSearch = struct {
         pattern: []const u8,
-        compiled: regex.Regex,
-        cache: regex.Cache,
+        search: @import("regex_literal.zig").Search,
     };
 
     fn freeRegexSearch(self: *Machine, previous: *RegexSearch) void {
-        previous.cache.deinit();
-        previous.compiled.deinit();
+        previous.search.deinit();
         self.heap.free(previous.pattern);
         self.heap.destroy(previous);
     }
@@ -6286,10 +6372,10 @@ const Machine = struct {
         return search;
     }
 
-    fn cachedRegexSearch(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!*RegexSearch {
+    fn cachedRegexSearch(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!*@import("regex_literal.zig").Search {
         for (self.regex_searches, 0..) |entry, index| {
             const previous = entry orelse continue;
-            if (std.mem.eql(u8, previous.pattern, pattern)) return self.promoteRegexSearch(index, previous);
+            if (std.mem.eql(u8, previous.pattern, pattern)) return &self.promoteRegexSearch(index, previous).search;
         }
         const last = self.regex_searches.len - 1;
         if (self.regex_searches[last]) |old| {
@@ -6300,13 +6386,19 @@ const Machine = struct {
         errdefer self.heap.destroy(search);
         search.pattern = try self.heap.dupe(u8, pattern);
         errdefer self.heap.free(search.pattern);
-        search.compiled = @import("regex_literal.zig").compile(self.heap, search.pattern) catch |err| switch (err) {
+        search.search = @import("regex_literal.zig").Search.compile(self.heap, search.pattern) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
         };
-        errdefer search.compiled.deinit();
-        search.cache = try search.compiled.cache(self.heap);
-        return self.promoteRegexSearch(last, search);
+        return &self.promoteRegexSearch(last, search).search;
+    }
+
+    fn regexSearchFailed(self: *Machine, err: @import("regex_literal.zig").Search.Error, span: u32) (Error || error{Failed}) {
+        return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.BacktrackLimit => self.raise("regex-match", "look-around or backreference search exceeded its backtracking limit", span),
+            else => self.propagate("RegexError", "regular expression input is too large", span),
+        };
     }
 
     fn regexSearch(self: *Machine, op: enum { matches, captures }, pattern: []const u8, text: []const u8, span: u32) (Error || error{Failed})!Slot {
@@ -6321,12 +6413,12 @@ const Machine = struct {
         }
         const search = try self.cachedRegexSearch(pattern, span);
         if (op == .matches) {
-            const found = search.compiled.isMatch(&search.cache, text) catch return self.propagate("RegexError", "regular expression input is too large", span);
+            const found = search.isMatch(text) catch |err| return self.regexSearchFailed(err, span);
             return .{ .boolean = found };
         }
-        const groups = try self.heap.alloc(?regex.Span, search.compiled.captureCount());
+        const groups = try self.heap.alloc(?regex.Span, search.captureCount());
         defer self.heap.free(groups);
-        const found = search.compiled.captures(&search.cache, text, groups) catch return self.propagate("RegexError", "regular expression input is too large", span);
+        const found = search.captures(text, groups) catch |err| return self.regexSearchFailed(err, span);
         return self.regexCaptureList(text, if (found) groups else &.{});
     }
 
@@ -6361,13 +6453,13 @@ const Machine = struct {
 
     fn regexReplace(self: *Machine, pattern: []const u8, text: []const u8, replacement: []const u8, span: u32) (Error || error{Failed})!Slot {
         const search = try self.cachedRegexSearch(pattern, span);
-        const groups = try self.heap.alloc(?regex.Span, search.compiled.captureCount());
+        const groups = try self.heap.alloc(?regex.Span, search.captureCount());
         defer self.heap.free(groups);
         var output: std.Io.Writer.Allocating = .init(self.heap);
         defer output.deinit();
-        _ = search.compiled.replace(&search.cache, &output.writer, text, replacement, groups, null) catch |err| switch (err) {
+        search.replace(&output.writer, text, replacement, groups) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
-            else => return self.propagate("RegexError", "regular expression input is too large", span),
+            else => |failure| return self.regexSearchFailed(failure, span),
         };
         return self.ownStr(try output.toOwnedSlice());
     }
@@ -6389,8 +6481,8 @@ const Machine = struct {
         const fields = view.desc(view.desc(result_type).list).record;
         const list = try self.newList(&.{}, 0);
         errdefer self.release(.{ .list = list });
-        var all = search.compiled.findAll(&search.cache, text);
-        while (all.next() catch return self.propagate("RegexError", "regular expression input is too large", span)) |found| {
+        var all = search.findAll(text);
+        while (all.next() catch |err| return self.regexSearchFailed(err, span)) |found| {
             const matched = try self.ownStr(try self.heap.dupe(u8, text[found.start..found.end]));
             defer self.release(matched);
             const values = [_]Slot{ .{ .int = @intCast(found.end) }, .{ .int = @intCast(found.start) }, matched };
@@ -22866,8 +22958,9 @@ const Machine = struct {
         }
         const frame = self.frames.items[self.frames.items.len - 1];
         const code = self.p.functions[frame.func].code;
-        if (frame.pc >= code.len) return false;
-        const next = self.p.code[code.start + frame.pc];
+        const next = for (self.p.code[code.start..code.end()][@min(frame.pc, code.len)..]) |inst| {
+            if (inst.op != .forget) break inst;
+        } else return false;
         const operand = switch (next.op) {
             .result_propagate => next.a,
             .result_unwrap, .result_value => next.b,
@@ -24037,10 +24130,20 @@ const Machine = struct {
                     .record => |record| for (record.names) |field| {
                         if (std.mem.eql(u8, field.name, s[inst.b].str.bytes)) break true;
                     } else false,
-                    .list, .set => |l| for (l.items.items) |item| {
+                    .list => |l| for (l.items.items) |item| {
                         if (valuesEqual(item, s[inst.b])) break true;
                     } else false,
+                    .set => |set| blk: {
+                        const needle = s[inst.b];
+                        const items = set.items.items;
+                        if (items.len != 0 and std.meta.activeTag(items[0]) == std.meta.activeTag(needle)) break :blk setPosition(items, needle).found;
+                        for (items) |item| if (valuesEqual(item, needle)) break :blk true;
+                        break :blk false;
+                    },
                     .map => |map| blk: {
+                        // Keys of one kind can be looked up. An erased needle may equal a key of another kind.
+                        if (map.items.items.len != 0 and std.meta.activeTag(map.items.items[0]) == std.meta.activeTag(s[inst.b]))
+                            break :blk try self.findMapKey(map, s[inst.b]) != null;
                         var i: usize = 0;
                         while (i < map.items.items.len) : (i += 2) {
                             if (valuesEqual(map.items.items[i], s[inst.b])) break :blk true;
@@ -25134,6 +25237,7 @@ const Machine = struct {
                 },
                 .map_set, .map_push, .map_remove => {
                     const args = self.operands(inst.b);
+                    try self.checkRebinding(s, inst, args[1..]);
                     const map = s[args[0]].map;
                     const items = map.items.items;
                     const found = try self.findMapKey(map, s[args[1]]);
@@ -25144,41 +25248,37 @@ const Machine = struct {
                         self.store(&s[inst.a], result);
                         continue;
                     }
-                    if (inst.op == .map_set and inst.a == args[0] and map.refs == 1) {
-                        const val = share(s[args[2]]);
-                        if (map.refs == 1) {
-                            if (found) |pos| {
-                                self.store(&map.items.items[pos + 1], val);
-                                continue;
-                            }
-                            const key = share(s[args[1]]);
-                            if (map.refs == 1) {
-                                errdefer {
-                                    self.release(key);
-                                    self.release(val);
-                                }
-                                const new_pos = map.items.items.len;
-                                try map.items.ensureUnusedCapacity(self.heap, 2);
-                                map.items.appendAssumeCapacity(key);
-                                map.items.appendAssumeCapacity(val);
-                                if (map.map_index != null) try self.mapIndexInsert(map, key, new_pos);
-                                continue;
-                            }
-                            self.release(key);
+                    // A map stored in itself is held by the operand's slot too, without a count of its own.
+                    if (args[1] != args[0] and args[2] != args[0] and self.unsharedCollection(s, inst, args[0]) != null) {
+                        if (inst.op == .map_set) {
+                            try self.setInMap(map, found, s[args[1]], share(s[args[2]]));
+                        } else if (found == null) {
+                            const single: Slot = .{ .list = try self.newList(&.{s[args[2]..][0..1]}, 0) };
+                            try self.setInMap(map, null, s[args[1]], single);
+                        } else {
+                            const list = &items[position + 1];
+                            if (list.list.refs == 1) {
+                                try list.list.items.append(self.heap, s[args[2]]);
+                                _ = share(s[args[2]]);
+                            } else self.store(list, .{ .list = try self.newList(&.{ list.list.items.items, s[args[2]..][0..1] }, 0) });
                         }
-                        self.release(val);
+                        try self.settle(s, inst);
+                        continue;
                     }
-                    const copy = try self.newList(&.{items}, 2);
-                    errdefer self.release(.{ .map = copy });
                     const value: Slot = if (inst.op == .map_push) blk: {
                         const prior: []const Slot = if (position == items.len) &.{} else items[position + 1].list.items.items;
                         break :blk .{ .list = try self.newList(&.{ prior, s[args[2]..][0..1] }, 0) };
                     } else share(s[args[2]]);
+                    const copy = self.newList(&.{items}, 2) catch |failure| {
+                        self.release(value);
+                        return failure;
+                    };
                     if (position == items.len) {
                         copy.items.appendAssumeCapacity(share(s[args[1]]));
                         copy.items.appendAssumeCapacity(value);
                     } else self.store(&copy.items.items[position + 1], value);
                     self.store(&s[inst.a], .{ .map = copy });
+                    try self.settle(s, inst);
                 },
                 .map_merge => {
                     const left = s[inst.b].map.items.items;
@@ -25497,15 +25597,17 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .list = l });
                 },
                 .list_concat => {
-                    if (inst.a == inst.b and inst.b != inst.c and s[inst.b].list.refs == 1) {
-                        const lhs = s[inst.b].list;
+                    try self.checkRebinding(s, inst, &.{inst.c});
+                    if (inst.b != inst.c) if (self.unsharedCollection(s, inst, inst.b)) |lhs| {
                         const rhs = s[inst.c].list.items.items;
                         try lhs.items.ensureUnusedCapacity(self.heap, rhs.len);
                         for (rhs) |item| lhs.items.appendAssumeCapacity(share(item));
+                        try self.settle(s, inst);
                         continue;
-                    }
+                    };
                     const l = try self.newList(&.{ s[inst.b].list.items.items, s[inst.c].list.items.items }, 0);
                     self.store(&s[inst.a], .{ .list = l });
+                    try self.settle(s, inst);
                 },
                 .list_extend => {
                     const other = s[inst.b].list;
@@ -25526,10 +25628,18 @@ const Machine = struct {
                 },
                 .extrema_choose => self.store(&s[inst.a], share(try self.selectExtrema(s[inst.b], s[inst.c], inst.d != 0, inst.span))),
                 .empty_stream => self.store(&s[inst.a], try self.emptyStreamResult()),
+                .forget => self.store(&s[inst.a], self.emptyLike(s[inst.a])),
                 .set_empty => self.store(&s[inst.a], .{ .set = try self.newList(&.{}, 0) }),
                 .set_add, .set_remove => {
+                    try self.checkRebinding(s, inst, &.{inst.c});
+                    if (inst.op == .set_add) if (self.unsharedCollection(s, inst, inst.b)) |set| {
+                        try self.insertInSet(set, s[inst.c]);
+                        try self.settle(s, inst);
+                        continue;
+                    };
                     const result = try self.combineSets(if (inst.op == .set_add) .set_union else .set_difference, s[inst.b].set.items.items, &.{s[inst.c]});
                     self.store(&s[inst.a], .{ .set = result });
+                    if (inst.op == .set_add) try self.settle(s, inst);
                 },
                 .set_to_list => self.store(&s[inst.a], .{ .list = try self.newList(&.{s[inst.b].set.items.items}, 0) }),
                 .set_union, .set_intersect, .set_difference => {
