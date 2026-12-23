@@ -49,6 +49,7 @@ pinned compiler into `.work/toolchain/`. It passes the selected compiler's
 ./zig build zxsh-parity
 ./zig build zxsh-progress
 ./zig build zxsh-cross
+./zig build zxsh-endings
 ./zig build offline-check
 VERIFY_EXECUTION=native ./zig build verify
 (cd libs/tls/conformance && ../../../zig build tls12-client -Dcrypto=native)
@@ -356,6 +357,11 @@ receipt, and evidence for every case that did not match, under
 `.work/tmp/zxsh-parity/`; `apps/zxsh/README.md` describes the verdicts.
 It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
+
+`./zig build zxsh-endings` checks what zxsh prints and its exit status when a
+script ends, fails or is stopped by a signal, against a model of XSH. It needs
+Linux. [How a script ends](zxsh-endings.md) has the rules, the sets and the
+commands for the model itself.
 
 Check XSH distance weekly and before each ZXSH integration batch.
 Refresh the tracking ref first. The distance check reads local Git history

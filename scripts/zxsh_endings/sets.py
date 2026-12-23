@@ -1,0 +1,151 @@
+"""The systematic sets. Each walks every state it can reach within its limits, and crosses each with every event."""
+import hashlib
+from pathlib import Path
+import random
+
+from explore import CORE, JOBS, LIMITS, LOCKS, LOOPS, MIDST, MORE, NATIVE, WAITS, allowed, complete, walk
+from lifecycle import Machine
+
+CONFIGS = [dict(main=main, hook=hook) for main in (False, True) for hook in (False, True)]
+# With jobs a hook's statements can't be events, since the job goes on while it runs.
+JOB_CONFIGS = [dict(main=main, hook=hook) for main in (False, True)
+               for hook in (False, ("end",), ("exit", 0), ("exit", 7), ("fail",))]
+# HUP has a status of its own, and without a hook it isn't caught at all.
+OTHER_HOOKS = [dict(main=main, hook=True, signal=signal) for main in (False, True) for signal in ("HUP", "INT")]
+FEW = [("signal",), ("proc",), ("block",), ("try",), ("defer",), ("errdefer",), ("fail",), ("fault",), ("exit", 0),
+         ("return",), ("end",)]
+LATE = [("signal",), ("defer",), ("end",), ("exit", 5), ("fail",)]
+JOB = [("run", 0), ("run", 1), ("block",), ("defer",), ("errdefer",), ("fail",), ("exit", 0), ("end",), *JOBS]
+KINDS = {"block": [("block",)], "proc": [("proc",), ("return",)], "try": [("try",)], "retry": [("retry",)],
+         "within": [("within", 300), ("sleep", 400, 0)], "for": [("for",), ("break",)], "lines": [("lines",)],
+         "producer": [("producer",), ("body",), ("break",)]}
+
+# name: (events, length of a path, open scopes, actions in a scope)
+SETS = {
+    "core": (CORE + MORE, 4, 2, 2),        # the basic statements
+    "all": (CORE + MORE + WAITS + MIDST + NATIVE + LOOPS + LIMITS + LOCKS, 3, 2, 2),
+    "hooks": (CORE + MORE, 3, 2, 1),       # a hook for another signal than TERM
+    "deep": (FEW, 5, 2, 1),              # few statements, longer paths
+    "jobs": (JOB, 5, 1, 1),                # what one job of a parallel map does, on its own thread and on the script's
+    **{f"late {kind}": (LATE + events, 7, 1, 1) for kind, events in KINDS.items()},  # signals in nested cleanup
+}
+
+
+def shapes():
+    """Longer paths, each with one place for every kind of scope and one for every way to end it: what a jump does whose
+    cleanup fails, what a stream does that its loop left, and where a time limit is noticed that ran out in cleanup."""
+    for jump, scope in (("exit 0", "block"), ("break", "for"), ("break", "loop"), ("break", "lines"), ("continue", "for"),
+                        ("return", "proc"), ("return", "proc; for")):
+        for inner in ("block", "try", "retry", "within 1000"):
+            for end in ("fail", "fault", "exit 0", "signal"):
+                yield f"{scope}; errdefer; {inner}; defer; {jump}; {end}"
+                yield f"{scope}; {inner}; block; defer; {jump}; {end}"
+                yield f"try; {scope}; {inner}; errdefer; block; defer; {jump}; {end}"
+    for way in ("break", "return", "return_err", "fail", "fault", "exit 0", "exit 5", "signal"):
+        for end in ("end", "fail", "fault", "exit 0", "exit 5", "signal"):
+            for action in ("defer", "errdefer", "errdefer; defer"):
+                yield f"proc; errdefer; producer; {action}; body; {way}; {end}"
+                yield f"try; producer; {action}; body; {way}; {end}"
+    for way in ("end", "return", "return_err", "break", "fail", "fault", "exit 0", "exit 5"):
+        for scope in ("block", "proc", "try; proc", "block; proc", "retry; proc", "errdefer; proc", "proc; proc", "for", "for; block",
+                      "proc; block", "try; block", "producer", "producer; body", "producer; errdefer; body",
+                      "producer; body; block", "proc; producer; body", "lines", "within 1000"):
+            for end in ("end", "fail", "fault", "exit 5"):
+                yield f"within 300; {scope}; defer; {way}; sleep 400 0; {end}"
+        yield f"defer; within 300; sleep 250 100; sleep 400 0; {way}"
+    for way in ("end", "return", "return_err"):
+        for scope in ("", "proc; ", "try; proc; "):
+            for action in ("defer", "errdefer", "errdefer; defer"):
+                for end in ("end", "fail"):
+                    yield f"{scope}{action}; block; defer; {way}; signal; {end}"
+
+
+def follow(config, path):
+    """The machine after these events, or None if one of them may not stand there."""
+    m = Machine(**config)
+    for event in path:
+        if m.status is not None or not allowed(m, event, 6, 3):
+            return None
+        m.step(event)
+    return m
+
+
+def events(text):
+    """The path that a line like `defer; exit 5; signal INT` names."""
+    return [tuple(int(word) if word.isdigit() else word for word in event.split()) for event in text.split(";")]
+
+
+def paths(chosen):
+    """Yields a configuration, a path and the machine after it."""
+    if chosen == "shapes":
+        for config in CONFIGS:
+            for shape in shapes():  # a `break` without a loop, say, makes no script
+                if m := follow(config, events(shape)):
+                    yield config, events(shape), m
+    else:
+        among, depth, scopes, actions = SETS[chosen]
+        for config in {"jobs": JOB_CONFIGS, "hooks": OTHER_HOOKS}.get(chosen, CONFIGS):
+            for path, m in walk(config, depth, scopes, actions, among):
+                yield config, path, m
+
+
+def machines(names=(*SETS, "shapes")):
+    """The finished machines of the sets, each script once."""
+    seen = set()
+    for one in names:
+        for config, path, m in paths(one):
+            complete(m)
+            key = hashlib.sha1(m.source().encode()).digest()
+            if key not in seen and not m.tight:
+                seen.add(key)
+                m.path, m.set = path, one
+                yield m
+
+
+def random_machines(seed, count):
+    """The same `count` scripts of 4 to 12 random events for the same seed, and of one group of statements each."""
+    chance, seen = random.Random(seed), set()
+    groups = [CORE, CORE + MORE, WAITS, MIDST, NATIVE, LOOPS, LIMITS, LOCKS, JOBS]
+    while count > 0:
+        jobs, group = chance.random() < 0.15, chance.choice(groups)
+        hook = chance.choice((False, True) if group is not JOBS and not jobs else [c["hook"] for c in JOB_CONFIGS])
+        among = CORE + group + JOBS * jobs
+        config = dict(main=chance.random() < 0.5, hook=hook, signal=chance.choice(("TERM", "INT", "HUP")) if hook else "TERM")
+        m, path = Machine(**config), []
+        for _ in range(chance.randint(4, 12)):
+            events_here = [event for event in among if m.status is None and allowed(m, event, 4, 3)]
+            if not events_here:
+                break
+            path.append(chance.choice(events_here))
+            m.step(path[-1])
+        complete(m)
+        if len(path) > 3 and not m.tight and m.source() not in seen:
+            seen.add(m.source())
+            m.path, m.set, count = path, "random", count - 1
+            yield m
+
+
+def small():
+    """What every pull request runs: `small.txt`, a few scripts that tell the model from the wrong ones that `plant.py`
+    makes of it, and `regressions.txt`."""
+    for file in ("small.txt", "regressions.txt"):
+        for line in (Path(__file__).parent / file).read_text().splitlines():
+            if line and not line.startswith("#"):
+                yield named(line)
+
+
+def name(m):
+    """A machine in one line. `named` makes it again."""
+    hook = "no hook" if not m.has_hook else "hook" if m.has_hook is True else " ".join(["hook", *map(str, m.has_hook)])
+    place = "top" if m.main_lines is None else "main"
+    return "; ".join([place, hook, m.signal, *(" ".join(map(str, event)) for event in m.path)])
+
+
+def named(line):
+    place, hook, signal, path = line.split("; ", 3)
+    hook = {"no hook": False, "hook": True}.get(hook) if hook in ("no hook", "hook") else events(hook)[0][1:]
+    m = follow(dict(main=place == "main", hook=hook, signal=signal), events(path))
+    if m is None or complete(m).tight:
+        raise ValueError(f"no such script, or a run of it depends on chance: {line}")
+    m.path = events(path)
+    return m

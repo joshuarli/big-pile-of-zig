@@ -1,0 +1,645 @@
+"""How an XSH script ends: explicit states, events and one transition function.
+
+The state is what the runtime has recorded about stop signals, plus a stack of open scopes. An event is one
+statement of the script, run where control is: in a body, in a deferred action that cleanup started, or in a
+signal hook. `Machine.step(event)` moves the state, records what the script prints, and writes the statement
+into the source at that place. So a list of events is both a path through the model and a real script.
+`Machine.status` is the exit status once the script has ended.
+
+XSH at the compatibility target is the authority, and `docs/zxsh-endings.md` has these rules in
+words. Names in brackets are XSH's own, in `src/runtime/eval.rs`.
+"""
+
+import re
+from collections import namedtuple
+
+STOPPED = 3  # a failure, and a stop by INT or TERM
+DEFAULT = {"TERM": 3, "INT": 3, "HUP": 129}  # how a handled signal ends the script [default_signal_status]
+OTHER = {"TERM": "INT", "INT": "TERM", "HUP": "INT"}
+MARGIN = 80  # milliseconds that a real run may be late
+
+# What a scope is left with. None is the end of its body. Three more are tuples: ("exit", n) is `exit n`, or a stop
+# with status n, ("timeout", depth) means that the time of the `within` at that depth ran out, and ("broken", jump,
+# failure) is a jump whose cleanup failed: a new failure where the jump was going. ("closed", jump, failure) is the
+# same once it has left a loop over a stream: there the failure has started already.
+RETURN, BREAK, CONTINUE = JUMPS = ("return", "break", "continue")
+RETURN_ERR = "return_err"  # `return Err(..)`: an error for `errdefer`, but no `try` catches it before the caller's
+FAIL = "fail"      # an `Err` on its way out: the next `try` catches it
+RAISED = "raised"  # the same from a cleanup or a stream; it differs only as the end of a hook
+SWAPPED = "swapped"  # the same in place of an `exit`: a call that it leaves doesn't fail anew
+ERRORS = (FAIL, RAISED, SWAPPED)
+FAULT = "fault"    # a failure that no `try` catches: a runtime error, or a hook whose body failed
+
+COMMANDS = ("run", "pipe", "wait", "ask", "look")
+SLEEPS = ("sleep", "accept")
+LOOPS = ("for", "loop", "lines")
+BLOCKS = ("block", "try", "retry", "within", *LOOPS, "body", "item")  # scopes inside a function
+OPENS = ("proc", "producer", *BLOCKS)
+TARGETS = {RETURN: ("proc", "main"), BREAK: (*LOOPS, "body", "producer"), CONTINUE: (*LOOPS, "body")}
+
+Step = namedtuple("Step", "op args name body", defaults=((), None, None))
+END = Step("end")
+
+
+def is_exit(cause):
+    return isinstance(cause, tuple) and cause[0] == "exit"
+
+
+def is_timeout(cause):
+    return isinstance(cause, tuple) and cause[0] == "timeout"
+
+
+def is_broken(cause):
+    return isinstance(cause, tuple) and cause[0] in ("broken", "closed")
+
+
+def is_error(cause):
+    """Whether a scope left this way runs its `errdefer` actions."""
+    return cause is not None and cause not in JUMPS and cause != ("exit", 0)
+
+
+class Scope:
+    """kind: script, main, action, hook, or one of OPENS. "lines" is a loop over a running command's output,
+    "producer" a stream written in the script, and "body" the loop over it, open while the producer yields."""
+
+    def __init__(self, kind, lines, deadline=None, then=None):
+        self.kind, self.lines = kind, lines
+        self.actions = []        # registered (only_on_error, name, lines); the last one runs first
+        self.cause = None        # what the scope is left with, once its actions run
+        self.with_error = False  # whether `errdefer` actions are due
+        self.failure = None      # the first failure of its actions
+        self.failed = False      # cleanup failed in a scope inside it, on the way of an exit or a jump
+        self.abandoned = False   # a producer that the loop over it left
+        self.spawned = False     # it owns a running command
+        self.again = False       # a `retry` on its second attempt, or a producer that has yielded
+        self.deadline, self.delivered = deadline, False  # a `within`'s
+        self.then = then         # a hook's: the step that the signal interrupted
+
+    def key(self, now):
+        limit = self.deadline and max(self.deadline - now, 0)
+        op, args, *_ = self.then or END
+        if op == "command":
+            args = args[0]
+        elif op in ("sleeping", "listening"):
+            args = (args[0] - now, *((at - now, signal) for at, signal in args[1]))
+        return (self.kind, tuple(a[0] for a in self.actions), self.cause, self.with_error, self.failure, self.failed,
+                self.abandoned, self.spawned, self.again, limit, self.delivered, op, args)
+
+
+class World:
+    """What a script and its jobs share."""
+
+    def __init__(self):
+        self.primary = None      # the first signal
+        self.recorded = 0        # 0, 1 or 2 signals; the second one escalates
+        self.now = 0             # milliseconds; only waits take time
+        self.tight = False       # two things happen so close together that a real run may swap them
+        self.names = 0
+
+
+class Machine:
+    """hook: False, True if its statements are events too, or the one event that is all of it.
+    A job of a parallel map is a machine of its own, and `script` is the one that waits for it."""
+
+    def __init__(self, main=False, hook=False, signal="TERM", script=None):
+        self.signal, self.has_hook = signal, hook
+        self.world = script.world if script else World()
+        self.script = script
+        self.job, self.gave_up = None, None  # the running job, and why the script no longer wants it
+        self.abandoned, self.delivered = False, False  # a job's: the script gave it up, and this statement knows
+        self.hook = "armed" if hook else "none"  # then running, then over
+        self.handled = False     # a checkpoint acted on the signal [shutdown_complete]
+        self.verdict = None      # the status that chose [shutdown_status]
+        self.decided = False     # the script's success is settled [outcome_decided]
+        self.value = 0           # the script's own last value
+        self.status = None
+        self.lost = False        # XSH's own slip: a stop without a status, which reads as 0 at the top level
+        self.printed = []
+        self.top, self.hook_lines = [], []
+        self.main_lines = [] if main else None
+        if isinstance(hook, tuple):
+            self.write(self.hook_lines, hook[0], hook[1:], "h", [])
+        self.stack = [Scope("job" if script else "script", self.top)]
+        if main:
+            self.stack.append(Scope("main", self.main_lines))
+
+    def key(self):
+        return (self.job and self.job.key(), self.gave_up, self.abandoned, self.delivered, self.world.primary,
+                self.world.recorded, self.hook, self.handled, self.verdict, self.decided, self.value,
+                tuple(scope.key(self.world.now) for scope in self.stack))
+
+    @property
+    def out(self):
+        return self.printed
+
+    @property
+    def tight(self):
+        return bool(self.world.tight)
+
+    @property
+    def recorded(self):
+        return self.world.recorded
+
+    # ---- the transition function
+
+    def step(self, event):
+        if self.job:
+            return self.job.step(event)
+        op, *args = event
+        self.world.names += 1
+        name = f"{'q' if op == 'pipe' else op[0]}{self.world.names}"
+        body = [f'print "{name}"'] if op in ("defer", "errdefer") else [[], []] if op == "retry" else []
+        self.write(self.stack[-1].lines, op, args, name, body)
+        self.checkpoint(Step(op, tuple(args), name, body))
+
+    def checkpoint(self, step):
+        """The runtime looks at time limits and signals before each statement and at the end of each body."""
+        if step.op not in ("sleeping", "listening"):
+            self.rearm()
+        if not self.service(step):
+            self.proceed(step)
+
+    def rearm(self):
+        """A time limit that somebody took as a value is due again [rearm_swallowed_interruptions]."""
+        self.delivered = False
+        for scope in self.stack:
+            scope.delivered = False
+
+    def service(self, then=None):
+        """Acts on what has happened [service_pending_signal]. True if control moved, `then` runs after a hook."""
+        looks = then and then.op != "leaving"
+        if looks and self.abandoned and not self.delivered:
+            self.delivered = True
+            self.leave(FAULT)
+            return True
+        if looks and self.due():
+            self.leave(self.timeout())
+            return True
+        if self.world.recorded == 2:
+            self.handled, self.verdict = True, DEFAULT[self.world.primary]
+        elif self.world.recorded == 1 and not self.handled and self.hook != "running":
+            if self.hook == "armed" and self.world.primary == self.signal:
+                self.hook = "running"
+                self.stack.append(Scope("hook", self.hook_lines, then=then))
+                self.checkpoint(Step("print", name="hook"))
+                if isinstance(self.has_hook, tuple):
+                    self.checkpoint(Step(self.has_hook[0], self.has_hook[1:]))
+                return True
+            self.handled = True
+            if not self.decided:
+                self.verdict = DEFAULT[self.world.primary]
+                working = any(scope.kind == "lines" or scope.spawned for scope in self.stack)
+                if looks and (then.op == "listening" or working):
+                    self.raises(FAULT, then)  # the stop cancels the running work, and that fails here
+                    return True
+        return False
+
+    def raises(self, cause, then):
+        if then.op in ("watch", "leaving"):
+            self.gave_up = cause  # it still waits for its job, or leaves already
+        else:
+            self.leave(cause)
+
+    def stopping(self):
+        """Whether no further statement runs. Cleanup goes on [shutting_down]."""
+        return self.handled and not self.decided and not self.in_cleanup()
+
+    def in_cleanup(self):
+        return any(scope.kind == "action" for scope in self.stack)
+
+    def stop(self):
+        return ("exit", STOPPED if self.verdict is None else self.verdict)
+
+    def proceed(self, step):
+        op, args, name, body = step
+        scope = self.stack[-1]
+        if op == "command":  # a hook interrupted it; it is killed when the hook ends, or 150 ms after it began
+            return self.cut(*args)
+        if op in ("sleeping", "listening"):
+            if self.world.recorded == 2 or self.stopping():
+                return self.leave(self.stop())
+            return self.sleep(op, name, *args)
+        if scope.kind == "script":
+            if self.handled:
+                return self.leave(None)
+        elif self.stopping():
+            return self.leave(self.stop())
+        if op in (*COMMANDS, *SLEEPS, "lock", "lines") and self.world.recorded == 2:
+            if op in SLEEPS:
+                self.service()  # it looks before it waits
+            if op == "lines":
+                self.world.tight = True  # the command's first line may come before it is killed
+            return self.cut(op, body)
+        if op == "print":
+            self.printed.append(name)
+        elif op == "signal":
+            self.record(args[0] if args else self.signal)
+        elif op in OPENS:
+            scope.again = scope.again or op == "body"
+            self.stack.append(Scope(op, body, deadline=self.world.now + args[0] if op == "within" else None))
+            if op == "retry":
+                self.stack[-1].again = "again" in args
+                self.attempt()
+            return
+        elif op in ("defer", "errdefer"):
+            scope.actions.append((op == "errdefer", name, body))
+        elif op == "job":
+            if args[0] == 1:  # it runs on the script's own thread
+                self.stack += [Scope("item", body), Scope("block", body)]
+            else:
+                self.job = type(self)(signal=self.signal, script=self)
+                self.job.top, self.job.decided = body, self.outlives()
+                self.job.stack.append(Scope("block", body))
+            return
+        elif op == "spawn":
+            scope.spawned = True
+        elif op in COMMANDS:
+            signals = [(self.world.now + 5, self.signal), (self.world.now + 5, OTHER[self.signal])][:args[0]]
+            return self.command(name, op, body, self.world.now + (300 if signals else 10), signals)
+        elif op == "hold":  # `process.wait_timeout` looks at nothing
+            scope.spawned = True
+            if args[0] and self.world.recorded == 2:
+                return self.cut("run")  # the command that would send the signals
+            self.world.now += 300
+            self.world.tight = self.world.tight or any(s.then and s.then.op == "command" for s in self.stack)
+            self.record(*[self.signal, OTHER[self.signal]][:args[0]])
+        elif op == "lock":  # any signal ends the system call, and the script gets an `Err` value
+            self.world.now += 100 if args[0] else 200
+            self.world.tight = self.world.tight or any(s.then and s.then.op == "command" for s in self.stack)
+            if args[0]:
+                self.record(self.signal)
+            else:
+                return self.checkpoint(Step("print", name=name))
+        elif op in SLEEPS:
+            signals = [(self.world.now + args[1], self.signal)] if args[1] else []
+            waiting = "sleeping" if op == "sleep" else "listening"
+            return self.checkpoint(Step(waiting, (self.world.now + args[0], signals), name))
+        elif op in ("fail", "fault"):
+            return self.fail({"fail": FAIL, "fault": FAULT}[op])
+        elif op == "exit":
+            return self.leave(("exit", args[0]))
+        elif op == "value":
+            self.value = args[0]
+            return self.leave(None)
+        else:
+            return self.leave(None if op == "end" else op)
+        self.next_statement()
+
+    def next_statement(self):
+        """At the top level the signal is looked at after a statement too, and then ends the script."""
+        kind = self.stack[-1].kind
+        if kind in ("retry", "item", "job"):
+            self.checkpoint(END)  # each is one block here
+        elif kind == "script" and not self.service(END) and self.handled:
+            self.leave(None)
+
+    def attempt(self):
+        """A `retry` runs its body, and once more if that fails."""
+        self.stack.append(Scope("block", self.stack[-1].lines[self.stack[-1].again]))
+
+    def record(self, *signals):
+        for signal in signals:
+            self.world.primary = self.world.primary or signal
+            self.world.recorded = min(self.world.recorded + 1, 2)
+        if self.script and signals:
+            self.script.watch()  # quicker than the job's next statement
+
+    # ---- waits
+
+    def outlives(self):
+        """Whether a command goes on after one signal [waits_outlive_primary]."""
+        return self.hook == "running" or self.decided or self.handled and self.in_cleanup()
+
+    def watch(self):
+        """While its job waits, the script looks at signals. If it stops, or a hook fails, it gives the job up."""
+        if self.gave_up is None:
+            self.service(Step("watch"))
+            if self.gave_up is None and self.stopping():
+                self.gave_up = self.stop()
+            self.job.abandoned = self.gave_up is not None
+
+    def join(self, cause, printed):
+        """The job ended with this. What it printed is shown now, unless it did more than fail."""
+        gave_up, self.job, self.gave_up = self.gave_up, None, None
+        if gave_up is None and cause in (None, FAIL):
+            self.printed += printed
+        if gave_up is None and cause is None:
+            self.next_statement()
+        else:
+            self.leave(cause if gave_up is None else gave_up)
+
+    def command(self, name, kind, body, until, signals):
+        """Waits for a command until it ends, or a signal or a time limit ends it [check_process_group]."""
+        while True:
+            given_up = self.abandoned and not self.delivered
+            if given_up or self.due() or self.world.recorded == 2 or self.world.recorded == 1 and not self.outlives():
+                if self.world.recorded == 1 and not self.due() and not given_up \
+                        and self.hook == "armed" and self.world.primary == self.signal:
+                    self.service(Step("command", (kind, body), name))
+                    return
+                return self.cut(kind, body)
+            if self.advance(until, signals):
+                if kind not in ("ask", "look"):
+                    (self.script or self).printed.append(name)  # a command writes its output itself
+                return self.go_on(kind, body)
+
+    def go_on(self, kind, body):
+        """The script has the value of the wait. An `if` around it goes into its block with that."""
+        if kind == "look":
+            self.stack.append(Scope("block", body))
+        else:
+            self.next_statement()
+
+    def cut(self, kind, body=None):
+        """The command was killed. A pipeline or a `wait` hands that over as a value, the others fail."""
+        self.world.now += 5
+        if kind in ("run", *SLEEPS, "lock") and (self.stopping() or self.world.recorded == 2 and self.handled):
+            self.leave(self.stop())
+        elif kind in ("pipe", "wait", "look"):
+            self.go_on(kind, body)
+        else:
+            if kind == "ask":
+                self.rearm()  # the `?` comes after the wait
+            self.fail(RAISED if kind == "lines" else FAIL)
+
+    def sleep(self, op, name, until, signals):
+        """A sleep and a network wait look at signals and time limits all the time."""
+        if self.advance(until, signals):
+            return self.checkpoint(Step("print", name=name))
+        self.checkpoint(Step(op, (until, signals), name))
+
+    def advance(self, until, signals):
+        """Goes on to the next thing that happens. True if that is the end of the wait."""
+        times = [until, *(at for at, _ in signals)]
+        times += [limit for scope in self.stack if (limit := scope.deadline) is not None and limit > self.world.now]
+        first = min(times)
+        self.world.tight = self.world.tight or sorted(times)[1:] and sorted(times)[1] - first < MARGIN
+        self.world.now = max(self.world.now, first)
+        arrived = [name for at, name in signals if at <= first]
+        del signals[:len(arrived)]
+        self.record(*arrived)
+        return first == until
+
+    # ---- time limits
+
+    def due(self):
+        """The open `within` whose time ran out, the earliest first. A deferred action doesn't see those around it."""
+        found = None
+        for scope in reversed(self.stack):
+            if scope.kind == "action":
+                break
+            if scope.deadline is not None and not scope.delivered:
+                self.world.tight = self.world.tight or 0 < scope.deadline - self.world.now < MARGIN
+                if scope.deadline <= self.world.now and (found is None or scope.deadline <= found.deadline):
+                    found = scope
+        return found
+
+    def timeout(self):
+        scope = self.due()
+        scope.delivered = True
+        return ("timeout", self.stack.index(scope))
+
+    def raised(self, scope, failure=RAISED):
+        """Failed cleanup is a new failure in the body it belongs to, so a time limit that has passed goes first."""
+        self.stack.append(scope)
+        cause = self.timeout() if self.due() else failure
+        self.stack.pop()
+        return cause
+
+    def fail(self, cause):
+        """A failure starts here. If a time limit has passed, it leaves as that instead."""
+        self.leave(self.timeout() if self.due() else cause)
+
+    # ---- leaving scopes
+
+    def leave(self, cause, abandoned=False, failed=False):
+        """The innermost body is over, and its actions run before the code around it hears of it.
+
+        abandoned: it is a producer that the loop over it left.
+        failed: cleanup failed in a scope inside it, on the way of an exit or a jump."""
+        scope = self.stack[-1]
+        overdue = abandoned and self.due()
+        scope.with_error = scope.with_error or bool(overdue)
+        if overdue and cause == RETURN:
+            cause = ("closed", RETURN, self.timeout())  # it stops the closing, and the `return` takes it along
+        if abandoned or scope.kind == "script":
+            self.service(Step("leaving"))
+            if scope.kind == "script" and self.gave_up is not None:
+                cause = self.gave_up
+            self.gave_up = None
+        if scope.kind in ("proc", "main") and scope.actions and (cause is None or cause in JUMPS):
+            if self.due():
+                cause = self.timeout()
+            elif self.stopping():
+                cause = self.stop()  # a signal arrived in the cleanup of a block that a `return` left
+        scope.cause, scope.abandoned, scope.failed, scope.spawned = cause, abandoned, failed, False
+        scope.with_error = scope.with_error or is_error(cause) and (not abandoned or self.stopping() or is_timeout(cause)) \
+            or failed and scope.kind in (*BLOCKS, "action")
+        if scope.kind == "main" and not is_error(cause) and cause != ("exit", 0):
+            self.decided = True
+        if scope.kind == "script":
+            scope.with_error = scope.with_error or self.verdict is not None
+            if cause is None and self.verdict is None and not self.decided:
+                self.decided, self.lost = True, self.handled
+        self.clean()
+
+    def clean(self):
+        """Starts the next action that is due, or closes the scope."""
+        scope = self.stack[-1]
+        while scope.actions:
+            only_on_error, name, lines = scope.actions.pop()
+            if scope.with_error or not only_on_error:
+                self.stack.append(Scope("action", lines))
+                self.checkpoint(Step("print", name=name))
+                return
+        self.stack.pop()
+        self.close(scope)
+
+    def ending(self, scope):
+        """What the code around the scope sees, after the scope's own actions."""
+        kind, cause = scope.kind, scope.cause
+        failure = RAISED if scope.failure in ERRORS else scope.failure
+        if cause is None and failure in (RAISED, FAULT):
+            cause = self.raised(scope, failure)
+        elif cause is None:
+            cause = failure
+        elif cause in JUMPS:
+            cause = ("broken", cause, failure) if failure in (RAISED, FAULT) else failure or cause
+        elif is_exit(cause) and kind not in (*BLOCKS, "action") and not scope.abandoned and self.verdict is None:
+            # A status that the script chose gives way to a failure.
+            cause = cause if is_exit(failure) else SWAPPED if failure == RAISED else failure or cause
+        if is_broken(cause) and kind in TARGETS[cause[1]]:
+            how, jump, cause = cause
+            if is_timeout(cause):
+                cause = cause if cause[1] < len(self.stack) else FAULT  # its `within` may be left already
+            elif how == "broken" and (kind, jump) != ("body", BREAK):
+                cause = self.raised(scope, cause)
+        if kind in ("proc", "main"):
+            if cause in (FAIL, RAISED, RETURN_ERR) and self.due():
+                return self.timeout()  # the call fails anew in the caller
+            cause = FAIL if cause in (RAISED, RETURN_ERR) else cause
+        if cause in JUMPS and kind in TARGETS[cause] and (kind, cause) != ("body", BREAK):
+            return None
+        if kind == "producer" and cause in (*ERRORS, FAULT) and not scope.abandoned:
+            return self.raised(scope, FAULT if cause == FAULT else RAISED)
+        if kind == "try" and cause in ERRORS or kind == "within" and cause == ("timeout", len(self.stack)):
+            return None
+        return cause
+
+    def close(self, scope):
+        kind, cause, passes = scope.kind, self.ending(scope), scope.cause
+        if kind == "script":
+            if is_exit(cause):
+                self.status = cause[1]
+            elif cause is None and self.verdict is not None:
+                self.status = self.verdict
+            else:
+                self.status = STOPPED if cause or self.value > 255 else self.value
+            self.lost = self.lost and cause is None  # an action may still end the script in its own way
+        elif kind == "job":
+            self.script.join(cause, self.printed)
+        elif kind == "action":
+            owner = self.stack[-1]
+            owner.failure = owner.failure or cause
+            owner.with_error = owner.with_error or cause is not None
+            self.clean()
+        elif kind == "hook":
+            self.close_hook(FAULT if passes == FAIL else cause, scope.then)
+        elif kind == "main" and cause is None:
+            if not self.service(END):
+                self.leave(None)
+        elif kind == "retry" and cause in ERRORS:
+            if scope.again:
+                return self.next_statement()
+            if not self.service(Step("retry", ("again",), body=scope.lines)):
+                self.proceed(Step("retry", ("again",), body=scope.lines))
+        elif cause is None:
+            if self.stack[-1].kind == "script" and kind in ("block", "producer", *LOOPS) and self.stopping():
+                self.service()
+                self.leave(self.stop())  # the end of a statement's own block is a checkpoint inside it
+            else:
+                self.next_statement()
+        else:
+            arrived = passes in JUMPS and kind in TARGETS[passes]
+            failed = (is_exit(passes) or passes in JUMPS and not arrived) and bool(scope.failed or scope.failure)
+            if kind == "body" and is_broken(cause):
+                cause = ("closed", *cause[1:])
+            self.leave(cause, abandoned=kind == "body", failed=failed and (kind in BLOCKS or scope.abandoned))
+
+    def close_hook(self, cause, then):
+        """What the hook ended with chooses the status, and the interrupted statement goes on or stops."""
+        self.hook, self.handled = "over", True
+        if is_exit(cause):
+            if cause[1] != 0 or not self.decided:
+                self.verdict = cause[1]
+                if self.decided:
+                    return self.raises(cause, then)
+        elif cause is not None:
+            if then.op != "command":  # a command reports its own end, and the hook's failure is lost
+                return self.raises(self.timeout() if self.due() else cause, then)
+        elif not self.decided:
+            self.verdict = DEFAULT[self.world.primary]
+        if then.op not in ("watch", "leaving"):
+            self.proceed(then)
+
+    # ---- the script
+
+    def write(self, lines, op, args, name, body):
+        signals = [self.signal, OTHER[self.signal]][:args[0]] if op in (*COMMANDS, "hold") else []
+        kills = "".join(f"kill -{s} $PPID; " for s in signals)
+        if op == "wait" and signals:
+            kills = "sleep 0.03; " + kills  # so that the script waits already
+        if len(signals) == 2:
+            kills = f"kill -STOP $PPID; {kills}kill -CONT $PPID; "  # so that both arrive at once
+        command = f'run sh -c r"{kills}sleep {0.3 if kills else 0.01}; echo {name}"'
+        quiet = command.replace(f"; echo {name}", "")
+        delay = {"sleep": args[1:], "lock": [100 * n for n in args]}.get("sleep" if op in SLEEPS else op, ())
+        late = f"(sleep {delay[0] / 1000}; kill -{self.signal} $PPID) >/dev/null 2>&1 & " if any(delay) else ""
+        later = [f'run sh -c r"{late}"'] if late else []
+        lines.append({
+            "print": [f'print "{name}"'],
+            "signal": [f'process.kill(process.current_pid()?, signal: "{args[0] if args else self.signal}")?'],
+            "run": [command],
+            "pipe": [f"let {name} = {command} | run cat"],
+            "wait": [f"let {name}h = spawn {command}?", f"let {name} = wait {name}h"],
+            "look": ("look", (quiet,), name, body),
+            "ask": [f"let {name} = {quiet} | run cat ?"],
+            "hold": [f"let {name}h = spawn run sleep 5?",
+                     f'run sh -c r"(sleep 0.1; {kills}) >/dev/null 2>&1 &"' if kills else "",
+                     f"let {name} = process.wait_timeout([{name}h], 300ms)"],
+            "accept": [f'let {name}l = net.listen("127.0.0.1", 0)?', *later,
+                       f"let {name} = {name}l.accept(timeout: {args[0] if args else 0}ms)", f'print "{name}"'],
+            "sleep": [*later, f"time.sleep({args[0] if args else 0}ms)?", f'print "{name}"'],
+            "lock": [f'run sh -c r"(flock {name} sleep 0.2; true) >/dev/null 2>&1 & {late}sleep 0.05"',
+                     f'let {name} = fs.lock(p"{name}")', f'if {name} is Ok(_) {{ print "{name}" }}'],
+            "spawn": [f"let {name} = spawn run sleep 5?"],
+            "fail": ['let _ = p"/nope/x".read_text()?'],
+            "fault": ["let _ = 1 / (1 - 1)"],
+            "return": ["return Ok()"],
+            "return_err": ['return Err(E.Bad(m: "q"))'],
+            "break": ["break"],
+            "continue": ["continue"],
+            "exit": [f"exit {args[0] if args else 0}"],
+            "value": [str(args[0] if args else 0)],
+            "end": [],
+        }.get(op, (op, args, name, body)))
+
+    def source(self):
+        effects = "[process, fs, error, io, time, net]"
+        callables = []
+
+        def render(lines, depth):
+            pad = "  " * depth
+            for line in lines:
+                if isinstance(line, str):
+                    yield pad + line
+                elif isinstance(line, list):
+                    yield from (pad + part for part in line)
+                else:
+                    yield from (pad + part for part in nested(*line))
+
+        def spelled_out(lines):
+            """zxsh takes `?` in a retry only on a name or a call of the script's own."""
+            for number, line in enumerate(lines):
+                if call := re.fullmatch(r"( *)(?:let _ = )?((?:p|process|time)[\".].*\))\?", line):
+                    pad, call = call.groups()
+                    if "current_pid()?" in call:
+                        yield f"{pad}let pid{number} = process.current_pid()"
+                    yield f"{pad}let result{number} = {call.replace('process.current_pid()?', f'pid{number} ?? 0')}"
+                    yield f"{pad}let _ = result{number}?"
+                else:
+                    yield line
+
+        def nested(op, args, name, body):
+            if op == "proc":
+                callables.append((f"proc {name}() -> Result[Unit] {{", body, "Ok()"))
+                return [f"{name}()?"]
+            if op == "body":
+                return ["yield 1"]
+            if op == "producer":
+                callables.append((f"stream {name}() {effects} -> Stream[Int] {{", body, "if false { yield 1 }"))
+                body = next((line[3] for line in body if isinstance(line, tuple) and line[0] == "body"), [])
+            if op == "retry":
+                return [f"var {name} = 0", f"let {name}r: Result[Unit] = retry [1ms] {{", f"  {name} += 1",
+                        f"  if {name} == 1 {{", *spelled_out(render(body[0], 2)), "    let _ = 0", "  } else {",
+                        *spelled_out(render(body[1], 2)), "    let _ = 0", "  }", "}"]
+            items = "[1]" if args and args[0] == 1 else "[1, 2]"
+            head = {"block": "if true {", "look": f"if ({args and args[0]} | run cat) is Ok(_) or true {{",
+                    "try": f"let {name}: Result[Unit] = try {{", "for": "for _ in [1] {",
+                    "within": f"let {name}: Result[Unit] = within {args and args[0]}ms {{",
+                    "lines": 'for _ in run.stream --text sh -c r"echo a; exec sleep 5" {',
+                    "job": f"let {name} = {items} |> par-map(jobs: 2) {{ |n| if n == 1 {{",
+                    "producer": f"for _ in {name}() {{"}.get(op, op + " {")
+            last = ["  break", "}"] if op in ("loop", "lines") else ["}; n } |> collect()" if op == "job" else "}"]
+            return [head, *render(body, 1), *last]
+
+        text = [*render(self.top, 0)]
+        if self.has_hook:
+            hook = [f"on {self.signal} {effects} {{", '  print "hook"', *render(self.hook_lines, 1), "  let _ = 0", "}"]
+            text = [*hook, *text]
+        if self.main_lines is not None:
+            callables.append(("proc main() -> Result[Unit] {", self.main_lines, "Ok()"))
+        head = ["error E = Bad(m: Str)"]
+        for start, body, last in callables:  # grows while it is rendered
+            head += [start, *render(body, 1), "  " + last, "}"]
+        return "\n".join(head + text) + "\n"

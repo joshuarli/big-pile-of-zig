@@ -1,0 +1,496 @@
+# Chosen by `plant.py --choose`. Place, hook, the hook's signal, and the events in order.
+main; hook end; TERM; job 1
+main; hook end; TERM; job 2
+main; hook exit 0; TERM; block
+main; hook exit 0; TERM; defer
+main; hook exit 0; TERM; end
+main; hook exit 0; TERM; errdefer
+main; hook exit 0; TERM; exit 0
+main; hook exit 0; TERM; fail
+main; hook exit 0; TERM; job 1
+main; hook exit 0; TERM; job 2
+main; hook exit 0; TERM; run 0
+main; hook exit 7; TERM; block
+main; hook exit 7; TERM; defer
+main; hook exit 7; TERM; end
+main; hook exit 7; TERM; errdefer
+main; hook exit 7; TERM; exit 0
+main; hook exit 7; TERM; fail
+main; hook exit 7; TERM; job 1
+main; hook exit 7; TERM; job 2
+main; hook exit 7; TERM; run 0
+main; hook exit 7; TERM; run 1
+main; hook fail; TERM; block
+main; hook fail; TERM; defer
+main; hook fail; TERM; end
+main; hook fail; TERM; errdefer
+main; hook fail; TERM; exit 0
+main; hook fail; TERM; fail
+main; hook fail; TERM; job 1
+main; hook fail; TERM; job 2
+main; hook fail; TERM; run 0
+main; hook; HUP; block
+main; hook; HUP; defer
+main; hook; HUP; end
+main; hook; HUP; errdefer
+main; hook; HUP; exit 0
+main; hook; HUP; exit 5
+main; hook; HUP; fail
+main; hook; HUP; fault
+main; hook; HUP; print
+main; hook; HUP; proc
+main; hook; HUP; return
+main; hook; HUP; return_err
+main; hook; HUP; run 0
+main; hook; HUP; run 1
+main; hook; HUP; signal
+main; hook; HUP; signal INT
+main; hook; HUP; try
+main; hook; INT; block
+main; hook; INT; defer
+main; hook; INT; end
+main; hook; INT; errdefer
+main; hook; INT; exit 0
+main; hook; INT; exit 5
+main; hook; INT; fail
+main; hook; INT; fault
+main; hook; INT; print
+main; hook; INT; proc
+main; hook; INT; return
+main; hook; INT; return_err
+main; hook; INT; run 0
+main; hook; INT; run 1
+main; hook; INT; signal
+main; hook; INT; try
+main; hook; TERM; accept 200 0
+main; hook; TERM; accept 200 100
+main; hook; TERM; ask 0
+main; hook; TERM; ask 1
+main; hook; TERM; block
+main; hook; TERM; defer
+main; hook; TERM; end
+main; hook; TERM; errdefer
+main; hook; TERM; exit 0
+main; hook; TERM; exit 5
+main; hook; TERM; fail
+main; hook; TERM; fault
+main; hook; TERM; for
+main; hook; TERM; hold 0
+main; hook; TERM; hold 1
+main; hook; TERM; hold 2
+main; hook; TERM; lines
+main; hook; TERM; lock 0
+main; hook; TERM; lock 1
+main; hook; TERM; look 0
+main; hook; TERM; look 1
+main; hook; TERM; loop
+main; hook; TERM; pipe 0
+main; hook; TERM; pipe 1
+main; hook; TERM; print
+main; hook; TERM; proc
+main; hook; TERM; producer
+main; hook; TERM; retry
+main; hook; TERM; return
+main; hook; TERM; return_err
+main; hook; TERM; run 0
+main; hook; TERM; run 1
+main; hook; TERM; signal
+main; hook; TERM; signal INT
+main; hook; TERM; sleep 20 0
+main; hook; TERM; sleep 250 100
+main; hook; TERM; sleep 400 0
+main; hook; TERM; spawn
+main; hook; TERM; try
+main; hook; TERM; wait 0
+main; hook; TERM; wait 1
+main; hook; TERM; within 1000
+main; hook; TERM; within 300
+main; no hook; TERM; accept 200 0
+main; no hook; TERM; accept 200 100
+main; no hook; TERM; ask 0
+main; no hook; TERM; ask 1
+main; no hook; TERM; block
+main; no hook; TERM; defer
+main; no hook; TERM; end
+main; no hook; TERM; errdefer
+main; no hook; TERM; exit 0
+main; no hook; TERM; exit 5
+main; no hook; TERM; fail
+main; no hook; TERM; fault
+main; no hook; TERM; for
+main; no hook; TERM; hold 0
+main; no hook; TERM; hold 1
+main; no hook; TERM; hold 2
+main; no hook; TERM; job 1
+main; no hook; TERM; job 2
+main; no hook; TERM; lines
+main; no hook; TERM; lock 0
+main; no hook; TERM; lock 1
+main; no hook; TERM; look 0
+main; no hook; TERM; look 1
+main; no hook; TERM; loop
+main; no hook; TERM; pipe 0
+main; no hook; TERM; pipe 1
+main; no hook; TERM; print
+main; no hook; TERM; proc
+main; no hook; TERM; producer
+main; no hook; TERM; retry
+main; no hook; TERM; return
+main; no hook; TERM; return_err
+main; no hook; TERM; run 0
+main; no hook; TERM; run 1
+main; no hook; TERM; signal
+main; no hook; TERM; signal INT
+main; no hook; TERM; sleep 20 0
+main; no hook; TERM; sleep 250 100
+main; no hook; TERM; sleep 400 0
+main; no hook; TERM; spawn
+main; no hook; TERM; try
+main; no hook; TERM; wait 0
+main; no hook; TERM; wait 1
+main; no hook; TERM; within 1000
+main; no hook; TERM; within 300
+top; hook end; TERM; job 1
+top; hook end; TERM; job 2
+top; hook exit 0; TERM; block
+top; hook exit 0; TERM; defer
+top; hook exit 0; TERM; end
+top; hook exit 0; TERM; errdefer
+top; hook exit 0; TERM; exit 0
+top; hook exit 0; TERM; fail
+top; hook exit 0; TERM; job 1
+top; hook exit 0; TERM; job 2
+top; hook exit 0; TERM; run 0
+top; hook exit 7; TERM; block
+top; hook exit 7; TERM; defer
+top; hook exit 7; TERM; end
+top; hook exit 7; TERM; errdefer
+top; hook exit 7; TERM; exit 0
+top; hook exit 7; TERM; fail
+top; hook exit 7; TERM; job 1
+top; hook exit 7; TERM; job 2
+top; hook exit 7; TERM; run 0
+top; hook exit 7; TERM; run 1
+top; hook fail; TERM; block
+top; hook fail; TERM; defer
+top; hook fail; TERM; end
+top; hook fail; TERM; errdefer
+top; hook fail; TERM; exit 0
+top; hook fail; TERM; fail
+top; hook fail; TERM; job 1
+top; hook fail; TERM; job 2
+top; hook fail; TERM; run 0
+top; hook; HUP; block
+top; hook; HUP; defer
+top; hook; HUP; end
+top; hook; HUP; errdefer
+top; hook; HUP; exit 0
+top; hook; HUP; exit 5
+top; hook; HUP; fail
+top; hook; HUP; fault
+top; hook; HUP; print
+top; hook; HUP; proc
+top; hook; HUP; run 0
+top; hook; HUP; run 1
+top; hook; HUP; signal
+top; hook; HUP; signal INT
+top; hook; HUP; try
+top; hook; HUP; value 300
+top; hook; HUP; value 7
+top; hook; INT; block
+top; hook; INT; defer
+top; hook; INT; end
+top; hook; INT; errdefer
+top; hook; INT; exit 0
+top; hook; INT; exit 5
+top; hook; INT; fail
+top; hook; INT; fault
+top; hook; INT; print
+top; hook; INT; proc
+top; hook; INT; run 0
+top; hook; INT; run 1
+top; hook; INT; signal
+top; hook; INT; try
+top; hook; INT; value 300
+top; hook; INT; value 7
+top; hook; TERM; accept 200 0
+top; hook; TERM; accept 200 100
+top; hook; TERM; ask 0
+top; hook; TERM; ask 1
+top; hook; TERM; block
+top; hook; TERM; defer
+top; hook; TERM; end
+top; hook; TERM; errdefer
+top; hook; TERM; exit 0
+top; hook; TERM; exit 5
+top; hook; TERM; fail
+top; hook; TERM; fault
+top; hook; TERM; for
+top; hook; TERM; hold 0
+top; hook; TERM; hold 1
+top; hook; TERM; hold 2
+top; hook; TERM; lines
+top; hook; TERM; lock 0
+top; hook; TERM; lock 1
+top; hook; TERM; look 0
+top; hook; TERM; look 1
+top; hook; TERM; loop
+top; hook; TERM; pipe 0
+top; hook; TERM; pipe 1
+top; hook; TERM; print
+top; hook; TERM; proc
+top; hook; TERM; producer
+top; hook; TERM; retry
+top; hook; TERM; run 0
+top; hook; TERM; run 1
+top; hook; TERM; signal
+top; hook; TERM; signal INT
+top; hook; TERM; sleep 20 0
+top; hook; TERM; sleep 250 100
+top; hook; TERM; sleep 400 0
+top; hook; TERM; spawn
+top; hook; TERM; try
+top; hook; TERM; value 300
+top; hook; TERM; value 7
+top; hook; TERM; wait 0
+top; hook; TERM; wait 1
+top; hook; TERM; within 1000
+top; hook; TERM; within 300
+top; no hook; TERM; accept 200 0
+top; no hook; TERM; accept 200 100
+top; no hook; TERM; ask 0
+top; no hook; TERM; ask 1
+top; no hook; TERM; block
+top; no hook; TERM; defer
+top; no hook; TERM; end
+top; no hook; TERM; errdefer
+top; no hook; TERM; exit 0
+top; no hook; TERM; exit 5
+top; no hook; TERM; fail
+top; no hook; TERM; fault
+top; no hook; TERM; for
+top; no hook; TERM; hold 0
+top; no hook; TERM; hold 1
+top; no hook; TERM; hold 2
+top; no hook; TERM; job 1
+top; no hook; TERM; job 2
+top; no hook; TERM; lines
+top; no hook; TERM; lock 0
+top; no hook; TERM; lock 1
+top; no hook; TERM; look 0
+top; no hook; TERM; look 1
+top; no hook; TERM; loop
+top; no hook; TERM; pipe 0
+top; no hook; TERM; pipe 1
+top; no hook; TERM; print
+top; no hook; TERM; proc
+top; no hook; TERM; producer
+top; no hook; TERM; retry
+top; no hook; TERM; run 0
+top; no hook; TERM; run 1
+top; no hook; TERM; signal
+top; no hook; TERM; signal INT
+top; no hook; TERM; sleep 20 0
+top; no hook; TERM; sleep 250 100
+top; no hook; TERM; sleep 400 0
+top; no hook; TERM; spawn
+top; no hook; TERM; try
+top; no hook; TERM; value 300
+top; no hook; TERM; value 7
+top; no hook; TERM; wait 0
+top; no hook; TERM; wait 1
+top; no hook; TERM; within 1000
+top; no hook; TERM; within 300
+main; hook; HUP; signal INT; run 1
+top; hook; HUP; try; fail
+top; hook; TERM; pipe 1; fail
+main; hook; HUP; signal; exit 0; signal INT
+main; hook; HUP; signal; fail; signal INT
+main; hook; TERM; accept 200 100; errdefer; pipe 1
+main; hook; TERM; hold 1; sleep 250 100; look 0
+main; hook; TERM; look 1; exit 0; spawn
+main; hook; TERM; look 1; exit 5; pipe 0
+main; hook; TERM; pipe 1; exit 0; try
+main; hook; TERM; spawn; sleep 250 100; lock 0
+main; hook; TERM; wait 1; within 1000; exit 5
+main; hook; TERM; within 300; accept 200 100; sleep 400 0
+main; hook; TERM; within 300; look 1; ask 0
+main; no hook; TERM; defer; exit 5; hold 1
+main; no hook; TERM; defer; fail; ask 0
+main; no hook; TERM; defer; run 1; wait 1
+main; no hook; TERM; lines; defer; wait 1
+main; no hook; TERM; producer; within 300; look 0
+top; hook exit 0; TERM; errdefer; block; job 1
+top; hook fail; TERM; block; defer; job 1
+top; hook; HUP; errdefer; run 1; fault
+top; hook; HUP; run 1; proc; fault
+top; hook; HUP; signal; block; run 1
+top; hook; HUP; signal; defer; signal INT
+top; hook; INT; defer; value 300; block
+top; hook; TERM; block; within 300; hold 1
+top; hook; TERM; defer; exit 5; lock 0
+top; hook; TERM; defer; value 7; signal
+top; hook; TERM; errdefer; hold 1; look 0
+top; hook; TERM; for; accept 200 100; pipe 0
+top; hook; TERM; producer; loop; lock 1
+top; hook; TERM; retry; ask 1; fail
+top; hook; TERM; sleep 250 100; spawn; ask 0
+top; hook; TERM; spawn; lines; lock 1
+top; hook; TERM; within 300; accept 200 0; lock 1
+top; hook; TERM; within 300; accept 200 100; lock 0
+top; hook; TERM; within 300; ask 1; sleep 400 0
+top; hook; TERM; within 300; pipe 1; sleep 400 0
+top; hook; TERM; within 300; spawn; lock 1
+top; no hook; TERM; defer; fail; accept 200 100
+top; no hook; TERM; defer; fail; sleep 250 100
+top; no hook; TERM; defer; producer; look 0
+top; no hook; TERM; defer; signal; accept 200 100
+top; no hook; TERM; defer; sleep 250 100; exit 0
+top; no hook; TERM; defer; value 300; within 1000
+top; no hook; TERM; try; producer; fail
+top; no hook; TERM; try; producer; fault
+top; no hook; TERM; within 300; lines; lock 0
+top; no hook; TERM; within 300; spawn; pipe 0
+main; hook exit 0; TERM; defer; end; run 1; errdefer
+main; hook exit 7; TERM; job 2; defer; fail; defer
+main; hook fail; TERM; defer; exit 0; errdefer; run 1
+main; hook; TERM; errdefer; defer; return; signal INT
+main; no hook; TERM; defer; exit 5; block; run 1
+main; no hook; TERM; job 2; defer; exit 0; run 0
+top; hook end; HUP; job 2; producer; body; run 1
+top; hook end; TERM; errdefer; job 2; errdefer; run 1
+top; hook exit 7; TERM; job 2; defer; end; run 1
+top; hook; TERM; defer; value 7; try; run 1
+top; hook; TERM; errdefer; defer; signal INT; signal INT
+top; hook; TERM; errdefer; defer; value 300; proc
+top; hook; TERM; run 1; try; proc; return_err
+top; no hook; TERM; defer; run 1; signal; hold 0
+top; no hook; TERM; defer; signal; signal; lock 0
+top; no hook; TERM; job 2; defer; fail; run 1
+top; no hook; TERM; spawn; errdefer; signal; exit 5
+main; hook end; TERM; job 2; defer; end; defer; fail
+main; hook exit 0; TERM; defer; end; defer; run 1; job 2
+main; hook exit 0; TERM; defer; end; run 1; job 1; errdefer
+main; hook exit 0; TERM; defer; exit 0; errdefer; job 2; run 1
+main; hook exit 0; TERM; defer; run 1; errdefer; job 1; run 1
+main; hook exit 7; TERM; errdefer; block; job 2; defer; run 1
+main; hook fail; TERM; defer; end; job 2; errdefer; run 1
+main; hook fail; TERM; defer; exit 0; defer; run 1; job 1
+main; hook fail; TERM; defer; exit 0; job 1; defer; run 1
+main; hook fail; TERM; errdefer; job 2; defer; end; exit 0
+main; hook; HUP; retry; sleep 250 100; errdefer; exit 5; run 1
+main; no hook; TERM; defer; end; run 1; block; job 2
+main; no hook; TERM; defer; exit 5; lines; signal; defer
+main; no hook; TERM; defer; fail; block; errdefer; run 1
+main; no hook; TERM; defer; return; errdefer; try; signal
+top; hook exit 0; TERM; defer; fail; defer; run 1; job 2
+top; hook exit 0; TERM; defer; fail; job 2; defer; run 1
+top; hook exit 0; TERM; defer; run 1; block; job 2; run 0
+top; hook exit 0; TERM; defer; run 1; errdefer; job 2; run 1
+top; hook exit 7; TERM; defer; end; defer; job 2; run 1
+top; hook exit 7; TERM; errdefer; job 2; defer; fail; run 0
+top; hook fail; TERM; defer; end; defer; job 2; run 1
+top; hook fail; TERM; defer; end; errdefer; job 1; run 1
+top; hook fail; TERM; defer; run 1; job 2; run 0; exit 0
+top; hook; TERM; defer; try; signal; try; fail
+top; hook; TERM; defer; within 300; sleep 250 100; sleep 400 0; exit 0
+top; hook; TERM; defer; within 300; sleep 250 100; sleep 400 0; exit 5
+top; hook; TERM; defer; within 300; sleep 250 100; sleep 400 0; fail
+top; hook; TERM; errdefer; signal; proc; block; return
+top; hook; TERM; errdefer; try; signal; try; fail
+top; hook; TERM; try; signal; block; defer; fail
+main; hook; TERM; defer; fail; retry; fail; signal; fail
+main; hook; TERM; defer; return; signal; fail; signal; exit 5
+main; hook; TERM; errdefer; block; defer; return; signal; end
+main; hook; TERM; for; defer; break; defer; exit 5; fail
+main; no hook; TERM; defer; fail; signal; retry; fail; fail
+main; no hook; TERM; defer; retry; fail; defer; exit 5; signal
+main; no hook; TERM; errdefer; block; defer; return; signal; end
+top; hook; TERM; signal; defer; exit 5; retry; signal; fail
+top; hook; TERM; within 300; proc; defer; exit 0; sleep 400 0; fail
+top; hook; TERM; within 300; signal; signal; defer; end; sleep 400 0
+top; hook; TERM; within 300; signal; sleep 400 0; defer; fail; sleep 400 0
+top; hook; TERM; within 300; signal; within 300; defer; end; sleep 400 0
+top; no hook; TERM; block; errdefer; retry; defer; exit 0; fail
+top; no hook; TERM; block; errdefer; try; defer; exit 0; fail
+top; no hook; TERM; block; errdefer; try; defer; exit 0; fault
+top; no hook; TERM; defer; exit 5; defer; fail; lines; signal
+top; no hook; TERM; for; errdefer; block; defer; break; exit 0
+top; no hook; TERM; for; errdefer; retry; defer; break; exit 0
+top; no hook; TERM; loop; errdefer; retry; defer; break; exit 0
+top; no hook; TERM; proc; errdefer; block; defer; return; signal
+top; no hook; TERM; retry; fail; defer; fail; defer; signal
+top; no hook; TERM; try; producer; errdefer; body; signal; end
+top; no hook; TERM; try; producer; errdefer; body; signal; fail
+top; no hook; TERM; try; producer; errdefer; body; signal; fault
+top; no hook; TERM; within 300; block; defer; end; sleep 400 0; exit 5
+top; no hook; TERM; within 300; block; defer; end; sleep 400 0; fail
+top; no hook; TERM; within 300; block; defer; end; sleep 400 0; fault
+top; no hook; TERM; within 300; proc; defer; end; sleep 400 0; fault
+top; no hook; TERM; within 300; proc; defer; exit 0; sleep 400 0; fail
+top; no hook; TERM; within 300; proc; defer; exit 5; sleep 400 0; fail
+top; no hook; TERM; within 300; proc; defer; fail; sleep 400 0; end
+top; no hook; TERM; within 300; proc; defer; fail; sleep 400 0; fail
+top; no hook; TERM; within 300; proc; defer; fail; sleep 400 0; fault
+top; no hook; TERM; within 300; proc; defer; return_err; sleep 400 0; end
+top; no hook; TERM; within 300; proc; defer; return_err; sleep 400 0; fail
+top; no hook; TERM; within 300; proc; defer; return_err; sleep 400 0; fault
+top; no hook; TERM; within 300; producer; defer; exit 0; sleep 400 0; fault
+top; no hook; TERM; within 300; producer; defer; fail; sleep 400 0; end
+top; no hook; TERM; within 300; producer; defer; fail; sleep 400 0; fail
+top; no hook; TERM; within 300; producer; defer; fail; sleep 400 0; fault
+top; no hook; TERM; within 300; producer; defer; fault; sleep 400 0; end
+top; no hook; TERM; within 300; producer; defer; fault; sleep 400 0; fail
+main; hook; TERM; defer; end; signal; defer; retry; fail; fail
+main; hook; TERM; defer; fail; defer; signal; within 300; signal; sleep 400 0
+main; hook; TERM; defer; fail; signal; defer; signal; defer; sleep 400 0
+main; hook; TERM; defer; lines; defer; end; signal; fail; exit 5
+main; hook; TERM; defer; return; signal; defer; defer; exit 5; signal
+main; hook; TERM; try; producer; errdefer; defer; body; return; fail
+main; hook; TERM; within 300; defer; exit 5; signal; within 300; signal; sleep 400 0
+main; hook; TERM; within 300; producer; body; defer; return; sleep 400 0; end
+main; no hook; TERM; defer; lines; defer; exit 5; defer; exit 5; signal
+main; no hook; TERM; errdefer; defer; block; defer; return; signal; end
+main; no hook; TERM; try; producer; errdefer; defer; body; return; fail
+main; no hook; TERM; within 300; errdefer; proc; defer; exit 0; sleep 400 0; exit 5
+main; no hook; TERM; within 300; producer; body; defer; return; sleep 400 0; end
+top; hook; HUP; errdefer; lock 1; try; exit 0; lock 1; proc; lock 0
+top; hook; TERM; defer; end; defer; exit 5; signal; exit 5; fail
+top; hook; TERM; defer; try; defer; fail; signal; fail; fail
+top; hook; TERM; proc; errdefer; producer; errdefer; body; exit 5; fault
+top; hook; TERM; proc; for; errdefer; retry; defer; return; signal
+top; hook; TERM; signal; defer; exit 5; retry; fail; signal; exit 5
+top; hook; TERM; signal; defer; exit 5; signal; producer; defer; body
+top; hook; TERM; signal; proc; defer; exit 5; defer; exit 5; fail
+top; hook; TERM; within 300; defer; end; signal; sleep 400 0; signal; exit 5
+top; hook; TERM; within 300; errdefer; proc; defer; exit 0; sleep 400 0; exit 5
+top; no hook; TERM; proc; errdefer; producer; defer; body; exit 0; fail
+top; no hook; TERM; proc; errdefer; producer; defer; body; exit 0; fault
+top; no hook; TERM; proc; errdefer; producer; defer; body; return; signal
+top; no hook; TERM; proc; errdefer; producer; errdefer; body; exit 5; exit 0
+top; no hook; TERM; proc; errdefer; producer; errdefer; body; exit 5; fault
+top; no hook; TERM; proc; for; errdefer; retry; defer; return; signal
+top; no hook; TERM; within 300; errdefer; proc; defer; exit 0; sleep 400 0; exit 5
+top; no hook; TERM; within 300; errdefer; proc; defer; return; sleep 400 0; fault
+top; no hook; TERM; within 300; for; block; defer; break; sleep 400 0; fail
+top; no hook; TERM; within 300; for; block; defer; break; sleep 400 0; fault
+top; no hook; TERM; within 300; proc; block; defer; return; sleep 400 0; fault
+main; hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail
+main; no hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; end
+main; no hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; fault
+main; no hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail
+main; no hook; TERM; within 300; producer; errdefer; body; defer; return; sleep 400 0; end
+top; hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; end
+top; hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; fail
+top; hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; fault
+top; hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail
+top; hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fail
+top; no hook; TERM; proc; errdefer; defer; block; defer; return; signal; end
+top; no hook; TERM; proc; errdefer; producer; errdefer; defer; body; exit 0; fail
+top; no hook; TERM; within 300; proc; producer; body; defer; break; sleep 400 0; fail
+top; no hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; end
+top; no hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; fail
+top; no hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; fault
+top; no hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fail
+top; no hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fault
+main; hook fail; HUP; job 2; proc; defer; return; lines; errdefer; fail; run 0; exit 0

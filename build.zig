@@ -102,6 +102,13 @@ pub fn build(b: *std.Build) void {
     zxsh_build.dependOn(&b.addInstallArtifact(zxsht_exe, .{}).step);
     zxsh_build.dependOn(&b.addInstallArtifact(test_helper_exe, .{}).step);
 
+    const zxsh_endings = b.step("zxsh-endings", "Check how zxsh ends scripts against the model of XSH (-- --full for every set)");
+    const endings_run = b.addSystemCommand(&.{ "python3", "-I", "scripts/zxsh-endings.py" });
+    endings_run.setCwd(b.path("."));
+    endings_run.addFileArg(zxsh_exe.getEmittedBin());
+    endings_run.addPassthruArgs();
+    zxsh_endings.dependOn(&endings_run.step);
+
     const experimental = b.step("zxsh-experimental", "Package Linux x86-64 musl ZXSH for opt-in fleet trials");
     const linux = b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = "x86_64-linux-musl" }) catch unreachable);
     const trial = b.dependency("zxsh", .{ .target = linux, .optimize = .ReleaseSafe, .@"native-tests" = false });
