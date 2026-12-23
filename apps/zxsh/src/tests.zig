@@ -27253,6 +27253,125 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             ,
             .status = 3, .stdout = "hook\nlast\n", .stderr = "signal TERM escalated cleanup after TERM",
         },
+        // A failure in the last defers of the script fails it, whatever its kind.
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { run sh -c "exit 4" | run cat; print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err: pipeline segment 0 `sh` exited 4",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { let _ = [1, 2] |> par-map(jobs: 2) { |n| run sh -c "exit 4"; n } |> collect(); print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err[runtime.error]: `sh` exited with status 4",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { run --timeout=50ms sleep 9 | run cat; print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err: timeout: process pipeline timed out",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { assert 1 == 2; print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err: AssertionError.Failed: assertion failed: 1 == 2",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { let l = [1]; let t = l[5]; print $t; print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err[runtime.error]: list index",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { for row in run.stream --text sh -c "exit 3" { print $row }; print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\nlast\n", .stderr = "err[runtime.error]: `sh` exited with status 3",
+        },
+        .{
+            .source =
+            \\proc bad() [process, error, io] { defer { print "inner" }; run sh -c "exit 4" | run cat }
+            \\defer { print "last" }
+            \\defer { bad(); print "missed" }
+            \\print "end"
+            \\
+            ,
+            .status = 3, .stdout = "end\ninner\nlast\n", .stderr = "err: pipeline segment 0 `sh` exited 4",
+        },
+        // The defers after such a failure, or after an exit, finish as well.
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { run sleep 0.4; print "kept" }
+            \\defer { run sh -c "exit 4" | run cat; print "missed" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "kept\nlast\n", .stderr = "err: pipeline segment 0 `sh` exited 4",
+        },
+        .{
+            .source =
+            \\defer { print "last" }
+            \\defer { run sleep 0.4; run sh -c "exit 4" | run cat; print "missed" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "last\n", .stderr = "err: pipeline segment 0 `sh` exited 4",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook"; exit 5 }
+            \\defer { print "last" }
+            \\defer { run sleep 0.4; print "kept" }
+            \\defer { run sh -c "exit 4" | run cat; print "missed" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "hook\nlast\n", .stderr = "signal TERM hook ended cleanup with status 5",
+        },
+        .{
+            .source =
+            \\on term [io] { print "hook"; exit 5 }
+            \\defer { print "last" }
+            \\defer { run sleep 0.4; print "kept" }
+            \\defer { exit 7; print "missed" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 7, .stdout = "hook\nlast\n", .stderr = "signal TERM hook ended cleanup with status 5",
+        },
+        // An error of its own that is called canceled is still a failure.
+        .{
+            .source =
+            \\error E = Bad(kind: Str)
+            \\proc g() -> Result[Int, E] { Err(E.Bad(kind: "canceled")) }
+            \\defer { let x = g()?; print "missed" }
+            \\defer { run sleep 0.4; print "kept" }
+            \\run sh -c r"(sleep 0.2; kill -TERM $PPID) >/dev/null 2>&1 &"
+            \\
+            ,
+            .status = 3, .stdout = "kept\n", .stderr = "err[runtime.error]: canceled",
+        },
         // What answers no signal any more finishes.
         .{
             .source =
@@ -29194,6 +29313,13 @@ test "a declared error's message includes the context added to it" {
         \\  Err(e) => { print ${e.message} } }
         \\
         , .stdout = "Foo.Bad (c)\n" },
+        .{ .source =
+        \\error Foo = Bad(message: Str)
+        \\proc f() -> Result[Int, Foo] { Err(Foo.Bad(message: "")) }
+        \\match f().context("a").context("b", "c") { Ok(_) => {}
+        \\  Err(e) => { print ${e.message} } }
+        \\
+        , .stdout = "a (b: c)\n" },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
         const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });

@@ -2078,7 +2078,7 @@ const Failure = union(enum) {
         if (!shutdown.requested()) return false;
         return switch (self) {
             inline .process, .adapter_error => |failure| std.mem.eql(u8, failure.kind, "canceled"),
-            .result_failure => |failure| failure.plan_shutdown or std.mem.eql(u8, failure.kindName(), "canceled"),
+            .result_failure => |failure| failure.plan_shutdown or (failure.typed == null and std.mem.eql(u8, failure.kindName(), "canceled")),
             else => self.stopsWithWorker(),
         };
     }
@@ -2341,6 +2341,8 @@ const Unwind = struct {
     hook_return: bool = false,
     /// Caller defers report secondary failures after an exit from a stop signal.
     signal_exit: bool = false,
+    /// An exit in one of the script's last defers replaced its outcome.
+    after_outcome: bool = false,
     /// A second stop signal arrived while this action ran.
     interrupted: bool = false,
     /// The `try` its frame was in when this action started.
@@ -3771,7 +3773,8 @@ const Machine = struct {
         copy.rendered_trace = null;
         if (kind) |value| {
             const original = (try prior.detail.display(self.arena)).bytes;
-            const text = if (message) |detail| try std.fmt.allocPrint(self.heap, "{s} ({s}: {s})", .{ original, value.bytes, detail.bytes }) else try std.fmt.allocPrint(self.heap, "{s} ({s})", .{ original, value.bytes });
+            const added = if (message) |detail| try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ value.bytes, detail.bytes }) else value.bytes;
+            const text = if (original.len == 0) try self.heap.dupe(u8, added) else try std.fmt.allocPrint(self.heap, "{s} ({s})", .{ original, added });
             const updated = try self.ownStr(text);
             if (copy.detail == .text) self.release(.{ .str = copy.detail.text });
             copy.detail = .{ .text = updated.str };
@@ -19669,8 +19672,8 @@ const Machine = struct {
     fn captureFailure(self: *Machine) error{OutOfMemory}!CleanupFailure {
         const primary = self.failure.?;
         const entry_defer_span = switch (primary) {
-            .result_failure, .command => self.entryDeferSpan(),
-            else => null,
+            .dynamic_unsupported, .null_unwrapped, .abort, .test_stop, .cli_stop => null,
+            else => self.entryDeferSpan(),
         };
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
         const rendered = if (worker == null)
@@ -20141,6 +20144,7 @@ const Machine = struct {
     fn beginExit(self: *Machine, status: u8, signal: bool) Error!void {
         const frame = &self.frames.items[self.frames.items.len - 1];
         // Deferred actions of the frames below still run.
+        const after_outcome = self.frames.items.len == 1 and self.decidedEntryOutcome() != null;
         var kept = self.unwinds.items.len;
         while (kept > 0 and self.unwinds.items[kept - 1].owner + 1 >= self.frames.items.len) kept -= 1;
         self.dropUnwinds(kept);
@@ -20149,7 +20153,9 @@ const Machine = struct {
             deadline.scope.?.action = std.math.maxInt(usize);
         };
         try self.beginUnwind(.{ .exit = status }, frame.cleanup_base);
-        self.unwinds.items[self.unwinds.items.len - 1].signal_exit = signal;
+        const job = &self.unwinds.items[self.unwinds.items.len - 1];
+        job.signal_exit = signal;
+        job.after_outcome = after_outcome;
     }
 
     fn exitsWithError(self: *const Machine, job: Unwind) bool {
@@ -22797,7 +22803,7 @@ const Machine = struct {
                             if (self.decidedEntryOutcome()) |outcome| {
                                 if (!job.hook_return and status != 0) {
                                     if (!self.hook_escalated) try self.host.err.print("signal {s} hook ended cleanup with status {d}\n", .{ ir.hookSignalName(self.running_hook), status });
-                                    self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = status } };
+                                    if (!self.unwinds.items[outcome].after_outcome) self.unwinds.items[outcome].mode = .{ .halt = .{ .failure = status } };
                                     {
                                         const target = self.activeAction().?;
                                         try self.leaveForAction(target, .{ .interrupt_action = target });
@@ -23171,7 +23177,7 @@ const Machine = struct {
 
     fn decidedEntryOutcome(self: *const Machine) ?usize {
         for (self.unwinds.items, 0..) |job, index| {
-            if (job.owner == 0 and job.mode == .halt and job.failure == null and
+            if (job.owner == 0 and (job.mode == .halt or job.after_outcome) and
                 self.p.functions[self.frames.items[0].func].kind == .entry) return index;
         }
         return null;
