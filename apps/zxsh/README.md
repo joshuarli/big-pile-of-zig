@@ -398,8 +398,8 @@ and 8,192 items) and nothing is live at the end.
   A private `proc` or `stream` can receive a local cursor through a fixed
   `Stream[T]` parameter. A `for` loop or `yield @source` on that parameter
   requires the `error` effect. A wrapper shares the cursor with its caller.
-  Closing the wrapper after a pull also closes a producer or child process
-  it reads, while a file, folder or queue stream keeps its place.
+  Closing the wrapper after a pull also closes a producer it reads and a
+  child process it delegates to; any other stream keeps its place.
   A bound cursor can feed `collect()` to drain its remaining items.
   A saved `fs.children(...)` or `fs.dirs(...)` listing starts from its first
   entry each time it is read. The other host streams are live: a second read

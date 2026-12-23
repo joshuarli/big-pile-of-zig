@@ -26130,6 +26130,46 @@ test "a saved listing is read whole each time, and a live stream left early is c
         \\  Err(e) => { print ${e.message} } }
         \\
         , .stdout = "fs.walk stream was canceled\nfs.walk stream was canceled\n" },
+        // `take` in a loop pulls an item for each pass.
+        .{ .source =
+        \\stream count() [] -> Stream[Int] { print p1
+        \\  yield 1
+        \\  print p2
+        \\  yield 2 }
+        \\stream two(s: Stream[Str]) [fs, error] -> Stream[Str] { for x in s |> take(2) { yield x } }
+        \\let c = count()
+        \\for x in c |> take(2) { print "x$x" }
+        \\let s = p"f".lines()?
+        \\for x in s |> take(1) { print $x
+        \\  for y in s { print "in $y" } }
+        \\let t = p"f".lines()?
+        \\for x in two(t) { print $x
+        \\  break }
+        \\for x in t |> take(1) { print $x }
+        \\for x in t |> take(0) { print never }
+        \\
+        , .stdout = "p1\nx1\np2\nx2\none\nin two\none\ntwo\n" },
+        // Another reader reaching the end does not end this one.
+        .{ .source = "let s = [1, 2].to_queue()\nfor x in s { for y in s { print $y }\n  break }\nfor x in s { print never }\n", .stdout = "2\n", .canceled = "queue" },
+        .{ .source = "let s = fs.children(p\"d\", ordered: false)?\nlet a = s |> collect()\nfor x in s { print never }\n", .stdout = "", .canceled = "fs.children" },
+        .{ .source =
+        \\let q = [1, 2, 3, 4].to_queue()
+        \\for x in q |> par-map(jobs: 2) { |v| v } {
+        \\  for y in q { }
+        \\  print out
+        \\}
+        \\let s = fs.children(p"d")?
+        \\print ${[1, 2, 3] |> par-map(jobs: 2) { |n| [x for x in s].len() } |> collect() |> sum()}
+        \\
+        , .stdout = "out\nout\n6\n" },
+        .{ .source =
+        \\stream each_line(s: Stream[Str]) [process, error] -> Stream[Str] { for x in s { yield x } }
+        \\let s = run.stream --text sh -c "echo a; echo b"
+        \\for x in each_line(s) { print $x
+        \\  break }
+        \\for x in s { print $x }
+        \\
+        , .stdout = "a\nb\n" },
         .{ .source = "let s = fs.walk(p\"d\")?\nfor x in s { break }\nfor x in s { print never }\n", .stdout = "", .canceled = "fs.walk" },
         .{ .source = "let s = fs.files(p\".\")?\nlet a = s |> take(1) |> collect()\nfor x in s { print never }\n", .stdout = "", .canceled = "fs.walk" },
         .{ .source = "let s = fs.children(p\"d\", ordered: false)?\nfor x in s { break }\nfor x in s { print never }\n", .stdout = "", .canceled = "fs.children" },

@@ -137,7 +137,7 @@ pub const Op = enum(u16) {
     stream_open,
     /// a = parameter slot, b = target when supplied, c = target when omitted.
     stream_default,
-    /// Starts going over a stream until its scope ends: a = the cursor to pull,
+    /// Starts reading a stream until its scope ends: a = the cursor to pull,
     /// b = the stream, c = StreamReader. A saved listing starts from its
     /// beginning each time.
     stream_own,
@@ -630,9 +630,9 @@ pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes
 
 
 /// When leaving a live stream cancels it, so that another pull fails: a loop
-/// cancels one it leaves early, a comprehension also one whose pull failed, a
-/// pipeline stage any.
-pub const StreamReader = enum(u32) { loop, comprehension, stage };
+/// or a delegating `yield` cancels one it leaves early, a comprehension also
+/// one whose pull failed, a pipeline stage any.
+pub const StreamReader = enum(u32) { loop, delegate, comprehension, stage };
 
 pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, wait, wait_any, wait_ready, command, argv, detached };
 
