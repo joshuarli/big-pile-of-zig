@@ -16474,7 +16474,7 @@ test "test temporary helpers name and create resources like xsh" {
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const outcomes = try runScriptTests(arena,
         \\test temp_helpers { |ctx|
-        \\  assert ctx.core_dir == fs.cwd()?
+        \\  assert ctx.core_dir.resolve()? == fs.cwd()?
         \\  let a = test.temp_path(ctx)
         \\  let b = test.temp_path(ctx, name: "a/b:c")
         \\  let c = test.temp_dir(ctx, name: "dir")?

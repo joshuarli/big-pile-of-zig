@@ -33,6 +33,44 @@ test "zxsh retains child statuses when its parent ignored SIGCHLD" {
     try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
 }
 
+test "zxsht runs a renamed pair from a project whose tests sit in its top directory" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const io = testing.io;
+    const root = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    const zxsht = try std.Io.Dir.cwd().realPathFileAlloc(io, test_paths.zxsht, arena);
+    try std.Io.Dir.cwd().copyFile(zxsht, tmp.dir, "xsht", io, .{});
+    try tmp.dir.symLink(io, try std.Io.Dir.cwd().realPathFileAlloc(io, test_paths.zxsh, arena), "xsh", .{});
+    try tmp.dir.writeFile(io, .{ .sub_path = "xsht-config.ini", .data = "test_roots = .\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "one_test.xsh", .data =
+        \\test nested { |ctx|
+        \\  assert ctx.xsh_bin.name() == "xsh"
+        \\  assert ctx.file.display() == "./one_test.xsh"
+        \\  assert ctx.core_dir.resolve()? == fs.cwd()?.resolve()?
+        \\  let script = test.temp_file(ctx, contents: b"exit 7\n")?
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, ["xsh", script.display()]))?
+        \\  assert status.exited_with(7)
+        \\}
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "two.xsh", .data = "test unselected { |_| assert false }\n" });
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("TMPDIR", root);
+    var child = try process.Child.spawn(arena, io, .{
+        .argv = &.{ try std.fs.path.join(arena, &.{ root, "xsht" }), "test", "_test.xsh" },
+        .cwd = root,
+        .environ_map = &env,
+        .stdin = .ignore,
+    });
+    defer child.deinit(io);
+    const output = try child.output(arena, io, .{ .max_bytes = 4096, .timeout = .{ .duration = .{ .raw = .fromSeconds(10), .clock = .awake } } });
+    try testing.expect(!output.timed_out);
+    try testing.expectEqualStrings("running 1 tests\n./one_test.xsh::nested ... ok\ntest result: ok. 1 passed; 0 failed; 0 skipped\n", output.stdout);
+    try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
+}
+
 test "ordinary zxsh ignores observation variable paths without touching files" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

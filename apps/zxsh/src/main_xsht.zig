@@ -366,7 +366,9 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     if (coverage) return refuse(io, env, &err.interface, "`xsht test` text coverage is not supported by zxsh yet");
     if (progress) try findingTests(&err.interface);
     const project_filters: ?[]const []const u8 = if (exact_ids.items.len != 0) null else if (exact or files.items.len == 0) files.items else for (files.items) |path| {
-        if (!std.mem.eql(u8, std.fs.path.extension(path), ".xsh")) break files.items;
+        // A name that is no file is a filter, even one such as `_test.xsh`.
+        const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch break files.items;
+        if (stat.kind == .directory or !std.mem.eql(u8, std.fs.path.extension(path), ".xsh")) break files.items;
     } else null;
     if (exact_ids.items.len != 0) {
         if (exact or files.items.len != 0) {
@@ -397,8 +399,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     } else null;
     defer if (events) |writer| writer.file.close(io);
     const executable = std.process.executablePathAlloc(io, arena) catch "zxsht";
-    // Nested scripts run with the zxsh installed beside this zxsht.
-    const xsh_bin = try std.fs.path.join(arena, &.{ std.fs.path.dirname(executable) orelse ".", "zxsh" });
+    const xsh_bin = try interpreterBeside(arena, io, executable);
     // Only the outer ledger consumes this private request. Workers and
     // scripts must see the same environment as an ordinary test run.
     const frontier = events != null and stop_on_refusal and std.mem.eql(u8, env.get("ZXSH_FRONTIER_FAILURES") orelse "", "1");
@@ -536,6 +537,22 @@ fn hasListOption(args: []const [:0]const u8) bool {
 fn findingTests(err: *std.Io.Writer) !void {
     try err.writeAll("xsht: finding native test files\n");
     try err.flush();
+}
+
+/// The interpreter installed beside this tool, which runs nested scripts. A
+/// pair installed under other names keeps them one letter apart, as `zxsh`
+/// and `zxsht` are, so a tool called `xsht` runs the `xsh` beside it.
+fn interpreterBeside(arena: std.mem.Allocator, io: std.Io, executable: []const u8) error{OutOfMemory}![]const u8 {
+    const dir = std.fs.path.dirname(executable) orelse ".";
+    const standard = try std.fs.path.join(arena, &.{ dir, "zxsh" });
+    const own = std.fs.path.basename(executable);
+    if (own.len < 2 or !std.mem.endsWith(u8, own, "t")) return standard;
+    std.Io.Dir.cwd().access(io, standard, .{}) catch {
+        const renamed = try std.fs.path.join(arena, &.{ dir, own[0 .. own.len - 1] });
+        std.Io.Dir.cwd().access(io, renamed, .{}) catch return standard;
+        return renamed;
+    };
+    return standard;
 }
 
 fn selectedTestPaths(arena: std.mem.Allocator, io: std.Io, paths: []const []const u8, filters: []const []const u8, exact: bool) ![]const []const u8 {
@@ -2792,7 +2809,7 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
         .events = null,
         .executable = executable,
         .env = env,
-        .xsh_bin = try std.fs.path.join(arena, &.{ std.fs.path.dirname(executable) orelse ".", "zxsh" }),
+        .xsh_bin = try interpreterBeside(arena, io, executable),
         .temp_base = "",
         .test_limit = limit,
         .keep_temp = std.mem.eql(u8, args[3], "1"),
@@ -2822,12 +2839,12 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
         receiveAll(channel, &header) catch return 0;
         const root = try arena.alloc(u8, std.mem.readInt(u32, header[4..8], .little));
         receiveAll(channel, root) catch return 2;
-        try runAssigned(run, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, collect);
+        try runAssigned(run, path, program, std.mem.readInt(u32, header[0..4], .little), root, module_path, channel, collect);
     }
 }
 
 /// Runs one test in a supervised thread, as `zxsht test` once did in its own process.
-fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, collect: bool) !void {
+fn runAssigned(run: Run, path: []const u8, program: PreparedProgram, function: u32, temp_root: []const u8, module_path: ?[]const u8, channel: std.c.fd_t, collect: bool) !void {
     const name = program.ir.functions[function].name;
     const hits: []u8 = if (collect) try run.gpa.alloc(u8, zxsh.eval.TestCoverage.size(program.ir.code)) else &.{};
     defer if (collect) run.gpa.free(hits);
@@ -2862,6 +2879,7 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
         .compile_module = zxsh.prepareModule,
         .scripts = .{
             .xsh_bin = run.xsh_bin,
+            .test_file = path,
             .temp_root = temp_root,
             .module_path = module_path,
             .stop_on_refusal = run.stop_on_refusal,

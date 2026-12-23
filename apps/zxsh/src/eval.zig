@@ -410,6 +410,8 @@ pub const ScriptHost = struct {
     stop_on_refusal: bool = false,
     /// The zxsh that runs each nested script.
     xsh_bin: []const u8,
+    /// The test file as the runner was given it, when it was relative.
+    test_file: ?[]const u8 = null,
     /// Directory for generated scripts and the test's temporary files.
     temp_root: []const u8,
     /// XSH_MODULE_PATH for the test and nested scripts, before their own overrides.
@@ -19087,13 +19089,14 @@ const Machine = struct {
             const r = try self.heap.create(RecordObj);
             errdefer self.heap.destroy(r);
             r.* = .{ .refs = 1, .names = context, .values = try self.heap.alloc(Slot, context.len) };
+            const file = (if (self.host.scripts) |scripts| scripts.test_file else null) orelse self.host.source.path;
             for (context, r.values) |field, *value| {
                 value.* = if (std.mem.eql(u8, field.name, "file"))
-                    .{ .path = .{ .bytes = self.host.source.path, .obj = null } }
+                    .{ .path = .{ .bytes = file, .obj = null } }
                 else if (std.mem.eql(u8, field.name, "xsh_bin"))
                     .{ .path = .{ .bytes = if (self.host.scripts) |scripts| scripts.xsh_bin else self.host.executable, .obj = null } }
                 else if (std.mem.eql(u8, field.name, "core_dir"))
-                    .{ .path = .{ .bytes = try std.fs.path.resolve(self.arena, &.{ self.cwd, std.fs.path.dirname(std.fs.path.dirname(self.host.source.path) orelse ".") orelse "." }), .obj = null } }
+                    .{ .path = .{ .bytes = try testCoreDir(self.arena, self.cwd, file), .obj = null } }
                 else if (std.mem.eql(u8, field.name, "temp_root"))
                     .{ .path = .{ .bytes = if (self.host.scripts) |scripts| scripts.temp_root else "", .obj = null } }
                 else
@@ -19102,6 +19105,22 @@ const Machine = struct {
             self.stack.items[self.frames.items[0].base] = .{ .record = r };
         }
         _ = try self.drive();
+    }
+
+    /// The directory two levels above a test file as it was named, so a file
+    /// at the top of the working directory gives that directory.
+    fn testCoreDir(allocator: std.mem.Allocator, cwd: []const u8, file: []const u8) error{OutOfMemory}![]const u8 {
+        const dir = if (parentPath(file)) |parent| parentPath(parent) orelse "." else ".";
+        if (std.fs.path.isAbsolutePosix(dir)) return dir;
+        return std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ cwd, if (std.mem.endsWith(u8, cwd, "/")) "" else "/", dir });
+    }
+
+    /// The parent of `path` without looking at the file system: empty for a
+    /// single component, and none for the root and the empty path.
+    fn parentPath(path: []const u8) ?[]const u8 {
+        const trimmed = std.mem.trimEnd(u8, path, "/");
+        if (trimmed.len == 0) return null;
+        return std.fs.path.dirname(trimmed) orelse "";
     }
 
     fn crossedFailureCall(self: *const Machine, failure: Failure) bool {
