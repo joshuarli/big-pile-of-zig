@@ -51,6 +51,8 @@ pub fn build(b: *std.Build) !void {
         test_step.dependOn(&run.step);
     }
 
+    addSimulatedTests(b, target, optimize, zio.module("zio"), net, runner, filter, test_step, check_step);
+
     const contract_mod = b.createModule(.{
         .root_source_file = b.path("tests/xsh_contract.zig"),
         .target = target,
@@ -64,4 +66,64 @@ pub fn build(b: *std.Build) !void {
     contract_run.has_side_effects = true;
     if (filter) |value| contract_run.addArgs(&.{ "--filter", value });
     test_step.dependOn(&contract_run.step);
+}
+
+/// The runtime on Marionette's simulated network, once with this package's own
+/// sources and once with a planted defect that the same checks must catch.
+fn addSimulatedTests(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    zio: *std.Build.Module,
+    net: *std.Build.Module,
+    runner: std.Build.Step.Compile.TestRunner,
+    filter: ?[]const u8,
+    test_step: *std.Build.Step,
+    check_step: *std.Build.Step,
+) void {
+    const simulator = b.dependency("testingx", .{ .target = target, .optimize = optimize });
+
+    const plant = b.addRunArtifact(b.addExecutable(.{
+        .name = "apply-patch",
+        .root_module = b.createModule(.{
+            .root_source_file = simulator.path("marionette/apply_patch.zig"),
+            .target = b.graph.host,
+        }),
+    }));
+    plant.addFileArg(b.path("src/runtime.zig"));
+    plant.addFileArg(b.path("tests/defects/late-connection-leaks.patch"));
+
+    const defective = b.addWriteFiles();
+    _ = defective.addCopyDirectory(b.path("src"), "", .{ .exclude_extensions = &.{"runtime.zig"} });
+    _ = defective.addCopyFile(plant.addOutputFileArg("runtime.zig"), "runtime.zig");
+    const defective_net = b.createModule(.{
+        .root_source_file = defective.getDirectory().path(b, "root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "zio", .module = zio }},
+    });
+
+    for ([_]bool{ false, true }) |planted| {
+        const options = b.addOptions();
+        options.addOption(bool, "planted", planted);
+        const mod = b.createModule(.{
+            .root_source_file = b.path("tests/simulated_test.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "net", .module = if (planted) defective_net else net },
+                .{ .name = "marionette", .module = simulator.module("marionette") },
+            },
+        });
+        mod.addOptions("options", options);
+        const tests = b.addTest(.{
+            .name = if (planted) "simulated-defect" else "simulated",
+            .root_module = mod,
+            .test_runner = runner,
+        });
+        check_step.dependOn(&tests.step);
+        const run = b.addRunArtifact(tests);
+        if (filter) |value| run.addArgs(&.{ "--filter", value });
+        test_step.dependOn(&run.step);
+    }
 }
