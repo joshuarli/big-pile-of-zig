@@ -609,6 +609,10 @@ pub const shutdown = struct {
 /// second signal. The wait still ends only when the child is reaped.
 const Relay = struct {
     hook_owner: ?*Machine = null,
+    /// The parallel worker that waits. Its child ends as a canceled one does
+    /// once the stage has stopped.
+    worker: ?*const ParallelWorker = null,
+    abandoned: bool = false,
     io: std.Io,
     signal: u8 = 0,
     kill_at: std.Io.Clock.Timestamp = undefined,
@@ -629,7 +633,19 @@ const Relay = struct {
         const self: *Relay = @ptrCast(@alignCast(context));
         if (self.killed) return;
         const first = shutdown.primary.load(.acquire);
-        if (first == 0) return;
+        if (first == 0) {
+            const worker = self.worker orelse return;
+            if (!self.abandoned) {
+                if (!worker.stopped()) return;
+                self.abandoned = true;
+                self.kill_at = std.Io.Clock.Timestamp.now(self.io, .awake).addDuration(.{ .raw = grace, .clock = .awake });
+                _ = if (status.pgid != null) status.signalGroup(@intFromEnum(std.posix.SIG.TERM)) else status.signal(@intFromEnum(std.posix.SIG.TERM));
+            } else if (std.Io.Clock.Timestamp.untilNow(self.kill_at, self.io).raw.nanoseconds >= 0) {
+                status.sendGroupKill();
+                self.killed = true;
+            }
+            return;
+        }
         const escalated = shutdown.escalation.load(.acquire) != 0;
         if (self.hook_owner) |machine| if (!escalated) {
             if (machine.hook_frame != null) machine.forwardOverdueHook();
@@ -2744,6 +2760,9 @@ const ParallelStage = struct {
     output: []Slot,
     function: u32,
     span: u32,
+    /// A stop signal cancels the workers. Off in the cleanup and the hooks that
+    /// answer one.
+    stops_on_signal: bool = false,
     stop: ParallelStop = .{},
 };
 
@@ -2764,6 +2783,15 @@ const ParallelWorker = struct {
             }
         }
         return @intCast(code.len);
+    }
+
+    /// Whether this worker's stage, or one around it, has stopped.
+    fn stopped(self: *const ParallelWorker) bool {
+        var worker = self;
+        while (true) {
+            if (worker.stage.stop.canceled.load(.acquire)) return true;
+            worker = worker.stage.parent.parallel_worker orelse return false;
+        }
     }
 
     fn completingClaim(self: *ParallelWorker, pc: u32) bool {
@@ -2937,19 +2965,20 @@ const WorkList = struct {
         };
         item.snapshot = .{ .arena = arena, .heap = arena, .host = parent.host, .p = parent.p };
         const snapshot = &item.snapshot;
-        snapshot.initialized = try arena.dupe(bool, parent.initialized);
-        snapshot.globals = try arena.alloc(Slot, parent.globals.len);
+        const owner = parent.globalOwner();
+        snapshot.initialized = try arena.dupe(bool, owner.initialized);
+        snapshot.globals = try arena.alloc(Slot, owner.globals.len);
         @memset(snapshot.globals, .none);
         const captures = parent.p.functions[work.function].worker_slots.?;
         const saved = try arena.alloc(Slot, slots.len);
         @memset(saved, .none);
-        for (parent.globals, 0..) |value, index| {
-            if (parent.initialized[index]) snapshot.globals[index] = try snapshot.captureForWork(parent, value, span);
+        for (owner.globals, 0..) |value, index| {
+            if (owner.initialized[index]) snapshot.globals[index] = try snapshot.captureForWork(parent, value, span);
         }
         for (parent.p.extra[captures.start + 1..captures.end()]) |slot| saved[slot] = try snapshot.captureForWork(parent, slots[slot], span);
         const source = try arena.alloc(Slot, 1);
         source[0] = try snapshot.captureForWork(parent, input, span);
-        item.stage = .{ .parent = snapshot, .slots = saved, .input = source, .output = &item.output, .function = work.function, .span = span, .first_index = work.dispatched };
+        item.stage = .{ .parent = snapshot, .slots = saved, .input = source, .output = &item.output, .function = work.function, .span = span, .first_index = work.dispatched, .stops_on_signal = parent.workersStopOnSignal() };
         item.thread = std.Thread.spawn(.{}, Item.run, .{item}) catch |err| {
             const message = try std.fmt.allocPrint(parent.arena, "could not start a par-map worker: {s}", .{@errorName(err)});
             return parent.fail(.{ .runtime_error = .{ .kind = "stream-jobs", .message = message, .span = span } });
@@ -4435,7 +4464,7 @@ const Machine = struct {
         const worker = &item.worker;
         try self.checkWithin();
         if (worker.failure) |err| {
-            if (worker.machine.shutdown_handled and self.shutdownRequested()) return error.ShutdownPending;
+            try self.answerWorkerShutdown(worker);
             if (err != error.Failed) return err;
             const failure = worker.machine.failure.?;
             if (failure == .dynamic_unsupported) return self.fail(.{ .dynamic_unsupported = .{
@@ -4530,7 +4559,7 @@ const Machine = struct {
         const output = try self.heap.alloc(Slot, input.len);
         defer self.heap.free(output);
         @memset(output, .none);
-        var stage: ParallelStage = .{ .parent = self, .slots = slots, .input = input, .output = output, .function = inst.d, .span = inst.span };
+        var stage: ParallelStage = .{ .parent = self, .slots = slots, .input = input, .output = output, .function = inst.d, .span = inst.span, .stops_on_signal = self.workersStopOnSignal() };
         if (self.host.trace) |trace| {
             const buffer = try self.heap.alloc(?ParallelStage.Job, @min(input.len, trace.limit));
             @memset(buffer, null);
@@ -4578,6 +4607,8 @@ const Machine = struct {
             return self.fail(.{ .runtime_error = .{ .kind = "stream-jobs", .message = message, .span = inst.span } });
         }
         try self.checkWithin();
+        // Workers that stopped with a stage around this one left no output.
+        try self.checkWorkerStop();
         const shared_resources = self.shares_resources;
         self.shares_resources = count == 1;
         defer self.shares_resources = shared_resources;
@@ -4601,7 +4632,7 @@ const Machine = struct {
                 self.release(.{ .list = result });
                 return .{ .returned = .{ .value = transferred, .propagated = worker.propagated } };
             }
-            if (worker.failure != null and worker.machine.shutdown_handled and self.shutdownRequested()) return error.ShutdownPending;
+            if (worker.failure != null) try self.answerWorkerShutdown(worker);
             switch (worker.failure orelse continue) {
                 error.Failed => {
                     const failure = worker.machine.failure.?;
@@ -19363,6 +19394,8 @@ const Machine = struct {
     }
 
     fn captureWorkerFault(self: *Machine, worker: *const ParallelWorker, primary: Failure, identity: []const u8) error{OutOfMemory}!Failure {
+        // A stage inside this item already names the item that failed.
+        if (primary == .worker_fault) return .{ .worker_fault = try primary.worker_fault.copy(self.arena) };
         const fault = try self.arena.create(WorkerFault);
         fault.* = .{
             .failure = try WorkerFault.copyFailure(primary, self.arena),
@@ -22773,11 +22806,43 @@ const Machine = struct {
 
     fn checkWorkerStopAt(self: *Machine, pc: ?u32) error{Failed}!void {
         const worker = self.parallel_worker orelse return;
-        if (worker.canceled or !worker.stage.stop.canceled.load(.acquire)) return;
+        if (worker.canceled) return;
+        if (!worker.stopped()) {
+            // Only the script's own machine answers a stop signal, and it may be
+            // waiting for this stage, so a worker gives up its item here.
+            if (!worker.stage.stops_on_signal or !shutdown.requested() or self.shutdown_handled or self.inCleanup() or self.unwindingDeadline()) return;
+            self.shutdown_handled = true;
+            return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "a parallel worker was canceled by a signal", .span = worker.stage.span } });
+        }
         if (pc) |offset| if (self.frames.items.len == 1 and worker.completingClaim(offset)) return;
-        worker.canceled = true;
         const call_span = self.frames.items[self.frames.items.len - 1].call_span;
-        return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = if (call_span != ir.none) call_span else worker.stage.span } });
+        return self.abandonItem(worker, if (call_span != ir.none) call_span else worker.stage.span);
+    }
+
+    fn abandonItem(self: *Machine, worker: *ParallelWorker, span: u32) error{Failed} {
+        worker.canceled = true;
+        return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = span } });
+    }
+
+    /// The script's own machine answers the stop signal that canceled `worker`.
+    /// A worker around it is canceled with it.
+    fn answerWorkerShutdown(self: *Machine, worker: *const ParallelWorker) error{ShutdownPending}!void {
+        if (!worker.machine.shutdown_handled or !worker.stage.stops_on_signal) return;
+        if (self.parallel_worker != null) self.shutdown_handled = true;
+        if (self.shutdownRequested()) return error.ShutdownPending;
+    }
+
+    /// The machine that holds the globals this one reads: its own, or those
+    /// outside every parallel stage around it.
+    fn globalOwner(self: *const Machine) *const Machine {
+        var machine = self;
+        while (machine.parallel_worker) |worker| machine = worker.stage.parent;
+        return machine;
+    }
+
+    fn workersStopOnSignal(self: *const Machine) bool {
+        if (self.shutdown_handled or self.hook_frame != null or self.inCleanup() or self.unwindingDeadline()) return false;
+        return if (self.parallel_worker) |worker| worker.stage.stops_on_signal else true;
     }
 
     fn forwardOverdueHook(self: *Machine) void {
@@ -23970,7 +24035,7 @@ const Machine = struct {
                 .load_global => {
                     // Calls check their captures, so this holds unless the
                     // entry reads a global out of order.
-                    const owner = if (self.parallel_worker) |worker| worker.stage.parent else self;
+                    const owner = self.globalOwner();
                     if (!owner.initialized[inst.b]) return self.fail(.{ .uninitialized = .{ .global = inst.b, .span = inst.span } });
                     const value = owner.globals[inst.b];
                     self.store(&s[inst.a], if (self.parallel_worker != null) try self.transferSlot(value, inst.span) else share(value));
@@ -25814,7 +25879,7 @@ const Machine = struct {
             return self.fail(.{ .stack_overflow = .{ .span = span, .callee = target } });
         }
         const callee = self.p.functions[target];
-        const owner = if (self.parallel_worker) |worker| worker.stage.parent else self;
+        const owner = self.globalOwner();
         for (callee.requiredCaptures(self.p.captures)) |g| {
             if (!owner.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = span } });
         }
@@ -27867,7 +27932,7 @@ const Machine = struct {
             };
             if (plan_bounded) timeout = .{ .deadline = end };
         }
-        var relay: Relay = .{ .io = self.host.io, .hook_owner = self };
+        var relay: Relay = .{ .io = self.host.io, .hook_owner = self, .worker = self.parallel_worker };
         var result = child.exchange(self.host.gpa, self.host.io, if (values[4] == .bytes) values[4].bytes.bytes else "", .{
             .timeout = timeout,
             .checkpoint = relay.checkpoint(),
@@ -27883,6 +27948,7 @@ const Machine = struct {
             return;
         };
         defer result.deinit(self.host.gpa);
+        if (relay.abandoned) return self.abandonItem(self.parallel_worker.?, inst.span);
         if (capture_test_output) {
             try self.host.out.writeAll(result.stdout);
             try self.host.err.writeAll(result.stderr);
@@ -28560,7 +28626,7 @@ const Machine = struct {
         const scope = self.nearestWithin();
         const deadline = earlierDeadline(io, if (scope) |active| active.when else null, prior);
         const scope_first = if (scope) |active| prior == .none or active.when.compare(.lte, prior.deadline) else false;
-        var relay: Relay = .{ .io = io };
+        var relay: Relay = .{ .io = io, .worker = self.parallel_worker };
         const options: process.CollectOptions = .{
             .max_bytes = capture_limit,
             .timeout = deadline,
@@ -28570,6 +28636,7 @@ const Machine = struct {
         var captured = (if (input) |bytes| last.exchange(self.heap, io, bytes, options) else last.output(self.heap, io, options)) catch |err|
             return self.commandFailed(.{ .spawn = err }, stages[stages.len - 1].argv, inst.span);
         defer captured.deinit(self.heap);
+        if (relay.abandoned) return self.abandonItem(self.parallel_worker.?, inst.span);
         if (captured.stdout_truncated or captured.stderr_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured pipeline output exceeded the capture limit", .span = inst.span } });
         for (stages) |*stage| {
             if (captured.timed_out) break;
@@ -28577,6 +28644,7 @@ const Machine = struct {
                 captured.timed_out = true;
                 break;
             };
+            if (relay.abandoned) return self.abandonItem(self.parallel_worker.?, inst.span);
             if (stage.observation) |file| try self.notePreparationRefusal(file, stage.argv, inst.span);
         }
         if (relay.signal != 0) return self.commandCanceled(relay.signal, inst.span);
@@ -28823,7 +28891,7 @@ const Machine = struct {
         const prior = earlierDeadline(io, own, test_deadline);
         const deadline = earlierDeadline(io, if (scope) |active| active.when else null, prior);
         const scope_first = if (scope) |active| prior == .none or active.when.compare(.lte, prior.deadline) else false;
-        var relay: Relay = .{ .io = io, .hook_owner = self };
+        var relay: Relay = .{ .io = io, .hook_owner = self, .worker = self.parallel_worker };
         var captured: ?process.Output = null;
         defer if (captured) |*output| output.deinit(self.heap);
         const term: process.Term = if (capturing or stdin_bytes != null) term: {
@@ -28844,6 +28912,7 @@ const Machine = struct {
                 return self.commandFailed(.{ .spawn = err }, argv, inst.span);
             };
             const output = captured.?;
+            if (relay.abandoned) return self.abandonItem(self.parallel_worker.?, inst.span);
             if (relay.signal != 0 and !(scope_first and output.timed_out)) {
                 if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
                 return self.commandCanceled(relay.signal, inst.span);
@@ -28869,10 +28938,9 @@ const Machine = struct {
                 return self.commandFailed(.{ .spawn = err }, argv, inst.span);
             }) |term| break term;
             if (self.parallel_worker) |worker| {
-                if (worker.stage.stop.canceled.load(.acquire)) {
+                if (worker.stopped()) {
                     _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
-                    worker.canceled = true;
-                    return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = inst.span } });
+                    return self.abandonItem(worker, inst.span);
                 }
                 const signal = shutdown.primary.load(.acquire);
                 if (signal != 0) {
@@ -29787,6 +29855,13 @@ const Machine = struct {
         return frames[index].stream;
     }
 
+    /// Whether the innermost open frame is a stream's. A worker's frames are
+    /// gone by the time its failure is reported.
+    fn failedInProducer(self: *const Machine, worker: ?*const WorkerFault) bool {
+        const frames = self.frames.items;
+        return worker == null and frames.len != 0 and frames[frames.len - 1].stream != null;
+    }
+
     fn reportFailure(self: *Machine, w: *std.Io.Writer, failure: Failure, worker: ?*const WorkerFault) Error!void {
         const source = if (worker) |fault| fault.source else self.host.source;
         const crossed = if (worker) |fault| fault.crossed_call else self.crossedFailureCall(failure);
@@ -29987,7 +30062,7 @@ const Machine = struct {
                     const message = try self.contextMessage(trimmed, 0);
                     const ending = body[trimmed.len..];
                     const during_exit = if (self.activeAction()) |index| self.unwinds.items[index].mode == .exit else false;
-                    const in_producer = self.frames.items[self.frames.items.len - 1].stream != null;
+                    const in_producer = self.failedInProducer(worker);
                     if ((if (in_producer) self.streamFailureNeedsExcerpt() else crossed) or during_exit) {
                         try w.print("err[runtime.error]: {s}{s}", .{ message, ending });
                         try diag.excerpt(w, source, self.p.spans[a.span], "");
@@ -30002,7 +30077,7 @@ const Machine = struct {
                 var details: std.Io.Writer.Allocating = .init(self.arena);
                 try self.appendInvocation(&details, c.argv);
                 try details.writer.writeByte('\n');
-                const in_producer = self.frames.items[self.frames.items.len - 1].stream != null;
+                const in_producer = self.failedInProducer(worker);
                 const needs_excerpt = if (in_producer) self.streamFailureNeedsExcerpt() else crossed;
                 const exiting_proc = if (self.activeAction()) |index| blk: {
                     const job = self.unwinds.items[index];
@@ -30155,7 +30230,7 @@ const Machine = struct {
                     try self.reportRuntimeError(w, worker, e.kindName(), e.message, span);
                 } else {
                     const message = try self.contextMessage(e.message, 0);
-                    const in_producer = self.frames.items[self.frames.items.len - 1].stream != null;
+                    const in_producer = self.failedInProducer(worker);
                     const report_site = if (in_producer)
                         (if (self.streamFailureNeedsExcerpt()) e.span else null)
                     else

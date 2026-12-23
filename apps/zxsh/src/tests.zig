@@ -26206,6 +26206,177 @@ test "a stop signal ends the script even where its failure is caught" {
     }
 }
 
+test "a failure or a stop signal in one parallel job ends the others and their commands" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // The waiting command names itself, so the test can see that it is gone.
+    const wait = "sh -c r\"echo $$ >pid.new; mv pid.new pid; exec sleep 30\"";
+    const plan = "process.command_argv(\"sh\", [\"sh\", \"-c\", r\"echo $$ >pid.new; mv pid.new pid; exec sleep 30\"])";
+    const waits = [_][]const u8{
+        "run " ++ wait,
+        "let _ = run.text " ++ wait ++ "?",
+        "let _ = run.status " ++ wait,
+        "run " ++ wait ++ " | run cat",
+        "let _ = process.run(" ++ plan ++ ")?",
+        "let command = " ++ plan ++ "\n  let child = spawn command?\n  let _ = wait child?",
+        "let _ = [1, 2] |> par-map(jobs: 2) { |k| if k == 1 { run " ++ wait ++ " } else { time.sleep(30s) }; k } |> collect()",
+        "let _ = ([1, 2] |> par-map(jobs: 2) { |k| if k == 1 { run " ++ wait ++ " } else { time.sleep(30s) }; k } |> collect())[0] + 1",
+        "for _ in [1, 2] |> par-map(jobs: 2) { |k| if k == 1 { run " ++ wait ++ " } else { time.sleep(30s) }; k } { print \"row\" }",
+    };
+    const ready = "while !p\"pid\".exists()? { time.sleep(5ms) }";
+    const Stop = struct { act: []const u8, stderr: []const u8 = "" };
+    for (waits) |waiting| for ([_]Stop{
+        .{ .act = "run false", .stderr = "err: `false` exited 1\n" },
+        .{ .act = "assert n == 0", .stderr = "err: AssertionError.Failed: assertion failed: n == 0\n" },
+        .{ .act = "run sh -c r\"kill -TERM $PPID\"; time.sleep(30s)" },
+        .{ .act = "run sh -c r\"kill -INT $PPID\"; time.sleep(30s)" },
+    }) |stop| {
+        const source = try std.fmt.allocPrint(arena,
+            \\defer {{ print "cleanup" }}
+            \\let done = [1, 2, 3, 4] |> par-map(jobs: 2) {{ |n|
+            \\  if n == 2 {{ {s}; {s} }} else {{
+            \\  {s} }}
+            \\  n
+            \\}} |> collect()
+            \\print "continued"
+            \\
+        , .{ ready, stop.act, waiting });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
+        const started = std.Io.Clock.Timestamp.now(testing.io, .awake);
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expectEqualStrings("cleanup\n", ran.stdout);
+        if (stop.stderr.len == 0) try testing.expectEqualStrings("", ran.stderr) else try testing.expect(std.mem.startsWith(u8, ran.stderr, stop.stderr));
+        try testing.expect(std.Io.Clock.Timestamp.untilNow(started, testing.io).raw.nanoseconds < 20 * std.time.ns_per_s);
+        const pid = std.mem.trim(u8, try tmp.dir.readFileAlloc(testing.io, "pid", arena, .limited(32)), "\n");
+        try testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(testing.io, try std.fmt.allocPrint(arena, "/proc/{s}", .{pid}), .{}));
+        try tmp.dir.deleteFile(testing.io, "pid");
+    };
+    // Work that runs no command stops too, and what answers the signal still runs.
+    for ([_][2][]const u8{
+        .{ "let _ = [1, 2, 3, 4] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r\"kill -TERM $PPID\" }; time.sleep(30s); n } |> collect()\n", "" },
+        .{ "let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r\"kill -TERM $PPID\" }; while true { }; n } |> collect()\n", "" },
+        .{ "proc f() [process, error, io, time] {\n  defer { print ([1, 2, 3] |> par-map(jobs: 2) { |n| time.sleep(20ms); n } |> collect() |> count()) }\n  run sh -c r\"kill -TERM $PPID; sleep 30\"\n}\nf()\n", "3\n" },
+        .{ "on term [io, time, error] { print ([1, 2, 3] |> par-map(jobs: 2) { |n| time.sleep(20ms); n } |> collect() |> count()) }\nlet _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r\"kill -TERM $PPID\" }; time.sleep(30s); n } |> collect()\n", "3\n" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = try std.mem.concat(arena, u8, &.{ case[0], "print \"continued\"\n" }) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case[0], ran.stdout, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expectEqualStrings(case[1], ran.stdout);
+    }
+}
+
+test "every parallel job can fail at once, nested or not" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][2][]const u8{
+        .{ "run false; n", "err: `false` exited 1\n" },
+        .{ "assert n == 0; n", "err: AssertionError.Failed: assertion failed: n == 0\n" },
+        .{ "[1][n + 5]", "err: index-out-of-range: stream stage `par-map` item " },
+        .{ "error.fail(\"bad\")?; n", "err: validation: bad\n" },
+        .{ "outside[n]", "err: index-out-of-range: stream stage `par-map` item " },
+    }) |case| for ([_][]const u8{
+        "let _ = [1, 2, 3, 4] |> par-map(jobs: 4) { |n| BODY } |> collect()\n",
+        "for _ in [1, 2, 3, 4] |> par-map(jobs: 4) { |n| BODY } { print \"row\" }\n",
+        "let _ = [1, 2] |> par-map(jobs: 2) { |a| let q = [1, 2] |> par-map(jobs: 2) { |n| BODY } |> collect(); q.len() + a } |> collect()\n",
+    }) |form| {
+        const source = try std.mem.concat(arena, u8, &.{ "let outside = [1]\n", try std.mem.replaceOwned(u8, arena, form, "BODY", case[0]), "print \"continued\"\n" });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "fail.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "fail.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expectEqualStrings("", ran.stdout);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case[1]) != null);
+    };
+}
+
+test "nested parallel maps read globals and the locals around both" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let xs = [1, 2]
+        \\pure add(n: Int) -> Int { n + xs[0] }
+        \\proc deep(n: Int, s: Str) -> List[Str] {
+        \\  let ends = [s, "z"]
+        \\  [1, 2] |> par-map(jobs: 2) { |a|
+        \\    let r = [1, 2] |> par-map(jobs: 2) { |b|
+        \\      let t = [1, 2] |> par-map(jobs: 2) { |c| f"{n}{a}{b}{c}{ends[c - 1]}" } |> collect()
+        \\      t.join(",")
+        \\    } |> collect()
+        \\    r.join(";")
+        \\  } |> collect()
+        \\}
+        \\print (deep(7, "s").join("|"))
+        \\let sums = [1, 2] |> par-map(jobs: 2) { |n|
+        \\  var total = 0
+        \\  for x in [1, 2] |> par-map(jobs: 2) { |m| xs[m - 1] + add(m) + n } { total += x }
+        \\  total
+        \\} |> collect()
+        \\print (json.encode(sums)?)
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("7111s,7112z;7121s,7122z|7211s,7212z;7221s,7222z\n[10,12]\n", ran.stdout);
+}
+
+test "`?.` calls a built-in method where the receiver is present" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure words(on: Bool) -> List[Str]? { if on { return ["b", "a", "b"] }; null }
+        \\pure table(on: Bool) -> Map[Int]? { let m: Map[Int] = {a: 1}; if on { return m }; null }
+        \\for on in [true, false] {
+        \\  let set = words(on)?.to_set() ?? set.empty()
+        \\  let grown = table(on)?.set("b", 2)
+        \\  let pushed = words(on)?.push("c")
+        \\  let found = words(on)?.get(9)
+        \\  print (set.len()) (pushed?.len() ?? 0) (table(on)?.len() ?? 0) (grown?.len() ?? 0) (found is null)
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("2 4 1 2 false\n0 0 0 0 true\n", ran.stdout);
+    try expectFirstCode(state.allocator(), "let p: Path? = null\nlet w = p?.write(\"x\")\n", "zxsh.unsupported");
+}
+
+test "parallel jobs copy files and trees" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy.xsh", .data =
+        \\p"src/sub".mkdir()?
+        \\p"src/a".write("one")?
+        \\p"src/sub/b".write("two")?
+        \\let made = [1, 2, 3, 4] |> par-map(jobs: 3) { |n|
+        \\  let tree = fs.copy_tree(p"src", fp"t{n}")?
+        \\  let file = fs.copy_file(p"src/a", fp"f{n}")?
+        \\  let spare = fs.temp_sibling(fp"f{n}")?
+        \\  assert spare.name().starts_with(f".f{n}.") and !spare.exists()?
+        \\  [tree.files, tree.dirs, file.bytes]
+        \\} |> collect()?
+        \\print (json.encode(made)?)
+        \\for n in [1, 2, 3, 4] { print (fp"t{n}/sub/b".read_text()?) (fp"f{n}".read_text()?) }
+        \\
+    });
+    const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "copy.xsh" }, .cwd = .{ .dir = tmp.dir } });
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("[[2,2,3],[2,2,3],[2,2,3],[2,2,3]]\ntwo one\ntwo one\ntwo one\ntwo one\n", ran.stdout);
+}
+
 test "deferred work still runs and stops on a second signal after a caught stop" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
