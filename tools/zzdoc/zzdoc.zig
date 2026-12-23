@@ -1,6 +1,6 @@
 const std = @import("std");
 const assert = std.debug.assert;
-const zeit = @import("zeit.zig");
+const zeit = @import("zeit");
 
 pub fn generate(io: std.Io, allocator: std.mem.Allocator, environ: *const std.process.Environ.Map, writer: *std.Io.Writer, reader: *std.Io.Reader) !void {
     var parser = try Parser.init(io, allocator, writer, reader);
@@ -154,10 +154,9 @@ const Parser = struct {
             if (extra_2) |_| self.allocator.free(extra_2.?);
         }
 
-        const date = if (self.source_timestamp) |ts| blk: {
-            const days = zeit.daysSinceEpoch(ts);
-            break :blk zeit.civilFromDays(days);
-        } else zeit.now(self.io);
+        const timestamp = self.source_timestamp orelse
+            std.Io.Timestamp.now(self.io, .real).toSeconds();
+        const date = zeit.civilFromDays(zeit.daysSinceEpoch(timestamp));
 
         while (self.getCh()) |ch| {
             switch (ch) {
@@ -193,7 +192,7 @@ const Parser = struct {
                             name.items,
                             section.?,
                             @as(u32, @intCast(date.year)),
-                            @intFromEnum(date.month),
+                            @backingInt(date.month),
                             date.day,
                         },
                     );

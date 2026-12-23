@@ -40,6 +40,12 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("zzdoc.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zeit", .module = b.dependency("datetime", .{
+                .target = target,
+                .optimize = optimize,
+            }).module("zeit") },
+        },
     });
 
     const tests = b.addTest(.{
@@ -57,6 +63,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("main.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = &.{.{ .name = "zzdoc", .module = zzdoc_module }},
     });
     const exe = b.addExecutable(.{
         .name = "zzdoc",

@@ -1,5 +1,5 @@
 const std = @import("std");
-const zzdoc = @import("zzdoc.zig");
+const zzdoc = @import("zzdoc");
 
 /// With no arguments, renders scdoc from stdin to stdout like scdoc.
 /// With `<input-dir> <output-dir>`, renders every `*.scd` file in the input

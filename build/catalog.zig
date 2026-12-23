@@ -15,6 +15,8 @@ pub const Package = struct {
     bench: enum { none, portable, linux } = .none,
     has_fuzz: bool = false,
     no_options: bool = false,
+    /// Directory of the first-party sources, relative to the package root.
+    src: []const u8 = "src",
 };
 
 pub const packages = [_]Package{
@@ -76,6 +78,7 @@ pub const packages = [_]Package{
     .{ .name = "yaml", .dependency = "yaml", .module = "yaml" },
     .{ .name = "ziglint", .dependency = "ziglint", .tier = .tool },
     .{ .name = "zigdoc", .dependency = "zigdoc", .tier = .tool },
+    .{ .name = "zzdoc", .dependency = "zzdoc", .tier = .tool, .src = "." },
     .{ .name = "zxsh", .dependency = "zxsh", .tier = .app },
     .{ .name = "docgen", .dependency = "docgen", .module = "docgen", .tier = .tool },
     .{ .name = "zio", .dependency = "zio", .module = "zio", .tier = .support_vendor },

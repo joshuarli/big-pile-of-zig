@@ -350,9 +350,9 @@ pub fn build(b: *std.Build) void {
     lint_run.addArg("tests");
     for (catalog.packages) |pkg| {
         switch (pkg.tier) {
-            .library => lint_run.addArg(b.fmt("libs/{s}/src", .{pkg.name})),
-            .tool => lint_run.addArg(b.fmt("tools/{s}/src", .{pkg.name})),
-            .app => lint_run.addArg(b.fmt("apps/{s}/src", .{pkg.name})),
+            .library => lint_run.addArg(b.fmt("libs/{s}/{s}", .{ pkg.name, pkg.src })),
+            .tool => lint_run.addArg(b.fmt("tools/{s}/{s}", .{ pkg.name, pkg.src })),
+            .app => lint_run.addArg(b.fmt("apps/{s}/{s}", .{ pkg.name, pkg.src })),
             .support_vendor => {},
         }
     }
