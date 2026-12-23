@@ -1326,9 +1326,11 @@ callback `return` returns from its enclosing function. A callback that applies
 `?` to a failed Result propagates that error to the enclosing function. A
 failed item stops sibling commands and nested stages, and the stage returns
 once their cleanup is done. A stopped worker is told once: its deferred
-cleanup then runs to its end, commands and parallel work included. The pinned
-XSH skips that cleanup and reports each skipped action. A second stop signal
-ends parallel work in a hook or in cleanup too.
+cleanup that starts after that runs to its end, commands and parallel work
+included. The pinned XSH skips it and reports each skipped action. A stop
+signal ends the parallel map that a deferred action waits for, as in XSH. One
+that starts after the signal was answered, in a hook or in cleanup, ends only
+on a second signal.
 When several items fail independently, the earliest input index wins.
 An earlier reserved item can finish a straight-line arithmetic or indexing
 expression. Cancellation still takes effect before a new statement, a

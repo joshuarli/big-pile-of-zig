@@ -651,7 +651,7 @@ const Relay = struct {
         const escalated = shutdown.escalation.load(.acquire) != 0;
         if (self.hook_owner) |machine| if (!escalated) {
             if (machine.hook_frame != null) machine.forwardOverdueHook();
-            if (machine.shutdown_handled or machine.pendingHook() != null) return;
+            if (machine.shutdown_handled or machine.pendingHook() != null or machine.decidedEntryOutcome() != null) return;
         };
         if (self.signal == 0) {
             self.signal = first;
@@ -2103,6 +2103,9 @@ const WorkerFault = struct {
     /// The program source belongs to the parent for the duration of the run.
     source: Source,
     crossed_call: bool,
+    /// Whether one of those calls has no Result for the failure to become. A
+    /// stream has none either, but hands the failure to its reader.
+    plain_call: bool,
     in_action: bool,
     call_span: u32,
     assertion_body: []const u8 = "",
@@ -2694,7 +2697,7 @@ test "a claimed worker delayed past another failure stops at the first interrupt
         var results = [_]Slot{ .none, .none };
         var stage: ParallelStage = .{
             .parent = &parent, .slots = &.{}, .input = &.{ .{ .int = 0 }, .{ .int = 0 } },
-            .output = &results, .function = inst.d, .span = inst.span, .outer = null, .stops_on_signal = false, .signal_answered = false,
+            .output = &results, .function = inst.d, .span = inst.span, .outer = null, .signal_answered = true,
         };
         try testing.expectEqual(@as(?usize, 0), stage.stop.claim(2));
         try testing.expectEqual(@as(?usize, 1), stage.stop.claim(2));
@@ -2769,7 +2772,7 @@ test "archive checkpoints retain worker stop and inherited deadline through clea
             .source = try Source.init(memory, "archive.xsh", ""), .args = &.{}, .executable = "zxsh",
         },
     };
-    var stage: ParallelStage = .{ .parent = &machine, .slots = &.{}, .input = &.{}, .output = &.{}, .function = 0, .span = 0, .outer = null, .stops_on_signal = false, .signal_answered = false };
+    var stage: ParallelStage = .{ .parent = &machine, .slots = &.{}, .input = &.{}, .output = &.{}, .function = 0, .span = 0, .outer = null, .signal_answered = true };
     var worker: ParallelWorker = .{ .stage = &stage, .machine = machine, .arena = .init(memory), .environment = .{ .base = &env } };
     defer worker.arena.deinit();
     worker.machine.parallel_worker = &worker;
@@ -2827,11 +2830,8 @@ const ParallelStage = struct {
     /// None where that worker had already been stopped: what its cleanup starts
     /// runs to its end.
     outer: ?*const ParallelWorker,
-    /// A stop signal cancels the workers. Off in the cleanup and the hooks that
-    /// answer one.
-    stops_on_signal: bool,
-    /// The signal was answered before this stage started, or can no longer
-    /// change how the script ended, so only a second one ends its commands.
+    /// The stage started after a stop signal was answered, or after the script's
+    /// outcome was decided, so only a second signal cancels its workers.
     signal_answered: bool,
     stop: ParallelStop = .{},
 };
@@ -2857,9 +2857,9 @@ const ParallelWorker = struct {
 
     /// Whether this worker must still give up its item because its stage, or
     /// one around it, has stopped. It is told once, as XSH does, so the cleanup
-    /// that follows runs to its end.
+    /// that follows runs to its end. A signal it answered tells it as well.
     fn stopped(self: *const ParallelWorker) bool {
-        if (self.canceled) return false;
+        if (self.canceled or self.machine.shutdown_handled) return false;
         var worker = self;
         while (true) {
             if (worker.stage.stop.canceled.load(.acquire)) return true;
@@ -2988,6 +2988,9 @@ const WorkList = struct {
     first: ?*Item = null,
     last: ?*Item = null,
     stopped: bool = false,
+    /// A callback returned from the enclosing function, so the items that still
+    /// run finish as those of a List do.
+    finishes: bool = false,
 
     const io = ParallelAllocator.sync_io;
     const Item = struct {
@@ -3065,7 +3068,7 @@ const WorkList = struct {
         for (parent.p.extra[captures.start + 1..captures.end()]) |slot| saved[slot] = try snapshot.captureForWork(parent, slots[slot], span);
         const source = try arena.alloc(Slot, 1);
         source[0] = try snapshot.captureForWork(parent, input, span);
-        item.stage = .{ .parent = snapshot, .slots = saved, .input = source, .output = &item.output, .function = work.function, .span = span, .first_index = work.dispatched, .outer = parent.workerAroundStage(), .stops_on_signal = parent.workersStopOnSignal(), .signal_answered = parent.answeredSignal() };
+        item.stage = .{ .parent = snapshot, .slots = saved, .input = source, .output = &item.output, .function = work.function, .span = span, .first_index = work.dispatched, .outer = parent.workerAroundStage(), .signal_answered = parent.answeredSignal() };
         item.thread = std.Thread.spawn(.{}, Item.run, .{item}) catch |err| {
             const message = try std.fmt.allocPrint(parent.arena, "could not start a par-map worker: {s}", .{@errorName(err)});
             return parent.fail(.{ .runtime_error = .{ .kind = "stream-jobs", .message = message, .span = span } });
@@ -3087,7 +3090,7 @@ const WorkList = struct {
     }
 
     fn close(work: *WorkList, parent: *Machine) void {
-        for (work.running.items) |item| item.stage.stop.canceled.store(true, .release);
+        if (!work.finishes) for (work.running.items) |item| item.stage.stop.canceled.store(true, .release);
         for (work.running.items) |item| {
             item.thread.join();
             item.keepOutput(parent);
@@ -4581,7 +4584,10 @@ const Machine = struct {
         }
         self.exporting = true;
         defer self.exporting = false;
-        if (worker.control) |value| return .{ .returned = .{ .value = try self.transferSlot(value, inst.span), .propagated = worker.propagated } };
+        if (worker.control) |value| {
+            work.finishes = !worker.propagated and value != .result_fail;
+            return .{ .returned = .{ .value = try self.transferSlot(value, inst.span), .propagated = worker.propagated } };
+        }
         return .{ .item = try self.transferSlot(item.output[0], inst.span) };
     }
 
@@ -4663,7 +4669,7 @@ const Machine = struct {
         const output = try self.heap.alloc(Slot, input.len);
         defer self.heap.free(output);
         @memset(output, .none);
-        var stage: ParallelStage = .{ .parent = self, .slots = slots, .input = input, .output = output, .function = inst.d, .span = inst.span, .outer = self.workerAroundStage(), .stops_on_signal = self.workersStopOnSignal(), .signal_answered = self.answeredSignal() };
+        var stage: ParallelStage = .{ .parent = self, .slots = slots, .input = input, .output = output, .function = inst.d, .span = inst.span, .outer = self.workerAroundStage(), .signal_answered = self.answeredSignal() };
         if (self.host.trace) |trace| {
             const buffer = try self.heap.alloc(?ParallelStage.Job, @min(input.len, trace.limit));
             @memset(buffer, null);
@@ -18791,11 +18797,13 @@ const Machine = struct {
 
     fn catchesImplicitFailure(self: *const Machine, frame: Frame, recovery: Recovery, failure: Failure) bool {
         if (!recovery.retry) return true;
+        if (failure == .worker_fault) return self.catchesImplicitFailure(frame, recovery, failure.worker_fault.failure);
         if (failure == .result_failure or failure == .rendered) return true;
         const function = self.p.functions[frame.func];
         const ty = self.p.slot_types[function.slots.start + recovery.slot];
         const view: ir.types.View = .{ .descs = self.p.types };
         if (view.desc(ty) == .result) return true;
+        if (failure == .assertion) return view.observesAssertionFailure(ty);
         return (failure == .command or failure == .process) and view.isProcessResult(ty);
     }
 
@@ -19471,9 +19479,18 @@ const Machine = struct {
     }
 
     fn crossedFailureCall(self: *const Machine, failure: Failure) bool {
+        return self.crossesCall(failure, true);
+    }
+
+    fn crossedPlainCall(self: *const Machine, failure: Failure) bool {
+        return self.crossesCall(failure, false);
+    }
+
+    fn crossesCall(self: *const Machine, failure: Failure, streams: bool) bool {
         const view: ir.types.View = .{ .descs = self.p.types };
         for (self.frames.items[@min(1, self.frames.items.len)..]) |frame| {
             const f = self.p.functions[frame.func];
+            if (!streams and f.kind == .stream) continue;
             if (failure == .command and view.desc(f.ret) == .typed_result) continue;
             if (frame.ret_slot != ir.none and !frame.completes_as_result and !view.observesFailure(f.ret)) return true;
         }
@@ -19502,14 +19519,29 @@ const Machine = struct {
     }
 
     fn captureWorkerFault(self: *Machine, worker: *const ParallelWorker, primary: Failure, identity: []const u8) error{OutOfMemory}!Failure {
-        // A stage inside this item already names the item that failed.
-        if (primary == .worker_fault) return .{ .worker_fault = try primary.worker_fault.copy(self.arena) };
+        if (primary == .worker_fault) {
+            const inner = primary.worker_fault;
+            const crossed = self.crossedFailureCall(inner.failure);
+            const in_action = self.activeAction() != null;
+            // A stage inside this item can already name the item that failed.
+            // Otherwise this item is the one that a call or a deferred action
+            // failed in.
+            if (inner.namesItem() or (!crossed and !in_action)) return .{ .worker_fault = try inner.copy(self.arena) };
+            var outer = inner.*;
+            outer.item = worker.stage.first_index + worker.index;
+            outer.crossed_call = crossed;
+            outer.plain_call = self.crossedPlainCall(inner.failure);
+            outer.in_action = in_action;
+            outer.call_span = self.frames.items[self.frames.items.len - 1].call_span;
+            return .{ .worker_fault = try outer.copy(self.arena) };
+        }
         const fault = try self.arena.create(WorkerFault);
         fault.* = .{
             .failure = try WorkerFault.copyFailure(primary, self.arena),
             .item = worker.stage.first_index + worker.index,
             .source = self.host.source,
             .crossed_call = self.crossedFailureCall(primary),
+            .plain_call = self.crossedPlainCall(primary),
             .in_action = self.activeAction() != null,
             .call_span = self.frames.items[self.frames.items.len - 1].call_span,
             .identity = identity,
@@ -19679,13 +19711,13 @@ const Machine = struct {
                 if (frame.observes_result) break :observer frame.cleanup_base;
                 // A plain call has no Result for its caller to observe. An explicit
                 // recovery scope can still catch the failure after cleanup.
-                if ((primary == .result_failure or primary == .assertion or primary == .propagated) and self.plainFailureBoundary(frame)) break :observer null;
+                if ((primary == .result_failure or primary == .assertion or primary == .propagated or primary == .worker_fault) and self.plainFailureBoundary(frame)) break :observer null;
             }
             break :observer null;
         };
         const observed_error: ?RecoverableError = if (observer) |base| switch (primary) {
             // A plain call inside the item has no Result for the caller to observe.
-            .worker_fault => |fault| if (fault.crossed_call) null else try self.recoverWorkerFailure(fault, base),
+            .worker_fault => |fault| if (fault.plain_call) null else try self.recoverWorkerFailure(fault, base),
             .command, .process, .stream_exit => if (self.returnsResult(self.frames.items[self.frames.items.len - 1]))
                 if (recovery == observer) recoverable else try self.captureProcessFailure(primary, base)
             else
@@ -22938,6 +22970,7 @@ const Machine = struct {
         }
         while (true) {
             if (self.shutdownRequested() or self.secondSignalPending() or self.stopsWaiting()) return;
+            if (self.cleanupShutdownPending() and shutdown.escalated()) return;
             if (self.hook_frame != null) self.forwardOverdueHook();
             if (self.cleanupShutdownPending() and self.pendingHook() != null and !self.propagatingInterruptedPlan()) {
                 frame.pc -= 1;
@@ -23019,18 +23052,27 @@ const Machine = struct {
     fn signalEndsJob(self: *const Machine) bool {
         const worker = self.parallel_worker orelse return false;
         if (!shutdown.requested() or self.shutdown_handled) return false;
-        return shutdown.escalated() or (worker.stage.stops_on_signal and !self.inCleanup() and !self.unwindingDeadline());
+        return shutdown.escalated() or (!worker.stage.signal_answered and !self.inCleanup() and !self.unwindingDeadline());
     }
 
     /// The script's own machine answers the stop signal that canceled `worker`.
     /// A worker around it is canceled with it.
     fn answerWorkerShutdown(self: *Machine, worker: *const ParallelWorker) error{ShutdownPending}!void {
-        if (!worker.machine.shutdown_handled) return;
-        // The hook or the cleanup that waited for the worker ends too.
-        if (shutdown.escalated() and self.inCleanup()) self.shutdown_handled = true;
-        if (!worker.stage.stops_on_signal) return;
+        if (worker.machine.shutdown_handled) try self.leaveForSignal();
+    }
+
+    /// A stop signal ended the current instruction before it stored its value,
+    /// so the statements after it must not run. A deferred action ends here and
+    /// the later ones follow. Returns where only the caller's failure can stop
+    /// this machine.
+    fn leaveForSignal(self: *Machine) error{ShutdownPending}!void {
         if (self.parallel_worker != null) self.shutdown_handled = true;
-        if (self.shutdownRequested()) return error.ShutdownPending;
+        if (self.hook_frame != null) {
+            if (shutdown.escalated() and !self.hook_escalated) return error.ShutdownPending;
+        } else if (self.activeAction()) |action| {
+            self.unwinds.items[action].interrupted = true;
+            return error.ShutdownPending;
+        } else if (self.shutdownRequested()) return error.ShutdownPending;
     }
 
     /// The worker whose stop also stops the stage this machine starts now.
@@ -23052,11 +23094,6 @@ const Machine = struct {
         var machine = self;
         while (machine.parallel_worker) |worker| machine = worker.stage.parent;
         return machine;
-    }
-
-    fn workersStopOnSignal(self: *const Machine) bool {
-        if (self.shutdown_handled or self.hook_frame != null or self.inCleanup() or self.unwindingDeadline()) return false;
-        return if (self.parallel_worker) |worker| worker.stage.stops_on_signal else true;
     }
 
     fn forwardOverdueHook(self: *Machine) void {
@@ -29192,7 +29229,7 @@ const Machine = struct {
                     const signal = shutdown.primary.load(.acquire);
                     _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                     if (started) |start| try self.traceCancellation(start, target, inst.span, signal);
-                    if (unchecked_status) return;
+                    if (unchecked_status) try self.leaveForSignal();
                     return self.commandCanceled(signal, inst.span);
                 }
                 if (deadline == .none or !deadlineReached(io, deadline.deadline)) continue;
@@ -29201,7 +29238,7 @@ const Machine = struct {
             if (relay.signal != 0) {
                 _ = child.killGroup(io) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                 if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
-                if (unchecked_status) return;
+                if (unchecked_status) try self.leaveForSignal();
                 return self.commandCanceled(relay.signal, inst.span);
             }
             if (deadlineReached(io, own)) {
@@ -29218,7 +29255,7 @@ const Machine = struct {
         };
         if (relay.signal != 0) {
             if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
-            if (unchecked_status) return;
+            if (unchecked_status) try self.leaveForSignal();
             return self.commandCanceled(relay.signal, inst.span);
         }
         if (child.status.isLost()) return self.lostCommand(inst.span);
