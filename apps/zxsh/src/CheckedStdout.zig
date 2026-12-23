@@ -30,16 +30,21 @@ fn flush(writer: *std.Io.Writer) std.Io.Writer.Error!void {
 pub fn flushChecked(self: *Output) ?std.posix.E {
     defer self.pending.clearRetainingCapacity();
     if (self.absent and self.pending.items.len != 0) return .BADF;
+    return writeDescriptor(1, self.pending.items);
+}
+
+/// Writes all of `bytes` to a standard stream, past anything buffered for it.
+pub fn writeDescriptor(fd: std.c.fd_t, bytes: []const u8) ?std.posix.E {
     var offset: usize = 0;
-    while (offset < self.pending.items.len) {
-        const remaining = self.pending.items[offset..];
-        const written = std.c.write(1, remaining.ptr, remaining.len);
+    while (offset < bytes.len) {
+        const remaining = bytes[offset..];
+        const written = std.c.write(fd, remaining.ptr, remaining.len);
         const errno = std.c.errno(written);
         switch (errno) {
             .SUCCESS => if (written == 0) return .IO else { offset += @intCast(written); },
             .INTR => continue,
             .AGAIN => {
-                var pollfds = [_]std.posix.pollfd{.{ .fd = 1, .events = std.posix.POLL.OUT }};
+                var pollfds = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.OUT }};
                 while (true) {
                     const status = std.c.poll(&pollfds, 1, -1);
                     const poll_error = std.c.errno(status);

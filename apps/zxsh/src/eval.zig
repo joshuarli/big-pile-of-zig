@@ -4253,6 +4253,32 @@ const Machine = struct {
         };
     }
 
+    /// Whether this machine's output waits for a parallel stage to finish.
+    fn buffersWorkerOutput(self: *const Machine) bool {
+        const output = self.host.checked_stdout orelse return false;
+        return self.host.out != &output.interface;
+    }
+
+    /// `print --flush` in a parallel callback shows its line at once, ahead of
+    /// the lines that wait for the stage to finish.
+    fn printPastWorkerOutput(self: *Machine, fd: std.c.fd_t, slots: []const Slot, args: []const u32) Error!void {
+        var line: std.ArrayList(u8) = .empty;
+        defer line.deinit(self.heap);
+        for (args, 0..) |arg, i| {
+            if (i != 0) try line.append(self.heap, ' ');
+            try line.appendSlice(self.heap, slots[arg].str.bytes);
+        }
+        try line.append(self.heap, '\n');
+        const io = ParallelAllocator.sync_io;
+        flushed_line_lock.lockUncancelable(io);
+        defer flushed_line_lock.unlock(io);
+        // A stream that cannot be written fails later, with the buffered output.
+        _ = @import("CheckedStdout.zig").writeDescriptor(fd, line.items);
+    }
+
+    /// Keeps lines that parallel callbacks print at once whole.
+    var flushed_line_lock: std.Io.Mutex = .init;
+
     fn adoptWorkerOutput(self: *Machine, workers: []ParallelWorker) Error!void {
         for (workers) |*worker| try self.host.out.writeAll(worker.output.written());
         for (workers) |*worker| try self.host.err.writeAll(worker.diagnostics.written());
@@ -24641,12 +24667,16 @@ const Machine = struct {
                         for (words, args) |*word, arg| word.* = s[arg].str.bytes;
                         break :start try trace.child("core.call", name, api, self.host.source, at, self.traceParent(), .{ .core = words });
                     } else null else null;
-                    for (args, 0..) |arg, i| {
-                        if (i != 0) try w.writeByte(' ');
-                        try w.writeAll(s[arg].str.bytes);
+                    if (inst.c == 1 and self.buffersWorkerOutput()) {
+                        try self.printPastWorkerOutput(if (inst.a == 0) 1 else 2, s, args);
+                    } else {
+                        for (args, 0..) |arg, i| {
+                            if (i != 0) try w.writeByte(' ');
+                            try w.writeAll(s[arg].str.bytes);
+                        }
+                        try w.writeByte('\n');
+                        if (inst.c == 1) try w.flush();
                     }
-                    try w.writeByte('\n');
-                    if (inst.c == 1) try w.flush();
                     if (started) |start| {
                         try self.host.trace.?.finish("core.result", name, api, self.host.source, span.?, start, .none, name);
                     }

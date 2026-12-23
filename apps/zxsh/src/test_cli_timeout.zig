@@ -71,6 +71,34 @@ test "zxsht runs a renamed pair from a project whose tests sit in its top direct
     try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
 }
 
+test "print --flush in a parallel callback shows its line ahead of buffered output" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const io = testing.io;
+    const root = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    const zxsh = try std.Io.Dir.cwd().realPathFileAlloc(io, test_paths.zxsh, arena);
+    try tmp.dir.writeFile(io, .{ .sub_path = "script.xsh", .data =
+        \\print "before"
+        \\let counted = [1, 2] |> par-map(jobs: 2) { |n|
+        \\  if n == 1 {
+        \\    print "held"
+        \\    print --flush "shown"
+        \\    run sh -c "echo child"
+        \\  }
+        \\  n
+        \\} |> collect
+        \\print ${counted.len()}
+    });
+    var child = try process.Child.spawn(arena, io, .{ .argv = &.{ zxsh, "script.xsh" }, .cwd = root, .stdin = .ignore });
+    defer child.deinit(io);
+    const output = try child.output(arena, io, .{ .max_bytes = 4096, .timeout = .{ .duration = .{ .raw = .fromSeconds(10), .clock = .awake } } });
+    try testing.expect(!output.timed_out);
+    try testing.expectEqualStrings("shown\nchild\nbefore\nheld\n2\n", output.stdout);
+}
+
 test "ordinary zxsh ignores observation variable paths without touching files" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
