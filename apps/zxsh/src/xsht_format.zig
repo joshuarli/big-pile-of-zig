@@ -63,7 +63,215 @@ fn hiddenNames(arena: std.mem.Allocator, source: zxsh.Source) ![]const HiddenNam
     return names.toOwnedSlice(arena);
 }
 
+/// Null when some syntax has no layout here, and when the text laid out is not
+/// the program that was read or would be laid out differently again: a
+/// formatter must never change what a file does.
 pub fn format(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]const u8 {
+    const formatted = try layOut(arena, source, width) orelse return null;
+    if (desugar_expansion or std.mem.eql(u8, formatted, source.text[0..source.files[0].end])) return formatted;
+    const written: zxsh.Source = try .init(arena, source.files[0].path, formatted);
+    if (!try sameProgram(arena, source, written)) return null;
+    const again = try layOut(arena, written, width) orelse return null;
+    return if (std.mem.eql(u8, formatted, again)) formatted else null;
+}
+
+fn sameProgram(arena: std.mem.Allocator, source: zxsh.Source, written: zxsh.Source) !bool {
+    var diagnostics: zxsh.diag.List = .{ .arena = arena };
+    const before = try zxsh.parser.parseFile(arena, source, source.files[0], 0, &diagnostics);
+    const after = try zxsh.parser.parseFile(arena, written, written.files[0], 0, &diagnostics);
+    if (diagnostics.has()) return false;
+    // The tree leaves out some of what was written, such as the `..` of a
+    // record pattern, so the text must match as well.
+    const text = source.text[0..source.files[0].end];
+    if (!std.mem.eql(u8, try essentials(arena, text), try essentials(arena, written.text))) return false;
+    return (SameSyntax{ .a = source, .b = written }).equal([]const *ast.Stmt, before.stmts, after.stmts);
+}
+
+/// The characters of `text` that no layout may add, drop or move: all but line
+/// breaks and spaces, commas, semicolons, grouping parentheses, the order of an
+/// effect list and the spelling of string literals.
+fn essentials(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
+    var kept: std.ArrayList(u8) = .empty;
+    var at: usize = 0;
+    var spaced = true;
+    // Something not kept stands between the last kept character and this one.
+    var parted = true;
+    while (at < text.len) {
+        const c = text[at];
+        const continued = c == '\\' and at + 1 < text.len and text[at + 1] == '\n';
+        if (std.ascii.isWhitespace(c) or continued) {
+            spaced = true;
+            parted = true;
+            at += if (continued) 2 else 1;
+            continue;
+        }
+        const last = if (kept.items.len == 0) '\n' else kept.items[kept.items.len - 1];
+        if (c == '#' and (parted or last == '{' or last == '[')) {
+            const end = std.mem.indexOfScalarPos(u8, text, at, '\n') orelse text.len;
+            try kept.appendSlice(arena, std.mem.trimEnd(u8, text[at..end], " \t\r"));
+            try kept.append(arena, '\n');
+            at = end;
+            continue;
+        }
+        if (std.mem.indexOfScalar(u8, ",;()", c) != null) {
+            spaced = false;
+            parted = true;
+            at += 1;
+            continue;
+        }
+        // `a b` is not `ab`, and `run a ? == b` does not parse as `run a? == b`.
+        if ((spaced and c == '?' and !endsOperand(text[at + 1 ..])) or (parted and isWord(c) and isWord(last))) try kept.append(arena, ' ');
+        spaced = false;
+        parted = false;
+        if (c == '"') {
+            const literal = text[at..stringEnd(text, at)];
+            // A plain string may be written raw, and a command word that is only
+            // `"$name"` may be written `$name`.
+            if (isRaw(text, at)) {
+                kept.items.len -= 1;
+                if (std.mem.endsWith(u8, kept.items, " ")) kept.items.len -= 1;
+                try kept.append(arena, '"');
+            } else try kept.appendSlice(arena, variableOnly(literal) orelse "\"");
+            at += literal.len;
+            continue;
+        }
+        if (c == '[') if (effectList(text[at + 1 ..])) |found| {
+            var named = found.named.iterator();
+            try kept.append(arena, '[');
+            while (named.next()) |effect| try kept.print(arena, "{s} ", .{@tagName(effect)});
+            try kept.append(arena, ']');
+            at += found.len + 2;
+            continue;
+        };
+        // A postfix `if` is written `when`.
+        if (std.mem.startsWith(u8, text[at..], "when") and (at == 0 or !isWord(text[at - 1])) and (at + 4 == text.len or !isWord(text[at + 4]))) {
+            try kept.appendSlice(arena, "if");
+            at += 4;
+            continue;
+        }
+        try kept.append(arena, c);
+        at += 1;
+    }
+    return kept.items;
+}
+
+/// The effects that `text` names before its first `]`, when it names nothing else.
+fn effectList(text: []const u8) ?struct { named: std.EnumSet(ast.Effect), len: usize } {
+    const len = std.mem.indexOfScalar(u8, text, ']') orelse return null;
+    var named: std.EnumSet(ast.Effect) = .empty;
+    var words = std.mem.tokenizeAny(u8, text[0..len], ", \t\r\n");
+    while (words.next()) |word| named.insert(std.meta.stringToEnum(ast.Effect, word) orelse return null);
+    return .{ .named = named, .len = len };
+}
+
+/// Whether nothing on the line continues the operand that ends before `rest`.
+fn endsOperand(rest: []const u8) bool {
+    const next = std.mem.trimStart(u8, rest, " \t\r");
+    return next.len == 0 or std.mem.indexOfScalar(u8, "\n#,;)]}?", next[0]) != null;
+}
+
+fn stringEnd(text: []const u8, start: usize) usize {
+    const quote: []const u8 = if (std.mem.startsWith(u8, text[start..], "\"\"\"")) "\"\"\"" else "\"";
+    const raw = isRaw(text, start);
+    var at = start + quote.len;
+    while (at < text.len) {
+        if (std.mem.startsWith(u8, text[at..], quote)) return at + quote.len;
+        at += if (text[at] == '\\' and !raw) 2 else 1;
+    }
+    return text.len;
+}
+
+fn isRaw(text: []const u8, quote: usize) bool {
+    return quote > 0 and text[quote - 1] == 'r' and (quote == 1 or !isWord(text[quote - 2]));
+}
+
+/// `$row.name` for the literal `"$row.name"`.
+fn variableOnly(literal: []const u8) ?[]const u8 {
+    if (literal.len < 4 or literal[1] != '$' or std.ascii.isDigit(literal[2])) return null;
+    const text = literal[1 .. literal.len - 1];
+    for (text[1..]) |c| if (!isWord(c) and c != '.') return null;
+    return text;
+}
+
+fn isWord(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_';
+}
+
+/// Compares two syntax trees by everything but where things stand.
+const SameSyntax = struct {
+    a: zxsh.Source,
+    b: zxsh.Source,
+
+    fn equal(self: SameSyntax, comptime T: type, a: T, b: T) bool {
+        // Some patterns keep a name only as its span; longer spans hold layout.
+        if (T == Span) {
+            const x = self.a.slice(a);
+            const y = self.b.slice(b);
+            return !(isName(x) or isName(y)) or std.mem.eql(u8, x, y);
+        }
+        if (T == *ast.Expr or T == *const ast.Expr) {
+            const x = withoutParens(a);
+            const y = withoutParens(b);
+            return self.equal(ast.Expr.Kind, x.kind, y.kind) and
+                self.equal(?ast.WaitUntilSugar, x.wait_until, y.wait_until) and
+                x.stage_spread_parameter == y.stage_spread_parameter;
+        }
+        if (T == []const ast.Effect) return std.EnumSet(ast.Effect).initMany(a).eql(.initMany(b));
+        if (T == ast.Word) {
+            // `bare` only tells how a word of plain text was quoted.
+            const plain = for (a.parts) |part| {
+                if (part == .value) break false;
+            } else true;
+            return (!plain or a.bare == b.bare) and a.splice == b.splice and self.equal([]const ast.WordPart, a.parts, b.parts);
+        }
+        switch (@typeInfo(T)) {
+            .pointer => |pointer| {
+                if (pointer.size != .slice) return self.equal(pointer.child, a.*, b.*);
+                if (pointer.child == u8) return std.mem.eql(u8, a, b);
+                if (a.len != b.len) return false;
+                for (a, b) |x, y| if (!self.equal(pointer.child, x, y)) return false;
+                return true;
+            },
+            .optional => |optional| {
+                if (a == null or b == null) return a == null and b == null;
+                return self.equal(optional.child, a.?, b.?);
+            },
+            .array => |array| {
+                for (a, b) |x, y| if (!self.equal(array.child, x, y)) return false;
+                return true;
+            },
+            .@"struct" => |info| {
+                inline for (info.field_names) |name| {
+                    if (!self.equal(@FieldType(T, name), @field(a, name), @field(b, name))) return false;
+                }
+                return true;
+            },
+            .@"union" => |info| {
+                if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+                inline for (info.field_names) |name| {
+                    if (a == @field(std.meta.Tag(T), name)) return self.equal(@FieldType(T, name), @field(a, name), @field(b, name));
+                }
+                unreachable;
+            },
+            .void => return true,
+            else => return a == b,
+        }
+    }
+
+    fn isName(text: []const u8) bool {
+        if (text.len == 0) return false;
+        for (text) |c| if (!isWord(c)) return false;
+        return true;
+    }
+
+    fn withoutParens(expr: *const ast.Expr) *const ast.Expr {
+        var inner = expr;
+        while (inner.kind == .paren) inner = inner.kind.paren;
+        return inner;
+    }
+};
+
+fn layOut(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]const u8 {
     var diagnostics: zxsh.diag.List = .{ .arena = arena };
     const program = try zxsh.parser.parseFile(arena, source, source.files[0], 0, &diagnostics);
     if (diagnostics.has()) return null;
@@ -304,9 +512,13 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeBranch(arena, out, source, iteration.body, width, indent)) return false;
         },
         .@"while" => |iteration| {
-            try out.writeAll("while ");
-            if (!try writeExpr(arena, out, source, iteration.cond, width, indent)) return false;
-            try out.writeByte(' ');
+            if (iteration.unconditional) {
+                try out.writeAll("loop ");
+            } else {
+                try out.writeAll("while ");
+                if (!try writeExpr(arena, out, source, iteration.cond, width, indent)) return false;
+                try out.writeByte(' ');
+            }
             if (!try writeBranch(arena, out, source, iteration.body, width, indent)) return false;
         },
         .type_decl => |declaration| {
@@ -1790,6 +2002,11 @@ fn writeExprMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sou
                 if (!try writeExpr(arena, &flat.writer, source, call.receiver, width, indent)) return false;
             }
             try flat.writer.print(".{s}(", .{call.name});
+            if (takesSchema(call)) {
+                if (!try writeExpr(arena, &flat.writer, source, call.args[0], width, indent)) return false;
+                try out.print("{s})", .{flat.written()});
+                return true;
+            }
             if (call.named.len == 0 and call.args.len == 1 and layoutArgument(call.args[0])) {
                 try out.writeAll(flat.written());
                 return writeArguments(arena, out, source, call.args, call.name_span.end, expr.span.end, width, indent);
@@ -2307,6 +2524,55 @@ test "format keeps pipeline stages, branches and command words stable" {
             text = (try format(arena.allocator(), source, 60)) orelse return error.TestUnexpectedResult;
             try std.testing.expectEqualStrings(case.expected, text);
         }
+    }
+}
+
+test "format keeps `loop` and a schema argument as they parse" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_][2][]const u8{
+        .{ "loop {\n  break  when n > 3\n}\n", "loop {\n  break when n > 3\n}\n" },
+        .{ "let rows = json.decode(text)?.require(\n  List[Int]\n)?\n", "let rows = json.decode(text)?.require(List[Int])?\n" },
+        .{
+            "let page = rows.replace(first, with: second).trim().require(\n  release_gate.RunPage\n)?\n",
+            "let page = rows.replace(first, with: second).trim().require(release_gate.RunPage)?\n",
+        },
+    }) |case| {
+        const source = try zxsh.Source.init(arena.allocator(), "format.xsh", case[0]);
+        try std.testing.expectEqualStrings(case[1], (try format(arena.allocator(), source, 60)) orelse return error.TestUnexpectedResult);
+    }
+}
+
+test "format writes no text that is another program" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    for ([_][2][]const u8{
+        .{ "print (1+2)\nprint \"$row.name\"", "print (1 + 2)\nprint $row.name\n" },
+        .{ "f([1, 2]); g()\n", "f([\n  1,\n  2,\n])\ng()\n" },
+        .{ "proc f() [error, fs] { exit 3 if ready }\n", "proc f() [fs, error] {\n  exit 3 when ready\n}\n" },
+        .{ "let text = run.text printf x ?\n", "let text = (run.text printf x)?\n" },
+        .{ "let a = \"\\u{0}\\x41\"\n", "let a = \"\\0A\"\n" },
+    }) |same| {
+        const source = try zxsh.Source.init(allocator, "a.xsh", same[0]);
+        try std.testing.expect(try sameProgram(allocator, source, try .init(allocator, "a.xsh", same[1])));
+    }
+    for ([_][2][]const u8{
+        .{ "loop {}\n", "while loop {}\n" },
+        .{ "f(1)\n", "f(2)\n" },
+        .{ "f(a - (b - c))\n", "f(a - b - c)\n" },
+        .{ "print \"a\"\n", "print \"b\"\n" },
+        .{ "print a # why\n", "print a\n" },
+        .{ "print a\nprint b\n", "print b\nprint a\n" },
+        .{ "f(\"a b\")\n", "f(\"ab\")\n" },
+        .{ "print a b\n", "print ab\n" },
+        .{ "match v { {id: \"a\", ..} => f(); _ => g() }\n", "match v { {id: \"a\"} => f(); _ => g() }\n" },
+        .{ "assert run.text cat < ${x}? == \"a\"\n", "assert run.text cat < ${x} ? == \"a\"\n" },
+        .{ "let s = run true\n", "let s = run.status true\n" },
+        .{ "f([a, b])\n", "f([b, a])\n" },
+    }) |other| {
+        const source = try zxsh.Source.init(allocator, "a.xsh", other[0]);
+        try std.testing.expect(!try sameProgram(allocator, source, try .init(allocator, "a.xsh", other[1])));
     }
 }
 
@@ -2936,6 +3202,11 @@ fn writeCallChain(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
     return writeChainSegment(arena, out, source, call, width, indent);
 }
 
+/// `require(TYPE)` takes no comma after its type, so it stays on one line.
+fn takesSchema(call: anytype) bool {
+    return ast.SchemaPolicy.fromMethod(call.name) != null and call.args.len == 1 and call.named.len == 0;
+}
+
 fn writeChainSegment(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, call: anytype, width: usize, indent: usize) std.Io.Writer.Error!bool {
     if (call.pipeline_count and !desugar_expansion) {
         if (call.receiver.kind != .method) try out.writeByte(' ');
@@ -2946,7 +3217,7 @@ fn writeChainSegment(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh
     try rendered.writer.writeByte('(');
     if (!try writeInlineArgs(arena, &rendered.writer, source, call.args, call.named, width, indent)) return false;
     try rendered.writer.writeByte(')');
-    if (indent + 1 + call.name.len + rendered.written().len <= width and std.mem.indexOfScalar(u8, rendered.written(), '\n') == null) {
+    if (takesSchema(call) or (indent + 1 + call.name.len + rendered.written().len <= width and std.mem.indexOfScalar(u8, rendered.written(), '\n') == null)) {
         try out.print(".{s}", .{call.name});
         try out.writeAll(rendered.written());
         return true;
