@@ -10200,6 +10200,34 @@ test "Result match arms take the declared type and join null with any value" {
     }
 }
 
+test "a tail Result match takes nested matches and commands as arms" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Bad = High(n: Int)
+        \\pure ok(n: Int) -> Result[Int] { if n > 5 { return Err(Bad.High(n)) }; Ok(n) }
+        \\pure text(n: Int) -> Str? { match ok(n) { Ok(v) => match ok(v + 1) { Ok(w) => f"a{w}"; Err(_) => null }; Err(_) => null } }
+        \\proc lifted(n: Int) -> Result[Int] { match ok(n) { Err(_) => 7; Ok(v) => match ok(v + 1) { Ok(w) => w; Err(e) => Err(e) } } }
+        \\proc deep(n: Int) { match ok(n) { Ok(v) => match ok(v + 1) { Ok(w) => match ok(w + 1) { Ok(x) => x; Err(_) => 100 }; Err(_) => 0 }; Err(_) => 3 } }
+        \\proc shown(n: Int) -> Result[Unit] { match ok(n) { Ok(v) => match ok(v + 1) { Ok(w) => print "at" $w; Err(_) => print "in" }; Err(e) => Err(e) } }
+        \\for n in [1, 4, 5, 9] {
+        \\  let count: Int = deep(n) ?? 50
+        \\  print (text(n) ?? "none") (lifted(n) ?? 99) (count)
+        \\  if shown(n) is Err(_) { print "out" }
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("a2 2 3\nat 2\na5 5 100\nat 5\nnone 99 0\nin\nnone 7 3\nout\n", ran.stdout);
+    for ([_][2][]const u8{
+        .{ "pure g() -> Int { match f() { Ok(v) => match f() { Ok(w) => w; Err(_) => \"s\" }; Err(_) => 3 } }\n", "check.type-mismatch" },
+        .{ "pure g() -> Int { match f() { Ok(v) => match f() { Ok(w) => w }; Err(_) => 3 } }\n", "check.match-value-exhaustive" },
+        .{ "proc g() -> Int { match f() { Ok(v) => print $v; Err(_) => 5 } }\n", "check.type-mismatch" },
+    }) |case| {
+        const program = try std.mem.concat(state.allocator(), u8, &.{ "pure f() -> Result[Int] { Ok(1) }\n", case[0] });
+        try expectFirstCode(state.allocator(), program, case[1]);
+    }
+}
+
 test "a proc tail match may leave subjects unmatched until runtime" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
