@@ -2,14 +2,102 @@ const std = @import("std");
 const regex = @import("regex");
 const regex_literal = @This();
 
-const options: regex.Options = .{ .lookaround = true, .finite_backreference = true, .python_classes = true };
+/// Look-around never reaches the linear engine; the option stops it from
+/// taking an escaped parenthesis for one.
+const options: regex.Options = .{ .python_classes = true, .lookaround = true };
 
-pub fn compile(gpa: std.mem.Allocator, pattern: []const u8) regex.CompileError!regex.Regex {
-    return regex.Regex.compile(gpa, pattern, options);
-}
+/// A compiled pattern with the memory its searches use. A pattern with
+/// look-around or a backreference backtracks, and its searches can give up;
+/// other patterns are searched in linear time.
+pub const Search = union(enum) {
+    linear: struct { compiled: regex.Regex, cache: regex.Cache },
+    backtracking: struct { compiled: regex.Backtrack, cache: regex.Backtrack.Cache },
+
+    pub const Error = regex.SearchError || regex.Backtrack.SearchError;
+
+    pub fn compile(gpa: std.mem.Allocator, pattern: []const u8) regex.CompileError!Search {
+        var message: []const u8 = "";
+        if (regex.Backtrack.suspects(pattern)) if (try regex.Backtrack.compile(gpa, pattern, &message)) |program| return backtrack(gpa, program);
+        var compiled = regex.Regex.compile(gpa, pattern, options) catch |err| compiled: {
+            if (err == error.OutOfMemory) return err;
+            const unspaced = try regex.Backtrack.unspaced(gpa, pattern) orelse return err;
+            defer gpa.free(unspaced);
+            break :compiled try regex.Regex.compile(gpa, unspaced, options);
+        };
+        errdefer compiled.deinit();
+        const cache = try compiled.cache(gpa);
+        return .{ .linear = .{ .compiled = compiled, .cache = cache } };
+    }
+
+    fn backtrack(gpa: std.mem.Allocator, program: regex.Backtrack) std.mem.Allocator.Error!Search {
+        var compiled = program;
+        errdefer compiled.deinit();
+        const cache = try regex.Backtrack.Cache.init(gpa, &compiled);
+        return .{ .backtracking = .{ .compiled = compiled, .cache = cache } };
+    }
+
+    pub fn deinit(self: *Search) void {
+        switch (self.*) {
+            inline else => |*engine| {
+                engine.cache.deinit();
+                engine.compiled.deinit();
+            },
+        }
+        self.* = undefined;
+    }
+
+    pub fn captureCount(self: *const Search) usize {
+        return switch (self.*) {
+            inline else => |*engine| engine.compiled.captureCount(),
+        };
+    }
+
+    pub fn isMatch(self: *Search, text: []const u8) Error!bool {
+        return switch (self.*) {
+            .linear => |*engine| engine.compiled.isMatch(&engine.cache, text),
+            .backtracking => |*engine| engine.compiled.search(&engine.cache, text, 0),
+        };
+    }
+
+    pub fn captures(self: *Search, text: []const u8, groups: []?regex.Span) Error!bool {
+        switch (self.*) {
+            .linear => |*engine| return engine.compiled.captures(&engine.cache, text, groups),
+            .backtracking => |*engine| {
+                if (!try engine.compiled.search(&engine.cache, text, 0)) return false;
+                for (groups, 0..) |*slot, index| slot.* = engine.cache.group(index);
+                return true;
+            },
+        }
+    }
+
+    pub fn replace(self: *Search, writer: *std.Io.Writer, text: []const u8, template: []const u8, groups: []?regex.Span) (Error || std.Io.Writer.Error)!void {
+        switch (self.*) {
+            .linear => |*engine| _ = try engine.compiled.replace(&engine.cache, writer, text, template, groups, null),
+            .backtracking => |*engine| try engine.compiled.replace(&engine.cache, writer, text, template),
+        }
+    }
+
+    pub const Matches = union(enum) {
+        linear: regex.Matches,
+        backtracking: regex.Backtrack.Matches,
+
+        pub fn next(self: *Matches) Error!?regex.Span {
+            return switch (self.*) {
+                inline else => |*all| all.next(),
+            };
+        }
+    };
+
+    pub fn findAll(self: *Search, text: []const u8) Matches {
+        return switch (self.*) {
+            .linear => |*engine| .{ .linear = engine.compiled.findAll(&engine.cache, text) },
+            .backtracking => |*engine| .{ .backtracking = .{ .program = &engine.compiled, .cache = &engine.cache, .haystack = text } },
+        };
+    }
+};
 
 pub fn refusal(gpa: std.mem.Allocator, pattern: []const u8) std.mem.Allocator.Error!?[]const u8 {
-    return regex.refusalWithOptions(gpa, pattern, options);
+    return regex.Backtrack.refusal(gpa, pattern);
 }
 
 /// Anchored greedy scalar prefix and remainder, without a search cache.
@@ -219,11 +307,35 @@ fn group(pattern: []const u8) ?Group {
 pub fn validate(gpa: std.mem.Allocator, pattern: []const u8) error{OutOfMemory}!Validity {
     const legacy = validateLegacy(pattern);
     if (legacy != .unsupported) return legacy;
+    if (try refusal(gpa, pattern) != null) return .unsupported;
+    return if (try runs(gpa, pattern)) .valid else .unsupported;
+}
+
+/// Whether one of the two engines can search with a pattern that regex-lite
+/// accepts.
+fn runs(gpa: std.mem.Allocator, pattern: []const u8) std.mem.Allocator.Error!bool {
+    var message: []const u8 = "";
+    if (regex.Backtrack.suspects(pattern)) if (regex.Backtrack.compile(gpa, pattern, &message) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Invalid => return false,
+    }) |program| {
+        var compiled = program;
+        compiled.deinit();
+        return true;
+    };
+    if (try linearRuns(gpa, pattern)) return true;
+    const unspaced = try regex.Backtrack.unspaced(gpa, pattern) orelse return false;
+    defer gpa.free(unspaced);
+    const respelled = try linearRuns(gpa, unspaced);
+    return respelled;
+}
+
+fn linearRuns(gpa: std.mem.Allocator, pattern: []const u8) std.mem.Allocator.Error!bool {
     regex.Regex.check(gpa, pattern, options) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.Invalid, error.Unsupported, error.TooLarge => return .unsupported,
+        error.Invalid, error.Unsupported, error.TooLarge => return false,
     };
-    return .valid;
+    return true;
 }
 
 /// Validates patterns, each valid one once: validity depends on the pattern's bytes alone, and a

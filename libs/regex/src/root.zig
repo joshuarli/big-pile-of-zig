@@ -7,6 +7,8 @@
 const std = @import("std");
 const spectra = @import("spectra");
 
+/// Look-around and backreferences without the linear engine's bounds.
+pub const Backtrack = @import("Backtrack.zig");
 pub const Span = spectra.Regex.Span;
 pub const Input = spectra.Regex.Input;
 pub const Cache = spectra.Regex.Cache;

@@ -2320,6 +2320,16 @@ const Lowerer = struct {
         return slot;
     }
 
+    /// Binds the fields an error pattern names, from a value of its family or
+    /// from an `Error`.
+    fn bindFailureFields(self: *Lowerer, pattern: *const ast.Expr, fields: check.ScalarErrorFields, subject: u32, at: Span) Error!void {
+        const tag = self.facts.scalar_failure_variants.get(pattern) orelse return self.bindErrorFields(fields.bindings, subject, fields.variant);
+        if (fields.bindings.len == 0) return;
+        const typed = try self.temp(tag.family);
+        try self.emit(.{ .op = .result_error_value, .a = typed, .b = subject, .span = try self.span(at) });
+        try self.bindErrorFields(fields.bindings, typed, fields.variant);
+    }
+
     fn bindErrorFields(self: *Lowerer, fields: []const check.BindingField, failure: u32, variant: u32) Error!void {
         for (fields) |field| if (field.ref) |ref| {
             const item = try self.temp(field.ty);
@@ -8509,14 +8519,8 @@ const Lowerer = struct {
             }
             if (self.facts.scalar_match_aliases.get(arm)) |ref| try self.write(ref, subject);
             if (self.facts.scalar_error_fields.get(arm)) |fields| {
-                if (self.facts.scalar_failure_variants.get(arm.pattern.?)) |tag| {
-                    if (fields.bindings.len != 0) {
-                        const typed = try self.temp(tag.family);
-                        try self.emit(.{ .op = .result_error_value, .a = typed, .b = subject, .span = try self.span(match.subject.span) });
-                        try self.bindErrorFields(fields.bindings, typed, fields.variant);
-                    }
-                } else if (arm.alternatives.len == 0) {
-                    try self.bindErrorFields(fields.bindings, subject, fields.variant);
+                if (arm.alternatives.len == 0) {
+                    try self.bindFailureFields(arm.pattern.?, fields, subject, match.subject.span);
                 } else {
                     const exits = try self.arena.alloc(u32, arm.alternatives.len);
                     for (0..arm.alternatives.len + 1) |i| {
@@ -8524,12 +8528,15 @@ const Lowerer = struct {
                         const alternative = self.facts.scalar_error_alternative_fields.get(pattern).?;
                         const next: ?u32 = if (i < arm.alternatives.len) blk: {
                             const matches = try self.temp(.bool);
-                            try self.emit(.{ .op = .is_error_variant, .a = matches, .b = subject, .c = alternative.variant });
+                            try self.emit(if (self.facts.scalar_failure_variants.get(pattern)) |tag|
+                                .{ .op = .is_result_error_variant, .a = matches, .b = subject, .c = @intFromEnum(tag.family), .d = tag.variant }
+                            else
+                                .{ .op = .is_error_variant, .a = matches, .b = subject, .c = alternative.variant });
                             const branch_at = self.here();
                             try self.emit(.{ .op = .branch, .a = matches, .b = branch_at + 1 });
                             break :blk branch_at;
                         } else null;
-                        try self.bindErrorFields(alternative.bindings, subject, alternative.variant);
+                        try self.bindFailureFields(pattern, alternative, subject, match.subject.span);
                         if (next) |branch_at| {
                             exits[i] = self.here();
                             try self.emit(.{ .op = .jump });

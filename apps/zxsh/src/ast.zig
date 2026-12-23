@@ -559,6 +559,8 @@ pub const ScalarMatchArm = struct {
     facet: ?Span = null,
     type_pattern: ?*TypeExpr = null,
     error_fields: ?[]const BindingField = null,
+    /// The field pattern of each alternative; empty when all share `error_fields`.
+    alternative_fields: []const []const BindingField = &.{},
     error_literals: []const ErrorFieldLiteral = &.{},
     guard: ?*Expr = null,
     value: *Expr,

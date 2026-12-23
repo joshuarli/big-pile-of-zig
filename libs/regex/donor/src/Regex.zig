@@ -1333,6 +1333,14 @@ fn isNameByte(b: u8) bool {
     return std.ascii.isAlphanumeric(b) or b == '_';
 }
 
+/// A number as Rust reads one: digits after an optional `+`, and no `_`.
+fn groupNumber(name: []const u8) ?usize {
+    const digits = if (std.mem.startsWith(u8, name, "+")) name[1..] else name;
+    if (digits.len == 0) return null;
+    for (digits) |byte| if (!std.ascii.isDigit(byte)) return null;
+    return std.fmt.parseInt(usize, digits, 10) catch null;
+}
+
 /// Rust's reference at `template[at]` (a `$`): where reading goes on after it.
 fn expandRust(re: *const Regex, writer: *std.Io.Writer, template: []const u8, at: usize, haystack: []const u8, groups: []const ?Span) std.Io.Writer.Error!usize {
     const rest = template[at + 1 ..];
@@ -1353,14 +1361,14 @@ fn expandRust(re: *const Regex, writer: *std.Io.Writer, template: []const u8, at
         name = rest[0..n];
         after = at + 1 + n;
     }
-    // Nothing that names a group: the `$` as it stands.
-    if (name.len == 0) {
+    // Nothing that names a group: the `$` as it stands. `${}` names an absent one.
+    if (after == at + 1) {
         try writer.writeByte('$');
         return at + 1;
     }
-    if (std.fmt.parseInt(usize, name, 10)) |index| {
+    if (groupNumber(name)) |index| {
         try writeGroup(writer, haystack, groups, index);
-    } else |_| if (re.captureIndex(name)) |index| try writeGroup(writer, haystack, groups, index);
+    } else if (re.captureIndex(name)) |index| try writeGroup(writer, haystack, groups, index);
     return after;
 }
 
