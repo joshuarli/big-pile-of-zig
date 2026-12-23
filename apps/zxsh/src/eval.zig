@@ -29071,13 +29071,13 @@ const Machine = struct {
         const statement = inst.d == ir.none;
         const kind: ir.RunForm = if (statement) .bytes else @enumFromInt(inst.d);
         const capture_stderr = kind == .capture_text or kind == .capture_bytes;
+        const shapes = self.operands(inst.c);
+        const first_flags: ir.RunFlags = @bitCast(shapes[0]);
         // A program that can't be run is part of a status or a capture, and a failure otherwise.
-        const exec_fails = statement or kind == .text or kind == .bytes;
+        const exec_fails = statement or kind == .text or kind == .bytes or first_flags.propagates;
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const allocator = scratch.allocator();
-        const shapes = self.operands(inst.c);
-        const first_flags: ir.RunFlags = @bitCast(shapes[0]);
         const first_items = self.operands(inst.b)[0..shapes[1]];
         const cpu_max = if (first_flags.cpumax) s[first_items[first_items.len - first_flags.trailing() +
             @as(usize, @intFromBool(first_flags.timeout)) + @as(usize, @intFromBool(first_flags.accept))]] else null;
@@ -29296,7 +29296,7 @@ const Machine = struct {
             else
                 success;
             downstream_accepted = downstream_accepted or accepted;
-            if (!accepted and (explicit_accept or (!capture_stderr and kind != .status))) {
+            if (!accepted and (explicit_accept or first_flags.propagates or (!capture_stderr and kind != .status))) {
                 if (sigpipe) broken_pipe = remaining else rejected = remaining;
             }
         }
@@ -29313,6 +29313,8 @@ const Machine = struct {
             if (unresolved) |missing| try self.tracePipelineExec(trace, inst.span, started, missing.failure);
             trace.status = traceStatus(status);
         }
+        // What the last program printed is shown whether or not the pipeline then fails.
+        if (kind == .status) try self.host.out.writeAll(captured.stdout);
         // Capture policies reject before XSH attaches invocation details.
         const describes = statement or kind == .status or !explicit_accept;
         if (unresolved) |missing| {
@@ -29335,7 +29337,6 @@ const Machine = struct {
         }
         if (statement) return;
         if (kind == .text or kind == .bytes) return self.storeRunCapture(&s[inst.a], kind, result_type, .none, &captured, inst.span);
-        if (kind == .status) try self.host.out.writeAll(captured.stdout);
         const list = try self.newList(&.{}, stages.len + @as(usize, @intFromBool(unresolved != null)));
         defer self.release(.{ .list = list });
         var usage: ?process.Usage = null;

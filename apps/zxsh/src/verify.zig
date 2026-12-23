@@ -226,7 +226,7 @@ fn refusalFrom(gpa: std.mem.Allocator, p: ir.Program, root: u32, seen: *std.Dyna
     while (pending.pop()) |index| {
         const code = p.functions[index].code;
         for (p.code[code.start..code.end()]) |inst| switch (inst.op) {
-            .call => {
+            .call, .stream_open => {
                 if (!seen.isSet(inst.b)) {
                     try pending.append(gpa, inst.b);
                     seen.set(inst.b);
@@ -2008,7 +2008,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (pure) return "a pure function runs a command";
             if (inst.op == .run_capture and s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const flags: ir.RunFlags = @bitCast(if (inst.op == .run) inst.b else inst.c);
-            if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run flags";
+            if (flags.unused != 0 or flags.propagates or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run flags";
             if (flags.duplication == .invalid or (flags.duplication != .none and
                 (flags.stdin != .none or flags.stdout != .none or flags.stderr != .none))) return "bad run descriptor duplication";
             if (inst.op == .run_capture) {
@@ -2053,6 +2053,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
                 const flags: ir.RunFlags = @bitCast(stages[i]);
                 if (inst.d == ir.none and (flags.stdin != .none or flags.stderr != .none or
                     (flags.stdout != .none and i + 2 != stages.len))) return "bad statement pipeline";
+                if (flags.propagates and (i != 0 or pipeline_form != .status)) return "bad pipeline flags";
                 if (flags.unused != 0 or flags.duplication != .none or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
                     (i != 0 and (flags.stdin != .none or flags.cpumax))) return "bad pipeline flags";
                 const len = stages[i + 1];
@@ -2080,7 +2081,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const item: ir.Type = if (inst.c == 1) .bytes else .str;
             if (descriptor != .stream or descriptor.stream != item or inst.span == ir.none) return "bad run_stream result";
             const flags: ir.RunFlags = @bitCast(inst.d);
-            if (flags.unused != 0 or flags.duplication != .none or flags.redirect_order != 0) return "bad run_stream flags";
+            if (flags.unused != 0 or flags.propagates or flags.duplication != .none or flags.redirect_order != 0) return "bad run_stream flags";
             if (flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run_stream redirection";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len <= flags.trailing()) return "run has no argv";
@@ -2385,7 +2386,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
                 if (args.len != 1 or !s.is(args[0], .command)) return "bad spawn plan";
             } else {
                 const flags: ir.RunFlags = @bitCast(inst.c);
-                if (flags.unused != 0 or flags.duplication != .none or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad spawn run flags";
+                if (flags.unused != 0 or flags.propagates or flags.duplication != .none or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad spawn run flags";
                 var seen: std.EnumSet(ir.RunFlags.Stream) = .empty;
                 for (0..3) |index| {
                     const stream = flags.redirectStream(@intCast(index));

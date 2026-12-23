@@ -13633,6 +13633,16 @@ test "a worker refuses external effects reached through a proc" {
     }
 }
 
+test "a worker refuses a stream that ends the program" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    try expectFirstCode(state.allocator(),
+        \\stream rows() [io] -> Stream[Int] { yield 3; exit 4 }
+        \\let values = [1, 2] |> par-map(jobs: 2) { |n| (rows() |> collect()).len() + n } |> collect()
+        \\
+    , "zxsh.unsupported");
+}
+
 test "allocation failures release delegated list and collected stream values" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -28155,7 +28165,75 @@ test "a saved stream is refused before a stage that may stop early or act on eac
         "print ${s |> fold(0) { |n, l| n + l.len() }}",
         "print ${s |> map { |l| l + \"!\" } |> collect() |> count()}",
         "for p in s |> enumerate() { if p.index == 2 { break } }",
+        // A key that ends the program leaves the rest of the stream unread.
+        "print ${(s |> sort-by() { |l| exit 4 }).len()}",
+        "print ${(s |> sort-by() { |l| l.parse_int()? }).len()}",
+        "print ${(s |> sort-by(desc: true) { |l| l.byte_len() }).len()}",
     }) |use| try expectFirstCode(state.allocator(), try std.fmt.allocPrint(state.allocator(), "let s = run.stream --text yes\n{s}\n", .{use}), "zxsh.unsupported");
+}
+
+test "a deferred block can't read a stream of its own scope, which has ended" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{
+        "let s = run.stream --text echo x\ndefer { print ${s |> count()} }\n",
+        "let s = run.stream --text echo x\ndefer { for l in s { print $l } }\n",
+        "let s = run.stream --text echo x\ndefer { if true { print ${(s |> collect()).len()} } }\n",
+        "let s = run.stream --text echo x\nlet t = s\ndefer { defer { print \"z\" }; print ${(t |> collect()).len()} }\n",
+        "proc f() [process, io, error] { let s = run.stream --text echo x\n defer { print ${s |> count()} } }\nf()\n",
+    }) |source| try expectFirstCode(state.allocator(), source, "zxsh.unsupported");
+    const ran = try runCounted(state.allocator(),
+        \\proc f(s: Stream[Str]) [process, io, error] {
+        \\  defer { print ${s |> count()} }
+        \\  print "f"
+        \\}
+        \\let given = run.stream --text echo x
+        \\f(given)
+        \\let s = run.stream --text echo y
+        \\if true {
+        \\  defer { for l in s { print $l } }
+        \\  print "if"
+        \\}
+        \\defer {
+        \\  let t = run.stream --text echo z
+        \\  for l in t { print $l }
+        \\}
+    , &.{.{ "PATH", "/usr/bin:/bin" }});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("f\n1\nif\ny\nz\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "the `?` a statement puts after a status pipeline fails it when any program failed" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_]struct { []const u8, u8, []const u8, []const u8 }{
+        .{ "let a = run.status echo x | run sh -c \"cat; exit 4\" ?", 3, "x\n", "pipeline segment 1 `sh` exited 4" },
+        .{ "let a = run false | run true ?", 3, "", "pipeline segment 0 `false` exited 1" },
+        .{ "var a = run true\na = run.status true | run false ?", 3, "", "pipeline segment 1 `false` exited 1" },
+        .{ "run.status echo x | run sh -c \"cat; exit 4\" ?", 3, "x\n", "pipeline segment 1 `sh` exited 4" },
+        .{ "run.status echo x | run sed s/x/y/ ?", 0, "y\non\n", "" },
+        .{ "let a = run.status echo x | run nosuch1 ?", 3, "", "pipeline segment 1 `nosuch1` failed to execute" },
+        .{ "let a = run.status --accept=[1] false | run true ?", 0, "on\n", "" },
+        // The output of the last program is shown when an accepted set refuses the pipeline too.
+        .{ "let a = run.status true | run --accept=[4] echo x", 3, "x\n", "pipeline segment 1 `echo` exited with unaccepted status 0" },
+        .{ "within 5s { run.status true | run false ? }", 3, "", "pipeline segment 1 `false` exited 1" },
+        .{ "defer { run.status true | run false ? }", 3, "on\n", "pipeline segment 1 `false` exited 1" },
+        .{ "let a = try { run.status true | run false ? }\nmatch a { Ok(_) => { print \"ok\" }, Err(_) => { print \"err\" } }", 0, "err\non\n", "" },
+        .{ "proc f() [process, error] -> Status { return run.status true | run false ? }\nprint ${f().ok}", 3, "", "pipeline segment 1 `false` exited with status 1" },
+        // Anywhere else, Rust XSH ignores it.
+        .{ "let a = (run.status true | run false ?).ok\nprint $a", 0, "false\non\n", "" },
+        .{ "let a = (run.status true | run false)?\nprint ${a.ok}", 0, "false\non\n", "" },
+        .{ "let a = [(run.status true | run false ?)]\nprint ${a[0].ok}", 0, "false\non\n", "" },
+        .{ "let a = run.status true | run false\nprint ${a.ok}", 0, "false\non\n", "" },
+    }) |case| {
+        const ran = try runCounted(state.allocator(), try std.fmt.allocPrint(state.allocator(), "{s}\nprint \"on\"\n", .{case[0]}), &.{.{ "PATH", "/usr/bin:/bin" }});
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        try testing.expectEqual(case[1], ran.status);
+        try testing.expectEqualStrings(case[2], ran.stdout);
+        if (case[3].len == 0) try testing.expectEqualStrings("", ran.stderr) else try testing.expect(std.mem.indexOf(u8, ran.stderr, case[3]) != null);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
 }
 
 test "a saved stream feeds the stages that read all of it, and nested matches may only leave" {
@@ -28173,8 +28251,10 @@ test "a saved stream feeds the stages that read all of it, and nested matches ma
             \\  }
             \\  for e in listed { print ${e.name} }
             \\}
+            \\let words = run.stream --text printf "b\\nc\\na\\n"
+            \\for w in words |> sort-by(desc: true) { |w| w } { print $w }
             ,
-            "2\n2\nb\na\n",
+            "2\n2\nb\na\nc\nb\na\n",
         },
         .{
             \\proc l(t: Str) -> List[Str] {

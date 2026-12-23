@@ -1421,6 +1421,8 @@ const Binding = struct {
     computed_record: bool = false,
     entry_stream: bool = false,
     queue: bool = false,
+    /// A stream of the block whose deferred block is being checked, which has ended by then.
+    ended_stream: bool = false,
     stream_may_fail: bool = false,
     /// The failure is of the child or the file system it reads, which needs no
     /// `error` effect.
@@ -1839,6 +1841,8 @@ const Checker = struct {
     aggregate_initializer: ?*const ast.Expr = null,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
     entry_operands: std.ArrayList(u32) = .empty,
+    /// The scope of each deferred block being checked, outermost first.
+    defer_scopes: std.ArrayList(usize) = .empty,
     collection_method_without_contract: bool = false,
     /// A generic call argument nests deeper than Rust XSH's IR verifier
     /// traces; reported when the program has no other error, as Rust
@@ -4841,18 +4845,32 @@ const Checker = struct {
         var i = self.scopes.items.len;
         while (i > start) {
             i -= 1;
-            const scope = self.scopes.items[i].items;
-            var j = scope.len;
-            while (j > 0) {
-                j -= 1;
-                if (std.mem.eql(u8, scope[j].name, name)) return scope[j];
-            }
+            if (bindingIn(self.scopes.items[i].items, name)) |binding| return binding;
+        }
+        return null;
+    }
+
+    fn bindingIn(scope: []const Binding, name: []const u8) ?Binding {
+        var i = scope.len;
+        while (i > 0) {
+            i -= 1;
+            if (std.mem.eql(u8, scope[i].name, name)) return scope[i];
         }
         return null;
     }
 
     fn lookup(self: *Checker, name: []const u8) ?Binding {
-        if (self.bindingInScope(name)) |binding| return binding;
+        var i = self.scopes.items.len;
+        while (i > 0) {
+            i -= 1;
+            var binding = bindingIn(self.scopes.items[i].items, name) orelse continue;
+            // The streams a block made end before its deferred blocks run.
+            if (self.ctx.in_defer and self.facts.table.desc(binding.ty) == .stream) {
+                const parameter = self.ctx.func != null and binding.ref == .local and binding.ref.local < self.facts.funcs[self.ctx.func.?].params.len;
+                binding.ended_stream = !parameter and std.mem.indexOfScalar(usize, self.defer_scopes.items, i) != null;
+            }
+            return binding;
+        }
         if (self.forward_missing) |missing| if (self.pendingGlobal(name)) { missing.* = true; };
         return null;
     }
@@ -8783,6 +8801,8 @@ const Checker = struct {
                 const saved = self.ctx.in_defer;
                 self.ctx.in_defer = true;
                 defer self.ctx.in_defer = saved;
+                try self.defer_scopes.append(self.arena, self.scopes.items.len - 1);
+                defer _ = self.defer_scopes.pop();
                 const saved_loops = self.ctx.loops;
                 self.ctx.loops = 0;
                 defer self.ctx.loops = saved_loops;
@@ -14742,6 +14762,7 @@ const Checker = struct {
                     return self.unsupportedTypeExpr(e, "a function used as a value");
                 }
                 if (binding.unproduced_pipeline_list) return self.unsupportedTypeExpr(e, "reading an unannotated result of a completing pipeline");
+                if (binding.ended_stream) return self.unsupportedTypeExpr(e, "a stream in a deferred block of its own scope");
                 if (self.facts.table.desc(binding.ty) == .stream) {
                     const expected_stream = if (result_expected) |ty| self.facts.table.desc(ty) == .stream else false;
                     if (binding.ref != .local or !(expected_stream or self.pipeline_stream_input or self.stream_arm == e.id)) return self.unsupportedTypeExpr(e, "using a stream as a value");
@@ -16228,6 +16249,14 @@ const Checker = struct {
         return self.openPipelineInput(source, try self.checkExpr(source));
     }
 
+    /// Whether a key is the item itself or a field in it, which can't fail or act.
+    fn fieldKey(key: ast.KeyCallback) bool {
+        if (key.body.stmts.len != 1 or key.body.stmts[0].kind != .expr) return false;
+        var value = unparen(key.body.stmts[0].kind.expr);
+        while (value.kind == .field and value.kind.field.access == .direct) value = unparen(value.kind.field.target);
+        return value.kind == .name and std.mem.eql(u8, value.kind.name, key.binding);
+    }
+
     /// `checkPipelineSource` for a stage that reads its whole input before anything else happens, so
     /// that a saved stream may be collected for it.
     fn checkWholePipelineSource(self: *Checker, source: *const ast.Expr) error{OutOfMemory}!Type {
@@ -17167,7 +17196,12 @@ const Checker = struct {
             if (sort.key == null or stream.limit != null) stream.collected_list = collected;
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             break :blk collected;
-        } else try self.checkWholePipelineSource(sort.source);
+        } else if (sort.key == null or fieldKey(sort.key.?))
+            try self.checkWholePipelineSource(sort.source)
+        else
+            // Rust XSH takes a key from each item as it arrives, so a key that ends the program
+            // leaves the rest of the stream unread.
+            try self.checkPipelineSource(sort.source);
         if (list == .poison) return .poison;
         var collected = list;
         if (try self.hostStreamItem(sort.source, list)) |item| {
@@ -17183,6 +17217,13 @@ const Checker = struct {
             if (!plainValueCallback(callback.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             const keyed = try self.checkKeyCallback(callback, item);
             if (keyed.ty == .poison or !try self.requirePipelineKey(.sort, keyed.ty, sort.stage)) return .poison;
+            if (self.facts.bound_stream_collections.contains(unparen(sort.source).id)) {
+                var value = unparen(callback.body.stmts[0].kind.expr);
+                while (value.kind == .field) {
+                    value = unparen(value.kind.field.target);
+                    if (self.facts.table.desc(self.facts.types[value.id]) != .record) return self.unsupportedTypeExpr(expression, "sorting a saved stream by this key");
+                }
+            }
             const keys = (try self.listOf(keyed.ty)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
             try self.facts.key_stages.put(self.arena, expression.id, .{ .item = keyed.local, .keys = keys });
         } else if (!try self.requirePipelineKey(.sort, item, sort.stage)) return .poison;
@@ -21457,7 +21498,7 @@ const Checker = struct {
         const expression = unparen(source);
         if (expression.kind != .name) return null;
         const binding = self.lookup(expression.kind.name) orelse return null;
-        if (binding.ref != .local or (binding.entry_stream and self.ctx.func != null)) return null;
+        if (binding.ref != .local or binding.ended_stream or (binding.entry_stream and self.ctx.func != null)) return null;
         const descriptor = self.facts.table.desc(binding.ty);
         if (descriptor != .stream or descriptor.stream != .bytes) return null;
         try self.splice_checked.put(self.arena, source.id, try self.checkExprExpected(source, binding.ty));
@@ -26486,7 +26527,7 @@ const Checker = struct {
 
     fn boundStream(self: *Checker, binding: Binding) error{OutOfMemory}!?BoundStream {
         const descriptor = self.facts.table.desc(binding.ty);
-        if (binding.ref != .local or descriptor != .stream or (binding.entry_stream and self.ctx.func != null)) return null;
+        if (binding.ref != .local or binding.ended_stream or descriptor != .stream or (binding.entry_stream and self.ctx.func != null)) return null;
         return .{ .slot = binding.ref.local, .cursor = binding.ty, .next = try self.facts.table.optional(self.arena, descriptor.stream) };
     }
 
@@ -26626,6 +26667,10 @@ const Checker = struct {
         const expression = unparen(iterable);
         if (expression.kind == .name) if (self.lookup(expression.kind.name)) |binding| {
             if (self.facts.table.desc(binding.ty) == .stream) {
+                if (binding.ended_stream) {
+                    try self.unsupported(iterable.span, "a stream in a deferred block of its own scope");
+                    return .poison;
+                }
                 if (binding.entry_stream and self.ctx.func != null) {
                     try self.unsupported(iterable.span, "capturing an entry stream");
                     return .poison;

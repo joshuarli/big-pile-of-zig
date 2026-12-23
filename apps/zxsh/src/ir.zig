@@ -590,7 +590,9 @@ pub const RunFlags = packed struct(u32) {
     overlays: u8 = 0,
     redirect_order: u6 = 0,
     duplication: enum(u2) { none, stdin_from_stdin, stdout_from_stderr, invalid } = .none,
-    unused: u7 = 0,
+    /// On the first program of a pipeline whose status is taken with `?`: any program's failure fails it.
+    propagates: bool = false,
+    unused: u6 = 0,
 
     pub const Redirect = enum(u2) { none, file, append, bytes };
     pub const Stream = enum(u2) { none, stdin, stdout, stderr };

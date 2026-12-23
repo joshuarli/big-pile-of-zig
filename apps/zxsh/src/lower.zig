@@ -334,6 +334,8 @@ const Lowerer = struct {
     facts: *const check.Facts,
     diags: *diag.List,
     default_depth: u32 = 0,
+    /// The value a statement is written with. Only there does the `?` of a status pipeline fail it.
+    statement_run: ?u32 = null,
     inline_defaults: [64]*const ast.Expr = undefined,
     default_frames: std.ArrayList(DefaultFrame) = .empty,
     default_items: ?struct { start: u32, slots: []const u32 } = null,
@@ -506,7 +508,7 @@ const Lowerer = struct {
             self.entry_statement_span = s.span;
             const last = i + 1 == stmts.len;
             if (last and self.facts.exit_value) {
-                const slot = try self.expr(s.kind.expr);
+                const slot = try self.statementValue(s.kind.expr);
                 // XSH locates an out-of-range final status at the script's
                 // first statement, through the end of its line.
                 try self.emit(.{ .op = .halt, .a = slot, .span = try self.span(self.entry_status_span) });
@@ -3407,6 +3409,16 @@ const Lowerer = struct {
         const previous_span = self.statement_span;
         self.statement_span = s.span;
         defer self.statement_span = previous_span;
+        const previous_run = self.statement_run;
+        defer self.statement_run = previous_run;
+        const written: ?*const ast.Expr = switch (s.kind) {
+            .let => |binding| binding.value,
+            .assign => |assignment| assignment.value,
+            .@"return" => |value| value,
+            .expr => |value| value,
+            else => null,
+        };
+        self.statement_run = if (written) |value| value.id else null;
         switch (s.kind) {
             .result_match => |m| {
                 if (self.facts.result_match_value_forms.get(s)) |expression| {
@@ -4273,16 +4285,18 @@ const Lowerer = struct {
         try self.emit(.{ .op = .run_stream, .a = dst, .b = operands, .c = @intFromBool(cmd.stream_bytes), .d = @bitCast(flags), .span = at });
     }
 
-    fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
+    fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture, propagated: bool) Error!u32 {
         const at = try self.span(e.span);
         if (capture.tail.len != 0) {
             var shapes: std.ArrayList(u32) = .empty;
             var slots: std.ArrayList(u32) = .empty;
             var command_node = capture.command;
             for (0..capture.tail.len + 1) |i| {
-                const operands = try self.runOperands(command_node, self.runFlags(command_node), at, false);
+                var flags = self.runFlags(command_node);
+                const operands = try self.runOperands(command_node, flags, at, false);
                 const len = self.extra.items[operands];
-                try shapes.appendSlice(self.arena, &.{ @bitCast(self.runFlags(command_node)), len });
+                flags.propagates = i == 0 and propagated and capture.form == .status;
+                try shapes.appendSlice(self.arena, &.{ @bitCast(flags), len });
                 try slots.appendSlice(self.arena, self.extra.items[operands + 1 ..][0..len]);
                 if (i < capture.tail.len) command_node = capture.tail[i];
             }
@@ -4750,6 +4764,9 @@ const Lowerer = struct {
             try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
             return .{ value, ir.none };
         }
+        const previous_run = self.statement_run;
+        self.statement_run = expression.id;
+        defer self.statement_run = previous_run;
         return self.returnExpression(expression);
     }
 
@@ -6529,7 +6546,7 @@ const Lowerer = struct {
                 if (guard) |selection| return self.finishGuardedSelection(selection, result);
                 return result;
             },
-            .run_capture => |capture| return self.runCapture(e, capture),
+            .run_capture => |capture| return self.runCapture(e, capture, false),
             .run_stream => {
                 const dst = try self.temp(self.typeOf(e));
                 try self.emitRunStream(e, dst);
@@ -6559,6 +6576,7 @@ const Lowerer = struct {
                 if (self.facts.plain_propagations.contains(e.id)) return self.expr(inner);
                 if (inner.kind == .scope and check.withExpressionDiverges(inner)) return self.expr(inner);
                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
+                if (inner.kind == .run_capture) return self.runCapture(inner, inner.kind.run_capture, self.statement_run == e.id);
                 if (runCaptureOperand(inner)) return self.expr(inner);
                 if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);
                 if (self.facts.cli_calls.contains(inner.id) or self.facts.dynamic_calls.contains(inner.id)) {
@@ -8095,7 +8113,7 @@ const Lowerer = struct {
                 value = try self.expr(expression);
             } else if (tail.kind != .expr or self.eagerResultTail(tail.kind.expr)) {
                 try self.stmt(tail);
-            } else value = try self.expr(tail.kind.expr);
+            } else value = try self.statementValue(tail.kind.expr);
         }
         if (value != ir.none) {
             const snapshot = try self.temp(self.slots.items[value]);
@@ -8434,7 +8452,7 @@ const Lowerer = struct {
             } else if (tail.kind != .expr or self.eagerResultTail(tail.kind.expr)) {
                 try self.stmt(tail);
             } else {
-                value = try self.expr(tail.kind.expr);
+                value = try self.statementValue(tail.kind.expr);
             }
         }
         try self.copyIfValue(chain[chain.len - 1].slot, value, b.span);
@@ -8879,6 +8897,13 @@ const Lowerer = struct {
         return .{ .subject = payload, .side_branch = side_branch, .variant_branch = variant_branch };
     }
 
+    fn statementValue(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        const previous = self.statement_run;
+        self.statement_run = e.id;
+        defer self.statement_run = previous;
+        return self.expr(e);
+    }
+
     fn statusRunTry(e: *const ast.Expr) ?*const ast.Expr {
         if (e.kind != .@"try") return null;
         var inner = e.kind.@"try";
@@ -8890,6 +8915,11 @@ const Lowerer = struct {
     fn statementExpr(self: *Lowerer, e: *const ast.Expr) Error!void {
         if (e.kind == .block) return self.block(e.kind.block);
         if (statusRunTry(e)) |inner| {
+            if (inner.kind.run_capture.tail.len != 0) {
+                // The `?` of a pipeline in parentheses has no effect in Rust XSH.
+                _ = try self.runCapture(inner, inner.kind.run_capture, inner == e.kind.@"try");
+                return;
+            }
             if (self.deferred_try == e.id) {
                 _ = try self.expr(e.kind.@"try");
                 return;
