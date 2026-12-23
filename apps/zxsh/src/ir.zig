@@ -748,7 +748,7 @@ pub const Function = struct {
         if (result == .result or result == .typed_result) return .none;
         return switch (self.kind) {
             .pure => .pure,
-            .proc => if (self.ret == .unit) .none else .proc,
+            .proc => if (self.explicit_plain_return and self.ret != .unit) .proc else .none,
             else => .none,
         };
     }

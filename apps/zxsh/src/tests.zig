@@ -13311,17 +13311,18 @@ test "the verifier rejects escaping Result unwrapping in a worker" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
+        \\error Refused = Always : InvalidData
         \\proc parse(x: Int) [error] -> Result[Int, Str] {
         \\  if x == 0 { return Err("bad") }
         \\  Ok(x)
         \\}
-        \\proc total() -> Int {
+        \\proc total() -> Result[Int, Refused] {
         \\  let results = [1, 0] |> par-map(jobs: 2) { |x|
         \\    { if let Ok(value) = parse(x) { value } else { 0 } }
         \\  }
-        \\  results.len()
+        \\  Ok(results.len())
         \\}
-        \\assert total() == 2
+        \\assert total()? == 2
         \\
     ;
     const p = try prepared(arena, source);
