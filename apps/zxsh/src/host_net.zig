@@ -96,6 +96,10 @@ pub fn rootBundleRejection(gpa: std.mem.Allocator, pem: []const u8) error{OutOfM
     return owned;
 }
 
+/// Which directions of a connection a shutdown ends, in the order XSH declares
+/// `net.Shutdown`.
+pub const Shutdown = enum { Read, Write, Both };
+
 pub const LinuxSocket = struct {
     const linux = std.os.linux;
 

@@ -230,6 +230,8 @@ const Analyzer = struct {
                 .fs_unlock => .{ .expression = if (method.args.len != 0) method.args[0] else method.named[0].value, .ty = .fs_lock },
                 .ssh_close => .{ .expression = if (method.args.len != 0) method.args[0] else method.named[0].value, .ty = .ssh_session },
                 .net_job_wait, .net_job_cancel => .{ .expression = method.receiver, .ty = .net_job },
+                .tcp_listener_close => .{ .expression = method.receiver, .ty = .tcp_listener },
+                .tcp_connection_close => .{ .expression = method.receiver, .ty = .tcp_connection },
                 else => null,
             },
             else => null,

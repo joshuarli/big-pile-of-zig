@@ -10493,7 +10493,7 @@ const Machine = struct {
             error.OutOfMemory => return error.OutOfMemory,
             error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = "this TCP address is not supported by zxsh yet", .span = span } }),
             error.Timeout => .{ .kind = "net-timeout", .message = "TCP operation timed out" },
-            error.Closed => .{ .kind = "net-closed", .message = "TCP socket is closed" },
+            error.Closed => .{ .kind = "net-closed", .message = try std.fmt.allocPrint(self.arena, "{s}: the socket is closed", .{call.signature().name}) },
             error.Credentials => .{ .kind = "net-credentials", .message = if (cause.credential) |key_error| try std.fmt.allocPrint(self.arena, "tls_accept: invalid server credentials ({s})", .{@errorName(key_error)}) else "invalid TLS server credentials" },
             error.Tls => .{ .kind = "net-tls", .message = "TLS operation failed" },
             error.Interrupted => if (self.shutdownRequested()) return error.ShutdownPending else .{ .kind = "net-io", .message = "TCP operation interrupted" },
@@ -10530,9 +10530,15 @@ const Machine = struct {
                 return self.tcpOwned(opened, .tcp_listener);
             },
             .tcp_port => return .{ .int = args.get(0).?.tcp_listener.port },
+            .tcp_listener_close, .tcp_connection_close => {
+                const socket = if (call == .tcp_listener_close) args.get(0).?.tcp_listener else args.get(0).?.tcp_connection;
+                if (socket.fd == null) return self.tcpFailure(call, error.Closed, cause, span);
+                socket.close(self.heap);
+                return .{ .result_ok = null };
+            },
             else => {},
         }
-        const timeout = args.get(args.indexes.len - 1);
+        const timeout = if (call == .tcp_shutdown) null else args.get(args.indexes.len - 1);
         const io = self.host.io;
         const limit = if (self.host.scripts) |host| if (host.clock) |clock| clock.deadline() else host.deadline else .none;
         const scoped = earlierDeadline(io, if (self.nearestWithin()) |scope| scope.when else null, limit);
@@ -10572,6 +10578,10 @@ const Machine = struct {
                 return self.hostBytes(buffer[0..n]);
             },
             .tcp_send => peer.send(args.get(1).?.bytes.bytes, deadline) catch |err| return self.tcpFailure(call, err, cause, span),
+            .tcp_shutdown => {
+                const how: host_net.Shutdown = if (args.get(1)) |option| @enumFromInt(option.tag.ordinal) else .Write;
+                peer.shutdown(how, deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+            },
             else => unreachable,
         }
         return .{ .result_ok = null };
@@ -16813,7 +16823,7 @@ const Machine = struct {
             .net_pool => return self.netPool(args, result_type, span),
             .net_close_pool => return self.netClosePool(args),
             .net_close_all_pools => return self.netCloseAllPools(),
-            .net_listen, .tcp_port, .tcp_accept, .tcp_tls_accept, .tcp_recv, .tcp_send => return self.tcpCall(scratch, call, args, span),
+            .net_listen, .tcp_port, .tcp_accept, .tcp_tls_accept, .tcp_recv, .tcp_send, .tcp_shutdown, .tcp_listener_close, .tcp_connection_close => return self.tcpCall(scratch, call, args, span),
             .net_job_wait, .net_job_cancel => return self.netJobFinish(call, args, span),
             .process_signal_action, .process_set_signal_action => {
                 const signal = host_process.parseSignal(args.get(0).?.str.bytes) catch |err|

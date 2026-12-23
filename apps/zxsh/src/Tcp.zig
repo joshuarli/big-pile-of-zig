@@ -1,6 +1,7 @@
 const std = @import("std");
 const linux = std.os.linux;
-const net = @import("host_net.zig").LinuxSocket;
+const host_net = @import("host_net.zig");
+const net = host_net.LinuxSocket;
 const tls = @import("tls");
 const Server = @import("tls_nonblocking").Server;
 const Io = std.Io;
@@ -214,6 +215,21 @@ pub fn recv(self: *Socket, dst: []u8, deadline: Deadline) Error!usize {
         .close_notify, .closed => return 0,
         else => return error.Tls,
     }
+}
+
+pub fn shutdown(self: *Socket, how: host_net.Shutdown, deadline: Deadline) Error!void {
+    const fd = self.fd orelse return error.Closed;
+    if (how != .Read) if (self.secure) |session| {
+        try drain(fd, &session.server, deadline);
+        session.server.closeWrite() catch return error.Tls;
+        try drain(fd, &session.server, deadline);
+    };
+    const status = linux.errno(linux.shutdown(fd, switch (how) {
+        .Read => linux.SHUT.RD,
+        .Write => linux.SHUT.WR,
+        .Both => linux.SHUT.RDWR,
+    }));
+    if (status != .SUCCESS) return deadline.failure.system(status);
 }
 
 pub fn send(self: *Socket, data: []const u8, deadline: Deadline) Error!void {

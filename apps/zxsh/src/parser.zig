@@ -2280,9 +2280,9 @@ const Parser = struct {
 
     fn matchArmValue(self: *Parser, stmt: *ast.Stmt) Error!?*ast.Expr {
         if (stmt.kind == .expr) return stmt.kind.expr;
-        if (stmt.kind == .result_match) return stmt.kind.result_match.value_form;
-        if (stmt.kind == .@"return" or stmt.kind == .@"fail")
+        if (stmt.kind == .@"return" or stmt.kind == .@"fail" or stmt.kind == .command)
             return self.newExpr(stmt.span, .{ .block = try self.singleStatementBlock(stmt) });
+        if (stmt.kind == .result_match) return stmt.kind.result_match.value_form;
         if (stmt.kind != .@"if") return null;
         const branch = stmt.kind.@"if";
         const fallback = branch.otherwise orelse return null;
@@ -2291,7 +2291,38 @@ const Parser = struct {
             .@"if" => |nested| try self.singleStatementBlock(nested),
         };
         const expression = try self.newExpr(stmt.span, .{ .if_expr = .{ .cond = branch.cond, .then = branch.then, .otherwise = otherwise } });
-        return expression;
+        const arm = try self.leavingArm(expression);
+        return arm;
+    }
+
+    /// An `if` whose branches all leave the arm has no value to join, so it
+    /// becomes the statement block that `{ return ... }` already is.
+    fn leavingArm(self: *Parser, value: *ast.Expr) Error!*ast.Expr {
+        const statement = (try self.leavingIf(value)) orelse return value;
+        return self.newExpr(value.span, .{ .block = try self.singleStatementBlock(statement) });
+    }
+
+    fn leavingIf(self: *Parser, value: *ast.Expr) Error!?*ast.Stmt {
+        if (value.kind != .if_expr) return null;
+        const branch = value.kind.if_expr;
+        const then = (try self.leavingBlock(branch.then)) orelse return null;
+        const otherwise = (try self.leavingBlock(branch.otherwise)) orelse return null;
+        const statement = try self.newStmt(value.span, .{ .@"if" = .{ .cond = branch.cond, .then = then, .otherwise = .{ .block = otherwise } } });
+        return statement;
+    }
+
+    fn leavingBlock(self: *Parser, body: *ast.Block) Error!?*ast.Block {
+        if (body.stmts.len == 0) return null;
+        const last = body.stmts[body.stmts.len - 1];
+        return switch (last.kind) {
+            .@"return", .@"fail", .@"break", .@"continue" => body,
+            .expr => |tail| if (body.stmts.len == 1) try self.singleStatementBlock((try self.leavingIf(tail)) orelse return null) else null,
+            .@"if" => |nested| switch (nested.otherwise orelse return null) {
+                .block => |otherwise| if ((try self.leavingBlock(nested.then)) != null and (try self.leavingBlock(otherwise)) != null) body else null,
+                .@"if" => null,
+            },
+            else => null,
+        };
     }
 
     fn capitalized(self: *Parser, name: Span) bool {
@@ -2923,7 +2954,7 @@ const Parser = struct {
         const saved = self.match_arm_body;
         defer self.match_arm_body = saved;
         self.match_arm_body = .{ .block_depth = self.block_depth, .bracket_depth = self.bracket_depth };
-        if (context == .expression) return self.parseExpr();
+        if (context == .expression) return self.leavingArm(try self.parseExpr());
         const statement = try self.parseResultArmStatement();
         if (statement.kind == .expr) return statement.kind.expr;
         return self.newExpr(statement.span, .{ .block = try self.singleStatementBlock(statement) });
@@ -2986,7 +3017,7 @@ const Parser = struct {
                 .pattern = pattern,
                 .span = pattern_start.join(close),
                 .binding = if (std.mem.eql(u8, self.text(name), "_")) null else .{ .name = self.text(name), .span = name },
-                .value = try self.parseExpr(),
+                .value = try self.leavingArm(try self.parseExpr()),
             };
             if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
             self.skipTerminators();
@@ -5721,6 +5752,13 @@ const Parser = struct {
         return false;
     }
 
+    /// A `?` written on a pipeline's last stage applies to the pipeline.
+    fn stagePropagation(self: *Parser, pipeline: *ast.Expr) Error!*ast.Expr {
+        if (self.tok.tag != .question or self.tok.span.start != pipeline.span.end) return pipeline;
+        const applied = try self.parsePostfixOn(pipeline, .all);
+        return applied;
+    }
+
     fn parseReduceStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
         if (!self.isIdent("reduce")) return null;
         const by = self.stageSuffix("by") orelse return null;
@@ -6322,6 +6360,7 @@ const Parser = struct {
                         lhs = try self.newExpr(lhs.span.join(args.close), .{ .method = .{
                             .receiver = lhs, .name = "len", .name_span = name, .args = &.{}, .pipeline_count = true,
                         } });
+                        lhs = try self.stagePropagation(lhs);
                         continue;
                     }
                 }
@@ -6360,7 +6399,9 @@ const Parser = struct {
                     else
                         .{ .collect_stream = lhs };
                     lhs = try self.newExpr(lhs.span.join(end), kind);
-                    if (aggregate != null and ((self.tok.tag == .question and self.tok.span.start == end.end) or self.tok.tag == .lbracket or self.memberFollows())) {
+                    if (aggregate == null) {
+                        lhs = try self.stagePropagation(lhs);
+                    } else if ((self.tok.tag == .question and self.tok.span.start == end.end) or self.tok.tag == .lbracket or self.memberFollows()) {
                         lhs = try self.parsePostfixOn(lhs, .all);
                     }
                     continue;
@@ -6378,7 +6419,7 @@ const Parser = struct {
                     continue;
                 }
                 if (try self.parseFoldStage(lhs, operator)) |folded| {
-                    lhs = folded;
+                    lhs = try self.stagePropagation(folded);
                     continue;
                 }
                 if (try self.parseTableStage(lhs, operator)) |table| {
@@ -6387,7 +6428,7 @@ const Parser = struct {
                 }
                 if (try self.extendValuePipeline(lhs, operator)) continue;
                 if (try self.parseSortStage(lhs, operator)) |sorted| {
-                    lhs = sorted;
+                    lhs = try self.stagePropagation(sorted);
                     continue;
                 }
                 if (try self.parseCountStage(lhs, operator)) |counted| {

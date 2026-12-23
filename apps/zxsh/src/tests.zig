@@ -10166,6 +10166,86 @@ test "a value Result match needs a catch-all for each side" {
     }) |source| try expectRefusedSource(state.allocator(), source);
 }
 
+test "Result match arms take the declared type and join null with any value" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Bad = High(message: Str)
+        \\pure ok(n: Int) -> Result[Int] { if n > 5 { return Err(Bad.High("big")) }; Ok(n) }
+        \\proc size(m: Map[Int]) -> Int { m.len() }
+        \\proc wrapped(n: Int) -> Result[Map[List[Int]]] { Ok(match ok(n) { Ok(v) => {a: [v]}; Err(_) => {} }) }
+        \\proc tail(n: Int) -> List[Int]? { if n > 0 { match ok(n) { Ok(v) => [v]; Err(_) => null } } else { null } }
+        \\for n in [2, 9] {
+        \\  let map: Map[Any] = match ok(n) { Ok(v) => {a: v, b: "x"}; Err(_) => {} }
+        \\  var stored: Map[Int] = {z: 1}
+        \\  stored = match ok(n) { Err(_) => {}; Ok(v) => {a: v, b: v} }
+        \\  var rows: List[Int]? = [1, 2, 3]
+        \\  rows = match ok(n) { Ok(v) => [v]; Err(_) => [] }
+        \\  let inferred = match ok(n) { Err(_) => null; Ok(v) => {n: v} }
+        \\  let listed = [match ok(v) { Ok(v) => [v].to_set(); Err(_) => null } for v in [n]]
+        \\  print (map.len()) (stored.len()) (size(match ok(n) { Ok(v) => {a: v}; Err(_) => {} })) (wrapped(n)?.len())
+        \\  print (rows == null) (inferred == null) (listed[0] == null) (tail(n) == null)
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2 2 1 1\nfalse false false false\n0 0 0 0\nfalse true true true\n", ran.stdout);
+    for ([_][]const u8{
+        "let z: Map[Int] = match f() { Ok(v) => {a: \"x\"}; Err(_) => {} }\n",
+        "let z: Map[Int] = match f() { Ok(v) => {a: v}; Err(_) => null }\n",
+        "let z: Result[Int] = match f() { Ok(v) => v; Err(e) => Err(e) }\n",
+        "let z = match f() { Ok(v) => [v]; Err(_) => \"s\" }\n",
+        "proc g() { var z: Map[Int] = {}; z = match f() { Ok(v) => {a: v}; Err(_) => null } }\n",
+    }) |source| {
+        const program = try std.mem.concat(state.allocator(), u8, &.{ "pure f() -> Result[Int] { Ok(1) }\n", source });
+        try expectFirstCode(state.allocator(), program, "check.type-mismatch");
+    }
+}
+
+test "a tail Result match takes nested matches and commands as arms" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Bad = High(n: Int)
+        \\pure ok(n: Int) -> Result[Int] { if n > 5 { return Err(Bad.High(n)) }; Ok(n) }
+        \\pure text(n: Int) -> Str? { match ok(n) { Ok(v) => match ok(v + 1) { Ok(w) => f"a{w}"; Err(_) => null }; Err(_) => null } }
+        \\proc lifted(n: Int) -> Result[Int] { match ok(n) { Err(_) => 7; Ok(v) => match ok(v + 1) { Ok(w) => w; Err(e) => Err(e) } } }
+        \\proc deep(n: Int) { match ok(n) { Ok(v) => match ok(v + 1) { Ok(w) => match ok(w + 1) { Ok(x) => x; Err(_) => 100 }; Err(_) => 0 }; Err(_) => 3 } }
+        \\proc shown(n: Int) -> Result[Unit] { match ok(n) { Ok(v) => match ok(v + 1) { Ok(w) => print "at" $w; Err(_) => print "in" }; Err(e) => Err(e) } }
+        \\for n in [1, 4, 5, 9] {
+        \\  let count: Int = deep(n) ?? 50
+        \\  print (text(n) ?? "none") (lifted(n) ?? 99) (count)
+        \\  if shown(n) is Err(_) { print "out" }
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("a2 2 3\nat 2\na5 5 100\nat 5\nnone 99 0\nin\nnone 7 3\nout\n", ran.stdout);
+    for ([_][2][]const u8{
+        .{ "pure g() -> Int { match f() { Ok(v) => match f() { Ok(w) => w; Err(_) => \"s\" }; Err(_) => 3 } }\n", "check.type-mismatch" },
+        .{ "pure g() -> Int { match f() { Ok(v) => match f() { Ok(w) => w }; Err(_) => 3 } }\n", "check.match-value-exhaustive" },
+        .{ "proc g() -> Int { match f() { Ok(v) => print $v; Err(_) => 5 } }\n", "check.type-mismatch" },
+    }) |case| {
+        const program = try std.mem.concat(state.allocator(), u8, &.{ "pure f() -> Result[Int] { Ok(1) }\n", case[0] });
+        try expectFirstCode(state.allocator(), program, case[1]);
+    }
+}
+
+test "a match arm whose if leaves on every branch has no value to join" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Bad = High(n: Int)
+        \\pure ok(n: Int) -> Result[Int] { if n > 5 { return Err(Bad.High(n)) }; Ok(n) }
+        \\proc bound(n: Int) -> Int { let v = match ok(n) { Ok(d) => d; Err(_) => if n == 7 { return 20 } else if n == 8 { return 9 } else { return 5 } }; v }
+        \\proc typed(n: Int) -> Int { let v: Int = match ok(n) { Err(_) => if n == 7 { return 20 } else { return 5 }; Ok(d) => d }; v }
+        \\proc tail(n: Int) -> Int { match ok(n) { Ok(d) => d; Err(_) => if n == 7 { return 20 } else { return 5 } } }
+        \\proc scalar(n: Int) -> Int { let v = match n { 1 => 3; else => if n == 7 { return 20 } else { return 5 } }; v }
+        \\proc total(n: Int) -> Int { var t = 0; for x in [n, 6, 2] { let v = match ok(x) { Ok(d) => d; Err(_) => if n == 7 { break } else { continue } }; t = t + v }; t }
+        \\for n in [1, 7, 8, 9] { print (bound(n)) (typed(n)) (tail(n)) (scalar(n)) (total(n)) }
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1 1 1 3 3\n20 20 20 20 0\n9 5 5 5 2\n5 5 5 5 2\n", ran.stdout);
+}
+
 test "a proc tail match may leave subjects unmatched until runtime" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -24669,6 +24749,139 @@ test "Linux process.port and process.ports report a listener and its owner" {
     try testing.expectEqualStrings("", ran.stderr);
     const range = "port must be between 1 and 65535\n";
     try testing.expectEqualStrings("tcp 127.0.0.1 0.0.0.0 0 0.0.0.0:* LISTEN\n" ++ range ++ range ++ "pid must be a positive process id\n", ran.stdout);
+}
+
+/// A loopback client: sends `x`, then reads until the server ends the stream.
+const TcpClient = struct {
+    const linux = std.os.linux;
+    const net = @import("host_net.zig").LinuxSocket;
+
+    port: u16,
+    received: [64]u8 = undefined,
+    len: usize = 0,
+    ended: bool = false,
+
+    fn run(self: *TcpClient) void {
+        const address = net.Address.ipv4("127.0.0.1", self.port) catch return;
+        const fd: i32 = for (0..500) |_| {
+            const opened = net.open(linux.AF.INET, linux.SOCK.STREAM, 0);
+            if (linux.errno(opened) != .SUCCESS) return;
+            if (linux.errno(net.bindOrConnect(@intCast(opened), &address, true)) == .SUCCESS) break @intCast(opened);
+            _ = linux.close(@intCast(opened));
+            _ = linux.nanosleep(&.{ .sec = 0, .nsec = 10 * std.time.ns_per_ms }, null);
+        } else return;
+        defer _ = linux.close(fd);
+        _ = net.send(fd, "x", null, 0);
+        while (self.len < self.received.len) {
+            const got = linux.read(fd, self.received[self.len..].ptr, self.received.len - self.len);
+            if (linux.errno(got) != .SUCCESS) return;
+            if (got == 0) break;
+            self.len += got;
+        }
+        self.ended = true;
+    }
+};
+
+test "Linux TCP connections shut down one direction and close" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    const Tcp = @import("Tcp.zig");
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var cause: Tcp.Failure = .{};
+    var reserved = try Tcp.listen("127.0.0.1", 0, &cause);
+    const port = reserved.port;
+    reserved.close(testing.allocator);
+    var client: TcpClient = .{ .port = port };
+    const thread = try std.Thread.spawn(.{}, TcpClient.run, .{&client});
+    const ran = try runCounted(state.allocator(), try std.fmt.allocPrint(state.allocator(),
+        \\proc why(r: Result[Unit, NetError]) -> Str {{ match r {{ Ok(_) => "ok"; Err(e) => match e {{ NetError.Io {{message}} => message; else => "other" }} }} }}
+        \\proc finish(c: TcpConnection) [net, error] -> Result[Unit] {{ c.send(b"bye"); c.shutdown(); c.close(); Ok() }}
+        \\let listener = net.listen("127.0.0.1", {d})?
+        \\let peer = listener.accept(timeout: 5s)?
+        \\print (peer.recv(max_bytes: 8)?.len())
+        \\let how: net.Shutdown = .Read
+        \\print (why(peer.shutdown(how: how)))
+        \\finish(peer)
+        \\print (why(peer.send(b"late")))
+        \\print (why(peer.shutdown(.Both)))
+        \\print (why(peer.close()))
+        \\print (why(listener.close()))
+        \\print (listener.accept(timeout: 1ms) is Err(NetError.Io {{..}}))
+        \\
+    , .{port}), &.{});
+    thread.join();
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("1\nok\nsend: the socket is closed\nshutdown: the socket is closed\nclose: the socket is closed\nok\ntrue\n", ran.stdout);
+    try testing.expect(client.ended);
+    try testing.expectEqualStrings("bye", client.received[0..client.len]);
+}
+
+test "closing a TCP value ends its use" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const listen = "let l = net.listen(\"127.0.0.1\", 0)?\n";
+    for ([_][2][]const u8{
+        .{ listen ++ "l.close()\nl.close()\n", "check.use-after-release" },
+        .{ listen ++ "let c = l.accept()?\nc.close()?\nc.send(b\"x\")\n", "check.use-after-release" },
+        .{ listen ++ "let c = l.accept()?\nc.shutdown(how: .Up)\n", "check.inferred-variant" },
+        .{ "proc f(c: TcpConnection) [fs] { let _ = c.close() }\n", "check.effect-violation" },
+        .{ "pure f(c: TcpConnection) -> Int { let _ = c.shutdown(); 1 }\n", "check.pure-effect" },
+    }) |case| try expectFirstCode(state.allocator(), case[0], case[1]);
+}
+
+test "a method on a Result works on its item and propagates its failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Bad = High(n: Int) | Low(k: Int)
+        \\pure ok(n: Int) -> Result[Int] { if n > 5 { return Err(Bad.High(n)) }; Ok(n) }
+        \\pure table(n: Int) -> Result[Map[Int]] { Ok({a: ok(n)?}) }
+        \\pure typed(n: Int) -> Result[Map[Int], Bad] { if n > 5 { return Err(Bad.Low(n)) }; Ok({a: n}) }
+        \\pure text(n: Int) -> Result[Str] { let _ = ok(n)?; Ok(" abc b ") }
+        \\pure nested(n: Int) -> Result[Result[Map[Int]]] { Ok(table(n)) }
+        \\pure size(n: Int) -> Result[Int, Bad] { Ok(typed(n).len()) }
+        \\let held = table(1)
+        \\print (held.len()) (held.get("a")?) (held.get("z") ?? 7) (held.set("b", 2).len()) (held.context("k")?.len())
+        \\print (text(1).split("b").len()) (text(1).replace("b", with: "x")) (text(1).trim()) (text(1).byte_len())
+        \\let inner = nested(2)?
+        \\print (inner.len()) (size(3)?) (size(9) is Err(_)) (try { table(9).len() } is Err(_))
+        \\let counts = [1, 2] |> par-map(jobs: 2) { |n| table(n).len() } |> collect()?
+        \\print (counts.len()) ([1, 2] |> map { |n| ok(n)? } |> count()?)
+        \\print (table(9).len())
+        \\
+    , &.{});
+    try testing.expectEqualStrings("1 1 7 2 1\n3  axc x  abc b 7\n1 1 true true\n2 2\n", ran.stdout);
+    // The failure is located where it was made, not at the method call.
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "at t.xsh:3:") != null);
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    const source = "pure m() -> Result[Map[Int]] { Ok({}) }\npure o() -> Result[Map[Int]?] { Ok(null) }\npure a() -> Result[Any] { Ok(1) }\n";
+    for ([_][2][]const u8{
+        .{ source ++ "print (o().len())\n", "check.optional-method" },
+        .{ source ++ "print (a().len())\n", "check.dynamic-boundary" },
+        .{ source ++ "proc f() [] -> Int { m().len() }\n", "check.effect-violation" },
+        .{ source ++ "print ([1] |> collect()?.len())\n", "check.null-safe-field" },
+    }) |case| try expectFirstCode(state.allocator(), case[0], case[1]);
+}
+
+test "parallel map callbacks run loops" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc ok(n: Int) -> Result[Int] { if n > 5 { fail "big" }; Ok(n) }
+        \\proc work(last: Int) -> Result[List[List[Int]]] {
+        \\  let rows = [1, 2, last] |> par-map(jobs: 2) { |n|
+        \\    var row: List[Int] = []
+        \\    for m in [n, n + 1] { row += [ok(m)?] }
+        \\    while row.len() < 3 { row += [0] }
+        \\    row
+        \\  } |> collect()?
+        \\  Ok(rows)
+        \\}
+        \\print (json.encode(work(3)?)?) (work(5) is Err(_))
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("[[1,2,0],[2,3,0],[3,4,0]] true\n", ran.stdout);
 }
 
 test "Linux host streams open without `?` and end the program when they cannot" {
