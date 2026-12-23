@@ -65,6 +65,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &.{.{ .name = "zzdoc", .module = zzdoc_module }},
     });
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = exe_module })).step);
     const exe = b.addExecutable(.{
         .name = "zzdoc",
         .root_module = exe_module,

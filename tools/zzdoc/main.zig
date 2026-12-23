@@ -33,6 +33,19 @@ fn renderDir(io: std.Io, arena: std.mem.Allocator, environ: *const std.process.E
     var input_dir = try cwd.openDir(io, input_path, .{ .iterate = true });
     defer input_dir.close(io);
 
+    // The next step deletes the output directory, so it must not hold the sources.
+    const input_real = try cwd.realPathFileAlloc(io, input_path, arena);
+    const output_real: ?[]const u8 = cwd.realPathFileAlloc(io, output_path, arena) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => return err,
+    };
+    if (output_real) |output| {
+        if (contains(output, input_real)) {
+            std.log.err("{s}: the output directory holds the input directory", .{output_path});
+            return error.OutputHoldsInput;
+        }
+    }
+
     // Start from an empty output directory so pages whose source was deleted
     // or renamed don't linger.
     try cwd.deleteTree(io, output_path);
@@ -66,4 +79,19 @@ fn renderDir(io: std.Io, arena: std.mem.Allocator, environ: *const std.process.E
 
         try zzdoc.generate(io, arena, environ, &dst_writer.interface, &src_reader.interface);
     }
+}
+
+/// Whether the resolved path `outer` is `inner` or one of its parents.
+fn contains(outer: []const u8, inner: []const u8) bool {
+    const prefix = std.mem.trimEnd(u8, outer, std.fs.path.sep_str);
+    if (!std.mem.startsWith(u8, inner, prefix)) return false;
+    return inner.len == prefix.len or std.fs.path.isSep(inner[prefix.len]);
+}
+
+test "contains: finds the same directory and its parents" {
+    try std.testing.expect(contains("/a/b", "/a/b"));
+    try std.testing.expect(contains("/a", "/a/b"));
+    try std.testing.expect(contains("/", "/a/b"));
+    try std.testing.expect(!contains("/a/b", "/a"));
+    try std.testing.expect(!contains("/a/b", "/a/bc"));
 }

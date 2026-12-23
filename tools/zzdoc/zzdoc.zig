@@ -6,13 +6,18 @@ pub fn generate(io: std.Io, allocator: std.mem.Allocator, environ: *const std.pr
     var parser = try Parser.init(io, allocator, writer, reader);
 
     if (environ.get("SOURCE_DATE_EPOCH")) |src_date|
-        parser.source_timestamp = try std.fmt.parseInt(i64, src_date, 10);
+        parser.source_timestamp = try parseSourceDate(src_date);
 
     errdefer std.log.err("zzdoc error: col={d}, line={d}", .{ parser.col, parser.line });
-    try writePreamble(writer);
-    try parser.parsePreamble();
-    try parser.parseDocument();
-    try writer.flush();
+    try parser.renderPage();
+}
+
+/// `.TH` holds a year from 0000 to 9999.
+fn parseSourceDate(text: []const u8) !i64 {
+    const timestamp = try std.fmt.parseInt(i64, text, 10);
+    if (timestamp < -62_167_219_200 or timestamp > 253_402_300_799)
+        return error.InvalidSourceDate;
+    return timestamp;
 }
 
 fn writePreamble(writer: *std.Io.Writer) !void {
@@ -43,6 +48,7 @@ const Parser = struct {
     queue: [32]u8 = undefined,
     qhead: ?usize = null,
     str: ?std.Io.Reader = null,
+    read_failed: bool = false,
 
     fmt_line: usize = 0,
     fmt_col: usize = 0,
@@ -105,14 +111,16 @@ const Parser = struct {
         var b: ?u8 = null;
 
         if (self.str) |*str| {
-            b = str.takeByte() catch blk: {
-                self.str = null;
-                break :blk null;
+            // The end of a table cell ends its text, not the cell's row.
+            b = str.takeByte() catch return null;
+        } else {
+            b = self.reader.takeByte() catch |err| {
+                switch (err) {
+                    error.EndOfStream => {},
+                    error.ReadFailed => self.read_failed = true,
+                }
+                return null;
             };
-        }
-
-        if (b == null) {
-            b = self.reader.takeByte() catch return null;
         }
 
         switch (b.?) {
@@ -124,6 +132,16 @@ const Parser = struct {
         }
 
         return b;
+    }
+
+    fn renderPage(self: *Parser) !void {
+        try writePreamble(self.writer);
+        // Parsing sees a failed read as the end of the source, so ask here
+        // whether the page was cut short.
+        self.parsePreamble() catch |err| return if (self.read_failed) error.ReadFailed else err;
+        self.parseDocument() catch |err| return if (self.read_failed) error.ReadFailed else err;
+        if (self.read_failed) return error.ReadFailed;
+        try self.writer.flush();
     }
 
     fn pushCh(self: *Parser, ch: u8) void {
@@ -167,7 +185,10 @@ const Parser = struct {
                 '-',
                 '.',
                 => try name.append(self.allocator, @as(u8, @intCast(ch))),
-                '(' => section = try self.parseSection(),
+                '(' => {
+                    if (section != null) return error.UnexpectedCharacter;
+                    section = try self.parseSection();
+                },
                 '"' => {
                     if (extra_1 == null) {
                         extra_1 = try self.parseExtra();
@@ -204,6 +225,7 @@ const Parser = struct {
                 else => {},
             }
         }
+        return error.ExpectedPreamble;
     }
 
     /// caller owns the returned memory
@@ -278,11 +300,13 @@ const Parser = struct {
                 },
                 '-' => try self.parseList(.bullet),
                 '.' => {
-                    const char = self.getCh() orelse break;
-                    self.pushCh(' ');
-                    switch (char) {
-                        ' ' => try self.parseList(.numbered),
-                        else => try self.parseText(),
+                    const next = self.getCh();
+                    if (next) |char| self.pushCh(char);
+                    if (next == ' ') {
+                        try self.parseList(.numbered);
+                    } else {
+                        self.pushCh(ch);
+                        try self.parseText();
                     }
                 },
                 '`' => try self.parseLiteral(),
@@ -329,7 +353,7 @@ const Parser = struct {
                 }
             }
             if (i == self.indent + 1) {
-                _ = try self.writer.write(".RS 4\n");
+                try self.writer.writeAll(".RS 4\n");
             }
         }
         self.indent = i;
@@ -350,16 +374,22 @@ const Parser = struct {
                 '\\' => {
                     ch = self.getCh() orelse return error.UnexpectedEOF;
                     switch (ch) {
-                        '\\' => _ = try self.writer.write("\\e"),
-                        '`' => _ = try self.writer.write("\\`"),
-                        else => _ = {
+                        '\\' => try self.writer.writeAll("\\e"),
+                        '`' => try self.writer.writeAll("\\`"),
+                        else => {
+                            if (i == 0 and (ch == '.' or ch == '\'')) try self.writer.writeAll("\\&");
                             try self.writer.writeByte(ch);
                         },
                     }
                 },
                 '*' => try self.parseFormat(.bold),
                 '_' => {
-                    next = self.getCh() orelse return self.writer.writeByte('_');
+                    next = self.getCh() orelse {
+                        if (self.format.underline or !isAlnum(last)) {
+                            return self.parseFormat(.underline);
+                        }
+                        return self.writer.writeByte('_');
+                    };
                     if (!isAlnum(last) or (self.format.underline and !isAlnum(next))) {
                         try self.parseFormat(.underline);
                     } else {
@@ -368,8 +398,11 @@ const Parser = struct {
                     self.pushCh(next);
                 },
                 '+' => {
-                    if (try self.parseLinebreak())
+                    if (try self.parseLinebreak()) {
                         last = '\n';
+                        i = 0;
+                        continue;
+                    }
                 },
                 '\n' => {
                     try self.writer.writeByte('\n');
@@ -377,7 +410,7 @@ const Parser = struct {
                 },
                 '.' => {
                     if (i == 0) {
-                        _ = try self.writer.write("\\&.\\&");
+                        try self.writer.writeAll("\\&.\\&");
                     } else {
                         last = ch;
                         try self.writer.writeAll(".\\&");
@@ -385,7 +418,7 @@ const Parser = struct {
                 },
                 '\'' => {
                     if (i == 0) {
-                        _ = try self.writer.write("\\&'\\&");
+                        try self.writer.writeAll("\\&'\\&");
                     } else {
                         last = ch;
                         try self.writer.writeAll("'\\&");
@@ -393,17 +426,17 @@ const Parser = struct {
                 },
                 '!' => {
                     last = ch;
-                    _ = try self.writer.write("!\\&");
+                    try self.writer.writeAll("!\\&");
                 },
                 '?' => {
                     last = ch;
-                    _ = try self.writer.write("?\\&");
+                    try self.writer.writeAll("?\\&");
                 },
                 '~' => {
-                    _ = try self.writer.write("\\(ti");
+                    try self.writer.writeAll("\\(ti");
                 },
                 '^' => {
-                    _ = try self.writer.write("\\(ha");
+                    try self.writer.writeAll("\\(ha");
                 },
                 else => {
                     last = ch;
@@ -419,16 +452,16 @@ const Parser = struct {
             .bold => {
                 if (self.format.underline) return error.CannotNestInlineFormatting;
                 switch (self.format.bold) {
-                    true => _ = try self.writer.write("\\fR"),
-                    false => _ = try self.writer.write("\\fB"),
+                    true => try self.writer.writeAll("\\fR"),
+                    false => try self.writer.writeAll("\\fB"),
                 }
                 self.format.bold = !self.format.bold;
             },
             .underline => {
                 if (self.format.bold) return error.CannotNestInlineFormatting;
                 switch (self.format.underline) {
-                    true => _ = try self.writer.write("\\fR"),
-                    false => _ = try self.writer.write("\\fI"),
+                    true => try self.writer.writeAll("\\fR"),
+                    false => try self.writer.writeAll("\\fI"),
                 }
                 self.format.underline = !self.format.underline;
             },
@@ -436,25 +469,34 @@ const Parser = struct {
     }
 
     fn parseLinebreak(self: *Parser) !bool {
-        const plus = self.getCh() orelse return false;
+        const plus = self.getCh() orelse {
+            try self.writer.writeByte('+');
+            return false;
+        };
         if (plus != '+') {
             try self.writer.writeByte('+');
             self.pushCh(plus);
             return false;
         }
-        const lf = self.getCh() orelse return false;
+        const lf = self.getCh() orelse {
+            try self.writer.writeAll("++");
+            return false;
+        };
         if (lf != '\n') {
             try self.writer.writeByte('+');
             self.pushCh(lf);
             self.pushCh(plus);
             return false;
         }
-        const ch = self.getCh() orelse return false;
+        const ch = self.getCh() orelse {
+            try self.writer.writeByte('\n');
+            return false;
+        };
         if (ch == '\n') {
             return error.ExplicitLineBreakNotAllowed;
         }
         self.pushCh(ch);
-        _ = try self.writer.write("\n.br\n");
+        try self.writer.writeAll("\n.br\n");
         return true;
     }
 
@@ -468,8 +510,8 @@ const Parser = struct {
             }
         }
         switch (level) {
-            1 => _ = try self.writer.write(".SH "),
-            2 => _ = try self.writer.write(".SS "),
+            1 => try self.writer.writeAll(".SH "),
+            2 => try self.writer.writeAll(".SS "),
             else => return error.HeadingLevelTooHigh,
         }
         while (self.getCh()) |ch| {
@@ -480,7 +522,7 @@ const Parser = struct {
 
     fn parseList(self: *Parser, list_type: ListType) !void {
         if (self.getCh() != ' ') return error.ExpectedSpace;
-        _ = try self.writer.write(".PD 0\n");
+        try self.writer.writeAll(".PD 0\n");
         var n: usize = 1;
         n = try self.listHeader(list_type, n);
         try self.parseText();
@@ -508,7 +550,7 @@ const Parser = struct {
 
     fn listHeader(self: *Parser, list_type: ListType, n: usize) !usize {
         switch (list_type) {
-            .bullet => _ = try self.writer.write(".IP \\(bu 4\n"),
+            .bullet => try self.writer.writeAll(".IP \\(bu 4\n"),
             .numbered => {
                 try self.writer.print(".IP {d}. 4\n", .{n});
                 return n + 1;
@@ -559,6 +601,8 @@ const Parser = struct {
                             ch = self.getCh() orelse return error.UnexpectedEOF;
                             switch (ch) {
                                 '\\' => try self.writer.writeAll("\\\\"),
+                                '.' => try self.writer.writeAll("\\&."),
+                                '\'' => try self.writer.writeAll("\\&'"),
                                 else => try self.writer.writeByte(ch),
                             }
                         },
@@ -582,7 +626,7 @@ const Parser = struct {
         var prev_row: ?*Row = null;
         var cur_cell: ?*Cell = null;
         var column: usize = 0;
-        var numcolumns: ?usize = 0;
+        var numcolumns: ?usize = null;
         self.pushCh('|');
         outer: while (self.getCh()) |ch| {
             switch (ch) {
@@ -635,7 +679,12 @@ const Parser = struct {
                         return error.IllegalCellContents;
                     if (std.mem.indexOf(u8, buffer.items, "T}")) |_|
                         return error.IllegalCellContents;
-                    cur_cell.?.contents = try buffer.toOwnedSlice(allocator);
+                    const cell = cur_cell.?;
+                    const more = std.mem.trimStart(u8, buffer.items, " ");
+                    cell.contents = if (cell.contents.len == 0 or more.len == 0)
+                        try std.mem.concat(allocator, u8, &.{ cell.contents, more })
+                    else
+                        try std.mem.concat(allocator, u8, &.{ cell.contents, " ", more });
                     continue :outer;
                 },
                 else => return error.ExpectedPipeOrColon,
@@ -652,7 +701,7 @@ const Parser = struct {
                     if (prev_row) |row| {
                         var pcell = row.cell;
                         var i: usize = 0;
-                        while (i < column and pcell != null) {
+                        while (i <= column and pcell != null) {
                             defer {
                                 i += 1;
                                 pcell = pcell.?.next;
@@ -691,6 +740,9 @@ const Parser = struct {
                 return error.IllegalCellContents;
             cur_cell.?.contents = try buffer.toOwnedSlice(allocator);
         }
+        if (numcolumns) |n| {
+            if (column != n) return error.ExpectedEqualColumns;
+        }
         // commit table
         try self.roffMacro("TS");
         switch (style) {
@@ -726,6 +778,7 @@ const Parser = struct {
             while (cur_cell) |cell| {
                 try self.pushStr(cell.contents);
                 try self.parseText();
+                self.str = null;
                 if (cell.next) |_|
                     try self.writer.writeAll("\nT}\tT{\n")
                 else
@@ -751,8 +804,12 @@ fn isAlnum(c: u8) bool {
 }
 
 fn testParserFromSlice(reader: *std.Io.Reader) !Parser {
-    var discarding = std.Io.Writer.Discarding.init(&.{});
-    return Parser.init(std.testing.io, std.testing.allocator, &discarding.writer, reader);
+    // The parser keeps the writer's address, so the writer outlives this call.
+    const static = struct {
+        var discarding: std.Io.Writer.Discarding = undefined;
+    };
+    static.discarding = .init(&.{});
+    return Parser.init(std.testing.io, std.testing.allocator, &static.discarding.writer, reader);
 }
 
 test "preamble: expects a name" {
@@ -1354,4 +1411,93 @@ test "character-substitute: ^ with \\(ha" {
     try parser.parseDocument();
     const expected = "\\fIhello\\(ha\\fR\n";
     try std.testing.expectEqualStrings(expected, allocating.written());
+}
+
+const page_header = ".TH \"t\" \"1\" \"1970-01-01\"\n";
+
+fn expectGenerated(expected: []const u8, input: []const u8) !void {
+    var allocating = std.Io.Writer.Allocating.init(std.testing.allocator);
+    defer allocating.deinit();
+    var fixed = std.Io.Reader.fixed(input);
+    var parser = try Parser.init(std.testing.io, std.testing.allocator, &allocating.writer, &fixed);
+    parser.source_timestamp = 0;
+    try parser.renderPage();
+    const body = std.mem.indexOf(u8, allocating.written(), ".TH").?;
+    try std.testing.expectEqualStrings(expected, allocating.written()[body..]);
+}
+
+test "text: keeps a leading period and the character after it" {
+    try expectGenerated(".TH \"t\" \"1\" \"1970-01-01\"\n\\&.\\&profile\n", "t(1)\n.profile\n");
+    try expectGenerated(".TH \"t\" \"1\" \"1970-01-01\"\n\\&.\\&", "t(1)\n.");
+}
+
+test "tables: rows may have several columns" {
+    try expectGenerated(".TH \"t\" \"1\" \"1970-01-01\"\n" ++
+        ".TS\nl r\nl r.\n" ++
+        "T{\na\nT}\tT{\nb\nT}\n" ++
+        "T{\nc\nT}\tT{\nd\nT}\n" ++
+        ".TE\n.sp 1\n", "t(1)\n|[ a\n:] b\n|[ c\n:] d\n");
+    try std.testing.expectError(error.ExpectedEqualColumns, expectGenerated("", "t(1)\n|[ a\n:] b\n|[ c\n|[ d\n"));
+}
+
+test "tables: a blank alignment takes the one above it" {
+    try expectGenerated(".TH \"t\" \"1\" \"1970-01-01\"\n" ++
+        ".TS\nc r\nc r.\n" ++
+        "T{\na\nT}\tT{\nb\nT}\n" ++
+        "T{\nc\nT}\tT{\nd\nT}\n" ++
+        ".TE\n.sp 1\n", "t(1)\n|- a\n:] b\n|  c\n:  d\n");
+}
+
+test "generate: rejects a source with no preamble" {
+    try std.testing.expectError(error.ExpectedPreamble, expectGenerated("", ""));
+    try std.testing.expectError(error.ExpectedPreamble, expectGenerated("", "t(1)"));
+}
+
+test "generate: reports a failed read" {
+    var discarding = std.Io.Writer.Discarding.init(&.{});
+    // The buffered text is a whole page; the read after it fails.
+    var text = "t(1)\ntext\n".*;
+    var reader = std.Io.Reader.failing;
+    reader.buffer = &text;
+    reader.end = text.len;
+    var parser = try Parser.init(std.testing.io, std.testing.allocator, &discarding.writer, &reader);
+    try std.testing.expectError(error.ReadFailed, parser.renderPage());
+}
+
+test "generate: accepts only dates that .TH can hold" {
+    try std.testing.expectEqual(-1, try parseSourceDate("-1"));
+    try std.testing.expectEqual(253_402_300_799, try parseSourceDate("253402300799"));
+    try std.testing.expectError(error.InvalidSourceDate, parseSourceDate("253402300800"));
+    try std.testing.expectError(error.InvalidSourceDate, parseSourceDate("-62167219201"));
+}
+
+test "tables: a cell ends where its text ends" {
+    try expectGenerated(page_header ++ ".TS\nl r.\nT{\na\nT}\tT{\nb\nT}\n.TE\n.sp 1\nAfter\n", "t(1)\n" ++ "|[ a\n:] b\n\nAfter\n");
+    try expectGenerated(page_header ++ ".TS\nl r.\nT{\n\\fIa\\fR\nT}\tT{\nb+\nT}\n.TE\n.sp 1\nAfter\n", "t(1)\n" ++ "|[ _a_\n:] b+\n\nAfter\n");
+}
+
+test "tables: a cell may continue on the next line" {
+    try expectGenerated(page_header ++ ".TS\nl r.\nT{\na more\nT}\tT{\nb\nT}\n.TE\n.sp 1\n", "t(1)\n" ++ "|[ a\n   more\n:] b\n");
+}
+
+test "tables: the last row needs every column" {
+    try std.testing.expectError(error.ExpectedEqualColumns, expectGenerated("", "t(1)\n|[ a\n:] b\n|[ c\n\n"));
+}
+
+test "text: keeps formatting and plus signs at the end of the source" {
+    try expectGenerated(page_header ++ "\\fIfoo\\fR", "t(1)\n" ++ "_foo_");
+    try expectGenerated(page_header ++ "foo_", "t(1)\n" ++ "foo_");
+    try expectGenerated(page_header ++ "foo+", "t(1)\n" ++ "foo+");
+    try expectGenerated(page_header ++ "foo++", "t(1)\n" ++ "foo++");
+}
+
+test "text: never writes a roff request from the source" {
+    try expectGenerated(page_header ++ "foo\n.br\n\\&.\\&SH bar\n", "t(1)\n" ++ "foo++\n.SH bar\n");
+    try expectGenerated(page_header ++ "foo\n.br\n\\&'\\&SH\n", "t(1)\n" ++ "foo++\n'SH\n");
+    try expectGenerated(page_header ++ "\\&.SH bar\n", "t(1)\n" ++ "\\.SH bar\n");
+    try expectGenerated(page_header ++ ".nf\n.RS 4\n\\&.SH\n.fi\n.RE\n", "t(1)\n" ++ "```\n\\.SH\n```\n");
+}
+
+test "preamble: takes one section" {
+    try std.testing.expectError(error.UnexpectedCharacter, expectGenerated("", "t(1)(2)\n"));
 }

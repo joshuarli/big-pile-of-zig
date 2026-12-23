@@ -7,7 +7,7 @@ depend on a successful lint run, so there is no bootstrap cycle.
 ## Scope
 
 Maintained production source is linted: `build.zig`, `build/`, `tests/`, and the `src/` tree of
-every cataloged library, tool and app. Excluded by policy:
+every cataloged library, tool and app (`zzdoc` keeps its sources at its root). Excluded by policy:
 
 - `vendor/` (immutable third-party code),
 - generated docs and `zig-out/`,
