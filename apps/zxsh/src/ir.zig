@@ -399,8 +399,13 @@ pub const Op = enum(u16) {
     list_place_get,
     /// d = list_set_extend for indexed List compound assignment, otherwise none.
     list_set,
+    /// a = dst (map), b = extra index (map, key, value). Changes the map in place when a is that
+    /// map's own slot and nothing else holds it, and copies it first otherwise. d = a global that
+    /// holds the map as well and takes the result, or none. a must then be the map's slot and is
+    /// left empty, so that a loop which rebinds a global keeps its map unshared.
     map_set,
     map_remove,
+    /// As `map_set`, but appends the value to the key's list.
     map_push,
     map_merge,
     /// a = dst (list), b = extra index (count, item slots)
@@ -421,7 +426,7 @@ pub const Op = enum(u16) {
     record_get,
     record_read,
     field_set,
-    /// a = dst, b = lhs, c = rhs; one list type
+    /// a = dst, b = lhs, c = rhs; one list type. In place and d as in `map_set`.
     list_concat,
     /// a = list slot, read and written; b = list of the same type, whose
     /// items are appended. Appends in place when nothing else holds the
@@ -465,6 +470,10 @@ pub const Op = enum(u16) {
     list_max,
     set_from_list,
     set_empty,
+    /// a = a list, map or set slot that lowering does not read again. Leaves it empty, so that a
+    /// finished read of a global does not make the next update of it copy.
+    forget,
+    /// a = dst, b = set, c = item. In place and d as in `map_set`.
     set_add,
     set_remove,
     set_to_list,
