@@ -576,6 +576,8 @@ pub const ErrorFacet = @import("types.zig").ErrorFacet;
 pub const frame_scope = 1;
 /// scope_leave.b transfers resources in slot d without catching cleanup failure in it.
 pub const scope_value = 1;
+/// scope_leave.b ends the body of an expression, which is no statement's end.
+pub const scope_body = 2;
 pub const scope_transfer = 1;
 
 pub const RunFlags = packed struct(u32) {

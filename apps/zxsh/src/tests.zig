@@ -26390,6 +26390,7 @@ test "interrupt cleanup stops background jobs after their group leader exits" {
         \\on SIGINT [process] { exit 42 }
         \\let script = r"""trap 'exit 0' INT
         \\(sleep 1; echo escaped) &
+        \\sleep 0.2
         \\kill -INT "$PPID"
         \\wait
         \\"""
@@ -30869,6 +30870,18 @@ test "one rule picks a script's status from its end, its cleanup and stop signal
         .{ .source = fails ++ "defer { print \"last\" }\ndefer { defer { print \"in\" }; " ++ failing ++ " }\n" ++ one ++ "print \"end\"\n", .stdout = "end\nhook\nin\nlast\n" },
         .{ .source = fails ++ "defer { print \"last\" }\n" ++ one ++ waiting ++ "\n", .stdout = "hook\nlast\n" },
         .{ .source = exits ++ "defer { print \"last\" }\n" ++ one ++ waiting ++ "\n", .stdout = "hook\nlast\n", .status = 5 },
+        // A statement's block stops the script at its end, and the block of an
+        // expression does not, so the script stops at its next statement.
+        .{ .source = "defer { exit 9 }\n" ++ one ++ "if true { defer { let _ = run.status sleep 0.6 } }\nprint \"after\"\n" },
+        .{ .source = "defer { exit 9 }\n" ++ one ++ "let _ = try { defer { let _ = run.status sleep 0.6 }; 1 }\nprint \"after\"\n", .status = 9 },
+        // A stream that is open when a hook ends in cleanup fails.
+        .{ .source = "on term [io] { exit 0 }\n" ++ one ++ "if true { defer { print \"last\" }; defer { for row in run.stream --text sh -c \"echo a; sleep 0.6\" { print $row; time.sleep(300ms) }; print \"no\" } }\n", .stdout = "a\nlast\n" },
+        // The second signal makes a pipeline in cleanup fail, and the command of
+        // a hook that interrupted cleanup.
+        .{ .source = "on term [io] { exit 0 }\n" ++ two ++ "if true { defer { print \"last\" }; defer { let _ = run.status sh -c \"trap : TERM; sleep 0.15\"; run sh -c \"trap : TERM; sleep 0.6\" | run cat } }\n", .stdout = "last\n" },
+        .{ .source = "on term [io, process, error] { print \"hook\"; run sleep 0.6 }\ndefer { time.sleep(600ms) }\n" ++ two ++ "exit 0\n", .stdout = "hook\n" },
+        // A `within` whose time runs out in its cleanup timed out.
+        .{ .source = "let r = within 100ms { defer { run sh -c \"sleep 0.2; exit 3\" }; 1 }\nprint (r is Ok(_))\n", .stdout = "false\n", .status = 0 },
         // The status of a pipeline is known before the hook runs, whose own
         // failure is then lost.
         .{ .source = fails ++ "defer { print \"last\" }\n" ++ one ++ "let s = run.status sleep 0.6 | run cat\nprint \"after\"\n", .stdout = "hook\nlast\n", .status = 0 },

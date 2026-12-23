@@ -359,6 +359,8 @@ const Lowerer = struct {
     /// The `try` around the deferred action being lowered. A failure in the
     /// action ends the action first, so nothing there jumps to it.
     action_recovery: ?*Recovery = null,
+    /// The next block lowered is such a body.
+    value_body: bool = false,
     condition_span: ?Span = null,
     /// The pipeline input being lowered as the Result it produces.
     opened_input: ?u32 = null,
@@ -3331,7 +3333,15 @@ const Lowerer = struct {
         return self.blockWithLabel(b, ir.none, b.span);
     }
 
+    /// The body of an expression that has a value, though the body has none.
+    fn valueBody(self: *Lowerer, b: *const ast.Block) Error!void {
+        self.value_body = true;
+        return self.block(b);
+    }
+
     fn blockWithLabel(self: *Lowerer, b: *const ast.Block, label: u32, at: Span) Error!void {
+        const kind: u32 = if (self.value_body) ir.scope_body else 0;
+        self.value_body = false;
         try self.emit(.{ .op = .scope_enter, .d = label, .span = try self.span(at) });
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
@@ -3339,7 +3349,7 @@ const Lowerer = struct {
             try self.stmt(s);
             if (statementReturns(s)) return;
         }
-        try self.emit(.{ .op = .scope_leave, .span = try self.span(b.span) });
+        try self.emit(.{ .op = .scope_leave, .b = kind, .span = try self.span(b.span) });
     }
 
     fn stmt(self: *Lowerer, s: *const ast.Stmt) Error!void {
@@ -3645,8 +3655,10 @@ const Lowerer = struct {
                 const previous_context = self.context_depth;
                 self.context_depth = self.cleanup_depth;
                 defer self.context_depth = previous_context;
-                try self.block(scope.body);
-                if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+                // XSH runs a scope with a directory as an expression.
+                const directory = overlay.cwd != null;
+                if (directory) try self.valueBody(scope.body) else try self.block(scope.body);
+                if (!blockReturns(scope.body)) try self.emit(.{ .op = .scope_leave, .b = if (directory) ir.scope_body else 0, .span = try self.span(s.span) });
             },
             .@"with" => _ = try self.withScope(s),
             .@"for" => |f| {
@@ -6656,10 +6668,10 @@ const Lowerer = struct {
                 const start = self.here();
                 try self.emit(.{ .op = .within_begin, .a = dst, .c = limit, .span = where });
                 const value: ?u32 = if (self.facts.table.desc(self.typeOf(e)).result == .unit) blk: {
-                    try self.block(scope.body);
+                    try self.valueBody(scope.body);
                     break :blk ir.none;
                 } else if (check.diverges(scope.body)) blk: {
-                    try self.block(scope.body);
+                    try self.valueBody(scope.body);
                     break :blk null;
                 } else try self.blockValue(scope.body);
                 if (value) |item| try self.emit(.{ .op = .result_ok, .a = dst, .b = item });
@@ -7905,7 +7917,7 @@ const Lowerer = struct {
         const tail = if (result_type != null and completes and self.facts.table.desc(result_type.?).result != .unit)
             try self.blockValue(scope.body)
         else body: {
-            try self.block(scope.body);
+            try self.valueBody(scope.body);
             break :body ir.none;
         };
         if (completes) {
@@ -7933,7 +7945,7 @@ const Lowerer = struct {
             const value = if (completes and self.facts.table.desc(result_type).result != .unit)
                 try self.blockValue(scope.body)
             else body: {
-                try self.block(scope.body);
+                try self.valueBody(scope.body);
                 break :body ir.none;
             };
             if (completes) {
@@ -7974,11 +7986,11 @@ const Lowerer = struct {
         self.context_depth = self.cleanup_depth;
         defer self.context_depth = previous_context;
         if (!self.scopeBodyCompletes(scope.body)) {
-            try self.block(scope.body);
+            try self.valueBody(scope.body);
             return self.temp(self.facts.value_env_scopes.get(s).?);
         }
         const value = if (self.facts.value_env_scopes.get(s).? == .unit) unit: {
-            try self.block(scope.body);
+            try self.valueBody(scope.body);
             const unit = try self.temp(.unit);
             try self.emit(.{ .op = .const_unit, .a = unit });
             break :unit unit;

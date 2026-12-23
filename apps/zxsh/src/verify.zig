@@ -972,7 +972,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (inst.op == .scope_enter and (inst.b > 1 or (inst.b != 0 and (inst.d != ir.none or !s.is(inst.a, .int))))) return "bad par-map item scope";
             if (inst.op == .scope_leave) {
                 if (inst.c != 0 and inst.c != ir.scope_transfer) return "bad scope exit";
-                if (inst.b != 0 and inst.b != ir.scope_value) return "bad scope result";
+                if (inst.b != 0 and inst.b != ir.scope_value and (inst.b != ir.scope_body or inst.d != ir.none)) return "bad scope result";
                 if (inst.d != ir.none) {
                     const ty = s.typeOf(inst.d) orelse return "bad scope result";
                     if (inst.c != 0 or (inst.b == 0 and s.table().desc(ty) != .result)) return "bad scope result";
