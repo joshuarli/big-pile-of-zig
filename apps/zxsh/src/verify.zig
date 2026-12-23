@@ -241,7 +241,7 @@ fn refusalFrom(gpa: std.mem.Allocator, p: ir.Program, root: u32, seen: *std.Dyna
             .test_stop, .test_timeout, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .main_arity,
-            .pure_call, .run_stream, .tempdir_enter => return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
+            .pure_call, .run_stream => return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
             else => {},
         };
     }

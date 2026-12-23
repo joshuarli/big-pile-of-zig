@@ -893,7 +893,10 @@ fn sendFailure(exchange: *const Exchange, err: anyerror, dial_deadline: ?u64) Er
     };
     if (code) |value| return refuse("net-connect", try osMessage(exchange.arena, value));
     switch (err) {
-        error.UnknownHostName, error.InvalidHost => return refuse("dns-lookup", try std.fmt.allocPrint(exchange.arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(std.c.EAI.NONAME)))})),
+        error.UnknownHostName, error.InvalidHost, error.NameServerFailure => {
+            const status: std.c.EAI = if (err == error.NameServerFailure) .AGAIN else .NONAME;
+            return refuse("dns-lookup", try std.fmt.allocPrint(exchange.arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(status)))}));
+        },
         error.TimedOut => if (dial_deadline) |deadline| if (nowNs() +| poll_slack_ns >= deadline) {
             if (exchange.timeouts.connect == null) return refuse("net-dns-timeout", "DNS resolution timed out");
             return refuse("net-connect-timeout", "TCP connection establishment timed out");

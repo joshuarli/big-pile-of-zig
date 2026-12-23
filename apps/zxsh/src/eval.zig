@@ -3096,6 +3096,7 @@ const WorkList = struct {
             .cwd = try arena.dupe(u8, parent.cwd), .process_cwd = parent.process_cwd,
             .inherited_deadline = if (parent.nearestWithin()) |scope| scope.when else null,
             .parallel_depth = parent.parallel_depth + 1,
+            .linux_fake = parent.linux_fake, .unix_fake = parent.unix_fake,
         };
         item.snapshot = .{ .arena = arena, .heap = arena, .host = parent.host, .p = parent.p };
         const snapshot = &item.snapshot;
@@ -4746,7 +4747,7 @@ const Machine = struct {
         for (workers) |*worker| worker.* = .{
             .stage = &stage,
             .arena = .init(heap),
-            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1, .shares_resources = count == 1 },
+            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1, .linux_fake = self.linux_fake, .unix_fake = self.unix_fake, .shares_resources = count == 1 },
             .environment = .{ .base = self.activeEnv(), .parallel_depth = if (self.host.environment) |env| env.parallel_depth else 0 },
         };
         defer {
@@ -6177,10 +6178,7 @@ const Machine = struct {
                 return self.codecDecode(scratch, format, bytes, context, span);
             },
             .codec_read => {
-                const input = if (self.parallel_worker != null)
-                    try self.workerCodecText(scratch, args.path(1), context, span)
-                else
-                    try self.readCodecTextWithContext(scratch, args.path(1), context, span);
+                const input = try self.readCodecTextWithContext(scratch, args.path(1), context, span);
                 const text = switch (input) {
                     .text => |text| text,
                     .failed => |failed| return failed,
@@ -6262,7 +6260,7 @@ const Machine = struct {
 
     const CodecText = union(enum) { text: []const u8, failed: Slot };
 
-    fn workerCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: CodecContext, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!CodecText {
+    fn workerCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: ?CodecContext, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!CodecText {
         try self.checkInputWait();
         const name = try self.hostPath(scratch, path);
         const fd = switch (hostOpen(name, .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true }, 0)) {
@@ -6277,7 +6275,7 @@ const Machine = struct {
         const kind = stat.mode & std.posix.S.IFMT;
         if (kind == std.posix.S.IFDIR) return .{ .failed = try self.pathErrnoFailure("fs-read", .ISDIR, path, span) };
         if (kind != std.posix.S.IFREG) return self.fail(.{ .dynamic_unsupported = .{
-            .message = "codec.read in a parallel worker requires a regular file", .span = span,
+            .message = "reading a structured file that is not a regular file in a parallel worker is not supported by zxsh yet", .span = span,
         } });
         const limit = (json_codec.Options{}).input_limit;
         var bytes: std.ArrayList(u8) = .empty;
@@ -6299,11 +6297,12 @@ const Machine = struct {
         return self.validateCodecText(bytes.items, context, span);
     }
 
-    fn readCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, span: u32) Error!CodecText {
+    fn readCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!CodecText {
         return self.readCodecTextWithContext(scratch, path, null, span);
     }
 
-    fn readCodecTextWithContext(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: ?CodecContext, span: u32) Error!CodecText {
+    fn readCodecTextWithContext(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: ?CodecContext, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!CodecText {
+        if (self.parallel_worker != null) return self.workerCodecText(scratch, path, context, span);
         const host = try self.scopedPath(path);
         defer host.deinit(self.heap);
         const limit = (json_codec.Options{}).input_limit;
@@ -20812,7 +20811,6 @@ const Machine = struct {
     }
 
     fn enterTempdir(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
-        if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "a `tempdir` scope in a parallel worker is not supported by zxsh yet", .span = inst.span } });
         try self.cleanups.ensureUnusedCapacity(self.heap, 1);
         const io = self.host.io;
         var fresh_value: Slot = .none;
@@ -26391,8 +26389,10 @@ const Machine = struct {
     }
 
     fn checkIndirectTarget(self: *Machine, target: u32, span: u32) (Error || error{Failed})!void {
-        if (self.parallel_worker != null and !try @import("verify.zig").workerCode(self.heap, self.p, target)) {
-            return self.fail(.{ .dynamic_unsupported = .{ .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = span } });
+        if (self.parallel_worker == null) return;
+        if (try @import("verify.zig").workerRefusal(self.heap, self.p, target)) |refusal| {
+            const message = try std.fmt.allocPrint(self.arena, "external effects or nested workers in a multi-worker par-map callback (`{s}` in `{s}`) are not supported by zxsh yet", .{ refusal.operation, refusal.function });
+            return self.fail(.{ .dynamic_unsupported = .{ .message = message, .span = span } });
         }
         try self.checkCallTarget(target, span);
     }

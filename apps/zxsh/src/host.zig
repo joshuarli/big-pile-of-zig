@@ -1095,53 +1095,53 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "parents", .arg = .bool, .optional = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
-    .fs_xattr_list = .{ .owner = .module, .module = "fs", .name = "xattr_list", .output = .str_list, .effects = fs, .params = &.{
+    .fs_xattr_list = .{ .owner = .module, .module = "fs", .name = "xattr_list", .output = .str_list, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .fs_xattr_get = .{ .owner = .module, .module = "fs", .name = "xattr_get", .output = .bytes, .effects = fs, .params = &.{
+    .fs_xattr_get = .{ .owner = .module, .module = "fs", .name = "xattr_get", .output = .bytes, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "name", .arg = .str },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .fs_xattr_set = .{ .owner = .module, .module = "fs", .name = "xattr_set", .output = .unit, .effects = fs, .params = &.{
+    .fs_xattr_set = .{ .owner = .module, .module = "fs", .name = "xattr_set", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "name", .arg = .str },
         .{ .name = "value", .arg = .bytes },
         .{ .name = "mode", .arg = .str, .optional = true },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .fs_xattr_remove = .{ .owner = .module, .module = "fs", .name = "xattr_remove", .output = .unit, .effects = fs, .params = &.{
+    .fs_xattr_remove = .{ .owner = .module, .module = "fs", .name = "xattr_remove", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "name", .arg = .str },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .fs_access = .{ .owner = .module, .module = "fs", .name = "access", .output = .bool, .effects = fs, .params = &.{
+    .fs_access = .{ .owner = .module, .module = "fs", .name = "access", .output = .bool, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "read", .arg = .bool, .optional = true },
         .{ .name = "write", .arg = .bool, .optional = true },
         .{ .name = "execute", .arg = .bool, .optional = true },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .fs_sync_path = .{ .owner = .module, .module = "fs", .name = "sync_path", .output = .unit, .effects = fs, .params = &.{
+    .fs_sync_path = .{ .owner = .module, .module = "fs", .name = "sync_path", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "mode", .arg = .str, .optional = true },
     } },
-    .fs_rename_exchange = .{ .owner = .module, .module = "fs", .name = "rename_exchange", .output = .unit, .effects = fs, .params = &.{
+    .fs_rename_exchange = .{ .owner = .module, .module = "fs", .name = "rename_exchange", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
     } },
-    .fs_rename_noreplace = .{ .owner = .module, .module = "fs", .name = "rename_noreplace", .output = .unit, .effects = fs, .params = &.{
+    .fs_rename_noreplace = .{ .owner = .module, .module = "fs", .name = "rename_noreplace", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
     } },
-    .fs_path_limits = .{ .owner = .module, .module = "fs", .name = "path_limits", .output = .path_limits, .effects = fs, .params = &.{
+    .fs_path_limits = .{ .owner = .module, .module = "fs", .name = "path_limits", .output = .path_limits, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
     .fs_tempdir_in = .{ .owner = .module, .module = "fs", .name = "tempdir_in", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "directory", .arg = .path },
     } },
-    .fs_mknod = .{ .owner = .module, .module = "fs", .name = "mknod", .output = .unit, .effects = fs, .params = &.{
+    .fs_mknod = .{ .owner = .module, .module = "fs", .name = "mknod", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "kind", .arg = .str },
         .{ .name = "mode", .arg = .int },
@@ -1158,10 +1158,10 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .fs_dev_minor = .{ .owner = .module, .module = "fs", .name = "dev_minor", .output = .int, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "dev", .arg = .int },
     } },
-    .fs_data_ranges = .{ .owner = .module, .module = "fs", .name = "data_ranges", .output = .data_ranges, .effects = fs, .params = &.{
+    .fs_data_ranges = .{ .owner = .module, .module = "fs", .name = "data_ranges", .output = .data_ranges, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .fs_gitroot = .{ .owner = .module, .module = "fs", .name = "gitroot", .output = .path, .effects = fs, .params = &.{} },
+    .fs_gitroot = .{ .owner = .module, .module = "fs", .name = "gitroot", .output = .path, .effects = fs, .worker_supported = true, .params = &.{} },
     .fs_copy_tree = .{ .owner = .module, .module = "fs", .name = "copy_tree", .output = .copy_tree, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
@@ -1169,10 +1169,10 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "overwrite", .arg = .bool, .optional = true },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .fs_statvfs = .{ .owner = .module, .module = "fs", .name = "statvfs", .output = .statvfs, .effects = fs, .params = &.{
+    .fs_statvfs = .{ .owner = .module, .module = "fs", .name = "statvfs", .output = .statvfs, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .fs_filesystem_stats = .{ .owner = .module, .module = "fs", .name = "filesystem_stats", .output = .filesystem_stats, .effects = fs, .params = &.{
+    .fs_filesystem_stats = .{ .owner = .module, .module = "fs", .name = "filesystem_stats", .output = .filesystem_stats, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
     .fs_executable = .{ .owner = .module, .module = "fs", .name = "executable", .output = .bool, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
@@ -1199,11 +1199,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .fs_world_writable = .{ .owner = .module, .module = "fs", .name = "world_writable", .output = .bool, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "mode", .arg = .int },
     } },
-    .fs_fsync = .{ .owner = .module, .module = "fs", .name = "fsync", .output = .unit, .effects = fs, .params = &.{
+    .fs_fsync = .{ .owner = .module, .module = "fs", .name = "fsync", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "durability", .arg = .fs_durability, .optional = true },
     } },
-    .fs_root_install_file = .{ .owner = .module, .module = "fs", .name = "root_install_file", .output = .unit, .effects = fs, .params = &.{
+    .fs_root_install_file = .{ .owner = .module, .module = "fs", .name = "root_install_file", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source_root", .arg = .fs_root },
         .{ .name = "source", .arg = .rel_path },
         .{ .name = "dest_root", .arg = .fs_root },
@@ -1212,7 +1212,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "parents", .arg = .bool, .optional = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
-    .fs_root_install_file_sha256 = .{ .owner = .module, .module = "fs", .name = "root_install_file_sha256", .output = .digest, .effects = fs, .params = &.{
+    .fs_root_install_file_sha256 = .{ .owner = .module, .module = "fs", .name = "root_install_file_sha256", .output = .digest, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source_root", .arg = .fs_root },
         .{ .name = "source", .arg = .rel_path },
         .{ .name = "dest_root", .arg = .fs_root },
@@ -1221,15 +1221,15 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "parents", .arg = .bool, .optional = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
-    .fs_sync = .{ .owner = .module, .module = "fs", .name = "sync", .output = .unit, .effects = fs, .params = &.{} },
-    .fs_mounts = .{ .owner = .module, .module = "fs", .name = "mounts", .output = .mounts, .effects = fs, .params = &.{} },
-    .fs_mount_for = .{ .owner = .module, .module = "fs", .name = "mount_for", .output = .mount, .effects = fs, .params = &.{
+    .fs_sync = .{ .owner = .module, .module = "fs", .name = "sync", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
+    .fs_mounts = .{ .owner = .module, .module = "fs", .name = "mounts", .output = .mounts, .effects = fs, .worker_supported = true, .params = &.{} },
+    .fs_mount_for = .{ .owner = .module, .module = "fs", .name = "mount_for", .output = .mount, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
     .fs_temp_sibling = .{ .owner = .module, .module = "fs", .name = "temp_sibling", .output = .path, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .fs_tempfile = .{ .owner = .module, .module = "fs", .name = "tempfile", .output = .temp_file, .effects = fs, .params = &.{} },
+    .fs_tempfile = .{ .owner = .module, .module = "fs", .name = "tempfile", .output = .temp_file, .effects = fs, .worker_supported = true, .params = &.{} },
     .fs_copy_file = .{ .owner = .module, .module = "fs", .name = "copy_file", .output = .copy_file, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
@@ -1239,17 +1239,17 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "mode", .arg = .optional_int, .optional = true },
         .{ .name = "force", .arg = .bool, .optional = true },
     } },
-    .fs_chown = .{ .owner = .module, .module = "fs", .name = "chown", .output = .unit, .effects = fs, .params = &.{
+    .fs_chown = .{ .owner = .module, .module = "fs", .name = "chown", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "owner", .arg = .user_record },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .fs_chgrp = .{ .owner = .module, .module = "fs", .name = "chgrp", .output = .unit, .effects = fs, .params = &.{
+    .fs_chgrp = .{ .owner = .module, .module = "fs", .name = "chgrp", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "group", .arg = .group_record },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .fs_set_owner = .{ .owner = .module, .module = "fs", .name = "set_owner", .output = .unit, .effects = fs, .params = &.{
+    .fs_set_owner = .{ .owner = .module, .module = "fs", .name = "set_owner", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "uid", .arg = .optional_int, .optional = true },
         .{ .name = "gid", .arg = .optional_int, .optional = true },
@@ -1388,10 +1388,10 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .env_entries = .{ .owner = .module, .module = "env", .name = "entries", .output = .env_entries, .effects = &.{.env}, .worker_supported = true, .params = &.{} },
     .process_which = .{ .owner = .module, .module = "process", .name = "which", .output = .path, .effects = process, .worker_supported = true, .params = &.{.{ .name = "name", .arg = .process_word }} },
     .system_uname = .{ .owner = .module, .module = "system", .name = "uname", .output = .uname, .effects = &.{.env}, .worker_supported = true, .params = &.{} },
-    .system_hostname = .{ .owner = .module, .module = "system", .name = "hostname", .output = .str, .effects = &.{.env}, .params = &.{} },
-    .system_memory = .{ .owner = .module, .module = "system", .name = "memory", .output = .system_memory, .effects = &.{.env}, .params = &.{} },
-    .system_os_release = .{ .owner = .module, .module = "system", .name = "os_release", .output = .system_os_release, .effects = &.{.env}, .params = &.{} },
-    .system_execution_units = .{ .owner = .module, .module = "system", .name = "execution_units", .output = .system_execution_units, .effects = &.{.env}, .params = &.{} },
+    .system_hostname = .{ .owner = .module, .module = "system", .name = "hostname", .output = .str, .effects = &.{.env}, .worker_supported = true, .params = &.{} },
+    .system_memory = .{ .owner = .module, .module = "system", .name = "memory", .output = .system_memory, .effects = &.{.env}, .worker_supported = true, .params = &.{} },
+    .system_os_release = .{ .owner = .module, .module = "system", .name = "os_release", .output = .system_os_release, .effects = &.{.env}, .worker_supported = true, .params = &.{} },
+    .system_execution_units = .{ .owner = .module, .module = "system", .name = "execution_units", .output = .system_execution_units, .effects = &.{.env}, .worker_supported = true, .params = &.{} },
     .cpu_count = .{ .owner = .module, .module = "cpu", .name = "count", .output = .int, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .applet_current_exe = .{ .owner = .module, .module = "applet", .name = "current_exe", .output = .path, .effects = process, .params = &.{} },
     .applet_current_euid = .{ .owner = .module, .module = "applet", .name = "current_euid", .output = .int, .fallible = false, .effects = process, .params = &.{} },
@@ -1422,20 +1422,20 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "gecos", .arg = .str, .optional = true },
     } },
     .user_lookup = .{ .owner = .module, .module = "user", .name = "lookup", .output = .user_record, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "name", .arg = .str }} },
-    .user_by_uid = .{ .owner = .module, .module = "user", .name = "by_uid", .output = .user_record, .effects = fs, .params = &.{.{ .name = "uid", .arg = .int }} },
-    .user_groups = .{ .owner = .module, .module = "user", .name = "groups", .output = .int_list, .effects = fs, .params = &.{
+    .user_by_uid = .{ .owner = .module, .module = "user", .name = "by_uid", .output = .user_record, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "uid", .arg = .int }} },
+    .user_groups = .{ .owner = .module, .module = "user", .name = "groups", .output = .int_list, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "name", .arg = .str },
         .{ .name = "primary_gid", .arg = .optional_int, .optional = true },
     } },
-    .group_current = .{ .owner = .module, .module = "group", .name = "current", .output = .group_record, .effects = fs, .params = &.{} },
+    .group_current = .{ .owner = .module, .module = "group", .name = "current", .output = .group_record, .effects = fs, .worker_supported = true, .params = &.{} },
     .group_add = .{ .owner = .module, .module = "group", .name = "add", .output = .group_record, .effects = fs, .params = &.{
         .{ .name = "name", .arg = .str },
         .{ .name = "gid", .arg = .int, .optional = true },
     } },
-    .group_lookup = .{ .owner = .module, .module = "group", .name = "lookup", .output = .group_record, .effects = fs, .params = &.{.{ .name = "name", .arg = .str }} },
-    .group_by_gid = .{ .owner = .module, .module = "group", .name = "by_gid", .output = .group_record, .effects = fs, .params = &.{.{ .name = "gid", .arg = .int }} },
-    .unix_id = .{ .owner = .module, .module = "unix", .name = "id", .output = .unix_id, .effects = process, .params = &.{} },
-    .fs_umask = .{ .owner = .module, .module = "fs", .name = "umask", .output = .int, .effects = fs, .params = &.{} },
+    .group_lookup = .{ .owner = .module, .module = "group", .name = "lookup", .output = .group_record, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "name", .arg = .str }} },
+    .group_by_gid = .{ .owner = .module, .module = "group", .name = "by_gid", .output = .group_record, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "gid", .arg = .int }} },
+    .unix_id = .{ .owner = .module, .module = "unix", .name = "id", .output = .unix_id, .effects = process, .worker_supported = true, .params = &.{} },
+    .fs_umask = .{ .owner = .module, .module = "fs", .name = "umask", .output = .int, .effects = fs, .worker_supported = @import("builtin").os.tag == .linux, .params = &.{} },
     .linux_file_attrs = .{ .owner = .module, .module = "linux", .name = "file_attrs", .output = .linux_file_attrs, .effects = process, .params = &.{.{ .name = "path", .arg = .path }} },
     .linux_set_file_attrs = .{ .owner = .module, .module = "linux", .name = "set_file_attrs", .output = .unit, .effects = process, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "flags", .arg = .int } } },
     .linux_file_version = .{ .owner = .module, .module = "linux", .name = "file_version", .output = .int, .effects = process, .params = &.{.{ .name = "path", .arg = .path }} },
@@ -1781,22 +1781,22 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "events", .arg = .str_list },
         .{ .name = "timeout_ms", .arg = .int, .optional = true },
     } },
-    .unix_isatty = .{ .owner = .module, .module = "unix", .name = "isatty", .output = .bool, .fallible = false, .effects = process, .params = &.{
+    .unix_isatty = .{ .owner = .module, .module = "unix", .name = "isatty", .output = .bool, .fallible = false, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int, .optional = true },
     } },
     .unix_tty = .{ .owner = .module, .module = "unix", .name = "tty", .output = .str, .effects = process, .params = &.{} },
     .unix_tty_attrs = .{ .owner = .module, .module = "unix", .name = "tty_attrs", .output = .tty_attrs, .effects = process, .params = &.{
         .{ .name = "fd", .arg = .int, .optional = true },
     } },
-    .unix_cpu_features = .{ .owner = .module, .module = "unix", .name = "cpu_features", .output = .str_list, .fallible = false, .effects = process, .params = &.{} },
+    .unix_cpu_features = .{ .owner = .module, .module = "unix", .name = "cpu_features", .output = .str_list, .fallible = false, .effects = process, .worker_supported = true, .params = &.{} },
     .unix_fadvise = .{ .owner = .module, .module = "unix", .name = "fadvise", .output = .unit, .effects = process, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "offset", .arg = .int },
         .{ .name = "length", .arg = .int },
         .{ .name = "advice", .arg = .str },
     } },
-    .unix_load_average = .{ .owner = .module, .module = "unix", .name = "load_average", .output = .unix_load_average, .effects = process, .params = &.{} },
-    .unix_uptime_seconds = .{ .owner = .module, .module = "unix", .name = "uptime_seconds", .output = .int, .effects = process, .params = &.{} },
+    .unix_load_average = .{ .owner = .module, .module = "unix", .name = "load_average", .output = .unix_load_average, .effects = process, .worker_supported = true, .params = &.{} },
+    .unix_uptime_seconds = .{ .owner = .module, .module = "unix", .name = "uptime_seconds", .output = .int, .effects = process, .worker_supported = true, .params = &.{} },
     .unix_read_utmp = .{ .owner = .module, .module = "unix", .name = "read_utmp", .output = .unix_utmp_records, .effects = process, .params = &.{
         .{ .name = "path", .arg = .path, .optional = true },
     } },
@@ -1946,8 +1946,8 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },
     .time_monotonic = .{ .owner = .module, .module = "time", .name = "monotonic", .output = .int, .effects = &.{.time}, .worker_supported = true, .params = &.{} },
-    .time_boottime = .{ .owner = .module, .module = "time", .name = "boottime", .output = .int, .effects = &.{.time}, .params = &.{} },
-    .time_clock_resolution = .{ .owner = .module, .module = "time", .name = "clock_resolution", .output = .int, .effects = &.{.time}, .params = &.{} },
+    .time_boottime = .{ .owner = .module, .module = "time", .name = "boottime", .output = .int, .effects = &.{.time}, .worker_supported = true, .params = &.{} },
+    .time_clock_resolution = .{ .owner = .module, .module = "time", .name = "clock_resolution", .output = .int, .effects = &.{.time}, .worker_supported = true, .params = &.{} },
     .tui_reset = .{ .owner = .module, .module = "tui", .name = "reset", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .tui_bold = .{ .owner = .module, .module = "tui", .name = "bold", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .tui_dim = .{ .owner = .module, .module = "tui", .name = "dim", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
@@ -1974,13 +1974,13 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .tui_cell_left_pad = .{ .owner = .module, .module = "tui", .name = "cell_left_pad", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
     .tui_cell_right_pad = .{ .owner = .module, .module = "tui", .name = "cell_right_pad", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
     .process_signals = .{ .owner = .module, .module = "process", .name = "signals", .output = .signals, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
-    .process_parent_pid = .{ .owner = .module, .module = "process", .name = "parent_pid", .output = .int, .effects = process, .params = &.{} },
-    .process_group_id = .{ .owner = .module, .module = "process", .name = "group_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_parent_pid = .{ .owner = .module, .module = "process", .name = "parent_pid", .output = .int, .effects = process, .worker_supported = true, .params = &.{} },
+    .process_group_id = .{ .owner = .module, .module = "process", .name = "group_id", .output = .int, .effects = process, .worker_supported = true, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_set_group_id = .{ .owner = .module, .module = "process", .name = "set_group_id", .output = .unit, .effects = process, .params = &.{
         .{ .name = "pid", .arg = .int },
         .{ .name = "pgid", .arg = .int },
     } },
-    .process_session_id = .{ .owner = .module, .module = "process", .name = "session_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_session_id = .{ .owner = .module, .module = "process", .name = "session_id", .output = .int, .effects = process, .worker_supported = true, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_new_session = .{ .owner = .module, .module = "process", .name = "new_session", .output = .int, .effects = process, .params = &.{} },
     .process_spawn = .{ .owner = .module, .module = "process", .name = "spawn", .output = .process_spawned, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },
     .process_set_priority = .{ .owner = .module, .module = "process", .name = "set_priority", .output = .unit, .effects = process, .params = &.{
@@ -1988,9 +1988,9 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "value", .arg = .int },
         .{ .name = "which", .arg = .str, .optional = true },
     } },
-    .process_priority = .{ .owner = .module, .module = "process", .name = "priority", .output = .int, .effects = process, .params = &.{ .{ .name = "pid", .arg = .int, .optional = true }, .{ .name = "which", .arg = .str, .optional = true } } },
+    .process_priority = .{ .owner = .module, .module = "process", .name = "priority", .output = .int, .effects = process, .worker_supported = true, .params = &.{ .{ .name = "pid", .arg = .int, .optional = true }, .{ .name = "which", .arg = .str, .optional = true } } },
     .process_nice = .{ .owner = .module, .module = "process", .name = "nice", .output = .int, .effects = process, .params = &.{.{ .name = "increment", .arg = .int }} },
-    .io_write_stderr_bytes = .{ .owner = .module, .module = "io", .name = "write_stderr_bytes", .output = .unit, .effects = &.{.io}, .params = &.{.{ .name = "data", .arg = .bytes }} },
+    .io_write_stderr_bytes = .{ .owner = .module, .module = "io", .name = "write_stderr_bytes", .output = .unit, .effects = &.{.io}, .worker_supported = true, .params = &.{.{ .name = "data", .arg = .bytes }} },
     .system_locale_numeric_info = .{ .owner = .module, .module = "system", .name = "locale_numeric_info", .output = .locale_numeric, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
     .system_locale_time_info = .{ .owner = .module, .module = "system", .name = "locale_time_info", .output = .locale_time, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
     .system_parse_long_double = .{ .owner = .module, .module = "system", .name = "parse_long_double", .output = .long_double_parsed, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
@@ -2000,8 +2000,8 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "precision", .arg = .optional_int, .optional = true },
         .{ .name = "alternate", .arg = .bool, .optional = true },
     } },
-    .process_rlimit = .{ .owner = .module, .module = "process", .name = "rlimit", .output = .rlimit, .effects = process, .params = &.{ .{ .name = "resource", .arg = .str }, .{ .name = "pid", .arg = .int, .optional = true } } },
-    .process_rlimits = .{ .owner = .module, .module = "process", .name = "rlimits", .output = .rlimits, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_rlimit = .{ .owner = .module, .module = "process", .name = "rlimit", .output = .rlimit, .effects = process, .worker_supported = true, .params = &.{ .{ .name = "resource", .arg = .str }, .{ .name = "pid", .arg = .int, .optional = true } } },
+    .process_rlimits = .{ .owner = .module, .module = "process", .name = "rlimits", .output = .rlimits, .effects = process, .worker_supported = true, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_set_rlimit = .{ .owner = .module, .module = "process", .name = "set_rlimit", .output = .unit, .effects = process, .params = &.{
         .{ .name = "resource", .arg = .str },
         .{ .name = "soft", .arg = .optional_int, .optional = true },
@@ -2010,12 +2010,12 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .process_list = .{ .owner = .module, .module = "process", .name = "list", .output = .process_list, .effects = process, .worker_supported = true, .params = &.{} },
     .process_threads = .{ .owner = .module, .module = "process", .name = "threads", .output = .process_threads, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
-    .process_stats = .{ .owner = .module, .module = "process", .name = "stats", .output = .process_stats, .effects = process, .params = &.{.{ .name = "pid", .arg = .int }} },
+    .process_stats = .{ .owner = .module, .module = "process", .name = "stats", .output = .process_stats, .effects = process, .worker_supported = true, .params = &.{.{ .name = "pid", .arg = .int }} },
     .process_port = .{ .owner = .module, .module = "process", .name = "port", .output = .process_ports, .effects = process, .params = &.{.{ .name = "port", .arg = .int }} },
     .process_ports = .{ .owner = .module, .module = "process", .name = "ports", .output = .process_ports, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
-    .process_affinity = .{ .owner = .module, .module = "process", .name = "affinity", .output = .int_list, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_affinity = .{ .owner = .module, .module = "process", .name = "affinity", .output = .int_list, .effects = process, .worker_supported = true, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_set_affinity = .{ .owner = .module, .module = "process", .name = "set_affinity", .output = .unit, .effects = process, .params = &.{ .{ .name = "pid", .arg = .int }, .{ .name = "cpus", .arg = .int_list } } },
-    .process_scheduler = .{ .owner = .module, .module = "process", .name = "scheduler", .output = .process_scheduler, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_scheduler = .{ .owner = .module, .module = "process", .name = "scheduler", .output = .process_scheduler, .effects = process, .worker_supported = true, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_set_scheduler = .{ .owner = .module, .module = "process", .name = "set_scheduler", .output = .unit, .effects = process, .params = &.{
         .{ .name = "pid", .arg = .int },
         .{ .name = "policy", .arg = .str },
@@ -2025,18 +2025,18 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "deadline_ns", .arg = .int, .optional = true },
         .{ .name = "period_ns", .arg = .int, .optional = true },
     } },
-    .process_scheduler_priorities = .{ .owner = .module, .module = "process", .name = "scheduler_priorities", .output = .process_scheduler_range, .effects = process, .params = &.{.{ .name = "policy", .arg = .str }} },
-    .process_io_priority = .{ .owner = .module, .module = "process", .name = "io_priority", .output = .process_io_priority, .effects = process, .params = &.{ .{ .name = "who", .arg = .int, .optional = true }, .{ .name = "which", .arg = .str, .optional = true } } },
+    .process_scheduler_priorities = .{ .owner = .module, .module = "process", .name = "scheduler_priorities", .output = .process_scheduler_range, .effects = process, .worker_supported = true, .params = &.{.{ .name = "policy", .arg = .str }} },
+    .process_io_priority = .{ .owner = .module, .module = "process", .name = "io_priority", .output = .process_io_priority, .effects = process, .worker_supported = true, .params = &.{ .{ .name = "who", .arg = .int, .optional = true }, .{ .name = "which", .arg = .str, .optional = true } } },
     .process_set_io_priority = .{ .owner = .module, .module = "process", .name = "set_io_priority", .output = .unit, .effects = process, .params = &.{
         .{ .name = "who", .arg = .int },
         .{ .name = "class", .arg = .str },
         .{ .name = "level", .arg = .int, .optional = true },
         .{ .name = "which", .arg = .str, .optional = true },
     } },
-    .env_list = .{ .owner = .module, .module = "env", .name = "list", .output = .env_list, .effects = &.{.env}, .params = &.{} },
-    .env_path = .{ .owner = .module, .module = "env", .name = "path", .output = .path, .effects = &.{.env}, .params = &.{ .{ .name = "name", .arg = .str }, .{ .name = "fallback", .arg = .path, .optional = true } } },
-    .env_path_entries = .{ .owner = .module, .module = "env", .name = "path_entries", .output = .env_path_entries, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
-    .env_path_list = .{ .owner = .module, .module = "env", .name = "path_list", .output = .path_list, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
+    .env_list = .{ .owner = .module, .module = "env", .name = "list", .output = .env_list, .effects = &.{.env}, .worker_supported = true, .params = &.{} },
+    .env_path = .{ .owner = .module, .module = "env", .name = "path", .output = .path, .effects = &.{.env}, .worker_supported = true, .params = &.{ .{ .name = "name", .arg = .str }, .{ .name = "fallback", .arg = .path, .optional = true } } },
+    .env_path_entries = .{ .owner = .module, .module = "env", .name = "path_entries", .output = .env_path_entries, .effects = &.{.env}, .worker_supported = true, .params = &.{.{ .name = "name", .arg = .str }} },
+    .env_path_list = .{ .owner = .module, .module = "env", .name = "path_list", .output = .path_list, .effects = &.{.env}, .worker_supported = true, .params = &.{.{ .name = "name", .arg = .str }} },
     .cli_tokens = .{ .owner = .module, .module = "cli", .name = "tokens", .output = .cli_tokens, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "argv", .arg = .str_list }, .{ .name = "value_flags", .arg = .str_list, .optional = true } } },
     .utils_cache = .{ .owner = .module, .module = "utils", .name = "cache", .output = .any, .fallible = false, .impure = true, .effects = &.{}, .params = &.{ .{ .name = "fn", .arg = .any }, .{ .name = "args", .arg = .any_list, .optional = true } } },
     .cli_usage = .{ .owner = .module, .module = "cli", .name = "usage", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "schema", .arg = .record }, .{ .name = "command", .arg = .str, .optional = true } } },
@@ -2209,7 +2209,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "max_entry", .arg = .optional_uint, .optional = true },
         .{ .name = "max_entries", .arg = .optional_uint, .optional = true },
     } },
-    .root_extract = .{ .owner = .root_method, .module = "FsRoot", .name = "extract", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+    .root_extract = .{ .owner = .root_method, .module = "FsRoot", .name = "extract", .output = .unit, .failure = .archive, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source", .arg = .archive_source },
         .{ .name = "dest", .arg = .rel_path },
         .{ .name = "format", .arg = .archive_format },
@@ -2515,7 +2515,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "text", .arg = .str },
         .{ .name = "path", .arg = .declared_path, .optional = true },
     } },
-    .json_read = .{ .owner = .module, .module = "json", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
+    .json_read = .{ .owner = .module, .module = "json", .name = "read", .output = .any, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "path", .arg = .path }} },
     .json_encode = .{ .owner = .module, .module = "json", .name = "encode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "value", .arg = .json_value },
         .{ .name = "pretty", .arg = .bool, .optional = true },
@@ -2523,7 +2523,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "spaced", .arg = .bool, .optional = true },
         .{ .name = "field_order", .arg = .str_list, .optional = true },
     } },
-    .json_write = .{ .owner = .module, .module = "json", .name = "write", .output = .unit, .effects = fs, .params = &.{
+    .json_write = .{ .owner = .module, .module = "json", .name = "write", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "value", .arg = .json_value },
         .{ .name = "pretty", .arg = .bool, .optional = true },
@@ -2534,23 +2534,23 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .shlex_quote = .{ .owner = .module, .module = "shlex", .name = "quote", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "value", .arg = .str }} },
     .shlex_split = .{ .owner = .module, .module = "shlex", .name = "split", .output = .str_list, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .shlex_join = .{ .owner = .module, .module = "shlex", .name = "join", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "argv", .arg = .str_list }} },
-    .elf_inspect = .{ .owner = .module, .module = "elf", .name = "inspect", .output = .elf_info, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
-    .diff_unified = .{ .owner = .module, .module = "diff", .name = "unified", .output = .diff_result, .effects = fs, .params = &.{
+    .elf_inspect = .{ .owner = .module, .module = "elf", .name = "inspect", .output = .elf_info, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "path", .arg = .path }} },
+    .diff_unified = .{ .owner = .module, .module = "diff", .name = "unified", .output = .diff_result, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "original", .arg = .path },
         .{ .name = "modified", .arg = .path },
         .{ .name = "context", .arg = .int, .optional = true },
     } },
-    .patch_apply = .{ .owner = .module, .module = "patch", .name = "apply", .output = .patch_result, .effects = fs, .params = &.{
+    .patch_apply = .{ .owner = .module, .module = "patch", .name = "apply", .output = .patch_result, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "root", .arg = .path },
         .{ .name = "text", .arg = .str },
         .{ .name = "strip_components", .arg = .int, .optional = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
-    .mime_lookup_ext = .{ .owner = .module, .module = "mime", .name = "lookup_ext", .output = .mime_info, .fallible = false, .effects = fs, .params = &.{.{ .name = "ext", .arg = .str }} },
-    .mime_lookup_path = .{ .owner = .module, .module = "mime", .name = "lookup_path", .output = .mime_info, .fallible = false, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
+    .mime_lookup_ext = .{ .owner = .module, .module = "mime", .name = "lookup_ext", .output = .mime_info, .fallible = false, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "ext", .arg = .str }} },
+    .mime_lookup_path = .{ .owner = .module, .module = "mime", .name = "lookup_path", .output = .mime_info, .fallible = false, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "path", .arg = .path }} },
     .mime_parse = .{ .owner = .module, .module = "mime", .name = "parse", .output = .mime_parse, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "value", .arg = .str }} },
     .json_encode_lines = .{ .owner = .module, .module = "json", .name = "encode_lines", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "values", .arg = .any_list }} },
-    .json_write_lines = .{ .owner = .module, .module = "json", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{
+    .json_write_lines = .{ .owner = .module, .module = "json", .name = "write_lines", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "values", .arg = .json_list },
         .{ .name = "ensure_ascii", .arg = .bool, .optional = true },
@@ -2562,18 +2562,18 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "value", .arg = .any },
         .{ .name = "source", .arg = .optional_str, .optional = true, .labeled = true },
     } },
-    .toml_read = .{ .owner = .module, .module = "toml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
-    .toml_write = .{ .owner = .module, .module = "toml", .name = "write", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "value", .arg = .any }, .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true } } },
+    .toml_read = .{ .owner = .module, .module = "toml", .name = "read", .output = .any, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "path", .arg = .path }} },
+    .toml_write = .{ .owner = .module, .module = "toml", .name = "write", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "value", .arg = .any }, .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true } } },
     .yaml_compose = .{ .owner = .module, .module = "yaml", .name = "compose", .output = .yaml_documents, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .yaml_source = .{ .owner = .module, .module = "yaml", .name = "source", .output = .yaml_source_documents, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .yaml_decode = .{ .owner = .module, .module = "yaml", .name = "decode", .output = .any, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .yaml_encode = .{ .owner = .module, .module = "yaml", .name = "encode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "value", .arg = .any }} },
-    .yaml_read = .{ .owner = .module, .module = "yaml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
-    .yaml_write = .{ .owner = .module, .module = "yaml", .name = "write", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "value", .arg = .any }, .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true } } },
+    .yaml_read = .{ .owner = .module, .module = "yaml", .name = "read", .output = .any, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "path", .arg = .path }} },
+    .yaml_write = .{ .owner = .module, .module = "yaml", .name = "write", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "value", .arg = .any }, .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true } } },
     .ini_decode = .{ .owner = .module, .module = "ini", .name = "decode", .output = .record, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "text", .arg = .str }} },
     .ini_encode = .{ .owner = .module, .module = "ini", .name = "encode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "value", .arg = .record }} },
-    .ini_read = .{ .owner = .module, .module = "ini", .name = "read", .output = .record, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
-    .ini_write = .{ .owner = .module, .module = "ini", .name = "write", .output = .unit, .effects = fs, .params = &.{
+    .ini_read = .{ .owner = .module, .module = "ini", .name = "read", .output = .record, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "path", .arg = .path }} },
+    .ini_write = .{ .owner = .module, .module = "ini", .name = "write", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "value", .arg = .record },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
@@ -2590,12 +2590,12 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "columns", .arg = .str_list, .optional = true, .labeled = true },
         .{ .name = "escape_formulas", .arg = .bool, .optional = true, .labeled = true },
     } },
-    .csv_read = .{ .owner = .module, .module = "csv", .name = "read", .output = .any, .effects = fs, .params = &.{
+    .csv_read = .{ .owner = .module, .module = "csv", .name = "read", .output = .any, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "headers", .arg = .bool, .optional = true, .labeled = true },
         .{ .name = "delimiter", .arg = .str, .optional = true, .labeled = true },
     } },
-    .csv_write = .{ .owner = .module, .module = "csv", .name = "write", .output = .unit, .effects = fs, .params = &.{
+    .csv_write = .{ .owner = .module, .module = "csv", .name = "write", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "value", .arg = .any },
         .{ .name = "headers", .arg = .bool, .optional = true, .labeled = true },
@@ -2606,7 +2606,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .codec_decode = .{ .owner = .module, .module = "codec", .name = "decode", .output = .any, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
     .codec_decode_as = .{ .owner = .module, .module = "codec", .name = "decode_as", .output = .any, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
-    .codec_read_as = .{ .owner = .module, .module = "codec", .name = "read_as", .output = .any, .failure = .codec, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
+    .codec_read_as = .{ .owner = .module, .module = "codec", .name = "read_as", .output = .any, .failure = .codec, .effects = fs, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_decode_bytes = .{ .owner = .module, .module = "codec", .name = "decode_bytes", .output = .any, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
     .codec_encode = .{ .owner = .module, .module = "codec", .name = "encode", .output = .str, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "format", .arg = .str },
@@ -2617,7 +2617,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .codec_encode_all = .{ .owner = .module, .module = "codec", .name = "encode_all", .output = .str, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
     .codec_encode_all_bytes = .{ .owner = .module, .module = "codec", .name = "encode_all_bytes", .output = .bytes, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
     .codec_read = .{ .owner = .module, .module = "codec", .name = "read", .output = .any, .effects = fs, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
-    .codec_write = .{ .owner = .module, .module = "codec", .name = "write", .output = .unit, .effects = fs, .params = &.{
+    .codec_write = .{ .owner = .module, .module = "codec", .name = "write", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "format", .arg = .str },
         .{ .name = "path", .arg = .path },
         .{ .name = "value", .arg = .any },
