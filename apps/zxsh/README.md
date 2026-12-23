@@ -397,9 +397,15 @@ and 8,192 items) and nothing is live at the end.
   before its parent.
   A private `proc` or `stream` can receive a local cursor through a fixed
   `Stream[T]` parameter. A `for` loop or `yield @source` on that parameter
-  requires the `error` effect. A wrapper shares the cursor with its caller,
-  and closing the wrapper after a pull also closes the delegated cursor.
+  requires the `error` effect. A wrapper shares the cursor with its caller.
+  Closing the wrapper after a pull also closes a producer it reads and a
+  child process it delegates to; any other stream keeps its place.
   A bound cursor can feed `collect()` to drain its remaining items.
+  A saved `fs.children(...)` or `fs.dirs(...)` listing starts from its first
+  entry each time it is read. The other host streams are live: a second read
+  continues where the first stopped, and one that was left early, or read by a
+  `|>` stage, fails with `stream-canceled`. Reading on after a folder walk or
+  archive listing itself failed is unsupported.
   An inferred parameter of a pure function accepts a direct stream call
   from an entry or proc caller, and the function can return the cursor to
   that caller.

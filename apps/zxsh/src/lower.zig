@@ -230,7 +230,6 @@ fn processCall(builtin: check.Builtin) ?ir.ProcessCall {
         .process_wait_timeout => .wait_timeout,
         .process_wait_any => .wait_any,
         .process_wait_ready => .wait_ready,
-        .process_list => .list,
         else => null,
     };
 }
@@ -1221,12 +1220,10 @@ const Lowerer = struct {
         const source = if (range != null) ir.none else if (direct) |stream| try self.openStream(stream, where) else if (files) blk: {
             const cursor_type = self.facts.table.desc(self.typeOf(input_call)).result;
             const slot = try self.hostMethod(input_call, host_call.?, cursor_type);
-            try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
-            break :blk slot;
+            break :blk try self.ownStream(slot, where, .stage);
         } else if (host_stream) blk: {
             const slot = try self.expr(input);
-            try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
-            break :blk slot;
+            break :blk try self.ownStream(slot, where, .stage);
         } else blk: {
             const input_list = if (leading) |take| take.source else input;
             break :blk try self.listSource(input_list, where);
@@ -1672,7 +1669,7 @@ const Lowerer = struct {
         defer self.parallel_captures = null;
         const value = try self.blockValue(callback.body);
         for (self.body.items) |inst| {
-            if (inst.op == .stream_own and inst.a < captures.item) try ParallelCaptures.append(&captures.locals, self.arena, inst.a);
+            if (inst.op == .stream_own and inst.b < captures.item) try ParallelCaptures.append(&captures.locals, self.arena, inst.b);
         }
         for (self.body.items) |*inst| {
             if (inst.op == .ret) {
@@ -3644,8 +3641,11 @@ const Lowerer = struct {
                     }
                     first_stage = stage.iterable;
                 }
-                const direct_stream = self.facts.for_streams.get(s);
-                const bound_stream = self.facts.bound_stream_loops.get(s);
+                // `source |> take(n)` over a stream pulls an item for each pass.
+                const taken = !f.pipeline and f.comprehension == null and f.binding == .name and pipeline.kind == .take_stream;
+                const direct_stream = self.facts.for_streams.get(s) orelse if (taken) self.facts.collected_streams.get(pipeline.id) else null;
+                const taken_stream = if (taken and direct_stream == null) self.facts.bound_stream_collections.get(pipeline.id) else null;
+                const bound_stream = self.facts.bound_stream_loops.get(s) orelse taken_stream;
                 const expression_stream = self.facts.expression_stream_loops.get(s);
                 if (direct_stream != null or bound_stream != null or expression_stream != null) {
                     try self.emit(.{ .op = .scope_enter, .span = iterable_span });
@@ -3655,7 +3655,9 @@ const Lowerer = struct {
                     const source_pc = self.here();
                     const cursor = if (direct_stream) |stream| blk: {
                         break :blk try self.openStream(stream, iterable_span);
-                    } else blk: {
+                    } else if (taken_stream) |stream|
+                        try self.openTakenStream(pipeline.kind.take_stream, stream, iterable_span)
+                    else blk: {
                         const slot = if (bound_stream) |stream| stream.slot else source: {
                             if (work) break :source try self.expr(pipeline.kind.parallel_pipeline.source);
                             const value = try self.expr(f.iterable);
@@ -3663,8 +3665,7 @@ const Lowerer = struct {
                             const item = switch (desc) { .result => |payload| payload, .typed_result => |payload| payload.item, else => break :source value };
                             break :source try self.propagateResult(value, item, try self.spanPair(f.iterable.span, f.iterable.span), f.iterable.span);
                         };
-                        try self.emit(.{ .op = .stream_own, .a = slot });
-                        break :blk slot;
+                        break :blk try self.ownStream(slot, iterable_span, if (f.pipeline) .stage else if (f.comprehension != null) .comprehension else .loop);
                     };
                     const next = try self.temp(if (direct_stream) |stream| stream.next else if (bound_stream) |stream| stream.next else expression_stream.?);
                     const jobs = if (work and pipeline.kind.parallel_pipeline.jobs != null) try self.expr(pipeline.kind.parallel_pipeline.jobs.?) else ir.none;
@@ -3864,8 +3865,7 @@ const Lowerer = struct {
                                 break :bind .{ .slot = try self.openStream(source, where), .cursor = source.cursor, .next = source.next };
                             },
                             .bound => |bound| bind: {
-                                try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = try self.span(s.span) });
-                                break :bind bound;
+                                break :bind .{ .slot = try self.ownStream(bound.slot, try self.span(s.span), .delegate), .cursor = bound.cursor, .next = bound.next };
                             },
                             .file_lines => |file| open: {
                                 const path = try self.expr(file.path);
@@ -3876,8 +3876,7 @@ const Lowerer = struct {
                             },
                             .opened => |opened| open: {
                                 const cursor = try self.expr(item.value);
-                                try self.emit(.{ .op = .stream_own, .a = cursor, .span = where });
-                                break :open .{ .slot = cursor, .cursor = opened.cursor, .next = opened.next };
+                                break :open .{ .slot = try self.ownStream(cursor, where, .delegate), .cursor = opened.cursor, .next = opened.next };
                             },
                         };
                         const next = try self.temp(stream.next);
@@ -6507,7 +6506,7 @@ const Lowerer = struct {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
-                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .float_format_number, .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_skip_result, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list, .host_call, .time_sleep, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => true, else => false })) {
+                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .float_format_number, .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_skip_result, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .host_call, .time_sleep, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => true, else => false })) {
                     const value = try self.expr(inner);
                     const origin = try self.spanPair(inner.span, propagation_span);
                     return self.propagateResult(value, self.typeOf(e), origin, propagation_span);
@@ -6623,7 +6622,7 @@ const Lowerer = struct {
                     .test_timeout => unreachable,
                     .test_script => try self.testScript(inner, dst, spans),
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .fs_symlink, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_kind, .status_segments, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_to_queue, .stream_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_starts_with, .path_ends_with, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_dirname, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_command, .process_handle_argv, .process_handle_detached, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list => unreachable,
+                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .fs_symlink, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_kind, .status_segments, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_to_queue, .stream_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_starts_with, .path_ends_with, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_dirname, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_command, .process_handle_argv, .process_handle_detached, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready => unreachable,
                 }
                 return dst;
             },
@@ -6797,10 +6796,9 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .scope_enter, .span = where });
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
-                    const cursor = if (direct) |stream| try self.openStream(stream, where) else if (bound) |stream| bound: {
-                        try self.emit(.{ .op = .stream_own, .a = stream.slot, .span = where });
-                        break :bound stream.slot;
-                    } else if (try self.openHostStream(aggregate.source, where)) |host|
+                    const cursor = if (direct) |stream| try self.openStream(stream, where) else if (bound) |stream|
+                        try self.ownStream(stream.slot, where, .stage)
+                    else if (try self.openHostStream(aggregate.source, where)) |host|
                         host.cursor
                     else
                         try self.expr(aggregate.source);
@@ -6836,8 +6834,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .scope_enter, .span = where });
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
-                    const cursor = if (direct) |producer| try self.openStream(producer, where) else try self.expr(table.source);
-                    if (direct == null) try self.emit(.{ .op = .stream_own, .a = cursor, .span = where });
+                    const cursor = if (direct) |producer| try self.openStream(producer, where) else try self.ownStream(try self.expr(table.source), where, .stage);
                     const columns = if (table.columns) |option| try self.expr(option) else ir.none;
                     const rows = try self.collectStream(cursor, layout.next, layout.list, where);
                     try self.leaveWithValue(rows, where);
@@ -6883,11 +6880,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .scope_enter, .span = where });
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
-                    const host_stream = if (bound.slot == ir.none) try self.openHostStream(take.source, where) else null;
-                    const slot = if (bound.slot != ir.none) bound.slot else if (host_stream) |host| host.cursor else try self.expr(take.source);
-                    if (host_stream == null) try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
-                    try self.emit(.{ .op = .stream_limit, .a = slot, .b = try self.expr(take.limit) });
-                    const rows = try self.collectStream(slot, bound.next, self.typeOf(e), where);
+                    const rows = try self.collectStream(try self.openTakenStream(take, bound, where), bound.next, self.typeOf(e), where);
                     try self.leaveWithValue(rows, where);
                     return rows;
                 }
@@ -7186,12 +7179,11 @@ const Lowerer = struct {
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
         const operands = try self.argumentsWithMode(method.args, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
-        const cursor = operands[0];
         const result = try self.temp(result_type);
         const start = self.here();
         try self.emit(.{ .op = .recovery_begin, .a = result, .span = where });
         try self.emit(.{ .op = .scope_enter, .span = where });
-        try self.emit(.{ .op = .stream_own, .a = cursor, .span = where });
+        const cursor = try self.ownStream(operands[0], where, .loop);
         try self.emit(.{ .op = .digest_begin, .a = cursor, .b = operands[1], .c = operands[2], .span = where });
         const next = try self.temp(self.facts.aggregate_stream_next.get(self.slots.items[cursor]).?);
         const top = self.here();
@@ -7384,7 +7376,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .scope_enter, .span = where });
                 self.cleanup_depth += 1;
                 defer self.cleanup_depth -= 1;
-                try self.emit(.{ .op = .stream_own, .a = value, .span = where });
+                value = try self.ownStream(value, where, if (e.kind == .method) .collect else .stage);
                 if (e.kind == .take_stream) {
                     const take = e.kind.take_stream;
                     var source = take.source;
@@ -7432,9 +7424,24 @@ const Lowerer = struct {
         const fallible = self.facts.table.desc(self.typeOf(source)) == .result;
         const ty = if (fallible) self.facts.table.desc(self.typeOf(source)).result else self.typeOf(source);
         const next = self.facts.aggregate_stream_next.get(ty) orelse return null;
-        const cursor = if (fallible) try self.hostMethod(call, self.facts.host_calls.get(call.id).?, ty) else try self.expr(source);
-        try self.emit(.{ .op = .stream_own, .a = cursor, .span = where });
-        return .{ .cursor = cursor, .next = next };
+        const stream = if (fallible) try self.hostMethod(call, self.facts.host_calls.get(call.id).?, ty) else try self.expr(source);
+        return .{ .cursor = try self.ownStream(stream, where, .stage), .next = next };
+    }
+
+    fn openTakenStream(self: *Lowerer, take: anytype, bound: check.BoundStream, where: u32) Error!u32 {
+        const host_stream = if (bound.slot == ir.none) try self.openHostStream(take.source, where) else null;
+        const source = if (host_stream) |host| host.cursor else if (bound.slot != ir.none) bound.slot else try self.expr(take.source);
+        const limit = try self.expr(take.limit);
+        const cursor = if (host_stream != null) source else try self.ownStream(source, where, .stage);
+        try self.emit(.{ .op = .stream_limit, .a = cursor, .b = limit });
+        return cursor;
+    }
+
+    /// The cursor the current scope pulls `stream` with.
+    fn ownStream(self: *Lowerer, stream: u32, where: u32, reader: ir.StreamReader) Error!u32 {
+        const cursor = try self.temp(self.slots.items[stream]);
+        try self.emit(.{ .op = .stream_own, .a = cursor, .b = stream, .c = @intFromEnum(reader), .span = where });
+        return cursor;
     }
 
     fn countsStream(self: *Lowerer, ty: ir.Type) bool {
@@ -8368,8 +8375,7 @@ const Lowerer = struct {
             .next = direct.next,
         } else bound: {
             const bound = self.facts.bound_stream_collections.get(e.id).?;
-            try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = try self.span(e.span) });
-            break :bound bound;
+            break :bound .{ .slot = try self.ownStream(bound.slot, try self.span(e.span), if (e.kind == .method) .collect else .stage), .cursor = bound.cursor, .next = bound.next };
         };
         const rows = try self.collectStream(stream.slot, stream.next, self.typeOf(e), where);
         try self.leaveWithValue(rows, where);
