@@ -735,20 +735,28 @@ pub const Function = struct {
     /// Return type of the enclosing function, for worker propagation.
     worker_return: ?Type = null,
     worker_recovery: ?Type = null,
-    worker_fatal: bool = false,
+    worker_fatal: WorkerFatal = .none,
 
     /// The captures that must be initialized when the function is called.
     pub fn requiredCaptures(self: Function, captures: []const u32) []const u32 {
         return captures[self.captures.start..][0 .. self.captures.len - self.late_captures];
     }
 
-    pub fn propagatesFatally(self: Function, view: anytype) bool {
+    pub fn propagatesFatally(self: Function, view: anytype) WorkerFatal {
         if (self.worker_slots != null) return self.worker_fatal;
-        if (self.kind != .pure) return false;
         const result = view.desc(self.ret);
-        return result != .result and result != .typed_result;
+        if (result == .result or result == .typed_result) return .none;
+        return switch (self.kind) {
+            .pure => .pure,
+            .proc => if (self.explicit_plain_return and self.ret != .unit) .proc else .none,
+            else => .none,
+        };
     }
 };
+
+/// The plain function around a `par-map` whose callback fails with a Result.
+/// It has no Result to return, so the failure leaves it as a fatal error.
+pub const WorkerFatal = enum { none, pure, proc };
 
 /// Public entry-module exports used when this verified program is loaded as a
 /// child module. Function types refer to this program's own type table.

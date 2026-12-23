@@ -1162,7 +1162,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "path", .arg = .path },
     } },
     .fs_gitroot = .{ .owner = .module, .module = "fs", .name = "gitroot", .output = .path, .effects = fs, .params = &.{} },
-    .fs_copy_tree = .{ .owner = .module, .module = "fs", .name = "copy_tree", .output = .copy_tree, .effects = fs, .params = &.{
+    .fs_copy_tree = .{ .owner = .module, .module = "fs", .name = "copy_tree", .output = .copy_tree, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
         .{ .name = "parents", .arg = .bool, .optional = true },
@@ -1226,11 +1226,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .fs_mount_for = .{ .owner = .module, .module = "fs", .name = "mount_for", .output = .mount, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .fs_temp_sibling = .{ .owner = .module, .module = "fs", .name = "temp_sibling", .output = .path, .effects = fs, .params = &.{
+    .fs_temp_sibling = .{ .owner = .module, .module = "fs", .name = "temp_sibling", .output = .path, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
     .fs_tempfile = .{ .owner = .module, .module = "fs", .name = "tempfile", .output = .temp_file, .effects = fs, .params = &.{} },
-    .fs_copy_file = .{ .owner = .module, .module = "fs", .name = "copy_file", .output = .copy_file, .effects = fs, .params = &.{
+    .fs_copy_file = .{ .owner = .module, .module = "fs", .name = "copy_file", .output = .copy_file, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
         .{ .name = "sparse", .arg = .str, .optional = true },

@@ -359,6 +359,8 @@ const Lowerer = struct {
     condition_span: ?Span = null,
     /// The pipeline input being lowered as the Result it produces.
     opened_input: ?u32 = null,
+    /// The guarded built-in call being lowered, with its present receiver.
+    opened_guard: ?struct { call: u32, receiver: u32, present: u32, item: ir.Type } = null,
     deferred_try: ?u32 = null,
     immediate_retry: ?u32 = null,
     pending_default_return: ?*DefaultReturn = null,
@@ -1675,10 +1677,28 @@ const Lowerer = struct {
         self.functions.items[function].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(captures.locals.items.len) };
         self.functions.items[function].worker_return = callback.enclosing_return;
         self.functions.items[function].worker_recovery = callback.recovery;
-        self.functions.items[function].worker_fatal = callback.recovery == null and parent.propagatesFatally(self.facts.table.view());
+        self.functions.items[function].worker_fatal = if (callback.recovery == null) parent.propagatesFatally(self.facts.table.view()) else .none;
         try self.extra.appendSlice(self.arena, captures.locals.items);
         self.functions.items[function].captures = .{ .start = @intCast(globals.items.len), .len = @intCast(captures.globals.items.len) };
         try globals.appendSlice(self.arena, captures.globals.items);
+        try self.captureAroundWorker(callback.parent, captures.locals.items[1..]);
+    }
+
+    /// A callback inside another reads the locals outside both through the one
+    /// around it, which may not use them itself.
+    fn captureAroundWorker(self: *Lowerer, parent: usize, locals: []const u32) Error!void {
+        const held = self.functions.items[parent].worker_slots orelse return;
+        var slots: std.ArrayList(u32) = .empty;
+        try slots.appendSlice(self.arena, self.extra.items[held.start..held.end()]);
+        const item = slots.items[0];
+        for (locals) |slot| if (slot < item) try ParallelCaptures.append(&slots, self.arena, slot);
+        if (slots.items.len == held.len) return;
+        self.functions.items[parent].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(slots.items.len) };
+        try self.extra.appendSlice(self.arena, slots.items);
+        const around = for (self.parallel_callbacks.items) |callback| {
+            if (self.code.items[self.functions.items[callback.parent].code.start + callback.instruction].d == parent) break callback.parent;
+        } else unreachable;
+        try self.captureAroundWorker(around, slots.items[1..]);
     }
 
     fn registerParallelCallback(self: *Lowerer, expression: *const ast.Expr, result: ir.Type) Error!void {
@@ -2971,6 +2991,7 @@ const Lowerer = struct {
     }
 
     fn typeOf(self: *Lowerer, e: *const ast.Expr) ir.Type {
+        if (self.opened_guard) |guard| if (guard.call == e.id) return guard.item;
         if (self.opened_input == e.id) return (self.facts.pipeline_results.get(e.id) orelse self.facts.receiver_results.get(e.id).?).result;
         const ty = if (self.instance) |instance| instance.types.get(e.id) orelse self.facts.types[e.id] else self.facts.types[e.id];
         std.debug.assert(!self.facts.table.isOpen(ty));
@@ -4582,6 +4603,16 @@ const Lowerer = struct {
             try self.emit(.{ .op = .result_value, .a = items, .b = result, .d = ir.fatal_propagation, .span = try self.spanPair(input.span, input.span) });
             return items;
         };
+        if (self.opened_guard) |guard| if (guard.receiver == e.id) return guard.present;
+        if (self.facts.guarded_builtins.get(e.id)) |item| if (self.opened_guard == null or self.opened_guard.?.call != e.id) {
+            const receiver = e.kind.method.receiver;
+            const inner = receiver.kind.@"try";
+            const selection = try self.beginGuardedSelection(try self.expr(inner), self.typeOf(e), inner.span);
+            const saved = self.opened_guard;
+            defer self.opened_guard = saved;
+            self.opened_guard = .{ .call = e.id, .receiver = receiver.id, .present = selection.present, .item = item };
+            return self.finishGuardedSelection(selection, try self.expr(e));
+        };
         if (self.facts.receiver_results.contains(e.id) and self.opened_input != e.id) {
             const item = self.typeOf(e);
             const saved = self.opened_input;
@@ -5472,6 +5503,7 @@ const Lowerer = struct {
                     return result;
                 }
                 const target_desc = self.facts.table.desc(self.slots.items[target]);
+                // `.context` adds to the message without changing the declared field.
                 if (target_desc == .error_family and std.mem.eql(u8, f.name, "message")) {
                     const dst = try self.temp(.str);
                     try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
