@@ -3,7 +3,7 @@
 Runs scripts that the model in `zxsh_endings/lifecycle.py` writes, and compares what they print and their exit status
 with the model's. `docs/zxsh-endings.md` has the rules, and how the model was checked against XSH.
 
-    python3 -I scripts/zxsh-endings.py ZXSH                 the small set, and what was wrong before
+    python3 -I scripts/zxsh-endings.py ZXSH                 the small set, what was wrong before, and `cases`
     python3 -I scripts/zxsh-endings.py ZXSH --random 7      5,000 random scripts, the same for the same seed
     python3 -I scripts/zxsh-endings.py ZXSH --full          every set, about 257,000 scripts
     python3 -I scripts/zxsh-endings.py XSH --xsh --full     the model itself, against XSH at the compatibility target
@@ -45,7 +45,11 @@ GAPS = {"err[zxsh.unsupported]: retry in this context is not supported":
 def run(tool, source, directory):
     """The exit status (negative for a signal, None after LIMIT), the words that the script prints, and its errors."""
     directory.mkdir()
-    (directory / "script.xsh").write_text(source)
+    script, *others = source.split("\n### FILE ")
+    (directory / "script.xsh").write_text(script + "\n")
+    for other in others:
+        name, text = other.split("\n", 1)
+        (directory / name).write_text(text)
     # In a session of its own, away from the terminal's signals, and with every signal that matters at its default.
     # Its commands have process groups of their own: what a script leaves behind ends by itself within 5 seconds.
     # Not `subprocess`: its `preexec_fn` copies this whole process for each script.
@@ -82,7 +86,9 @@ def difference(m, status, words, errors, xsh):
     if status == 2 and may_refuse(m, errors):
         return REFUSED
     right = expected(m, xsh)
-    if ("job", 2) in m.path:  # what the job's commands write and what the script prints come in no fixed order
+    if isinstance(m, Case):
+        same = sorted(words) == m.out
+    elif ("job", 2) in m.path:  # what the job's commands write and what the script prints come in no fixed order
         apart = [[w for w in ws if (w[0] in "rqw") == command] for ws in (words, m.out) for command in (True, False)]
         same = apart[:2] == apart[2:]
     else:
@@ -122,6 +128,30 @@ def check(options, machines):
             pool.shutdown(cancel_futures=True)  # if the caller has seen enough
 
 
+class Case:
+    """A program that the model can't write. Its first line has the right status and the words that it prints, sorted."""
+    lost = False
+
+    def __init__(self, file):
+        self.file, self.path = file, [("case", file.stem)]
+        self.text = file.read_text()
+        status, lines = self.text.split("\n", 1)[0].removeprefix("# ").split(" ", 1)
+        self.recorded = "kill" in self.text
+        self.status, self.out = int(status), lines[1:-1].split("|") if lines != "[]" else []
+
+    def source(self):
+        return self.text
+
+
+def name(m):
+    return f"cases/{m.file.name}" if isinstance(m, Case) else sets.name(m)
+
+
+def cases():
+    for file in sorted((HERE / "cases").glob("*.xsh")):
+        yield Case(file)
+
+
 def grouped(found):
     """Puts each difference under the shortest one of its kind whose events it contains."""
     groups = []
@@ -159,21 +189,21 @@ def main():
     if options.random is not None:
         machines = sets.random_machines(options.random, options.count)
     else:
-        machines = sets.machines() if options.full else sets.small()
+        machines = itertools.chain(cases(), sets.machines() if options.full else sets.small())
     for m, kind, status, words, first in check(options, machines):
         counts.update(["scripts", kind, "signal" if m.recorded else "quiet"])
         if kind not in (None, REFUSED):
             found.append((m, kind, status, words))
             if len(found) <= 20:
-                print(f"{kind}: {sets.name(m)}", flush=True)
+                print(f"{kind}: {name(m)}", flush=True)
         elif first[0] != kind:
-            print(f"only at first, {first[0]}, {first[1]} [{' '.join(first[2])}]: {sets.name(m)}", flush=True)
+            print(f"only at first, {first[0]}, {first[1]} [{' '.join(first[2])}]: {name(m)}", flush=True)
         if counts["hangs"] == HANGS:
             print("too many scripts hang, the rest is left out", flush=True)
             break
     for group in grouped(found):
         m, kind, status, words = group[0]
-        print(f"\n{kind}, {len(group)} scripts, the shortest: {sets.name(m)}\n"
+        print(f"\n{kind}, {len(group)} scripts, the shortest: {name(m)}\n"
               f"    right is {expected(m, options.xsh)} [{' '.join(m.out)}], here {status} [{' '.join(words)}]")
     print(f"\n{counts['scripts']} scripts, {counts['signal']} of them with a signal, in {time.monotonic() - start:.0f} s: "
           f"{len(found)} differ, {counts[WRONG]} report success where XSH can't, {counts[REFUSED]} refused")

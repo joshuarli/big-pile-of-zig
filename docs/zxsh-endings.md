@@ -10,7 +10,7 @@ script prints and how it exits. Where the text or the model differs from XSH, XS
 ## Checking zxsh
 
 ```sh
-./zig build zxsh-endings                                       # what every pull request runs
+./zig build zxsh-endings                                       # what every pull request runs, in 10 seconds
 ./zig build zxsh-endings -Doptimize=ReleaseSafe -- --full      # every set
 python3 -I scripts/zxsh-endings.py "$ZXSH" --random 7          # 5,000 random scripts, the same for the same seed
 python3 -I scripts/zxsh-endings.py "$XSH" --xsh --full         # the model against XSH at the target
@@ -23,18 +23,20 @@ different if three runs in a row are, since a busy machine can stretch a wait. W
 too: under load two equal signals can reach a script as one. `--path` prints one script and runs it. zxsh may refuse
 two things, which are counted: a `retry` in a deferred action, and `exit`, `return` or `break` in a job on two threads.
 
-No script is stored. A line of events names one, and the model writes it as it follows the events. `plant.py` also has
-it read the finished script back. In `scripts/zxsh_endings`:
+A line of events names a script, and the model writes it as it follows the events. `plant.py` also has it read the
+finished script back. In `scripts/zxsh_endings`:
 
 - `sets.py` walks the model breadth first: every state it reaches within a set's limits, crossed with every event.
   Those are 256,934 scripts, 188,322 of them with a signal. XSH agreed with the model on each of them on 23 December
   2026, and on 5,000 random ones for each of the seeds 11, 12 and 13. All sets take 25 minutes on four processors.
 - `regressions.txt` has the shortest script for each way in which zxsh, or the model itself, once had an ending wrong.
   When you fix an ending, add its line here.
+- `cases/` has programs with statements that the model can't write, such as `while`, `cd`, `with` or `wait_any`. Each
+  once had a wrong ending in zxsh or showed a gap in the model. The first line has XSH's status and the words that it prints, sorted.
 - `small.txt` is chosen by `plant.py --choose`, in 15 minutes. It makes 615 wrong models, by leaving out or turning
   round one condition at a time, and takes scripts that notice. The 495 of this file and the 374 of `regressions.txt`
-  notice 536 of the wrong models and run in 10 seconds. The other 79 give the right result for every script of all sets
-  and 40,000 random ones: most of them drop a check that another one repeats.
+  notice 536 of the wrong models. The other 79 give the right result for every script of all sets and 40,000 random
+  ones: most of them drop a check that another one repeats.
 
 After a change to the model, run it against XSH with `--full` and with a few seeds, then choose again.
 
