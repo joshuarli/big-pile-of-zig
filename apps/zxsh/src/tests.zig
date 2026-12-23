@@ -30815,6 +30815,27 @@ test "a failure in a function that the script's last cleanup calls is the script
     }
 }
 
+test "a stop signal ends the wait for a file lock with an error" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const held = try tmp.dir.createFile(testing.io, "held", .{});
+    defer held.close(testing.io);
+    try testing.expectEqual(@as(c_int, 0), std.c.flock(held.handle, std.posix.LOCK.EX));
+    const source = "run sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nif true { with l = fs.lock(p\"held\")? { print \"got\" }; print \"in\" }\nprint \"after\"\n";
+    // Expected output is the pinned Rust XSH's.
+    for ([_][]const u8{ "", "on term [io] { print \"hook\"; exit 0 }\n" }, [_][]const u8{ "", "hook\n" }) |hook, stdout| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "lock.xsh", .data = try std.mem.concat(arena, u8, &.{ hook, source }) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "lock.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        try testing.expectEqualStrings(stdout, ran.stdout);
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, "err: fs-lock: "));
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+    }
+}
+
 test "one rule picks a script's status from its end, its cleanup and stop signals" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -30908,8 +30929,6 @@ test "one rule picks a script's status from its end, its cleanup and stop signal
         .{ .source = one ++ "let x = {a: try { defer { print \"at\" }; run sleep 0.6; 1 }, b: run.text sleep 12}\nprint \"after\"\n", .stdout = "at\n" },
         // No signal ends `wait_any`, so the hook for the first of two never starts.
         .{ .source = "on term [io] { print \"hook\"; exit 0 }\n" ++ two ++ "if true { let a = spawn run sleep 0.6 ?; let _ = process.wait_any([a])?; print \"in\" }\nprint \"after\"\n" },
-        // A signal ends the wait for a lock with an error.
-        .{ .source = "on term [io] { print \"hook\"; exit 0 }\nrun sh -c r\"flock lk sleep 0.6 >/dev/null 2>&1 &\"\nrun sleep 0.05\n" ++ one ++ "if true { with l = fs.lock(p\"lk\")? { print \"got\" }; print \"in\" }\nprint \"after\"\n", .stdout = "hook\n" },
         // The second signal ends the wait of a hook, whose own cleanup still runs.
         .{ .source = "on term [io, process, error] { defer { print \"hd\" }; run sleep 0.6; print \"hook\" }\n" ++ two ++ "run sleep 0.6\nprint \"after\"\n", .stdout = "hd\n" },
         // In cleanup it ends the innermost action. What that leaves goes on.
