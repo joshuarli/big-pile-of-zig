@@ -504,10 +504,11 @@ const Parser = struct {
             if (!isKeyword(word)) {
                 if (self.postfixIncrement()) |operator| return self.reportIncrement(word, operator);
             }
+            if (eqlAny(word, &value_heads) and self.headNamesValue(word)) return self.parseExpressionStatement();
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
             if (eqlAny(word, &.{ "pure", "proc", "stream" }) or (std.mem.eql(u8, word, "cli") and !self.nextIsDot())) return self.parseFunc(word);
             if (std.mem.eql(u8, word, "on")) return self.parseSignalHook();
-            if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
+            if (std.mem.eql(u8, word, "test") and self.nextIsName()) return self.parseTest();
             if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
             if (std.mem.eql(u8, word, "type") and self.nextIsIdent()) return self.parseTypeDecl();
             if (std.mem.eql(u8, word, "nominal")) {
@@ -621,7 +622,7 @@ const Parser = struct {
                 return self.parseStatementModifier(try self.newStmt(start.join(value.span), .{ .exit = value }));
             }
             if (std.mem.eql(u8, word, "repeat") and self.startsRepeatStatement()) return self.parseRepeat();
-            if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBoundedErrorDecl();
+            if (std.mem.eql(u8, word, "error") and self.nextIsName()) return self.parseBoundedErrorDecl();
             if (std.mem.eql(u8, word, "env") and !self.nextIsDot()) {
                 if (self.nextIsParen()) return self.parseEnvScope(.env);
                 if (self.startsLegacyEnvScope()) return self.parseLegacyEnvScope();
@@ -658,6 +659,60 @@ const Parser = struct {
                 return self.parseProcCommand(.{ .span = start, .name = word });
             }
         }
+        return self.parseExpressionStatement();
+    }
+
+    /// Whether a statement that begins with `word`, one of `value_heads`, uses
+    /// it as the name of a binding or a function.
+    fn headNamesValue(self: *Parser, word: []const u8) bool {
+        if (self.hyphenatedAssignment(self.tok.span)) return true;
+        var probe = self.lex;
+        const next = probe.next();
+        const cd = std.mem.eql(u8, word, "cd");
+        if (cd and (next.tag == .dot or next.tag == .slash)) return false;
+        const glued = next.span.start == self.tok.span.end;
+        if (glued) switch (next.tag) {
+            .lparen => return !(cd or std.mem.eql(u8, word, "env")) or !self.startsContextScope(),
+            .dot, .lbracket, .question => return true,
+            else => {},
+        };
+        const bare = !eqlAny(word, &.{ "cd", "exit", "print", "eprint" });
+        return switch (next.tag) {
+            .newline => bare or while (true) switch (probe.next().tag) {
+                .newline => {},
+                .pipe_gt => break true,
+                else => break false,
+            },
+            .semicolon, .rbrace, .eof => bare,
+            .pipe_gt => !cd,
+            else => self.binaryAfterName(&probe, next, glued),
+        };
+    }
+
+    /// Whether the `(` after `cd` or `env` closes before a block, which makes
+    /// the word a scope rather than a call.
+    fn startsContextScope(self: *Parser) bool {
+        var probe = self.lex;
+        var depth: usize = 0;
+        while (true) {
+            switch (probe.next().tag) {
+                .lparen => depth += 1,
+                .rparen => {
+                    depth -|= 1;
+                    if (depth == 0) break;
+                },
+                .eof => return false,
+                else => {},
+            }
+        }
+        while (true) switch (probe.next().tag) {
+            .newline => {},
+            .lbrace => return true,
+            else => return false,
+        };
+    }
+
+    fn parseExpressionStatement(self: *Parser) Error!*ast.Stmt {
         const outer_head = self.statement_head;
         self.statement_head = self.tok.span.start;
         const parsed_value = self.parseExpr();
@@ -1001,6 +1056,12 @@ const Parser = struct {
     fn nextIsIdent(self: *Parser) bool {
         var probe = self.lex;
         return probe.next().tag == .ident;
+    }
+
+    fn nextIsName(self: *Parser) bool {
+        var probe = self.lex;
+        const next = probe.next();
+        return next.tag == .ident and !isKeyword(self.text(next.span));
     }
 
     fn nextIsReplaceWord(self: *Parser) bool {
@@ -8067,17 +8128,13 @@ const Parser = struct {
                 if (eqlAny(word, &.{ "env", "cd", "tempdir" })) {
                     var probe = self.lex;
                     const next = probe.next().tag;
-                    if (next == .lparen and (std.mem.eql(u8, word, "env") or std.mem.eql(u8, word, "cd"))) {
+                    if (next == .lparen and (std.mem.eql(u8, word, "env") or std.mem.eql(u8, word, "cd")) and self.startsContextScope()) {
                         const scope = try self.parseEnvScopeBody(if (word[0] == 'c') .cwd else .env);
                         return self.newExpr(scope.span, .{ .scope = scope });
                     }
                     if (std.mem.eql(u8, word, "tempdir") and self.startsTempdirScope()) {
                         const scope = try self.parseEnvScopeBody(.tempdir);
                         return self.newExpr(scope.span, .{ .scope = scope });
-                    }
-                    if (next == .lparen or next == .lbrace) {
-                        const what = try self.diags.fmt("`{s}` scopes", .{word});
-                        return self.unsupported(t.span, what);
                     }
                 }
                 self.advance();
@@ -8609,6 +8666,10 @@ fn formatSpec(text: []const u8) ?ast.Pad {
     if (width == 0) return null;
     return .{ .kind = kind, .width = width };
 }
+
+/// Words that begin a statement of their own only before what it takes, and
+/// name an ordinary value anywhere else.
+const value_heads = [_][]const u8{ "on", "cli", "exit", "cd", "env", "without", "nominal", "print", "eprint" };
 
 const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",

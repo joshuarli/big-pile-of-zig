@@ -42,12 +42,15 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     try l.spans.ensureTotalCapacityPrecise(arena, expressions - expressions / 4);
     const entry = modules[0].program.stmts;
     try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
-    for (facts.instances.items) |*instance| try l.lowerFunc(facts.funcs[instance.func], instance);
+    const late = try arena.alloc([]const u32, facts.instances.items.len);
+    for (facts.instances.items, late) |*instance, *globals_read| {
+        try l.lowerFunc(facts.funcs[instance.func], instance);
+        globals_read.* = l.default_captures.items;
+    }
     var captures: std.ArrayList(u32) = .empty;
-    for (facts.instances.items, l.functions.items[1..]) |instance, *f| {
+    for (facts.instances.items, l.functions.items[1..], late) |instance, *f, globals_read| {
         const info = facts.funcs[instance.func];
-        f.captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
-        try captures.appendSlice(arena, info.captures.items);
+        try Lowerer.captureGlobals(arena, f, &captures, info.captures.items, globals_read);
     }
     const runtime_types = try arena.alloc(ir.types.Desc, facts.table.descs.items.len);
     for (facts.table.descs.items, runtime_types) |desc, *out| out.* = switch (desc) {
@@ -362,6 +365,9 @@ const Lowerer = struct {
     active_default_return: ?*DefaultReturn = null,
     result_completion: ?u32 = null,
     frame_captures: ?*std.ArrayList(u32) = null,
+    /// Globals that defaults evaluated in the current function read. The
+    /// checker counts them for the function that declares the default.
+    default_captures: std.ArrayList(u32) = .empty,
     parallel_callbacks: std.ArrayList(ParallelCallback) = .empty,
     parallel_captures: ?*ParallelCaptures = null,
 
@@ -408,6 +414,7 @@ const Lowerer = struct {
         self.body.clearRetainingCapacity();
         self.slots.clearRetainingCapacity();
         self.slot_depths.clearRetainingCapacity();
+        self.default_captures = .empty;
         try self.slot_depths.appendNTimes(self.arena, ir.none, locals.len);
         self.loops = .empty;
         self.cleanup_depth = 0;
@@ -463,16 +470,18 @@ const Lowerer = struct {
             const info = self.facts.funcs[main.func];
             if (info.decl.cli) {
                 var params: std.ArrayList(ir.CliParam) = .empty;
+                self.cli_description = try self.cliModuleDescription();
                 for (self.facts.funcs) |entry| {
                     if (entry.module != info.module or !entry.decl.cli) continue;
                     const start: u32 = @intCast(params.items.len);
                     for (entry.decl.params, entry.params, 0..) |param, ty, index| {
                         try params.append(self.arena, .{ .name = param.name, .ty = irType(ty), .default_text = if (param.default) |d| try self.cliDefault(d, ty) else null, .item = if (self.facts.table.isList(ty)) self.facts.table.item(ty) else null, .rest = param.rest, .form = if (entry.cli_parameters[index].form) |form| if (std.mem.startsWith(u8, form, "-")) .{ .option = form } else .{ .positional = form } else .implicit, .minimum = entry.cli_parameters[index].minimum });
                     }
-                    try self.cli_entries.append(self.arena, .{ .path = entry.decl.cli_path, .params = .{ .start = start, .len = @intCast(entry.params.len) }, .description = try self.cliDescription(entry.decl.span.start), .name = entry.cli_name, .help = entry.cli_help });
+                    // The only entry of a script speaks for the script; a command's help is its own.
+                    const description = try self.cliDescription(entry.decl.span.start) orelse if (entry.decl.cli_path.len == 0) self.cli_description else "";
+                    try self.cli_entries.append(self.arena, .{ .path = entry.decl.cli_path, .params = .{ .start = start, .len = @intCast(entry.params.len) }, .description = description, .name = entry.cli_name, .help = entry.cli_help });
                 }
                 self.cli_params = params.items;
-                self.cli_description = try self.cliModuleDescription();
             }
         }
         for (stmts, 0..) |s, i| {
@@ -557,43 +566,55 @@ const Lowerer = struct {
         return result.toOwnedSlice(self.arena);
     }
 
-    fn cliDescription(self: *Lowerer, at: u32) Error![]const u8 {
+    /// The `##` comment above the entry point at `at`, or null without one.
+    /// Ordinary comment lines may stand between the two.
+    fn cliDescription(self: *Lowerer, at: u32) Error!?[]const u8 {
         const text = self.source.text;
         var start: usize = at;
         while (start > 0 and text[start - 1] != '\n') : (start -= 1) {}
         var first = start;
+        var end = start;
         while (first > 0) {
-            const end = first - 1;
-            var line_start = end;
+            var line_start = first - 1;
             while (line_start > 0 and text[line_start - 1] != '\n') : (line_start -= 1) {}
-            if (!std.mem.startsWith(u8, std.mem.trimStart(u8, text[line_start..end], " \t"), "##")) break;
+            const line = std.mem.trimStart(u8, text[line_start .. first - 1], " \t");
+            const plain = first == end and std.mem.startsWith(u8, line, "#") and !std.mem.startsWith(u8, line, "##");
+            if (!plain and (!std.mem.startsWith(u8, line, "##") or std.mem.startsWith(u8, line, "##!"))) break;
             first = line_start;
+            if (plain) end = line_start;
         }
-        if (first == start) return "";
-        var lines = std.mem.splitScalar(u8, text[first..start], '\n');
-        var result: std.ArrayList(u8) = .empty;
-        while (lines.next()) |line| {
-            const trimmed = std.mem.trim(u8, line, " \t\r");
-            if (!std.mem.startsWith(u8, trimmed, "##")) continue;
-            if (result.items.len != 0) try result.append(self.arena, '\n');
-            const body = if (std.mem.startsWith(u8, trimmed, "##!")) trimmed[3..] else trimmed[2..];
-            try result.appendSlice(self.arena, std.mem.trimStart(u8, body, " \t"));
-        }
-        return result.toOwnedSlice(self.arena);
+        if (first == end) return null;
+        const description = try self.docText(text[first .. end - 1]);
+        return description;
     }
 
+    /// The `##!` comment that opens the entry file, without its markers.
     fn cliModuleDescription(self: *Lowerer) Error![]const u8 {
-        var lines = std.mem.splitScalar(u8, self.source.text, '\n');
+        const text = self.source.text;
+        var first: usize = 0;
+        var end: usize = 0;
+        while (end < text.len) {
+            const newline = std.mem.indexOfScalarPos(u8, text, end, '\n') orelse text.len;
+            const line = std.mem.trim(u8, text[end..newline], " \t\r");
+            const blank = line.len == 0 and first == end;
+            if (!blank and !std.mem.startsWith(u8, line, "##!")) break;
+            end = @min(newline + 1, text.len);
+            if (blank) first = end;
+        }
+        if (first == end) return "";
+        return self.docText(std.mem.trimEnd(u8, text[first..end], "\r\n"));
+    }
+
+    fn docText(self: *Lowerer, comment: []const u8) Error![]const u8 {
+        var lines = std.mem.splitScalar(u8, comment, '\n');
         var result: std.ArrayList(u8) = .empty;
         var first = true;
         while (lines.next()) |line| {
-            const trimmed = std.mem.trim(u8, line, " \t\r");
-            if (first and !std.mem.startsWith(u8, trimmed, "##!")) break;
-            if (!first and !std.mem.startsWith(u8, trimmed, "##")) break;
             if (!first) try result.append(self.arena, '\n');
-            const body = if (first) trimmed[3..] else trimmed[2..];
-            try result.appendSlice(self.arena, std.mem.trimStart(u8, body, " \t"));
             first = false;
+            const marked = std.mem.trimStart(u8, std.mem.trimEnd(u8, line, "\r"), " \t");
+            const body = std.mem.trimStart(u8, std.mem.trimStart(u8, marked, "#"), "!");
+            try result.appendSlice(self.arena, std.mem.trimStart(u8, body, " \t"));
         }
         return result.toOwnedSlice(self.arena);
     }
@@ -773,8 +794,7 @@ const Lowerer = struct {
             default.* = param.default != null;
             thunk.* = if (param.default) |value| blk: {
                 const function = try self.lowerDefault(info, value, ty);
-                self.functions.items[function].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
-                try captures.appendSlice(self.arena, info.captures.items);
+                try captureGlobals(self.arena, &self.functions.items[function], captures, info.captures.items, self.default_captures.items);
                 break :blk function;
             } else ir.none;
             rest.* = param.rest;
@@ -798,6 +818,18 @@ const Lowerer = struct {
         const index: u32 = @intCast(self.functions.items.len);
         try self.finish(info.name, if (info.decl.kind == .pure) .pure else .proc, 0, irType(ty));
         return index;
+    }
+
+    /// Gives `function` the globals it needs initialized when it is called,
+    /// then those that only the defaults it evaluates read.
+    fn captureGlobals(arena: std.mem.Allocator, function: *ir.Function, captures: *std.ArrayList(u32), required: []const u32, defaults: []const u32) error{OutOfMemory}!void {
+        const start = captures.items.len;
+        try captures.appendSlice(arena, required);
+        for (defaults) |g| if (std.mem.indexOfScalar(u32, captures.items[start..], g) == null) {
+            try captures.append(arena, g);
+            function.late_captures += 1;
+        };
+        function.captures = .{ .start = @intCast(start), .len = @intCast(captures.items.len - start) };
     }
 
     fn lowerDefaultFrame(self: *Lowerer, value: *const ast.Expr, ty: ir.Type, owner: ?u32, captures: *std.ArrayList(u32)) Error!u32 {
@@ -854,8 +886,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .ret, .a = destination });
             entrypoint.* = @intCast(self.functions.items.len);
             try self.finish(info.name, if (info.decl.kind == .proc) .proc else .pure, @intCast(arity), irType(instance.ret));
-            self.functions.items[entrypoint.*].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
-            try captures.appendSlice(self.arena, info.captures.items);
+            try captureGlobals(self.arena, &self.functions.items[entrypoint.*], captures, info.captures.items, self.default_captures.items);
         }
         entrypoints[entrypoints.len - 1] = function;
         const start = try self.list(entrypoints);
@@ -2936,6 +2967,7 @@ const Lowerer = struct {
             .global => |g| {
                 if (self.parallel_captures) |captures| try ParallelCaptures.append(&captures.globals, self.arena, g);
                 if (self.frame_captures) |captures| try ParallelCaptures.append(captures, self.arena, g);
+                if (self.default_depth != 0) try ParallelCaptures.append(&self.default_captures, self.arena, g);
                 const slot = try self.temp(irType(self.facts.globals.items[g]));
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;

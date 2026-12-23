@@ -700,7 +700,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             const descriptor = table.desc(t);
             if (descriptor == .stream and ((f.kind != .proc and f.kind != .pure and f.kind != .stream) or !table.isStreamItem(descriptor.stream))) return at(index, "a stream parameter");
         }
-        if (!fits(f.captures, p.captures.len)) return at(index, "capture range out of bounds");
+        if (!fits(f.captures, p.captures.len) or f.late_captures > f.captures.len) return at(index, "capture range out of bounds");
         if (f.kind == .entry and f.captures.len != 0) return at(index, "the entry function captures globals");
         for (p.captures[f.captures.start..][0..f.captures.len]) |g| {
             if (g >= p.global_types.len) return at(index, "capture of a global that does not exist");

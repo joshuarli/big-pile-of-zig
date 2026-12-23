@@ -3213,6 +3213,117 @@ test "only the entry file reports grouping that does not change the parse" {
     try testing.expectEqualStrings("check.redundant-parens", bad.rejected.diagnostics[0].code);
 }
 
+test "omitted arguments read the globals of their defaults from any caller" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let base = "b"
+        \\let mark = "!"
+        \\pure marked(text: Str = base) -> Str { text + mark }
+        \\pure twice(text: Str = marked()) -> Str { text + text }
+        \\proc join(head: Str, tail: Str = twice()) -> Str { head + tail }
+        \\proc direct() -> Str { join("a") }
+        \\pure indirect() -> Str { twice() }
+        \\stream labels(text: Str = base) [] -> Stream[Str] { yield text }
+        \\proc streamed() -> List[Str] { labels().collect() }
+        \\type Step = {name: Str, run: pure(text: Str) -> Str}
+        \\print ${direct()} ${indirect()} ${streamed().join(",")}
+        \\let shown = ["x", "y"] |> map { |head| join(head) } |> collect
+        \\print ${shown.join(" ")}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ab!b! b!b! b\nxb!b! yb!b!\n", ran.stdout);
+}
+
+test "a call that takes no default does not wait for the globals the default reads" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc early(ready: Bool) -> Str {
+        \\  if !ready { return "waiting" }
+        \\  named("a")
+        \\}
+        \\print ${early(false)}
+        \\let base = "b"
+        \\proc named(head: Str, tail: Str = base) -> Str { head + tail }
+        \\print ${early(true)}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("waiting\nab\n", ran.stdout);
+}
+
+test "words that begin a statement can also name values and functions" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\var env = ["a"]
+        \\env += ["b"]
+        \\env[0] = "c"
+        \\let joined = env
+        \\print ${joined.join(",")}
+        \\var on: Map[Int] = {}
+        \\on = on.set("x", 1)
+        \\print ${on.len()}
+        \\pure without(rows: List[Int], dropped: Int) -> List[Int] { [row for row in rows if row != dropped] }
+        \\proc kept(rows: List[Int]) -> List[Int] {
+        \\  without(rows, 2)
+        \\}
+        \\print ${kept([1, 2, 3]).len()}
+        \\proc test(cd: Int) -> Int {
+        \\  if cd > 1 { return 0 }
+        \\  cd + 1
+        \\}
+        \\print ${test(1)}
+        \\proc last(cli: List[Int]) -> List[Int] {
+        \\  cli
+        \\    |> where { |item| item > 1 }
+        \\    |> collect
+        \\}
+        \\print ${last([1, 2, 3]).len()}
+        \\let exit = {status: 4}
+        \\proc status() -> Int { exit.status }
+        \\print ${status()}
+        \\proc pure_scope() -> Int {
+        \\  without io { let _ = 1 }
+        \\  5
+        \\}
+        \\print ${pure_scope()}
+        \\exit 3
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("c,b\n1\n2\n2\n2\n4\n5\n", ran.stdout);
+}
+
+test "a script's only command is described by its module comment" {
+    const cases = [_]struct { text: []const u8, usage: []const u8 }{
+        .{
+            .text = "\n##! Greets.\n##! Loudly.\n\ncli main(name: Str) { print $name }\n",
+            .usage = "Greets.\nLoudly.\n\nusage: t NAME",
+        },
+        .{
+            .text = "##! Module.\n\n## Command.\n# A note.\ncli main(name: Str) { print $name }\n",
+            .usage = "Command.\n\nusage: t NAME",
+        },
+        .{
+            .text = "##! Module.\n## Apart.\n\ncli main one(name: Str) { print $name }\n## Two.\ncli main two() { print 2 }\n",
+            .usage = "Module.\n\nusage: t COMMAND [ARGS]...\n\ncommands:\n  one\n  two  Two.\n",
+        },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case.text, &.{});
+        try testing.expectEqual(@as(u8, 2), ran.status);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case.usage) != null);
+    }
+}
+
 test "a proc whose failure is inferred as a Result is accepted in a typed try block" {
     const source =
         \\error LocalError = Bad(message: Str)
@@ -16431,7 +16542,7 @@ test "test temporary helpers name and create resources like xsh" {
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const outcomes = try runScriptTests(arena,
         \\test temp_helpers { |ctx|
-        \\  assert ctx.core_dir == fs.cwd()?
+        \\  assert ctx.core_dir.resolve()? == fs.cwd()?
         \\  let a = test.temp_path(ctx)
         \\  let b = test.temp_path(ctx, name: "a/b:c")
         \\  let c = test.temp_dir(ctx, name: "dir")?

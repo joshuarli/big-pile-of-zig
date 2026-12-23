@@ -4827,7 +4827,7 @@ const Checker = struct {
             }
             return;
         }
-        if (std.mem.eql(u8, name, "error") or !isStandardModule(name)) return;
+        if (std.mem.eql(u8, name, "error") or std.mem.eql(u8, name, "test") or !isStandardModule(name)) return;
         const message = try self.diags.fmt("name `{s}` shadows the standard module `{s}`", .{ name, name });
         try self.err("check.standard-module-shadow", message, span, message);
     }
