@@ -30885,6 +30885,38 @@ test "one rule picks a script's status from its end, its cleanup and stop signal
         // The status of a pipeline is known before the hook runs, whose own
         // failure is then lost.
         .{ .source = fails ++ "defer { print \"last\" }\n" ++ one ++ "let s = run.status sleep 0.6 | run cat\nprint \"after\"\n", .stdout = "hook\nlast\n", .status = 0 },
+        // An `exit` in a block's cleanup leaves the function as an `exit` in its
+        // body does, so the function's own failing cleanup takes its place.
+        .{ .source = "proc g() [process, error, io] { defer { run false }; if true { defer { exit 0 }; print \"b\"; return } }\ng()\nprint \"after\"\n", .stdout = "b\n" },
+        // In the function's own cleanup what comes first counts.
+        .{ .source = "proc g() [process, error, io] { defer { run false }; defer { exit 4 }; print \"b\" }\ng()\nprint \"after\"\n", .stdout = "b\n", .status = 4 },
+        .{ .source = "proc g() [process, error, io] { errdefer { print \"ed\" }; defer { exit 0 }; print \"b\" }\ng()\nprint \"after\"\n", .stdout = "b\ned\n", .status = 0 },
+        // Status 0 is no error to an `errdefer`, also inside a deferred action.
+        .{ .source = "defer { errdefer { print \"no\" }; exit 0 }\nprint \"end\"\n", .stdout = "end\n", .status = 0 },
+        .{ .source = "proc g() [process, error, io] { errdefer { run false }; exit 0 }\ndefer { g() }\nprint \"end\"\n", .stdout = "end\n", .status = 0 },
+        .{ .source = "proc g() [process, error, io] { defer { run false }; errdefer { exit 8 }; exit 0 }\ndefer { g() }\nprint \"end\"\n", .stdout = "end\n" },
+        // Cleanup that failed before it in the same block is one.
+        .{ .source = "if true { errdefer { print \"ed\" }; defer { exit 7 }; exit 0 }\n", .stdout = "ed\n", .status = 0 },
+        .{ .source = "if true { errdefer { print \"ed\" }; defer { run false }; exit 0 }\n", .stdout = "ed\n", .status = 0 },
+        .{ .source = "proc g() [process, error, io] { errdefer { print \"no\" }; if true { errdefer { print \"ed\" }; defer { run false }; exit 0 } }\ng()\n", .stdout = "ed\n", .status = 0 },
+        // An `exit` in the cleanup of a failed `try` is only reported.
+        .{ .source = "let r: Result[Int] = try { defer { exit 0 }; assert 1 == 2; 1 }\nprint (r is Ok(_))\nrun false\n", .stdout = "false\n" },
+        // `exit 0` in a hook ends a function in success, and the script with an error.
+        .{ .source = "on term [io] { print \"hook\"; exit 0 }\nerrdefer { print \"ed\" }\nproc g() [process, error, io] { errdefer { print \"no\" }; defer { print \"d\" }; run sleep 0.6 }\n" ++ one ++ "g()\nprint \"after\"\n", .stdout = "hook\nd\ned\n", .status = 0 },
+        // After the answer no wait goes on, also in the middle of an expression.
+        .{ .source = one ++ "let r: Result[Int] = retry [12s] { defer { print \"at\" }; run sleep 0.6; 1 }\nprint \"after\"\n", .stdout = "at\n" },
+        .{ .source = one ++ "let x = {a: try { defer { print \"at\" }; run sleep 0.6; 1 }, b: run.text sleep 12}\nprint \"after\"\n", .stdout = "at\n" },
+        // No signal ends `wait_any`, so the hook for the first of two never starts.
+        .{ .source = "on term [io] { print \"hook\"; exit 0 }\n" ++ two ++ "if true { let a = spawn run sleep 0.6 ?; let _ = process.wait_any([a])?; print \"in\" }\nprint \"after\"\n" },
+        // A signal ends the wait for a lock with an error.
+        .{ .source = "on term [io] { print \"hook\"; exit 0 }\nrun sh -c r\"flock lk sleep 0.6 >/dev/null 2>&1 &\"\nrun sleep 0.05\n" ++ one ++ "if true { with l = fs.lock(p\"lk\")? { print \"got\" }; print \"in\" }\nprint \"after\"\n", .stdout = "hook\n" },
+        // The second signal ends the wait of a hook, whose own cleanup still runs.
+        .{ .source = "on term [io, process, error] { defer { print \"hd\" }; run sleep 0.6; print \"hook\" }\n" ++ two ++ "run sleep 0.6\nprint \"after\"\n", .stdout = "hd\n" },
+        // In cleanup it ends the innermost action. What that leaves goes on.
+        .{ .source = "on term [io] { print \"hook\"; exit 0 }\n" ++ two ++ "proc g() [process, error, io] { defer { let r: Result[Int] = try { defer { run sleep 0.6; print \"no\" }; run sleep 0.6; 1 }; print (r is Ok(_)) }; print \"g\" }\ng()\nprint \"after\"\n", .stdout = "g\nhook\nfalse\n" },
+        // The outcome is decided once `proc main` has ended, before its cleanup.
+        .{ .source = one ++ "proc main() [process, error, io] { defer { run sleep 0.3; print \"cleaned\" }; print \"main\" }\n", .stdout = "main\ncleaned\n", .status = 0 },
+        .{ .source = one ++ "proc main() [process, error, io] { defer { run sleep 0.3; print \"no\" }; print \"main\"; run false }\n", .stdout = "main\n" },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "end.xsh", .data = case.source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "end.xsh" }, .cwd = .{ .dir = tmp.dir } });

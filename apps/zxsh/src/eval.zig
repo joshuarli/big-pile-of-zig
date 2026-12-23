@@ -891,6 +891,8 @@ const FsLock = struct {
     shared: bool,
 };
 
+/// How many waits for a lock a stop signal ends now.
+var lock_waits: std.atomic.Value(u32) = .init(0);
 var next_lock_owner: std.atomic.Value(u64) = .init(1);
 
 const Database = struct {
@@ -2381,8 +2383,14 @@ const Unwind = struct {
     entry_defer_span: ?u32 = null,
     cleanup_span: ?u32 = null,
     hook_return: bool = false,
-    /// A stop signal ended the body, so its `exit` is an error even with 0.
-    signal_exit: bool = false,
+    /// An `exit` met a failing cleanup in a block that it left, or a `return`
+    /// met an `exit` there.
+    block_failed: bool = false,
+    /// The cleanup of the function or script itself has begun.
+    own_cleanup: bool = false,
+    /// A stop signal was answered before that began, so the script leaves with
+    /// an error even where the status is 0.
+    stopped: bool = false,
     /// The script ended well before any stop signal was answered.
     decided: bool = false,
     /// The status of the action that a stopped wait was in. It ends next.
@@ -2399,8 +2407,9 @@ const Unwind = struct {
         return switch (self.mode) {
             .exit, .fatal, .recovered, .convert, .action_failure => true,
             .returned => |value| value == .result_fail,
+            .captured_result, .timed_out => true,
             .interrupt_action => |leave| leave.exit != null,
-            .scope, .captured_result, .timed_out, .halt => false,
+            .scope, .halt => false,
         };
     }
 };
@@ -3284,6 +3293,9 @@ const Machine = struct {
     shutdown_exit: ?u8 = null,
     /// The script's `exit` for a stop signal has begun.
     stop_raised: bool = false,
+    /// The `proc main` that the script runs after its statements ended well,
+    /// which decides the outcome before `main` cleans up.
+    main_returned: bool = false,
     /// A wait ended for a signal, which is answered at the next step.
     signal_due: bool = false,
     /// A signal came while the items that a `return` leaves behind ended, so
@@ -7650,7 +7662,7 @@ const Machine = struct {
             // However the hook ended, the script stops. An `exit N` in it
             // replaces this status, and a failure leaves none.
             if (self.shutdown_exit == null) self.failForShutdown();
-            if (self.decidedEntryOutcome() == null) {
+            if (!self.outcomeDecided()) {
                 self.stopLiveHandles();
                 if (cleanup) self.endLiveProcessLines() else self.closeLiveProcessLines();
             }
@@ -8764,9 +8776,17 @@ const Machine = struct {
         defer if (owned) { _ = std.c.close(fd); };
         const shared = args.flag(1, false);
         const mode: c_int = if (shared) std.posix.LOCK.SH else std.posix.LOCK.EX;
-        const nonblocking: c_int = if (args.flag(2, false)) std.posix.LOCK.NB else 0;
-        const flags = mode | nonblocking;
-        const status = std.posix.errno(std.c.flock(fd, flags));
+        var status = std.posix.errno(std.c.flock(fd, mode | std.posix.LOCK.NB));
+        if (status == .AGAIN and !args.flag(2, false)) {
+            // As in XSH a stop signal ends this wait, with an error.
+            if (lock_waits.fetchAdd(1, .acq_rel) == 0) self.interruptCalls(true);
+            defer if (lock_waits.fetchSub(1, .acq_rel) == 1) self.interruptCalls(false);
+            status = if (!self.shutdown_handled and shutdown.requested()) .INTR else std.posix.errno(std.c.flock(fd, mode));
+            if (status == .INTR and self.pendingHook() != null) {
+                self.signal_due = true;
+                self.hook_after_wait = true;
+            }
+        }
         if (status != .SUCCESS) {
             const failure = try self.hostFailure("fs-lock", null, status, span);
             if (args.flag(2, false) and @intFromEnum(status) == @intFromEnum(std.posix.E.AGAIN)) failure.result_fail.facets.insert(.would_block);
@@ -8783,6 +8803,19 @@ const Machine = struct {
         self.locks.putAssumeCapacity(id, fd);
         owned = false;
         return result;
+    }
+
+    /// Whether a stop signal ends the system call that it interrupts.
+    fn interruptCalls(self: *const Machine, interrupts: bool) void {
+        for (std.enums.values(ir.HookSignal)) |signal| {
+            const number: std.posix.SIG = @enumFromInt(ir.hookSignalNumber(signal));
+            if (number != .INT and number != .TERM and self.signal_hooks[@intFromEnum(signal)] == null) continue;
+            var action: std.posix.Sigaction = undefined;
+            std.posix.sigaction(number, null, &action);
+            if (action.handler.handler == std.posix.SIG.IGN or action.handler.handler == std.posix.SIG.DFL) continue;
+            action.flags = if (interrupts) action.flags & ~@as(@TypeOf(action.flags), std.posix.SA.RESTART) else action.flags | std.posix.SA.RESTART;
+            std.posix.sigaction(number, &action, null);
+        }
     }
 
     fn unlockFile(self: *Machine, lock: FsLock, if_held: bool, span: u32) Error!Slot {
@@ -20371,6 +20404,7 @@ const Machine = struct {
     fn addCleanupFailure(self: *Machine, index: usize, failure: CleanupFailure) Error!void {
         const job = &self.unwinds.items[index];
         if (self.leavesBlockWithExit(job.*) and !failure.from_stream_close) {
+            job.block_failed = true;
             try self.host.err.writeAll(failure.secondary);
             self.releaseCapturedPayload(failure);
             return;
@@ -20393,14 +20427,17 @@ const Machine = struct {
     /// action. Only the cleanup of the function or the script itself can take
     /// its place.
     fn leavesBlockWithExit(self: *const Machine, job: Unwind) bool {
-        switch (job.mode) {
-            .exit => {},
-            .interrupt_action => |leave| {
-                if (leave.exit == null) return false;
-                if (job.owner == self.unwinds.items[leave.target].owner) return true;
-            },
-            else => return false,
-        }
+        return switch (job.mode) {
+            .exit => self.inBlock(job),
+            .interrupt_action => |leave| leave.exit != null and self.inBlock(job),
+            else => false,
+        };
+    }
+
+    /// Whether `job` still leaves a block, before the cleanup of the function or
+    /// the script itself. A deferred action is a block of its function.
+    fn inBlock(self: *const Machine, job: Unwind) bool {
+        if (job.mode == .interrupt_action and job.owner == self.unwinds.items[job.mode.interrupt_action.target].owner) return true;
         var scopes: usize = 0;
         for (self.cleanups.items[job.base..]) |cleanup| scopes += @intFromBool(cleanup == .scope);
         return scopes > 1;
@@ -20410,16 +20447,22 @@ const Machine = struct {
     /// What cleanup met first counts, and the reason for the unwind before that.
     fn addCleanupExit(self: *Machine, index: usize, exit: CleanupExit) Error!void {
         const job = &self.unwinds.items[index];
-        if (self.leavesBlockWithExit(job.*)) return self.host.err.writeAll(exit.report);
+        if (self.leavesBlockWithExit(job.*)) {
+            job.block_failed = true;
+            return self.host.err.writeAll(exit.report);
+        }
         const first = job.failure == null and job.aborted == null;
-        if (first) job.aborted = exit;
+        if (first) {
+            job.aborted = exit;
+            job.block_failed = self.inBlock(job.*);
+        }
         if (!first or job.leavesWithError()) try self.host.err.writeAll(exit.report);
     }
 
     /// Leaves the deferred action that runs, or else the script.
-    fn raiseExit(self: *Machine, exit: CleanupExit, signal: bool) Error!void {
+    fn raiseExit(self: *Machine, exit: CleanupExit) Error!void {
         if (self.activeAction()) |target| return self.leaveForAction(target, .{ .interrupt_action = .{ .target = target, .exit = exit } });
-        return self.beginExit(exit.status, signal);
+        return self.beginExit(exit.status);
     }
 
     // Move a fresh cursor's cleanup below any inner scope markers. The caller
@@ -20456,7 +20499,7 @@ const Machine = struct {
     }
 
     /// An exit leaves every `try` and `within` of the frame.
-    fn beginExit(self: *Machine, status: u8, signal: bool) Error!void {
+    fn beginExit(self: *Machine, status: u8) Error!void {
         const frame = &self.frames.items[self.frames.items.len - 1];
         // Deferred actions of the frames below still run.
         var kept = self.unwinds.items.len;
@@ -20467,19 +20510,25 @@ const Machine = struct {
             deadline.scope.?.action = std.math.maxInt(usize);
         };
         try self.beginUnwind(.{ .exit = status }, frame.cleanup_base);
-        const job = &self.unwinds.items[self.unwinds.items.len - 1];
-        job.signal_exit = signal;
     }
 
+    /// Whether the `errdefer` actions that `job` meets now run.
     fn exitsWithError(self: *const Machine, job: Unwind) bool {
         if (job.failure != null or job.aborted != null) return true;
         return switch (job.mode) {
             .scope => false,
             .returned => |value| value == .result_fail and self.returnsResult(self.frames.items[job.owner]),
-            .convert, .fatal, .recovered, .captured_result, .timed_out, .action_failure, .interrupt_action => true,
+            .convert, .fatal, .recovered, .captured_result, .timed_out, .action_failure => true,
+            .interrupt_action => |leave| if (leave.exit) |exit| self.exitIsError(job, exit.status) else true,
             .halt => |completion| completion == .failure or !job.decided,
-            .exit => |status| status != 0 or job.signal_exit,
+            .exit => |status| self.exitIsError(job, status),
         };
+    }
+
+    /// Status 0 ends a function or a script in success. A cleanup failure in one
+    /// of its blocks counts for the blocks around that one only.
+    fn exitIsError(self: *const Machine, job: Unwind, status: u8) bool {
+        return status != 0 or if (self.inBlock(job)) job.block_failed else job.stopped;
     }
 
     fn beginUnwind(self: *Machine, mode: @FieldType(Unwind, "mode"), base: usize) Error!void {
@@ -22791,7 +22840,20 @@ const Machine = struct {
                 const index = self.unwinds.items.len - 1;
                 var job = self.unwinds.items[index];
                 var done = self.cleanups.items.len == job.base;
+                if (job.owner == 1 and job.mode == .returned and !self.main_returned and !job.leavesWithError() and self.runsMain() and !self.inBlock(job)) self.main_returned = true;
                 if (!done) {
+                    if (!job.own_cleanup and (job.mode == .exit or (job.mode == .returned and job.block_failed)) and !self.inBlock(job)) {
+                        if (job.mode == .returned and !job.leavesWithError()) {
+                            // The `exit` of a block's cleanup takes over here.
+                            self.release(self.unwinds.pop().?.mode.returned);
+                            try self.raiseExit(job.aborted.?);
+                            continue;
+                        }
+                        self.unwinds.items[index].own_cleanup = true;
+                        self.unwinds.items[index].stopped = self.shutdown_exit != null and
+                            job.owner == 0 and self.p.functions[self.frames.items[0].func].kind == .entry;
+                        job = self.unwinds.items[index];
+                    }
                     if (!job.scope_prepared) {
                         if (self.owned_hosts != 0) {
                             if (self.scopeBefore(self.cleanups.items.len)) |owner| if (owner >= job.base) {
@@ -22903,7 +22965,7 @@ const Machine = struct {
                 _ = self.unwinds.pop();
                 if (job.mode != .halt and !job.leavesWithError()) if (job.aborted) |exit| {
                     if (job.mode == .returned) self.release(job.mode.returned);
-                    try self.raiseExit(exit, self.shutdown_exit != null);
+                    try self.raiseExit(exit);
                     continue;
                 };
                 switch (job.mode) {
@@ -22911,7 +22973,7 @@ const Machine = struct {
                         // The script stops at the end of a block whose cleanup
                         // the signal was answered in.
                         if (job.failure == null and leave.statement) if (self.stopBody(.inside)) |stop| {
-                            try self.raiseExit(.{ .status = stop.exit.status }, true);
+                            try self.raiseExit(.{ .status = stop.exit.status });
                             continue;
                         };
                         if (job.failure) |failure| {
@@ -22947,7 +23009,7 @@ const Machine = struct {
                             self.release(value);
                             owned = false;
                             if (self.shutdown_exit == null) self.failForShutdown();
-                            try self.raiseExit(.{ .status = self.shutdown_exit orelse stopStatus() }, true);
+                            try self.raiseExit(.{ .status = self.shutdown_exit orelse stopStatus() });
                             continue;
                         }
                         if (job.failure) |failure| {
@@ -23059,7 +23121,7 @@ const Machine = struct {
                             continue;
                         } else if (interrupted and failure.failure != .dynamic_unsupported and failure.failure != .null_unwrapped) {
                             self.releaseCapturedPayload(failure);
-                            try self.beginExit(3, false);
+                            try self.beginExit(3);
                             continue;
                         }
                         if (self.frames.items.len == 0) {
@@ -23190,11 +23252,10 @@ const Machine = struct {
                         const cleanup_hook = self.hook_in_cleanup and self.hook_frame == self.frames.items.len;
                         const command = self.interrupted_command != null;
                         const hook = self.hook_frame == self.frames.items.len;
-                        const signal_exit = job.signal_exit or self.hook_frame == self.frames.items.len;
                         if (self.hook_frame == self.frames.items.len) try self.traceHookEnd();
                         try self.popTracedFrame();
                         if (cleanup_hook) {
-                            if (self.decidedEntryOutcome() != null) {
+                            if (self.outcomeDecided()) {
                                 if (!job.hook_return and status != 0) {
                                     try self.host.err.print("signal {s} hook ended cleanup with status {d}\n", .{ ir.hookSignalName(self.running_hook), status });
                                     const target = self.activeAction().?;
@@ -23226,7 +23287,7 @@ const Machine = struct {
                             self.hookExit(status);
                             continue;
                         }
-                        try self.raiseExit(.{ .status = status }, signal_exit);
+                        try self.raiseExit(.{ .status = status });
                     },
                 }
                 continue;
@@ -23320,11 +23381,11 @@ const Machine = struct {
                         continue;
                     }
                     if (self.activeAction() == null or exit.signal) {
-                        try self.raiseExit(.{ .status = exit.status }, exit.signal);
+                        try self.raiseExit(.{ .status = exit.status });
                         continue;
                     }
                     const message = try std.fmt.allocPrint(self.arena, "script aborted with status {d}", .{exit.status});
-                    try self.raiseExit(.{ .status = exit.status, .report = try self.cleanupDiagnostic(null, "abort", message, exit.span) }, false);
+                    try self.raiseExit(.{ .status = exit.status, .report = try self.cleanupDiagnostic(null, "abort", message, exit.span) });
                 },
                 .action_end => |span| {
                     const action = self.activeAction() orelse return self.fail(.{ .null_unwrapped = .{ .span = span } });
@@ -23505,10 +23566,10 @@ const Machine = struct {
         const failed_first = worker.failure != null and self.parallel_worker == null and !self.shutdown_handled and shutdown.requested();
         if (!worker.machine.shutdown_handled and !failed_first) return;
         // Cleanup goes on after a signal, so there the stage ends as its items did.
-        // A hook that is due cuts it here when an item failed, or when the script
-        // had already ended well.
-        if (self.inCleanup() and self.hook_frame == null and
-            (self.pendingHook() == null or (worker.failure == null and self.decidedEntryOutcome() == null)))
+        // When an item failed, a second signal cuts it here, and so does a hook that
+        // is due. A hook also does when the script had already ended well.
+        if (self.inCleanup() and self.hook_frame == null and (worker.failure == null or !shutdown.escalated()) and
+            (self.pendingHook() == null or (worker.failure == null and !self.outcomeDecided())))
         {
             if (self.parallel_worker != null) self.shutdown_handled = true else if (self.pendingHook() == null) self.failForShutdown();
             return;
@@ -23546,7 +23607,7 @@ const Machine = struct {
     /// the end of a script whose outcome no signal changes any more.
     fn answeredSignal(self: *const Machine) bool {
         if (self.shutdown_handled or self.hook_frame != null) return true;
-        return if (self.parallel_worker) |worker| worker.stage.signal_answered else self.decidedEntryOutcome() != null;
+        return if (self.parallel_worker) |worker| worker.stage.signal_answered else self.outcomeDecided();
     }
 
     /// The machine that holds the globals this one reads: its own, or those
@@ -23561,7 +23622,7 @@ const Machine = struct {
         if (!deadlineReached(self.host.io, self.hook_deadline) and shutdown.escalation.load(.acquire) == 0) return;
         // In the script's last cleanup only a stream is signaled, and only
         // while the script itself sleeps.
-        const decided = self.decidedEntryOutcome() != null;
+        const decided = self.outcomeDecided();
         if (decided and self.hook_sleep == null) return;
         var cursor = if (decided) null else self.live_handles.first;
         while (cursor) |node| : (cursor = node.next) {
@@ -23593,7 +23654,7 @@ const Machine = struct {
     }
 
     fn shutdownRequested(self: *Machine) bool {
-        const requested = !self.shutdown_handled and self.parallel_worker == null and shutdown.requested() and !self.unwindingDeadline() and !self.inCleanup();
+        const requested = self.stopsBody() or (!self.shutdown_handled and self.parallel_worker == null and shutdown.requested() and !self.unwindingDeadline() and !self.inCleanup());
         if (requested) self.signal_due = true;
         return requested;
     }
@@ -23609,7 +23670,7 @@ const Machine = struct {
     /// work at the end of the script no longer changes how it ended.
     fn failForShutdown(self: *Machine) void {
         self.shutdown_handled = true;
-        if (self.parallel_worker == null and self.decidedEntryOutcome() == null) self.shutdown_exit = stopStatus();
+        if (self.parallel_worker == null and !self.outcomeDecided()) self.shutdown_exit = stopStatus();
     }
 
     /// Takes the status a hook ended with, unless a second signal came.
@@ -23622,18 +23683,28 @@ const Machine = struct {
         return ir.defaultHookSignalStatus(shutdown.primary.load(.acquire));
     }
 
-    fn decidedEntryOutcome(self: *const Machine) ?usize {
-        for (self.unwinds.items, 0..) |job, index| {
+    /// Whether the script had already ended well when a stop signal came.
+    fn outcomeDecided(self: *const Machine) bool {
+        if (self.main_returned) return true;
+        for (self.unwinds.items) |job| {
             if (job.owner == 0 and job.mode == .halt and job.decided and
-                self.p.functions[self.frames.items[0].func].kind == .entry) return index;
+                self.p.functions[self.frames.items[0].func].kind == .entry) return true;
         }
-        return null;
+        return false;
+    }
+
+    /// Whether the second frame is the `proc main` that the script itself does
+    /// not call. That call has no place in the source.
+    fn runsMain(self: *const Machine) bool {
+        if (self.hook_frame == 2 or self.p.functions[self.frames.items[0].func].kind != .entry) return false;
+        const span = self.frames.items[1].call_span;
+        return span != ir.none and self.p.spans[span].end == 0;
     }
 
     /// Whether the first stop signal leaves running work alone because the
     /// script has ended and only its cleanup is left. A hook then waits for it.
     fn finishesWork(self: *const Machine) bool {
-        return self.parallel_worker == null and self.decidedEntryOutcome() != null and !shutdown.escalated();
+        return self.parallel_worker == null and self.outcomeDecided() and !shutdown.escalated();
     }
 
     const SignalEvent = enum { received, enter, exit, escalate, forward };
@@ -23663,10 +23734,16 @@ const Machine = struct {
         return self.stopsWaiting();
     }
 
+    /// Two stop signals came during a wait that no signal ends, so the hook for
+    /// the first one could not start.
+    fn missSignals(self: *Machine) void {
+        if (!self.shutdown_handled and self.hook_frame == null and shutdown.escalated()) self.hook_lost = true;
+    }
+
     /// The first signal left a command alone in the script's last cleanup, and
     /// the second one came before its hook could run.
     fn loseHook(self: *Machine) void {
-        if (!self.shutdown_handled and self.decidedEntryOutcome() != null) self.hook_lost = true;
+        if (!self.shutdown_handled and self.outcomeDecided()) self.hook_lost = true;
     }
 
     /// Ends the hook or the deferred actions that a stopped wait was in.
@@ -23687,9 +23764,7 @@ const Machine = struct {
             return null;
         }
         if (self.parallel_worker != null) self.item_cut = true;
-        for (self.unwinds.items) |*job| if (job.active and job.owner >= first) {
-            job.interrupted = status;
-        };
+        self.unwinds.items[action.?].interrupted = status;
         return null;
     }
 
@@ -23697,7 +23772,7 @@ const Machine = struct {
     /// the hook with it. That is so in cleanup, where the hook interrupted no
     /// command. The stop status is then set again at the next statement.
     fn hookFailsWhenCut(self: *const Machine) bool {
-        return self.hook_frame != null and self.hook_in_cleanup and self.interrupted_command == null and self.decidedEntryOutcome() == null;
+        return self.hook_frame != null and self.hook_in_cleanup and self.interrupted_command == null and !self.outcomeDecided();
     }
 
     fn stoppedHook(self: *const Machine) Step {
@@ -23729,7 +23804,11 @@ const Machine = struct {
         if (shutdown.escalated()) {
             self.escalateStop();
             try self.reportEscalation();
-            if (self.hook_frame != null and deadlineReached(self.host.io, self.hook_stop_at)) return self.stoppedHook();
+            if (self.hook_frame) |frames| if (deadlineReached(self.host.io, self.hook_stop_at)) {
+                // The hook's own cleanup still runs.
+                const action = self.activeAction();
+                if (action == null or self.unwinds.items[action.?].owner + 1 < frames) return self.stoppedHook();
+            };
         }
         if (self.shutdown_handled) return null;
         const cleanup = self.inCleanup();
@@ -23743,7 +23822,7 @@ const Machine = struct {
             self.hook_between = point == .statement;
             return null;
         }
-        if (self.decidedEntryOutcome() != null) return null;
+        if (self.outcomeDecided()) return null;
         const span = self.shutdownSpan();
         self.failForShutdown();
         if (self.live_handles.first != null or self.live_process_lines.first != null) {
@@ -23766,6 +23845,7 @@ const Machine = struct {
         const inst = self.p.code[function.code.start + frame.pc];
         const due = self.signal_due or self.interrupted_command != null or self.interrupted_work != null or self.cleanup_cut != null;
         self.signal_due = false;
+        if ((due or startsWait(inst.op)) and self.stopsBody()) return .inside;
         if (due and !self.shutdown_handled) return .inside;
         // `print` looks again once it has its arguments.
         if (self.shutdown_handled and frame.pc != 0 and self.p.code[function.code.start + frame.pc - 1].op == .print) return .inside;
@@ -23785,11 +23865,25 @@ const Machine = struct {
         return if (scopes <= 1) .statement else .inside;
     }
 
+    /// Whether `op` runs a command. After a stop signal was answered it no longer
+    /// starts, also in the middle of an expression.
+    fn startsWait(op: ir.Op) bool {
+        return switch (op) {
+            .run, .run_capture, .run_pipeline_capture, .run_stream, .process_run, .spawn => true,
+            else => false,
+        };
+    }
+
+    /// Whether an answered stop signal ends the body at the next step or wait.
+    fn stopsBody(self: *Machine) bool {
+        if (self.stop_raised or (self.shutdown_exit == null and !self.hook_failed)) return false;
+        return self.hook_frame == null and !self.inCleanup() and !self.propagatingFailure();
+    }
+
     /// Ends the body once a stop signal was answered. Between two statements of
     /// the script itself that is its end, and anywhere else an `exit`.
     fn stopBody(self: *Machine, point: StopPoint) ?Step {
-        if (self.stop_raised or (self.shutdown_exit == null and !self.hook_failed)) return null;
-        if (self.hook_frame != null or self.inCleanup() or self.propagatingFailure()) return null;
+        if (!self.stopsBody()) return null;
         self.stop_raised = true;
         if (point == .statement) return .{ .halt = .{ .value = 0 } };
         return .{ .exit = .{ .status = self.shutdown_exit orelse 3, .span = self.shutdownSpan(), .signal = true } };
@@ -28440,7 +28534,11 @@ const Machine = struct {
                 self.store(&s[inst.a], try self.successValue(.none));
             },
             .wait => if (try self.waitHandles(s[args[0]], inst.span)) |result| self.store(&s[inst.a], result),
-            .wait_any, .wait_ready => self.store(&s[inst.a], try self.waitSelected(s[args[0]].list.items.items, @as(ir.ProcessCall, @enumFromInt(inst.c)) == .wait_ready, self.slotType(inst.a), inst.span)),
+            .wait_any, .wait_ready => {
+                const result = try self.waitSelected(s[args[0]].list.items.items, @as(ir.ProcessCall, @enumFromInt(inst.c)) == .wait_ready, self.slotType(inst.a), inst.span);
+                self.missSignals();
+                self.store(&s[inst.a], result);
+            },
         }
     }
 
