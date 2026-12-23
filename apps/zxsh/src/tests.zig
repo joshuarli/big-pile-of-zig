@@ -24507,6 +24507,139 @@ test "Linux process.port and process.ports report a listener and its owner" {
     try testing.expectEqualStrings("tcp 127.0.0.1 0.0.0.0 0 0.0.0.0:* LISTEN\n" ++ range ++ range ++ "pid must be a positive process id\n", ran.stdout);
 }
 
+/// A loopback client: sends `x`, then reads until the server ends the stream.
+const TcpClient = struct {
+    const linux = std.os.linux;
+    const net = @import("host_net.zig").LinuxSocket;
+
+    port: u16,
+    received: [64]u8 = undefined,
+    len: usize = 0,
+    ended: bool = false,
+
+    fn run(self: *TcpClient) void {
+        const address = net.Address.ipv4("127.0.0.1", self.port) catch return;
+        const fd: i32 = for (0..500) |_| {
+            const opened = net.open(linux.AF.INET, linux.SOCK.STREAM, 0);
+            if (linux.errno(opened) != .SUCCESS) return;
+            if (linux.errno(net.bindOrConnect(@intCast(opened), &address, true)) == .SUCCESS) break @intCast(opened);
+            _ = linux.close(@intCast(opened));
+            _ = linux.nanosleep(&.{ .sec = 0, .nsec = 10 * std.time.ns_per_ms }, null);
+        } else return;
+        defer _ = linux.close(fd);
+        _ = net.send(fd, "x", null, 0);
+        while (self.len < self.received.len) {
+            const got = linux.read(fd, self.received[self.len..].ptr, self.received.len - self.len);
+            if (linux.errno(got) != .SUCCESS) return;
+            if (got == 0) break;
+            self.len += got;
+        }
+        self.ended = true;
+    }
+};
+
+test "Linux TCP connections shut down one direction and close" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    const Tcp = @import("Tcp.zig");
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var cause: Tcp.Failure = .{};
+    var reserved = try Tcp.listen("127.0.0.1", 0, &cause);
+    const port = reserved.port;
+    reserved.close(testing.allocator);
+    var client: TcpClient = .{ .port = port };
+    const thread = try std.Thread.spawn(.{}, TcpClient.run, .{&client});
+    const ran = try runCounted(state.allocator(), try std.fmt.allocPrint(state.allocator(),
+        \\proc why(r: Result[Unit, NetError]) -> Str {{ match r {{ Ok(_) => "ok"; Err(e) => match e {{ NetError.Io {{message}} => message; else => "other" }} }} }}
+        \\proc finish(c: TcpConnection) [net, error] -> Result[Unit] {{ c.send(b"bye"); c.shutdown(); c.close(); Ok() }}
+        \\let listener = net.listen("127.0.0.1", {d})?
+        \\let peer = listener.accept(timeout: 5s)?
+        \\print (peer.recv(max_bytes: 8)?.len())
+        \\let how: net.Shutdown = .Read
+        \\print (why(peer.shutdown(how: how)))
+        \\finish(peer)
+        \\print (why(peer.send(b"late")))
+        \\print (why(peer.shutdown(.Both)))
+        \\print (why(peer.close()))
+        \\print (why(listener.close()))
+        \\print (listener.accept(timeout: 1ms) is Err(NetError.Io {{..}}))
+        \\
+    , .{port}), &.{});
+    thread.join();
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("1\nok\nsend: the socket is closed\nshutdown: the socket is closed\nclose: the socket is closed\nok\ntrue\n", ran.stdout);
+    try testing.expect(client.ended);
+    try testing.expectEqualStrings("bye", client.received[0..client.len]);
+}
+
+test "closing a TCP value ends its use" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const listen = "let l = net.listen(\"127.0.0.1\", 0)?\n";
+    for ([_][2][]const u8{
+        .{ listen ++ "l.close()\nl.close()\n", "check.use-after-release" },
+        .{ listen ++ "let c = l.accept()?\nc.close()?\nc.send(b\"x\")\n", "check.use-after-release" },
+        .{ listen ++ "let c = l.accept()?\nc.shutdown(how: .Up)\n", "check.inferred-variant" },
+        .{ "proc f(c: TcpConnection) [fs] { let _ = c.close() }\n", "check.effect-violation" },
+        .{ "pure f(c: TcpConnection) -> Int { let _ = c.shutdown(); 1 }\n", "check.pure-effect" },
+    }) |case| try expectFirstCode(state.allocator(), case[0], case[1]);
+}
+
+test "a method on a Result works on its item and propagates its failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Bad = High(n: Int) | Low(k: Int)
+        \\pure ok(n: Int) -> Result[Int] { if n > 5 { return Err(Bad.High(n)) }; Ok(n) }
+        \\pure table(n: Int) -> Result[Map[Int]] { Ok({a: ok(n)?}) }
+        \\pure typed(n: Int) -> Result[Map[Int], Bad] { if n > 5 { return Err(Bad.Low(n)) }; Ok({a: n}) }
+        \\pure text(n: Int) -> Result[Str] { let _ = ok(n)?; Ok(" abc b ") }
+        \\pure nested(n: Int) -> Result[Result[Map[Int]]] { Ok(table(n)) }
+        \\pure size(n: Int) -> Result[Int, Bad] { Ok(typed(n).len()) }
+        \\let held = table(1)
+        \\print (held.len()) (held.get("a")?) (held.get("z") ?? 7) (held.set("b", 2).len()) (held.context("k")?.len())
+        \\print (text(1).split("b").len()) (text(1).replace("b", with: "x")) (text(1).trim()) (text(1).byte_len())
+        \\let inner = nested(2)?
+        \\print (inner.len()) (size(3)?) (size(9) is Err(_)) (try { table(9).len() } is Err(_))
+        \\let counts = [1, 2] |> par-map(jobs: 2) { |n| table(n).len() } |> collect()?
+        \\print (counts.len()) ([1, 2] |> map { |n| ok(n)? } |> count()?)
+        \\print (table(9).len())
+        \\
+    , &.{});
+    try testing.expectEqualStrings("1 1 7 2 1\n3  axc x  abc b 7\n1 1 true true\n2 2\n", ran.stdout);
+    // The failure is located where it was made, not at the method call.
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "at t.xsh:3:") != null);
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    const source = "pure m() -> Result[Map[Int]] { Ok({}) }\npure o() -> Result[Map[Int]?] { Ok(null) }\npure a() -> Result[Any] { Ok(1) }\n";
+    for ([_][2][]const u8{
+        .{ source ++ "print (o().len())\n", "check.optional-method" },
+        .{ source ++ "print (a().len())\n", "check.dynamic-boundary" },
+        .{ source ++ "proc f() [] -> Int { m().len() }\n", "check.effect-violation" },
+        .{ source ++ "print ([1] |> collect()?.len())\n", "check.null-safe-field" },
+    }) |case| try expectFirstCode(state.allocator(), case[0], case[1]);
+}
+
+test "parallel map callbacks run loops" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc ok(n: Int) -> Result[Int] { if n > 5 { fail "big" }; Ok(n) }
+        \\proc work(last: Int) -> Result[List[List[Int]]] {
+        \\  let rows = [1, 2, last] |> par-map(jobs: 2) { |n|
+        \\    var row: List[Int] = []
+        \\    for m in [n, n + 1] { row += [ok(m)?] }
+        \\    while row.len() < 3 { row += [0] }
+        \\    row
+        \\  } |> collect()?
+        \\  Ok(rows)
+        \\}
+        \\print (json.encode(work(3)?)?) (work(5) is Err(_))
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("[[1,2,0],[2,3,0],[3,4,0]] true\n", ran.stdout);
+}
+
 test "Linux host streams open without `?` and end the program when they cannot" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);

@@ -1022,6 +1022,9 @@ pub const Facts = struct {
     /// Pipeline inputs whose Result is opened as the pipeline starts, by
     /// expression. `types` holds the item collection.
     pipeline_results: std.AutoHashMapUnmanaged(u32, PipelineResult) = .empty,
+    /// Method receivers that are a Result, by expression id. The call works on
+    /// the item, and a failure propagates as `?.` would.
+    receiver_results: std.AutoHashMapUnmanaged(u32, PipelineResult) = .empty,
     /// Conditions that test a `Status`, which holds when the process succeeded.
     status_conditions: std.AutoHashMapUnmanaged(u32, void) = .empty,
     implicit_unit_results: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -15836,6 +15839,54 @@ const Checker = struct {
         return items;
     }
 
+    /// The name XSH's registry lists the methods of `item` under, where that
+    /// list is complete enough to call a method unknown.
+    fn documentedItem(self: *Checker, item: Type) error{OutOfMemory}!?[]const u8 {
+        return switch (item) {
+            .int, .uint, .float, .bool, .duration, .bytes, .str, .path => try self.valueTypeName(item),
+            else => if (self.facts.table.desc(item) == .record and self.facts.table.view().nominal(item) == null) "Record" else null,
+        };
+    }
+
+    fn documentedMethod(self: *Checker, type_name: []const u8, name: []const u8) error{OutOfMemory}!bool {
+        var methods = ApiNames.init(try self.diags.fmt("method.{s}.", .{type_name}));
+        while (methods.next()) |method| {
+            if (std.mem.eql(u8, method, name)) return true;
+        }
+        return false;
+    }
+
+    fn checkReceiver(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
+        return self.openReceiver(e, m, propagated, try self.checkOperand(m.receiver));
+    }
+
+    /// The type a method receiver has once a Result is opened. One layer is
+    /// opened; `context` is the one method of a Result itself.
+    fn openReceiver(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, ty: Type) error{OutOfMemory}!Type {
+        const item = self.resultItem(ty) orelse return ty;
+        const guarded = m.receiver.kind == .@"try" and m.receiver.guarded_method_span != null;
+        if (self.facts.table.isOpen(ty) or guarded or m.receiver.kind == .paren or std.mem.eql(u8, m.name, "context")) return ty;
+        if (self.resultItem(item) != null or self.ctx.retry_attempt != null) return ty;
+        if (!propagated and ((item == .path and std.mem.eql(u8, m.name, "normalize")) or (item == .regex and std.mem.eql(u8, m.name, "matches")))) return ty;
+        if (item == .any and ast.SchemaPolicy.fromMethod(m.name) != null) return ty;
+        if (item == .any) return self.rejectAnyUse(m.receiver.span, "a method receiver");
+        // An unknown method is reported against the Result, further on.
+        if (try self.documentedItem(item)) |name| {
+            const field = self.facts.table.view().isRecord(item) and self.facts.table.view().field(item, m.name) != null;
+            if (!field and !try self.documentedMethod(name, m.name)) return ty;
+        }
+        if (self.ctx.in_recovery) {
+            if (self.facts.table.desc(ty) != .result) return ty;
+            self.ctx.recovery_broad = true;
+        } else if (try self.checkPropagationType(ty, e.span) == .poison) return .poison;
+        if (self.facts.table.view().isOptional(item)) return self.rejectHeldOptional(e.span, "check.optional-method");
+        try self.facts.receiver_results.put(self.arena, m.receiver.id, .{ .result = ty, .span = e.span });
+        // The failure keeps its own origin, as it does under `?`.
+        if (m.receiver.kind == .call or m.receiver.kind == .method) try self.facts.eager_result_uses.put(self.arena, m.receiver.id, {});
+        self.facts.types[m.receiver.id] = item;
+        return item;
+    }
+
     fn endpointPipelineType(self: *Checker, expression: *const ast.Expr, source: *const ast.Expr, operator: ast.AggregateStage) error{OutOfMemory}!Type {
         if (self.namedStreamProducer(source)) |index| {
             const stream = (try self.checkNamedStream(index, source, .value_pipeline)) orelse return .poison;
@@ -18562,7 +18613,7 @@ const Checker = struct {
             }
         }
         if (std.mem.eql(u8, m.name, "replace") and !propagated) {
-            const receiver = try self.checkOperand(m.receiver);
+            const receiver = try self.checkReceiver(e, m, propagated);
             if (receiver == .regex) return self.checkHostCall(e, .regex_replace, m.args, m.named);
             const view = self.facts.table.view();
             const guarded = if (guardedBuiltinReceiver(m)) |candidate| view.isOptional(receiver) and view.present(receiver) == .str and self.facts.types[candidate.id] == receiver else false;
@@ -18676,7 +18727,7 @@ const Checker = struct {
             }
         }
         if (!propagated and (std.mem.eql(u8, m.name, "fields") or std.mem.eql(u8, m.name, "wrap"))) {
-            const receiver = try self.checkOperand(m.receiver);
+            const receiver = try self.checkReceiver(e, m, propagated);
             if (receiver == .str) {
                 const is_wrap = std.mem.eql(u8, m.name, "wrap");
                 var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
@@ -18690,7 +18741,7 @@ const Checker = struct {
             }
         }
         if (!propagated and std.mem.eql(u8, m.name, "split")) {
-            const receiver = try self.checkOperand(m.receiver);
+            const receiver = try self.checkReceiver(e, m, propagated);
             if (receiver == .str) {
                 var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
                 const params = [_]ast.Param{
@@ -18708,7 +18759,7 @@ const Checker = struct {
         if (!propagated and (std.mem.eql(u8, m.name, "reverse") or std.mem.eql(u8, m.name, "count_words") or
             std.mem.eql(u8, m.name, "translate") or std.mem.eql(u8, m.name, "delete") or std.mem.eql(u8, m.name, "squeeze")))
         {
-            const receiver = try self.checkOperand(m.receiver);
+            const receiver = try self.checkReceiver(e, m, propagated);
             if (receiver == .str) {
                 const transform: Builtin = if (std.mem.eql(u8, m.name, "reverse")) .str_reverse else if (std.mem.eql(u8, m.name, "count_words")) .str_count_words else if (std.mem.eql(u8, m.name, "translate")) .str_translate else if (std.mem.eql(u8, m.name, "delete")) .str_delete else .str_squeeze;
                 var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
@@ -18727,7 +18778,7 @@ const Checker = struct {
             }
         }
         if (std.meta.stringToEnum(ir.IntBitset, m.name) != null) bitset: {
-            const receiver = self.solver.resolve(try self.checkOperand(m.receiver));
+            const receiver = self.solver.resolve(try self.checkReceiver(e, m, propagated));
             if (receiver != .int and receiver != .uint) {
                 if (self.facts.table.desc(receiver) != .variable) break :bitset;
                 try self.unifyTypes(receiver, .int, m.receiver.span);
@@ -18742,7 +18793,7 @@ const Checker = struct {
             return .int;
         }
         if (std.mem.eql(u8, m.name, "format_number") or (!propagated and (std.mem.eql(u8, m.name, "atan2") or std.mem.eql(u8, m.name, "pow")))) {
-            const receiver = try self.checkOperand(m.receiver);
+            const receiver = try self.checkReceiver(e, m, propagated);
             if (receiver == .float) {
                 const formatting = std.mem.eql(u8, m.name, "format_number");
                 var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
@@ -18762,7 +18813,7 @@ const Checker = struct {
         }
         const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
-            const receiver_type = try self.checkExprAt(m.receiver, null, .postfix);
+            const receiver_type = try self.openReceiver(e, m, propagated, try self.checkExprAt(m.receiver, null, .postfix));
             const receiver = self.facts.table.view().methodReceiver(receiver_type);
             if (try self.checkClosedFieldCall(e, receiver)) |ret| return ret;
             if (try self.byteLengthMigration(m, receiver)) |ret| return ret;
@@ -19000,7 +19051,7 @@ const Checker = struct {
             break :blk try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
         } else operand: {
             const operand = try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
-            break :operand if (m.pipeline_count) try self.openPipelineInput(m.receiver, operand) else operand;
+            break :operand if (m.pipeline_count) try self.openPipelineInput(m.receiver, operand) else try self.openReceiver(e, m, propagated, operand);
         };
         var receiver = self.facts.table.view().methodReceiver(receiver_type);
         if ((receiver == .pure_handle or receiver == .proc_handle) and std.mem.eql(u8, m.name, "call")) {
@@ -19761,17 +19812,8 @@ const Checker = struct {
             if (receiver == .str and try self.rejectUnknownStrMethod(e.span, m.name)) return .poison;
             if (self.resultItem(receiver)) |item| {
                 if (!std.mem.eql(u8, m.name, "context") and !self.facts.table.isOpen(receiver)) {
-                    const name = switch (item) {
-                        .int, .uint, .float, .bool, .duration, .bytes, .str, .path => try self.valueTypeName(item),
-                        else => if (self.facts.table.desc(item) == .record and self.facts.table.view().nominal(item) == null)
-                            "Record"
-                        else
-                            return self.unsupportedTypeExpr(e, "this Result method receiver"),
-                    };
-                    var methods = ApiNames.init(try self.diags.fmt("method.{s}.", .{name}));
-                    while (methods.next()) |method| {
-                        if (std.mem.eql(u8, method, m.name)) return self.unsupportedTypeExpr(e, "this implicit Result propagation");
-                    }
+                    const name = (try self.documentedItem(item)) orelse return self.unsupportedTypeExpr(e, "this Result method receiver");
+                    if (try self.documentedMethod(name, m.name)) return self.unsupportedTypeExpr(e, "this implicit Result propagation");
                     _ = try self.checkPropagationType(receiver, e.span);
                     try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on {s}", .{ m.name, name }), e.span, try self.diags.fmt("`{s}` is not defined for {s}", .{ m.name, name }));
                     return .poison;
@@ -21046,7 +21088,7 @@ const Checker = struct {
     }
 
     fn tcpMethod(receiver: Type, name: []const u8) ?host.Call {
-        if (receiver == .tcp_listener and std.mem.eql(u8, name, "accept")) return .tcp_accept;
+        if (receiver == .tcp_listener and !std.mem.eql(u8, name, "port")) return host.find(.tcp_listener_method, "TcpListener", name);
         if (receiver == .tcp_connection) return host.find(.tcp_connection_method, "TcpConnection", name);
         return null;
     }
@@ -23336,9 +23378,16 @@ const Checker = struct {
             }
             return payload;
         }
-        if (inner.kind != .method) {
+        if (inner.kind != .method or inner.kind.method.pipeline_count) {
             const ty = try self.checkExpr(inner);
-            if (self.plainPostfixOperand(ty)) return self.plainPropagation(e, ty);
+            if (self.plainPostfixOperand(ty)) {
+                if (e.guarded_method_span) |span| {
+                    const message = "`?.` requires an Optional or Result value";
+                    try self.err("check.null-safe-field", message, span, message);
+                    return .poison;
+                }
+                return self.plainPropagation(e, ty);
+            }
             try self.unsupported(e.span, "`?` on this expression");
             return .poison;
         }
@@ -31616,7 +31665,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
         else => return false,
     }
     for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
-        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .if_let, .result_match, .@"return", .assert => {},
+        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .if_let, .result_match, .@"return", .assert, .@"for", .@"while", .guard => {},
         else => return false,
     };
     return true;

@@ -2952,7 +2952,7 @@ const Lowerer = struct {
     }
 
     fn typeOf(self: *Lowerer, e: *const ast.Expr) ir.Type {
-        if (self.opened_input == e.id) return self.facts.pipeline_results.get(e.id).?.result;
+        if (self.opened_input == e.id) return (self.facts.pipeline_results.get(e.id) orelse self.facts.receiver_results.get(e.id).?).result;
         const ty = if (self.instance) |instance| instance.types.get(e.id) orelse self.facts.types[e.id] else self.facts.types[e.id];
         std.debug.assert(!self.facts.table.isOpen(ty));
         return irType(ty);
@@ -4517,6 +4517,14 @@ const Lowerer = struct {
             try self.emit(.{ .op = .result_value, .a = items, .b = result, .d = ir.fatal_propagation, .span = try self.spanPair(input.span, input.span) });
             return items;
         };
+        if (self.facts.receiver_results.contains(e.id) and self.opened_input != e.id) {
+            const item = self.typeOf(e);
+            const saved = self.opened_input;
+            defer self.opened_input = saved;
+            self.opened_input = e.id;
+            const result = try self.expr(e);
+            return self.propagateResult(result, item, try self.spanPair(e.span, e.span), e.span);
+        }
         if (self.facts.plain_result_subjects.get(e.id)) |ty| {
             const value = try self.exprValue(e);
             const wrapped = try self.temp(ty);

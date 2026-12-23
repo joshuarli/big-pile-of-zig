@@ -5641,6 +5641,13 @@ const Parser = struct {
         return false;
     }
 
+    /// A `?` written on a pipeline's last stage applies to the pipeline.
+    fn stagePropagation(self: *Parser, pipeline: *ast.Expr) Error!*ast.Expr {
+        if (self.tok.tag != .question or self.tok.span.start != pipeline.span.end) return pipeline;
+        const applied = try self.parsePostfixOn(pipeline, .all);
+        return applied;
+    }
+
     fn parseReduceStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
         if (!self.isIdent("reduce")) return null;
         const by = self.stageSuffix("by") orelse return null;
@@ -6242,6 +6249,7 @@ const Parser = struct {
                         lhs = try self.newExpr(lhs.span.join(args.close), .{ .method = .{
                             .receiver = lhs, .name = "len", .name_span = name, .args = &.{}, .pipeline_count = true,
                         } });
+                        lhs = try self.stagePropagation(lhs);
                         continue;
                     }
                 }
@@ -6280,7 +6288,9 @@ const Parser = struct {
                     else
                         .{ .collect_stream = lhs };
                     lhs = try self.newExpr(lhs.span.join(end), kind);
-                    if (aggregate != null and ((self.tok.tag == .question and self.tok.span.start == end.end) or self.tok.tag == .lbracket or self.memberFollows())) {
+                    if (aggregate == null) {
+                        lhs = try self.stagePropagation(lhs);
+                    } else if ((self.tok.tag == .question and self.tok.span.start == end.end) or self.tok.tag == .lbracket or self.memberFollows()) {
                         lhs = try self.parsePostfixOn(lhs, .all);
                     }
                     continue;
@@ -6298,7 +6308,7 @@ const Parser = struct {
                     continue;
                 }
                 if (try self.parseFoldStage(lhs, operator)) |folded| {
-                    lhs = folded;
+                    lhs = try self.stagePropagation(folded);
                     continue;
                 }
                 if (try self.parseTableStage(lhs, operator)) |table| {
@@ -6307,7 +6317,7 @@ const Parser = struct {
                 }
                 if (try self.extendValuePipeline(lhs, operator)) continue;
                 if (try self.parseSortStage(lhs, operator)) |sorted| {
-                    lhs = sorted;
+                    lhs = try self.stagePropagation(sorted);
                     continue;
                 }
                 if (try self.parseCountStage(lhs, operator)) |counted| {

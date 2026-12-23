@@ -236,6 +236,9 @@ pub const Call = enum(u32) {
     tcp_tls_accept,
     tcp_recv,
     tcp_send,
+    tcp_shutdown,
+    tcp_listener_close,
+    tcp_connection_close,
     net_job_cancel,
     net_request_many,
     net_download_many,
@@ -638,6 +641,7 @@ pub const Arg = enum {
     archive_source,
     byte_stream,
     fs_durability,
+    net_shutdown,
     archive_format,
     path_list,
     uint,
@@ -668,6 +672,7 @@ pub const Arg = enum {
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
             .fs_durability => fs_durability,
+            .net_shutdown => net_shutdown,
             .archive_format => archive_format,
             .archive_compression => archive_compression,
             .archive_collision => archive_collision,
@@ -699,7 +704,7 @@ pub const Arg = enum {
             .net_job => .net_job,
             .tcp_listener => .tcp_listener,
             .tcp_connection => .tcp_connection,
-            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .byte_stream, .fs_durability, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
+            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .byte_stream, .fs_durability, .net_shutdown, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
             .uint => .uint,
             .digest => .digest,
             .json_value => .any,
@@ -719,6 +724,7 @@ pub const Arg = enum {
             .archive_compression => archive_codec.compressionType(table, arena),
             .archive_collision => archive_codec.collisionType(table, arena),
             .fs_durability => table.enumeration(arena, std.math.maxInt(u32), fs_durability.name, fs_durability.variants, null),
+            .net_shutdown => table.enumeration(arena, std.math.maxInt(u32), net_shutdown.name, net_shutdown.variants, null),
             .archive_format => archive_codec.formatType(table, arena),
             .archive_links => archive_extract.policyType(table, arena, archive_extract.Links),
             .archive_special => archive_extract.policyType(table, arena, archive_extract.Special),
@@ -770,7 +776,7 @@ pub const Arg = enum {
             .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
             .uint => ty == .uint or ty == .int,
             .int => ty == .int or ty == .uint,
-            .fs_durability, .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => {
+            .fs_durability, .net_shutdown, .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => {
                 const expected = arg.enumeration().?;
                 return types.matchesHostEnum(desc, expected.name, expected.variants);
             },
@@ -812,6 +818,7 @@ pub const Enumeration = struct { name: []const u8, variants: []const []const u8 
 
 pub const Durability = enum { Barrier, Full };
 pub const fs_durability: Enumeration = .{ .name = "fs.Durability", .variants = std.meta.fieldNames(Durability) };
+pub const net_shutdown: Enumeration = .{ .name = "net.Shutdown", .variants = std.meta.fieldNames(host_net.Shutdown) };
 pub const archive_format: Enumeration = .{ .name = archive_codec.format_name, .variants = &archive_codec.format_variants };
 pub const archive_compression: Enumeration = .{ .name = archive_codec.compression_name, .variants = std.meta.fieldNames(archive_codec.Compression) };
 pub const archive_collision: Enumeration = .{ .name = archive_codec.collision_name, .variants = std.meta.fieldNames(archive_codec.Collision) };
@@ -822,7 +829,7 @@ pub const archive_ownership: Enumeration = .{ .name = archive_extract.ownership_
 
 /// The enum a type annotation `module.Name` names.
 pub fn namedEnumeration(module: []const u8, name: []const u8) ?Enumeration {
-    for ([_]Enumeration{ fs_durability, archive_format, archive_compression, archive_collision, archive_links, archive_special, archive_modes, archive_ownership }) |candidate| {
+    for ([_]Enumeration{ fs_durability, net_shutdown, archive_format, archive_compression, archive_collision, archive_links, archive_special, archive_modes, archive_ownership }) |candidate| {
         const dot = std.mem.indexOfScalar(u8, candidate.name, '.').?;
         if (std.mem.eql(u8, candidate.name[0..dot], module) and std.mem.eql(u8, candidate.name[dot + 1 ..], name)) return candidate;
     }
@@ -2240,6 +2247,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "data", .arg = .bytes },
         .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
     } },
+    .tcp_shutdown = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "shutdown", .output = .unit, .effects = net, .failure = .network, .params = &.{
+        .{ .name = "how", .arg = .net_shutdown, .optional = true },
+    } },
+    .tcp_listener_close = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "close", .output = .unit, .effects = net, .failure = .network, .params = &.{} },
+    .tcp_connection_close = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "close", .output = .unit, .effects = net, .failure = .network, .params = &.{} },
     .net_start = .{ .owner = .module, .module = "net", .name = "start", .output = .net_job, .effects = net, .worker_supported = true, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_job_wait = .{ .owner = .net_job_method, .module = "NetJob", .name = "wait", .output = .net_response, .effects = net, .worker_supported = true, .params = &.{} },
     .net_job_cancel = .{ .owner = .net_job_method, .module = "NetJob", .name = "cancel", .output = .unit, .effects = net, .worker_supported = true, .params = &.{} },
