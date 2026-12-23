@@ -7474,7 +7474,9 @@ const Lowerer = struct {
         };
     }
 
-    fn collectValue(self: *Lowerer, e: *const ast.Expr, iterable: *const ast.Expr) Error!u32 {
+    fn collectValue(self: *Lowerer, e: *const ast.Expr, grouped: *const ast.Expr) Error!u32 {
+        var iterable = grouped;
+        while (iterable.kind == .paren) iterable = iterable.kind.paren;
         const source_type = self.typeOf(iterable);
         var value = try self.expr(iterable);
         var payload = source_type;

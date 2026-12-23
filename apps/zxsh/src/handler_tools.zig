@@ -397,9 +397,15 @@ pub fn removeParens(arena: std.mem.Allocator, edits: *std.ArrayList(zxsh.diag.So
         while (last > first and std.ascii.isWhitespace(text[last - 1])) last -= 1;
     }
     const joins = span.start > 0 and isWord(text[span.start - 1]) and isWord(text[first]);
+    // What follows on the same line stays a word of its own: `(r)in [1]`, `(c)-1`.
+    const next: u8 = if (span.end < text.len) text[span.end] else '\n';
+    const parts = if (last < span.end - 1)
+        !std.ascii.isWhitespace(next) and std.mem.indexOfScalar(u8, ")]},;.?[(", next) == null
+    else
+        isWord(text[last - 1]) and (isWord(next) or next == '-');
     try edits.appendSlice(arena, &.{
         .{ .span = .{ .start = span.start, .end = first }, .replacement = if (joins) " " else "" },
-        .{ .span = .{ .start = last, .end = span.end }, .replacement = "" },
+        .{ .span = .{ .start = last, .end = span.end }, .replacement = if (parts) " " else "" },
     });
 }
 

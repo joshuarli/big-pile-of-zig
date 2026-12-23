@@ -3294,7 +3294,11 @@ fn writeCallChain(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
 /// not the guarded call `a?.b()`.
 fn writeReceiver(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, call: anytype, width: usize, indent: usize) std.Io.Writer.Error!bool {
     const receiver = call.receiver;
-    const apart = receiver.kind == .@"try" and receiver.guarded_method_span == null and !takesSchema(call) and !desugar_expansion;
+    // The parser reads `a?.require()` and the like the same way on two lines.
+    const apart = receiver.kind == .@"try" and receiver.guarded_method_span == null and
+        ast.SchemaPolicy.fromMethod(call.name) == null and !desugar_expansion;
+    // XSH writes `(run ..?).b()` for `(run ..)?` and `.b()` on two lines.
+    if (apart and receiver.kind.@"try".kind == .paren) return false;
     if (apart) try out.writeByte('(');
     if (!try writeExpr(arena, out, source, receiver, width, indent)) return false;
     if (apart) try out.writeByte(')');
