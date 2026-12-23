@@ -9281,7 +9281,10 @@ const Checker = struct {
         const erased_literal = early != null and early.? == .any and (l.value.kind == .record or l.value.kind == .record_spread or l.value.kind == .list);
         var ty = if (erased_literal) erased: {
             self.list_expected = null;
+            const errors = self.diags.items.items.len;
             _ = try self.checkArgType(l.value, .any, .expression);
+            // A refused literal is not reported a second time as the initializer.
+            if (self.diags.items.items.len != errors) break :erased .poison;
             break :erased self.facts.types[l.value.id];
         } else if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(record_expected) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
             self.list_expected = null;
