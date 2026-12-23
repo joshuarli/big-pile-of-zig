@@ -10166,6 +10166,14 @@ const Checker = struct {
         const first = if (first_diverges and !second_diverges) arm_types[1] else arm_types[0];
         const second = if (second_diverges and !first_diverges) arm_types[0] else arm_types[1];
         const second_span = match.arms[1].value.span;
+        if (first_diverges and second_diverges) if (expected) |ty| {
+            // Neither arm gives a value, so the match has whatever type is asked of it.
+            for (match.arms) |arm| {
+                self.facts.types[arm.value.id] = ty;
+                try self.facts.diverging_match_arms.put(self.arena, arm.value.id, {});
+            }
+            return ty;
+        };
         if (first == .poison or second == .poison) return .poison;
         if (first_diverges != second_diverges) {
             const arm = (if (first_diverges) match.arms[0] else match.arms[1]).value;
@@ -10248,10 +10256,6 @@ const Checker = struct {
         const call = unparen(value);
         if (call.kind != .call or call.kind.call.named.len != 0 or !std.mem.eql(u8, call.kind.call.callee, callee)) return null;
         return call;
-    }
-
-    fn divergingArm(value: *const ast.Expr) bool {
-        return value.kind == .block and diverges(value.kind.block);
     }
 
     fn nonExhaustiveValueMatch(self: *Checker, expression: *const ast.Expr, subject: Span) error{OutOfMemory}!Type {
@@ -16221,6 +16225,20 @@ const Checker = struct {
     /// Checks a pipeline's input. As in XSH, a Result of a collection is
     /// opened there, and an error ends the program instead of propagating.
     fn checkPipelineSource(self: *Checker, source: *const ast.Expr) error{OutOfMemory}!Type {
+        const inner = unparen(source);
+        if (inner.kind == .name and !self.pipeline_stream_input) if (self.lookup(inner.kind.name)) |binding| if (try self.boundStream(binding)) |stream| {
+            // These stages read their whole input, so a saved stream is collected for them.
+            if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(source, "collecting a stream inside a recovery");
+            const may_fail = self.boundStreamMayFail(binding);
+            if (try self.rejectTypedStreamCollection(may_fail)) return .poison;
+            if (try self.noteStreamPullFailure(source.span, may_fail)) return .poison;
+            try self.redundantParens(source, .none);
+            const list = (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse return .poison;
+            try self.facts.bound_stream_collections.put(self.arena, inner.id, stream);
+            self.facts.types[inner.id] = list;
+            self.facts.types[source.id] = list;
+            return list;
+        };
         return self.openPipelineInput(source, try self.checkExpr(source));
     }
 
@@ -33262,6 +33280,18 @@ fn lintFlowBlockExits(block: *const ast.Block, targets: ControlTargets) bool {
 fn takesExpectedResult(expression: *const ast.Expr) bool {
     const value = unparen(expression);
     return value.kind == .recovery or (value.kind == .within_scope and diverges(value.kind.within_scope.body));
+}
+
+/// Whether a match arm never gives a value, also when a match at its end decides how it leaves.
+pub fn divergingArm(value: *const ast.Expr) bool {
+    if (value.kind != .block) return false;
+    const block = value.kind.block;
+    if (diverges(block)) return true;
+    if (block.stmts.len == 0 or block.stmts[block.stmts.len - 1].kind != .expr) return false;
+    const tail = unparen(block.stmts[block.stmts.len - 1].kind.expr);
+    if (tail.kind != .result_match_values) return false;
+    for (tail.kind.result_match_values.arms) |arm| if (!divergingArm(arm.value)) return false;
+    return true;
 }
 
 pub fn diverges(block: *const ast.Block) bool {

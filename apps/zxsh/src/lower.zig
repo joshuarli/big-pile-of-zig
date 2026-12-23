@@ -5142,6 +5142,15 @@ const Lowerer = struct {
                 return self.interpolatePath(self.typeOf(e), operands.items, e.span);
             },
             .name => |name| {
+                if (self.facts.bound_stream_collections.get(e.id)) |bound| {
+                    const where = try self.span(e.span);
+                    try self.emit(.{ .op = .scope_enter, .span = where });
+                    self.cleanup_depth += 1;
+                    defer self.cleanup_depth -= 1;
+                    const rows = try self.collectStream(try self.ownStream(bound.slot, where, .stage), bound.next, self.typeOf(e), where);
+                    try self.leaveWithValue(rows, where);
+                    return rows;
+                }
                 if (self.facts.builtins[e.id] == .enum_variant) {
                     const ty = self.typeOf(e);
                     const variants = self.facts.table.desc(ty).enumeration.variants;
@@ -8088,7 +8097,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = op, .a = slot, .b = subject, .span = try self.spanPair(arm.span, arm.span) });
             }
         }
-        if (self.facts.diverging_match_arms.contains(arm.value.id)) return self.block(arm.value.kind.block);
+        if (self.facts.diverging_match_arms.contains(arm.value.id) or check.divergingArm(arm.value)) return self.block(arm.value.kind.block);
         const value = try self.expr(arm.value);
         try self.copyIfValue(dst, value, at);
     }
