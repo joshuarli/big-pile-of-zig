@@ -27743,7 +27743,7 @@ const Machine = struct {
         return failure;
     }
 
-    fn appendSegment(self: *Machine, list: *ListObj, target: []const u8, term: ProcessStatus, failure: ?ExecFailure) Error!void {
+    fn appendSegment(self: *Machine, list: *ListObj, target: []const u8, term: ProcessStatus, cut_short: bool, failure: ?ExecFailure) Error!void {
         const fields = &[_]ir.types.Field{
             .{ .name = "code", .ty = .any },
             .{ .name = "error_kind", .ty = .any },
@@ -27758,7 +27758,7 @@ const Machine = struct {
         defer self.release(name);
         const message: Slot = if (failure) |err| try self.ownStr(try self.heap.dupe(u8, err.message)) else .none;
         defer self.release(message);
-        const success = term == .exited and term.exited == 0;
+        const success = cut_short or (term == .exited and term.exited == 0);
         const record = try self.newRecord(fields, &.{
             switch (term) { .exited, .signal => |code| .{ .int = code }, .exec => .none },
             if (failure) |err| staticText(@tagName(err.kind)) else .none,
@@ -27775,7 +27775,7 @@ const Machine = struct {
     fn singleStatus(self: *Machine, target: []const u8, term: ProcessStatus, failure: ?ExecFailure, usage: ?process.Usage) Error!Slot {
         const list = try self.newList(&.{}, 1);
         errdefer self.release(.{ .list = list });
-        try self.appendSegment(list, target, term, failure);
+        try self.appendSegment(list, target, term, false, failure);
         return .{ .process_status = .{ .term = term, .segments = .{ .available = try self.statusRecord(list, usage) } } };
     }
 
@@ -29032,6 +29032,8 @@ const Machine = struct {
         accept: ?std.StaticBitSet(256),
         observation: ?std.Io.File,
         term: process.Term = undefined,
+        /// It stopped writing because a later segment, which is accepted, stopped reading.
+        cut_short: bool = false,
     };
 
     fn runPipelineCapture(self: *Machine, s: []Slot, inst: ir.Inst, result_type: ir.Type) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
@@ -29281,9 +29283,10 @@ const Machine = struct {
         var remaining = stages.len;
         while (remaining != 0) {
             remaining -= 1;
-            const stage = stages[remaining];
+            const stage = &stages[remaining];
             const sigpipe = stage.term == .signal and stage.term.signal == @intFromEnum(std.posix.SIG.PIPE);
-            if (sigpipe and downstream_accepted) continue;
+            stage.cut_short = sigpipe and downstream_accepted;
+            if (stage.cut_short) continue;
             const success = stage.term == .exited and stage.term.exited == 0;
             if (!success) {
                 if (sigpipe) first_sigpipe = stage.term else first_failure = stage.term;
@@ -29339,8 +29342,8 @@ const Machine = struct {
         for (stages) |stage| if (stage.child.status.usage) |charged| {
             usage = if (usage) |total| total.combined(charged) else charged;
         };
-        for (stages) |stage| try self.appendSegment(list, stage.argv[0], statusSlot(stage.term).process_status.term, null);
-        if (unresolved) |missing| try self.appendSegment(list, missing.argv[0], .exec, missing.failure);
+        for (stages) |stage| try self.appendSegment(list, stage.argv[0], statusSlot(stage.term).process_status.term, stage.cut_short, null);
+        if (unresolved) |missing| try self.appendSegment(list, missing.argv[0], .exec, false, missing.failure);
         const value: Slot = .{ .process_status = .{ .term = status, .segments = .{ .available = try self.statusRecord(list, usage) } } };
         _ = share(.{ .list = list });
         defer self.release(value);

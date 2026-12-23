@@ -28127,6 +28127,16 @@ test "a pipeline whose program is missing fails, or has a failed status when cap
             ,
             "a `nosuch1` failed to execute: executable not found: \"nosuch1\"\nb pipeline segment 1 `nosuch1` failed to execute: executable not found: \"nosuch1\"\nc process pipeline timed out\n",
         },
+        .{
+            \\for command in ["yes", "cat"] {
+            \\  let r = run.capture --text $command < "/dev/zero" | run head -c 1
+            \\  print ${r.status.ok} ${json.encode([[s.ok, s.success, s.kind] for s in r.status.segments])?}
+            \\}
+            \\let last = run yes | run sh -c "exit 1"
+            \\print ${last.kind} ${json.encode([s.ok for s in last.segments])?}
+            ,
+            "true [[true,true,\"signal\"],[true,true,\"exit\"]]\ntrue [[true,true,\"signal\"],[true,true,\"exit\"]]\nexit [false,false]\n",
+        },
     }) |case| {
         var state: std.heap.ArenaAllocator = .init(testing.allocator);
         defer state.deinit();
