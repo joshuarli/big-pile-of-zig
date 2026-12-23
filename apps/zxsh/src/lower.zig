@@ -4268,6 +4268,7 @@ const Lowerer = struct {
 
     fn isBytesInput(self: *Lowerer, redirect: ast.Redirect) bool {
         const parts = redirect.target.parts;
+        if (parts.len == 1 and parts[0] == .value and self.facts.literal_redirects.contains(parts[0].value.id)) return false;
         return redirect.stream == .stdin and parts.len == 1 and parts[0] == .value and self.typeOf(parts[0].value) == .bytes;
     }
 
@@ -4303,7 +4304,7 @@ const Lowerer = struct {
         for ([_]ast.Redirect.Stream{ .stdin, .stdout, .stderr }) |stream| {
             for (cmd.redirects) |redirect| {
                 if (redirect.stream != stream) continue;
-                const slot = if (self.isBytesInput(redirect)) try self.expr(redirect.target.parts[0].value) else try self.wordText(redirect.target);
+                const slot = if (self.isBytesInput(redirect)) try self.expr(redirect.target.parts[0].value) else try self.redirectText(redirect.target);
                 try args.append(self.arena, slot);
             }
         }
