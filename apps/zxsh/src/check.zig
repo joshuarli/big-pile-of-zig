@@ -18629,6 +18629,9 @@ const Checker = struct {
             if (try self.shapeItemType(m.receiver, e) == .poison) return .poison;
             return .int;
         }
+        if (m.pipeline_count) if (unparen(m.receiver).kind == .name) if (self.lookup(unparen(m.receiver).kind.name)) |binding| if (try self.boundStream(binding) != null) {
+            return if (try self.checkPipelineSource(m.receiver) == .poison) .poison else .int;
+        };
         if (std.mem.eql(u8, m.name, "collect") and m.args.len == 0 and m.named.len == 0) {
             const receiver = unparen(m.receiver);
             if (receiver.kind == .call and self.builtinRange(receiver.kind.call.callee)) {

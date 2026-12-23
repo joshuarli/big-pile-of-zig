@@ -12682,7 +12682,7 @@ test "a loop that updates a local map from slices, records, branches and chains 
     for ([_][]const u8{
         "Map[Bool]|x = x.set(f\"{i}\", true).set(f\"{i}/\", true)",
         "Map[Bool]|let k = f\"a/{i}\".split(\"/\"); x = x.set(k[1..].join(\"/\"), if i > 5 { true } else { false })",
-        "Map[{n: Int}]|x = x.set(f\"{i}\", {n: i})",
+        "Map[Int]|x = x.set(f\"{i}\", [{n: i}].len())",
         "Map[List[Int]]|let k = f\"{i}\"; x = x.push(k, 1).push(k, i).push(k + \"/\", 2)",
     }) |update| {
         const split = std.mem.indexOfScalar(u8, update, '|').?;
@@ -28010,6 +28010,146 @@ test "a redirection to or from a variable's bare name uses the variable" {
             try std.fmt.allocPrint(arena, "{s}tempdir dir {{ cd (dir) {{ {s}\nassert p\"{s}\".read_text()? == \"p\" }} }}\n", .{ case.@"0"[0 .. cut + 1], case.@"0"[cut + 1 ..], written });
         const later = try runCounted(arena, source, &.{.{ "PATH", "/usr/bin:/bin" }});
         try testing.expectEqualStrings("", later.stderr);
+    }
+}
+
+test "a pipeline whose program is missing fails, or has a failed status when captured" {
+    for ([_][2][]const u8{
+        .{
+            \\let a = try run.capture --text --accept=[1] nosuch1 | run cat
+            \\match a {
+            \\  Ok(x) => { print "a ok" $x.status.ok }
+            \\  Err(e) => { print "a" ${e.message.split("\n")[0]} }
+            \\}
+            \\let b = try run.capture --text printf a | run --accept=[0, 1] nosuch1 | run cat
+            \\match b {
+            \\  Ok(x) => { print "b ok" $x.status.ok }
+            \\  Err(e) => { print "b" ${e.message.split("\n")[0]} }
+            \\}
+            \\let c = try run.capture --text sh -c "exit 3" | run nosuch1
+            \\match c {
+            \\  Ok(x) => { print "c ok" $x.status.ok $x.status.kind ${x.stdout} }
+            \\  Err(e) => { print "c" ${e.message.split("\n")[0]} }
+            \\}
+            \\let d = try run.text sh -c "exit 3" | run nosuch1
+            \\match d {
+            \\  Ok(x) => { print "d ok" }
+            \\  Err(e) => { print "d" ${e.message.split("\n")[0]} }
+            \\}
+            \\let e1 = try run.bytes sh -c "exit 0" | run nosuch1
+            \\match e1 {
+            \\  Ok(x) => { print "e ok" }
+            \\  Err(e) => { print "e" ${e.message.split("\n")[0]} }
+            \\}
+            \\let f = try run.capture --text sh -c "exit 0" | run nosuch1
+            \\match f {
+            \\  Ok(x) => { print "f ok" $x.stderr ${x.status.segments.len()} }
+            \\  Err(e) => { print "f" ${e.message.split("\n")[0]} }
+            \\}
+            \\let g = try run.capture --text nosuch1 | run nosuch2
+            \\match g {
+            \\  Ok(x) => { print "g ok" $x.stderr ${x.status.segments.len()}
+            \\  }
+            \\  Err(e) => { print "g" ${e.message.split("\n")[0]} }
+            \\}
+            \\let h = run.capture --text nosuch1 | run cat
+            \\print ${h.status.kind} ${h.status.segments.len()}
+            \\let i = run.capture --text /etc | run cat
+            \\print ${i.status.kind}
+            \\let j = try run.text --timeout=1s nosuch1 | run cat
+            \\match j {
+            \\  Ok(_) => { print "j ok" }
+            \\  Err(e) => { print "j" ${e.message.split("\n")[0]} ${e is NotFound} }
+            \\}
+            ,
+            "a `nosuch1` failed to execute: executable not found: \"nosuch1\"\nb pipeline segment 1 `nosuch1` failed to execute: executable not found: \"nosuch1\"\nc ok false exit \nd pipeline segment 0 `sh` exited with status 3\ne pipeline segment 1 `nosuch1` failed to execute: executable not found: \"nosuch1\"\nf ok  2\ng ok  1\nexec 1\nexec\nj `nosuch1` failed to execute: executable not found: \"nosuch1\" true\n",
+        },
+    }) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case[0], &.{.{ "PATH", "/usr/bin:/bin" }});
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqualStrings(case[1], ran.stdout);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+}
+
+test "a saved stream feeds the stages that read all of it, and nested matches may only leave" {
+    for ([_][2][]const u8{
+        .{
+            \\tempdir dir {
+            \\  fp"{dir}/b".write("1")?
+            \\  fp"{dir}/a".write("22")?
+            \\  let rows = fs.children(dir, stat: true)?
+            \\  print ${(rows |> sort-by() { |e| e.name } |> collect()).len()}
+            \\  print ${rows |> fold(0) { |n, e| n + e.size }} ${rows |> count()}
+            \\  let listed = match fs.children(dir, stat: true) {
+            \\    Ok(entries) => entries |> sort-by(desc: true) { |e| e.name } |> collect()
+            \\    Err(_) => []
+            \\  }
+            \\  for e in listed { print ${e.name} }
+            \\  for pair in rows |> enumerate() { print ${pair.index} }
+            \\}
+            ,
+            "2\n3 2\nb\na\n0\n1\n",
+        },
+        .{
+            \\proc l(t: Str) -> List[Str] {
+            \\  match t.parse_int() {
+            \\    Ok(n) => {
+            \\      match t.parse_int() {
+            \\        Ok(_) => { return ["alive"] }
+            \\        Err(_) => { return [] }
+            \\      }
+            \\    }
+            \\    Err(_) => { return [] }
+            \\  }
+            \\}
+            \\print ${l("x").len()} ${l("1").len()}
+            \\proc a(t: Str) -> Str {
+            \\  let s = match t.parse_int() {
+            \\    Ok(n) => {
+            \\      match t.parse_int() {
+            \\        Ok(_) => { return "number" }
+            \\        Err(_) => { return "gone" }
+            \\      }
+            \\    }
+            \\    Err(_) => "text"
+            \\  }
+            \\  s + "!"
+            \\}
+            \\print ${a("x")} ${a("999999")}
+            \\proc c(t: Str) {
+            \\  match t.parse_int() {
+            \\    Ok(n) => {
+            \\      match t.parse_int() {
+            \\        Ok(k) => { print $k; return }
+            \\        Err(_) => { return }
+            \\      }
+            \\    }
+            \\    Err(_) => { print "no" }
+            \\  }
+            \\  print "after"
+            \\}
+            \\c("4")
+            \\c("x")
+            \\proc d(t: Str) -> Int {
+            \\  match t.parse_int() {
+            \\    Err(_) => { return 3 }
+            \\    Ok(n) => { match t.parse_int() { Ok(q) => { match t.parse_int() { Ok(_) => { return q }, Err(_) => { return 8 } } }, Err(_) => { return 9 } } }
+            \\  }
+            \\}
+            \\print ${d("5")} ${d("x")}
+            ,
+            "0 1\ntext! number\n4\nno\nafter\n5 3\n",
+        },
+    }) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case[0], &.{.{ "PATH", "/usr/bin:/bin" }});
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqualStrings(case[1], ran.stdout);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
     }
 }
 

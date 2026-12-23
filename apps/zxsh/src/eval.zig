@@ -29059,6 +29059,8 @@ const Machine = struct {
         const statement = inst.d == ir.none;
         const kind: ir.RunForm = if (statement) .bytes else @enumFromInt(inst.d);
         const capture_stderr = kind == .capture_text or kind == .capture_bytes;
+        // A program that can't be run is part of a status or a capture, and a failure otherwise.
+        const exec_fails = statement or kind == .text or kind == .bytes;
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const allocator = scratch.allocator();
@@ -29150,19 +29152,19 @@ const Machine = struct {
             const executable = try self.resolveExec(allocator, self.cwd, target, env.get("PATH"));
             if (executable != .path) {
                 const failure = try execResolutionError(self.arena, executable, target);
-                if (statement or kind == .status) {
-                    unresolved = .{ .argv = argv, .failure = failure };
-                    if (i == 0) {
-                        if (event) |trace| try self.tracePipelineExec(trace, inst.span, i, failure);
-                        if (statement or explicit_accept) return self.failPipelineExec(i, argv, failure, inst.span);
-                        self.store(&s[inst.a], try self.singleStatus(target, .exec, failure, null));
-                        return;
-                    }
-                    if (stages[i - 1].child.takeStdout()) |file| file.close(io);
-                    stages = stages[0..i];
-                    break;
+                // Capture policies reject before XSH attaches invocation details.
+                const describes = statement or kind == .status or !explicit_accept;
+                unresolved = .{ .argv = argv, .failure = failure };
+                if (i == 0) {
+                    if (event) |trace| try self.tracePipelineExec(trace, inst.span, i, failure);
+                    if (exec_fails or explicit_accept) return self.failPipelineExec(i, argv, failure, describes, inst.span);
+                    const status = try self.singleStatus(target, .exec, failure, null);
+                    defer self.release(status);
+                    return self.storeRunCapture(&s[inst.a], kind, result_type, status, null, inst.span);
                 }
-                return self.fail(.{ .process = .{ .kind = @tagName(failure.kind), .message = failure.message, .span = inst.span, .missing_executable = executable == .not_found } });
+                if (stages[i - 1].child.takeStdout()) |file| file.close(io);
+                stages = stages[0..i];
+                break;
             }
             const previous = if (i != 0) stages[i - 1].child.takeStdout() else null;
             defer if (previous) |file| file.close(io);
@@ -29288,8 +29290,10 @@ const Machine = struct {
             if (unresolved) |missing| try self.tracePipelineExec(trace, inst.span, started, missing.failure);
             trace.status = traceStatus(status);
         }
+        // Capture policies reject before XSH attaches invocation details.
+        const describes = statement or kind == .status or !explicit_accept;
         if (unresolved) |missing| {
-            if (rejected == null and (statement or explicit_accept)) return self.failPipelineExec(started, missing.argv, missing.failure, inst.span);
+            if (rejected == null and (exec_fails or explicit_accept)) return self.failPipelineExec(started, missing.argv, missing.failure, describes, inst.span);
         }
         if (rejected orelse broken_pipe) |index| {
             const stage = stages[index];
@@ -29299,9 +29303,8 @@ const Machine = struct {
                 .exited => |code| message.writer.print("exited with {s}status {d}", .{ if (stage.accept != null) "unaccepted " else "", code }) catch return error.OutOfMemory,
                 .signal, .stopped => |signal| message.writer.print("was terminated by signal {d}", .{signal}) catch return error.OutOfMemory,
             }
-            // Capture policies reject before XSH attaches invocation details.
             // Format here while the selected stage's argv is still alive.
-            if (statement or kind == .status or !explicit_accept) {
+            if (describes) {
                 message.writer.writeByte('\n') catch return error.OutOfMemory;
                 try self.appendInvocation(&message, stage.argv);
             }
@@ -29324,10 +29327,15 @@ const Machine = struct {
         return self.storeRunCapture(&s[inst.a], kind, result_type, value, &captured, inst.span);
     }
 
-    fn failPipelineExec(self: *Machine, index: usize, argv: [][]const u8, failure: ExecFailure, span: u32) (Error || error{Failed})!void {
+    fn failPipelineExec(self: *Machine, index: usize, argv: [][]const u8, failure: ExecFailure, describes: bool, span: u32) (Error || error{Failed})!void {
         var message: std.Io.Writer.Allocating = .init(self.arena);
-        message.writer.print("pipeline segment {d} `{s}` failed to execute: {s}\n", .{ index, argv[0], failure.message }) catch return error.OutOfMemory;
-        try self.appendInvocation(&message, argv);
+        // XSH numbers the segments it started, and a first program that is missing ends the pipeline.
+        if (index != 0) message.writer.print("pipeline segment {d} ", .{index}) catch return error.OutOfMemory;
+        message.writer.print("`{s}` failed to execute: {s}", .{ argv[0], failure.message }) catch return error.OutOfMemory;
+        if (describes) {
+            message.writer.writeByte('\n') catch return error.OutOfMemory;
+            try self.appendInvocation(&message, argv);
+        }
         return self.fail(.{ .process = .{ .kind = @tagName(failure.kind), .message = message.written(), .span = span, .missing_executable = failure.kind == .@"not-found" } });
     }
 
