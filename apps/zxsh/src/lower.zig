@@ -327,6 +327,7 @@ const Lowerer = struct {
     default_depth: u32 = 0,
     inline_defaults: [64]*const ast.Expr = undefined,
     default_frames: std.ArrayList(DefaultFrame) = .empty,
+    default_items: ?struct { start: u32, slots: []const u32 } = null,
     closed_pure_instances: std.AutoArrayHashMapUnmanaged(u32, void) = .empty,
     functions: std.ArrayList(ir.Function) = .empty,
     code: std.ArrayList(ir.Inst) = .empty,
@@ -812,6 +813,9 @@ const Lowerer = struct {
         self.instance = null;
         try self.begin(&.{});
         self.current_return = irType(ty);
+        const saved_items = self.default_items;
+        defer self.default_items = saved_items;
+        try self.beginDefaultItems(value);
         var result = try self.expr(value);
         result = try self.returnUint(result, value.span);
         try self.emit(.{ .op = .ret, .a = result });
@@ -2513,7 +2517,8 @@ const Lowerer = struct {
             try self.diags.add(.{ .code = "zxsh.unsupported", .message = "evaluating an omitted parameter default in a retry attempt is not supported by zxsh yet", .span = default.span, .label = "unsupported" });
             return error.Reported;
         };
-        const has_locals = self.facts.default_locals.contains(default.id);
+        const locals = self.facts.default_locals.get(default.id);
+        const has_locals = locals != null and !locals.?.items;
         const owner = if (self.pending_default_return) |target| owner: {
             const info = self.facts.funcs[self.facts.instances.items[target.owner].func];
             for (info.decl.params) |parameter| if (parameter.default == default) break :owner target.owner;
@@ -2532,7 +2537,9 @@ const Lowerer = struct {
             try self.default_frames.append(self.arena, .{ .parent = @intCast(self.functions.items.len), .instruction = instruction, .value = default, .ty = ty, .owner = owner });
             return result;
         }
-        if (self.default_depth == self.inline_defaults.len or std.mem.indexOfScalar(*const ast.Expr, self.inline_defaults[0..self.default_depth], default) != null) {
+        // Lowering the block of a comprehension takes far more stack.
+        const limit = if (locals == null) self.inline_defaults.len else 12;
+        if (self.default_depth >= limit or std.mem.indexOfScalar(*const ast.Expr, self.inline_defaults[0..self.default_depth], default) != null) {
             try self.diags.add(.{ .code = "zxsh.unsupported", .message = "deeply nested parameter defaults are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
             return error.Reported;
         }
@@ -2543,6 +2550,9 @@ const Lowerer = struct {
         self.active_default_return = self.pending_default_return;
         defer self.active_default_return = saved_return;
         if (self.active_default_return) |target| target.recovery = self.recovery;
+        const saved_items = self.default_items;
+        defer self.default_items = saved_items;
+        try self.beginDefaultItems(default);
         const value = try self.expr(default);
         if (value != ir.none or self.typeOf(default) != .unit) return value;
         const unit = try self.temp(.unit);
@@ -2954,11 +2964,34 @@ const Lowerer = struct {
         return descriptor == .list and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, descriptor.list);
     }
 
+    fn beginDefaultItems(self: *Lowerer, default: *const ast.Expr) Error!void {
+        const range = self.facts.default_locals.get(default.id) orelse return;
+        const slots = try self.arena.alloc(u32, range.count);
+        for (slots, range.start..) |*slot, local| {
+            const ty = self.facts.funcs[range.func].locals.items[local];
+            if (ty == .poison or self.facts.table.isOpen(ty)) {
+                try self.diags.add(.{ .code = "zxsh.unsupported", .message = "local bindings in this parameter default are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
+                return error.Reported;
+            }
+            slot.* = try self.temp(irType(ty));
+        }
+        self.default_items = .{ .start = range.start, .slots = slots };
+    }
+
+    /// A default is lowered into its caller, where the slots of its own
+    /// comprehension items are taken by the caller's locals.
+    fn itemSlot(self: *const Lowerer, local: u32) u32 {
+        const items = self.default_items orelse return local;
+        return if (local >= items.start and local - items.start < items.slots.len) items.slots[local - items.start] else local;
+    }
+
     /// The slot holding a binding's value; `at` is where it is read.
     fn read(self: *Lowerer, ref: check.Ref, at: Span) Error!u32 {
         switch (ref) {
             .module, .callable => unreachable,
-            .local => |slot| {
+            .local => |local| {
+                const slot = self.itemSlot(local);
+                if (slot != local) return slot;
                 if (self.parallel_captures) |captures| if (slot < captures.item) {
                     try ParallelCaptures.append(&captures.locals, self.arena, slot);
                 };
@@ -3597,7 +3630,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .branch, .a = empty });
                     self.body.items[branch].c = self.here();
                     const item = switch (f.binding) {
-                        .name => self.facts.bindings.get(s).?.local,
+                        .name => self.itemSlot(self.facts.bindings.get(s).?.local),
                         .record => try self.temp(self.facts.table.view().present(self.slots.items[next])),
                     };
                     try self.emit(.{ .op = .unwrap, .a = item, .b = next, .span = iterable_span });
@@ -3674,7 +3707,7 @@ const Lowerer = struct {
                     break :test_more at;
                 };
                 const item = switch (f.binding) {
-                    .name => self.facts.bindings.get(s).?.local,
+                    .name => self.itemSlot(self.facts.bindings.get(s).?.local),
                     .record => try self.temp(self.facts.table.item(self.slots.items[source.list])),
                 };
                 switch (source) {
@@ -3759,7 +3792,8 @@ const Lowerer = struct {
                 try self.returnFromScope(slot, completion_span, false, s.span);
             },
             .yield => |item| {
-                if (self.instance) |instance| if (self.facts.funcs[instance.func].decl.kind == .stream) {
+                // Inside a collecting block the item belongs to that block.
+                if (self.collect_slot == null) if (self.instance) |instance| if (self.facts.funcs[instance.func].decl.kind == .stream) {
                     if (item.splice) if (self.facts.delegated_streams.get(item.value.id)) |child| {
                         const where = try self.span(item.value.span);
                         try self.emit(.{ .op = .scope_enter, .span = where });

@@ -26102,6 +26102,223 @@ test "a redirection names its file with a Str or a Path" {
     }
 }
 
+test "a Result match gives a value through nested matches and null arms" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const Case = struct { source: []const u8, stdout: []const u8 = "", status: u8 = 0, stderr: []const u8 = "" };
+    for ([_]Case{
+        .{ .source =
+        \\proc text(x: Map[Any], name: Str) -> Str? {
+        \\  match x.get(name) {
+        \\    Ok(v) => match v.require(Str) {
+        \\      Ok(t) => if t == "" { null } else { t }
+        \\      Err(_) => null
+        \\    }
+        \\    Err(_) => null
+        \\  }
+        \\}
+        \\let row: Map[Any] = {a: "z", b: 1, c: ""}
+        \\for name in ["a", "b", "c", "d"] { print ${text(row, name) ?? "none"} }
+        \\
+        , .stdout = "z\nnone\nnone\nnone\n" },
+        // Neither arm is a plain value.
+        .{ .source =
+        \\proc f(a: Str) {
+        \\  match a.parse_int() {
+        \\    Ok(n) => match n {
+        \\      1 => "one"
+        \\      else => "many"
+        \\    }
+        \\    Err(_) => if a == "" { "empty" } else { "text" }
+        \\  }
+        \\}
+        \\print ${f("1")?} ${f("2")?} ${f("")?} ${f("q")?}
+        \\proc g(a: Str) {
+        \\  match a.parse_int() {
+        \\    Ok(n) => if n > 1 { print "big" } else { print "small" }
+        \\    Err(_) => if a == "" { print "empty" } else { print "text" }
+        \\  }
+        \\}
+        \\g("1")
+        \\g("q")
+        \\
+        , .stdout = "one many empty text\nsmall\ntext\n" },
+        .{ .source =
+        \\let row = {a: 1}.require(Map[Any])?
+        \\let bad = "z".parse_int()
+        \\let some = match bad {
+        \\  Ok(_) => null
+        \\  Err(_) => [1, 2]
+        \\}
+        \\if some is null { print "null" } else { print "list" }
+        \\let map = match bad {
+        \\  Ok(_) => row
+        \\  Err(_) => {}
+        \\}
+        \\let list: List[Int?] = match bad {
+        \\  Ok(n) => [n, null]
+        \\  Err(_) => []
+        \\}
+        \\print ${map.len()} ${list.len()}
+        \\
+        , .stdout = "list\n0 0\n" },
+        .{ .source =
+        \\proc f(a: Str) -> Int {
+        \\  match a.parse_int() {
+        \\    Ok(_) => match a.parse_int() {
+        \\      Ok(_) => "s"
+        \\      Err(_) => 0
+        \\    }
+        \\    Err(_) => 7
+        \\  }
+        \\}
+        \\
+        , .status = 2, .stderr = "check.type-mismatch" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "match.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "match.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case.stderr) != null);
+    }
+}
+
+test "Status and Any values travel in errors, and a parameter default can hold a comprehension" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const Case = struct { source: []const u8, stdout: []const u8 = "", status: u8 = 0, stderr: []const u8 = "", library: []const u8 = "" };
+    for ([_]Case{
+        .{ .source =
+        \\error Stop = Exited(phase: Str, status: Status) | Other(value: Any)
+        \\proc f(n: Int) -> Result[Int, Error] {
+        \\  let status = run.status sh -c "exit 3"
+        \\  if n == 0 { return Err(Stop.Exited("boot", status)) }
+        \\  Err(Stop.Other([1, 2]))
+        \\}
+        \\for n in range(2) {
+        \\  match f(n) {
+        \\    Err(Stop.Exited {phase, status}) => print $phase ${status.exit_code()?}
+        \\    Err(Stop.Other {value}) => print ${value.require(List[Int])?.len()}
+        \\    else => print "no"
+        \\  }
+        \\}
+        \\f(0)?
+        \\
+        , .stdout = "boot 3\n2\n", .status = 3, .stderr = "Stop.Exited" },
+        .{ .source =
+        \\proc f(a: List[Str] = [f"{i}" for i in range(4) if i > 1], b: Int = 5) -> Int { a.len() + b }
+        \\pure g(a: List[Int] = [f2() + i for i in range(2)]) -> Int { a[1] }
+        \\pure f2(a: List[Int] = [i for i in range(3)]) -> Int { a.len() }
+        \\let x = "x"
+        \\let n = f(b: 1) + f() + f([])
+        \\print $n ${g()} $x
+        \\
+        , .stdout = "15 4 x\n" },
+        .{ .source =
+        \\pure size(b: List[Int] = [i for i in range(3)]) -> Int { b.len() }
+        \\stream sizes() -> Stream[Int] {
+        \\  let k = size()
+        \\  yield k
+        \\}
+        \\for x in sizes() { print $x }
+        \\proc several(n: Int) {
+        \\  let k = n + 1
+        \\  let all = [1, 2] |> par-map(jobs: 2) { |x| size() + x + k }
+        \\  print ${all[1]}
+        \\}
+        \\several(1)
+        \\
+        , .stdout = "3\n7\n" },
+        .{ .source =
+        \\let none: List[Int] = [i for i in []]
+        \\let nested: List[List[Int]] = [[i] for i in []]
+        \\for i in [] {
+        \\  let copy = i
+        \\  let held = [copy]
+        \\}
+        \\print ${none.len()} ${nested.len()}
+        \\
+        , .stdout = "0 0\n" },
+        .{ .source =
+        \\type M = module { export pure h(l: Int, n: Int = 1) -> Int }
+        \\let m = module.load(p"library.xsh")?.require(M)?
+        \\print ${m.h(1)} ${m.h(1, 1)}
+        \\
+        , .library =
+        \\##! Library
+        \\## f
+        \\export pure f(l: List[Int] = [i + 1 for i in range(3)]) -> Int { l[1] }
+        \\## h
+        \\export pure h(l: Int, n: Int = [q * f() for q in range(3)].len()) -> Int { l + n }
+        \\
+        , .stdout = "4 2\n" },
+        .{ .source =
+        \\let h = spawn run true ?
+        \\let done = process.wait_timeout([h], timeout: 10s)?
+        \\print ${done is null}
+        \\match unix.connect_stream(p"missing", timeout: 1s) {
+        \\  Err(e) => print ${e.message}
+        \\  else => print "connected"
+        \\}
+        \\
+        , .stdout = "false\nNo such file or directory (os error 2)\n" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "forms.xsh", .data = case.source });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "library.xsh", .data = case.library });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "forms.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case.stderr) != null);
+    }
+}
+
+test "unix.connect_stream reaches a listener and times out on a full one" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const fd = std.c.socket(std.c.AF.UNIX, std.c.SOCK.STREAM, 0);
+    try testing.expect(fd >= 0);
+    defer _ = std.c.close(fd);
+    const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fmt.allocPrint(arena, "{s}/sock", .{directory});
+    var address: std.c.sockaddr.un = .{ .path = @splat(0) };
+    if (path.len > address.path.len) return error.SkipZigTest;
+    @memcpy(address.path[0..path.len], path);
+    try testing.expectEqual(0, std.c.bind(fd, @ptrCast(&address), @sizeOf(std.c.sockaddr.un)));
+    try testing.expectEqual(0, std.c.listen(fd, 0));
+    const source =
+        \\let fd = unix.connect_stream(p"sock", timeout: 2s)?
+        \\print ${unix.write_fd(fd, b"hello")?}
+        \\var message = "connected"
+        \\for _ in range(3) {
+        \\  match unix.connect_stream(p"sock", timeout: 50ms) {
+        \\    Ok(_) => {}
+        \\    Err(e) => { message = e.message }
+        \\  }
+        \\}
+        \\print $message
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "connect.xsh", .data = source });
+    const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "connect.xsh" }, .cwd = .{ .dir = tmp.dir } });
+    errdefer std.debug.print("stdout: {s}\nstderr: {s}\n", .{ ran.stdout, ran.stderr });
+    if (@import("builtin").os.tag == .linux) try testing.expectEqualStrings("5\nunix.connect_stream timed out\n", ran.stdout);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
+}
+
 test "a failed signal hook interrupting a command exits through error cleanup" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
