@@ -1727,6 +1727,8 @@ URL, commit, license and notices. Import source and a chosen fixture subset only
 
 The commits are the revisions a source audit inspected on 2026-11-25. None was
 built here. Rebuild and run each donor's own tests at import before changing it.
+The exception is Marionette: its row names the imported v0.13.0, of 2026-12-17,
+which is built here.
 
 `zio` is the only runtime. Conduit depends on `pedronaugusto/reactor` (an evented
 `std.Io`) and `pedronaugusto/shuttle` (stackful coroutines), which duplicate

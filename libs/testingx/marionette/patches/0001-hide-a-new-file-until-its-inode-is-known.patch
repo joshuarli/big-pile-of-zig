@@ -1,16 +1,18 @@
 Hide a simulated file until its inode is known
 
-Marionette v0.13.0 caches a file that `createFile` makes under a placeholder
-inode, asks the disk for the real one, and then fills it in. With disk latency
-that question suspends the task. Until it resumes, two other tasks go wrong:
+Marionette v0.13.0 caches a file that `createFile` makes, or that binding a
+Unix socket makes, under a placeholder inode. It asks the disk for the real one
+and then fills it in. With disk latency that question suspends the task. Until
+it resumes, two other tasks go wrong:
 
 - A lookup of any file asks the disk about every cached inode. The disk has no
-  placeholder, so the lookup marks the new file deleted, and the task that
-  created it gets `FileNotFound`.
+  placeholder, so the lookup marks the new file deleted. The task that created
+  it gets `FileNotFound`, and a connection to the socket is refused.
 - A directory listing reports the placeholder as the new file's inode.
 
 Lookups and listings already skip deleted entries, so the entry starts as one.
-No other task can want this path meanwhile: the creating task has reserved it.
+Its path is reserved meanwhile, so no other task can create, open, rename or
+delete it.
 
 --- a/src/io/file.zig
 +++ b/src/io/file.zig
@@ -31,3 +33,20 @@ No other task can want this path meanwhile: the creating task has reserved it.
                  backend.fileStore().clearSocketInode(stat_result.inode);
                  backend.releaseFileMutationPaths(path, null);
                  path_reserved = false;
+@@ -1361,6 +1365,8 @@
+                 return backend.faultEffect("bind", err, mapSocketPathError(err));
+             };
+             const index = backend.fileStore().create(backend.allocator, path) catch return error.SystemResources;
++            // Hidden until it has the disk's inode, as in `simDirCreateFile`.
++            backend.fileStore().files.items[index].deleted = true;
+             const stat_result = backend.disk.stat(.{ .path = path }) catch |err| {
+                 backend.fileStore().discard(index);
+                 return backend.faultEffect("bind", err, mapSocketPathError(err));
+@@ -1368,6 +1374,7 @@
+             const meta = backend.fileStore().files.items[index];
+             meta.len = stat_result.size;
+             meta.inode = stat_result.inode;
++            meta.deleted = false;
+             backend.fileStore().markSocketInode(backend.allocator, stat_result.inode) catch return error.SystemResources;
+             return index;
+         }

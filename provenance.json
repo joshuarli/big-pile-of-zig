@@ -5111,6 +5111,7 @@
       },
       "notices": [],
       "destination": "libs/testingx/donor/marionette",
+      "immutable": true,
       "included_paths": [
         "CHANGELOG.md",
         "LICENSE",

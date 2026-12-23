@@ -44,6 +44,40 @@ fn createAndList(io: Io) anyerror!void {
     try first;
 }
 
+fn bindAndConnect(io: Io) anyerror!void {
+    const address = try Io.net.UnixAddress.init("a");
+    var listener = try address.listen(io, .{});
+    defer listener.deinit(io);
+    const stream = try address.connect(io);
+    stream.close(io);
+}
+
+fn createSome(io: Io) anyerror!void {
+    for ([_][]const u8{ "b", "c", "d" }) |name| try create(io, name);
+}
+
+fn bindBesideCreates(io: Io) anyerror!void {
+    var a = try io.concurrent(bindAndConnect, .{io});
+    var b = try io.concurrent(createSome, .{io});
+    const first = a.await(io);
+    try b.await(io);
+    try first;
+}
+
+fn bindOnly(io: Io) anyerror!void {
+    const address = try Io.net.UnixAddress.init("a");
+    var listener = try address.listen(io, .{});
+    listener.deinit(io);
+}
+
+fn bindAndList(io: Io) anyerror!void {
+    var a = try io.concurrent(bindOnly, .{io});
+    var b = try io.concurrent(listed, .{io});
+    const first = a.await(io);
+    try b.await(io);
+    try first;
+}
+
 fn readWhole(io: Io) anyerror!void {
     const file = try Dir.cwd().openFile(io, "live", .{});
     defer file.close(io);
@@ -57,14 +91,27 @@ fn replace(io: Io) anyerror!void {
     try Dir.cwd().rename("next", Dir.cwd(), "live", io);
 }
 
+fn remove(io: Io) anyerror!void {
+    try Dir.cwd().deleteFile(io, "live");
+}
+
 fn readWhileReplacing(io: Io) anyerror!void {
+    try readWhile(io, replace);
+}
+
+/// A reader that comes too late finds no file, which is right.
+fn readWhileDeleting(io: Io) anyerror!void {
+    readWhile(io, remove) catch |err| if (err != error.FileNotFound) return err;
+}
+
+fn readWhile(io: Io, comptime change: fn (Io) anyerror!void) anyerror!void {
     for ([_][]const u8{ "live", "next" }) |name| {
         const file = try Dir.cwd().createFile(io, name, .{});
         defer file.close(io);
         try file.writePositionalAll(io, "0123456789abcdef0123456789abcdef", 0);
     }
     var reader = try io.concurrent(readWhole, .{io});
-    var writer = try io.concurrent(replace, .{io});
+    var writer = try io.concurrent(change, .{io});
     const read = reader.await(io);
     try writer.await(io);
     try read;
@@ -105,28 +152,38 @@ fn sweep(comptime mar: type, comptime scenario: fn (Io) anyerror!void, name: []c
     return counts;
 }
 
-fn expectOnlyUnpatchedFails(comptime scenario: fn (Io) anyerror!void, name: []const u8, expected: usize) !void {
-    const before = try sweep(unpatched, scenario, name);
-    try testing.expectEqual(Counts{ .failed = expected, .named = expected }, before);
+fn expectOnlyUnpatchedFails(comptime scenario: fn (Io) anyerror!void, name: []const u8, expected: Counts) !void {
+    try testing.expectEqual(expected, try sweep(unpatched, scenario, name));
     try testing.expectEqual(Counts{}, try sweep(patched, scenario, name));
 }
 
 test "patch 0001: two tasks can each create a file of their own" {
-    try expectOnlyUnpatchedFails(createTwo, "FileNotFound", 10);
+    try expectOnlyUnpatchedFails(createTwo, "FileNotFound", .{ .failed = 10, .named = 10 });
 }
 
 test "patch 0001: a listing gives a new file's real inode" {
-    try expectOnlyUnpatchedFails(createAndList, "ListedInodeDiffers", 87);
+    try expectOnlyUnpatchedFails(createAndList, "ListedInodeDiffers", .{ .failed = 87, .named = 87 });
+}
+
+test "patch 0001: a Unix socket can be bound beside tasks that create files" {
+    // The others are the creating task's `FileNotFound`.
+    try expectOnlyUnpatchedFails(bindBesideCreates, "ConnectionRefused", .{ .failed = 57, .named = 25 });
+}
+
+test "patch 0001: a listing gives a new socket's real inode" {
+    try expectOnlyUnpatchedFails(bindAndList, "ListedInodeDiffers", .{ .failed = 87, .named = 87 });
 }
 
 // The next two tests hold behavior that no real filesystem has. When one of
 // them fails after an update, upstream fixed it: delete the test and its entry
 // in the README.
 
-test "limit: replacing a file closes the handles that are open on it" {
-    const counts = try sweep(patched, readWhileReplacing, "NotOpenForReading");
-    try testing.expect(counts.named != 0);
-    try testing.expectEqual(counts.failed, counts.named);
+test "limit: replacing or deleting a file closes the handles that are open on it" {
+    inline for (.{ readWhileReplacing, readWhileDeleting }) |scenario| {
+        const counts = try sweep(patched, scenario, "NotOpenForReading");
+        try testing.expect(counts.named != 0);
+        try testing.expectEqual(counts.failed, counts.named);
+    }
 }
 
 test "limit: deleting entries during a listing hides others from it" {

@@ -1050,10 +1050,11 @@ cases, which `./scripts/xsh-oracle.sh check` verifies against XSH `88c37ad`.
 and Python `bz2`, including concatenated streams and corruption refusals.
 
 `test-unit -Dmodule=net` also runs the runtime and TCP pipeline on Marionette's
-simulated network, 300 seeds with lost and delayed packets, and the same checks
-against a copy with a planted leak. `test-unit -Dmodule=testingx` checks our
-patch to the simulator and its known limits. The simulator's own suites are
-opt-in, because an optimized build of them takes minutes:
+simulated network: 300 seeds with lost and delayed packets, early hang-ups and a
+closed port, then the same checks against a copy with a planted leak.
+`test-unit -Dmodule=testingx` checks our patch to the simulator and its known
+limits. The simulator's own suites are opt-in, because an optimized build of
+them takes minutes:
 
 ```sh
 ./zig build --build-file libs/testingx/build.zig test-marionette

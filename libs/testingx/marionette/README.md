@@ -15,8 +15,8 @@ tests.root_module.addImport("marionette", testingx.module("marionette"));
 ```
 
 `libs/net/tests/simulated_test.zig` is the worked example. It runs `net`'s
-runtime and TCP pipeline with lost and delayed packets, without a shim. The
-build also runs it against a copy with a planted leak, which it must catch.
+runtime and TCP pipeline with lost and delayed packets, a server that hangs up
+early and a closed port, without a shim. The build also runs it against a copy with a planted leak, which it must catch.
 `../donor/marionette/docs/run.md` describes the harness.
 
 Marionette reaches only what goes through `std.Io`. Code that calls libc or the
@@ -36,10 +36,11 @@ packages that only its own validation programs need, and Zig would fetch them.
 
 ## Patches
 
-**0001** hides a file that is being created until its inode is known. Without it,
-varied disk latency makes correct code fail: two tasks that each create a file
-of their own get `FileNotFound` in 10 of 200 seeds, and a directory listing
-gives a new file the wrong inode in 87 of 200.
+**0001** hides a file or Unix socket that is being created until its inode is
+known. Without it, varied disk latency makes correct code fail: two tasks that
+each create a file of their own get `FileNotFound` in 10 of 200 seeds, a task
+can be refused by the socket it just bound, and a directory listing gives a new
+file the wrong inode in 87 of 200.
 
 ## Limits that can fail correct code
 
@@ -73,3 +74,8 @@ This runs upstream's own suites on the patched copy. They aren't part of
 To update, change the commit in `provenance.json`, run
 `scripts/import-donor.py sb2bg/marionette`, write the checksum list again and
 run both commands. A patch that no longer fits fails the build.
+
+```sh
+(cd libs/testingx/donor/marionette && find . -type f ! -name .donor | sed 's|^\./||' |
+  LC_ALL=C sort | xargs sha256sum) > libs/testingx/donor/marionette.sha256
+```

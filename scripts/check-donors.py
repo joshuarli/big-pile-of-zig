@@ -18,21 +18,32 @@ REQUIRED = (
 )
 
 
-def check_unmodified(destination: str) -> None:
-    """Compare an immutable snapshot with the SHA-256 list beside it, if any."""
+def check_unmodified(destination: str, required: bool) -> None:
+    """Compare an immutable snapshot with the SHA-256 list beside it, if any.
+
+    The importer refuses symlinks, and none may appear later. Git records only
+    whether a file is executable; the listed files aren't.
+    """
     listing = Path(destination + ".sha256")
     if not listing.is_file():
+        if required:
+            print("error\tdonor snapshot {} lacks its list {}".format(destination, listing))
         return
     expected = {}
     for line in listing.read_text(encoding="utf-8").splitlines():
         digest, _, name = line.partition("  ")
         expected[name] = digest
     root = Path(destination)
-    actual = {
-        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in root.rglob("*")
-        if path.is_file() and path.name != ".donor"
-    }
+    actual = {}
+    for path in root.rglob("*"):
+        name = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            actual[name] = "symlink"
+        elif path.is_file() and name != ".donor":
+            if path.stat().st_mode & 0o100:
+                actual[name] = "executable"
+            else:
+                actual[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     for name in sorted(expected.keys() | actual.keys()):
         if expected.get(name) != actual.get(name):
             print(
@@ -77,7 +88,7 @@ def main() -> None:
             print("donor\t{}\t{}".format(destination, license_file))
             for path in donor["included_paths"]:
                 print("include\t{}\t{}".format(destination, path))
-            check_unmodified(destination)
+            check_unmodified(destination, donor.get("immutable") is True)
 
     for root in ("libs", "tools", "support", "vendor"):
         for marker in Path(root).rglob(".donor"):
