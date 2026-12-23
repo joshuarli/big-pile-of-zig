@@ -21,7 +21,9 @@ python3 -I scripts/zxsh_endings/plant.py                       # what the small 
 the shortest script that shows it, and an exit status of 0 where XSH can't give 0 comes first. A script counts as
 different if three runs in a row are, since a busy machine can stretch a wait. What differed only at first is printed
 too: under load two equal signals can reach a script as one. `--path` prints one script and runs it. zxsh may refuse
-two things, which are counted: a `retry` in a deferred action, and `exit`, `return` or `break` in a job on two threads.
+three things in the small set: a `retry` in a deferred action, and in a job of a parallel map `exit`, `return` or
+`break`, and a loop over a command. In the other sets it may refuse whatever it doesn't support. The messages are
+printed with their numbers.
 
 A line of events names a script, and the model writes it as it follows the events. `plant.py` also has it read the
 finished script back. In `scripts/zxsh_endings`:

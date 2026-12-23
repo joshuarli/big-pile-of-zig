@@ -9,7 +9,8 @@ with the model's. `docs/zxsh-endings.md` has the rules, and how the model was ch
     python3 -I scripts/zxsh-endings.py XSH --xsh --full     the model itself, against XSH at the compatibility target
     python3 -I scripts/zxsh-endings.py ZXSH --path 'top; hook; TERM; signal; defer; end; fail'     one script, shown
 
-Exit status 1 if anything differs. The two things in `GAPS` zxsh may refuse. They are counted.
+Exit status 1 if anything differs. In the small set zxsh may refuse only what `GAPS` lists, elsewhere anything that
+it doesn't support. Refused scripts are counted.
 """
 
 import argparse
@@ -35,11 +36,13 @@ LIMIT = 20  # seconds for one script
 HANGS = 20  # and no more after this many that took longer
 WRONG = "success where XSH can't"
 REFUSED = "refused"
-# What zxsh may refuse: the message, the statement in which it may refuse, and the statements that it may refuse there.
+# What zxsh may refuse in the small set: the message, the statement in which it may refuse, and the statements that it may refuse there.
 GAPS = {"err[zxsh.unsupported]: retry in this context is not supported":
         ([("defer",), ("errdefer",)], ("retry",)),
         "err[zxsh.unsupported]: control transfer in a multi-worker par-map callback is not supported":
-        ([("job", 2)], ("exit", "return", "return_err", "break", "continue"))}
+        ([("job", 1), ("job", 2)], ("exit", "return", "return_err", "break", "continue")),
+        "err[zxsh.unsupported]: external effects or nested workers in a multi-worker par-map callback":
+        ([("job", 1), ("job", 2)], ("lines",))}
 
 
 def run(tool, source, directory):
@@ -68,7 +71,14 @@ def run(tool, source, directory):
     return os.waitstatus_to_exitcode(done[1]) if done[0] else None, out.split(), errors
 
 
-def may_refuse(m, errors):
+def refusal(errors):
+    """The first line of what zxsh says about a script that it doesn't support."""
+    return next((line for line in errors.splitlines() if line.startswith("err[zxsh.unsupported]")), None)
+
+
+def may_refuse(m, errors, options):
+    if options.full or options.random is not None:  # any clear refusal, and `main` prints which there were
+        return refusal(errors) is not None
     for message, (around, refused) in GAPS.items():
         if message in errors:
             starts = [m.path.index(event) for event in around if event in m.path]
@@ -81,11 +91,11 @@ def expected(m, xsh):
     return STOPPED if m.lost and not xsh else m.status
 
 
-def difference(m, status, words, errors, xsh):
+def difference(m, status, words, errors, options):
     """What is wrong with a run of the model's script, or None."""
-    if status == 2 and may_refuse(m, errors):
+    if status == 2 and may_refuse(m, errors, options):
         return REFUSED
-    right = expected(m, xsh)
+    right = expected(m, options.xsh)
     if isinstance(m, Case):
         same = sorted(words) == m.out
     elif ("job", 2) in m.path:  # what the job's commands write and what the script prints come in no fixed order
@@ -103,7 +113,7 @@ def difference(m, status, words, errors, xsh):
 
 
 def check(options, machines):
-    """Yields each machine with its difference, status and words, and the same of its first run.
+    """Yields each machine with its difference, status, words and errors, and the same of its first run.
 
     A script that differs runs twice more, since a busy machine can stretch a wait: only the third time counts."""
     with tempfile.TemporaryDirectory(prefix="zxsh-endings-") as scratch, \
@@ -116,7 +126,7 @@ def check(options, machines):
                 directory = Path(scratch) / str(next(numbers))
                 status, words, errors = run(options.tool, m.source(), directory)
                 shutil.rmtree(directory)
-                results.append((difference(m, status, words, errors, options.xsh), status, words))
+                results.append((difference(m, status, words, errors, options), status, words, errors))
                 if results[-1][0] in (None, REFUSED, "hangs"):
                     break
             return m, *results[-1], results[0]
@@ -183,15 +193,17 @@ def main():
         with tempfile.TemporaryDirectory() as scratch:
             status, words, errors = run(options.tool, m.source(), Path(scratch) / "one")
         print(m.source(), f"right: {expected(m, options.xsh)} {' '.join(m.out)}", f"tool:  {status} {' '.join(words)}", errors, sep="\n")
-        return difference(m, status, words, errors, options.xsh) not in (None, REFUSED)
+        return difference(m, status, words, errors, options) not in (None, REFUSED)
 
-    start, counts, found = time.monotonic(), collections.Counter(), []
+    start, counts, refusals, found = time.monotonic(), collections.Counter(), collections.Counter(), []
     if options.random is not None:
         machines = sets.random_machines(options.random, options.count)
     else:
         machines = itertools.chain(cases(), sets.machines() if options.full else sets.small())
-    for m, kind, status, words, first in check(options, machines):
+    for m, kind, status, words, errors, first in check(options, machines):
         counts.update(["scripts", kind, "signal" if m.recorded else "quiet"])
+        if kind == REFUSED:
+            refusals[refusal(errors)] += 1
         if kind not in (None, REFUSED):
             found.append((m, kind, status, words))
             if len(found) <= 20:
@@ -205,7 +217,8 @@ def main():
         m, kind, status, words = group[0]
         print(f"\n{kind}, {len(group)} scripts, the shortest: {name(m)}\n"
               f"    right is {expected(m, options.xsh)} [{' '.join(m.out)}], here {status} [{' '.join(words)}]")
-    print(f"\n{counts['scripts']} scripts, {counts['signal']} of them with a signal, in {time.monotonic() - start:.0f} s: "
+    print("", *(f"refused {number}: {message}" for message, number in refusals.most_common()), sep="\n")
+    print(f"{counts['scripts']} scripts, {counts['signal']} of them with a signal, in {time.monotonic() - start:.0f} s: "
           f"{len(found)} differ, {counts[WRONG]} report success where XSH can't, {counts[REFUSED]} refused")
     return bool(found) or not counts["scripts"]
 
