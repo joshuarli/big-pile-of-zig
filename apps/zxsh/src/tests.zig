@@ -1612,6 +1612,9 @@ test "a loop accepts grouping around a collect stage but rejects it around sort"
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
+    const grouped = try runCounted(arena, "let seen = (fs.files(p\"/proc/self/fdinfo\")?).collect()\nprint (seen.len() > 0)\n", &.{});
+    try testing.expectEqual(@as(u8, 0), grouped.status);
+    try testing.expectEqualStrings("true\n", grouped.stdout);
     const ran = try runCounted(arena, "for x in ([2, 1] |> sort |> collect()) { print $x }\n", &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("1\n2\n", ran.stdout);
@@ -21314,6 +21317,46 @@ test "fmt keeps an else that opens a pattern condition" {
     try testing.expect(refused.term == .exited and refused.term.exited != 0);
     try testing.expect(std.mem.indexOf(u8, refused.stderr, "zxsh.unsupported") != null);
     try testing.expectEqualStrings(mixed, try tmp.dir.readFileAlloc(testing.io, "mixed.xsh", arena, .limited(4096)));
+}
+
+test "fmt removes needless parentheses without changing the program" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_]struct { source: []const u8, formatted: ?[]const u8 = null }{
+        // Without the parentheses, a line break would end the statement.
+        .{ .source = "pure g() -> Int { 1 }\npure f() -> Int {\n  return (\n    g()\n  )\n}\nprint (f())\n", .formatted = "pure g() -> Int { 1 }\n\npure f() -> Int {\n  return g()\n}\n\nprint f()\n" },
+        .{ .source = "exit (\n7\n)\n", .formatted = "exit 7\n" },
+        .{ .source = "let k = {k: (\n \"v\"\n)}\nprint (k.k)\n", .formatted = "let k = {k: \"v\"}\nprint (k.k)\n" },
+        // Nor may they join two words.
+        .{ .source = "pure f() -> Int { return(1 + 2) }\nprint (f())\n", .formatted = "pure f() -> Int { return 1 + 2 }\n\nprint f()\n" },
+        .{ .source = "let a = true\nassert(a)\n", .formatted = "let a = true\nassert a\n" },
+        // A command word cannot start with a bytes literal.
+        .{ .source = "print   (b\"a\".hex())\n", .formatted = "print (b\"a\".hex())\n" },
+        .{ .source = "let r = 1\nlet d = (r )in [1]\nprint $d\n", .formatted = "let r = 1\nlet d = r in [1]\nprint $d\n" },
+        .{ .source = "let c = 3\nlet d = (c)-1\nprint $d\n", .formatted = "let c = 3\nlet d = c - 1\nprint $d\n" },
+        // `a?` and `.b()` on two lines are not `a?.b()`, except for `require`.
+        .{ .source = "proc h() [error] -> Result[Str] { Ok(\"a\") }\nproc i() [error] -> Result[Str] {\n  Ok(h()?\n    .trim())\n}\n", .formatted = "proc h() [error] -> Result[Str] { Ok(\"a\") }\n\nproc i() [error] -> Result[Str] {\n  Ok((h()?).trim())\n}\n" },
+        .{ .source = "proc h() [error] -> Result[Any] { Ok(1) }\nproc i() [error] -> Result[Int] {\n  let a: Int  = h()?.require()?\n  Ok(a)\n}\n", .formatted = "proc h() [error] -> Result[Any] { Ok(1) }\n\nproc i() [error] -> Result[Int] {\n  let a: Int = h()?.require()?\n  Ok(a)\n}\n" },
+        .{ .source = "let r = [{a: 1}]\nlet l = r |> any { .a == 1 }\nprint $l\n", .formatted = "let r = [{a: 1}]\nlet l = r |> any .a == 1\nprint $l\n" },
+        // A layout that ZXSH does not have, or that would not pass the check, leaves the file alone.
+        .{ .source = "proc h() [process, error] {\n  let h = (spawn run sleep 0 ?)\n  let _ = wait h?\n}\n\nh()\n" },
+        .{ .source = "proc h() [error, process] {\n  let a = (run.text echo hi)?\n    .trim()\n  print $a\n}\n" },
+        .{ .source = "let rows = [{name: \"a\"}]\nlet x = rows |> first .name\nprint $x\n" },
+        .{ .source = "proc f() [io] {\n  var x: Int? = 1\n  while let y = x { print $y; x = null }\n}\n\nf()\n" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "fmt", "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstderr: {s}\n", .{ case.source, ran.stderr });
+        try testing.expectEqualStrings(case.formatted orelse case.source, try tmp.dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(4096)));
+        if (case.formatted != null) try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term) else {
+            try testing.expect(ran.term == .exited and ran.term.exited != 0);
+            try testing.expect(std.mem.indexOf(u8, ran.stderr, "zxsh.unsupported") != null);
+        }
+    }
 }
 
 test "lint and fmt keep only required conversion parentheses" {
