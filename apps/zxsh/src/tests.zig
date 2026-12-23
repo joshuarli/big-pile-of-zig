@@ -26753,7 +26753,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             .source =
             \\proc f() [process, error, io, time] {
             \\  defer { let r = [1, 2, 3] |> par-map(jobs: 2) { |n| run sleep 0.05; n } |> collect(); print (r.len()) }
-            \\  run sh -c r"kill -TERM $PPID"
+            \\  run sh -c r"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &"
             \\  time.sleep(30s)
             \\}
             \\f()
@@ -26922,7 +26922,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
             \\print "went on"
             \\
             ,
-            .status = 3, .stdout = "body\n",
+            .status = 3, .stdout = "body\n", .stderr = "err",
         },
         // A signal answered in the cleanup of a job still ends the job and its parallel map.
         .{
@@ -30649,6 +30649,11 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
         .{ .body = function, .work = "run sleep 5", .stdout = "last\n" },
         .{ .body = function, .work = "time.sleep(5s)", .stdout = "last\n" },
         .{ .body = function, .work = jobs, .stdout = "last\n" },
+        // So does a parallel job's own cleanup, and the job keeps its value.
+        .{ .body = function, .work = "let _ = [1, 2] |> par-map(jobs: 2) { |n| defer { let _ = run.status sleep 5; print \"d\" }; n } |> collect()", .stdout = "d\nd\ncleaned\nlast\n" },
+        .{ .body = function, .work = "let _ = [1, 2] |> par-map(jobs: 2) { |n| defer { run sleep 5; print \"d\" }; n } |> collect()", .stdout = "last\n" },
+        // One signal, and a hook that fails: the later cleanup still runs.
+        .{ .gaps = &.{"1"}, .hook = "on term [io, process, error] { print \"hook\"; run false }\n", .body = function, .work = jobs, .stdout = "hook\nlast\n" },
         // Cleanup that asked for the status goes on with it.
         .{ .body = function, .work = "let _ = run.status sleep 5", .stdout = "cleaned\nlast\n" },
         // Two signals at once: the hook never starts. Otherwise its wait ends.

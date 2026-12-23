@@ -23324,11 +23324,20 @@ const Machine = struct {
             // waiting for this stage, so a worker gives up its item here.
             if (!self.signalEndsJob()) return;
             self.shutdown_handled = true;
+            if (pc) |offset| if (self.hasItemValue(offset)) return;
             return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "a parallel worker was canceled by a signal", .span = worker.stage.span } });
         }
         if (pc) |offset| if (self.frames.items.len == 1 and worker.completingClaim(offset)) return;
         const call_span = self.frames.items[self.frames.items.len - 1].call_span;
         return self.abandonItem(worker, if (call_span != ir.none) call_span else worker.stage.span);
+    }
+
+    /// Whether the item's cleanup has just run to its end, so that the item only
+    /// has to give its value back.
+    fn hasItemValue(self: *const Machine, pc: u32) bool {
+        if (self.frames.items.len != 1 or pc == 0 or self.stop_aborted != null) return false;
+        const code = self.p.code[self.p.functions[self.frames.items[0].func].code.start..];
+        return code[pc].op == .ret and code[pc - 1].op == .scope_leave;
     }
 
     fn abandonItem(self: *Machine, worker: *ParallelWorker, span: u32) error{Failed} {
@@ -23351,6 +23360,15 @@ const Machine = struct {
     /// worker around it is canceled with it.
     fn answerWorkerShutdown(self: *Machine, worker: *const ParallelWorker, span: u32) (Error || error{ Failed, ShutdownPending })!void {
         if (!worker.machine.shutdown_handled) return;
+        // Cleanup goes on after a signal, so there the stage ends as its items did.
+        // A hook that is due cuts it here when an item failed, or when the script
+        // had already ended well.
+        if (self.inCleanup() and self.hook_frame == null and
+            (self.pendingHook() == null or (worker.failure == null and self.decidedEntryOutcome() == null)))
+        {
+            if (self.parallel_worker != null) self.shutdown_handled = true;
+            return;
+        }
         try self.leaveForSignal(span);
         return self.failStoppedStage(span);
     }
@@ -23360,7 +23378,10 @@ const Machine = struct {
     /// the later ones follow. Returns where only the caller's failure can stop
     /// this machine.
     fn leaveForSignal(self: *Machine, span: u32) error{ShutdownPending}!void {
-        if (self.parallel_worker != null) self.shutdown_handled = true;
+        if (self.parallel_worker != null) {
+            self.shutdown_handled = true;
+            if (self.stop_aborted == null and self.inCleanup()) self.stop_aborted = stopStatus();
+        }
         if (self.endsWait()) return error.ShutdownPending;
         if (self.hook_frame != null) return;
         if (self.activeAction()) |action| {
@@ -27839,21 +27860,25 @@ const Machine = struct {
 
     /// What `run.status` gives for a command that a stop signal ended. The
     /// script stops by itself, and its cleanup that `kept` the status goes on.
-    /// In a parallel item the cleanup ends here.
-    fn canceledStatus(self: *Machine, kept: bool, target: []const u8, child: *process.Child, span: u32, signal: u8) (Error || error{ShutdownPending})!?Slot {
+    fn canceledStatus(self: *Machine, kept: bool, span: u32, signal: u8) (Error || error{ShutdownPending})!?Slot {
         if (self.parallel_worker != null) {
-            try self.leaveForSignal(span);
-            return null;
+            if (!kept or !self.inCleanup()) {
+                try self.leaveForSignal(span);
+                return null;
+            }
+            self.shutdown_handled = true;
+        } else {
+            if (!kept) return null;
+            if (self.pendingHook() != null) self.cleanup_cut = span;
+            if (self.cleanup_cut != null or self.stopsWaiting()) return error.ShutdownPending;
         }
-        if (!kept) return null;
-        if (self.pendingHook() != null) self.cleanup_cut = span;
-        if (self.cleanup_cut != null or self.stopsWaiting()) return error.ShutdownPending;
-        const term: ProcessStatus = if (child.result()) |term| switch (term) {
-            .exited => |code| .{ .exited = code },
-            .signal, .stopped => |number| .{ .signal = number },
-        } else .{ .signal = signal };
-        const slot = try self.singleStatus(target, term, null, child.status.usage);
-        return slot;
+        return try self.canceledWork(signal, span);
+    }
+
+    /// The value of a status whose command a stop signal ended. As in XSH it
+    /// can be kept, and reading it fails.
+    fn canceledWork(self: *Machine, signal: u8, span: u32) Error!Slot {
+        return self.failureValue(try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{signal}), "canceled", span);
     }
 
     /// Takes ownership of `segments` on success.
@@ -27918,7 +27943,7 @@ const Machine = struct {
             if (self.pendingHook() != null and !self.finishesWork()) {
                 // The wait has its result before the hook runs, which ends the
                 // command. A script that passes the failure on fails with it.
-                const failure = try self.failureValue(try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{shutdown.primary.load(.acquire)}), "canceled", span);
+                const failure = try self.canceledWork(shutdown.primary.load(.acquire), span);
                 return failure;
             }
             if (self.hook_frame != null) self.forwardOverdueHook();
@@ -29302,7 +29327,7 @@ const Machine = struct {
             if (stage.observation) |file| try self.notePreparationRefusal(file, stage.argv, inst.span);
         }
         // Cleanup that asked for the status goes on with it.
-        const status_kept = kind == .status and !explicit_accept and !first_flags.timeout and self.parallel_worker == null and self.activeAction() != null;
+        const status_kept = kind == .status and !explicit_accept and !first_flags.timeout and self.activeAction() != null and (self.parallel_worker == null or self.inCleanup());
         if (relay.signal != 0) {
             if (!status_kept or captured.timed_out) {
                 if (statement and self.pendingHook() != null and self.activeAction() == null) self.interrupted_work = inst.span;
@@ -29376,6 +29401,10 @@ const Machine = struct {
         if (statement) return;
         if (kind == .text or kind == .bytes) return self.storeRunCapture(&s[inst.a], kind, result_type, .none, &captured, inst.span);
         if (kind == .status) try self.host.out.writeAll(captured.stdout);
+        if (relay.signal != 0) {
+            if (self.parallel_worker != null) self.shutdown_handled = true;
+            return self.store(&s[inst.a], try self.canceledWork(relay.signal, inst.span));
+        }
         const list = try self.newList(&.{}, stages.len + @as(usize, @intFromBool(unresolved != null)));
         defer self.release(.{ .list = list });
         var usage: ?process.Usage = null;
@@ -29603,7 +29632,7 @@ const Machine = struct {
                     // Cleanup that asked for the status goes on after the hook.
                     if (status_kept and self.cleanup_cut != null) {
                         self.cleanup_cut = null;
-                        self.store(&s[inst.a], try self.singleStatus(target, .{ .signal = shutdown.primary.load(.acquire) }, null, null));
+                        self.store(&s[inst.a], try self.canceledWork(shutdown.primary.load(.acquire), inst.span));
                     }
                     if (started) |start| self.interrupted_trace = .{ .start = start, .target = try self.arena.dupe(u8, target), .span = inst.span };
                     return;
@@ -29619,7 +29648,7 @@ const Machine = struct {
                     const signal = shutdown.primary.load(.acquire);
                     _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                     if (started) |start| try self.traceCancellation(start, target, inst.span, signal);
-                    if (unchecked_status) if (try self.canceledStatus(status_kept, target, &child, inst.span, signal)) |status| return self.store(&s[inst.a], status);
+                    if (unchecked_status) if (try self.canceledStatus(status_kept, inst.span, signal)) |status| return self.store(&s[inst.a], status);
                     return self.commandCanceled(signal, inst.span);
                 }
                 if (deadline == .none or !deadlineReached(io, deadline.deadline)) continue;
@@ -29628,7 +29657,7 @@ const Machine = struct {
             if (relay.signal != 0) {
                 _ = child.killGroup(io) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                 if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
-                if (unchecked_status) if (try self.canceledStatus(status_kept, target, &child, inst.span, relay.signal)) |status| return self.store(&s[inst.a], status);
+                if (unchecked_status) if (try self.canceledStatus(status_kept, inst.span, relay.signal)) |status| return self.store(&s[inst.a], status);
                 return self.commandCanceled(relay.signal, inst.span);
             }
             if (deadlineReached(io, own)) {
@@ -29645,7 +29674,7 @@ const Machine = struct {
         };
         if (relay.signal != 0) {
             if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
-            if (unchecked_status) if (try self.canceledStatus(status_kept, target, &child, inst.span, relay.signal)) |status| return self.store(&s[inst.a], status);
+            if (unchecked_status) if (try self.canceledStatus(status_kept, inst.span, relay.signal)) |status| return self.store(&s[inst.a], status);
             return self.commandCanceled(relay.signal, inst.span);
         }
         if (child.status.isLost()) return self.lostCommand(inst.span);
