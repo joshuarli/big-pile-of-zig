@@ -21198,7 +21198,11 @@ const Machine = struct {
         var written: usize = 0;
         while (written < data.len) {
             const result = std.c.write(temp_fd, data[written..].ptr, data.len - written);
-            if (result < 0) return self.pathCodeFailure(std.posix.errno(result), path, span);
+            if (result < 0) {
+                const code = std.posix.errno(result);
+                if (code == .INTR) continue;
+                return self.pathCodeFailure(code, path, span);
+            }
             written += @intCast(result);
         }
         const synced = syncDurable(temp_fd, how.atomic);

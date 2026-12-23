@@ -30310,3 +30310,197 @@ test "a bad port or size ends the script even inside try" {
         try testing.expect(std.mem.indexOf(u8, ran.stderr, case.stderr) != null);
     }
 }
+
+test "a queue holds floats, records, lists and paths, and a work loop refuses a result that can be null" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\let values = [3.5, 1.5, 2.5]
+        \\for x in values.to_queue() |> sort |> collect() { print $x }
+        \\
+        , .stdout = "1.5\n2.5\n3.5\n" },
+        .{ .source =
+        \\type R = {n: Int, s: Str}
+        \\let q = [R(n: 1, s: "a"), R(n: 2, s: "b")].to_queue()
+        \\var total = 0
+        \\for r in q |> par-map(jobs: 2) { |r| r.n * 2 } {
+        \\  total += r
+        \\  if r == 2 { q.push(R(n: 5, s: "c")) }
+        \\}
+        \\print $total
+        \\
+        , .stdout = "16\n" },
+        .{ .source =
+        \\for l in [[1, 2], [3]].to_queue() |> par-map(jobs: 1) { |l| l.len() } { print $l }
+        \\for p in [p"/x/a", p"/x/b"].to_queue() { print ${p.name()} }
+        \\for r in [{n: 2, s: "b"}, {n: 1, s: "a"}].to_queue() |> sort-by .n |> collect() { print ${r.s} }
+        \\
+        , .stdout = "2\n1\na\nb\na\nb\n" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+    for ([_][]const u8{
+        "let l: List[Int?] = [1, null]\nfor x in l.to_queue() { print (x == null) }\n",
+        "let q = [[1].to_queue()].to_queue()\nq.push([2].to_queue())\nfor s in q { for x in s { print $x } }\n",
+        // A null result would end the work before its other items.
+        "let q = [\"1\", \"null\", \"3\"].to_queue()\nfor x in q |> par-map(jobs: 1) { |r| json.decode(r)? } { print (x == null) }\n",
+    }) |source| try expectFirstCode(arena, source, "zxsh.unsupported");
+}
+
+test "parallel jobs read data files, ask the host and write files of their own" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\p"a.json".write("{\"n\": 4}")?
+        \\p"a.toml".write("n = 5\n")?
+        \\p"a.yaml".write("n: 6\n")?
+        \\p"a.csv".write("n,m\n7,8\n")?
+        \\p"a.ini".write("[s]\nn = 9\n")?
+        \\proc f(x: Int) -> Result[Str, Error] {
+        \\  let j = json.encode(json.read(p"a.json")?)?
+        \\  let t = json.encode(toml.read(p"a.toml")?)?
+        \\  let y = json.encode(yaml.read(p"a.yaml")?)?
+        \\  let c = json.encode(csv.read(p"a.csv")?)?
+        \\  json.write(p"." / f"o{x}.json", {x: x})?
+        \\  toml.write(p"." / f"o{x}.toml", {x: x})?
+        \\  Ok(f"{x} {j} {t} {y} {c}")
+        \\}
+        \\let r = [1, 2, 3] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${r.join("\n")}
+        \\print ${p"o2.json".read_text()?} ${p"o3.toml".read_text()?}
+        \\
+        , .stdout = "1 {\"n\":4} {\"n\":5} {\"n\":6} [{\"m\":\"8\",\"n\":\"7\"}]\n2 {\"n\":4} {\"n\":5} {\"n\":6} [{\"m\":\"8\",\"n\":\"7\"}]\n3 {\"n\":4} {\"n\":5} {\"n\":6} [{\"m\":\"8\",\"n\":\"7\"}]\n{\"x\":2} x = 3\n\n" },
+        .{ .source =
+        \\p"bad.json".write("{nope")?
+        \\proc f(x: Path) -> Result[Str, Error] { json.encode(json.read(x)?) }
+        \\proc g(x: Path) -> Str { match f(x) { Ok(v) => v
+        \\ Err(e) => e.message } }
+        \\let r = [p"bad.json", p"none.json", p"."] |> par-map(jobs: 2) { |x| g(x) } |> collect()
+        \\print ${r.join("\n")}
+        \\
+        , .stdout = "expected map key\nNo such file or directory (os error 2)\nIs a directory (os error 21)\n" },
+        .{ .source =
+        \\p"x".write("one\n")?
+        \\proc f(x: Int) -> Result[Str, Error] {
+        \\  let a = fs.access(p"x", read: true)?
+        \\  fs.fsync(p"x")?
+        \\  let l = fs.path_limits(p".")?.name_max
+        \\  let u = user.by_uid(0)?.name
+        \\  let g = group.by_gid(0)?.name
+        \\  let id = unix.id()?.uid
+        \\  let h = system.hostname()? != ""
+        \\  let e = env.path_list("PATH")?.len() > 0
+        \\  let m = fs.umask()?
+        \\  Ok(f"{x} {a} {l} {u} {g} {id == user.current()?.uid} {h} {e} {m}")
+        \\}
+        \\let r = [1, 2, 3] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${r.join("\n")}
+        \\
+        , .stdout = "1 true 255 root root true true true 18\n2 true 255 root root true true true 18\n3 true 255 root root true true true 18\n" },
+        .{ .source =
+        \\proc f(x: Int) -> Result[Str, Error] {
+        \\  let t = fs.tempfile()?
+        \\  t.root.write("file", f"{x}")?
+        \\  let v = t.root.read_text("file")?
+        \\  io.write_stderr_bytes(b"")?
+        \\  Ok(v)
+        \\}
+        \\let r = [1, 2, 3] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${r.join(",")}
+        \\
+        , .stdout = "1,2,3\n" },
+        .{ .source =
+        \\p"x".write("1\n2\n")?
+        \\p"y".write("1\n3\n")?
+        \\proc f(x: Int) -> Result[Str, Error] {
+        \\  let d = diff.unified(p"x", p"y")?
+        \\  let me = process.parent_pid()? > 0
+        \\  Ok(f"{x} {d.text.split("\n").len()} {me}")
+        \\}
+        \\let r = [1, 2, 3] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${r.join("\n")}
+        \\
+        , .stdout = "1 7 true\n2 7 true\n3 7 true\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+}
+
+test "a parallel job has temporary directories of its own" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\proc f(x: Int) -> Result[Str, Error] { tempdir d { fp"{d}/a".write(f"{x}")?
+        \\ fp"{d}/a".read_text()? } }
+        \\let out = [1,2,3,4] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${out.join(",")}
+        \\
+        , .stdout = "1,2,3,4\n" },
+        .{ .source =
+        \\proc f(x: Int) -> Result[Str, Error] { tempdir d { if x == 2 { error.fail("boom")? }
+        \\ fp"{d}/a".write(f"{x}")?
+        \\ fp"{d}/a".read_text()? } }
+        \\proc all() -> Result[List[Str], Error] { [1,2,3] |> par-map(jobs: 3) { |x| f(x)? } |> collect() }
+        \\print ${match all() { Ok(v) => v.join(","), Err(e) => e.message }}
+        \\
+        , .stdout = "boom\n" },
+        .{ .source =
+        \\proc f(x: Int) -> Result[Str, Error] { tempdir d at p"work" / f"{x}" { fp"{d}/a".write(f"{x}")?
+        \\ fp"{d}/a".read_text()? } }
+        \\let out = [1,2,3,4] |> par-map(jobs: 2) { |x| f(x)? } |> collect()
+        \\print ${out.join(",")}
+        \\print ${p"work/1".exists()?} ${p"work".exists()?}
+        \\
+        , .stdout = "1,2,3,4\nfalse true\n" },
+        .{ .source =
+        \\proc f(base: Path, x: Int) -> Result[Int, Error] { tempdir d at base / f"{x}" { if x == 1 { time.sleep(200ms)
+        \\ error.fail("stop")? }
+        \\ run sleep 4
+        \\ 1 } }
+        \\proc g(base: Path) -> Result[List[Int], Error] { [1,2,3] |> par-map(jobs: 3) { |x| f(base, x)? } |> collect() }
+        \\tempdir base {
+        \\  print ${match g(base) { Ok(_) => "ok", Err(e) => e.message }}
+        \\  print ${(fs.children(base)? |> collect()).len()}
+        \\}
+        \\
+        , .stdout = "stop\n0\n" },
+        .{ .source =
+        \\proc f(x: Int) -> Result[Str, Error] { tempdir d { run sh -c f"echo {x} > {d}/o"
+        \\ fp"{d}/o".read_text()? } }
+        \\for v in [1,2,3,4,5,6] |> par-map(jobs: 3) { |x| f(x)? } { print ${v.trim()} }
+        \\
+        , .stdout = "1\n2\n3\n4\n5\n6\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+}
