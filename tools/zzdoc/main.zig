@@ -34,15 +34,17 @@ fn renderDir(io: std.Io, arena: std.mem.Allocator, environ: *const std.process.E
     defer input_dir.close(io);
 
     // The next step deletes the output directory, so it must not hold the sources.
-    const input_real = try cwd.realPathFileAlloc(io, input_path, arena);
+    // Sources may be symlinks, so each one's own location counts too.
     const output_real: ?[]const u8 = cwd.realPathFileAlloc(io, output_path, arena) catch |err| switch (err) {
         error.FileNotFound => null,
         else => return err,
     };
     if (output_real) |output| {
-        if (contains(output, input_real)) {
-            std.log.err("{s}: the output directory holds the input directory", .{output_path});
-            return error.OutputHoldsInput;
+        try refuseHolding(output, try cwd.realPathFileAlloc(io, input_path, arena));
+        var sources = input_dir.iterate();
+        while (try sources.next(io)) |entry| {
+            if (!std.mem.eql(u8, std.fs.path.extension(entry.name), ".scd")) continue;
+            try refuseHolding(output, try input_dir.realPathFileAlloc(io, entry.name, arena));
         }
     }
 
@@ -79,6 +81,12 @@ fn renderDir(io: std.Io, arena: std.mem.Allocator, environ: *const std.process.E
 
         try zzdoc.generate(io, arena, environ, &dst_writer.interface, &src_reader.interface);
     }
+}
+
+fn refuseHolding(output: []const u8, source: []const u8) !void {
+    if (!contains(output, source)) return;
+    std.log.err("{s}: the output directory holds {s}", .{ output, source });
+    return error.OutputHoldsSource;
 }
 
 /// Whether the resolved path `outer` is `inner` or one of its parents.

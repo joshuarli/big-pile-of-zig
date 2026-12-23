@@ -376,6 +376,12 @@ const Parser = struct {
                     switch (ch) {
                         '\\' => try self.writer.writeAll("\\e"),
                         '`' => try self.writer.writeAll("\\`"),
+                        '\n' => {
+                            try self.writer.writeByte('\n');
+                            last = '\n';
+                            i = 0;
+                            continue;
+                        },
                         else => {
                             if (i == 0 and (ch == '.' or ch == '\'')) try self.writer.writeAll("\\&");
                             try self.writer.writeByte(ch);
@@ -385,9 +391,8 @@ const Parser = struct {
                 '*' => try self.parseFormat(.bold),
                 '_' => {
                     next = self.getCh() orelse {
-                        if (self.format.underline or !isAlnum(last)) {
-                            return self.parseFormat(.underline);
-                        }
+                        // Nothing follows for a new underline to apply to.
+                        if (self.format.underline) return self.parseFormat(.underline);
                         return self.writer.writeByte('_');
                     };
                     if (!isAlnum(last) or (self.format.underline and !isAlnum(next))) {
@@ -1487,6 +1492,7 @@ test "tables: the last row needs every column" {
 test "text: keeps formatting and plus signs at the end of the source" {
     try expectGenerated(page_header ++ "\\fIfoo\\fR", "t(1)\n" ++ "_foo_");
     try expectGenerated(page_header ++ "foo_", "t(1)\n" ++ "foo_");
+    try expectGenerated(page_header ++ "x _", "t(1)\n" ++ "x _");
     try expectGenerated(page_header ++ "foo+", "t(1)\n" ++ "foo+");
     try expectGenerated(page_header ++ "foo++", "t(1)\n" ++ "foo++");
 }
@@ -1495,6 +1501,8 @@ test "text: never writes a roff request from the source" {
     try expectGenerated(page_header ++ "foo\n.br\n\\&.\\&SH bar\n", "t(1)\n" ++ "foo++\n.SH bar\n");
     try expectGenerated(page_header ++ "foo\n.br\n\\&'\\&SH\n", "t(1)\n" ++ "foo++\n'SH\n");
     try expectGenerated(page_header ++ "\\&.SH bar\n", "t(1)\n" ++ "\\.SH bar\n");
+    try expectGenerated(page_header ++ "foo\n\\&.SH bar\n", "t(1)\n" ++ "foo\\\n\\.SH bar\n");
+    try expectGenerated(page_header ++ "foo\n\\&.\\&SH bar\n", "t(1)\n" ++ "foo\\\n.SH bar\n");
     try expectGenerated(page_header ++ ".nf\n.RS 4\n\\&.SH\n.fi\n.RE\n", "t(1)\n" ++ "```\n\\.SH\n```\n");
 }
 
