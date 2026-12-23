@@ -276,7 +276,6 @@ pub const Builtin = enum {
     process_wait_timeout,
     process_wait_any,
     process_wait_ready,
-    process_list,
     status_ok,
     status_kind,
     status_segments,
@@ -20982,7 +20981,6 @@ const Checker = struct {
             .{ "wait_timeout", .process_wait_timeout },
             .{ "wait_any", .process_wait_any },
             .{ "wait_ready", .process_wait_ready },
-            .{ "list", .process_list },
         };
         for (names) |entry| if (std.mem.eql(u8, name, entry[0])) return entry[1];
         return null;
@@ -21023,10 +21021,6 @@ const Checker = struct {
                 try self.checkArgAs(m.args[0], try self.facts.table.list(self.arena, .process_handle));
                 const finished = (try self.facts.table.record(self.arena, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } })).?;
                 break :blk if (builtin == .process_wait_any) finished else try self.facts.table.list(self.arena, finished);
-            },
-            .process_list => blk: {
-                if (m.args.len != 0 or m.named.len != 0) return self.unsupportedTypeExpr(e, what);
-                break :blk try self.facts.table.list(self.arena, try processRowType(self));
             },
             else => unreachable,
         };
@@ -21094,38 +21088,6 @@ const Checker = struct {
             .label = try self.diags.fmt("{s} has no field `{s}`", .{ receiver, name }),
         });
         return .poison;
-    }
-
-    fn processRowType(self: *Checker) error{OutOfMemory}!Type {
-        const count = try self.facts.table.optional(self.arena, .int);
-        return (try self.facts.table.record(self.arena, &.{
-            .{ .name = "argv", .ty = .str },
-            .{ .name = "argv0", .ty = .str },
-            .{ .name = "command", .ty = .str },
-            .{ .name = "cpu_ticks", .ty = count },
-            .{ .name = "nice", .ty = count },
-            .{ .name = "parent_pid", .ty = .int },
-            .{ .name = "pgrp", .ty = count },
-            .{ .name = "pid", .ty = .int },
-            .{ .name = "priority", .ty = count },
-            .{ .name = "processor", .ty = count },
-            .{ .name = "rss_bytes", .ty = count },
-            .{ .name = "runtime_seconds", .ty = .int },
-            .{ .name = "session", .ty = count },
-            .{ .name = "start_ticks", .ty = count },
-            .{ .name = "start_time", .ty = .str },
-            .{ .name = "start_time_ms", .ty = .int },
-            .{ .name = "status", .ty = .str },
-            .{ .name = "system_ticks", .ty = count },
-            .{ .name = "thread_count", .ty = count },
-            .{ .name = "ticks_per_second", .ty = count },
-            .{ .name = "tty", .ty = try self.facts.table.optional(self.arena, .str) },
-            .{ .name = "tty_number", .ty = count },
-            .{ .name = "uid", .ty = .int },
-            .{ .name = "user", .ty = .str },
-            .{ .name = "user_ticks", .ty = count },
-            .{ .name = "vsize_bytes", .ty = count },
-        })).?;
     }
 
     /// The type of an archive source named by a local Stream[Bytes] binding,
@@ -24207,11 +24169,11 @@ const Checker = struct {
             (branch.continuation and branch.pattern == .present and self.isResultType(subject));
         if (self.facts.table.desc(item) == .stream) {
             const source = unparen(branch.value);
-            // Thread and port cursors retain no live handles between pulls. A
+            // Process, thread and port cursors retain no live handles between pulls. A
             // local capture uses the same result extraction in a value arm.
             if (!result_binding or branch.name == null or self.ctx.func == null or !self.isHostStreamResult(source) or
                 (position != .statement and switch (self.hostStreamCall(source) orelse .fs_files) {
-                    .process_threads, .process_port, .process_ports => false,
+                    .process_list, .process_threads, .process_port, .process_ports => false,
                     else => true,
                 }))
                 return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
