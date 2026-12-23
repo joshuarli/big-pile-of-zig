@@ -610,8 +610,9 @@ pub const shutdown = struct {
 const Relay = struct {
     hook_owner: ?*Machine = null,
     /// The parallel worker that waits. Its child ends as a canceled one does
-    /// once the stage has stopped.
+    /// once the stage has stopped, unless the wait itself looks for that.
     worker: ?*const ParallelWorker = null,
+    follows_stage: bool = true,
     abandoned: bool = false,
     io: std.Io,
     signal: u8 = 0,
@@ -633,8 +634,9 @@ const Relay = struct {
         const self: *Relay = @ptrCast(@alignCast(context));
         if (self.killed) return;
         const first = shutdown.primary.load(.acquire);
-        if (first == 0) {
+        if (if (self.worker) |worker| !worker.signalEndsCommand() else first == 0) {
             const worker = self.worker orelse return;
+            if (!self.follows_stage) return;
             if (!self.abandoned) {
                 if (!worker.stopped()) return;
                 self.abandoned = true;
@@ -662,6 +664,17 @@ const Relay = struct {
         if (escalated or std.Io.Clock.Timestamp.untilNow(self.kill_at, self.io).raw.nanoseconds >= 0) {
             status.sendGroupKill();
             self.killed = true;
+        }
+    }
+
+    /// Ends what a canceled capture left in its group. The leader can exit on
+    /// the signal while a process it started ignores it.
+    fn finishGroup(self: *Relay, status: *process.Status) void {
+        const pgid = status.pgid orelse return;
+        if (self.killed or (self.signal == 0 and !self.abandoned)) return;
+        while (std.posix.system.kill(-pgid, @enumFromInt(0)) == 0) {
+            if (shutdown.escalated() or std.Io.Clock.Timestamp.untilNow(self.kill_at, self.io).raw.nanoseconds >= 0) return status.sendGroupKill();
+            std.Io.sleep(self.io, .fromMilliseconds(5), .awake) catch return status.sendGroupKill();
         }
     }
 };
@@ -2056,6 +2069,12 @@ const Failure = union(enum) {
     rendered: []const u8,
     cli_stop: CliStop,
 
+    /// Whether a parallel stage failed only because a signal stopped it.
+    fn stopsWithWorker(self: Failure) bool {
+        if (self != .worker_fault or self.worker_fault.failure != .runtime_error) return false;
+        return std.mem.eql(u8, self.worker_fault.failure.runtime_error.kind, "canceled");
+    }
+
     const Command = union(enum) {
         exited: u32,
         signal: u8,
@@ -2084,10 +2103,28 @@ const WorkerFault = struct {
     /// The program source belongs to the parent for the duration of the run.
     source: Source,
     crossed_call: bool,
+    in_action: bool,
     call_span: u32,
     assertion_body: []const u8 = "",
     overflow_calls: []const u32 = &.{},
     identity: []const u8,
+
+    /// Whether the message names the item. XSH attributes a failure to it only
+    /// inside a called function or a deferred action of the callback.
+    fn namesItem(self: WorkerFault) bool {
+        return self.crossed_call or self.in_action;
+    }
+
+    /// Whether the callback itself ended with this failure, as a `return` would
+    /// end it. XSH then keeps what the workers printed, and drops it after a
+    /// runtime error or a failure inside a called function.
+    fn leavesCallback(self: WorkerFault) bool {
+        if (self.namesItem()) return false;
+        return switch (self.failure) {
+            .command, .process, .stream_exit, .assertion, .expectation, .propagated, .result_failure => true,
+            else => false,
+        };
+    }
 
     fn copy(self: WorkerFault, arena: std.mem.Allocator) error{OutOfMemory}!*const WorkerFault {
         const fault = try arena.create(WorkerFault);
@@ -2657,7 +2694,7 @@ test "a claimed worker delayed past another failure stops at the first interrupt
         var results = [_]Slot{ .none, .none };
         var stage: ParallelStage = .{
             .parent = &parent, .slots = &.{}, .input = &.{ .{ .int = 0 }, .{ .int = 0 } },
-            .output = &results, .function = inst.d, .span = inst.span,
+            .output = &results, .function = inst.d, .span = inst.span, .outer = null, .stops_on_signal = false, .signal_answered = false,
         };
         try testing.expectEqual(@as(?usize, 0), stage.stop.claim(2));
         try testing.expectEqual(@as(?usize, 1), stage.stop.claim(2));
@@ -2732,7 +2769,7 @@ test "archive checkpoints retain worker stop and inherited deadline through clea
             .source = try Source.init(memory, "archive.xsh", ""), .args = &.{}, .executable = "zxsh",
         },
     };
-    var stage: ParallelStage = .{ .parent = &machine, .slots = &.{}, .input = &.{}, .output = &.{}, .function = 0, .span = 0 };
+    var stage: ParallelStage = .{ .parent = &machine, .slots = &.{}, .input = &.{}, .output = &.{}, .function = 0, .span = 0, .outer = null, .stops_on_signal = false, .signal_answered = false };
     var worker: ParallelWorker = .{ .stage = &stage, .machine = machine, .arena = .init(memory), .environment = .{ .base = &env } };
     defer worker.arena.deinit();
     worker.machine.parallel_worker = &worker;
@@ -2786,9 +2823,16 @@ const ParallelStage = struct {
     output: []Slot,
     function: u32,
     span: u32,
+    /// The worker that started this stage, whose own stage stops this one too.
+    /// None where that worker had already been stopped: what its cleanup starts
+    /// runs to its end.
+    outer: ?*const ParallelWorker,
     /// A stop signal cancels the workers. Off in the cleanup and the hooks that
     /// answer one.
-    stops_on_signal: bool = false,
+    stops_on_signal: bool,
+    /// The signal was answered before this stage started, or can no longer
+    /// change how the script ended, so only a second one ends its commands.
+    signal_answered: bool,
     stop: ParallelStop = .{},
 };
 
@@ -2811,13 +2855,23 @@ const ParallelWorker = struct {
         return @intCast(code.len);
     }
 
-    /// Whether this worker's stage, or one around it, has stopped.
+    /// Whether this worker must still give up its item because its stage, or
+    /// one around it, has stopped. It is told once, as XSH does, so the cleanup
+    /// that follows runs to its end.
     fn stopped(self: *const ParallelWorker) bool {
+        if (self.canceled) return false;
         var worker = self;
         while (true) {
             if (worker.stage.stop.canceled.load(.acquire)) return true;
-            worker = worker.stage.parent.parallel_worker orelse return false;
+            worker = worker.stage.outer orelse return false;
         }
+    }
+
+    /// Whether a stop signal ends the command this worker waits for. Work that
+    /// follows an answered signal ends only on a second one.
+    fn signalEndsCommand(self: *const ParallelWorker) bool {
+        if (!shutdown.requested()) return false;
+        return shutdown.escalated() or !(self.stage.signal_answered or self.machine.shutdown_handled);
     }
 
     fn completingClaim(self: *ParallelWorker, pc: u32) bool {
@@ -2956,6 +3010,13 @@ const WorkList = struct {
             work.ready.signal(io);
         }
 
+        /// XSH prints what an item that the loop no longer waits for wrote. A
+        /// closed output shows at the script's own next write.
+        fn keepOutput(item: *Item, parent: *Machine) void {
+            parent.host.out.writeAll(item.worker.output.written()) catch return;
+            parent.host.err.writeAll(item.worker.diagnostics.written()) catch return;
+        }
+
         fn destroy(item: *Item, parent: *Machine) void {
             const worker = &item.worker;
             worker.machine.release(item.output[0]);
@@ -3004,7 +3065,7 @@ const WorkList = struct {
         for (parent.p.extra[captures.start + 1..captures.end()]) |slot| saved[slot] = try snapshot.captureForWork(parent, slots[slot], span);
         const source = try arena.alloc(Slot, 1);
         source[0] = try snapshot.captureForWork(parent, input, span);
-        item.stage = .{ .parent = snapshot, .slots = saved, .input = source, .output = &item.output, .function = work.function, .span = span, .first_index = work.dispatched, .stops_on_signal = parent.workersStopOnSignal() };
+        item.stage = .{ .parent = snapshot, .slots = saved, .input = source, .output = &item.output, .function = work.function, .span = span, .first_index = work.dispatched, .outer = parent.workerAroundStage(), .stops_on_signal = parent.workersStopOnSignal(), .signal_answered = parent.answeredSignal() };
         item.thread = std.Thread.spawn(.{}, Item.run, .{item}) catch |err| {
             const message = try std.fmt.allocPrint(parent.arena, "could not start a par-map worker: {s}", .{@errorName(err)});
             return parent.fail(.{ .runtime_error = .{ .kind = "stream-jobs", .message = message, .span = span } });
@@ -3029,6 +3090,7 @@ const WorkList = struct {
         for (work.running.items) |item| item.stage.stop.canceled.store(true, .release);
         for (work.running.items) |item| {
             item.thread.join();
+            item.keepOutput(parent);
             item.destroy(parent);
         }
         work.running.deinit(parent.heap);
@@ -4444,6 +4506,10 @@ const Machine = struct {
         for (workers) |*worker| try self.host.err.writeAll(worker.diagnostics.written());
     }
 
+    fn failStoppedStage(self: *Machine, span: u32) error{Failed} {
+        return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "a parallel stage was stopped before its items ended", .span = span } });
+    }
+
     fn inherits(self: *const Machine, owner: *const Machine) bool {
         var machine: ?*const Machine = self;
         while (machine) |current| : (machine = if (current.parallel_worker) |worker| worker.stage.parent else null) {
@@ -4498,7 +4564,11 @@ const Machine = struct {
         const item = work.take();
         defer item.destroy(self);
         const worker = &item.worker;
+        try self.host.out.writeAll(worker.output.written());
+        try self.host.err.writeAll(worker.diagnostics.written());
         try self.checkWithin();
+        try self.checkWorkerStop();
+        if (worker.canceled) return self.failStoppedStage(inst.span);
         if (worker.failure) |err| {
             try self.answerWorkerShutdown(worker);
             if (err != error.Failed) return err;
@@ -4509,8 +4579,6 @@ const Machine = struct {
             if (failure == .null_unwrapped) return self.fail(failure);
             return self.fail(.{ .worker_fault = try failure.worker_fault.copy(self.arena) });
         }
-        try self.host.out.writeAll(worker.output.written());
-        try self.host.err.writeAll(worker.diagnostics.written());
         self.exporting = true;
         defer self.exporting = false;
         if (worker.control) |value| return .{ .returned = .{ .value = try self.transferSlot(value, inst.span), .propagated = worker.propagated } };
@@ -4595,7 +4663,7 @@ const Machine = struct {
         const output = try self.heap.alloc(Slot, input.len);
         defer self.heap.free(output);
         @memset(output, .none);
-        var stage: ParallelStage = .{ .parent = self, .slots = slots, .input = input, .output = output, .function = inst.d, .span = inst.span, .stops_on_signal = self.workersStopOnSignal() };
+        var stage: ParallelStage = .{ .parent = self, .slots = slots, .input = input, .output = output, .function = inst.d, .span = inst.span, .outer = self.workerAroundStage(), .stops_on_signal = self.workersStopOnSignal(), .signal_answered = self.answeredSignal() };
         if (self.host.trace) |trace| {
             const buffer = try self.heap.alloc(?ParallelStage.Job, @min(input.len, trace.limit));
             @memset(buffer, null);
@@ -4643,7 +4711,6 @@ const Machine = struct {
             return self.fail(.{ .runtime_error = .{ .kind = "stream-jobs", .message = message, .span = inst.span } });
         }
         try self.checkWithin();
-        // Workers that stopped with a stage around this one left no output.
         try self.checkWorkerStop();
         const shared_resources = self.shares_resources;
         self.shares_resources = count == 1;
@@ -4672,12 +4739,16 @@ const Machine = struct {
             switch (worker.failure orelse continue) {
                 error.Failed => {
                     const failure = worker.machine.failure.?;
-                    if (failure == .dynamic_unsupported or failure == .null_unwrapped) return self.fail(failure);
+                    if (failure == .dynamic_unsupported or failure == .null_unwrapped) return self.fail(try WorkerFault.copyFailure(failure, self.arena));
+                    if (failure.worker_fault.leavesCallback()) try adoptWorkerOutput(self, workers);
                     return self.fail(.{ .worker_fault = try failure.worker_fault.copy(self.arena) });
                 },
                 else => |err| return err,
             }
         }
+        // A stopped worker left its output empty. Its stop has a cause that
+        // ended this stage above, so an empty slot never becomes a value.
+        for (workers) |*worker| if (worker.canceled) return self.failStoppedStage(inst.span);
         for (output) |value| result.items.appendAssumeCapacity(try self.transferSlot(value, inst.span));
         try adoptWorkerOutput(self, workers);
         return .{ .list = result };
@@ -7808,7 +7879,7 @@ const Machine = struct {
             .adapter_error => |failure| self.cleanupDiagnostic(worker, failure.kind, failure.message, failure.span),
             .assertion => |assertion| blk: {
                 const body = if (worker) |fault| fault.assertion_body else try self.assertionBody(self.arena, assertion.info);
-                const context = if (worker) |fault| if (fault.crossed_call) fault else null else null;
+                const context = if (worker) |fault| if (fault.namesItem()) fault else null else null;
                 break :blk self.cleanupDiagnostic(context, "AssertionError.Failed", std.mem.trimEnd(u8, body, "\n"), assertion.span);
             },
             .command => |failure| blk: {
@@ -10765,7 +10836,7 @@ const Machine = struct {
     }
 
     fn checkNetWait(self: *Machine, span: u32) error{ Failed, WithinExpired, ShutdownPending }!void {
-        if (self.parallel_worker != null and shutdown.requested() and !self.shutdown_handled and !self.inCleanup() and !self.unwindingDeadline()) {
+        if (self.signalEndsJob()) {
             self.shutdown_handled = true;
             return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "network work was canceled by a signal", .span = span } });
         }
@@ -19438,7 +19509,8 @@ const Machine = struct {
             .failure = try WorkerFault.copyFailure(primary, self.arena),
             .item = worker.stage.first_index + worker.index,
             .source = self.host.source,
-            .crossed_call = self.crossedFailureCall(primary) or self.activeAction() != null,
+            .crossed_call = self.crossedFailureCall(primary),
+            .in_action = self.activeAction() != null,
             .call_span = self.frames.items[self.frames.items.len - 1].call_span,
             .identity = identity,
         };
@@ -19456,16 +19528,20 @@ const Machine = struct {
     }
 
     fn recoverWorkerFailure(self: *Machine, fault: *const WorkerFault, base: usize) error{OutOfMemory}!?RecoverableError {
-        return switch (fault.failure) {
-            .command => |command| blk: {
-                var summary = try self.commandSummary(command.argv, command.kind);
-                summary.payload_span = command.span;
-                break :blk summary;
+        var captured: RecoverableError = switch (fault.failure) {
+            // XSH names the item in every caught failure but a command's.
+            .command, .process, .stream_exit => return try self.captureProcessFailure(fault.failure, base),
+            .propagated => |failure| switch (failure.kind) {
+                .ordinary => |kind| try self.captureOrdinary(kind, failure.message, base),
+                .runtime => |label| .{ .detail = .fromText(try self.contextMessage(failure.message, base)), .label = label },
             },
+            .result_failure => |failure| try self.recoverableResultFailure(failure, base),
             .assertion => try self.captureOrdinary(.assertion_failed, std.mem.trimEnd(u8, fault.assertion_body, "\n"), base),
             .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
-            else => null,
+            else => return null,
         };
+        if (fault.namesItem()) captured.detail = .fromText(self.workerMessage(fault, (try captured.detail.display(self.arena)).bytes) catch return error.OutOfMemory);
+        return captured;
     }
 
     fn captureProcessFailure(self: *Machine, failure: Failure, base: usize) error{OutOfMemory}!RecoverableError {
@@ -19547,7 +19623,7 @@ const Machine = struct {
             else => null,
         };
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
-        const rendered = if (worker == null and primary != .worker_fault)
+        const rendered = if (worker == null)
             if (primary == .result_failure and entry_defer_span != null)
                 try self.renderEntryDeferFailure(primary.result_failure, entry_defer_span.?)
             else
@@ -19608,7 +19684,8 @@ const Machine = struct {
             break :observer null;
         };
         const observed_error: ?RecoverableError = if (observer) |base| switch (primary) {
-            .worker_fault => |fault| try self.recoverWorkerFailure(fault, base),
+            // A plain call inside the item has no Result for the caller to observe.
+            .worker_fault => |fault| if (fault.crossed_call) null else try self.recoverWorkerFailure(fault, base),
             .command, .process, .stream_exit => if (self.returnsResult(self.frames.items[self.frames.items.len - 1]))
                 if (recovery == observer) recoverable else try self.captureProcessFailure(primary, base)
             else
@@ -21521,7 +21598,7 @@ const Machine = struct {
 
         fn check(self: *ArchiveCheckpoint) Stop!void {
             const machine = self.machine;
-            if (machine.parallel_worker != null and shutdown.requested() and !machine.shutdown_handled and !machine.inCleanup() and !machine.unwindingDeadline()) {
+            if (machine.signalEndsJob()) {
                 machine.shutdown_handled = true;
                 return machine.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "archive extraction was canceled by a signal", .span = self.span } });
             }
@@ -22700,7 +22777,7 @@ const Machine = struct {
                 },
                 error.Failed => {
                     // The next instruction stops for the second signal instead.
-                    const command = if (self.failure) |failure| failure == .command or failure == .process else false;
+                    const command = if (self.failure) |failure| failure == .command or failure == .process or failure.stopsWithWorker() else false;
                     if (self.secondSignalPending() or (command and self.stopsWaiting())) {
                         if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
                         self.failure = null;
@@ -22919,11 +22996,10 @@ const Machine = struct {
 
     fn checkWorkerStopAt(self: *Machine, pc: ?u32) error{Failed}!void {
         const worker = self.parallel_worker orelse return;
-        if (worker.canceled) return;
         if (!worker.stopped()) {
             // Only the script's own machine answers a stop signal, and it may be
             // waiting for this stage, so a worker gives up its item here.
-            if (!worker.stage.stops_on_signal or !shutdown.requested() or self.shutdown_handled or self.inCleanup() or self.unwindingDeadline()) return;
+            if (!self.signalEndsJob()) return;
             self.shutdown_handled = true;
             return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "a parallel worker was canceled by a signal", .span = worker.stage.span } });
         }
@@ -22937,12 +23013,37 @@ const Machine = struct {
         return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = span } });
     }
 
+    /// Whether a stop signal ends this worker's item. The first one does not
+    /// while the item cleans up or where it was already answered. A second one
+    /// always does.
+    fn signalEndsJob(self: *const Machine) bool {
+        const worker = self.parallel_worker orelse return false;
+        if (!shutdown.requested() or self.shutdown_handled) return false;
+        return shutdown.escalated() or (worker.stage.stops_on_signal and !self.inCleanup() and !self.unwindingDeadline());
+    }
+
     /// The script's own machine answers the stop signal that canceled `worker`.
     /// A worker around it is canceled with it.
     fn answerWorkerShutdown(self: *Machine, worker: *const ParallelWorker) error{ShutdownPending}!void {
-        if (!worker.machine.shutdown_handled or !worker.stage.stops_on_signal) return;
+        if (!worker.machine.shutdown_handled) return;
+        // The hook or the cleanup that waited for the worker ends too.
+        if (shutdown.escalated() and self.inCleanup()) self.shutdown_handled = true;
+        if (!worker.stage.stops_on_signal) return;
         if (self.parallel_worker != null) self.shutdown_handled = true;
         if (self.shutdownRequested()) return error.ShutdownPending;
+    }
+
+    /// The worker whose stop also stops the stage this machine starts now.
+    fn workerAroundStage(self: *const Machine) ?*const ParallelWorker {
+        const worker = self.parallel_worker orelse return null;
+        return if (worker.canceled) null else worker;
+    }
+
+    /// Whether what this machine starts now follows an answered stop signal, or
+    /// the end of a script whose outcome no signal changes any more.
+    fn answeredSignal(self: *const Machine) bool {
+        if (self.shutdown_handled or self.hook_frame != null) return true;
+        return if (self.parallel_worker) |worker| worker.stage.signal_answered else self.decidedEntryOutcome() != null;
     }
 
     /// The machine that holds the globals this one reads: its own, or those
@@ -23039,6 +23140,8 @@ const Machine = struct {
 
     fn reportEscalation(self: *Machine) Error!void {
         self.hook_escalated = true;
+        // The script's own machine says so for its workers.
+        if (self.parallel_worker != null) return;
         const primary = ir.hookSignalFromNumber(shutdown.primary.load(.acquire)) orelse return;
         const second = ir.hookSignalFromNumber(shutdown.escalation.load(.acquire)) orelse return;
         try self.host.err.print("signal {s} escalated cleanup after {s}\n", .{ ir.hookSignalName(second), ir.hookSignalName(primary) });
@@ -23511,6 +23614,7 @@ const Machine = struct {
                         if (inst.span != ir.none) {
                             defer self.release(.{ .result_fail = failure });
                             const propagated = try self.propagatedFailure(failure, inst.span, null);
+                            if (f.worker_fatal == .proc) propagated.payload_span = inst.span;
                             self.parallel_worker.?.transferred = true;
                             self.parallel_worker.?.propagated = true;
                             return self.returnPropagatedResult(propagated, frame.cleanup_base);
@@ -24662,7 +24766,7 @@ const Machine = struct {
                         const call: ?ResultCall = if (returns_result and !returns_text and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         if (prior.plan_shutdown and self.parallel_worker == null and (self.pendingHook() == null or shutdown.escalated())) self.failForShutdown();
                         const failure = try self.propagatedFailure(prior, inst.span, call);
-                        if (inst.op == .result_unwrap and (inst.d == ir.fatal_propagation or (worker_transfer and f.worker_fatal)) and failure.payload_span == null)
+                        if (inst.op == .result_unwrap and (inst.d == ir.fatal_propagation or (worker_transfer and f.worker_fatal == .pure)) and failure.payload_span == null)
                             failure.payload_span = inst.span + 1;
                         self.tracePropagation(failure, inst.span, if (frame.recovery) |recovery| recovery.cleanup_base else frame.cleanup_base) catch |err| {
                             self.release(.{ .result_fail = failure });
@@ -27410,7 +27514,7 @@ const Machine = struct {
             try self.checkWithin();
             try self.checkTestDeadline();
             try self.checkWorkerStop();
-            if (!self.shutdown_handled) Relay.relay(&handle.relay, child.status);
+            if (if (self.parallel_worker) |worker| worker.signalEndsCommand() else !self.shutdown_handled) Relay.relay(&handle.relay, child.status);
             if (self.pumpSpawnInput(handle)) |code| {
                 const failure = try self.spawnInputFailure(handle, code, span);
                 return failure;
@@ -29032,7 +29136,7 @@ const Machine = struct {
         const scope_first = if (scope) |active| prior == .none or active.when.compare(.lte, prior.deadline) else false;
         // Uncaptured, the loop below sees the stage stop. A child that failed by
         // itself just before keeps its own failure there.
-        var relay: Relay = .{ .io = io, .hook_owner = self, .worker = if (capturing or stdin_bytes != null) self.parallel_worker else null };
+        var relay: Relay = .{ .io = io, .hook_owner = self, .worker = self.parallel_worker, .follows_stage = capturing or stdin_bytes != null };
         var captured: ?process.Output = null;
         defer if (captured) |*output| output.deinit(self.heap);
         const term: process.Term = if (capturing or stdin_bytes != null) term: {
@@ -29053,6 +29157,7 @@ const Machine = struct {
                 return self.commandFailed(.{ .spawn = err }, argv, inst.span);
             };
             const output = captured.?;
+            relay.finishGroup(child.status);
             if (relay.abandoned) return self.abandonItem(self.parallel_worker.?, inst.span);
             if (relay.signal != 0 and !(scope_first and output.timed_out)) {
                 if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
@@ -29083,8 +29188,8 @@ const Machine = struct {
                     _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                     return self.abandonItem(worker, inst.span);
                 }
-                const signal = shutdown.primary.load(.acquire);
-                if (signal != 0) {
+                if (worker.signalEndsCommand()) {
+                    const signal = shutdown.primary.load(.acquire);
                     _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                     if (started) |start| try self.traceCancellation(start, target, inst.span, signal);
                     if (unchecked_status) return;
@@ -29666,7 +29771,7 @@ const Machine = struct {
             if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) return error.ShutdownPending;
         } else if (self.stopsWaiting()) return error.ShutdownPending;
         const lines = cursor.source.process_lines;
-        if (!self.shutdown_handled) Relay.relay(&lines.relay, lines.child.?.status);
+        if (if (self.parallel_worker) |worker| worker.signalEndsCommand() else !self.shutdown_handled) Relay.relay(&lines.relay, lines.child.?.status);
         return @intCast(@min(10, @divTrunc(remaining + std.time.ns_per_ms - 1, std.time.ns_per_ms)));
     }
 
@@ -30005,7 +30110,8 @@ const Machine = struct {
 
     fn reportFailure(self: *Machine, w: *std.Io.Writer, failure: Failure, worker: ?*const WorkerFault) Error!void {
         const source = if (worker) |fault| fault.source else self.host.source;
-        const crossed = if (worker) |fault| fault.crossed_call else self.crossedFailureCall(failure);
+        const item = if (worker) |fault| if (fault.namesItem()) fault else null else null;
+        const crossed = item != null or self.crossedFailureCall(failure);
         var call_path = false;
         var span: u32 = undefined;
         switch (failure) {
@@ -30196,7 +30302,7 @@ const Machine = struct {
             },
             .assertion => |a| {
                 const body = if (worker) |fault| fault.assertion_body else try self.assertionBody(self.arena, a.info);
-                if (crossed and worker != null) {
+                if (item != null) {
                     try self.reportRuntimeError(w, worker, "AssertionError.Failed", std.mem.trimEnd(u8, body, "\n"), a.span);
                 } else {
                     const trimmed = std.mem.trimEnd(u8, body, "\n");
@@ -30229,15 +30335,16 @@ const Machine = struct {
                     // Entry defers report their own diagnostic during cleanup.
                     // Only a propagated failure reaches the script boundary.
                     if (worker == null and self.entryDeferSpan() == null) self.diagnostic = try self.traceDiagnostic(c.span, summary.label.?, summary.detail.text.bytes);
-                    try diag.render(w, source, .{ .code = "runtime.error", .message = summary.detail.text.bytes, .span = self.p.spans[c.span], .label = "" });
+                    try diag.render(w, source, .{ .code = "runtime.error", .message = try self.workerMessage(item, summary.detail.text.bytes), .span = self.p.spans[c.span], .label = "" });
                 }
+                const stage = try self.workerMessage(item, "");
                 switch (c.kind) {
-                    .exited => |code| try w.print("err: `{s}` exited {d}\n", .{ name, code }),
-                    .signal => |signal| try w.print("err: signal: `{s}` was terminated by signal {d}\n", .{ name, signal }),
-                    .not_found => try w.print("err: not-found: `{s}` failed to execute: {s}\n", .{ name, try executableNotFound(self.arena, name) }),
-                    .exec_format => try w.print("err: exec-format: `{s}` failed to execute: executable format error\n", .{name}),
-                    .not_executable => |reason| try w.print("err: not-executable: `{s}` failed to execute: {s}\n", .{ name, reason.message() }),
-                    .spawn => |err| try w.print("err: spawn: `{s}` failed to execute: {s}\n", .{ name, @errorName(err) }),
+                    .exited => |code| try w.print("err: {s}`{s}` exited {d}\n", .{ stage, name, code }),
+                    .signal => |signal| try w.print("err: signal: {s}`{s}` was terminated by signal {d}\n", .{ stage, name, signal }),
+                    .not_found => try w.print("err: not-found: {s}`{s}` failed to execute: {s}\n", .{ stage, name, try executableNotFound(self.arena, name) }),
+                    .exec_format => try w.print("err: exec-format: {s}`{s}` failed to execute: executable format error\n", .{ stage, name }),
+                    .not_executable => |reason| try w.print("err: not-executable: {s}`{s}` failed to execute: {s}\n", .{ stage, name, reason.message() }),
+                    .spawn => |err| try w.print("err: spawn: {s}`{s}` failed to execute: {s}\n", .{ stage, name, @errorName(err) }),
                 }
                 try w.writeAll(details.written());
                 span = c.span;
@@ -30258,29 +30365,30 @@ const Machine = struct {
                     try self.reportRuntimeError(w, worker, p.kind, p.message, p.span);
                     span = p.span;
                 } else {
+                    const message = try self.workerMessage(item, p.message);
                     if (crossed or p.show_detail) {
-                        try w.print("err[runtime.error]: {s}\n", .{p.message});
+                        try w.print("err[runtime.error]: {s}\n", .{message});
                         try diag.excerpt(w, source, self.p.spans[p.span], "");
                     }
                     if (std.mem.eql(u8, p.kind, "pipeline-failure")) {
                         // Only the traceback abbreviates ordinary exit statuses.
                         const marker = " exited with status ";
-                        if (std.mem.indexOf(u8, p.message, marker)) |at| {
-                            try w.print("err: {s} exited {s}\n", .{ p.message[0..at], p.message[at + marker.len ..] });
-                        } else try w.print("err: {s}\n", .{p.message});
+                        if (std.mem.indexOf(u8, message, marker)) |at| {
+                            try w.print("err: {s} exited {s}\n", .{ message[0..at], message[at + marker.len ..] });
+                        } else try w.print("err: {s}\n", .{message});
                     } else if (std.mem.eql(u8, p.kind, "unexpected-exit")) {
-                        try w.print("err: {s}\n", .{p.message});
-                    } else try w.print("err: {s}: {s}\n", .{ p.kind, p.message });
+                        try w.print("err: {s}\n", .{message});
+                    } else try w.print("err: {s}: {s}\n", .{ p.kind, message });
                     span = p.span;
                     call_path = true;
                 }
             },
             .result_failure => |e| result: {
-                if (e.cleanup_rendered) |rendered| {
+                if (e.cleanup_rendered) |rendered| if (item == null) {
                     try w.writeAll(rendered);
                     try w.flush();
                     return;
-                }
+                };
                 const detail = (try e.detail.display(self.arena)).bytes;
                 if (worker) |fault| {
                     span = fault.call_span;
@@ -30402,7 +30510,7 @@ const Machine = struct {
         try w.print("executable: {s}\nat ", .{self.host.executable});
         try diag.writeRange(w, source, self.p.spans[span]);
         try w.writeByte('\n');
-        if (call_path and worker == null) {
+        if (call_path and item == null) {
             var listed: u32 = 0;
             const show_producer = failure == .stream_producer or failure == .propagated or failure == .command or failure == .stream_exit or failure == .assertion;
             for (self.frames.items[1..], 1..) |frame, index| {

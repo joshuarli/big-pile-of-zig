@@ -1694,7 +1694,7 @@ const Lowerer = struct {
         self.functions.items[function].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(captures.locals.items.len) };
         self.functions.items[function].worker_return = callback.enclosing_return;
         self.functions.items[function].worker_recovery = callback.recovery;
-        self.functions.items[function].worker_fatal = callback.recovery == null and parent.propagatesFatally(self.facts.table.view());
+        self.functions.items[function].worker_fatal = if (callback.recovery == null) parent.propagatesFatally(self.facts.table.view()) else .none;
         try self.extra.appendSlice(self.arena, captures.locals.items);
         self.functions.items[function].captures = .{ .start = @intCast(globals.items.len), .len = @intCast(captures.globals.items.len) };
         try globals.appendSlice(self.arena, captures.globals.items);

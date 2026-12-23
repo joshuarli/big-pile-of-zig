@@ -1318,13 +1318,17 @@ A List can omit the worker count or supply a positive count at runtime.
 The default uses the available CPU count up to six. A value-producing block
 can read captured values and call checked functions or static module
 members. Workers accept ordinary values and Results and return the completed
-items in input order. A runtime fault stops the remaining workers and
-discards buffered worker diagnostics. Returning an `Err` as an item
-preserves the value and forwards buffered diagnostics. An explicit callback
-`return` returns from its enclosing function. A callback that applies `?` to
-a failed Result propagates that error to the enclosing function. Workers can
-run commands and write files during deferred cleanup. A failed item stops
-sibling commands and waits for their cleanup before the stage returns.
+items in input order. A failure stops the remaining workers. As in XSH, what
+the workers printed is kept when the callback itself fails, and dropped after
+a runtime error or a failure inside a called function. Returning an `Err` as
+an item preserves the value and forwards buffered diagnostics. An explicit
+callback `return` returns from its enclosing function. A callback that applies
+`?` to a failed Result propagates that error to the enclosing function. A
+failed item stops sibling commands and nested stages, and the stage returns
+once their cleanup is done. A stopped worker is told once: its deferred
+cleanup then runs to its end, commands and parallel work included. The pinned
+XSH skips that cleanup and reports each skipped action. A second stop signal
+ends parallel work in a hook or in cleanup too.
 When several items fail independently, the earliest input index wins.
 An earlier reserved item can finish a straight-line arithmetic or indexing
 expression. Cancellation still takes effect before a new statement, a

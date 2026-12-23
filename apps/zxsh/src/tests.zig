@@ -13393,9 +13393,9 @@ test "the verifier rejects worker returns with a mismatched enclosing type" {
         if (std.mem.eql(u8, function.name, "choose")) break @intCast(i);
     } else return error.TestUnexpectedResult;
     const worker = mutable.code[mutable.find(parent, .par_map)].d;
-    mutable.functions[worker].worker_fatal = true;
+    mutable.functions[worker].worker_fatal = .none;
     try expectRejected(arena, mutable.program(), "bad par-map failure policy");
-    mutable.functions[worker].worker_fatal = false;
+    mutable.functions[worker].worker_fatal = .proc;
     const ret = mutable.find(worker, .ret);
     mutable.code[ret].a = mutable.program().extra[mutable.program().functions[worker].worker_slots.?.start];
     try expectRejected(arena, mutable.program(), "return value does not match the return type");
@@ -26524,6 +26524,297 @@ test "every parallel job can fail at once, nested or not" {
             try testing.expect(std.mem.indexOf(u8, ran.stderr, case[1]) != null);
         }
     };
+}
+
+test "a parallel map ends as XSH ends it: cleanup, output, caught failures and signals" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const Case = struct { source: []const u8, status: u8 = 0, stdout: []const u8 = "", stderr: []const u8 = "" };
+    for ([_]Case{
+        // What the cleanup of a stopped job starts runs to its end.
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n|
+            \\  defer { let made = ["x", "y"] |> par-map(jobs: 2) { |s| s + "1" } |> collect(); print (made.join(",")) }
+            \\  if n == 1 { time.sleep(100ms); run false } else { time.sleep(5s) }
+            \\  n
+            \\} |> collect()
+            \\
+            ,
+            .status = 3, .stdout = "x1,y1\nx1,y1\n", .stderr = "err: `false` exited 1\n",
+        },
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n|
+            \\  defer { var seen = 0; for x in [1, 2, 3] |> par-map(jobs: 2) { |k| k * 10 } { seen += x }; print (seen) }
+            \\  if n == 1 { time.sleep(100ms); run false } else { time.sleep(5s) }
+            \\  n
+            \\} |> collect()
+            \\
+            ,
+            .status = 3, .stdout = "60\n60\n", .stderr = "err: `false` exited 1\n",
+        },
+        .{
+            .source =
+            \\let _ = try { [1, 2] |> par-map(jobs: 2) { |n|
+            \\  defer { run sh -c "sleep 0.05; echo done >>log"; let t = run.text sh -c "sleep 0.05; echo captured"; run sh -c f"echo {t} >>log" }
+            \\  if n == 1 { time.sleep(100ms); assert n == 0 } else { run sleep 5 }
+            \\  n
+            \\} |> collect() }
+            \\run sort log
+            \\
+            ,
+            .stdout = "captured\ncaptured\ndone\ndone\n",
+        },
+        // A failure that leaves the callback keeps what the jobs printed.
+        .{
+            .source =
+            \\let done = try { [1, 2] |> par-map(jobs: 2) { |n|
+            \\  if n == 2 { time.sleep(50ms) }
+            \\  print f"job {n}"
+            \\  if n == 1 { time.sleep(100ms); assert n == 0 } else { time.sleep(200ms) }
+            \\  n
+            \\} |> collect() }
+            \\print (done is Err(_))
+            \\
+            ,
+            .stdout = "job 1\njob 2\ntrue\n",
+        },
+        .{
+            .source =
+            \\proc f() [error, io, time] -> Result[Int, Error] {
+            \\  let r = [1, 2] |> par-map(jobs: 2) { |n|
+            \\    if n == 2 { time.sleep(50ms) }
+            \\    print f"job {n}"
+            \\    if n == 1 { time.sleep(100ms); assert n == 0 } else { time.sleep(200ms) }
+            \\    n
+            \\  } |> collect()
+            \\  Ok(r.len())
+            \\}
+            \\match f() { Ok(_) => { print "ok" }, Err(e) => { print "caught" } }
+            \\
+            ,
+            .stdout = "caught\njob 1\njob 2\n",
+        },
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n|
+            \\  if n == 2 { time.sleep(50ms) }
+            \\  print f"job {n}"
+            \\  if n == 1 { time.sleep(100ms); run false } else { time.sleep(200ms) }
+            \\  n
+            \\} |> collect()
+            \\
+            ,
+            .status = 3, .stdout = "job 1\njob 2\n", .stderr = "err: `false` exited 1\n",
+        },
+        .{
+            .source =
+            \\for x in [1, 2].to_queue() |> par-map(jobs: 2) { |n|
+            \\  if n == 2 { time.sleep(50ms) }
+            \\  print f"job {n}"
+            \\  if n == 1 { time.sleep(100ms); error.fail("no")? } else { time.sleep(200ms) }
+            \\  n
+            \\} { print (x) }
+            \\
+            ,
+            .status = 3, .stdout = "job 1\njob 2\n", .stderr = "err: validation: no\n",
+        },
+        // A `try` or a Result catches what fails in the callback itself.
+        .{
+            .source =
+            \\let e = try { ([1, 2] |> par-map(jobs: 2) { |n| run false; n } |> collect()).len() }
+            \\match e { Ok(_) => { print "ok" }, Err(ProcessError.NonzeroExit {..}) => { print "nonzero" }, Err(_) => { print "other" } }
+            \\
+            ,
+            .stdout = "nonzero\n",
+        },
+        .{
+            .source =
+            \\let n = try { ([1, 2] |> par-map(jobs: 2) { |n| run true | run false; n } |> collect()).len() } ?? 77
+            \\print (n)
+            \\
+            ,
+            .stdout = "77\n",
+        },
+        .{
+            .source =
+            \\let n = try { ([1, 2] |> par-map(jobs: 2) { |n| run --timeout=50ms sleep 5; n } |> collect()).len() } ?? 77
+            \\print (n)
+            \\
+            ,
+            .stdout = "77\n",
+        },
+        .{
+            .source =
+            \\proc bad(n: Int) [error] -> Int { error.fail(f"no {n}")?; n }
+            \\let e = try { ([1, 2] |> par-map(jobs: 2) { |n| if n == 1 { let _ = bad(n) }; n } |> collect()).len() }
+            \\match e { Ok(_) => { print "ok" }, Err(x) => { print (x.message) } }
+            \\
+            ,
+            .stdout = "stream stage `par-map` item 0 failed: no 1\n",
+        },
+        // A failure inside a plain function ends the script, as it does outside a job.
+        .{
+            .source =
+            \\proc bad(n: Int) [process, error] -> Int { run false; n }
+            \\proc f() [process, error] -> Result[Int, Error] {
+            \\  let r = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { let _ = bad(n) }; n } |> collect()
+            \\  Ok(r.len())
+            \\}
+            \\match f() { Ok(_) => { print "ok" }, Err(_) => { print "caught" } }
+            \\
+            ,
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: `false` exited with status 1\n",
+        },
+        .{
+            .source =
+            \\proc bad(n: Int) [error] -> Int { assert n == 9; n }
+            \\proc f() [process, error] -> Result[Int, Error] {
+            \\  let r = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { let _ = bad(n) }; n } |> collect()
+            \\  Ok(r.len())
+            \\}
+            \\match f() { Ok(_) => { print "ok" }, Err(_) => { print "caught" } }
+            \\
+            ,
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: assertion failed: n == 9\n",
+        },
+        .{
+            .source =
+            \\proc f(on: Bool) [time, error] -> Int {
+            \\  let r = [1, 2] |> par-map(jobs: 2) { |n| time.sleep(1ms); if n == 1 and on { error.fail("no")? }; n } |> collect()
+            \\  r.len()
+            \\}
+            \\print (f(false))
+            \\print (f(true))
+            \\
+            ,
+            .status = 3, .stdout = "2\n", .stderr = "err[runtime.error]: no\n",
+        },
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n| defer { if n == 1 { error.fail("late")? } }; n } |> collect()
+            \\
+            ,
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: late\n",
+        },
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |n| defer { if n == 1 { run false } }; n } |> collect()
+            \\
+            ,
+            .status = 3, .stderr = "err[runtime.error]: stream stage `par-map` item 0 failed: `false` exited with status 1\n",
+        },
+        // The stop reaches a queue inside a job.
+        .{
+            .source =
+            \\let _ = [1, 2] |> par-map(jobs: 2) { |a|
+            \\  if a == 1 { time.sleep(100ms); run false }
+            \\  var total = 0
+            \\  for x in [1, 2, 3].to_queue() |> par-map(jobs: 2) { |b| time.sleep(20s); b } { total += x }
+            \\  total
+            \\} |> collect()
+            \\
+            ,
+            .status = 3, .stderr = "err: `false` exited 1\n",
+        },
+        // Work that answers a signal finishes, and a second signal ends it.
+        .{
+            .source =
+            \\on term [io, process, error] { let r = [1, 2, 3] |> par-map(jobs: 2) { |n| run sleep 0.05; let t = run.text sh -c "sleep 0.05; echo ok"; f"{n}{t.trim()}" } |> collect(); print (r.join(",")) }
+            \\run sh -c r"kill -TERM $PPID"
+            \\time.sleep(30s)
+            \\
+            ,
+            .status = 3, .stdout = "1ok,2ok,3ok\n",
+        },
+        .{
+            .source =
+            \\proc f() [process, error, io, time] {
+            \\  defer { let r = [1, 2, 3] |> par-map(jobs: 2) { |n| run sleep 0.05; n } |> collect(); print (r.len()) }
+            \\  run sh -c r"kill -TERM $PPID"
+            \\  time.sleep(30s)
+            \\}
+            \\f()
+            \\
+            ,
+            .status = 3, .stdout = "3\n",
+        },
+        .{
+            .source =
+            \\on term [io, process, error] { let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r"kill -TERM $PPID" }; while true { }; n } |> collect(); print "hook ended" }
+            \\run sh -c r"kill -TERM $PPID"
+            \\time.sleep(30s)
+            \\
+            ,
+            .status = 3, .stderr = "signal TERM escalated cleanup after TERM\n",
+        },
+        .{
+            .source =
+            \\on term [io, process, error] { let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r"kill -TERM $PPID" } else { run sleep 30 }; n } |> collect(); print "hook ended" }
+            \\run sh -c r"kill -TERM $PPID"
+            \\time.sleep(30s)
+            \\
+            ,
+            .status = 3, .stderr = "signal TERM escalated cleanup after TERM\n",
+        },
+        .{
+            .source =
+            \\proc f() [process, error, io, time] {
+            \\  defer { print "last" }
+            \\  defer { let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { run sh -c r"kill -TERM $PPID" }; time.sleep(30s); n } |> collect(); print "cleaned up" }
+            \\  run sh -c r"kill -TERM $PPID"
+            \\  time.sleep(30s)
+            \\}
+            \\f()
+            \\
+            ,
+            .status = 3, .stdout = "last\n", .stderr = "signal TERM escalated cleanup after TERM\n",
+        },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = case.source });
+        const started = std.Io.Clock.Timestamp.now(testing.io, .awake);
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+        // Which worker takes which item varies, and output follows the workers.
+        var lines: std.ArrayList([]const u8) = .empty;
+        var split = std.mem.tokenizeScalar(u8, ran.stdout, '\n');
+        while (split.next()) |line| try lines.append(arena, line);
+        std.mem.sort([]const u8, lines.items, {}, struct {
+            fn before(_: void, a: []const u8, b: []const u8) bool {
+                return std.mem.lessThan(u8, a, b);
+            }
+        }.before);
+        const sorted = if (lines.items.len == 0) "" else try std.mem.concat(arena, u8, &.{ try std.mem.join(arena, "\n", lines.items), "\n" });
+        try testing.expectEqualStrings(case.stdout, sorted);
+        if (case.stderr.len == 0) try testing.expectEqualStrings("", ran.stderr) else try testing.expect(std.mem.startsWith(u8, ran.stderr, case.stderr));
+        try testing.expect(std.Io.Clock.Timestamp.untilNow(started, testing.io).raw.nanoseconds < 15 * std.time.ns_per_s);
+    }
+    // A capture that a stop or a signal cancels leaves nothing in its group,
+    // also where the leader exits at once and a process it started does not.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "hold.sh", .data = "trap '' TERM\necho $$ >pid.new\nmv pid.new pid\nexec sleep 30\n" });
+    const capture = "let _ = run.text sh -c \"sh hold.sh & wait\"?";
+    for ([_][]const u8{
+        "let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { while !p\"pid\".exists()? { time.sleep(5ms) }; run false } else { " ++ capture ++ " }; n } |> collect()\n",
+        "let _ = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 { while !p\"pid\".exists()? { time.sleep(5ms) }; run sh -c r\"kill -TERM $PPID\" } else { " ++ capture ++ " }; n } |> collect()\n",
+    }) |source| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        const pid = try std.fmt.parseInt(std.posix.pid_t, std.mem.trim(u8, try tmp.dir.readFileAlloc(testing.io, "pid", arena, .limited(32)), "\n"), 10);
+        const stat = std.Io.Dir.cwd().readFileAlloc(testing.io, try std.fmt.allocPrint(arena, "/proc/{d}/stat", .{pid}), arena, .limited(4096)) catch "";
+        // A container without a reaper keeps the killed process as a zombie.
+        try testing.expect(stat.len == 0 or std.mem.indexOf(u8, stat, ") Z ") != null);
+        try tmp.dir.deleteFile(testing.io, "pid");
+    }
+    try expectFirstCode(arena, "let r = try { [1, 2] |> par-map(jobs: 2) { |n| within 50ms { time.sleep(1s) }?; n } |> collect() }\n", "zxsh.unsupported");
 }
 
 test "nested parallel maps read globals and the locals around both" {

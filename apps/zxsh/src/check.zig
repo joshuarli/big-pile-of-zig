@@ -3707,7 +3707,7 @@ const Checker = struct {
 
     fn requireResultPropagation(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
         if (self.ctx.retry_attempt != null) return self.unsupported(span, "implicit errors in a retry attempt");
-        if (self.ctx.parallel_worker and self.ctx.kind == .proc and self.ctx.ret != .unit and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) != .result) return self.unsupported(span, "Result propagation from a worker without a Result-returning enclosing function");
+        if (self.ctx.parallel_worker and self.ctx.kind == .proc and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(span, "Result propagation from a worker in a function with a typed error");
         try self.noteInferredFailure(.ordinary, span);
         if (self.ctx.inferred_pure and !self.ctx.in_default)
             try self.notePurePropagation(try self.facts.table.errorValue(self.arena), span);
@@ -23304,6 +23304,7 @@ const Checker = struct {
             const context = if (item) |want| try self.facts.table.result(self.arena, want) else null;
             const ty = try self.checkExprExpected(inner, context);
             if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
+            if (self.ctx.in_recovery and self.ctx.parallel_worker) return self.unsupportedTypeExpr(e, "Result propagation out of a multi-worker par-map callback");
             return self.checkPropagationType(ty, e.span);
         }
         if (operand.kind == .run_capture) {
