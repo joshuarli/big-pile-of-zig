@@ -356,6 +356,9 @@ const Lowerer = struct {
     context_depth: u32 = 0,
     collect_slot: ?u32 = null,
     recovery: ?*Recovery = null,
+    /// The `try` around the deferred action being lowered. A failure in the
+    /// action ends the action first, so nothing there jumps to it.
+    action_recovery: ?*Recovery = null,
     condition_span: ?Span = null,
     /// The pipeline input being lowered as the Result it produces.
     opened_input: ?u32 = null,
@@ -3596,6 +3599,9 @@ const Lowerer = struct {
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 self.body.items[registration].a = self.here();
+                const saved_recovery = self.action_recovery;
+                self.action_recovery = self.recovery;
+                defer self.action_recovery = saved_recovery;
                 const saved_try = self.deferred_try;
                 if (body.deferred_call != .none) self.deferred_try = body.stmts[0].kind.expr.id;
                 defer self.deferred_try = saved_try;
@@ -4181,7 +4187,8 @@ const Lowerer = struct {
     }
 
     fn emitAssertion(self: *Lowerer, info: u32, at: Span) Error!void {
-        if (self.recovery) |recovery| {
+        const inner = if (self.recovery == self.action_recovery) null else self.recovery;
+        if (inner) |recovery| {
             try self.emit(.{ .op = .assert_capture, .a = recovery.result, .b = info, .d = if (recovery.retry) ir.retry_propagation else ir.none, .c = @intFromEnum(self.facts.assertion_error.?), .span = try self.span(at) });
         } else try self.emit(.{ .op = .assert, .b = info, .span = try self.span(at) });
     }

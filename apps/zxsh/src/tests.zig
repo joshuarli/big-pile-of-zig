@@ -19319,23 +19319,33 @@ test "an assertion replacing explicit exit includes the cleanup excerpt" {
     try testing.expect(std.mem.endsWith(u8, called.stderr, "call path:\n  1. proc work at t.xsh:5:1-5:7\n"));
 }
 
-test "assertion cleanup inside recovery is refused before lowering" {
+test "a deferred assertion inside a try fails that action alone" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const source =
+    const ran = try runCounted(arena_state.allocator(),
+        \\proc f() [process, error, io] {
+        \\  let first = try { defer { if true { assert 1 == 2, "cleanup" } }; 1 }
+        \\  match first {
+        \\    Ok(_) => print "ok"
+        \\    Err(e) => print ${e.message}
+        \\  }
+        \\  let second = try { defer { run false }; 2 }
+        \\  print (second is Ok(_))
+        \\}
         \\let condition = false
-        \\let captured = try {
+        \\let both = try {
         \\  defer { assert condition, "cleanup failure" }
         \\  assert condition, "primary assertion"
         \\}
-    ;
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "an assertion in a deferred action inside a try block") != null);
-        },
-    }
+        \\match both {
+        \\  Ok(_) => print "ok"
+        \\  Err(e) => print ${e.message}
+        \\}
+        \\f()
+        \\
+    , &.{});
+    try testing.expectEqualStrings("assertion failed: condition: primary assertion\nassertion failed: 1 == 2: cleanup\nleft: 1\nright: 2\nfalse\n", ran.stdout);
+    try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
 
@@ -30709,5 +30719,72 @@ test "a failure in a function that the script's last cleanup calls is the script
         try testing.expectEqualStrings(case.stdout, ran.stdout);
         try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
         try testing.expect(std.mem.startsWith(u8, ran.stderr, "err"));
+    }
+}
+
+test "one rule picks a script's status from its end, its cleanup and stop signals" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const one = "run sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\n";
+    const two = "run sh -c r\"(sleep 0.1; kill -TERM $PPID; sleep 0.1; kill -INT $PPID) >/dev/null 2>&1 &\"\n";
+    const exits = "on term [io] { print \"hook\"; exit 5 }\n";
+    const fails = "on term [io, process, error] { print \"hook\"; run false }\n";
+    const jobs = "let _ = [1, 2] |> par-map(jobs: 2) { |n| run sleep 0.6; n } |> collect()";
+    const failing = "let _ = [1, 2] |> par-map(jobs: 2) { |n| run sh -c \"sleep 0.4; exit 3\"; n } |> collect()";
+    const waiting = "let _ = [1, 2] |> par-map(jobs: 2) { |n| defer { let c = spawn run sleep 0.6 ?; let _ = wait c? }; n } |> collect()";
+    const caught = "let r = try { run sleep 0.6 | run cat; 1 }; print (r is Ok(_))";
+    const f = "proc f() [process, error, io] {\n  defer { run false }\n  exit 6\n}\n";
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 = "", status: u8 = 3 }{
+        // A command that the signal ends in the last cleanup to run is a
+        // failure, which takes the place of the script's `exit`.
+        .{ .source = "defer { run sleep 0.6 }\n" ++ one ++ "exit 0\n" },
+        .{ .source = "defer { run sleep 0.6 }\n" ++ one ++ "exit 7\n" },
+        .{ .source = "defer { let c = spawn run sleep 0.6 ?; let _ = wait c? }\ndefer { run false }\n" ++ one ++ "exit 0\n" },
+        // Cleanup that runs after the answer leaves the `exit` alone.
+        .{ .source = "defer { print \"last\" }\ndefer { run sleep 0.6 }\n" ++ one ++ "exit 0\n", .stdout = "last\n", .status = 0 },
+        // What cleanup met first counts, not an `exit` after it.
+        .{ .source = "defer { exit 0 }\ndefer { time.sleep(600ms) }\n" ++ two ++ "print \"end\"\n", .stdout = "end\n" },
+        .{ .source = exits ++ "defer { exit 0 }\ndefer { run sleep 0.6 }\n" ++ one ++ "print \"end\"\n", .stdout = "end\nhook\n", .status = 5 },
+        .{ .source = fails ++ "defer { exit 0 }\ndefer { " ++ jobs ++ " }\n" ++ two ++ "print \"end\"\n", .stdout = "end\nhook\n" },
+        // A hook's own failure passes every `try` in the last cleanup.
+        .{ .source = fails ++ "defer { print \"last\" }\ndefer { " ++ caught ++ " }\n" ++ one ++ "print \"end\"\n", .stdout = "end\nhook\nlast\n" },
+        .{ .source = fails ++ "defer { run sleep 0.6 }\n" ++ one ++ "exit 0\n", .stdout = "hook\n" },
+        // In the body a `try` around a pipeline catches the canceled work. The
+        // script stops all the same: with 0 between its own statements.
+        .{ .source = fails ++ one ++ caught ++ "\nprint \"after\"\n", .stdout = "hook\n", .status = 0 },
+        .{ .source = fails ++ one ++ "for n in [1, 2] { " ++ caught ++ " }\nprint \"after\"\n", .stdout = "hook\n" },
+        .{ .source = exits ++ "proc g() [process, error] -> Result[Int, Error] { run sleep 0.6 | run cat; Ok(1) }\n" ++ one ++ "let r = g()\nprint \"after\"\n", .stdout = "hook\n", .status = 5 },
+        // Without a signal: a failure in cleanup beats the `exit` before it, and
+        // an `exit` in cleanup keeps later failures from doing so.
+        .{ .source = f ++ "defer { print \"last\" }\ndefer { f(); print \"no\" }\nexit 0\n", .stdout = "last\n" },
+        .{ .source = "defer { run false }\ndefer { exit 4 }\nexit 0\n", .status = 0 },
+        .{ .source = "defer { run false }\ndefer { exit 4 }\nprint \"end\"\n", .stdout = "end\n", .status = 4 },
+        .{ .source = f ++ "defer { let r = try { f(); 1 }; print (r is Ok(_)) }\nexit 0\n", .stdout = "false\n", .status = 0 },
+        // An `exit` that leaves a block passes that block's failing cleanup,
+        // and only the function's own takes its place.
+        .{ .source = "if true { defer { run false }; exit 7 }\n", .status = 7 },
+        .{ .source = "defer { defer { run false }; exit 7 }\nprint \"end\"\n", .stdout = "end\n", .status = 7 },
+        .{ .source = "proc g() [process, error, io] { if true { defer { run false }; exit 7 } }\nlet r = try { g() }\nprint (r is Ok(_))\n", .status = 7 },
+        .{ .source = "proc g() [process, error, io] { defer { let r = try { run false }; r? }; exit 7 }\nlet r = try { g() }\nprint (r is Ok(_))\n", .stdout = "false\n", .status = 0 },
+        // A signal that comes before a parallel item fails is answered before
+        // that failure, so the rest of the cleanup runs.
+        .{ .source = exits ++ "defer { print \"last\" }\ndefer { defer { print \"in\" }; " ++ failing ++ " }\n" ++ one ++ "print \"end\"\n", .stdout = "end\nhook\nin\nlast\n", .status = 5 },
+        .{ .source = fails ++ "defer { print \"last\" }\ndefer { defer { print \"in\" }; " ++ failing ++ " }\n" ++ one ++ "print \"end\"\n", .stdout = "end\nhook\nin\nlast\n" },
+        .{ .source = fails ++ "defer { print \"last\" }\n" ++ one ++ waiting ++ "\n", .stdout = "hook\nlast\n" },
+        .{ .source = exits ++ "defer { print \"last\" }\n" ++ one ++ waiting ++ "\n", .stdout = "hook\nlast\n", .status = 5 },
+        // The status of a pipeline is known before the hook runs, whose own
+        // failure is then lost.
+        .{ .source = fails ++ "defer { print \"last\" }\n" ++ one ++ "let s = run.status sleep 0.6 | run cat\nprint \"after\"\n", .stdout = "hook\nlast\n", .status = 0 },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "end.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "end.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
     }
 }
