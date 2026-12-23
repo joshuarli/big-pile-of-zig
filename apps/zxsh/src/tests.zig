@@ -29328,3 +29328,75 @@ test "a declared error's message includes the context added to it" {
         try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     }
 }
+
+test "write_atomic flushes the new file before it replaces the old one" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    const linux = std.os.linux;
+    const arch: u32 = switch (@import("builtin").cpu.arch) {
+        .x86_64 => 0xc000003e, // AUDIT_ARCH_X86_64
+        .aarch64 => 0xc00000b7, // AUDIT_ARCH_AARCH64
+        else => return error.SkipZigTest,
+    };
+    const Runner = struct {
+        const Instruction = extern struct { code: u16, jt: u8 = 0, jf: u8 = 0, k: u32 };
+        const Program = extern struct { len: u16, filter: [*]const Instruction };
+
+        /// Makes every flush of this thread, and of what it starts, fail.
+        fn refuseFlushes() !void {
+            const load = 0x20;
+            const equal = 0x15;
+            const answer = 0x06;
+            const refuse = linux.SECCOMP.RET.ERRNO | @as(u32, @intFromEnum(linux.E.IO));
+            const filter = [_]Instruction{
+                .{ .code = load, .k = @offsetOf(linux.SECCOMP.data, "arch") },
+                .{ .code = equal, .jf = 4, .k = arch },
+                .{ .code = load, .k = @offsetOf(linux.SECCOMP.data, "nr") },
+                .{ .code = equal, .jt = 1, .k = @intCast(@intFromEnum(linux.SYS.fsync)) },
+                .{ .code = equal, .jf = 1, .k = @intCast(@intFromEnum(linux.SYS.fdatasync)) },
+                .{ .code = answer, .k = refuse },
+                .{ .code = answer, .k = linux.SECCOMP.RET.ALLOW },
+            };
+            const program: Program = .{ .len = filter.len, .filter = &filter };
+            if (linux.errno(linux.prctl(@intFromEnum(linux.PR.SET_NO_NEW_PRIVS), 1, 0, 0, 0)) != .SUCCESS) return error.SkipZigTest;
+            if (linux.errno(linux.seccomp(linux.SECCOMP.SET_MODE_FILTER, 0, &program)) != .SUCCESS) return error.SkipZigTest;
+        }
+
+        fn run(arena: std.mem.Allocator, argv: []const []const u8, dir: std.Io.Dir, answer: *anyerror!std.process.RunResult) void {
+            refuseFlushes() catch |err| {
+                answer.* = err;
+                return;
+            };
+            answer.* = std.process.run(arena, testing.io, .{ .argv = argv, .cwd = .{ .dir = dir } });
+        }
+    };
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data =
+        \\let kept = p"kept"
+        \\kept.write("old")?
+        \\match kept.write_atomic("new") {
+        \\  Ok(_) => print "written"
+        \\  Err(problem) => print ${problem.errno ?? 0}
+        \\}
+        \\print ${kept.read_text()?}
+        \\
+    });
+    // A failed flush is a failed write: the old file stays, and nothing else.
+    var answer: anyerror!std.process.RunResult = error.Unexpected;
+    const thread = try std.Thread.spawn(.{}, Runner.run, .{ arena, &.{ tool, "case.xsh" }, tmp.dir, &answer });
+    thread.join();
+    const refused = try answer;
+    try testing.expectEqualStrings("", refused.stderr);
+    try testing.expectEqualStrings("5\nold\n", refused.stdout);
+    var names = tmp.dir.iterate();
+    while (try names.next(testing.io)) |entry| {
+        try testing.expect(std.mem.eql(u8, entry.name, "kept") or std.mem.eql(u8, entry.name, "case.xsh"));
+    }
+    const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("written\nnew\n", ran.stdout);
+}

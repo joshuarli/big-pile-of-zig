@@ -21016,6 +21016,8 @@ const Machine = struct {
             if (result < 0) return self.pathCodeFailure(std.posix.errno(result), path, span);
             written += @intCast(result);
         }
+        const synced = syncDurable(temp_fd, null);
+        if (synced != .SUCCESS) return self.pathCodeFailure(synced, path, span);
         const rename_rc = std.c.rename(temp_z, path_z);
         if (rename_rc != 0) return self.pathCodeFailure(std.posix.errno(rename_rc), path, span);
         renamed = true;
