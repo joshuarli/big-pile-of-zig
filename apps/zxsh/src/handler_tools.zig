@@ -386,11 +386,31 @@ fn prepareAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process
     };
 }
 
-pub fn removeParens(arena: std.mem.Allocator, edits: *std.ArrayList(zxsh.diag.SourceEdit), span: @import("source.zig").Span) !void {
+/// Drops the parentheses at the ends of `span` and the blanks inside them, which
+/// would otherwise end a statement at a line break or join two words.
+pub fn removeParens(arena: std.mem.Allocator, edits: *std.ArrayList(zxsh.diag.SourceEdit), text: []const u8, span: @import("source.zig").Span) !void {
+    var first = span.start + 1;
+    while (first + 1 < span.end and std.ascii.isWhitespace(text[first])) first += 1;
+    var last = span.end - 1;
+    // A comment needs the line break after it.
+    if (std.mem.indexOfScalar(u8, text[first..last], '#') == null) {
+        while (last > first and std.ascii.isWhitespace(text[last - 1])) last -= 1;
+    }
+    const joins = span.start > 0 and isWord(text[span.start - 1]) and isWord(text[first]);
+    // What follows on the same line stays a word of its own: `(r)in [1]`, `(c)-1`.
+    const next: u8 = if (span.end < text.len) text[span.end] else '\n';
+    const parts = if (last < span.end - 1)
+        !std.ascii.isWhitespace(next) and std.mem.indexOfScalar(u8, ")]},;.?[(", next) == null
+    else
+        isWord(text[last - 1]) and (isWord(next) or next == '-');
     try edits.appendSlice(arena, &.{
-        .{ .span = .{ .start = span.start, .end = span.start + 1 }, .replacement = "" },
-        .{ .span = .{ .start = span.end - 1, .end = span.end }, .replacement = "" },
+        .{ .span = .{ .start = span.start, .end = first }, .replacement = if (joins) " " else "" },
+        .{ .span = .{ .start = last, .end = span.end }, .replacement = if (parts) " " else "" },
     });
+}
+
+fn isWord(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_';
 }
 
 pub fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8) !?[]const u8 {
@@ -411,7 +431,7 @@ pub fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const 
                             try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
                             return null;
                         }
-                        try removeParens(arena, &removals, diagnostic.span);
+                        try removeParens(arena, &removals, candidate, diagnostic.span);
                     }
                     if (removals.items.len == 0) return null;
                     candidate = (try applyEdits(arena, candidate, removals.items)) orelse return null;

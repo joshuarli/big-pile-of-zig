@@ -459,6 +459,7 @@ TEST_ROUTE = 'bench/codemode/harness_xsh/tests/test-route.xsh'
 TEST_CHECK_INVENTORY = 'formal/tests/scripts/test-check-inventory.xsh'
 TEST_CHECK_FRESH = 'formal/tests/scripts/test-check-fresh.xsh'
 TEST_ORCHESTRATION = 'bench/codemode/harness_xsh/tests/test-orchestration.xsh'
+TEST_LUNA_QUEUE = 'bench/codemode/harness_xsh/tests/test-luna-queue.xsh'
 TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
 TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
 TEST_FROZEN_WITNESSES = 'dev/tests/test-performance-corpus-frozen-witnesses.xsh'
@@ -484,6 +485,10 @@ DEV_FIXTURES = {
         'formal/Xsh.lean',
         'formal/Xsh/Collections/KeyOrder.lean',
     ),
+    'tests/xsh/stdlib/net_sockets.xsh': (
+        'core/tests/fixtures/http-tls/ca.pem',
+        'core/tests/fixtures/http-tls/leaf.key',
+        'core/tests/fixtures/http-tls/leaf.pem'),
     'dev/tests/test-aeneas-mutate.xsh': ('xsht-config.ini',),
     'dev/tests/test-consolidation-fixtures.xsh': (
         'dev/performance/consolidation-fixtures.xsh',
@@ -687,7 +692,7 @@ class TargetTree:
                           if path.startswith(('bench/codemode/tasks/dev/', 'bench/codemode/tasks/held/'))
                           or (posixpath.dirname(path) == 'bench/codemode/contexts' and path.endswith('.md'))
                           or (posixpath.dirname(path) == 'bench/codemode/harness_xsh' and path.endswith('.xsh')))
-        if entry == TEST_ORCHESTRATION:
+        if entry in (TEST_ORCHESTRATION, TEST_LUNA_QUEUE):
             staged.update((path, self.staged(path)) for path in self.paths
                           if path.startswith('bench/codemode/tasks/dev/')
                           or (posixpath.dirname(path) == 'bench/codemode/contexts' and path.endswith('.md')))

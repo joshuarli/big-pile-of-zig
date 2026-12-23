@@ -402,7 +402,8 @@ pub const Op = enum(u16) {
     list_place_get,
     /// d = list_set_extend for indexed List compound assignment, otherwise none.
     list_set,
-    /// a = dst (map), b = extra index (map, key, value). Changes the map in place when a is that
+    /// a = dst (map), b = extra index (map, key, value and further pairs of the two, set in that
+    /// order). Changes the map in place when a is that
     /// map's own slot and nothing else holds it, and copies it first otherwise. d = a global that
     /// holds the map as well and takes the result, or none. a must then be the map's slot and is
     /// left empty, so that a loop which rebinds a global keeps its map unshared.
@@ -488,6 +489,8 @@ pub const Op = enum(u16) {
     failure_message,
     failure_kind,
     stream_limit,
+    /// A deferred block's stream, or Result of one, that ended with the scope the block belongs to.
+    stream_end,
     stream_propagate,
     within_begin,
     /// For retry recovery, d = 1 preserves the attempt origin for an
@@ -578,7 +581,11 @@ pub const frame_scope = 1;
 pub const scope_value = 1;
 /// scope_leave.b ends the body of an expression, which is no statement's end.
 pub const scope_body = 2;
+/// scope_leave.c: a `break`, `continue` or `return` leaves the scope. The value
+/// of a `return` that can be an error is in slot d.
 pub const scope_transfer = 1;
+/// Also in the b of the `ret` of a return that left a `try` or `retry` before it.
+pub const scope_return = 2;
 
 pub const RunFlags = packed struct(u32) {
     timeout: bool = false,
@@ -591,7 +598,12 @@ pub const RunFlags = packed struct(u32) {
     overlays: u8 = 0,
     redirect_order: u6 = 0,
     duplication: enum(u2) { none, stdin_from_stdin, stdout_from_stderr, invalid } = .none,
-    unused: u7 = 0,
+    /// On a program whose status is taken with `?`: its failure fails the script. On the first program
+    /// of a pipeline, any program's failure does.
+    propagates: bool = false,
+    /// The command has a `?`, which raises the end of a canceled wait and leaves a deferred action.
+    tried: bool = false,
+    unused: u5 = 0,
 
     pub const Redirect = enum(u2) { none, file, append, bytes };
     pub const Stream = enum(u2) { none, stdin, stdout, stderr };
