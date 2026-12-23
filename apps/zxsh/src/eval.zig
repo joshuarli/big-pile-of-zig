@@ -627,7 +627,9 @@ const Relay = struct {
 
     fn hookPending(context: *anyopaque) bool {
         const self: *Relay = @ptrCast(@alignCast(context));
-        return shutdown.escalation.load(.acquire) == 0 and self.hook_owner.?.pendingHook() != null;
+        const machine = self.hook_owner.?;
+        // Once the script's outcome is decided, the hook waits for the command.
+        return shutdown.escalation.load(.acquire) == 0 and machine.pendingHook() != null and machine.decidedEntryOutcome() == null;
     }
 
     fn relay(context: *anyopaque, status: *process.Status) void {
@@ -2071,8 +2073,8 @@ const Failure = union(enum) {
 
     /// Whether a parallel stage failed only because a signal stopped it.
     fn stopsWithWorker(self: Failure) bool {
-        if (self != .worker_fault or self.worker_fault.failure != .runtime_error) return false;
-        return std.mem.eql(u8, self.worker_fault.failure.runtime_error.kind, "canceled");
+        const failure = if (self == .worker_fault) self.worker_fault.failure else self;
+        return failure == .runtime_error and std.mem.eql(u8, failure.runtime_error.kind, "canceled");
     }
 
     const Command = union(enum) {
@@ -3195,6 +3197,9 @@ const Machine = struct {
     trace_item_message: ?[]const u8 = null,
     hook_trace_span: u32 = ir.none,
     interrupted_command: ?ProcessHandle = null,
+    /// Where a stop signal with a hook cut the running deferred action. The
+    /// action fails there once the hook has run.
+    cleanup_cut: ?u32 = null,
     interrupted_stream: ?u32 = null,
     live_handles: std.DoublyLinkedList = .{},
     live_process_lines: std.DoublyLinkedList = .{},
@@ -4572,8 +4577,8 @@ const Machine = struct {
         try self.checkWithin();
         try self.checkWorkerStop();
         if (worker.canceled) return self.failStoppedStage(inst.span);
+        try self.answerWorkerShutdown(worker, inst.span);
         if (worker.failure) |err| {
-            try self.answerWorkerShutdown(worker);
             if (err != error.Failed) return err;
             const failure = worker.machine.failure.?;
             if (failure == .dynamic_unsupported) return self.fail(.{ .dynamic_unsupported = .{
@@ -4732,6 +4737,7 @@ const Machine = struct {
             }
             try self.adoptWorkerTrace(&stage, workers);
         }
+        for (workers) |*worker| try self.answerWorkerShutdown(worker, inst.span);
         for (workers) |*worker| {
             if (worker.index != cutoff) continue;
             if (worker.control) |value| {
@@ -4741,7 +4747,6 @@ const Machine = struct {
                 self.release(.{ .list = result });
                 return .{ .returned = .{ .value = transferred, .propagated = worker.propagated } };
             }
-            if (worker.failure != null) try self.answerWorkerShutdown(worker);
             switch (worker.failure orelse continue) {
                 error.Failed => {
                     const failure = worker.machine.failure.?;
@@ -22786,6 +22791,14 @@ const Machine = struct {
                             } else {
                                 self.shutdown_exit = status;
                             }
+                            const cut = self.cleanup_cut orelse continue;
+                            self.cleanup_cut = null;
+                            if (self.hook_escalated) {
+                                if (self.activeAction()) |action| self.unwinds.items[action].interrupted = true;
+                                continue;
+                            }
+                            self.failure = .{ .process = .{ .kind = "canceled", .message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{shutdown.primary.load(.acquire)}), .span = cut } };
+                            try self.beginFailure(try self.captureFailure());
                             continue;
                         }
                         if (stream) |origin| {
@@ -23047,30 +23060,35 @@ const Machine = struct {
     }
 
     /// Whether a stop signal ends this worker's item. The first one does not
-    /// while the item cleans up or where it was already answered. A second one
-    /// always does.
+    /// where it was already answered, nor while the item cleans up: the item
+    /// ends when that is done. A second one ends cleanup too, once.
     fn signalEndsJob(self: *const Machine) bool {
         const worker = self.parallel_worker orelse return false;
-        if (!shutdown.requested() or self.shutdown_handled) return false;
-        return shutdown.escalated() or (!worker.stage.signal_answered and !self.inCleanup() and !self.unwindingDeadline());
+        if (!shutdown.requested()) return false;
+        if (self.inCleanup() or self.unwindingDeadline()) return shutdown.escalated() and !self.shutdown_handled;
+        return shutdown.escalated() or !worker.stage.signal_answered;
     }
 
-    /// The script's own machine answers the stop signal that canceled `worker`.
-    /// A worker around it is canceled with it.
-    fn answerWorkerShutdown(self: *Machine, worker: *const ParallelWorker) error{ShutdownPending}!void {
-        if (worker.machine.shutdown_handled) try self.leaveForSignal();
+    /// A stop signal cut the work of `worker`, though its item may still have
+    /// ended with a value. The script's own machine answers the signal, and a
+    /// worker around it is canceled with it.
+    fn answerWorkerShutdown(self: *Machine, worker: *const ParallelWorker, span: u32) error{ Failed, ShutdownPending }!void {
+        if (!worker.machine.shutdown_handled) return;
+        try self.leaveForSignal(span);
+        return self.failStoppedStage(span);
     }
 
     /// A stop signal ended the current instruction before it stored its value,
     /// so the statements after it must not run. A deferred action ends here and
     /// the later ones follow. Returns where only the caller's failure can stop
     /// this machine.
-    fn leaveForSignal(self: *Machine) error{ShutdownPending}!void {
+    fn leaveForSignal(self: *Machine, span: u32) error{ShutdownPending}!void {
         if (self.parallel_worker != null) self.shutdown_handled = true;
         if (self.hook_frame != null) {
             if (shutdown.escalated() and !self.hook_escalated) return error.ShutdownPending;
         } else if (self.activeAction()) |action| {
-            self.unwinds.items[action].interrupted = true;
+            // After a hook the action fails where it was cut.
+            if (self.cleanupShutdownPending() and self.pendingHook() != null) self.cleanup_cut = span else self.unwinds.items[action].interrupted = true;
             return error.ShutdownPending;
         } else if (self.shutdownRequested()) return error.ShutdownPending;
     }
@@ -27489,6 +27507,22 @@ const Machine = struct {
         return .{ .process_status = .{ .term = term, .segments = .{ .available = try self.statusRecord(list, usage) } } };
     }
 
+    /// What `run.status` gives for a command that a stop signal ended. The
+    /// script stops by itself, and its cleanup that asked for the status goes
+    /// on. In a parallel item the cleanup ends here.
+    fn canceledStatus(self: *Machine, target: []const u8, child: *process.Child, span: u32, signal: u8) (Error || error{ShutdownPending})!?Slot {
+        if (self.parallel_worker != null) {
+            try self.leaveForSignal(span);
+            return null;
+        }
+        const term: ProcessStatus = if (child.result()) |term| switch (term) {
+            .exited => |code| .{ .exited = code },
+            .signal, .stopped => |number| .{ .signal = number },
+        } else .{ .signal = signal };
+        const slot = try self.singleStatus(target, term, null, child.status.usage);
+        return slot;
+    }
+
     /// Takes ownership of `segments` on success.
     fn statusRecord(self: *Machine, segments: ?*ListObj, usage: ?process.Usage) error{OutOfMemory}!*StatusRecord {
         const record = try self.heap.create(StatusRecord);
@@ -28218,7 +28252,7 @@ const Machine = struct {
             .checkpoint = relay.checkpoint(),
         }) catch |err| {
             if (err == error.Interrupted) {
-                try self.saveInterruptedCommand(child, clock);
+                try self.saveInterruptedCommand(child, clock, inst.span);
                 transferred = true;
                 if (started) |start| self.interrupted_trace = .{ .start = start, .target = try self.arena.dupe(u8, target), .span = inst.span };
                 return;
@@ -29186,7 +29220,7 @@ const Machine = struct {
             };
             captured = (if (stdin_bytes) |bytes| child.exchange(self.heap, io, bytes, collect_options) else child.output(self.heap, io, collect_options)) catch |err| {
                 if (err == error.Interrupted) {
-                    try self.saveInterruptedCommand(child, launch_clock);
+                    try self.saveInterruptedCommand(child, launch_clock, inst.span);
                     transferred = true;
                     if (started) |start| self.interrupted_trace = .{ .start = start, .target = try self.arena.dupe(u8, target), .span = inst.span };
                     return;
@@ -29213,8 +29247,13 @@ const Machine = struct {
             const wait_deadline = if (self.parallel_worker != null) earlierDeadline(io, timeoutDeadline(io, 10), deadline) else deadline;
             if (child.waitChecking(io, wait_deadline, relay.checkpoint()) catch |err| {
                 if (err == error.Interrupted) {
-                    try self.saveInterruptedCommand(child, launch_clock);
+                    try self.saveInterruptedCommand(child, launch_clock, inst.span);
                     transferred = true;
+                    // Cleanup that asked for the status goes on after the hook.
+                    if (unchecked_status and self.cleanup_cut != null) {
+                        self.cleanup_cut = null;
+                        self.store(&s[inst.a], try self.singleStatus(target, .{ .signal = shutdown.primary.load(.acquire) }, null, null));
+                    }
                     if (started) |start| self.interrupted_trace = .{ .start = start, .target = try self.arena.dupe(u8, target), .span = inst.span };
                     return;
                 }
@@ -29229,7 +29268,7 @@ const Machine = struct {
                     const signal = shutdown.primary.load(.acquire);
                     _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                     if (started) |start| try self.traceCancellation(start, target, inst.span, signal);
-                    if (unchecked_status) try self.leaveForSignal();
+                    if (unchecked_status) if (try self.canceledStatus(target, &child, inst.span, signal)) |status| return self.store(&s[inst.a], status);
                     return self.commandCanceled(signal, inst.span);
                 }
                 if (deadline == .none or !deadlineReached(io, deadline.deadline)) continue;
@@ -29238,7 +29277,7 @@ const Machine = struct {
             if (relay.signal != 0) {
                 _ = child.killGroup(io) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                 if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
-                if (unchecked_status) try self.leaveForSignal();
+                if (unchecked_status) if (try self.canceledStatus(target, &child, inst.span, relay.signal)) |status| return self.store(&s[inst.a], status);
                 return self.commandCanceled(relay.signal, inst.span);
             }
             if (deadlineReached(io, own)) {
@@ -29255,7 +29294,7 @@ const Machine = struct {
         };
         if (relay.signal != 0) {
             if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
-            if (unchecked_status) try self.leaveForSignal();
+            if (unchecked_status) if (try self.canceledStatus(target, &child, inst.span, relay.signal)) |status| return self.store(&s[inst.a], status);
             return self.commandCanceled(relay.signal, inst.span);
         }
         if (child.status.isLost()) return self.lostCommand(inst.span);
@@ -29349,7 +29388,8 @@ const Machine = struct {
         self.store(dst, .{ .record = record });
     }
 
-    fn saveInterruptedCommand(self: *Machine, child: process.Child, clock: ?*TestClock) error{Failed}!void {
+    fn saveInterruptedCommand(self: *Machine, child: process.Child, clock: ?*TestClock, span: u32) error{Failed}!void {
+        if (self.activeAction() != null) self.cleanup_cut = span;
         if (clock) |active| if (!active.beginWorkerLaunch()) return self.failTestDeadline(active);
         self.interrupted_command = .{
             .pid = child.status.pid,
@@ -29995,7 +30035,10 @@ const Machine = struct {
     }
 
     fn commandCanceled(self: *Machine, signal: u8, span: u32) (Error || error{Failed})!void {
-        if (self.pendingHook() != null) return;
+        if (self.pendingHook() != null) {
+            if (self.activeAction() != null) self.cleanup_cut = span;
+            return;
+        }
         if (self.parallel_worker != null) self.shutdown_handled = true;
         return self.fail(.{ .process = .{ .kind = "canceled", .message = try std.fmt.allocPrint(self.arena, "process work was canceled by signal {d}", .{signal}), .span = span } });
     }
