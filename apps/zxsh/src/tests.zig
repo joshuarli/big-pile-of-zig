@@ -3256,6 +3256,50 @@ test "a call that takes no default does not wait for the globals the default rea
     try testing.expectEqualStrings("waiting\nab\n", ran.stdout);
 }
 
+test "words that begin a statement can also name values and functions" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\var env = ["a"]
+        \\env += ["b"]
+        \\env[0] = "c"
+        \\let joined = env
+        \\print ${joined.join(",")}
+        \\var on: Map[Int] = {}
+        \\on = on.set("x", 1)
+        \\print ${on.len()}
+        \\pure without(rows: List[Int], dropped: Int) -> List[Int] { [row for row in rows if row != dropped] }
+        \\proc kept(rows: List[Int]) -> List[Int] {
+        \\  without(rows, 2)
+        \\}
+        \\print ${kept([1, 2, 3]).len()}
+        \\proc test(cd: Int) -> Int {
+        \\  if cd > 1 { return 0 }
+        \\  cd + 1
+        \\}
+        \\print ${test(1)}
+        \\proc last(cli: List[Int]) -> List[Int] {
+        \\  cli
+        \\    |> where { |item| item > 1 }
+        \\    |> collect
+        \\}
+        \\print ${last([1, 2, 3]).len()}
+        \\let exit = {status: 4}
+        \\proc status() -> Int { exit.status }
+        \\print ${status()}
+        \\proc pure_scope() -> Int {
+        \\  without io { let _ = 1 }
+        \\  5
+        \\}
+        \\print ${pure_scope()}
+        \\exit 3
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("c,b\n1\n2\n2\n2\n4\n5\n", ran.stdout);
+}
+
 test "a proc whose failure is inferred as a Result is accepted in a typed try block" {
     const source =
         \\error LocalError = Bad(message: Str)
