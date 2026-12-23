@@ -1,4 +1,4 @@
-# 0 [bk|d|wy]
+# 0 [wy|bk|d]
 on int [process, error, io, time, fs] { print "hook"; exit 0 }
 on term [process, error, io, time, fs] { print "hook"; exit 5 }
 run sh -c r"(sleep 0.3; kill -TERM $PPID; sleep 0.1; kill -INT $PPID; sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &"

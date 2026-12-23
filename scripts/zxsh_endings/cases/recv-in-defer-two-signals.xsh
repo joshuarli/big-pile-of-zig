@@ -1,4 +1,4 @@
-# 3 [d|s]
+# 3 [s|d]
 defer { print "d" }
 defer {
   let l = net.listen("127.0.0.1", 0)?

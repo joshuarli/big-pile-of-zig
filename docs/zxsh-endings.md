@@ -20,10 +20,12 @@ python3 -I scripts/zxsh_endings/plant.py                       # what the small 
 `$XSH` is XSH at the compatibility target, as `zxsh-parity` builds it (docs/commands.md). A difference is printed with
 the shortest script that shows it, and an exit status of 0 where XSH can't give 0 comes first. A script counts as
 different if three runs in a row are, since a busy machine can stretch a wait. What differed only at first is printed
-too: under load two equal signals can reach a script as one. `--path` prints one script and runs it. zxsh may refuse
-three things in the small set: a `retry` in a deferred action, and in a job of a parallel map `exit`, `return` or
-`break`, and a loop over a command. In the other sets it may refuse whatever it doesn't support. The messages are
-printed with their numbers.
+too: under load two equal signals can reach a script as one. `--path` prints one script and runs it.
+
+`known.txt` lists by name the scripts that zxsh is known to end in another way or to refuse, each with the right result
+and with zxsh's. They pass only with exactly that. A wrong 0 can't be listed, and a line that no longer holds fails the
+check until it is taken out. In the other sets zxsh may refuse whatever it doesn't support, and the messages are printed
+with their numbers. A script that has printed something isn't refused: it differs.
 
 A line of events names a script, and the model writes it as it follows the events. `plant.py` also has it read the
 finished script back. In `scripts/zxsh_endings`:
@@ -34,11 +36,12 @@ finished script back. In `scripts/zxsh_endings`:
 - `regressions.txt` has the shortest script for each way in which zxsh, or the model itself, once had an ending wrong.
   When you fix an ending, add its line here.
 - `cases/` has programs with statements that the model can't write, such as `while`, `cd`, `with` or `wait_any`. Each
-  once had a wrong ending in zxsh or showed a gap in the model. The first line has XSH's status and the words that it prints, sorted.
+  once had a wrong ending in zxsh or showed a gap in the model. The first line has XSH's status and the words that it
+  prints.
 - `small.txt` is chosen by `plant.py --choose`, in 15 minutes. It makes 615 wrong models, by leaving out or turning
-  round one condition at a time, and takes scripts that notice. The 495 of this file and the 374 of `regressions.txt`
-  notice 536 of the wrong models. The other 79 give the right result for every script of all sets and 40,000 random
-  ones: most of them drop a check that another one repeats.
+  round one condition at a time, and takes scripts that notice. These 495 and the 374 of `regressions.txt`, 23 of
+  them the same, notice 536 of the wrong models. The other 79 give the right result for every script of all sets and
+  40,000 random ones: most of them drop a check that another one repeats.
 
 After a change to the model, run it against XSH with `--full` and with a few seeds, then choose again.
 

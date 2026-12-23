@@ -1,4 +1,4 @@
-# 3 [1|1|dld|hook|sd]
+# 3 [1|1|hook|sd|dld]
 stream st(n: Int) [process, error, io, time] -> Stream[Int] { defer { run sleep 0.2; print "sd" }; for i in [1, 2, 3] { run sleep 0.25; yield i } }
 stream dl(n: Int) [process, error, io, time] -> Stream[Int] { defer { print "dld" }; yield @st(n) }
 on int [process, error, io, time, fs] { print "hook"; exit 0 }

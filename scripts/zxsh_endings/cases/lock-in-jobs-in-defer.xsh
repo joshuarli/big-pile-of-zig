@@ -1,4 +1,4 @@
-# 3 [2|g|g|got|got]
+# 3 [got|g|got|g|2]
 run sh -c r"flock lk sleep 1.1 >/dev/null 2>&1 &"
 run sleep 0.1
 run sh -c r"(sleep 0.3; kill -TERM $PPID) >/dev/null 2>&1 &"

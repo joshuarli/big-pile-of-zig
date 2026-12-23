@@ -1,4 +1,4 @@
-# 3 [c|false|hook]
+# 3 [hook|false|c]
 on term [io, process, error] { print "hook"; run false }
 run sh -c r"(sleep 0.3; kill -TERM $PPID) >/dev/null 2>&1 &"
 defer { run false }

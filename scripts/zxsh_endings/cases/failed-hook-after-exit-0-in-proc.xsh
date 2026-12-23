@@ -1,4 +1,4 @@
-# 3 [c|false|fd|hook]
+# 3 [fd|hook|false|c]
 proc x0() [process] { exit 0 }
 proc fx() [process, error, io, time] { defer { print "fd" }; x0(); print "n" }
 on term [io, process, error] { print "hook"; run false }

@@ -1,0 +1,78 @@
+# Scripts that zxsh is known to end in another way than XSH: the script, what is right, and what zxsh does.
+# They pass only with exactly this result. A wrong 0 can't be listed. Take a line out once zxsh does what is right.
+
+# A `retry` in a deferred action is refused.
+main; hook; TERM; defer; fail; retry; fail; signal; fail | right 3 [d1 hook p7 p9] | zxsh refuses
+main; no hook; TERM; defer; fail; signal; retry; fail; fail | right 3 [d1 p7] | zxsh refuses
+top; hook; TERM; signal; defer; exit 5; retry; signal; fail | right 3 [hook d2 p7 p9] | zxsh refuses
+top; hook; TERM; signal; defer; exit 5; retry; fail; signal; exit 5 | right 3 [hook d2] | zxsh refuses
+
+# Jumps out of a job of a parallel map, and a loop over a command in one, are refused.
+main; no hook; TERM; job 2; defer; exit 0; run 0 | right 0 [r4] | zxsh refuses
+main; hook fail; TERM; errdefer; job 2; defer; end; exit 0 | right 0 [] | zxsh refuses
+top; hook fail; TERM; defer; run 1; job 2; run 0; exit 0 | right 3 [hook d1 r4] | zxsh refuses
+main; hook fail; HUP; job 2; proc; defer; return; lines; errdefer; fail; run 0; exit 0 | right 3 [r8 d3 e6] | zxsh refuses
+
+# A stream's `errdefer` doesn't run when the time of a `within` ran out in the cleanup of the loop's round.
+top; no hook; TERM; within 300; producer; errdefer; body; sleep 400 0 | right 0 [e3 p6 p8] | zxsh 0 [p8]
+main; hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail | right 3 [d5 s7 e3 p9] | zxsh 3 [d5 s7]
+main; no hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail | right 3 [d5 s7 e3 p9] | zxsh 3 [d5 s7]
+top; hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail | right 3 [d5 s7 e3 p9] | zxsh 3 [d5 s7]
+top; hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fail | right 0 [d5 s7 e3 p9 p11] | zxsh 0 [d5 s7 p11]
+top; no hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fail | right 0 [d5 s7 e3 p9 p11] | zxsh 0 [d5 s7 p11]
+top; no hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fault | right 0 [d5 s7 e3 p9 p11] | zxsh 0 [d5 s7 p11]
+
+# An `exit` in a deferred action after a hook that a `within` cut: the script ends with 3.
+top; hook; TERM; defer; within 300; sleep 250 100; sleep 400 0; exit 0 | right 0 [hook d1] | zxsh 3 [hook d1]
+top; hook; TERM; defer; within 300; sleep 250 100; sleep 400 0; exit 5 | right 5 [hook d1] | zxsh 3 [hook d1]
+
+# A `retry` in a hook ends at its first failure once a second signal has come.
+top; hook; TERM; defer; end; signal; defer; retry; signal; fail | right 3 [d1 hook p8 p10 p12 d4 p14] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; end; signal; defer; signal; retry; fail | right 3 [d1 hook p8 p10 p12 d4 p14] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; end; signal; end; retry; signal; fail | right 3 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; end; signal; end; signal; retry; fail | right 3 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; end; signal; exit 5; retry; signal; fail | right 5 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; end; signal; exit 5; signal; retry; fail | right 5 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; end; signal; fail; retry; signal; fail | right 3 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; end; signal; fail; signal; retry; fail | right 3 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; end; signal; signal; retry; signal; fail | right 3 [d1 hook p8 p10 p12] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; end; signal; signal; signal; retry; fail | right 3 [d1 hook p8 p10 p12] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; exit 5; signal; defer; retry; signal; fail | right 5 [d1 hook p8 p10 p12 d4 p14] | zxsh 5 [d1 hook p12 d4 p14]
+top; hook; TERM; defer; exit 5; signal; defer; signal; retry; fail | right 5 [d1 hook p8 p10 p12 d4 p14] | zxsh 5 [d1 hook p12 d4 p14]
+top; hook; TERM; defer; exit 5; signal; end; retry; signal; fail | right 5 [d1 hook p8 p10] | zxsh 5 [d1 hook]
+top; hook; TERM; defer; exit 5; signal; end; signal; retry; fail | right 5 [d1 hook p8 p10] | zxsh 5 [d1 hook]
+top; hook; TERM; defer; exit 5; signal; exit 5; retry; signal; fail | right 5 [d1 hook p8 p10] | zxsh 5 [d1 hook]
+top; hook; TERM; defer; exit 5; signal; exit 5; signal; retry; fail | right 5 [d1 hook p8 p10] | zxsh 5 [d1 hook]
+top; hook; TERM; defer; exit 5; signal; fail; retry; signal; fail | right 5 [d1 hook p8 p10] | zxsh 5 [d1 hook]
+top; hook; TERM; defer; exit 5; signal; fail; signal; retry; fail | right 5 [d1 hook p8 p10] | zxsh 5 [d1 hook]
+top; hook; TERM; defer; exit 5; signal; signal; retry; signal; fail | right 5 [d1 hook p8 p10 p12] | zxsh 5 [d1 hook p12]
+top; hook; TERM; defer; exit 5; signal; signal; signal; retry; fail | right 5 [d1 hook p8 p10 p12] | zxsh 5 [d1 hook p12]
+top; hook; TERM; defer; fail; signal; defer; retry; signal; fail | right 3 [d1 hook p8 p10 p12 d4 p14] | zxsh 3 [d1 hook p12 d4 p14]
+top; hook; TERM; defer; fail; signal; defer; signal; retry; fail | right 3 [d1 hook p8 p10 p12 d4 p14] | zxsh 3 [d1 hook p12 d4 p14]
+top; hook; TERM; defer; fail; signal; end; retry; signal; fail | right 3 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; fail; signal; end; signal; retry; fail | right 3 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; fail; signal; exit 5; retry; signal; fail | right 3 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; fail; signal; exit 5; signal; retry; fail | right 3 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; fail; signal; fail; retry; signal; fail | right 3 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; fail; signal; fail; signal; retry; fail | right 3 [d1 hook p8 p10] | zxsh 3 [d1 hook]
+top; hook; TERM; defer; fail; signal; signal; retry; signal; fail | right 3 [d1 hook p8 p10 p12] | zxsh 3 [d1 hook p12]
+top; hook; TERM; defer; fail; signal; signal; signal; retry; fail | right 3 [d1 hook p8 p10 p12] | zxsh 3 [d1 hook p12]
+
+# A `retry` whose attempt failed only in its cleanup isn't tried again.
+main; no hook; TERM; retry; defer; end; fail | right 0 [d2 p5 p7] | zxsh 3 [d2]
+
+# Jobs of a parallel map in cleanup: zxsh runs the hook after them and not during, so the lines come in another order
+# or the jobs print more. Two scripts print less.
+cases/lock-in-jobs-in-defer.xsh | right 3 [got g got g 2] | zxsh 3 []
+top; hook end; TERM; defer; end; job 2; run 1 | right 0 [d1 hook r4 p5 p7] | zxsh 0 [r4 d1 p5 hook p7]
+top; hook exit 7; TERM; defer; end; job 2; run 1 | right 7 [d1 hook] | zxsh 7 [r4 d1 hook]
+main; hook fail; TERM; defer; end; job 2; errdefer; run 1 | right 3 [d1 hook] | zxsh 3 [r5 d1 hook]
+top; hook end; TERM; defer; exit 0; job 2; defer; run 1 | right 0 [d1 hook d4 p6] | zxsh 0 [d1 d4 p6 hook]
+top; hook end; TERM; defer; exit 0; job 2; errdefer; run 1 | right 0 [d1 hook e4 p6] | zxsh 0 [d1 e4 p6 hook]
+top; hook end; TERM; defer; fail; job 2; defer; run 1 | right 3 [d1 hook d4 p6] | zxsh 3 [d1 d4 p6 hook]
+top; hook end; TERM; defer; fail; job 2; errdefer; run 1 | right 3 [d1 hook e4 p6] | zxsh 3 [d1 e4 p6 hook]
+top; hook exit 0; TERM; defer; fail; job 2; defer; run 1 | right 3 [d1 hook d4 p6] | zxsh 3 [d1 d4 p6 hook]
+top; hook exit 7; TERM; defer; end; defer; job 2; run 1 | right 7 [d1 hook d3 p6] | zxsh 7 [r5 d1 hook d3 p6]
+top; hook exit 7; TERM; defer; end; job 2; defer; run 1 | right 7 [d1 hook] | zxsh 7 [r5 d1 d4 hook]
+top; hook fail; TERM; defer; end; defer; job 2; run 1 | right 3 [d1 hook d3 p6] | zxsh 3 [r5 d1 hook d3 p6]
+top; no hook; TERM; defer; run 1; defer; run 1; job 2 | right 3 [d1 d3 p6 p8] | zxsh 3 [d1 d3]

@@ -1,4 +1,4 @@
-# 0 [b|c|d]
+# 0 [c|b|d]
 defer { print "d" }
 if true { defer { print "b" }
  cd (p"/tmp") { defer { print "c" }

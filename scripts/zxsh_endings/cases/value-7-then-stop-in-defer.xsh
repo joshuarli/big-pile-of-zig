@@ -1,4 +1,4 @@
-# 7 [d|x]
+# 7 [x|d]
 defer { print "d" }
 defer { process.kill(process.current_pid()?, signal: "TERM")?
  }

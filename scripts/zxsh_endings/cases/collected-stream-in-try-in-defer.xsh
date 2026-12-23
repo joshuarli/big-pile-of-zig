@@ -1,4 +1,4 @@
-# 3 [b|d|false|hook]
+# 3 [b|hook|false|d]
 stream st(n: Int) [process, error, io, time] -> Stream[Int] { defer { run sleep 0.2; print "sd" }; for i in [1, 2, 3] { run sleep 0.25; yield i } }
 on term [process, error, io, time, fs] { print "hook"; exit 0 }
 run sh -c r"(sleep 0.34; kill -TERM $PPID; sleep 0.05; kill -INT $PPID) >/dev/null 2>&1 &"
