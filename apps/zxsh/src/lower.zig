@@ -338,7 +338,6 @@ const Lowerer = struct {
     statement_run: ?u32 = null,
     /// The statement whose value is its block's.
     tail_run: ?u32 = null,
-    ended_streams: []const u32 = &.{},
     inline_defaults: [64]*const ast.Expr = undefined,
     default_frames: std.ArrayList(DefaultFrame) = .empty,
     default_items: ?struct { start: u32, slots: []const u32 } = null,
@@ -3677,9 +3676,9 @@ const Lowerer = struct {
                 if (body.deferred_call != .none) self.deferred_try = body.stmts[0].kind.expr.id;
                 defer self.deferred_try = saved_try;
                 self.body.items[registration].d = @intCast(self.slots.items.len);
-                const saved_streams = self.ended_streams;
-                if (self.facts.ended_streams.get(body)) |ended| self.ended_streams = ended.items;
-                defer self.ended_streams = saved_streams;
+                for (self.facts.ended_streams.get(body).?) |stream| {
+                    if (stream.named) try self.emit(.{ .op = .stream_end, .a = stream.slot });
+                }
                 try self.block(body);
                 self.body.items[registration].b = self.here();
                 var defer_span = self.throughTerminator(s.span);
@@ -7563,8 +7562,7 @@ const Lowerer = struct {
     /// The cursor the current scope pulls `stream` with.
     fn ownStream(self: *Lowerer, stream: u32, where: u32, reader: ir.StreamReader) Error!u32 {
         const cursor = try self.temp(self.slots.items[stream]);
-        const ended = std.mem.indexOfScalar(u32, self.ended_streams, stream) != null;
-        try self.emit(.{ .op = .stream_own, .a = cursor, .b = stream, .c = @intFromEnum(reader), .d = @intFromBool(ended), .span = where });
+        try self.emit(.{ .op = .stream_own, .a = cursor, .b = stream, .c = @intFromEnum(reader), .span = where });
         return cursor;
     }
 

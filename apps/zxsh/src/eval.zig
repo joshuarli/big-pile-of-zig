@@ -1331,7 +1331,7 @@ const StreamCursor = struct {
     release_next: ?*StreamCursor = null,
     remaining: ?u64 = null,
     finished: bool = false,
-    /// Whether the scope that owns a child's output has ended, and closed it.
+    /// Whether the scope that owns the stream has ended.
     owner_ended: bool = false,
     /// The stream's name once a consumer has left it before its end. Its host
     /// source is closed, and another pull is an error.
@@ -3488,6 +3488,35 @@ const Machine = struct {
                 current = children[0];
             } else current = remaining.pop() orelse break;
         }
+    }
+
+    /// Whether the value that the scope being cleaned up gives its caller holds the stream.
+    fn leavesWith(self: *Machine, stream: *StreamCursor) bool {
+        const job = self.unwinds.items[self.activeAction() orelse return false];
+        const value = switch (job.mode) {
+            .returned => |value| value,
+            .scope => |leave| if (leave.value == ir.none) return false else self.slotsOf(self.frames.items[job.owner])[leave.value],
+            .captured_result => self.slotsOf(self.frames.items[job.owner])[self.frames.items[job.owner].recovery.?.slot],
+            else => return false,
+        };
+        return slotHoldsStream(value, stream, 0);
+    }
+
+    fn slotHoldsStream(value: Slot, stream: *StreamCursor, depth: usize) bool {
+        if (depth == @import("types.zig").max_type_depth) return false;
+        const children: []const Slot = switch (value) {
+            .stream => |held| if (held.host() == stream) return true else if (held.source == .producer) held.source.producer.slots else return false,
+            .result_ok => |ok| if (ok) |box| @as(*const [1]Slot, &box.value) else return false,
+            .list, .map => |list| list.items.items,
+            .record => |record| record.values,
+            else => return false,
+        };
+        for (children) |child| if (slotHoldsStream(child, stream, depth + 1)) return true;
+        return false;
+    }
+
+    fn failEndedStream(self: *Machine, span: u32) error{Failed} {
+        return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream owner is no longer active", .span = span } });
     }
 
     fn transferToGlobal(self: *Machine, value: Slot) Error!void {
@@ -25317,7 +25346,8 @@ const Machine = struct {
                     const source = s[inst.b].stream;
                     const kind: ir.StreamReader = @enumFromInt(inst.c);
                     if (source.source == .foreign or (source.crossed and kind != .loop and kind != .comprehension)) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
-                    if (inst.d != 0 or source.host().owner_ended) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream owner is no longer active", .span = inst.span } });
+                    // A listing was read whole, so a loop still goes over it.
+                    if (source.host().owner_ended and !(listingEntries(source.host()) != null and (kind == .loop or kind == .comprehension))) return self.failEndedStream(inst.span);
                     const stream = if (source.source == .producer) share(s[inst.b]) else reader: {
                         const shared = source.host();
                         const cursor = try self.heap.create(StreamCursor);
@@ -25335,6 +25365,11 @@ const Machine = struct {
                 .digest_begin => try self.beginDigest(s[inst.a].stream, s[inst.b].str.bytes, if (inst.c == ir.none) 0 else s[inst.c].int, inst.span),
                 .digest_update => if (s[inst.a].stream.digest) |digest| digest.state.update(s[inst.b].bytes.bytes),
                 .digest_end => self.store(&s[inst.a], try self.endDigest(s[inst.b].stream, inst.span)),
+                .stream_end => {
+                    const held = if (s[inst.a] == .result_ok) s[inst.a].result_ok.?.value else s[inst.a];
+                    // One that the scope returns belongs to the caller by now.
+                    if (held == .stream and !self.leavesWith(held.stream.host())) held.stream.host().owner_ended = true;
+                },
                 .stream_limit => s[inst.a].stream.remaining = @intCast(@max(0, s[inst.b].int)),
                 .path_lines_open => self.store(&s[inst.a], try self.openFileLines(s[inst.b].path.bytes, inst.span)),
                 .list_to_queue => {
@@ -25348,6 +25383,7 @@ const Machine = struct {
                     const cursor = s[inst.a].stream;
                     if (cursor.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "par-map-captured-write", .message = "a par-map callback cannot push to a queue its caller owns", .span = inst.span } });
                     if (cursor.source != .queue) return self.fail(.{ .runtime_error = .{ .kind = "stream-push", .message = "only a queue from `List.to_queue()` accepts pushed items", .span = inst.span } });
+                    if (cursor.owner_ended) return self.failEndedStream(inst.span);
                     if (cursor.canceled != null) return self.fail(.{ .runtime_error = .{ .kind = "stream-canceled", .message = "queue stream was canceled", .span = inst.span } });
                     if (cursor.finished) return self.fail(.{ .runtime_error = .{ .kind = "stream-push", .message = "the queue was already drained to its end", .span = inst.span } });
                     const queue = &cursor.source.queue;

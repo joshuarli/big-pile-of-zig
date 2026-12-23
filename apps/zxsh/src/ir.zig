@@ -489,6 +489,8 @@ pub const Op = enum(u16) {
     failure_message,
     failure_kind,
     stream_limit,
+    /// A deferred block's stream, or Result of one, that ended with the scope the block belongs to.
+    stream_end,
     stream_propagate,
     within_begin,
     /// For retry recovery, d = 1 preserves the attempt origin for an

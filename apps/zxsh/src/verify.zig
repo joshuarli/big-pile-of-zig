@@ -1940,6 +1940,15 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const cursor_type = s.typeOf(inst.a) orelse return "bad limited stream cursor";
             if (pure or s.table().desc(cursor_type) != .stream or !(s.is(inst.b, .int) or s.is(inst.b, .uint))) return "bad stream limit";
         },
+        .stream_end => {
+            const ended = s.typeOf(inst.a) orelse return "bad ended stream";
+            const item = switch (s.table().desc(ended)) {
+                .result => |item| item,
+                .typed_result => |result| result.item,
+                else => ended,
+            };
+            if (pure or s.table().desc(item) != .stream) return "bad ended stream";
+        },
         .list_to_queue => {
             const dst = s.typeOf(inst.a) orelse return "bad queue destination";
             const source = s.typeOf(inst.b) orelse return "bad queue source";
@@ -1960,7 +1969,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         },
         .stream_own => {
             const cursor_type = s.typeOf(inst.a) orelse return "bad stream cursor";
-            if (s.table().desc(cursor_type) != .stream or !s.is(inst.b, cursor_type) or std.enums.fromInt(ir.StreamReader, inst.c) == null or inst.d > 1) return "bad stream cursor";
+            if (s.table().desc(cursor_type) != .stream or !s.is(inst.b, cursor_type) or std.enums.fromInt(ir.StreamReader, inst.c) == null) return "bad stream cursor";
         },
         .digest_begin => {
             const cursor = s.typeOf(inst.a) orelse return "bad digest stream";
@@ -2875,6 +2884,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             break :blk buffer[0..len];
         },
         .map_reduce => blk: { buffer[0] = inst.a; buffer[1] = inst.b; buffer[2] = inst.c; break :blk buffer[0..3]; },
+        .stream_end => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .stream_limit, .stream_push => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
         .require_fs_entry_list => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .stream_own => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
