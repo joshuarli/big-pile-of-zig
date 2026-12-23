@@ -1135,7 +1135,6 @@ pub const Facts = struct {
     scalar_error_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const u32) = .empty,
     scalar_error_fields: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ScalarErrorFields) = .empty,
     scalar_error_alternative_fields: std.AutoHashMapUnmanaged(*const ast.Expr, ScalarErrorFields) = .empty,
-    common_error_fields: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     scalar_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const ScalarPatternBinding) = .empty,
     scalar_pattern_alternative_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, []const ScalarPatternBinding) = .empty,
     scalar_list_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const Ref) = .empty,
@@ -15469,31 +15468,13 @@ const Checker = struct {
                         if (std.mem.eql(u8, f.name, "kind")) return .str;
                         if (std.mem.eql(u8, f.name, "status")) return self.unknownFixedField(e.span, "ProcessError", f.name);
                     }
-                    if (isAssertionFamily(view, target) and std.mem.eql(u8, f.name, "message")) return .str;
-                    if (family.variants.len == 1 and family.variants[0].implicit_message) {
-                        if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
+                    if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
+                    if (std.mem.eql(u8, f.name, "kind")) {
+                        const message = "error `.kind` was removed; match exact variants or facets instead";
+                        try self.err("check.error-removed", message, e.span, message);
+                        return .poison;
                     }
-                    if (family.variants.len == 1) for (family.variants[0].fields) |field| {
-                        if (std.mem.eql(u8, field.name, f.name) and (field.ty == .str or !std.mem.eql(u8, f.name, "message"))) return field.ty;
-                    };
-                    if (family.variants.len != 0 and std.mem.eql(u8, f.name, "message") and !archive_codec.isErrorFamily(view, target)) common: {
-                        const indexes = try self.arena.alloc(u32, family.variants.len);
-                        var field_type: ?Type = null;
-                        for (family.variants, indexes) |variant, *index| {
-                            const position = for (variant.fields, 0..) |field, i| {
-                                if (std.mem.eql(u8, field.name, f.name)) break i;
-                            } else break :common;
-                            const ty = variant.fields[position].ty;
-                            if (ty != .str) break :common;
-                            if (field_type) |prior| if (prior != ty) break :common;
-                            field_type = ty;
-                            index.* = @intCast(position);
-                        }
-                        try self.facts.common_error_fields.put(self.arena, e.id, indexes);
-                        return field_type.?;
-                    }
-                    if (std.mem.eql(u8, f.name, "message")) return .str;
-                    return self.unsupportedTypeExpr(e, "this nominal Error field");
+                    return self.unknownFixedField(e.span, try self.typeName(target), f.name);
                 }
                 if (view.desc(target) == .failure) {
                     if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
@@ -18473,7 +18454,14 @@ const Checker = struct {
             const module_receiver = receiver.kind == .name and if (self.lookup(receiver.kind.name)) |binding| binding.ref == .module else false;
             if (!module_receiver) {
                 try self.facts.method_collections.put(self.arena, e.id, {});
-                return self.collectStreamType(e, receiver);
+                const collected = try self.collectStreamType(e, receiver);
+                const source = self.facts.types[receiver.id];
+                if (collected != .poison and self.facts.table.view().desc(source) == .set) {
+                    const message = try self.diags.fmt("unknown method `collect` on {s}", .{try self.typeName(source)});
+                    try self.err("check.unknown-method", message, m.receiver.span, try self.diags.fmt("`collect` is not defined for {s}", .{try self.typeName(source)}));
+                    return .poison;
+                }
+                return collected;
             }
         }
         try self.provideReceiverContext(m.receiver, m.name, m.args);
@@ -23473,7 +23461,9 @@ const Checker = struct {
     /// A method that cannot fail. `?` after it keeps the value.
     fn isPlainMethod(self: *Checker, inner: *const ast.Expr, ty: Type) bool {
         if (!self.plainPostfixOperand(ty)) return false;
-        if (self.facts.bound_stream_collections.contains(inner.id) or infallibleTextMethod(inner.kind.method)) return true;
+        // Collecting propagates the source's own failures, so nothing is left for `?`.
+        if (self.facts.bound_stream_collections.contains(inner.id) or self.facts.value_collections.contains(inner.id) or
+            self.facts.range_collections.contains(inner.id) or infallibleTextMethod(inner.kind.method)) return true;
         if (self.facts.host_calls.get(inner.id)) |call| return !call.signature().fallible;
         return switch (self.facts.builtins[inner.id]) {
             .status_exited, .status_signaled, .status_exited_with, .int_float, .time_millis => true,
@@ -23717,7 +23707,7 @@ const Checker = struct {
             return payload;
         }
         if (inner.kind != .method or inner.kind.method.pipeline_count) {
-            const ty = try self.checkExpr(inner);
+            const ty = try self.groupedPropagationOperand(inner);
             if (self.plainPostfixOperand(ty)) {
                 if (e.guarded_method_span) |span| {
                     const message = "`?.` requires an Optional or Result value";
@@ -23801,6 +23791,11 @@ const Checker = struct {
             try self.rejectTryOnPlainValue(e.span, ty, inner, true);
             return .poison;
         }
+        if (e.guarded_method_span) |span| if (std.mem.eql(u8, inner.kind.method.name, "collect") and self.isPlainMethod(inner, ty)) {
+            const message = "`?.` requires an Optional or Result value";
+            try self.err("check.null-safe-field", message, span, message);
+            return .poison;
+        };
         if (!self.facts.host_calls.contains(inner.id) and self.isPlainMethod(inner, ty)) return self.plainMethodPropagation(e, inner, ty, expected);
         if (self.facts.builtins[inner.id] == .module_load or self.facts.builtins[inner.id] == .module_check or self.facts.builtins[inner.id] == .process_run) {
             return self.checkPropagationType(ty, e.span);

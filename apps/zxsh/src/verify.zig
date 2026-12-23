@@ -1269,7 +1269,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const src = s.typeOf(inst.b) orelse return "bad Error operand";
             const dst = s.typeOf(inst.a) orelse return "bad Error errno projection";
             const view = s.table();
-            if (view.desc(src) != .failure or !view.isOptional(dst) or view.present(dst) != .int) return "bad Error errno projection";
+            const readable = view.desc(src) == .failure or view.desc(src) == .error_family;
+            if (!readable or !view.isOptional(dst) or view.present(dst) != .int) return "bad Error errno projection";
         },
         .failure_kind => {
             const src = s.typeOf(inst.b) orelse return "bad Error operand";
