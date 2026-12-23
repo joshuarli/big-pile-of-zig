@@ -5037,7 +5037,7 @@ const Machine = struct {
     fn elfInspect(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
         const host = try self.scopedPath(args.path(0));
         defer host.deinit(self.heap);
-        const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .unlimited) catch |err| switch (err) {
+        const bytes = self.readWholeFile(scratch, host.bytes, .unlimited) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return self.stdinFailureAs(err, "elf-read", span),
         };
@@ -5081,7 +5081,7 @@ const Machine = struct {
         var texts: [2][]const u8 = undefined;
         for (&texts, 0..) |*text, index| {
             const host = try self.hostPath(scratch, args.path(index));
-            text.* = std.Io.Dir.cwd().readFileAlloc(self.host.io, host, scratch, .unlimited) catch |err| switch (err) {
+            text.* = self.readWholeFile(scratch, host, .unlimited) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => return self.stdinFailureAs(err, "diff-read", span),
             };
@@ -5726,7 +5726,7 @@ const Machine = struct {
                 const host = try self.scopedPath(args.path(0));
                 defer host.deinit(self.heap);
                 const limit = (json_codec.Options{}).input_limit;
-                const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .limited(limit + 1)) catch |err| switch (err) {
+                const bytes = self.readWholeFile(scratch, host.bytes, .limited(limit + 1)) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     error.StreamTooLong => return self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span),
                     else => return self.pathFailure("fs-read", err, args.path(0), span),
@@ -6308,7 +6308,7 @@ const Machine = struct {
         const host = try self.scopedPath(path);
         defer host.deinit(self.heap);
         const limit = (json_codec.Options{}).input_limit;
-        const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .limited(limit + 1)) catch |err| switch (err) {
+        const bytes = self.readWholeFile(scratch, host.bytes, .limited(limit + 1)) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.StreamTooLong => return .{ .failed = try self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span) },
             else => return .{ .failed = try self.pathFailure("fs-read", err, path, span) },
@@ -6502,7 +6502,7 @@ const Machine = struct {
                 const host = try self.scopedPath(args.path(0));
                 defer host.deinit(self.heap);
                 const limit = (json_codec.Options{}).input_limit;
-                const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, self.heap, .limited(limit + 1)) catch |err| switch (err) {
+                const bytes = self.readWholeFile(self.heap, host.bytes, .limited(limit + 1)) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     error.StreamTooLong => return self.jsonDecodeFailure("codec input exceeds 64 MiB", .limit, span),
                     else => {
@@ -12526,7 +12526,7 @@ const Machine = struct {
 
     fn readUtmp(self: *Machine, scratch: std.mem.Allocator, path: []const u8, result_type: ir.Type, span: u32) Error!Slot {
         const host = try self.hostPath(scratch, path);
-        const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, host, scratch, .unlimited) catch |err| switch (err) {
+        const data = self.readWholeFile(scratch, host, .unlimited) catch |err| switch (err) {
             error.OutOfMemory, error.Canceled => |failure| return failure,
             else => {
                 const detail = try fileErrorDetail(scratch, err);
@@ -21008,6 +21008,17 @@ const Machine = struct {
         }
         const value = try readStreamingFile(self.heap, path);
         return value;
+    }
+
+    /// All of a file. `readFileAlloc` takes the size a file reports, and the
+    /// files under /proc report none.
+    fn readWholeFile(self: *Machine, gpa: std.mem.Allocator, path: []const u8, limit: std.Io.Limit) anyerror![]u8 {
+        if (try self.readFifo(path)) |bytes| {
+            defer self.heap.free(bytes);
+            if (limit.toInt()) |most| if (bytes.len >= most) return error.StreamTooLong;
+            return gpa.dupe(u8, bytes);
+        }
+        return std.Io.Dir.cwd().readFileAlloc(self.host.io, path, gpa, limit);
     }
 
     fn scopedPath(self: *const Machine, path: []const u8) error{OutOfMemory}!HostPath {
