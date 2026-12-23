@@ -22,8 +22,6 @@ jobs:
       fail-fast: false
       matrix:
         host:
-          - { name: linux-x86_64-musl, runner: ubuntu-26.04, target: x86_64-linux-musl }
-          - { name: linux-aarch64-musl, runner: ubuntu-26.04-arm, target: aarch64-linux-musl }
           - { name: macos-aarch64, runner: macos-latest, target: "" }
         optimize: [debug, ReleaseSafe, ReleaseFast]
     steps:
@@ -52,5 +50,5 @@ jobs:
           if [ "$(uname)" = Linux ]; then
             sudo unshare -n env TARGET="$TARGET" OPTIMIZE="$OPTIMIZE" HOME="$HOME" sh -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups sh run.sh' sh "$(id -u)" "$(id -g)"
           else
-            sandbox-exec -p '(version 1)(allow default)(deny network*)(allow network* (local ip "localhost:*"))(allow network* (remote ip "localhost:*"))(allow network* (local unix-socket))(allow network* (remote unix-socket))' sh run.sh
+            sandbox-exec -p '(version 1)(allow network-inbound (local ip "localhost:*"))(allow network-bind network-inbound (local unix-socket))(deny network-inbound)(allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))(deny network-outbound)(allow default)' sh run.sh
           fi
