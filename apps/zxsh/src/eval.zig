@@ -3773,8 +3773,11 @@ const Machine = struct {
         copy.rendered_trace = null;
         if (kind) |value| {
             const original = (try prior.detail.display(self.arena)).bytes;
-            const added = if (message) |detail| try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ value.bytes, detail.bytes }) else value.bytes;
-            const text = if (original.len == 0) try self.heap.dupe(u8, added) else try std.fmt.allocPrint(self.heap, "{s} ({s})", .{ original, added });
+            const open, const close = if (original.len == 0) .{ "", "" } else .{ " (", ")" };
+            const text = if (message) |detail|
+                try std.fmt.allocPrint(self.heap, "{s}{s}{s}: {s}{s}", .{ original, open, value.bytes, detail.bytes, close })
+            else
+                try std.fmt.allocPrint(self.heap, "{s}{s}{s}{s}", .{ original, open, value.bytes, close });
             const updated = try self.ownStr(text);
             if (copy.detail == .text) self.release(.{ .str = copy.detail.text });
             copy.detail = .{ .text = updated.str };
