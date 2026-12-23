@@ -12632,6 +12632,72 @@ test "rebinding a collection to its update keeps other holders and survives any 
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "chained map updates change only the chain's own map" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc f() {
+        \\  var m: Map[Str, Int] = {}
+        \\  for i in range(80) { m = m.set(f"k{i}", i).set(f"k{i}/", -i) }
+        \\  let before = m
+        \\  let both = m.set("a", 1).set("b", 2).set("a", 3)
+        \\  m = m.set("k3", 100).set("k4/", 101).set("c", m.len())
+        \\  print ${before.len()} ${both.len()} ${m.len()} ${before["k3"]} ${m["k3"]} ${m["k4/"]} ${m["c"]} ${both["a"]} ${both["b"]}
+        \\  print ${"a" in before} ${"a" in m} ${"c" in before}
+        \\  let lists: Map[Str, List[Int]] = {}
+        \\  let pushed = lists.push("x", 1).push("x", 2).push("y", 3)
+        \\  print ${lists.len()} ${pushed["x"].len()} ${pushed["y"].len()}
+        \\}
+        \\f()
+        \\proc g() {
+        \\  var m: Map[Str, Int] = {z: 0}
+        \\  let bad = try { m = m.set("a", 1).set("b", "x".parse_int()?) }
+        \\  print ${m.len()}
+        \\  let other = "o"
+        \\  m = m.set("a", 1).set("b", m.len()).set(f"{other}", 7)
+        \\  print ${m.len()} ${m["b"]}
+        \\  var u: Map[Str, UInt] = {}
+        \\  let minus = -1
+        \\  if minus > 0 { u = u.set("a", 1).set("b", minus) }
+        \\  print ${u.len()}
+        \\  var l: Map[Str, List[Str]] = {}
+        \\  l = l.push("a", "1").push("a", other + "2").set("b", []).push("b", "q")
+        \\  print ${l["a"].join(",")} ${l["b"].join(",")}
+        \\  let kept = l
+        \\  l = l.push("a", "3").push("a", "4")
+        \\  print ${kept["a"].len()} ${l["a"].len()}
+        \\}
+        \\g()
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("160 162 161 3 100 101 160 3 2\nfalse false false\n0 2 1\n1\n4 1\n0\n1,o2 q\n2 4\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const program = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "a loop of chained map updates on a local does not copy the map" {
+    for ([_][]const u8{
+        "Map[Bool]|x = x.set(f\"{i}\", true).set(f\"{i}/\", true)",
+        "Map[List[Int]]|let k = f\"{i}\"; x = x.push(k, 1).push(k, i).push(k + \"/\", 2)",
+    }) |update| {
+        const split = std.mem.indexOfScalar(u8, update, '|').?;
+        var bytes: [2]u64 = undefined;
+        for (&bytes, [_]usize{ 1000, 4000 }) |*allocated, count| {
+            var state: std.heap.ArenaAllocator = .init(testing.allocator);
+            defer state.deinit();
+            const text = try std.fmt.allocPrint(state.allocator(), "proc f() {{\n  var x: {s} = {{}}\n  for i in range({d}) {{ {s} }}\n}}\nf()\n", .{ update[0..split], count, update[split + 1 ..] });
+            const ran = try runCounted(state.allocator(), text, &.{});
+            try testing.expectEqualStrings("", ran.stderr);
+            allocated.* = ran.stats.allocated_bytes;
+        }
+        // Copying would cost about sixteen times as much.
+        try testing.expect(bytes[1] < bytes[0] * 7);
+    }
+}
+
 test "a loop that rebinds a collection to its update does not copy it" {
     const updates = [_][]const u8{
         "Map[Str, Int] = {}|x = x.set(f\"{i}\", i)",
@@ -30626,4 +30692,37 @@ test "the jobs of a work loop that ends early all end before any is released" {
             if (case.stdout) |stdout| try testing.expectEqualStrings(stdout, ran.stdout);
         }
     }
+}
+
+test "files that report no size are read whole, and a directory named for a cache only goes unused" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    // The files under /proc report a size of zero.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data =
+        \\let ostype = p"/proc/sys/kernel/ostype"
+        \\p"empty".write("")?
+        \\print ${json.encode(yaml.read(ostype)?)?} ${json.encode(csv.read(ostype)?)?}
+        \\print ${match ini.read(ostype) { Ok(_) => "read", Err(problem) => problem.message }}
+        \\print ${match json.read(ostype) { Ok(_) => "read", Err(problem) => problem.message }}
+        \\print ${"+Linux" in diff.unified(p"empty", ostype)?.text}
+        \\print ${json.encode(yaml.read(p"empty")?)?}
+        \\
+    });
+    var env = std.process.Environ.Map.init(arena);
+    try env.put("XSH_PREPARED_CACHE", try std.fs.path.join(arena, &.{ std.fs.path.dirname(tool).?, "no-such-cache" }));
+    const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir }, .environ_map = &env });
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings(
+        \\"Linux" []
+        \\expected `=` or `:` after the key
+        \\unexpected character
+        \\true
+        \\null
+        \\
+    , ran.stdout);
 }

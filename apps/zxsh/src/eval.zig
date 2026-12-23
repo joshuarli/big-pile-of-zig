@@ -4057,6 +4057,16 @@ const Machine = struct {
         }
     }
 
+    /// Gives `copy`, which holds the same entries as `map`, the index that `map` already has.
+    fn copyMapIndex(self: *Machine, map: *const ListObj, copy: *ListObj) Error!void {
+        const index = map.map_index orelse return;
+        const buckets = try self.heap.dupe(u32, index.buckets);
+        errdefer self.heap.free(buckets);
+        const copied = try self.heap.create(MapIndex);
+        copied.* = .{ .buckets = buckets, .count = index.count };
+        copy.map_index = copied;
+    }
+
     fn buildMapIndex(self: *Machine, map: *ListObj, min_entries: usize) Error!bool {
         const items = map.items.items;
         const entries = @max(items.len / 2, min_entries);
@@ -25883,10 +25893,14 @@ const Machine = struct {
                         self.release(value);
                         return failure;
                     };
-                    if (position == items.len) {
-                        copy.items.appendAssumeCapacity(share(s[args[1]]));
-                        copy.items.appendAssumeCapacity(value);
-                    } else self.store(&copy.items.items[position + 1], value);
+                    {
+                        errdefer self.release(.{ .map = copy });
+                        self.copyMapIndex(map, copy) catch |failure| {
+                            self.release(value);
+                            return failure;
+                        };
+                        try self.setInMap(copy, found, s[args[1]], value);
+                    }
                     self.store(&s[inst.a], .{ .map = copy });
                     try self.settle(s, inst);
                 },
