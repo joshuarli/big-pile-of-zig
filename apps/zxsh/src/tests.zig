@@ -28190,6 +28190,7 @@ test "a deferred block that reads a stream of its own scope fails, as the stream
         "stream g() [] -> Stream[Int] { yield 1 }\nstream w(s: Stream[Int]) [error] -> Stream[Int] { for l in s { yield l } }\nlet s = g()\ndefer { for l in w(s) { print $l } }",
         "let v = try run.stream --text echo a\nfor l in v? { let _ = l }\ndefer { for l in v? { print $l } }",
         "let q = [1].to_queue()\ndefer { q.push(2) }",
+        "let r = p\"/etc/passwd\".lines()\nlet s = r.context(\"x\")?\ndefer { for l in s { print $l } }",
         "let s = fs.children(p\"/\")?\ndefer { print ${(s |> collect()).len()} }",
         "stream g() [] -> Stream[Int] { yield 1 }\nproc f() [io, error] {\n  var s = g()\n  defer { for l in s { print $l } }\n}\nf()",
         "stream g() [] -> Stream[Int] { yield 1 }\ndefer {\n  let s = g()\n  defer { for l in s { print $l } }\n}",
@@ -28211,6 +28212,18 @@ test "a deferred block that reads a stream of its own scope fails, as the stream
         \\let s = run.stream --text echo y
         \\let listed = fs.children(p"/")?
         \\let r = try run.stream --text echo r
+        \\# Neither the outer stream nor one handed to an outer variable ends with the block.
+        \\if true {
+        \\  let q = r.context("a").context("b")
+        \\  defer { let u = q; print "q" }
+        \\}
+        \\var out = p"/etc/passwd".lines()
+        \\if true {
+        \\  let made = p"/etc/passwd".lines()
+        \\  out = made
+        \\  defer { let u = made; print "handed" }
+        \\}
+        \\for l in out? { print "line"; break }
         \\if true {
         \\  let t = r?
         \\  defer { for l in t { print $l } }
@@ -28229,7 +28242,7 @@ test "a deferred block that reads a stream of its own scope fails, as the stream
         \\}
     , &.{.{ "PATH", "/usr/bin:/bin" }});
     try testing.expectEqualStrings("", ran.stderr);
-    try testing.expectEqualStrings("f\n1\nr\nif\ny\nz\nlisted\n", ran.stdout);
+    try testing.expectEqualStrings("f\n1\nq\nhanded\nline\nr\nif\ny\nz\nlisted\n", ran.stdout);
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 

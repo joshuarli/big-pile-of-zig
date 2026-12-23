@@ -3507,8 +3507,9 @@ const Machine = struct {
         const children: []const Slot = switch (value) {
             .stream => |held| if (held.host() == stream) return true else if (held.source == .producer) held.source.producer.slots else return false,
             .result_ok => |ok| if (ok) |box| @as(*const [1]Slot, &box.value) else return false,
-            .list, .map => |list| list.items.items,
+            .list, .map, .set => |list| list.items.items,
             .record => |record| record.values,
+            .tag => |tag| if (tag.payload) |payload| payload.items.items else return false,
             else => return false,
         };
         for (children) |child| if (slotHoldsStream(child, stream, depth + 1)) return true;

@@ -3677,7 +3677,7 @@ const Lowerer = struct {
                 defer self.deferred_try = saved_try;
                 self.body.items[registration].d = @intCast(self.slots.items.len);
                 for (self.facts.ended_streams.get(body).?) |stream| {
-                    if (stream.named) try self.emit(.{ .op = .stream_end, .a = stream.slot });
+                    if (stream.named and !stream.stream.handed) try self.emit(.{ .op = .stream_end, .a = stream.slot });
                 }
                 try self.block(body);
                 self.body.items[registration].b = self.here();

@@ -1269,8 +1269,12 @@ pub const DelegatedStream = union(enum) {
     /// A stream that the delegated expression itself opens.
     opened: struct { cursor: Type, next: Type },
 };
+/// A stream made in the scope at `scope`. Once it may have been handed to another scope, which then
+/// owns it, only the evaluator knows whether it has ended.
+pub const OwnedStream = struct { scope: usize, handed: bool = false };
+
 /// `named` is whether the deferred block mentions the local.
-pub const EndedStream = struct { slot: u32, named: bool = false };
+pub const EndedStream = struct { slot: u32, stream: *const OwnedStream, named: bool = false };
 
 pub const BoundStream = struct { slot: u32, cursor: Type, next: Type };
 
@@ -1428,7 +1432,7 @@ const Binding = struct {
     queue: bool = false,
     /// The scope that owns the stream a `let` names. A deferred block of that scope runs after the
     /// stream has ended.
-    stream_scope: ?usize = null,
+    owned_stream: ?*OwnedStream = null,
     stream_may_fail: bool = false,
     /// The failure is of the child or the file system it reads, which needs no
     /// `error` effect.
@@ -1850,6 +1854,9 @@ const Checker = struct {
     /// The scope of each deferred block being checked, outermost first.
     defer_scopes: std.ArrayList(usize) = .empty,
     deferred_streams: []EndedStream = &.{},
+    /// Set while checking a value that may take a stream along: one that is stored in a variable
+    /// (`all`), or a new one made with a Result (`results`).
+    handing_streams: enum { none, results, all } = .none,
     collection_method_without_contract: bool = false,
     /// A generic call argument nests deeper than Rust XSH's IR verifier
     /// traces; reported when the program has no other error, as Rust
@@ -4875,39 +4882,54 @@ const Checker = struct {
 
     /// Records which scope owns the stream that a `let` named, as the last binding of the innermost
     /// scope.
-    fn ownBoundStream(self: *Checker, name: []const u8, initializer: *const ast.Expr) void {
+    fn ownBoundStream(self: *Checker, name: []const u8, initializer: *const ast.Expr) error{OutOfMemory}!void {
         const index = self.scopes.items.len - 1;
         const scope = self.scopes.items[index].items;
         if (scope.len == 0) return;
         const binding = &scope[scope.len - 1];
         if (!std.mem.eql(u8, binding.name, name) or binding.ref != .local or !self.holdsStream(binding.ty)) return;
-        binding.stream_scope = self.streamOwner(initializer, index);
+        binding.owned_stream = try self.ownedStream(initializer, index);
     }
 
-    /// The scope that owns the stream an initializer in the scope `made` gives, or null when that is
-    /// a caller's or can't be told.
-    fn streamOwner(self: *Checker, initializer: *const ast.Expr, made: usize) ?usize {
-        const value = unparen(initializer);
-        return switch (value.kind) {
-            .name => |name| if (self.bindingInScope(name)) |source| source.stream_scope else null,
-            .@"try" => |inner| self.streamOwner(inner, made),
-            .recovery => |block| if (block.stmts.len == 1 and block.stmts[0].kind == .expr) self.streamOwner(block.stmts[0].kind.expr, made) else null,
-            // A method of a Result can give the same stream on.
-            .method => |method| owner: {
-                const receiver = unparen(method.receiver);
-                const source = if (receiver.kind == .name) self.bindingInScope(receiver.kind.name) else null;
-                break :owner if (source != null and self.holdsStream(source.?.ty)) null else made;
+    /// The stream an initializer in the scope `made` gives, or null when a caller owns it or that
+    /// can't be told.
+    fn ownedStream(self: *Checker, initializer: *const ast.Expr, made: usize) error{OutOfMemory}!?*OwnedStream {
+        const value = streamCarrier(initializer);
+        const own = switch (value.kind) {
+            .name => |name| return if (self.bindingInScope(name)) |source| source.owned_stream else null,
+            .run_stream => true,
+            .call => |call| self.namedStreamProducer(value) != null or self.builtinRange(call.callee),
+            .method => self.namedStreamProducer(value) != null or self.hostStreamCall(value) != null or switch (self.facts.builtins[value.id]) {
+                .path_stream_lines, .path_stream_bytes, .list_to_queue => true,
+                else => false,
             },
-            .call, .run_stream => made,
-            else => null,
+            else => false,
+        };
+        if (!own) return null;
+        const stream = try self.arena.create(OwnedStream);
+        stream.* = .{ .scope = made };
+        return stream;
+    }
+
+    /// The expression whose stream `value` passes on: `r` in `r?`, `try r` and `r.context("x")?`.
+    fn streamCarrier(value: *const ast.Expr) *const ast.Expr {
+        const inner = unparen(value);
+        return switch (inner.kind) {
+            .@"try" => |operand| streamCarrier(operand),
+            .recovery => |block| if (block.stmts.len == 1 and block.stmts[0].kind == .expr) streamCarrier(block.stmts[0].kind.expr) else inner,
+            .method => |method| if (std.mem.eql(u8, method.name, "context")) streamCarrier(method.receiver) else inner,
+            else => inner,
         };
     }
 
     fn lookup(self: *Checker, name: []const u8) ?Binding {
         if (self.bindingInScope(name)) |binding| {
-            if (binding.stream_scope != null) for (self.deferred_streams) |*stream| {
-                if (stream.slot == binding.ref.local) stream.named = true;
-            };
+            if (binding.owned_stream) |owned| {
+                for (self.deferred_streams) |*stream| {
+                    if (stream.slot == binding.ref.local) stream.named = true;
+                }
+                if (self.handing_streams == .all or (self.handing_streams == .results and self.facts.table.desc(binding.ty) != .stream)) owned.handed = true;
+            }
             return binding;
         }
         if (self.forward_missing) |missing| if (self.pendingGlobal(name)) { missing.* = true; };
@@ -8781,8 +8803,11 @@ const Checker = struct {
                 } else try self.statementValue(e, ty, stmt.spelling);
             },
             .let => |binding| {
+                const handing = self.handing_streams;
+                if (streamCarrier(binding.value).kind != .name) self.handing_streams = .results;
+                defer self.handing_streams = handing;
                 try self.checkLet(stmt);
-                if (binding.name) |name| self.ownBoundStream(name, binding.value);
+                if (binding.name) |name| try self.ownBoundStream(name, binding.value);
             },
             .env_assign => |a| {
                 const at = self.terminatedStatementSpan(stmt.span);
@@ -8816,7 +8841,12 @@ const Checker = struct {
                     try self.err("check.env-value", message, a.value.span, message);
                 }
             },
-            .assign => try self.checkAssignment(stmt),
+            .assign => {
+                const handing = self.handing_streams;
+                self.handing_streams = .all;
+                defer self.handing_streams = handing;
+                try self.checkAssignment(stmt);
+            },
             .command => |cmd| {
                 try self.checkCommand(stmt.span, cmd, .statement);
                 if (cmd.try_operand != null and cmd.kind != .run) try self.rejectTryOnPlainValue(stmt.span, .unit, null, false);
@@ -8847,8 +8877,8 @@ const Checker = struct {
                 defer _ = self.defer_scopes.pop();
                 var ended: std.ArrayList(EndedStream) = .empty;
                 for (self.scopes.items) |scope| for (scope.items) |binding| {
-                    const owner = binding.stream_scope orelse continue;
-                    if (std.mem.indexOfScalar(usize, self.defer_scopes.items, owner) != null) try ended.append(self.arena, .{ .slot = binding.ref.local });
+                    const owned = binding.owned_stream orelse continue;
+                    if (std.mem.indexOfScalar(usize, self.defer_scopes.items, owned.scope) != null) try ended.append(self.arena, .{ .slot = binding.ref.local, .stream = owned });
                 };
                 const saved_streams = self.deferred_streams;
                 self.deferred_streams = ended.items;
@@ -19576,6 +19606,9 @@ const Checker = struct {
         if (!propagated and m.args.len == 1 and std.mem.eql(u8, m.name, "push") and receiver_expr.kind == .name) {
             if (self.lookup(receiver_expr.kind.name)) |binding| if (try self.boundStream(binding)) |stream| {
                 _ = try self.checkOperandExpected(m.receiver, stream.cursor);
+                const handing = self.handing_streams;
+                self.handing_streams = .all;
+                defer self.handing_streams = handing;
                 try self.checkConvertedArgument(m.args[0], self.facts.table.desc(stream.cursor).stream, .expression);
                 self.facts.builtins[e.id] = .stream_push;
                 return .unit;
