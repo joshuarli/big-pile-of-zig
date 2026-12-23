@@ -386,8 +386,8 @@ const Lowerer = struct {
 
     /// `name = name.set(key, value)` and the like, while its call is lowered. The variable gives
     /// the collection up, so the call can change it in place.
-    /// `call` is the first update of a chain, and `done_through` the last one that changed the variable itself.
-    const Rebinding = struct { call: u32, ref: check.Ref, span: Span, done_through: u32 = ir.none };
+    /// `call` is the first update of a chain, and `rest` the ones after it that are made with it.
+    const Rebinding = struct { call: u32, ref: check.Ref, span: Span, rest: []const *const ast.Expr = &.{}, done: bool = false };
 
     const ParallelCallback = struct {
         parent: usize,
@@ -3170,12 +3170,8 @@ const Lowerer = struct {
     /// can fail or observe it between the call and the assignment.
     fn rebound(self: *Lowerer, e: *const ast.Expr, receiver_expr: *const ast.Expr, receiver: u32, existing_slots: usize) ?check.Ref {
         const rebinding = if (self.rebinding) |*value| value else return null;
-        if (rebinding.done_through != ir.none and rebinding.done_through == receiver_expr.id) {
-            // The receiver's own update left its result in the variable.
-        } else {
-            if (rebinding.call != e.id or receiver_expr.kind != .name) return null;
-            if (!std.meta.eql(self.facts.refs[receiver_expr.id], rebinding.ref)) return null;
-        }
+        if (rebinding.call != e.id or receiver_expr.kind != .name) return null;
+        if (!std.meta.eql(self.facts.refs[receiver_expr.id], rebinding.ref)) return null;
         const ty = self.slots.items[receiver];
         if (ty != self.typeOf(e)) return null;
         switch (rebinding.ref) {
@@ -3188,25 +3184,31 @@ const Lowerer = struct {
         return rebinding.ref;
     }
 
-    /// The first of the chained map updates in `x = x.set(…).set(…)`, or `value` itself. A variable
-    /// may only take the results between them when nothing that follows can fail or read it.
-    fn firstUpdate(self: *Lowerer, value: *const ast.Expr, ref: check.Ref) *const ast.Expr {
-        if (ref != .local) return value;
-        var at = value;
-        while (at.kind == .method and at.kind.method.receiver.kind == .method) : (at = at.kind.method.receiver) {
-            const args = at.kind.method.args;
-            const map = switch (self.facts.table.desc(self.typeOf(at))) {
+    /// The rebinding of `ref` to `value`. The chained map updates in `x = x.set(…).set(…)` are made as
+    /// one, when nothing that follows the first can fail or read the variable: a stop between two
+    /// updates would show cleanup a map that the script never made.
+    fn rebindingOf(self: *Lowerer, value: *const ast.Expr, ref: check.Ref, at: Span) Error!Rebinding {
+        const whole: Rebinding = .{ .call = value.id, .ref = ref, .span = at };
+        var rest: std.ArrayList(*const ast.Expr) = .empty;
+        var link = value;
+        while (link.kind == .method and self.isMapSet(link)) : (link = link.kind.method.receiver) {
+            const args = link.kind.method.args;
+            if (link.kind.method.receiver.kind == .name) {
+                std.mem.reverse(*const ast.Expr, rest.items);
+                return .{ .call = link.id, .ref = ref, .span = at, .rest = rest.items };
+            }
+            const map = switch (self.facts.table.desc(self.typeOf(link))) {
                 .map => |map| map,
-                else => return value,
+                else => return whole,
             };
-            const wanted = switch (self.facts.inferred_methods.get(at.id) orelse self.facts.builtins[at.id]) {
-                .map_set => map.value,
-                .map_push => self.facts.table.item(map.value),
-                else => return value,
-            };
-            if (args.len != 2 or !self.plainArgument(args[0], map.key, ref) or !self.plainArgument(args[1], wanted, ref)) return value;
+            if (args.len != 2 or !self.plainArgument(args[0], map.key, ref) or !self.plainArgument(args[1], map.value, ref)) return whole;
+            try rest.append(self.arena, link);
         }
-        return at;
+        return whole;
+    }
+
+    fn isMapSet(self: *const Lowerer, e: *const ast.Expr) bool {
+        return (self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id]) == .map_set;
     }
 
     fn plainArgument(self: *Lowerer, e: *const ast.Expr, wanted: ir.Type, ref: check.Ref) bool {
@@ -3234,7 +3236,7 @@ const Lowerer = struct {
     }
 
     /// Emits a collection update on the slot of the variable that takes its result.
-    fn emitRebound(self: *Lowerer, call: u32, ref: check.Ref, slot: u32, inst: ir.Inst) Error!u32 {
+    fn emitRebound(self: *Lowerer, ref: check.Ref, slot: u32, inst: ir.Inst) Error!u32 {
         var update = inst;
         update.a = slot;
         if (ref == .global) {
@@ -3243,7 +3245,7 @@ const Lowerer = struct {
         }
         try self.emit(update);
         if (ref == .local and self.cleanup_depth > self.slot_depths.items[slot]) try self.emit(.{ .op = .copy, .a = slot, .b = slot });
-        self.rebinding.?.done_through = call;
+        self.rebinding.?.done = true;
         return slot;
     }
 
@@ -3570,9 +3572,9 @@ const Lowerer = struct {
                 }
                 if (a.target) |target| return self.assignPlace(s, target, a.op, a.value, ref);
                 const outer_rebinding = self.rebinding;
-                self.rebinding = if (a.op == .set) .{ .call = self.firstUpdate(a.value, ref).id, .ref = ref, .span = s.span } else null;
+                self.rebinding = if (a.op == .set) try self.rebindingOf(a.value, ref, s.span) else null;
                 const lowered = self.dataExpr(a.value);
-                const rebound_call = if (self.rebinding) |rebinding| rebinding.done_through == a.value.id else false;
+                const rebound_call = if (self.rebinding) |rebinding| rebinding.done else false;
                 self.rebinding = outer_rebinding;
                 const value = try lowered;
                 if (rebound_call) return;
@@ -5270,8 +5272,12 @@ const Lowerer = struct {
             .slice => |slice| {
                 const receiver = try self.expr(slice.target);
                 const guard = if (slice.access == .guarded) try self.beginGuardedSelection(receiver, self.typeOf(e), slice.target.span) else null;
-                const source = if (guard) |g| g.present else receiver;
-                const start = if (slice.start) |bound| try self.expr(bound) else ir.none;
+                var source = if (guard) |g| g.present else receiver;
+                // A bound that assigns variables must not change what came before it.
+                const end_assigns = slice.end != null and !assignmentFree(slice.end.?);
+                if (end_assigns or (slice.start != null and !assignmentFree(slice.start.?))) source = try self.savedCopy(source);
+                var start = if (slice.start) |bound| try self.expr(bound) else ir.none;
+                if (end_assigns and start != ir.none) start = try self.savedCopy(start);
                 const end = if (slice.end) |bound| try self.expr(bound) else ir.none;
                 const ty = if (guard) |g| switch (g.completion) {
                     .optional => self.facts.table.view().present(self.typeOf(e)),
@@ -6130,6 +6136,7 @@ const Lowerer = struct {
                 }
                 const lookup_builtin = self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id];
                 if (lookup_builtin == .map_set or lookup_builtin == .map_remove or lookup_builtin == .map_push) {
+                    if (self.rebinding) |rebinding| if (rebinding.done) for (rebinding.rest) |made| if (made == e) return receiver;
                     const ty = self.typeOf(e);
                     const target = if (lookup_builtin == .map_remove) null else self.rebound(e, checked_receiver, receiver, existing_slots);
                     const in_place = target != null or (lookup_builtin != .map_remove and self.updatesChain(checked_receiver, receiver, existing_slots, ty));
@@ -6145,8 +6152,13 @@ const Lowerer = struct {
                         const input = try self.lowerGivenArgument(m.args[1], .snapshot);
                         const expected = if (push) self.facts.table.item(map.value) else map.value;
                         const value = try self.guardUint(input, self.facts.table.view().present(expected), m.args[1].span);
-                        const update: ir.Inst = .{ .op = if (push) .map_push else .map_set, .a = updated, .b = try self.list(&.{ original, key, value }), .span = try self.span(e.span) };
-                        if (target) |ref| return self.emitRebound(e.id, ref, receiver, update);
+                        var args: std.ArrayList(u32) = .empty;
+                        try args.appendSlice(self.arena, &.{ original, key, value });
+                        if (target != null) for (self.rebinding.?.rest) |link| for (link.kind.method.args) |argument| {
+                            try args.append(self.arena, try self.lowerGivenArgument(argument, .snapshot));
+                        };
+                        const update: ir.Inst = .{ .op = if (push) .map_push else .map_set, .a = updated, .b = try self.list(args.items), .span = try self.span(e.span) };
+                        if (target) |ref| return self.emitRebound(ref, receiver, update);
                         try self.emit(update);
                     }
                     return updated;
@@ -6279,7 +6291,7 @@ const Lowerer = struct {
                         item = converted;
                     }
                     if (method_builtin == .set_add) if (self.rebound(e, checked_receiver, receiver, existing_slots)) |ref|
-                        return self.emitRebound(e.id, ref, receiver, .{ .op = .set_add, .b = receiver, .c = item });
+                        return self.emitRebound(ref, receiver, .{ .op = .set_add, .b = receiver, .c = item });
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = if (method_builtin == .set_add) .set_add else .set_remove, .a = dst, .b = receiver, .c = item });
                     return dst;
@@ -6296,7 +6308,7 @@ const Lowerer = struct {
                     const appended = try self.temp(ty);
                     try self.emit(.{ .op = .list_new, .a = appended, .b = try self.list(&.{item}) });
                     if (self.rebound(e, checked_receiver, receiver, existing_slots)) |ref|
-                        return self.emitRebound(e.id, ref, receiver, .{ .op = .list_concat, .b = receiver, .c = appended });
+                        return self.emitRebound(ref, receiver, .{ .op = .list_concat, .b = receiver, .c = appended });
                     const dst = try self.temp(ty);
                     try self.emit(.{ .op = .list_concat, .a = dst, .b = try self.listMethodReceiver(receiver, e.span), .c = appended });
                     return dst;
@@ -7046,6 +7058,12 @@ const Lowerer = struct {
         const item = if (held == self.slots.items[dst]) dst else try self.temp(held);
         try self.emit(.{ .op = .list_get, .a = item, .b = items, .c = index, .span = where });
         if (item != dst) try self.copyInto(dst, item);
+    }
+
+    fn savedCopy(self: *Lowerer, slot: u32) Error!u32 {
+        const saved = try self.temp(self.slots.items[slot]);
+        try self.copyInto(saved, slot);
+        return saved;
     }
 
     fn copyInto(self: *Lowerer, dst: u32, src: u32) Error!void {

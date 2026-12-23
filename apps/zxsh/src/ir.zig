@@ -402,7 +402,8 @@ pub const Op = enum(u16) {
     list_place_get,
     /// d = list_set_extend for indexed List compound assignment, otherwise none.
     list_set,
-    /// a = dst (map), b = extra index (map, key, value). Changes the map in place when a is that
+    /// a = dst (map), b = extra index (map, key, value and further pairs of the two, set in that
+    /// order). Changes the map in place when a is that
     /// map's own slot and nothing else holds it, and copies it first otherwise. d = a global that
     /// holds the map as well and takes the result, or none. a must then be the map's slot and is
     /// left empty, so that a loop which rebinds a global keeps its map unshared.

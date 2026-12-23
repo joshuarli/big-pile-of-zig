@@ -16225,9 +16225,14 @@ const Checker = struct {
     /// Checks a pipeline's input. As in XSH, a Result of a collection is
     /// opened there, and an error ends the program instead of propagating.
     fn checkPipelineSource(self: *Checker, source: *const ast.Expr) error{OutOfMemory}!Type {
+        return self.openPipelineInput(source, try self.checkExpr(source));
+    }
+
+    /// `checkPipelineSource` for a stage that reads its whole input before anything else happens, so
+    /// that a saved stream may be collected for it.
+    fn checkWholePipelineSource(self: *Checker, source: *const ast.Expr) error{OutOfMemory}!Type {
         const inner = unparen(source);
-        if (inner.kind == .name and !self.pipeline_stream_input) if (self.lookup(inner.kind.name)) |binding| if (try self.boundStream(binding)) |stream| {
-            // These stages read their whole input, so a saved stream is collected for them.
+        if (inner.kind == .name) if (self.lookup(inner.kind.name)) |binding| if (try self.boundStream(binding)) |stream| {
             if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(source, "collecting a stream inside a recovery");
             const may_fail = self.boundStreamMayFail(binding);
             if (try self.rejectTypedStreamCollection(may_fail)) return .poison;
@@ -16239,7 +16244,7 @@ const Checker = struct {
             self.facts.types[source.id] = list;
             return list;
         };
-        return self.openPipelineInput(source, try self.checkExpr(source));
+        return self.checkPipelineSource(source);
     }
 
     fn openPipelineInput(self: *Checker, source: *const ast.Expr, ty: Type) error{OutOfMemory}!Type {
@@ -16385,7 +16390,7 @@ const Checker = struct {
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             return self.facts.table.result(self.arena, item);
         }
-        const source = try self.checkPipelineSource(aggregate.source);
+        const source = try self.checkWholePipelineSource(aggregate.source);
         if (source == .poison) return .poison;
         const item = if (self.isList(source))
             self.itemOf(source)
@@ -16442,7 +16447,7 @@ const Checker = struct {
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             return .int;
         }
-        const source = try self.checkPipelineSource(sum.source);
+        const source = try self.checkWholePipelineSource(sum.source);
         if (source == .poison) return .poison;
         if (self.facts.table.desc(source) == .set) _ = try self.listOf(self.facts.table.desc(source).set);
         const list_item = self.facts.table.view().sumItem(source);
@@ -17162,7 +17167,7 @@ const Checker = struct {
             if (sort.key == null or stream.limit != null) stream.collected_list = collected;
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             break :blk collected;
-        } else try self.checkPipelineSource(sort.source);
+        } else try self.checkWholePipelineSource(sort.source);
         if (list == .poison) return .poison;
         var collected = list;
         if (try self.hostStreamItem(sort.source, list)) |item| {
@@ -18630,7 +18635,7 @@ const Checker = struct {
             return .int;
         }
         if (m.pipeline_count) if (unparen(m.receiver).kind == .name) if (self.lookup(unparen(m.receiver).kind.name)) |binding| if (try self.boundStream(binding) != null) {
-            return if (try self.checkPipelineSource(m.receiver) == .poison) .poison else .int;
+            return if (try self.checkWholePipelineSource(m.receiver) == .poison) .poison else .int;
         };
         if (std.mem.eql(u8, m.name, "collect") and m.args.len == 0 and m.named.len == 0) {
             const receiver = unparen(m.receiver);

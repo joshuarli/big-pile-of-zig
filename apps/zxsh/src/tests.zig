@@ -12632,6 +12632,51 @@ test "rebinding a collection to its update keeps other holders and survives any 
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "a slice reads its start and its list before its end assigns them" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc f() {
+        \\  let ys = [1, 2, 3, 4]
+        \\  var n = 1
+        \\  let w = ys[n..if n == 1 { n = 3; 4 } else { 2 }]
+        \\  print ${w.len()} $n
+        \\  var zs = [5, 6, 7, 8, 9]
+        \\  let t = zs[1..if n > 0 { zs = [1]; 4 } else { 1 }]
+        \\  print ${t.len()} ${t[0]} ${zs.len()}
+        \\}
+        \\f()
+    , &.{});
+    try testing.expectEqualStrings("3 3\n3 6 1\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "chained map updates of a variable are one instruction, which nothing can stop halfway" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "proc f() -> Int {\n  var m: Map[Int] = {}\n  m = m.set(\"a\", 1).set(f\"b{2}\", 2).set(\"c\" + \"d\", 3)\n  m.len()\n}\nprint ${f()}\n",
+        "var m: Map[Int] = {}\nm = m.set(\"a\", 1).set(f\"b{2}\", 2).set(\"c\" + \"d\", 3)\nprint ${m.len()}\n",
+    }) |source| {
+        const program = try prepared(arena, source);
+        var mutated = try Mutable.init(arena, program);
+        var update: ?usize = null;
+        for (program.code, 0..) |instruction, i| if (instruction.op == .map_set) {
+            try testing.expectEqual(null, update);
+            update = i;
+        };
+        const at = program.code[update.?].b;
+        try testing.expectEqual(@as(u32, 7), program.extra[at]);
+        try testing.expectEqualStrings("3\n", (try runCounted(arena, source, &.{})).stdout);
+        mutated.extra[at] = 6;
+        try expectRejected(arena, mutated.program(), "bad map_set operands");
+        mutated.extra[at] = 7;
+        mutated.extra[at + 6] = program.extra[at + 7];
+        try expectRejected(arena, mutated.program(), "bad map_set");
+    }
+}
+
 test "chained map updates change only the chain's own map" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -12683,7 +12728,6 @@ test "a loop that updates a local map from slices, records, branches and chains 
         "Map[Bool]|x = x.set(f\"{i}\", true).set(f\"{i}/\", true)",
         "Map[Bool]|let k = f\"a/{i}\".split(\"/\"); x = x.set(k[1..].join(\"/\"), if i > 5 { true } else { false })",
         "Map[Int]|x = x.set(f\"{i}\", [{n: i}].len())",
-        "Map[List[Int]]|let k = f\"{i}\"; x = x.push(k, 1).push(k, i).push(k + \"/\", 2)",
     }) |update| {
         const split = std.mem.indexOfScalar(u8, update, '|').?;
         var bytes: [2]u64 = undefined;
@@ -28064,6 +28108,25 @@ test "a pipeline whose program is missing fails, or has a failed status when cap
             ,
             "a `nosuch1` failed to execute: executable not found: \"nosuch1\"\nb pipeline segment 1 `nosuch1` failed to execute: executable not found: \"nosuch1\"\nc ok false exit \nd pipeline segment 0 `sh` exited with status 3\ne pipeline segment 1 `nosuch1` failed to execute: executable not found: \"nosuch1\"\nf ok  2\ng ok  1\nexec 1\nexec\nj `nosuch1` failed to execute: executable not found: \"nosuch1\" true\n",
         },
+        .{
+            \\let a = try run.capture --text nosuch1 | run --accept=[0, 1] cat
+            \\match a {
+            \\  Ok(x) => { print "a ok" ${x.status.kind} }
+            \\  Err(e) => { print "a" ${e.message} }
+            \\}
+            \\let b = try run.bytes sh -c "exit 0" | run nosuch1 | run --accept=[0] cat
+            \\match b {
+            \\  Ok(_) => { print "b ok" }
+            \\  Err(e) => { print "b" ${e.message} }
+            \\}
+            \\let c = try run.capture --text sh -c "sleep 5" | run nosuch1 | run --timeout=50ms cat
+            \\match c {
+            \\  Ok(x) => { print "c ok" ${x.status.kind} }
+            \\  Err(e) => { print "c" ${e.message} }
+            \\}
+            ,
+            "a `nosuch1` failed to execute: executable not found: \"nosuch1\"\nb pipeline segment 1 `nosuch1` failed to execute: executable not found: \"nosuch1\"\nc process pipeline timed out\n",
+        },
     }) |case| {
         var state: std.heap.ArenaAllocator = .init(testing.allocator);
         defer state.deinit();
@@ -28074,6 +28137,17 @@ test "a pipeline whose program is missing fails, or has a failed status when cap
     }
 }
 
+test "a saved stream is refused before a stage that may stop early or act on each item" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][]const u8{
+        "print ${s |> any { |l| l == \"y\" }}",
+        "print ${s |> fold(0) { |n, l| n + l.len() }}",
+        "print ${s |> map { |l| l + \"!\" } |> collect() |> count()}",
+        "for p in s |> enumerate() { if p.index == 2 { break } }",
+    }) |use| try expectFirstCode(state.allocator(), try std.fmt.allocPrint(state.allocator(), "let s = run.stream --text yes\n{s}\n", .{use}), "zxsh.unsupported");
+}
+
 test "a saved stream feeds the stages that read all of it, and nested matches may only leave" {
     for ([_][2][]const u8{
         .{
@@ -28082,16 +28156,15 @@ test "a saved stream feeds the stages that read all of it, and nested matches ma
             \\  fp"{dir}/a".write("22")?
             \\  let rows = fs.children(dir, stat: true)?
             \\  print ${(rows |> sort-by() { |e| e.name } |> collect()).len()}
-            \\  print ${rows |> fold(0) { |n, e| n + e.size }} ${rows |> count()}
+            \\  print ${rows |> count()}
             \\  let listed = match fs.children(dir, stat: true) {
             \\    Ok(entries) => entries |> sort-by(desc: true) { |e| e.name } |> collect()
             \\    Err(_) => []
             \\  }
             \\  for e in listed { print ${e.name} }
-            \\  for pair in rows |> enumerate() { print ${pair.index} }
             \\}
             ,
-            "2\n3 2\nb\na\n0\n1\n",
+            "2\n2\nb\na\n",
         },
         .{
             \\proc l(t: Str) -> List[Str] {

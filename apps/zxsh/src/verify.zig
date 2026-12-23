@@ -2314,11 +2314,14 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         },
         .map_set, .map_remove, .map_push => {
             const args = operands(p, inst.b) orelse return "bad map_set operands";
-            if (args.len != @as(usize, if (inst.op == .map_remove) 2 else 3)) return "bad map_set operands";
+            if (args.len != @as(usize, if (inst.op == .map_remove) 2 else 3) and
+                (inst.op != .map_set or args.len < 3 or args.len % 2 == 0)) return "bad map_set operands";
             const ty = s.typeOf(args[0]) orelse return "bad map_set";
             const descriptor = s.table().desc(ty);
             if (descriptor != .map or !s.is(inst.a, ty) or !s.flows(args[1], descriptor.map.key)) return "bad map_set";
-            if (inst.op == .map_set and !s.flows(args[2], descriptor.map.value)) return "bad map_set";
+            if (inst.op == .map_set) for (args[1..], 0..) |arg, i| {
+                if (!s.flows(arg, if (i % 2 == 0) descriptor.map.key else descriptor.map.value)) return "bad map_set";
+            };
             if (inst.op == .map_push and (!s.table().isList(descriptor.map.value) or
                 !s.flows(args[2], s.table().item(descriptor.map.value)))) return "bad map_push";
             if (inst.op == .map_remove and inst.d != ir.none) return "bad map_set";

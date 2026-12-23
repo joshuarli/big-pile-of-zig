@@ -4265,6 +4265,14 @@ const Machine = struct {
         _ = share(item);
     }
 
+    /// Sets the keys of a map that nothing else holds, from the slots of keys and values in turn.
+    fn setPairsInMap(self: *Machine, map: *ListObj, s: []const Slot, pairs: []const u32) Error!void {
+        var i: usize = 0;
+        while (i < pairs.len) : (i += 2) {
+            try self.setInMap(map, try self.findMapKey(map, s[pairs[i]]), s[pairs[i]], share(s[pairs[i + 1]]));
+        }
+    }
+
     /// Sets a key of a map that nothing else holds. `value` is the map's from here on.
     fn setInMap(self: *Machine, map: *ListObj, found: ?usize, key: Slot, value: Slot) Error!void {
         if (found) |position| return self.store(&map.items.items[position + 1], value);
@@ -25869,9 +25877,10 @@ const Machine = struct {
                         continue;
                     }
                     // A map stored in itself is held by the operand's slot too, without a count of its own.
-                    if (args[1] != args[0] and args[2] != args[0] and self.unsharedCollection(s, inst, args[0]) != null) {
+                    if (std.mem.indexOfScalar(u32, args[1..], args[0]) == null and self.unsharedCollection(s, inst, args[0]) != null) {
                         if (inst.op == .map_set) {
                             try self.setInMap(map, found, s[args[1]], share(s[args[2]]));
+                            try self.setPairsInMap(map, s, args[3..]);
                         } else if (found == null) {
                             const single: Slot = .{ .list = try self.newList(&.{s[args[2]..][0..1]}, 0) };
                             try self.setInMap(map, null, s[args[1]], single);
@@ -25889,7 +25898,7 @@ const Machine = struct {
                         const prior: []const Slot = if (position == items.len) &.{} else items[position + 1].list.items.items;
                         break :blk .{ .list = try self.newList(&.{ prior, s[args[2]..][0..1] }, 0) };
                     } else share(s[args[2]]);
-                    const copy = self.newList(&.{items}, 2) catch |failure| {
+                    const copy = self.newList(&.{items}, args.len - 1) catch |failure| {
                         self.release(value);
                         return failure;
                     };
@@ -25900,6 +25909,7 @@ const Machine = struct {
                             return failure;
                         };
                         try self.setInMap(copy, found, s[args[1]], value);
+                        try self.setPairsInMap(copy, s, args[3..]);
                     }
                     self.store(&s[inst.a], .{ .map = copy });
                     try self.settle(s, inst);
@@ -29111,18 +29121,28 @@ const Machine = struct {
         var input: ?[]const u8 = null;
         var limit: ?u64 = null;
         var explicit_accept = false;
+        // The options of every segment hold, also when an earlier program can't be run.
+        var options_left = operands_left;
+        for (0..stages.len) |i| {
+            const flags: ir.RunFlags = @bitCast(shapes[i * 2]);
+            const items = options_left[0..shapes[i * 2 + 1]];
+            options_left = options_left[items.len..];
+            var trailing = items[items.len - flags.trailing() ..];
+            if (flags.timeout) {
+                const ms = s[takeOperand(&trailing)].duration;
+                limit = @min(limit orelse ms, ms);
+            }
+            if (flags.accept) _ = try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span);
+            explicit_accept = explicit_accept or flags.accept;
+        }
         for (stages, 0..) |*stage, i| {
             const flags: ir.RunFlags = @bitCast(shapes[i * 2]);
-            explicit_accept = explicit_accept or flags.accept;
             const len = shapes[i * 2 + 1];
             const items = operands_left[0..len];
             operands_left = operands_left[len..];
             const args = items[0 .. items.len - flags.trailing()];
             var trailing = items[args.len..];
-            if (flags.timeout) {
-                const ms = s[takeOperand(&trailing)].duration;
-                limit = @min(limit orelse ms, ms);
-            }
+            if (flags.timeout) _ = takeOperand(&trailing);
             const accept = if (flags.accept) try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span) else null;
             if (flags.cpumax) try self.checkSpawnOperand(s[takeOperand(&trailing)], .cpumax, inst.span);
             const stdin = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
