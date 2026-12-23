@@ -25811,6 +25811,185 @@ test "Str and Path items make a list of unchecked values, and a walk lists files
     }
 }
 
+test "a streamed command redirects its child and feeds it while reading" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source = try std.mem.replaceOwned(u8, arena,
+        \\let big = bytes.from_text("x".repeat(400000)?)
+        \\var total = 0
+        \\for chunk in run.stream --bytes --accept=[0] --timeout=30s /bin/cat < $big { total = total + chunk.len() }
+        \\print $total
+        \\for row in run.stream --text /bin/sh -c "head -c 3; echo" < $big { print $row }
+        \\for row in run.stream --text /bin/sh -c "exec >&-; wc -c > 'ROOT/count'" < $big { print $row }
+        \\print ${p"ROOT/count".read_text()?.trim()}
+        \\for row in run.stream --text /bin/sh -c "echo out; echo err >&2" 2> p"ROOT/err" { print $row }
+        \\for row in run.stream --text /bin/sh -c "echo again >&2" 2>> p"ROOT/err" { print $row }
+        \\for row in run.stream --text /bin/cat < p"ROOT/err" { print $row }
+        \\for row in run.stream --text --timeout=30s /bin/sh -c "echo kept" > p"ROOT/out" { print "read $row" }
+        \\print ${p"ROOT/out".read_text()?}
+        \\for row in run.stream --text /bin/sh -c "echo a; echo b >&2" > p"ROOT/both" 2> p"ROOT/both" { print $row }
+        \\print ${p"ROOT/both".read_text()?}
+        \\
+    , "ROOT", root);
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("400000\nxxx\n400000\nout\nerr\nagain\nkept\n\na\nb\n\n", ran.stdout);
+
+    // The command is found before any redirection opens its file.
+    const missing = try runCounted(arena, try std.mem.replaceOwned(u8, arena,
+        \\for row in run.stream --text ./none > p"ROOT/created" { print $row }
+        \\
+    , "ROOT", root), &.{});
+    try testing.expectEqual(@as(u8, 3), missing.status);
+    try testing.expect(std.mem.startsWith(u8, missing.stderr, "err: not-found: "));
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "created", .{}));
+    const unopened = try runCounted(arena, try std.mem.replaceOwned(u8, arena,
+        \\let rows = run.stream --text /bin/cat < p"ROOT/none"
+        \\print "opened"
+        \\for row in rows { print $row }
+        \\
+    , "ROOT", root), &.{});
+    try testing.expectEqual(@as(u8, 3), unopened.status);
+    try testing.expectEqualStrings("", unopened.stdout);
+    try testing.expect(std.mem.startsWith(u8, unopened.stderr, "err: redirection: No such file or directory"));
+
+    var m = try Mutable.init(arena, try prepared(arena, "let rows = run.stream --text /bin/cat < b\"a\"\nfor row in rows { print $row }\n"));
+    const inst = &m.code[m.find(0, .run_stream)];
+    var flags: ir.RunFlags = @bitCast(inst.d);
+    try testing.expectEqual(.bytes, flags.stdin);
+    flags.stdin = .append;
+    inst.d = @bitCast(flags);
+    try expectRejected(arena, m.program(), "bad run_stream redirection");
+    flags.stdin = .file;
+    inst.d = @bitCast(flags);
+    try expectRejected(arena, m.program(), "run redirection is not Str");
+}
+
+test "a failed streamed command is caught where its rows are read" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const cases = [_]struct { command: []const u8, expected: []const u8 }{
+        .{ .command = "/bin/sh -c \"echo row; exit 7\"", .expected = "row\nexit\n" },
+        .{ .command = "--accept=[0] /bin/sh -c \"echo row; exit 7\"", .expected = "row\nunaccepted\n" },
+        .{ .command = "/bin/sh -c \"echo row; kill -9 $$\"", .expected = "row\nsignal\n" },
+        .{ .command = "/bin/sh -c \"echo row; printf '\\\\377'\"", .expected = "row\nutf-8\n" },
+        .{ .command = "--timeout=50ms /bin/sleep 5", .expected = "timeout\n" },
+        .{ .command = "/bin/cat < p\"/nonexistent/file\"", .expected = "redirection\n" },
+    };
+    const report =
+        \\match outcome {
+        \\  Err(ProcessError.NonzeroExit) => { print "exit" }
+        \\  Err(ProcessError.UnexpectedExit) => { print "unaccepted" }
+        \\  Err(ProcessError.Signal) => { print "signal" }
+        \\  Err(ProcessError.InvalidUtf8) => { print "utf-8" }
+        \\  Err(ProcessError.Timeout) => { print "timeout" }
+        \\  Err(ProcessError.Redirection) => { print "redirection" }
+        \\  Err(_) => { print "other" }
+        \\  Ok(_) => { print "ok" }
+        \\}
+        \\
+    ;
+    for (cases) |case| {
+        const loop = try std.fmt.allocPrint(arena, "for row in run.stream --text {s} {{ print $row }}", .{case.command});
+        for ([_][]const u8{
+            try std.fmt.allocPrint(arena, "let outcome: Result[Unit, Error] = try {{ {s} }}\n", .{loop}),
+            try std.fmt.allocPrint(arena, "proc rows() -> Result[Unit, Error] {{\n{s}\nOk()\n}}\nlet outcome = rows()\n", .{loop}),
+        }) |body| {
+            const ran = try runCounted(arena, try std.mem.concat(arena, u8, &.{ body, report }), &.{});
+            try testing.expectEqualStrings("", ran.stderr);
+            try testing.expectEqualStrings(case.expected, ran.stdout);
+        }
+    }
+    const retried = try runCounted(arena,
+        \\var attempts = 0
+        \\let outcome = retry [1ms, 1ms] {
+        \\  attempts = attempts + 1
+        \\  for row in run.stream --text /bin/sh -c f"echo {attempts}; test {attempts} = 2" { print $row }
+        \\}
+        \\match outcome { Ok(_) => { print "done" }, Err(e) => { print ${e.message} } }
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", retried.stderr);
+    try testing.expectEqualStrings("1\n2\ndone\n", retried.stdout);
+    const uncaught = try runCounted(arena, "for row in run.stream --text --accept=[0] /bin/sh -c \"exit 3\" { print $row }\n", &.{});
+    try testing.expect(std.mem.startsWith(u8, uncaught.stderr, "err[runtime.error]: `/bin/sh` exited with unaccepted status 3\n"));
+}
+
+test "reading a streamed command can fail with any Error" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const rows = "run.stream --text /bin/sh -c \"exit 0\"";
+    for ([_][]const u8{
+        "let outcome: Result[Unit, ProcessError] = try { for row in " ++ rows ++ " { print $row } }\n",
+        "let outcome: Result[Unit, ProcessError] = try {\n  let rows = " ++ rows ++ "\n  for row in rows { print $row }\n}\n",
+        "let outcome: Result[Unit, ProcessError] = retry [1ms] { for row in " ++ rows ++ " { print $row } }\n",
+    }) |source| try expectFirstCode(arena, source, "check.type-mismatch");
+    try expectFirstCode(arena, "proc read() -> Result[Unit, ProcessError] {\n  for row in " ++ rows ++ " { print $row }\n  Ok()\n}\nread()?\n", "check.try-error");
+    _ = try prepared(arena, "let outcome: Result[Unit, ProcessError] = try { let _ = " ++ rows ++ " }\n");
+    switch (try zxsh.prepare(arena, "t.xsh", "proc read() [process, io] { for row in " ++ rows ++ " { print $row } }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("check.effect-violation", r.diagnostics[0].code);
+            try testing.expectEqualStrings("`?` requires the `error` effect", r.diagnostics[0].message);
+        },
+    }
+}
+
+test "SIGCHLD cannot become ignored while a streamed command runs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\for row in run.stream --text /bin/sh -c "echo ready; exec sleep 5" {
+        \\  let outcome: Result[Unit, Error] = try { process.set_signal_action("CLD", "ignore")? }
+        \\  match outcome { Err(is HostIo) => { print "busy" }, Err(_) => { print "other" }, Ok(_) => { print "ok" } }
+        \\  break
+        \\}
+        \\process.set_signal_action("CHLD", "ignore")?
+        \\print ${process.signal_action("CHLD")?}
+        \\let outcome: Result[Unit, Error] = try { for row in run.stream --text /bin/sh -c "echo started >&2" { print $row } }
+        \\match outcome { Err(is HostIo) => { print "not started" }, Err(_) => { print "other" }, Ok(_) => { print "ok" } }
+        \\process.set_signal_action("CHLD", "default")?
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("busy\nignore\nnot started\n", ran.stdout);
+}
+
+test "a redirection names its file with a Str or a Path" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const Case = struct { source: []const u8, stdout: []const u8 = "", status: u8 = 0, stderr: []const u8 = "" };
+    for ([_]Case{
+        .{ .source = "let p = p\"a\"\nlet r = p\"b\".require(RelPath)?\nlet s = \"c\"\nrun echo 1 > $p\nrun echo 2 > $r\nrun echo 3 > $s\nrun echo 4 > 5\nrun cat a b c 5\nrun cat < $p\nrun cat < b\"6\"\n", .stdout = "1\n2\n3\n4\n1\n6" },
+        .{ .source = "let n = 3\nrun echo a > $n\n", .status = 2, .stderr = "expected Path, found Int" },
+        .{ .source = "let n = 3\nrun cat < $n\n", .status = 2, .stderr = "expected Path, found Int" },
+        .{ .source = "let t = run.text echo a 2> ${1.5}\n", .status = 2, .stderr = "expected Path, found Float" },
+        .{ .source = "let b = true\nfor l in run.stream --text echo a 2> $b { print $l }\n", .status = 2, .stderr = "expected Path, found Bool" },
+        // A bound stream needs no `error` effect where its failure is caught.
+        .{ .source = "proc f() [process, io] {\n  let t = try { let s = run.stream --text echo a\n    for r in s { print $r }\n    1 }\n  print ${t is Ok(_)} }\nf()\n", .stdout = "a\ntrue\n" },
+        .{ .source = "proc f() {\n  let u = retry [1ms] { let s = run.stream --text sh -c r\"echo a $0\"\n    for r in s { print $r }\n    1 }\n  print ${u is Ok(_)} }\nf()\n", .stdout = "a sh\ntrue\n" },
+        // The child reads its input before the script asks for a line.
+        .{ .source = "let s = run.stream --text sh -c \"cat > in; echo x > done; sleep 5\" < b\"hello\"\nfor _ in range(100) { if p\"done\".exists()? { break }\n  time.sleep(20ms) }\nprint ${p\"in\".read_text()?}\n", .stdout = "hello\n" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "redirect.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "redirect.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case.stderr) != null);
+    }
+}
+
 test "a failed signal hook interrupting a command exits through error cleanup" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

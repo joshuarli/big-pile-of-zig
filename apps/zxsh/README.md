@@ -481,7 +481,7 @@ and 8,192 items) and nothing is live at the end.
   `run.stream --text WORDS`, with an optional trailing `?`, is a
   `Stream[Str]` of the child's stdout lines, read as each line is pulled.
   The `--bytes` form yields stdout chunks as `Bytes`. Both forms accept
-  `--timeout=Duration` and child environment overlays. A
+  `--timeout=Duration`, child environment overlays and the redirections above. A
   line ends at `\n`, one `\r` before it is dropped, and a final unterminated
   line is still a row. A nonzero exit or signal fails on the pull after the
   last row, a line that is not UTF-8 fails with `invalid-utf8`, and more
@@ -1373,8 +1373,6 @@ and can supply simulated terminal attributes.
 ## Differences from XSH
 
 - Everything outside the subset above is unsupported.
-- `run` passes the resolved executable path as the child's first argument.
-  Its error report retains the command as written.
 - `run` inherits the script's stdin, stdout and stderr. As in XSH, every
   `run` child leads its own process group, which takes the terminal's
   foreground while it runs when the script holds it; the capture limit and

@@ -40,10 +40,7 @@ pub const ProcessGroup = union(enum) {
     join: pid_t,
 };
 
-pub const Argv0 = enum { supplied, resolved_executable };
-
 pub const SpawnOptions = struct {
-    argv0: Argv0 = .supplied,
     argv: []const []const u8,
     executable: ?[]const u8 = null,
     environ_map: ?*const std.process.Environ.Map = null,
@@ -186,22 +183,6 @@ pub const Child = struct {
         } else @ptrCast(c.environ);
 
         const candidates = try resolveCandidates(arena, options);
-        const resolved_names: ?[]const [*:0]const u8 = if (options.argv0 == .resolved_executable) blk: {
-            const current = std.process.currentPathAlloc(io, arena) catch |err| switch (err) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => return error.SystemResources,
-            };
-            const working = if (options.cwd) |directory|
-                if (std.fs.path.isAbsolute(directory)) directory else try std.fs.path.join(arena, &.{ current, directory })
-            else current;
-            const all = try arena.alloc([*:0]const u8, candidates.len);
-            for (candidates, all) |candidate, *entry| {
-                const name = std.mem.span(candidate);
-                const resolved = if (std.fs.path.isAbsolute(name)) name else try std.fs.path.join(arena, &.{ working, name });
-                entry.* = (try arena.dupeSentinel(u8, resolved, 0)).ptr;
-            }
-            break :blk all;
-        } else null;
         const cwd: ?[*:0]const u8 = if (options.cwd) |directory|
             (try arena.dupeSentinel(u8, directory, 0)).ptr
         else
@@ -278,7 +259,6 @@ pub const Child = struct {
             .argv = argv.ptr,
             .envp = envp,
             .candidates = candidates,
-            .resolved_argv = if (resolved_names) |names| .{ .argv = argv.ptr, .names = names } else null,
             .cwd = cwd,
             .report_fd = report_ends[1],
             .child_fds = child_fds,
@@ -411,6 +391,25 @@ pub const Child = struct {
         const file = self.stdin;
         self.stdin = null;
         return file;
+    }
+
+    /// Prepares the stdin pipe for `feedStdin`.
+    pub fn unblockStdin(self: *Child) error{SetupFailed}!void {
+        try setNonblocking(&self.stdin.?);
+    }
+
+    /// Writes the part of `input` that the stdin pipe takes without waiting and
+    /// returns the rest. The pipe closes after the last byte, or once the child
+    /// no longer reads it.
+    pub fn feedStdin(self: *Child, io: Io, input: []const u8) ![]const u8 {
+        const file = self.stdin orelse return &.{};
+        const sent = if (input.len == 0) 0 else file.writeStreaming(io, &.{}, &.{input[0..@min(input.len, read_chunk)]}, 1) catch |err| switch (err) {
+            error.WouldBlock => return input,
+            error.BrokenPipe => input.len,
+            else => |other| return other,
+        };
+        if (sent == input.len) self.closeStdin(io);
+        return input[sent..];
     }
 
     pub fn wait(self: *Child, io: Io, timeout: Io.Timeout) !?Term {

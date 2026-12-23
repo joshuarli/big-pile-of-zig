@@ -1416,6 +1416,9 @@ const Binding = struct {
     entry_stream: bool = false,
     queue: bool = false,
     stream_may_fail: bool = false,
+    /// The failure is of the child or the file system it reads, which needs no
+    /// `error` effect.
+    host_stream: bool = false,
     host_stream_result: bool = false,
     result_initializer: ?*const ast.Expr = null,
     copied_storage_projection: ?usize = null,
@@ -9412,8 +9415,13 @@ const Checker = struct {
             binding.host_stream_result = !l.mutable and self.isHostStreamResult(initializer);
             binding.queue = !l.mutable and self.facts.builtins[initializer.id] == .list_to_queue;
             if (!l.mutable and self.resultItem(ty) != null) binding.result_initializer = initializer;
+            if (self.facts.table.desc(ty) == .stream and self.hostStreamMayFail(initializer)) {
+                binding.stream_may_fail = true;
+                binding.host_stream = true;
+            }
             if (stream_alias) |source| {
                 binding.queue = source.queue;
+                binding.host_stream = source.host_stream;
                 binding.stream_may_fail = source.stream_may_fail or if (self.ctx.func) |function|
                     source.ref.local < self.facts.funcs[function].params.len
                 else
@@ -12032,7 +12040,7 @@ const Checker = struct {
         }
     }
 
-    const RunWord = enum { text, env, input, spawn_input, spawn_output, pipeline_output };
+    const RunWord = enum { text, env, input, output, spawn_input, spawn_output, pipeline_output };
 
     fn checkRunWord(self: *Checker, word: ast.Word, kind: RunWord) error{OutOfMemory}!void {
         for (word.parts) |part| switch (part) {
@@ -12069,7 +12077,13 @@ const Checker = struct {
                         try self.argvConversion(e.span, ty, "cannot be a command argument");
                         continue;
                     },
-                    .input => if (ty == .bytes) continue,
+                    .input, .output => {
+                        if (ty == .str or ty == .rel_path or ty == .poison or (kind == .input and ty == .bytes)) continue;
+                        if (ty != .any) {
+                            try self.mismatch(word.span, .path, ty);
+                            continue;
+                        }
+                    },
                     .text => {},
                 };
                 if (ty == .poison or self.facts.table.view().isDisplayable(ty)) continue;
@@ -12178,7 +12192,7 @@ const Checker = struct {
                 else if (redirect.stream == .stdin)
                     .input
                 else
-                    .text;
+                    .output;
                 try self.checkRunWord(redirect.target, kind);
             }
         }
@@ -14622,7 +14636,7 @@ const Checker = struct {
             },
             .run_stream => |command| {
                 if (try self.refuseSplices(command)) return .poison;
-                try self.checkCommand(e.span, command, .statement);
+                try self.checkCommand(e.span, command, .capture);
                 return self.facts.table.stream(self.arena, if (command.stream_bytes) .bytes else .str);
             },
             .spawn => |spawned| {
@@ -25843,6 +25857,13 @@ const Checker = struct {
         return false;
     }
 
+    /// A stream that reads a child or the file system can fail at any pull.
+    fn hostStreamMayFail(self: *Checker, expression: *const ast.Expr) bool {
+        const value = unparen(expression);
+        const opened = if (value.kind == .@"try") unparen(value.kind.@"try") else value;
+        return opened.kind == .run_stream or self.facts.host_calls.get(opened.id) == .fs_walk;
+    }
+
     fn rejectTypedStreamCollection(self: *Checker, may_fail: bool) error{OutOfMemory}!bool {
         if (!self.ctx.in_recovery or !may_fail or self.ctx.recovery_expected_failure == null) return false;
         const message = "indexed IR could not encode `full_ir_verification`: captured error producer disagrees with its nominal error contract";
@@ -25853,7 +25874,15 @@ const Checker = struct {
     /// Reports whether the pull's failure was rejected by the enclosing try block's declared failure.
     fn noteStreamPullFailure(self: *Checker, span: Span, may_fail: bool) error{OutOfMemory}!bool {
         if (try self.rejectStreamPullBoundary(span, may_fail)) return true;
-        if (!may_fail or !self.ctx.in_recovery) return false;
+        if (!may_fail) return false;
+        if (self.ctx.retry_attempt) |attempt| {
+            try self.joinRetryFailure(attempt, try self.facts.table.errorValue(self.arena), span);
+            return false;
+        }
+        if (!self.ctx.in_recovery) {
+            if (self.ctx.return_reachable and !self.ctx.in_default and !self.ctx.in_defer) try self.noteInferredFailure(.ordinary, span);
+            return false;
+        }
         if (self.ctx.recovery_expected_failure) |expected| {
             try self.mismatch(span, expected, try self.facts.table.errorValue(self.arena));
             self.ctx.recovery_invalid_failure = true;
@@ -25897,12 +25926,12 @@ const Checker = struct {
                     return .poison;
                 }
                 try self.redundantParens(iterable, .none);
-                if (try self.rejectStreamPullBoundary(iterable.span, self.boundStreamMayFail(binding))) return .poison;
+                if (try self.noteStreamPullFailure(iterable.span, self.boundStreamMayFail(binding))) return .poison;
                 if (self.ctx.retry_attempt) |attempt| {
                     if (binding.stream_may_fail) attempt.implicit_stream_failure = true;
                 }
                 if (self.ctx.func) |function| {
-                    if (binding.stream_may_fail or binding.ref.local < self.facts.funcs[function].params.len) {
+                    if ((binding.stream_may_fail and !binding.host_stream) or binding.ref.local < self.facts.funcs[function].params.len) {
                         try self.requireEffect(.@"error", iterable.span, "`?` requires the `error` effect");
                     }
                 }
@@ -25974,7 +26003,7 @@ const Checker = struct {
         }
         if (stmt != null and !stmt.?.kind.@"for".pipeline and self.facts.table.desc(ty) == .stream) {
             const item = self.facts.table.desc(ty).stream;
-            if (try self.noteStreamPullFailure(iterable.span, self.argumentsMayFail(expression))) return .poison;
+            if (try self.noteStreamPullFailure(iterable.span, self.hostStreamMayFail(expression) or self.argumentsMayFail(expression))) return .poison;
             try self.facts.expression_stream_loops.put(self.arena, stmt.?, try self.facts.table.optional(self.arena, item));
             return item;
         }

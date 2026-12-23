@@ -4053,7 +4053,10 @@ const Lowerer = struct {
 
     fn emitRunStream(self: *Lowerer, e: *const ast.Expr, dst: u32) Error!void {
         const cmd = e.kind.run_stream;
-        try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .d = @bitCast(self.runFlags(cmd)), .span = try self.span(e.span) });
+        const at = try self.span(e.span);
+        const flags = self.runFlags(cmd);
+        const operands = try self.runOperands(cmd, flags, at, false);
+        try self.emit(.{ .op = .run_stream, .a = dst, .b = operands, .c = @intFromBool(cmd.stream_bytes), .d = @bitCast(flags), .span = at });
     }
 
     fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
