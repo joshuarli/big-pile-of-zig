@@ -3300,6 +3300,30 @@ test "words that begin a statement can also name values and functions" {
     try testing.expectEqualStrings("c,b\n1\n2\n2\n2\n4\n5\n", ran.stdout);
 }
 
+test "a script's only command is described by its module comment" {
+    const cases = [_]struct { text: []const u8, usage: []const u8 }{
+        .{
+            .text = "\n##! Greets.\n##! Loudly.\n\ncli main(name: Str) { print $name }\n",
+            .usage = "Greets.\nLoudly.\n\nusage: t NAME",
+        },
+        .{
+            .text = "##! Module.\n\n## Command.\n# A note.\ncli main(name: Str) { print $name }\n",
+            .usage = "Command.\n\nusage: t NAME",
+        },
+        .{
+            .text = "##! Module.\n## Apart.\n\ncli main one(name: Str) { print $name }\n## Two.\ncli main two() { print 2 }\n",
+            .usage = "Module.\n\nusage: t COMMAND [ARGS]...\n\ncommands:\n  one\n  two  Two.\n",
+        },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case.text, &.{});
+        try testing.expectEqual(@as(u8, 2), ran.status);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case.usage) != null);
+    }
+}
+
 test "a proc whose failure is inferred as a Result is accepted in a typed try block" {
     const source =
         \\error LocalError = Bad(message: Str)

@@ -470,16 +470,18 @@ const Lowerer = struct {
             const info = self.facts.funcs[main.func];
             if (info.decl.cli) {
                 var params: std.ArrayList(ir.CliParam) = .empty;
+                self.cli_description = try self.cliModuleDescription();
                 for (self.facts.funcs) |entry| {
                     if (entry.module != info.module or !entry.decl.cli) continue;
                     const start: u32 = @intCast(params.items.len);
                     for (entry.decl.params, entry.params, 0..) |param, ty, index| {
                         try params.append(self.arena, .{ .name = param.name, .ty = irType(ty), .default_text = if (param.default) |d| try self.cliDefault(d, ty) else null, .item = if (self.facts.table.isList(ty)) self.facts.table.item(ty) else null, .rest = param.rest, .form = if (entry.cli_parameters[index].form) |form| if (std.mem.startsWith(u8, form, "-")) .{ .option = form } else .{ .positional = form } else .implicit, .minimum = entry.cli_parameters[index].minimum });
                     }
-                    try self.cli_entries.append(self.arena, .{ .path = entry.decl.cli_path, .params = .{ .start = start, .len = @intCast(entry.params.len) }, .description = try self.cliDescription(entry.decl.span.start), .name = entry.cli_name, .help = entry.cli_help });
+                    // The only entry of a script speaks for the script; a command's help is its own.
+                    const description = try self.cliDescription(entry.decl.span.start) orelse if (entry.decl.cli_path.len == 0) self.cli_description else "";
+                    try self.cli_entries.append(self.arena, .{ .path = entry.decl.cli_path, .params = .{ .start = start, .len = @intCast(entry.params.len) }, .description = description, .name = entry.cli_name, .help = entry.cli_help });
                 }
                 self.cli_params = params.items;
-                self.cli_description = try self.cliModuleDescription();
             }
         }
         for (stmts, 0..) |s, i| {
@@ -564,43 +566,55 @@ const Lowerer = struct {
         return result.toOwnedSlice(self.arena);
     }
 
-    fn cliDescription(self: *Lowerer, at: u32) Error![]const u8 {
+    /// The `##` comment above the entry point at `at`, or null without one.
+    /// Ordinary comment lines may stand between the two.
+    fn cliDescription(self: *Lowerer, at: u32) Error!?[]const u8 {
         const text = self.source.text;
         var start: usize = at;
         while (start > 0 and text[start - 1] != '\n') : (start -= 1) {}
         var first = start;
+        var end = start;
         while (first > 0) {
-            const end = first - 1;
-            var line_start = end;
+            var line_start = first - 1;
             while (line_start > 0 and text[line_start - 1] != '\n') : (line_start -= 1) {}
-            if (!std.mem.startsWith(u8, std.mem.trimStart(u8, text[line_start..end], " \t"), "##")) break;
+            const line = std.mem.trimStart(u8, text[line_start .. first - 1], " \t");
+            const plain = first == end and std.mem.startsWith(u8, line, "#") and !std.mem.startsWith(u8, line, "##");
+            if (!plain and (!std.mem.startsWith(u8, line, "##") or std.mem.startsWith(u8, line, "##!"))) break;
             first = line_start;
+            if (plain) end = line_start;
         }
-        if (first == start) return "";
-        var lines = std.mem.splitScalar(u8, text[first..start], '\n');
-        var result: std.ArrayList(u8) = .empty;
-        while (lines.next()) |line| {
-            const trimmed = std.mem.trim(u8, line, " \t\r");
-            if (!std.mem.startsWith(u8, trimmed, "##")) continue;
-            if (result.items.len != 0) try result.append(self.arena, '\n');
-            const body = if (std.mem.startsWith(u8, trimmed, "##!")) trimmed[3..] else trimmed[2..];
-            try result.appendSlice(self.arena, std.mem.trimStart(u8, body, " \t"));
-        }
-        return result.toOwnedSlice(self.arena);
+        if (first == end) return null;
+        const description = try self.docText(text[first .. end - 1]);
+        return description;
     }
 
+    /// The `##!` comment that opens the entry file, without its markers.
     fn cliModuleDescription(self: *Lowerer) Error![]const u8 {
-        var lines = std.mem.splitScalar(u8, self.source.text, '\n');
+        const text = self.source.text;
+        var first: usize = 0;
+        var end: usize = 0;
+        while (end < text.len) {
+            const newline = std.mem.indexOfScalarPos(u8, text, end, '\n') orelse text.len;
+            const line = std.mem.trim(u8, text[end..newline], " \t\r");
+            const blank = line.len == 0 and first == end;
+            if (!blank and !std.mem.startsWith(u8, line, "##!")) break;
+            end = @min(newline + 1, text.len);
+            if (blank) first = end;
+        }
+        if (first == end) return "";
+        return self.docText(std.mem.trimEnd(u8, text[first..end], "\r\n"));
+    }
+
+    fn docText(self: *Lowerer, comment: []const u8) Error![]const u8 {
+        var lines = std.mem.splitScalar(u8, comment, '\n');
         var result: std.ArrayList(u8) = .empty;
         var first = true;
         while (lines.next()) |line| {
-            const trimmed = std.mem.trim(u8, line, " \t\r");
-            if (first and !std.mem.startsWith(u8, trimmed, "##!")) break;
-            if (!first and !std.mem.startsWith(u8, trimmed, "##")) break;
             if (!first) try result.append(self.arena, '\n');
-            const body = if (first) trimmed[3..] else trimmed[2..];
-            try result.appendSlice(self.arena, std.mem.trimStart(u8, body, " \t"));
             first = false;
+            const marked = std.mem.trimStart(u8, std.mem.trimEnd(u8, line, "\r"), " \t");
+            const body = std.mem.trimStart(u8, std.mem.trimStart(u8, marked, "#"), "!");
+            try result.appendSlice(self.arena, std.mem.trimStart(u8, body, " \t"));
         }
         return result.toOwnedSlice(self.arena);
     }
