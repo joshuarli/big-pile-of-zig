@@ -23,8 +23,10 @@ const Session = struct {
     fn closeWrite(self: *Session) void {
         if (self.write_closed) return;
         self.write_closed = true;
-        // A session whose peer already left has no notice to send.
-        self.server.closeWrite() catch {};
+        self.server.closeWrite() catch |err| switch (err) {
+            // A session whose peer already left has no notice to send.
+            else => return,
+        };
     }
 };
 

@@ -1729,6 +1729,8 @@ const StatementIndex = struct {
     }
 };
 
+const SumContext = struct { id: u32, list: Type };
+
 const Checker = struct {
     warn_unreachable_arms: bool,
     dead_code: ?std.AutoArrayHashMapUnmanaged(Span, void),
@@ -1798,6 +1800,9 @@ const Checker = struct {
     list_expected: ?Type = null,
     /// The literal on the right of a `+`, whose own item type has to fit.
     added_list: ?u32 = null,
+    /// The list type a joined list, by expression, is written for.
+    sum_expected: ?SumContext = null,
+    right_summand: ?SumContext = null,
     /// The span of a named stage callback such as `map(hash.md5)` while its call is checked.
     stage_callback: ?Span = null,
     command_words_literal: ?u32 = null,
@@ -8145,6 +8150,7 @@ const Checker = struct {
                 defer self.ctx.open_proc_tail = saved_open_tail;
                 if (self.openProcTail(ret)) self.ctx.open_proc_tail = unparen(stmt.kind.expr).id;
                 self.expectCollectType(stmt.kind.expr, ret);
+                self.expectSum(stmt.kind.expr, ret);
                 try self.provideReturnContext(stmt.kind.expr);
                 if (takesExpectedResult(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .list) try self.expectReturnCollection(stmt.kind.expr);
@@ -8966,6 +8972,7 @@ const Checker = struct {
                     if ((self.ctx.inferred_proc or self.ctx.inferred_pure) and resultConstructor(v)) self.ctx.callback_tail = unparen(v).id;
                     if (self.ctx.inferred_proc or self.ctx.inferred_pure) try self.allowDeclarationValue(v);
                     self.expectCollectType(v, self.ctx.ret);
+                    self.expectSum(v, self.ctx.ret);
                     try self.provideReturnContext(v);
                     try self.expectReturnCollection(v);
                     if (takesExpectedResult(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
@@ -9392,6 +9399,7 @@ const Checker = struct {
                     if (annotation.module == null and annotation.args.len == 1 and std.mem.eql(u8, annotation.name, "Set")) break :value .poison;
                 }
             }
+            if (early) |want| self.expectSum(l.value, want);
             break :value try self.checkBoundValue(l.value, expected);
         };
         self.aggregate_initializer = aggregate_initializer;
@@ -9723,6 +9731,7 @@ const Checker = struct {
                     ty;
                 self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(operand)) try self.solver.substitute(operand, &.{}, &.{}) else operand;
             }
+            if (a.op == .set or a.op == .add) self.expectSum(a.value, ty);
             const kind = unparen(a.value).kind;
             if (a.op == .set and self.setContext(ty) != null and (setFromEmptyList(a.value) or setConstructor(a.value) == .empty)) expected = ty;
             if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
@@ -23784,11 +23793,12 @@ const Checker = struct {
             try self.unsupported(e.span, "propagating this method error into a typed Result");
             return .poison;
         }
-        const guarded_keys = (self.optional_record_receiver == e.id or self.guarded_optional_receiver == e.id) and std.mem.eql(u8, inner.kind.method.name, "keys") and guardedBuiltinReceiver(inner.kind.method) != null;
         const infallible = infallibleMethod(inner.kind.method);
-        const ty = try self.methodType(inner, inner.kind.method, !guarded_keys and !infallible, expected);
+        // `a?.keys()?.len()`: the second `?.` tests the optional the first one made.
+        const guarded_chain = infallible and (self.optional_record_receiver == e.id or self.guarded_optional_receiver == e.id) and guardedBuiltinReceiver(inner.kind.method) != null;
+        const ty = try self.methodType(inner, inner.kind.method, !infallible, expected);
         self.facts.types[inner.id] = ty;
-        if (infallible and self.facts.table.view().isOptional(ty)) {
+        if (infallible and !guarded_chain and self.facts.table.view().isOptional(ty)) {
             try self.rejectTryOnPlainValue(e.span, ty, inner, true);
             return .poison;
         }
@@ -23797,7 +23807,7 @@ const Checker = struct {
             try self.err("check.null-safe-field", message, span, message);
             return .poison;
         };
-        if (guarded_keys and self.facts.table.view().isOptional(ty)) {
+        if (guarded_chain and self.facts.table.view().isOptional(ty)) {
             return if (self.guarded_optional_receiver == e.id) self.facts.table.view().present(ty) else ty;
         }
         if (ty == .poison and inner.kind.method.conversion) return .poison;
@@ -24951,6 +24961,28 @@ const Checker = struct {
         return self.solver.resolve(inferred);
     }
 
+    /// Both sides of a list `+` are written for the list the whole is.
+    fn expectSum(self: *Checker, value: *const ast.Expr, want: Type) void {
+        const sum = unparen(value);
+        if (sum.kind != .binary or sum.kind.binary.op != .add) return;
+        const list = self.resultItem(want) orelse want;
+        if (self.isList(list) and self.facts.table.desc(list) != .nonempty and !self.facts.table.isOpen(list)) self.sum_expected = .{ .id = sum.id, .list = list };
+    }
+
+    fn checkSummand(self: *Checker, operand: *const ast.Expr, list: Type) error{OutOfMemory}!Type {
+        const value = unparen(operand);
+        switch (value.kind) {
+            .list, .collect => {
+                self.list_expected = list;
+                return self.checkOperand(operand);
+            },
+            .binary => self.expectSum(value, list),
+            .if_expr, .if_let_expr => return self.checkOperandExpected(operand, list),
+            else => {},
+        }
+        return self.checkOperand(operand);
+    }
+
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
         if (b.op == .fallback and b.rhs.kind == .block) {
             if (b.rhs.kind.block.excess_parameter != null) {
@@ -25005,6 +25037,7 @@ const Checker = struct {
         else
             null;
         const set_expected = if ((b.op.isSetSymbol() or b.op == .sub) and self.setContext(result_expected) != null) result_expected else null;
+        const sum: ?Type = if (self.sum_expected) |context| if (context.id == e.id) context.list else null else null;
         const left_expected = if (right_first) |ty|
             if (b.lhs.kind == .variant or (freshTextErr(b.lhs) and self.isTextFailureResult(ty)) or (resultConstructor(b.lhs) and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result))) ty else null
         else set_expected;
@@ -25020,14 +25053,16 @@ const Checker = struct {
             const saved = self.ctx.fallback_error_lhs;
             self.ctx.fallback_error_lhs = direct_err;
             defer self.ctx.fallback_error_lhs = saved;
-            break :blk try self.checkOperandExpected(b.lhs, left_expected);
+            break :blk if (sum) |list| try self.checkSummand(b.lhs, list) else try self.checkOperandExpected(b.lhs, left_expected);
         };
+        self.right_summand = if (sum != null and self.solver.resolve(lhs) == sum.?) .{ .id = e.id, .list = sum.? } else null;
         return self.finishBinaryType(e, lhs, right_first, result_expected, set_expected, left_diagnostics, control);
     }
 
     fn finishBinaryType(self: *Checker, e: *const ast.Expr, left: Type, right_first: ?Type, result_expected: ?Type, set_expected: ?Type, left_diagnostics: usize, control: bool) error{OutOfMemory}!Type {
         const b = e.kind.binary;
         const equality = b.op.isEquality();
+        const summand: ?Type = if (self.right_summand) |context| if (context.id == e.id) context.list else null else null;
         var lhs = left;
         if (b.op.isMembership()) {
             const container = unparen(b.rhs);
@@ -25151,6 +25186,7 @@ const Checker = struct {
             if (b.op == .fallback and right_first == null and self.callableAliasTarget(b.rhs) != null) if (self.facts.table.view().fallbackPayload(lhs)) |payload| {
                 if (self.facts.table.desc(payload) == .callable) break :rhs try self.checkOperandExpected(b.rhs, payload);
             };
+            if (summand) |list| break :rhs try self.checkSummand(b.rhs, list);
             break :rhs if (right_first) |ty| ty else try self.checkOperandExpected(b.rhs, right_expected);
         };
         if (b.op == .add and lhs == .str and try self.rejectPlainTryContext(b.rhs, .str)) return .poison;
@@ -27901,6 +27937,7 @@ const Checker = struct {
     }
 
     fn checkArgType(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite) error{OutOfMemory}!Type {
+        self.expectSum(arg, want);
         return self.checkArgTypeAt(arg, want, site, valueBlockMismatchSpan(arg));
     }
 
