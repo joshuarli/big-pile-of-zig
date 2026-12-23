@@ -137,6 +137,9 @@ pub const Op = enum(u16) {
     stream_open,
     /// a = parameter slot, b = target when supplied, c = target when omitted.
     stream_default,
+    /// Starts going over a stream until its scope ends: a = the cursor to pull,
+    /// b = the stream, c = StreamReader. A saved listing starts from its
+    /// beginning each time.
     stream_own,
     /// Starts hashing what a stream yields: a = cursor, b = algorithm,
     /// c = length in bits or none. The cursor carries the state.
@@ -626,7 +629,12 @@ pub const TestScriptKind = enum(u32) { run_script, expect, run_xsh, run_xsht_tra
 pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes };
 
 
-pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, list, wait, wait_any, wait_ready, command, argv, detached };
+/// When leaving a live stream cancels it, so that another pull fails: a loop
+/// cancels one it leaves early, a comprehension also one whose pull failed, a
+/// pipeline stage any.
+pub const StreamReader = enum(u32) { loop, comprehension, stage };
+
+pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, wait, wait_any, wait_ready, command, argv, detached };
 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;

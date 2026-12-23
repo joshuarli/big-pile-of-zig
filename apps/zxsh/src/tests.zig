@@ -6163,6 +6163,9 @@ test "the verifier rejects recursive ownership with stream parameters" {
     } else return error.TestUnexpectedResult;
     m.extra[args + 1] = 0;
     const own = m.find(function, .stream_own);
+    m.code[own].c = @typeInfo(ir.StreamReader).@"enum".field_names.len;
+    try expectRejected(arena, m.program(), "bad stream cursor");
+    m.code[own].c = 0;
     m.code[own].op = .stream_open;
     m.code[own].b = function;
     m.code[own].d = args;
@@ -24127,7 +24130,7 @@ test "ProcessEntry names the process.list record shape" {
     const arena = arena_state.allocator();
     const source =
         \\proc main() [process, error] {
-        \\  let rows: List[ProcessEntry] = process.list()?
+        \\  let rows: List[ProcessEntry] = process.list()? |> collect()
         \\  print ${rows[0].pid} ${rows[0].start_time_ms} ${rows[0].command}
         \\}
         \\
@@ -26045,6 +26048,135 @@ test "live children omit entries that vanish before their metadata lookup" {
     });
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     try testing.expectEqualStrings("item\n", result.stdout);
+}
+
+test "a saved listing is read whole each time, and a live stream left early is canceled" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "d/a/x");
+    try tmp.dir.createDir(testing.io, "d/b", .default_dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "f", .data = "one\ntwo\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "bad", .data = "one\n\xff\nthree\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for ([_]struct { source: []const u8, stdout: []const u8, canceled: ?[]const u8 = null }{
+        .{ .source =
+        \\stream names(s: Stream[FsEntry]) [fs, error] -> Stream[Str] { for x in s { yield x.name } }
+        \\proc size(s: Stream[FsEntry]) -> Int { return [x for x in s].len() }
+        \\let s = fs.children(p"d")?
+        \\for x in s { break }
+        \\for x in s { print $x.name }
+        \\for x in s { for y in s { print "$x.name $y.name" } }
+        \\let kept = [x.name for x in s if x.name == "b"]
+        \\let alias = s
+        \\let first = alias |> take(1) |> collect()
+        \\print ${kept.len()} ${first.len()} ${size(s)} ${size(s)}
+        \\for x in names(s) { for y in names(s) { print "$x $y" } }
+        \\let all = fs.dirs(p"d")?
+        \\print ${[x for x in all].len() == [x for x in all].len()}
+        \\let r = fs.children(p"d")
+        \\match r { Ok(a) => { for x in a { print $x.name } }
+        \\  Err(_) => { } }
+        \\match r { Ok(a) => { for x in a { print $x.name } }
+        \\  Err(_) => { } }
+        \\
+        , .stdout = "a\nb\na a\na b\nb a\nb b\n1 1 2 2\na a\na b\nb a\nb b\ntrue\na\nb\na\nb\n" },
+        // A loop that ends leaves the stream at its end.
+        .{ .source =
+        \\let s = p"f".lines()?
+        \\for x in s { print $x }
+        \\for x in s { print $x }
+        \\print ${[x for x in s].len()} ${s.collect().len()}
+        \\
+        , .stdout = "one\ntwo\n0 0\n" },
+        // The consumer of a producer leaves it; the producer keeps its place.
+        .{ .source =
+        \\stream each_line(s: Stream[Str]) [fs, error] -> Stream[Str] { for x in s { yield x } }
+        \\stream forward(s: Stream[Str]) [fs, error] -> Stream[Str] { yield @s }
+        \\stream items(s: Stream[Int]) [error] -> Stream[Int] { for x in s { yield x } }
+        \\let s = p"f".lines()?
+        \\for x in each_line(s) { print $x
+        \\  break }
+        \\for x in s { print $x }
+        \\let t = p"f".lines()?
+        \\for x in forward(t) { print $x
+        \\  break }
+        \\let rest = t |> take(1) |> collect()
+        \\print ${rest[0]}
+        \\let q = [1, 2].to_queue()
+        \\for x in items(q) { print $x
+        \\  break }
+        \\q.push(3)
+        \\for x in q { print $x }
+        \\
+        , .stdout = "one\ntwo\none\ntwo\n1\n2\n3\n" },
+        // A loop reads on past a line it could not read.
+        .{ .source =
+        \\let s = p"bad".lines()?
+        \\let r = try { for x in s { print $x } }
+        \\for x in s { print "again $x" }
+        \\
+        , .stdout = "one\nagain three\n" },
+        .{ .source =
+        \\let s = fs.walk(p"d")?
+        \\for x in s { break }
+        \\match try { for x in s { print never } } { Ok(_) => { print ok }
+        \\  Err(e) => { print ${e.message} } }
+        \\proc again(s: Stream[FsEntry]) [error] -> Result[Unit] { for x in s { print never }
+        \\  return Ok() }
+        \\match again(s) { Ok(_) => { print ok }
+        \\  Err(e) => { print ${e.message} } }
+        \\
+        , .stdout = "fs.walk stream was canceled\nfs.walk stream was canceled\n" },
+        .{ .source = "let s = fs.walk(p\"d\")?\nfor x in s { break }\nfor x in s { print never }\n", .stdout = "", .canceled = "fs.walk" },
+        .{ .source = "let s = fs.files(p\".\")?\nlet a = s |> take(1) |> collect()\nfor x in s { print never }\n", .stdout = "", .canceled = "fs.walk" },
+        .{ .source = "let s = fs.children(p\"d\", ordered: false)?\nfor x in s { break }\nfor x in s { print never }\n", .stdout = "", .canceled = "fs.children" },
+        .{ .source = "let s = p\"f\".lines()?\nfor x in s { break }\nfor x in s { print never }\n", .stdout = "", .canceled = "Path.lines" },
+        .{ .source = "let s = p\"f\".bytes_lines()?\nfor x in s { break }\nfor x in s { print never }\n", .stdout = "", .canceled = "Path.bytes_lines" },
+        // Left at the last item, before the stream reported its end.
+        .{ .source = "let s = p\"f\".lines()?\nvar n = 0\nfor x in s { n += 1\n  if n == 2 { break } }\nfor x in s { print never }\n", .stdout = "", .canceled = "Path.lines" },
+        // A pipeline stage cancels its input even at the end.
+        .{ .source = "let s = p\"f\".lines()?\nlet a = s |> collect()\nprint ${a.len()}\nfor x in s { print never }\n", .stdout = "2\n", .canceled = "Path.lines" },
+        .{ .source = "let s = p\"f\".lines()?\ns |> each { |x| print $x }\ns |> each { |x| print $x }\n", .stdout = "one\ntwo\n", .canceled = "Path.lines" },
+        .{ .source = "let s = p\"f\".lines()?\nprint ${(s |> last()) ?? \"\"}\nfor x in s { print never }\n", .stdout = "two\n", .canceled = "Path.lines" },
+        .{ .source = "let s = p\"bad\".lines()?\nlet r = try { [x for x in s] }\nfor x in s { print never }\n", .stdout = "", .canceled = "Path.lines" },
+        .{ .source = "let s = p\"f\".lines()?\nfor x in s { for y in s { break } }\n", .stdout = "", .canceled = "Path.lines" },
+        .{ .source = "let s = [1, 2].to_queue()\nfor x in s { break }\nfor x in s { print never }\n", .stdout = "", .canceled = "queue" },
+        .{ .source = "let root = fs.open_root(p\".\")?\nlet s = root.read_chunks(p\"f\")?\nfor x in s { break }\nlet d = hash.digest_stream(s, \"sha256\")\nprint ${d is Err(_)}\nfor x in s { print never }\n", .stdout = "true\n", .canceled = "FsRoot.read_chunks" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = if (case.canceled == null) 0 else 3 }, result.term);
+        const failure = if (case.canceled) |name| try std.fmt.allocPrint(arena, "err: stream-canceled: {s} stream was canceled\n", .{name}) else "";
+        try testing.expect(std.mem.indexOf(u8, result.stderr, failure) != null);
+    }
+}
+
+test "Linux process.list is a stream" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let rows = process.list()?
+        \\var seen = 0
+        \\for row in rows { seen += 1 }
+        \\var again = 0
+        \\for row in rows { again += 1 }
+        \\print ${seen > 0} $again
+        \\let cut = process.list()?
+        \\for row in cut { break }
+        \\for row in cut { print never }
+        \\
+    , &.{});
+    try testing.expectEqualStrings("true 0\n", ran.stdout);
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err: stream-canceled: process.list stream was canceled\n") != null);
+    try expectDiagnostic(arena, "proc main() [process, error] { let rows: List[ProcessEntry] = process.list()?\nprint ${rows.len()} }\n", "check.type-mismatch");
 }
 
 test "raw trace follows the signal hook through shutdown and escalation" {

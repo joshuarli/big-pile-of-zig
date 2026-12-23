@@ -1297,6 +1297,16 @@ const StreamCursor = struct {
     release_next: ?*StreamCursor = null,
     remaining: ?u64 = null,
     finished: bool = false,
+    /// The stream's name once a consumer has left it before its end. Its host
+    /// source is closed, and another pull is an error.
+    canceled: ?[]const u8 = null,
+    /// What is going over the stream now.
+    reader: ir.StreamReader = .loop,
+    /// Whether a host source has reported its end.
+    drained: bool = false,
+    /// `active` outlives a pull that failed; `bad_line` is a failure the next
+    /// pull reads past.
+    pull: enum { idle, active, bad_line } = .idle,
     source: union(enum) {
         producer: struct {
             function: u32,
@@ -1313,9 +1323,11 @@ const StreamCursor = struct {
         process_lines: *ProcessLines,
         threads: *ThreadStream,
         directory: *DirectoryEntries,
-        directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
+        /// `name` is what XSH calls the live stream these entries stand for.
+        /// Without one they are a listing, which every consumer reads whole.
+        directory_snapshot: struct { entries: *ListObj, next: usize = 0, name: ?[]const u8 = null },
         range: struct { next: i64, end: i64 },
-        queue: struct { entries: *ListObj, next: usize = 0, canceled: bool = false, work: ?*WorkList = null },
+        queue: struct { entries: *ListObj, next: usize = 0, work: ?*WorkList = null },
         archive: *ArchiveEntries,
         codec_sequence: *CodecSequence,
         /// A stream that crossed into a multi-worker par-map stage; pulling
@@ -1918,6 +1930,9 @@ const Cleanup = union(enum) {
     action: u32,
     error_action: u32,
     stream: *StreamCursor,
+    /// A host stream a suspended producer was going over when its own consumer
+    /// left. The producer never finished with it, so it stays readable.
+    suspended_stream: *StreamCursor,
 };
 
 const ArithmeticFailure = enum { division_by_zero, overflow, duration_overflow, duration_underflow, duration_negative_factor, duration_divisor, duration_quotient };
@@ -3351,7 +3366,7 @@ const Machine = struct {
                 if (scope.label) |label| self.release(.{ .str = label });
             },
             .parallel_item => self.parallel_depth -= 1,
-            .stream => |stream| self.release(.{ .stream = stream }),
+            .stream, .suspended_stream => |stream| self.release(.{ .stream = stream }),
             .environment => |saved| self.restoreEnvironment(saved),
             .cwd => |saved| self.restoreCwd(saved),
             .tempdir => |scoped| {
@@ -3381,7 +3396,7 @@ const Machine = struct {
             switch (stream.source) {
                 .producer => |*producer| {
                     for (producer.cleanups.items) |cleanup| switch (cleanup) {
-                        .stream => |child| enqueueReleasedStream(&pending, child),
+                        .stream, .suspended_stream => |child| enqueueReleasedStream(&pending, child),
                         .environment => |saved| {
                             if (saved.previous) |*map| map.deinit();
                             self.heap.destroy(saved);
@@ -4405,7 +4420,7 @@ const Machine = struct {
         const cursor = slots[inst.b].stream;
         if (cursor.source != .queue) return self.fail(.{ .dynamic_unsupported = .{ .message = "a live parallel loop requires a queue", .span = inst.span } });
         const queue = &cursor.source.queue;
-        if (queue.canceled) return self.fail(.{ .runtime_error = .{ .kind = "stream-canceled", .message = "queue stream was canceled", .span = inst.span } });
+        if (cursor.canceled != null) return self.fail(.{ .runtime_error = .{ .kind = "stream-canceled", .message = "queue stream was canceled", .span = inst.span } });
         if (cursor.finished) return .{ .item = .none };
         if (queue.work == null) {
             const work = try self.heap.create(WorkList);
@@ -4426,6 +4441,7 @@ const Machine = struct {
         }
         if (work.running.items.len == 0) {
             cursor.finished = true;
+            cursor.drained = true;
             queue.work = null;
             work.close(self);
             return .{ .item = .none };
@@ -9088,7 +9104,7 @@ const Machine = struct {
             try records.items.append(self.heap, entry);
         }
         const snapshot = try self.heap.create(StreamCursor);
-        snapshot.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
+        snapshot.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records, .name = "fs.mounts" } } };
         own_records = false;
         return self.successValue(.{ .stream = snapshot });
     }
@@ -11721,7 +11737,7 @@ const Machine = struct {
             }
         }
         const cursor = try self.heap.create(StreamCursor);
-        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
+        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records, .name = "linux.open_files" } } };
         owned = false;
         return self.successValue(.{ .stream = cursor });
     }
@@ -13325,7 +13341,7 @@ const Machine = struct {
                 const records = try self.newList(&.{&.{entry}}, 0);
                 errdefer self.release(.{ .list = records });
                 const stream = try self.heap.create(StreamCursor);
-                stream.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
+                stream.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records, .name = "linux.open_files" } } };
                 return try self.successValue(.{ .stream = stream });
             },
             .linux_root_device => {
@@ -13345,11 +13361,11 @@ const Machine = struct {
                 defer self.release(used_by);
                 const record: Slot = .{ .record = try self.newRecord(self.streamRecordFields(result_type), &.{ literal(module.name), .{ .int = module.ref_count }, .{ .int = module.size }, used_by }) };
                 defer self.release(record);
-                return try self.linuxFakeStream(&.{record}, span);
+                return try self.linuxFakeStream("linux.modules", &.{record}, span);
             },
             .linux_dmesg => {
                 try self.linuxFakeLog(fake, "dmesg", &.{}, span);
-                return try self.linuxFakeStream(&.{literal(F.dmesg_line)}, span);
+                return try self.linuxFakeStream("linux.dmesg", &.{literal(F.dmesg_line)}, span);
             },
             .linux_is_mountpoint => {
                 const path = args.path(0);
@@ -13362,7 +13378,7 @@ const Machine = struct {
                 const usage = F.disk_usage;
                 const record: Slot = .{ .record = try self.newRecord(self.streamRecordFields(result_type), &.{ .{ .int = usage.available }, literal(usage.device), literal(usage.fstype), literal(try self.arena.dupe(u8, mount)), .{ .int = usage.total }, .{ .int = usage.used } }) };
                 defer self.release(record);
-                return try self.linuxFakeStream(&.{record}, span);
+                return try self.linuxFakeStream("linux.disk_usage", &.{record}, span);
             },
             .linux_sysctl_get, .linux_sysctl_set => {
                 const key = args.get(0).?.str.bytes;
@@ -13475,11 +13491,11 @@ const Machine = struct {
         return view.desc(view.desc(directoryStreamType(view, result_type)).stream).record;
     }
 
-    fn linuxFakeStream(self: *Machine, items: []const Slot, span: u32) Error!Slot {
+    fn linuxFakeStream(self: *Machine, name: []const u8, items: []const Slot, span: u32) Error!Slot {
         const records = try self.newList(&.{items}, 0);
         errdefer self.release(.{ .list = records });
         const stream = try self.heap.create(StreamCursor);
-        stream.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
+        stream.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records, .name = name } } };
         return self.successValue(.{ .stream = stream });
     }
 
@@ -13546,12 +13562,12 @@ const Machine = struct {
             .linux_rfkill_list => {
                 const row: Slot = .{ .record = try self.newRecord(fields, &.{ off, zero, staticText("phy0"), off, staticText("wlan") }) };
                 defer self.release(row);
-                return self.linuxFakeStream(&.{row}, span);
+                return self.linuxFakeStream("linux.rfkill_list", &.{row}, span);
             },
             .linux_loop_list => {
                 const row: Slot = .{ .record = try self.newRecord(fields, &.{ staticPath("/dev/loop0"), staticPath("/tmp/disk.img"), zero, zero }) };
                 defer self.release(row);
-                return self.linuxFakeStream(&.{row}, span);
+                return self.linuxFakeStream("linux.loop_list", &.{row}, span);
             },
             .linux_block_devices => {
                 const empty: Slot = .{ .list = try self.newList(&.{}, 0) };
@@ -13565,7 +13581,7 @@ const Machine = struct {
                 defer self.release(a);
                 const b: Slot = .{ .record = try self.newRecord(fields, &.{ staticText("vdb"), .{ .boolean = true }, partitions, staticPath("/dev/vdb"), off, off, sector_size, sectors, size }) };
                 defer self.release(b);
-                return self.linuxFakeStream(&.{ a, b }, span);
+                return self.linuxFakeStream("linux.block_devices", &.{ a, b }, span);
             },
             .linux_uevent_stream => {
                 const view: ir.types.View = .{ .descs = self.p.types };
@@ -13579,7 +13595,7 @@ const Machine = struct {
                 defer self.release(env);
                 const row: Slot = .{ .record = try self.newRecord(fields, &.{ staticText("add"), staticText("sda"), staticText("/devices/virtual/block/sda"), env, staticText("block") }) };
                 defer self.release(row);
-                return self.linuxFakeStream(&.{row}, span);
+                return self.linuxFakeStream("linux.uevent_stream.dry_run", &.{row}, span);
             },
             else => unreachable,
         }
@@ -14528,7 +14544,7 @@ const Machine = struct {
 
     fn childEventStream(self: *Machine, events: *ListObj, span: u32) Error!Slot {
         const cursor = try self.heap.create(StreamCursor);
-        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = events } } };
+        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = events, .name = "unix.reap_child_events" } } };
         return self.successValue(.{ .stream = cursor });
     }
 
@@ -17101,6 +17117,7 @@ const Machine = struct {
                 try self.commandPlan(&local, .{ .op = .host_call, .a = 0, .b = 1, .span = span }, 1, result_type);
                 return local[0];
             },
+            .process_list => return self.processList(scratch, result_type, span),
             .process_threads => return self.openThreads(args.optionalInt(0), result_type, span),
             .process_stats => return self.processStats(scratch, args.int(0), result_type, span),
             .process_port, .process_ports => return self.processPorts(scratch, call, args, result_type, span),
@@ -21147,6 +21164,58 @@ const Machine = struct {
         cursor.source = .{ .directory_snapshot = .{ .entries = records } };
     }
 
+    /// Ends one consumer's use of a host stream, which closes and cancels a
+    /// live stream unless it ended or the next pull can read past a failure.
+    fn leaveHostStream(self: *Machine, cursor: *StreamCursor) void {
+        const reader: ir.StreamReader = if (cursor.remaining != null) .stage else cursor.reader;
+        const pull = cursor.pull;
+        cursor.remaining = null;
+        cursor.reader = .loop;
+        if (reader == .loop) switch (pull) {
+            .idle => {},
+            .active => return,
+            .bad_line => {
+                cursor.pull = .idle;
+                return;
+            },
+        };
+        if (cursor.drained and reader != .stage) return;
+        if (cursor.canceled == null) cursor.canceled = hostStreamName(cursor);
+        switch (cursor.source) {
+            .file_lines => self.closeFileLines(cursor),
+            .file_chunks => self.closeFileChunks(cursor),
+            .codec_sequence => self.closeCodecSequence(cursor),
+            .directory => self.closeDirectory(cursor),
+            .queue => |*queue| if (queue.work) |work| {
+                work.close(self);
+                queue.work = null;
+            },
+            .directory_snapshot, .threads, .archive, .range, .foreign => {},
+            .producer, .process_lines => unreachable,
+        }
+        cursor.finished = true;
+    }
+
+    fn hostStreamName(cursor: *const StreamCursor) ?[]const u8 {
+        return switch (cursor.source) {
+            .file_lines => |lines| if (lines.binary) "Path.bytes_lines" else "Path.lines",
+            .file_chunks => "FsRoot.read_chunks",
+            .codec_sequence => "codec sequence",
+            .directory => |entries| if (entries.source == .children) "fs.children" else "fs.walk",
+            .directory_snapshot => |snapshot| snapshot.name,
+            .threads => "process.threads",
+            .range => "range",
+            .queue => "queue",
+            .archive => "archive.list",
+            .producer, .process_lines, .foreign => null,
+        };
+    }
+
+    fn streamCanceled(self: *Machine, name: []const u8, span: u32) (Error || error{Failed}) {
+        const message = try std.fmt.allocPrint(self.arena, "{s} stream was canceled", .{name});
+        return self.fail(.{ .adapter_error = .{ .kind = "stream-canceled", .message = message, .span = span } });
+    }
+
     fn closeDirectory(self: *Machine, cursor: *StreamCursor) void {
         const entries = cursor.source.directory;
         switch (entries.source) {
@@ -21832,10 +21901,7 @@ const Machine = struct {
     }
 
     fn nextFileLine(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
-        if (cursor.finished or cursor.remaining == 0) {
-            self.closeFileLines(cursor);
-            return .none;
-        }
+        if (cursor.finished) return .none;
         const file = &cursor.source.file_lines.reader;
         const reader = &file.interface;
         var line = std.Io.Writer.Allocating.init(self.heap);
@@ -21858,7 +21924,8 @@ const Machine = struct {
             if (line.written().len == 0) return .none;
         }
         if (!cursor.source.file_lines.binary and !std.unicode.utf8ValidateSlice(line.written())) {
-            self.closeFileLines(cursor);
+            // The next line is still there to read.
+            cursor.pull = .bad_line;
             return self.fail(.{ .adapter_error = .{ .kind = "invalid-utf8", .message = "stream did not contain valid UTF-8", .span = span } });
         }
         const value = try self.ownStr(try line.toOwnedSlice());
@@ -21890,6 +21957,18 @@ const Machine = struct {
         self.notePushedCleanups(state.cleanups.items);
         self.cleanups.appendSliceAssumeCapacity(state.cleanups.items);
         state.cleanups.clearRetainingCapacity();
+        if (close_action != null) self.keepSuspendedStreams(producer.cleanup_base);
+    }
+
+    /// Leaving a producer at its `yield` does not leave the host streams it
+    /// was going over.
+    fn keepSuspendedStreams(self: *Machine, base: usize) void {
+        for (self.cleanups.items[base..]) |*cleanup| switch (cleanup.*) {
+            .stream => |stream| if (stream.source != .producer and stream.source != .process_lines and (stream.source != .queue or stream.source.queue.work == null)) {
+                cleanup.* = .{ .suspended_stream = stream };
+            },
+            else => {},
+        };
     }
 
     fn swapSuspendedEnvironments(self: *Machine, cleanups: []const Cleanup, direction: enum { suspending, resuming }) void {
@@ -22254,23 +22333,19 @@ const Machine = struct {
                             self.unwinds.items[index].recovery_depth = self.outer_recoveries.items.len;
                             self.frames.items[job.owner].pc = registration.a;
                         },
+                        .suspended_stream => |stream| {
+                            stream.remaining = null;
+                            self.release(.{ .stream = stream });
+                        },
                         .stream => |stream| {
                             var owned = true;
                             errdefer if (owned) self.release(.{ .stream = stream });
-                            if (stream.source == .file_lines) self.closeFileLines(stream);
-                            if (stream.source == .file_chunks) self.closeFileChunks(stream);
-                            if (stream.source == .codec_sequence) self.closeCodecSequence(stream);
-                            if (stream.source == .process_lines) try self.closeOwnedProcessLines(stream, index);
-                            if (stream.source == .directory) self.closeDirectory(stream);
-                            if (stream.source == .queue and !stream.finished) {
-                                if (stream.source.queue.work) |work| {
-                                    work.close(self);
-                                    stream.source.queue.work = null;
-                                }
-                                stream.source.queue.canceled = true;
-                                stream.finished = true;
+                            if (stream.source == .process_lines) try self.closeOwnedProcessLines(stream, index) else if (stream.source != .producer) {
+                                self.leaveHostStream(stream);
+                                self.release(.{ .stream = stream });
+                                owned = false;
+                                continue;
                             }
-                            if (stream.source == .directory_snapshot or stream.source == .threads or stream.source == .archive or stream.source == .foreign) stream.finished = true;
                             if (stream.finished or stream.source.producer.pc == 0) {
                                 self.release(.{ .stream = stream });
                                 owned = false;
@@ -24711,10 +24786,17 @@ const Machine = struct {
                     frame.pc = if (args[inst.a] != ir.none) inst.b else inst.c;
                 },
                 .stream_own => {
-                    if (s[inst.a].stream.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
-                    const stream = share(s[inst.a]);
+                    const source = s[inst.b].stream;
+                    if (source.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
+                    const stream = if (source.source == .directory_snapshot and source.source.directory_snapshot.name == null) listing: {
+                        const cursor = try self.heap.create(StreamCursor);
+                        cursor.* = .{ .refs = 1, .origin = source.origin, .source = .{ .directory_snapshot = .{ .entries = share(.{ .list = source.source.directory_snapshot.entries }).list } } };
+                        break :listing Slot{ .stream = cursor };
+                    } else share(s[inst.b]);
                     errdefer self.release(stream);
                     try self.cleanups.append(self.heap, .{ .stream = stream.stream });
+                    stream.stream.reader = @enumFromInt(inst.c);
+                    self.store(&s[inst.a], share(stream));
                 },
                 .digest_begin => try self.beginDigest(s[inst.a].stream, s[inst.b].str.bytes, if (inst.c == ir.none) 0 else s[inst.c].int, inst.span),
                 .digest_update => if (s[inst.a].stream.digest) |digest| digest.state.update(s[inst.b].bytes.bytes),
@@ -24732,7 +24814,7 @@ const Machine = struct {
                     const cursor = s[inst.a].stream;
                     if (cursor.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "par-map-captured-write", .message = "a par-map callback cannot push to a queue its caller owns", .span = inst.span } });
                     if (cursor.source != .queue) return self.fail(.{ .runtime_error = .{ .kind = "stream-push", .message = "only a queue from `List.to_queue()` accepts pushed items", .span = inst.span } });
-                    if (cursor.source.queue.canceled) return self.fail(.{ .runtime_error = .{ .kind = "stream-canceled", .message = "queue stream was canceled", .span = inst.span } });
+                    if (cursor.canceled != null) return self.fail(.{ .runtime_error = .{ .kind = "stream-canceled", .message = "queue stream was canceled", .span = inst.span } });
                     if (cursor.finished) return self.fail(.{ .runtime_error = .{ .kind = "stream-push", .message = "the queue was already drained to its end", .span = inst.span } });
                     const queue = &cursor.source.queue;
                     const entries = &queue.entries.items;
@@ -24749,6 +24831,15 @@ const Machine = struct {
                     const cursor = s[inst.b].stream;
                     if (cursor.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
                     if (cursor.source != .producer) {
+                        if (cursor.source != .process_lines) {
+                            if (cursor.canceled) |name| return self.failPull(frame.*, self.streamCanceled(name, inst.span));
+                            if (cursor.pull == .active) return self.fail(.{ .dynamic_unsupported = .{ .message = "reading on after a stream failed is not supported by zxsh yet", .span = inst.span } });
+                            if (cursor.remaining == 0) {
+                                self.store(&s[inst.a], .none);
+                                continue;
+                            }
+                        }
+                        cursor.pull = .active;
                         const value = switch (cursor.source) {
                             .codec_sequence => self.nextCodecSequence(cursor, inst.span) catch |err| return self.failPull(frame.*, err),
                             .file_lines => self.nextFileLine(cursor, inst.span) catch |err| return self.failPull(frame.*, err),
@@ -24794,8 +24885,11 @@ const Machine = struct {
                             },
                             .producer, .foreign => unreachable,
                         };
-                        if (value != .none) {
-                            if (cursor.remaining) |*remaining| remaining.* -= 1;
+                        cursor.pull = .idle;
+                        if (value == .none) {
+                            cursor.drained = true;
+                        } else if (cursor.remaining) |*remaining| {
+                            remaining.* -= 1;
                         }
                         self.store(&s[inst.a], value);
                         continue;
@@ -24819,6 +24913,7 @@ const Machine = struct {
                         try self.resumeStream(cursor, inst.a, inst.span, null, machine_depth);
                         if (exhausted) {
                             const producer = self.frames.items[self.frames.items.len - 1];
+                            self.keepSuspendedStreams(producer.cleanup_base);
                             try self.beginUnwind(.{ .returned = .none }, producer.cleanup_base);
                         } else if (cursor.remaining) |*remaining| {
                             remaining.* -= 1;
@@ -27490,25 +27585,23 @@ const Machine = struct {
             },
             .wait => if (try self.waitHandles(s[args[0]], inst.span)) |result| self.store(&s[inst.a], result),
             .wait_any, .wait_ready => self.store(&s[inst.a], try self.waitSelected(s[args[0]].list.items.items, @as(ir.ProcessCall, @enumFromInt(inst.c)) == .wait_ready, self.slotType(inst.a), inst.span)),
-            .list => {
-                var scratch = std.heap.ArenaAllocator.init(self.heap);
-                defer scratch.deinit();
-                const rows = host_process.list(scratch.allocator(), io) catch |err| switch (err) {
-                    error.OutOfMemory => return error.OutOfMemory,
-                    error.Unexpected => {
-                        self.store(&s[inst.a], try self.failureValue("the process table could not be read", "process", inst.span));
-                        return;
-                    },
-                };
-                const list_type = view.desc(self.slotType(inst.a)).result;
-                const fields = view.desc(view.desc(list_type).list).record;
-                const values = try self.newList(&.{}, rows.len);
-                errdefer self.release(.{ .list = values });
-                const now_ms = epochMillis(std.Io.Timestamp.now(io, .real).toNanoseconds());
-                for (rows) |row| values.items.appendAssumeCapacity(try self.processRowRecord(fields, row, now_ms, null));
-                self.store(&s[inst.a], try self.successValue(.{ .list = values }));
-            },
         }
+    }
+
+    fn processList(self: *Machine, scratch: std.mem.Allocator, result_type: ir.Type, span: u32) Error!Slot {
+        const io = self.host.io;
+        const rows = host_process.list(scratch, io) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Unexpected => return self.failureValue("the process table could not be read", "process", span),
+        };
+        const fields = self.streamRecordFields(result_type);
+        const records = try self.newList(&.{}, rows.len);
+        errdefer self.release(.{ .list = records });
+        const now_ms = epochMillis(std.Io.Timestamp.now(io, .real).toNanoseconds());
+        for (rows) |row| records.items.appendAssumeCapacity(try self.processRowRecord(fields, row, now_ms, null));
+        const cursor = try self.heap.create(StreamCursor);
+        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records, .name = "process.list" } } };
+        return self.successValue(.{ .stream = cursor });
     }
 
     fn processStats(self: *Machine, scratch: std.mem.Allocator, pid: i64, result_type: ir.Type, span: u32) Error!Slot {
@@ -27567,7 +27660,7 @@ const Machine = struct {
             }) });
         }
         const cursor = try self.heap.create(StreamCursor);
-        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
+        cursor.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records, .name = "process.ports" } } };
         return self.successValue(.{ .stream = cursor });
     }
 
