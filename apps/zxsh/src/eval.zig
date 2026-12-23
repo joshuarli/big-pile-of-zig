@@ -1331,6 +1331,8 @@ const StreamCursor = struct {
     release_next: ?*StreamCursor = null,
     remaining: ?u64 = null,
     finished: bool = false,
+    /// Whether the scope that owns a child's output has ended, and closed it.
+    owner_ended: bool = false,
     /// The stream's name once a consumer has left it before its end. Its host
     /// source is closed, and another pull is an error.
     canceled: ?[]const u8 = null,
@@ -3385,6 +3387,7 @@ const Machine = struct {
             if (unwind) |index| {
                 try self.closeOwnedProcessLines(node.value.stream, index);
             } else self.closeProcessLines(node.value.stream);
+            node.value.stream.owner_ended = true;
         }
         var link = &scope.hosts;
         while (link.*) |node| {
@@ -25314,6 +25317,7 @@ const Machine = struct {
                     const source = s[inst.b].stream;
                     const kind: ir.StreamReader = @enumFromInt(inst.c);
                     if (source.source == .foreign or (source.crossed and kind != .loop and kind != .comprehension)) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
+                    if (inst.d != 0 or source.host().owner_ended) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream owner is no longer active", .span = inst.span } });
                     const stream = if (source.source == .producer) share(s[inst.b]) else reader: {
                         const shared = source.host();
                         const cursor = try self.heap.create(StreamCursor);
@@ -25440,7 +25444,7 @@ const Machine = struct {
                         if (self.frames.items.len - 1 >= max_call_depth) return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = producer_state.function } });
                         const callee = self.p.functions[producer_state.function];
                         for (callee.requiredCaptures(self.p.captures)) |g| {
-                            if (!self.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
+                            if (!self.globalOwner().initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
                         }
                         producer_state.delegated = delegated;
                         try self.resumeStream(cursor, inst.a, inst.span, null, machine_depth);
@@ -25633,7 +25637,11 @@ const Machine = struct {
                     const joined = try self.ownStr(try std.mem.join(self.heap, separator, parts));
                     self.store(&s[inst.a], if (bytes_only) .{ .bytes = joined.str } else joined);
                 },
-                .exit => return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } },
+                .exit => {
+                    // A callback that could end the program is refused before it runs. A stream it pulls is not.
+                    if (self.parallel_worker != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "`exit` in a stream that a multi-worker par-map callback pulls is not supported by zxsh yet", .span = inst.span } });
+                    return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } };
+                },
                 .halt => return .{ .halt = .{ .value = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) } },
                 .list_len => s[inst.a] = .{ .int = @intCast((switch (s[inst.b]) { .list, .set => |items| items, else => unreachable }).items.items.len) },
                 .worker_count => if (s[inst.a].int <= 0) return self.fail(.{ .stream_jobs = inst.span }),
@@ -29208,7 +29216,7 @@ const Machine = struct {
                 .environ_map = env,
                 .sigpipe_ignored = sigpipeIgnored(),
                 .stdin = if (stdin_file orelse previous) |file| .{ .file = file } else if (i != 0) .ignore else if (input != null) .pipe else .inherit,
-                .stdout = if (stdout_file) |file| .{ .file = file } else if (statement and i + 1 == stages.len) .inherit else .pipe,
+                .stdout = if (stdout_file) |file| .{ .file = file } else if ((statement or kind == .status) and i + 1 == stages.len) .inherit else .pipe,
                 .stderr = if ((if (shared) stdout_file else stderr_file) orelse stderr_write) |file| .{ .file = file } else .inherit,
                 .inherited_file = observation orelse relayed,
                 .process_group = if (i == 0) .new else .{ .join = stages[0].child.status.pid },
@@ -29313,8 +29321,6 @@ const Machine = struct {
             if (unresolved) |missing| try self.tracePipelineExec(trace, inst.span, started, missing.failure);
             trace.status = traceStatus(status);
         }
-        // What the last program printed is shown whether or not the pipeline then fails.
-        if (kind == .status) try self.host.out.writeAll(captured.stdout);
         // Capture policies reject before XSH attaches invocation details.
         const describes = statement or kind == .status or !explicit_accept;
         if (unresolved) |missing| {
@@ -29403,7 +29409,7 @@ const Machine = struct {
         const argv = argv_items.items;
         try self.host.out.flush();
         try self.host.err.flush();
-        const unchecked_status = form == .status and accept == null;
+        const unchecked_status = form == .status and accept == null and !flags.propagates;
         const launch_form = if (form == .status and !unchecked_status) null else form;
         // Cleanup goes on with the status of a command that a signal ended,
         // unless the command has a timeout or a redirection.
@@ -29623,7 +29629,7 @@ const Machine = struct {
             .exited => |code| if (accept) |codes| code < 256 and codes.isSet(code) else code == 0,
             .signal, .exec => false,
         };
-        const status_data = accept == null and (form == .status or form == .capture_text or form == .capture_bytes);
+        const status_data = unchecked_status or accept == null and (form == .capture_text or form == .capture_bytes);
         if (started) |start| {
             const failure: ?RuntimeTrace.Failure = if (!accepted and !status_data) failed: {
                 const summary = try self.commandSummary(argv, switch (status) {

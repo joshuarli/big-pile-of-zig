@@ -226,7 +226,7 @@ fn refusalFrom(gpa: std.mem.Allocator, p: ir.Program, root: u32, seen: *std.Dyna
     while (pending.pop()) |index| {
         const code = p.functions[index].code;
         for (p.code[code.start..code.end()]) |inst| switch (inst.op) {
-            .call, .stream_open => {
+            .call => {
                 if (!seen.isSet(inst.b)) {
                     try pending.append(gpa, inst.b);
                     seen.set(inst.b);
@@ -1960,7 +1960,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         },
         .stream_own => {
             const cursor_type = s.typeOf(inst.a) orelse return "bad stream cursor";
-            if (s.table().desc(cursor_type) != .stream or !s.is(inst.b, cursor_type) or std.enums.fromInt(ir.StreamReader, inst.c) == null) return "bad stream cursor";
+            if (s.table().desc(cursor_type) != .stream or !s.is(inst.b, cursor_type) or std.enums.fromInt(ir.StreamReader, inst.c) == null or inst.d > 1) return "bad stream cursor";
         },
         .digest_begin => {
             const cursor = s.typeOf(inst.a) orelse return "bad digest stream";
@@ -2008,7 +2008,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (pure) return "a pure function runs a command";
             if (inst.op == .run_capture and s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const flags: ir.RunFlags = @bitCast(if (inst.op == .run) inst.b else inst.c);
-            if (flags.unused != 0 or flags.propagates or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run flags";
+            if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
+                (flags.propagates and (inst.op == .run or inst.d != @intFromEnum(ir.RunForm.status)))) return "bad run flags";
             if (flags.duplication == .invalid or (flags.duplication != .none and
                 (flags.stdin != .none or flags.stdout != .none or flags.stderr != .none))) return "bad run descriptor duplication";
             if (inst.op == .run_capture) {

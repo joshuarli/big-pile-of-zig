@@ -1073,6 +1073,8 @@ pub const Facts = struct {
     stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     any_stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     stream_values: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
+    /// The locals of each deferred block that hold a stream which has ended by then.
+    ended_streams: std.AutoHashMapUnmanaged(*const ast.Block, std.ArrayList(u32)) = .empty,
     bound_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, BoundStream) = .empty,
     expression_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     bound_stream_collections: std.AutoHashMapUnmanaged(u32, BoundStream) = .empty,
@@ -1421,8 +1423,9 @@ const Binding = struct {
     computed_record: bool = false,
     entry_stream: bool = false,
     queue: bool = false,
-    /// A stream of the block whose deferred block is being checked, which has ended by then.
-    ended_stream: bool = false,
+    /// The scope that owns the stream a `let` names. A deferred block of that scope runs after the
+    /// stream has ended.
+    stream_scope: ?usize = null,
     stream_may_fail: bool = false,
     /// The failure is of the child or the file system it reads, which needs no
     /// `error` effect.
@@ -1843,6 +1846,7 @@ const Checker = struct {
     entry_operands: std.ArrayList(u32) = .empty,
     /// The scope of each deferred block being checked, outermost first.
     defer_scopes: std.ArrayList(usize) = .empty,
+    deferred_body: ?*const ast.Block = null,
     collection_method_without_contract: bool = false,
     /// A generic call argument nests deeper than Rust XSH's IR verifier
     /// traces; reported when the program has no other error, as Rust
@@ -4845,32 +4849,39 @@ const Checker = struct {
         var i = self.scopes.items.len;
         while (i > start) {
             i -= 1;
-            if (bindingIn(self.scopes.items[i].items, name)) |binding| return binding;
+            const scope = self.scopes.items[i].items;
+            var j = scope.len;
+            while (j > 0) {
+                j -= 1;
+                if (std.mem.eql(u8, scope[j].name, name)) return scope[j];
+            }
         }
         return null;
     }
 
-    fn bindingIn(scope: []const Binding, name: []const u8) ?Binding {
-        var i = scope.len;
-        while (i > 0) {
-            i -= 1;
-            if (std.mem.eql(u8, scope[i].name, name)) return scope[i];
+    /// Records which scope owns the stream that a `let` named, as the last binding of the innermost
+    /// scope, and that it has ended when a deferred block names one that has.
+    fn ownBoundStream(self: *Checker, name: []const u8, initializer: *const ast.Expr) error{OutOfMemory}!void {
+        const index = self.scopes.items.len - 1;
+        const scope = self.scopes.items[index].items;
+        if (scope.len == 0) return;
+        const binding = &scope[scope.len - 1];
+        if (!std.mem.eql(u8, binding.name, name) or binding.ref != .local or self.facts.table.desc(binding.ty) != .stream) return;
+        const value = unparen(initializer);
+        if (value.kind != .name) {
+            binding.stream_scope = index;
+            return;
         }
-        return null;
+        const source = self.lookup(value.kind.name) orelse return;
+        binding.stream_scope = source.stream_scope;
+        const body = self.deferred_body orelse return;
+        if (source.stream_scope) |owner| if (std.mem.indexOfScalar(usize, self.defer_scopes.items, owner) != null) {
+            try self.facts.ended_streams.getPtr(body).?.append(self.arena, binding.ref.local);
+        };
     }
 
     fn lookup(self: *Checker, name: []const u8) ?Binding {
-        var i = self.scopes.items.len;
-        while (i > 0) {
-            i -= 1;
-            var binding = bindingIn(self.scopes.items[i].items, name) orelse continue;
-            // The streams a block made end before its deferred blocks run.
-            if (self.ctx.in_defer and self.facts.table.desc(binding.ty) == .stream) {
-                const parameter = self.ctx.func != null and binding.ref == .local and binding.ref.local < self.facts.funcs[self.ctx.func.?].params.len;
-                binding.ended_stream = !parameter and std.mem.indexOfScalar(usize, self.defer_scopes.items, i) != null;
-            }
-            return binding;
-        }
+        if (self.bindingInScope(name)) |binding| return binding;
         if (self.forward_missing) |missing| if (self.pendingGlobal(name)) { missing.* = true; };
         return null;
     }
@@ -8741,7 +8752,10 @@ const Checker = struct {
                     try self.mismatch(unparen(e).span, .unit, ty);
                 } else try self.statementValue(e, ty, stmt.spelling);
             },
-            .let => try self.checkLet(stmt),
+            .let => |binding| {
+                try self.checkLet(stmt);
+                if (binding.name) |name| try self.ownBoundStream(name, binding.value);
+            },
             .env_assign => |a| {
                 const at = self.terminatedStatementSpan(stmt.span);
                 try self.requireEffect(.env, at, "environment assignment requires the `env` effect");
@@ -8803,6 +8817,15 @@ const Checker = struct {
                 defer self.ctx.in_defer = saved;
                 try self.defer_scopes.append(self.arena, self.scopes.items.len - 1);
                 defer _ = self.defer_scopes.pop();
+                const saved_body = self.deferred_body;
+                self.deferred_body = block;
+                defer self.deferred_body = saved_body;
+                var ended: std.ArrayList(u32) = .empty;
+                for (self.scopes.items) |scope| for (scope.items) |binding| {
+                    const owner = binding.stream_scope orelse continue;
+                    if (std.mem.indexOfScalar(usize, self.defer_scopes.items, owner) != null) try ended.append(self.arena, binding.ref.local);
+                };
+                try self.facts.ended_streams.put(self.arena, block, ended);
                 const saved_loops = self.ctx.loops;
                 self.ctx.loops = 0;
                 defer self.ctx.loops = saved_loops;
@@ -14762,7 +14785,6 @@ const Checker = struct {
                     return self.unsupportedTypeExpr(e, "a function used as a value");
                 }
                 if (binding.unproduced_pipeline_list) return self.unsupportedTypeExpr(e, "reading an unannotated result of a completing pipeline");
-                if (binding.ended_stream) return self.unsupportedTypeExpr(e, "a stream in a deferred block of its own scope");
                 if (self.facts.table.desc(binding.ty) == .stream) {
                     const expected_stream = if (result_expected) |ty| self.facts.table.desc(ty) == .stream else false;
                     if (binding.ref != .local or !(expected_stream or self.pipeline_stream_input or self.stream_arm == e.id)) return self.unsupportedTypeExpr(e, "using a stream as a value");
@@ -21498,7 +21520,7 @@ const Checker = struct {
         const expression = unparen(source);
         if (expression.kind != .name) return null;
         const binding = self.lookup(expression.kind.name) orelse return null;
-        if (binding.ref != .local or binding.ended_stream or (binding.entry_stream and self.ctx.func != null)) return null;
+        if (binding.ref != .local or (binding.entry_stream and self.ctx.func != null)) return null;
         const descriptor = self.facts.table.desc(binding.ty);
         if (descriptor != .stream or descriptor.stream != .bytes) return null;
         try self.splice_checked.put(self.arena, source.id, try self.checkExprExpected(source, binding.ty));
@@ -26527,7 +26549,7 @@ const Checker = struct {
 
     fn boundStream(self: *Checker, binding: Binding) error{OutOfMemory}!?BoundStream {
         const descriptor = self.facts.table.desc(binding.ty);
-        if (binding.ref != .local or binding.ended_stream or descriptor != .stream or (binding.entry_stream and self.ctx.func != null)) return null;
+        if (binding.ref != .local or descriptor != .stream or (binding.entry_stream and self.ctx.func != null)) return null;
         return .{ .slot = binding.ref.local, .cursor = binding.ty, .next = try self.facts.table.optional(self.arena, descriptor.stream) };
     }
 
@@ -26667,10 +26689,6 @@ const Checker = struct {
         const expression = unparen(iterable);
         if (expression.kind == .name) if (self.lookup(expression.kind.name)) |binding| {
             if (self.facts.table.desc(binding.ty) == .stream) {
-                if (binding.ended_stream) {
-                    try self.unsupported(iterable.span, "a stream in a deferred block of its own scope");
-                    return .poison;
-                }
                 if (binding.entry_stream and self.ctx.func != null) {
                     try self.unsupported(iterable.span, "capturing an entry stream");
                     return .poison;

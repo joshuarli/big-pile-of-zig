@@ -13633,14 +13633,18 @@ test "a worker refuses external effects reached through a proc" {
     }
 }
 
-test "a worker refuses a stream that ends the program" {
+test "a worker pulls streams, and refuses the `exit` one reaches" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
-    try expectFirstCode(state.allocator(),
-        \\stream rows() [io] -> Stream[Int] { yield 3; exit 4 }
-        \\let values = [1, 2] |> par-map(jobs: 2) { |n| (rows() |> collect()).len() + n } |> collect()
-        \\
-    , "zxsh.unsupported");
+    inline for (.{ .{ "9", 0, "2 3\n", "" }, .{ "1", 2, "", "`exit` in a stream" } }) |case| {
+        const ran = try runCounted(state.allocator(),
+            "let base = 3\nstream rows(n: Int) [io] -> Stream[Int] { yield base; if n == " ++ case[0] ++ " { exit 4 } }\n" ++
+            "let values = [1, 2] |> par-map(jobs: 2) { |n| (rows(n) |> collect()).len() + n } |> collect()\nprint ${values[0]} ${values[1]}\n", &.{});
+        try testing.expectEqual(case[1], ran.status);
+        try testing.expectEqualStrings(case[2], ran.stdout);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case[3]) != null);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
 }
 
 test "allocation failures release delegated list and collected stream values" {
@@ -28172,16 +28176,26 @@ test "a saved stream is refused before a stage that may stop early or act on eac
     }) |use| try expectFirstCode(state.allocator(), try std.fmt.allocPrint(state.allocator(), "let s = run.stream --text yes\n{s}\n", .{use}), "zxsh.unsupported");
 }
 
-test "a deferred block can't read a stream of its own scope, which has ended" {
+test "a deferred block that reads a stream of its own scope fails, as the stream has ended" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     for ([_][]const u8{
-        "let s = run.stream --text echo x\ndefer { print ${s |> count()} }\n",
-        "let s = run.stream --text echo x\ndefer { for l in s { print $l } }\n",
-        "let s = run.stream --text echo x\ndefer { if true { print ${(s |> collect()).len()} } }\n",
-        "let s = run.stream --text echo x\nlet t = s\ndefer { defer { print \"z\" }; print ${(t |> collect()).len()} }\n",
-        "proc f() [process, io, error] { let s = run.stream --text echo x\n defer { print ${s |> count()} } }\nf()\n",
-    }) |source| try expectFirstCode(state.allocator(), source, "zxsh.unsupported");
+        "let s = run.stream --text echo x\ndefer { print ${s |> count()} }",
+        "let s = run.stream --text echo x\ndefer { for l in s { print $l } }",
+        "let s = run.stream --text echo x\ndefer { if true { print ${(s |> collect()).len()} } }",
+        "let s = run.stream --text echo x\ndefer { let t = s; for l in t { print $l } }",
+        "let r = try run.stream --text echo x\ndefer { for l in r? { print $l } }",
+        "stream g() [] -> Stream[Int] { yield 1 }\nlet s = g()\nlet t = s\ndefer { for l in t { print $l } }",
+        "stream g() [] -> Stream[Int] { yield 1 }\nproc f() [io, error] {\n  var s = g()\n  defer { for l in s { print $l } }\n}\nf()",
+        "stream g() [] -> Stream[Int] { yield 1 }\ndefer {\n  let s = g()\n  defer { for l in s { print $l } }\n}",
+    }) |source| {
+        errdefer std.debug.print("{s}\n", .{source});
+        const ran = try runCounted(state.allocator(), try std.fmt.allocPrint(state.allocator(), "{s}\n", .{source}), &.{.{ "PATH", "/usr/bin:/bin" }});
+        try testing.expectEqual(3, ran.status);
+        try testing.expectEqualStrings("", ran.stdout);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "stream owner is no longer active") != null);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
     const ran = try runCounted(state.allocator(),
         \\proc f(s: Stream[Str]) [process, io, error] {
         \\  defer { print ${s |> count()} }
@@ -28191,12 +28205,15 @@ test "a deferred block can't read a stream of its own scope, which has ended" {
         \\f(given)
         \\let s = run.stream --text echo y
         \\if true {
-        \\  defer { for l in s { print $l } }
+        \\  let t = s
+        \\  defer { for l in t { print $l } }
         \\  print "if"
         \\}
         \\defer {
         \\  let t = run.stream --text echo z
         \\  for l in t { print $l }
+        \\  let kept = s
+        \\  if false { for l in s { print $l } }
         \\}
     , &.{.{ "PATH", "/usr/bin:/bin" }});
     try testing.expectEqualStrings("", ran.stderr);
@@ -28207,6 +28224,11 @@ test "a deferred block can't read a stream of its own scope, which has ended" {
 test "the `?` a statement puts after a status pipeline fails it when any program failed" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // The last program writes to the script's own output.
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
     for ([_]struct { []const u8, u8, []const u8, []const u8 }{
         .{ "let a = run.status echo x | run sh -c \"cat; exit 4\" ?", 3, "x\n", "pipeline segment 1 `sh` exited 4" },
         .{ "let a = run false | run true ?", 3, "", "pipeline segment 0 `false` exited 1" },
@@ -28221,18 +28243,21 @@ test "the `?` a statement puts after a status pipeline fails it when any program
         .{ "defer { run.status true | run false ? }", 3, "on\n", "pipeline segment 1 `false` exited 1" },
         .{ "let a = try { run.status true | run false ? }\nmatch a { Ok(_) => { print \"ok\" }, Err(_) => { print \"err\" } }", 0, "err\non\n", "" },
         .{ "proc f() [process, error] -> Status { return run.status true | run false ? }\nprint ${f().ok}", 3, "", "pipeline segment 1 `false` exited with status 1" },
+        .{ "let a = try { run.status false ? }\nmatch a { Ok(_) => { print \"ok\" }, Err(_) => { print \"err\" } }", 0, "err\non\n", "" },
+        .{ "within 200ms { run.status echo x | run sh -c \"cat; exec sleep 5\" ? }", 3, "x\n", "" },
         // Anywhere else, Rust XSH ignores it.
+        .{ "let a = run.status false ?\nprint ${a.ok}", 0, "false\non\n", "" },
         .{ "let a = (run.status true | run false ?).ok\nprint $a", 0, "false\non\n", "" },
         .{ "let a = (run.status true | run false)?\nprint ${a.ok}", 0, "false\non\n", "" },
         .{ "let a = [(run.status true | run false ?)]\nprint ${a[0].ok}", 0, "false\non\n", "" },
         .{ "let a = run.status true | run false\nprint ${a.ok}", 0, "false\non\n", "" },
     }) |case| {
-        const ran = try runCounted(state.allocator(), try std.fmt.allocPrint(state.allocator(), "{s}\nprint \"on\"\n", .{case[0]}), &.{.{ "PATH", "/usr/bin:/bin" }});
-        errdefer std.debug.print("{s}\n", .{case[0]});
-        try testing.expectEqual(case[1], ran.status);
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = try std.fmt.allocPrint(arena, "{s}\nprint \"on\"\n", .{case[0]}) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "main.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}", .{ case[0], ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = case[1] }, ran.term);
         try testing.expectEqualStrings(case[2], ran.stdout);
-        if (case[3].len == 0) try testing.expectEqualStrings("", ran.stderr) else try testing.expect(std.mem.indexOf(u8, ran.stderr, case[3]) != null);
-        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+        if (case[1] == 0) try testing.expectEqualStrings("", ran.stderr) else try testing.expect(std.mem.indexOf(u8, ran.stderr, case[3]) != null);
     }
 }
 

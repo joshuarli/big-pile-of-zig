@@ -336,6 +336,9 @@ const Lowerer = struct {
     default_depth: u32 = 0,
     /// The value a statement is written with. Only there does the `?` of a status pipeline fail it.
     statement_run: ?u32 = null,
+    /// The statement whose value is its block's.
+    tail_run: ?u32 = null,
+    ended_streams: []const u32 = &.{},
     inline_defaults: [64]*const ast.Expr = undefined,
     default_frames: std.ArrayList(DefaultFrame) = .empty,
     default_items: ?struct { start: u32, slots: []const u32 } = null,
@@ -3674,6 +3677,9 @@ const Lowerer = struct {
                 if (body.deferred_call != .none) self.deferred_try = body.stmts[0].kind.expr.id;
                 defer self.deferred_try = saved_try;
                 self.body.items[registration].d = @intCast(self.slots.items.len);
+                const saved_streams = self.ended_streams;
+                if (self.facts.ended_streams.get(body)) |ended| self.ended_streams = ended.items;
+                defer self.ended_streams = saved_streams;
                 try self.block(body);
                 self.body.items[registration].b = self.here();
                 var defer_span = self.throughTerminator(s.span);
@@ -4313,7 +4319,10 @@ const Lowerer = struct {
         }
         const operands = try self.runOperands(capture.command, self.runFlags(capture.command), at, false);
         const dst = try self.temp(self.typeOf(e));
-        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(self.runFlags(capture.command)), .d = @intFromEnum(runForm(capture.form)), .span = at });
+        var flags = self.runFlags(capture.command);
+        // One program's status keeps its failure when a name takes it, but not as a block's value.
+        flags.propagates = propagated and capture.form == .status and self.tail_run != null and self.tail_run == self.statement_run;
+        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(flags), .d = @intFromEnum(runForm(capture.form)), .span = at });
         return dst;
     }
 
@@ -7554,7 +7563,8 @@ const Lowerer = struct {
     /// The cursor the current scope pulls `stream` with.
     fn ownStream(self: *Lowerer, stream: u32, where: u32, reader: ir.StreamReader) Error!u32 {
         const cursor = try self.temp(self.slots.items[stream]);
-        try self.emit(.{ .op = .stream_own, .a = cursor, .b = stream, .c = @intFromEnum(reader), .span = where });
+        const ended = std.mem.indexOfScalar(u32, self.ended_streams, stream) != null;
+        try self.emit(.{ .op = .stream_own, .a = cursor, .b = stream, .c = @intFromEnum(reader), .d = @intFromBool(ended), .span = where });
         return cursor;
     }
 
@@ -8901,6 +8911,9 @@ const Lowerer = struct {
         const previous = self.statement_run;
         self.statement_run = e.id;
         defer self.statement_run = previous;
+        const previous_tail = self.tail_run;
+        self.tail_run = e.id;
+        defer self.tail_run = previous_tail;
         return self.expr(e);
     }
 

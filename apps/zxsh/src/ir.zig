@@ -590,7 +590,8 @@ pub const RunFlags = packed struct(u32) {
     overlays: u8 = 0,
     redirect_order: u6 = 0,
     duplication: enum(u2) { none, stdin_from_stdin, stdout_from_stderr, invalid } = .none,
-    /// On the first program of a pipeline whose status is taken with `?`: any program's failure fails it.
+    /// On a program whose status is taken with `?`: its failure fails the script. On the first program
+    /// of a pipeline, any program's failure does.
     propagates: bool = false,
     unused: u6 = 0,
 
