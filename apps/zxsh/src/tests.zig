@@ -30653,11 +30653,11 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
         .{ .body = function, .work = "let _ = [1, 2] |> par-map(jobs: 2) { |n| defer { let _ = run.status sleep 5; print \"d\" }; n } |> collect()", .stdout = "d\nd\ncleaned\nlast\n" },
         .{ .body = function, .work = "let _ = [1, 2] |> par-map(jobs: 2) { |n| defer { run sleep 5; print \"d\" }; n } |> collect()", .stdout = "last\n" },
         // One signal, and a hook that fails: the later cleanup still runs.
-        .{ .gaps = &.{"1"}, .hook = "on term [io, process, error] { print \"hook\"; run false }\n", .body = function, .work = jobs, .stdout = "hook\nlast\n" },
+        .{ .gaps = &.{""}, .hook = "on term [io, process, error] { print \"hook\"; run false }\n", .body = function, .work = jobs, .stdout = "hook\nlast\n" },
         // Cleanup that asked for the status goes on with it.
         .{ .body = function, .work = "let _ = run.status sleep 5", .stdout = "cleaned\nlast\n" },
         // Two signals at once: the hook never starts. Otherwise its wait ends.
-        .{ .gaps = &.{"0"}, .hook = loop_hook, .body = ending, .work = jobs, .stdout = "last\n" },
+        .{ .gaps = &.{"0"}, .hook = loop_hook ++ "on int [io] { print \"hook\" }\n", .body = ending, .work = jobs, .stdout = "last\n" },
         .{ .gaps = &.{ "0.02", "0.3" }, .hook = loop_hook, .body = ending, .work = jobs, .stdout = "hook\nlast\n" },
         .{ .gaps = &.{ "0.02", "0.3" }, .hook = loop_hook, .body = function, .work = "run sleep 5", .stdout = "hook\nlast\n" },
         // A hook that never waits stops as well.
@@ -30674,8 +30674,11 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
     }) |case| for (case.gaps) |gap| {
         const script = try std.mem.concat(arena, u8, &.{ case.hook, case.body });
         const worked = try std.mem.replaceOwned(u8, arena, script, "WORK", case.work);
-        // An empty gap leaves the second signal out.
-        const source = if (gap.len != 0)
+        // An empty gap leaves the second signal out. Without a gap both wait for
+        // a stopped script, so a slow machine cannot part them.
+        const source = if (std.mem.eql(u8, gap, "0"))
+            try std.mem.replaceOwned(u8, arena, worked, "kill -TERM $PPID; sleep GAP; kill -INT $PPID", "kill -STOP $PPID; kill -TERM $PPID; kill -INT $PPID; kill -CONT $PPID")
+        else if (gap.len != 0)
             try std.mem.replaceOwned(u8, arena, worked, "GAP", gap)
         else
             try std.mem.replaceOwned(u8, arena, worked, "; sleep GAP; kill -INT $PPID", "");

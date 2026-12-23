@@ -27872,7 +27872,8 @@ const Machine = struct {
             if (self.pendingHook() != null) self.cleanup_cut = span;
             if (self.cleanup_cut != null or self.stopsWaiting()) return error.ShutdownPending;
         }
-        return try self.canceledWork(signal, span);
+        const value = try self.canceledWork(signal, span);
+        return value;
     }
 
     /// The value of a status whose command a stop signal ended. As in XSH it
