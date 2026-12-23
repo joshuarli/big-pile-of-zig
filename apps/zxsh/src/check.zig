@@ -17689,7 +17689,12 @@ const Checker = struct {
             }
             if (self.facts.table.isOpen(inferred) or self.facts.table.isOpen(actual)) {
                 try self.unifyTypes(inferred, actual, item.span);
+            } else if (inferred == .any and self.facts.table.assignable(actual, .any)) {
+                continue;
             } else if (actual == .any and self.facts.table.assignable(inferred, .any)) {
+                inferred = .any;
+            } else if ((inferred == .str and actual == .path) or (inferred == .path and actual == .str)) {
+                // XSH does not pick one of the two: the items are unchecked.
                 inferred = .any;
             } else if (!needs_uint_check and self.facts.table.desc(actual) == .optional and self.facts.table.view().present(actual) == inferred) {
                 inferred = actual;

@@ -466,6 +466,7 @@ TEST_GATES = 'dev/tests/test-gates.xsh'
 TEST_HOST_TRACE = 'tests/xsh/host-trace-corpus.xsh'
 TEST_FS = 'tests/xsh/stdlib/fs.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
+TEST_STDLIB_PORT = 'dev/tests/test-stdlib-port.xsh'
 TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 DEV_FIXTURES = {
     'tests/xsh/tooling-trace.xsh': (
@@ -487,6 +488,10 @@ DEV_FIXTURES = {
     'dev/tests/test-consolidation-fixtures.xsh': (
         'dev/performance/consolidation-fixtures.xsh',
         'bench/consolidation/xsh/json.xsh'),
+    'dev/tests/test-consolidation-harness.xsh': (
+        'bench/consolidation/versions.lock.json',
+        'dev/performance/consolidation-exec.xsh',
+        'dev/performance/consolidation-run.xsh'),
     'dev/tests/test-performance-core-bench.xsh': (
         'dev/performance/core_reference.py',
         'dev/performance/cli/core_bench.xsh',
@@ -745,6 +750,11 @@ class TargetTree:
         if entry == TEST_LIFECYCLE:
             staged['Dockerfile.test'] = self.staged('Dockerfile.test')
             staged['.work/tmp'] = Directory()
+        if entry == TEST_STDLIB_PORT:
+            for script in ('dev/performance/stdlib-port-parity.xsh', 'dev/performance/stdlib-port-run.xsh'):
+                staged.update(self.closure(script))
+                staged[script] = self.staged(script)
+            staged.update((path, self.staged(path)) for path in self.paths if path.startswith('bench/stdlib-port/'))
         if entry == TEST_TOOLING_TEST:
             for script in ('tests/xsh/basic.xsh', 'tests/xsh/stdlib/dns.xsh'):
                 staged.update(self.closure(script))

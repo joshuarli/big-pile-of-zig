@@ -25605,6 +25605,33 @@ test "`?` keeps the value of a method that cannot fail" {
     }
 }
 
+test "Str and Path items make a list of unchecked values, and a walk lists files removed under it" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const Case = struct { source: []const u8, stdout: []const u8 = "", status: u8 = 0, stderr: []const u8 = "" };
+    for ([_]Case{
+        .{ .source = "let a = [Path(\"e\"), \"h\", p\"x\", 1, null]\nprint ${a.len()}\nprint ${a[1].require(Str)?}\nprint ${a[2].require(Path)?}\n", .stdout = "5\nh\nx\n" },
+        .{ .source = "let names = [\"a\"]\nlet a = [@names, p\"x\"]\nfor x in a { let r = x.require(Path); print ${r is Ok(_)} }\n", .stdout = "false\ntrue\n" },
+        .{ .source = "let a: List[Path] = [p\"x\", \"h\"]\nprint ${a[1]}\n", .stdout = "h\n" },
+        .{ .source = "let a = [\"h\", p\"x\"]\nlet b: List[Path] = a\n", .status = 2, .stderr = "check.dynamic-boundary" },
+        .{ .source = "let a = [p\"x\", \"h\"]\nlet c = process.command_argv(\"e\", a)\n", .status = 2, .stderr = "check.dynamic-boundary" },
+        .{ .source = "let a = [\"h\", 1]\n", .status = 2, .stderr = "check.type-mismatch" },
+        // A file removed while the walk runs is still an entry unless its metadata is read.
+        .{ .source = "p\"d\".mkdir()?\np\"d/a\".write(\"\")?\np\"d/b\".write(\"\")?\nvar n = 0\nfor e in fs.files(p\"d\", stat: false)? {\n  n += 1\n  if n == 1 { p\"d/a\".unlink(); p\"d/b\".unlink() }\n}\nprint $n\n", .stdout = "2\n" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "mixed.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "mixed.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case.stderr) != null);
+    }
+}
+
 test "a failed signal hook interrupting a command exits through error cleanup" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

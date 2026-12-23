@@ -96,7 +96,19 @@ pub const Discovery = struct {
         defer root.close();
         var walker = try walk.Walker.init(self.arena, self.io, root, directory, .{ .emit = .files, .exts = &.{"xsh"} });
         defer walker.deinit(self.arena, self.io);
-        while (try walker.next(self.arena, self.io)) |entry| {
+        while (walker.next(self.arena, self.io) catch |failure| {
+            if (failure == error.OutOfMemory) return error.OutOfMemory;
+            const cause = walker.diagnostic.cause orelse failure;
+            try self.err.print("xsht: {s}: {s}\n", .{
+                try std.fs.path.join(self.arena, &.{ directory, walker.diagnostic.path }),
+                switch (cause) {
+                    error.FileNotFound => "No such file or directory (os error 2)",
+                    error.AccessDenied, error.PermissionDenied => "Permission denied (os error 13)",
+                    else => @errorName(cause),
+                },
+            });
+            return error.DiscoveryFailed;
+        }) |entry| {
             if (entry.kind != .file) continue;
             const absolute_file = try std.fs.path.join(self.arena, &.{ absolute, entry.path });
             if (try self.excluded(absolute, absolute_file, purpose)) continue;
