@@ -1944,7 +1944,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const source = s.typeOf(inst.b) orelse return "bad queue source";
             if (!s.table().isList(source) or s.table().desc(dst) != .stream or inst.span == ir.none) return "bad queue conversion";
             const item = s.table().item(source);
-            if (item != s.table().desc(dst).stream or item == .null or item == .any or item == .unit or s.table().desc(item) == .optional) return "bad queue item";
+            if (item != s.table().desc(dst).stream or item == .null or item == .any or item == .unit or s.table().desc(item) == .optional or s.table().desc(item) == .stream) return "bad queue item";
         },
         .stream_push => {
             const cursor = s.typeOf(inst.a) orelse return "bad queue cursor";
@@ -2648,6 +2648,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const item = p.slot_types[worker.slots.start + slots[0]];
             if (source == .stream) {
                 if (result != .optional or source.stream != item or result.optional != worker.ret) return "bad work list item";
+                if (worker.ret == .null or worker.ret == .any or s.table().desc(worker.ret) == .optional) return "bad work list item";
             } else {
                 if (!s.list(inst.a) or !s.list(inst.b)) return "bad par-map";
                 if (item != s.item(inst.b) or worker.ret != s.item(inst.a)) return "bad par-map item";

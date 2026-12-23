@@ -29367,5 +29367,10 @@ test "a queue holds any item that a list can, except null" {
         try testing.expectEqualStrings(case.stdout, result.stdout);
         try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     }
-    try expectFirstCode(arena, "let l: List[Int?] = [1, null]\nfor x in l.to_queue() { print (x == null) }\n", "zxsh.unsupported");
+    for ([_][]const u8{
+        "let l: List[Int?] = [1, null]\nfor x in l.to_queue() { print (x == null) }\n",
+        "let q = [[1].to_queue()].to_queue()\nq.push([2].to_queue())\nfor s in q { for x in s { print $x } }\n",
+        // A null result would end the work before its other items.
+        "let q = [\"1\", \"null\", \"3\"].to_queue()\nfor x in q |> par-map(jobs: 1) { |r| json.decode(r)? } { print (x == null) }\n",
+    }) |source| try expectFirstCode(arena, source, "zxsh.unsupported");
 }

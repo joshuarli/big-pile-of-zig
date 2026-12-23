@@ -17035,7 +17035,8 @@ const Checker = struct {
         try self.facts.parallel_stages.put(self.arena, expression.id, if (workers) .{ .workers = mapped.local } else .{ .single_worker = mapped.local });
         if (worker_recovery) try self.facts.worker_recoveries.put(self.arena, expression.id, {});
         if (queue != null) {
-            if (mapped.ty == .null or self.facts.table.desc(mapped.ty) == .optional)
+            // A null item would read as the end of the work.
+            if (mapped.ty == .null or mapped.ty == .any or self.facts.table.desc(mapped.ty) == .optional)
                 return self.unsupportedTypeExpr(expression, "a nullable work list item");
             return self.facts.table.stream(self.arena, mapped.ty);
         }
@@ -19431,7 +19432,8 @@ const Checker = struct {
         }
         if (!propagated and self.isList(receiver) and m.args.len == 0 and std.mem.eql(u8, m.name, "to_queue")) {
             const item = self.itemOf(receiver);
-            if (item == .null or item == .any or item == .unit or self.facts.table.desc(item) == .optional or self.facts.table.isOpen(item))
+            const shape = self.facts.table.desc(item);
+            if (item == .null or item == .any or item == .unit or shape == .optional or shape == .stream or self.facts.table.isOpen(item))
                 return self.unsupportedTypeExpr(e, "a queue with this item type");
             self.facts.builtins[e.id] = .list_to_queue;
             return self.facts.table.stream(self.arena, item);
