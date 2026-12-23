@@ -25128,6 +25128,32 @@ test "a detached child outlives its handle and still receives its input" {
     try testing.expectEqualStrings("input false\n", ran.stdout);
 }
 
+test "a listener takes a port its last connections still hold, but never one another listener has" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    // The side that closes first keeps the port for a while: here that is the server.
+    const ran = try runCounted(state.allocator(),
+        \\let l = net.listen("127.0.0.1", 0)?
+        \\let port = l.port
+        \\print ${try { net.listen("127.0.0.1", port)? } is Err(.Io {..})}
+        \\let c = net.connect("127.0.0.1", port, timeout: 5s)?
+        \\let s = l.accept(timeout: 5s)?
+        \\s.close()?
+        \\c.close()?
+        \\print ${try { net.listen("127.0.0.1", port)? } is Err(.Io {..})}
+        \\l.close()?
+        \\let again = net.listen("127.0.0.1", port)?
+        \\print ${again.port == port}
+        \\let u = net.udp_bind("127.0.0.1", 0)?
+        \\print ${try { net.udp_bind("127.0.0.1", u.port)? } is Err(.Io {..})}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("true\ntrue\ntrue\ntrue\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "Linux output redirection to a FIFO waits for a reader without ignoring a deadline" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);

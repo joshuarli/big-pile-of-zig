@@ -122,6 +122,11 @@ pub fn listen(addresses: []const net.Address, failure: *Failure) Error!Socket {
 fn listenOn(address: *const net.Address, failure: *Failure) Error!Socket {
     const fd = try open(address, linux.SOCK.STREAM, failure);
     errdefer _ = linux.close(fd);
+    // A port whose last connections still wait to expire can be listened on again. Two listeners
+    // on one port are still refused.
+    const reuse: i32 = 1;
+    const allowed = linux.errno(net.setOption(fd, linux.SOL.SOCKET, linux.SO.REUSEADDR, std.mem.asBytes(&reuse)));
+    if (allowed != .SUCCESS) return failure.system(allowed);
     const bound_status = linux.errno(net.bindOrConnect(fd, address, false));
     if (bound_status != .SUCCESS) return failure.system(bound_status);
     const listening = linux.errno(net.listen(fd, 128));
