@@ -24491,7 +24491,8 @@ const Checker = struct {
             if (operand.kind == .aggregate_pipeline or operand.kind == .sort_pipeline or operand.kind == .count_pipeline or operand.kind == .key_pipeline or
                 operand.kind == .parallel_pipeline or operand.kind == .fold_pipeline or
                 (operand.kind == .pipeline and operand.kind.pipeline.stage != .each) or (operand.kind == .method and operand.kind.method.pipeline_count) or operand.isValueCallPipeline()) {
-                try self.diags.add(.{
+                // XSH finds a value pipeline here while it types the stage, in any module.
+                if (self.module == 0 or operand.isValueCallPipeline()) try self.diags.add(.{
                     .phase = phase_grouping,
                     .code = "check.ambiguous-grouping",
                     .message = "group a pipeline that an operator applies to",
@@ -24501,8 +24502,7 @@ const Checker = struct {
                 });
             } else if (b.op.isLogical() and operand.kind == .binary and operand.kind.binary.op.isLogical() and operand.kind.binary.op != b.op) {
                 // XSH reports the grouping and keeps checking the operands.
-                try self.diags.add(.{
-                    .phase = phase_grouping,
+                try self.addGrouping(.{
                     .code = "check.mixed-logical",
                     .message = "group `and`, `or`, and `??` explicitly when mixing them",
                     .span = operand.span,
@@ -25937,7 +25937,15 @@ const Checker = struct {
             self.stream_result_iterator = if (stmt != null and !stmt.?.kind.@"for".pipeline and (expression.kind == .call or expression.kind == .parallel_pipeline or fallibleStreamLoop(stmt.?, expression))) expression.id else null;
             const position: Position = if (stmt) |statement| position: {
                 const iteration = statement.kind.@"for";
-                break :position if (iteration.pipeline or iteration.comprehension != null) .none else .for_body;
+                if (iteration.pipeline) break :position .none;
+                if (iteration.comprehension == null) break :position .for_body;
+                // A pipeline whose last stage could still take a block would read on into a later clause.
+                const clause_follows = iteration.body.stmts.len == 1 and switch (iteration.body.stmts[0].kind) {
+                    .@"for" => |inner| inner.comprehension != null,
+                    .@"if" => |inner| inner.comprehension_filter != null,
+                    else => false,
+                };
+                break :position if (clause_follows and isStructuredPipeline(unparen(iteration.iterable))) .for_body else .none;
             } else .none;
             const value = try self.checkExprAt(iterable, null, position);
             break :value if (piped) try self.openPipelineInput(iterable, value) else value;
@@ -31415,6 +31423,15 @@ const Checker = struct {
         return self.checkOperand(operand);
     }
 
+    /// How parentheses group is judged in the entry script alone; an imported
+    /// module is held to it when it is checked itself.
+    fn addGrouping(self: *Checker, diagnostic: diag.Diagnostic) error{OutOfMemory}!void {
+        if (self.module != 0) return;
+        var added = diagnostic;
+        added.phase = phase_grouping;
+        try self.diags.add(added);
+    }
+
     fn ambiguousGrouping(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
         if (position == .none or position == .for_body) return;
         switch (e.kind) {
@@ -31423,8 +31440,7 @@ const Checker = struct {
         }
         const written = self.source.slice(e.span);
         if (!std.mem.startsWith(u8, written, "if ") and !std.mem.startsWith(u8, written, "match ")) return;
-        try self.diags.add(.{
-            .phase = phase_grouping,
+        try self.addGrouping(.{
             .code = "check.ambiguous-grouping",
             .message = "group an `if` or `match` expression that an operator or suffix applies to",
             .span = e.span,
@@ -31470,8 +31486,7 @@ const Checker = struct {
             if (std.mem.endsWith(u8, written, " ?") or std.mem.endsWith(u8, written, "\t?")) return;
         }
         if (e.span.start != 0 and self.source.text[e.span.start - 1] == '{' and self.source.text[inner.span.start] == '{') return;
-        try self.diags.add(.{
-            .phase = phase_grouping,
+        try self.addGrouping(.{
             .code = "check.redundant-parens",
             .message = "parentheses do not change how this expression parses",
             .span = e.span,

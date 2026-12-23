@@ -3135,6 +3135,22 @@ test "stream producers hold ordinary statements between their yields" {
     try testing.expectEqualStrings("first\nlimit\nfirst\nB\nend\n", ran.stdout);
 }
 
+test "a grouped pipeline source stays readable before a later comprehension clause" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let a = [1, 2]
+        \\let b = [[1], [2]]
+        \\let r = [x for x in (a |> collect()) if x > 1]
+        \\let s = [y for x in (b |> collect()) for y in x if y > 1]
+        \\print ${r.len()} ${s.len()}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1 1\n", ran.stdout);
+}
+
 test "digests read confined chunks and stream producers without collecting them" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -3169,6 +3185,32 @@ test "digests read confined chunks and stream producers without collecting them"
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("2 4\ntrue\ntrue\ngone\ntrue\n", ran.stdout);
+}
+
+test "only the entry file reports grouping that does not change the parse" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "helper.xsh", .data =
+        \\##! Helpers.
+        \\
+        \\## Whether `n` is in range.
+        \\export pure ranged(n: Int) -> Bool { (n > 1) and n < 9 }
+        \\## A guarded value.
+        \\export pure guarded(n: Int) -> Int { (n) + 1 }
+    });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_MODULE_PATH", root);
+    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
+    const good = (try zxsh.prepareScript(arena, testing.io, &env, path, "use helper\nprint ${helper.ranged(2)}\n", .run)).prepared;
+    try testing.expect(good == .program);
+    const bad = (try zxsh.prepareScript(arena, testing.io, &env, path, "use helper\nprint ${helper.ranged((2))}\n", .run)).prepared;
+    try testing.expect(bad == .rejected);
+    try testing.expectEqual(@as(usize, 1), bad.rejected.diagnostics.len);
+    try testing.expectEqualStrings("check.redundant-parens", bad.rejected.diagnostics[0].code);
 }
 
 test "a proc whose failure is inferred as a Result is accepted in a typed try block" {
