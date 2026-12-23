@@ -3642,7 +3642,7 @@ const Lowerer = struct {
                     first_stage = stage.iterable;
                 }
                 // `source |> take(n)` over a stream pulls an item for each pass.
-                const taken = !f.pipeline and f.binding == .name and pipeline.kind == .take_stream;
+                const taken = !f.pipeline and f.comprehension == null and f.binding == .name and pipeline.kind == .take_stream;
                 const direct_stream = self.facts.for_streams.get(s) orelse if (taken) self.facts.collected_streams.get(pipeline.id) else null;
                 const taken_stream = if (taken and direct_stream == null) self.facts.bound_stream_collections.get(pipeline.id) else null;
                 const bound_stream = self.facts.bound_stream_loops.get(s) orelse taken_stream;
@@ -7376,7 +7376,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .scope_enter, .span = where });
                 self.cleanup_depth += 1;
                 defer self.cleanup_depth -= 1;
-                value = try self.ownStream(value, where, if (e.kind == .method) .loop else .stage);
+                value = try self.ownStream(value, where, if (e.kind == .method) .collect else .stage);
                 if (e.kind == .take_stream) {
                     const take = e.kind.take_stream;
                     var source = take.source;
@@ -7430,9 +7430,11 @@ const Lowerer = struct {
 
     fn openTakenStream(self: *Lowerer, take: anytype, bound: check.BoundStream, where: u32) Error!u32 {
         const host_stream = if (bound.slot == ir.none) try self.openHostStream(take.source, where) else null;
-        const slot = if (host_stream) |host| host.cursor else try self.ownStream(if (bound.slot != ir.none) bound.slot else try self.expr(take.source), where, .stage);
-        try self.emit(.{ .op = .stream_limit, .a = slot, .b = try self.expr(take.limit) });
-        return slot;
+        const source = if (host_stream) |host| host.cursor else if (bound.slot != ir.none) bound.slot else try self.expr(take.source);
+        const limit = try self.expr(take.limit);
+        const cursor = if (host_stream != null) source else try self.ownStream(source, where, .stage);
+        try self.emit(.{ .op = .stream_limit, .a = cursor, .b = limit });
+        return cursor;
     }
 
     /// The cursor the current scope pulls `stream` with.
@@ -8373,7 +8375,7 @@ const Lowerer = struct {
             .next = direct.next,
         } else bound: {
             const bound = self.facts.bound_stream_collections.get(e.id).?;
-            break :bound .{ .slot = try self.ownStream(bound.slot, try self.span(e.span), if (e.kind == .method) .loop else .stage), .cursor = bound.cursor, .next = bound.next };
+            break :bound .{ .slot = try self.ownStream(bound.slot, try self.span(e.span), if (e.kind == .method) .collect else .stage), .cursor = bound.cursor, .next = bound.next };
         };
         const rows = try self.collectStream(stream.slot, stream.next, self.typeOf(e), where);
         try self.leaveWithValue(rows, where);

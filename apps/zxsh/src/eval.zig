@@ -1300,6 +1300,9 @@ const StreamCursor = struct {
     /// The stream's name once a consumer has left it before its end. Its host
     /// source is closed, and another pull is an error.
     canceled: ?[]const u8 = null,
+    /// Whether a multi-worker par-map stage took the stream along. XSH lets a
+    /// worker loop over a listing, but not collect it or put it through a stage.
+    crossed: bool = false,
     /// Whether a pull through this cursor reported the end of a host source.
     drained: bool = false,
     /// `active` outlives a pull that failed; `bad_line` is a failure the next
@@ -1939,6 +1942,8 @@ const Cleanup = union(enum) {
     /// A host stream a suspended producer was going over when its own consumer
     /// left. The producer never finished with it, so it stays readable.
     suspended_stream: *StreamCursor,
+    /// A saved producer that a loop or stage pulls.
+    saved_producer: *StreamCursor,
 };
 
 const ArithmeticFailure = enum { division_by_zero, overflow, duration_overflow, duration_underflow, duration_negative_factor, duration_divisor, duration_quotient };
@@ -3372,7 +3377,7 @@ const Machine = struct {
                 if (scope.label) |label| self.release(.{ .str = label });
             },
             .parallel_item => self.parallel_depth -= 1,
-            .stream, .suspended_stream => |stream| self.release(.{ .stream = stream }),
+            .stream, .suspended_stream, .saved_producer => |stream| self.release(.{ .stream = stream }),
             .environment => |saved| self.restoreEnvironment(saved),
             .cwd => |saved| self.restoreCwd(saved),
             .tempdir => |scoped| {
@@ -3402,7 +3407,7 @@ const Machine = struct {
             switch (stream.source) {
                 .producer => |*producer| {
                     for (producer.cleanups.items) |cleanup| switch (cleanup) {
-                        .stream, .suspended_stream => |child| enqueueReleasedStream(&pending, child),
+                        .stream, .suspended_stream, .saved_producer => |child| enqueueReleasedStream(&pending, child),
                         .environment => |saved| {
                             if (saved.previous) |*map| map.deinit();
                             self.heap.destroy(saved);
@@ -4367,7 +4372,7 @@ const Machine = struct {
                 } });
                 const copy = try self.heap.create(StreamCursor);
                 errdefer self.heap.destroy(copy);
-                copy.* = .{ .refs = 1, .origin = stream.origin, .source = if (listingEntries(stream)) |entries|
+                copy.* = .{ .refs = 1, .origin = stream.origin, .crossed = true, .source = if (listingEntries(stream)) |entries|
                     .{ .directory_snapshot = .{ .entries = (try self.transferSlot(.{ .list = entries }, span)).list } }
                 else
                     .foreign };
@@ -21986,8 +21991,8 @@ const Machine = struct {
         if (close_action != null) self.keepSuspendedStreams(producer.cleanup_base);
     }
 
-    /// Leaving a producer at its `yield` does not leave the saved host streams
-    /// it was reading, but for a child process it delegates to.
+    /// Leaving a producer at its `yield` does not leave the saved streams it was
+    /// reading, but for a producer or child process it delegates to.
     fn keepSuspendedStreams(self: *Machine, base: usize) void {
         for (self.cleanups.items[base..]) |*cleanup| switch (cleanup.*) {
             .stream => |stream| if (stream.source == .reader) {
@@ -21997,6 +22002,10 @@ const Machine = struct {
                     else => true,
                 };
                 if (kept) cleanup.* = .{ .suspended_stream = stream };
+            },
+            .saved_producer => |stream| {
+                stream.remaining = null;
+                cleanup.* = .{ .suspended_stream = stream };
             },
             else => {},
         };
@@ -22365,7 +22374,7 @@ const Machine = struct {
                             self.frames.items[job.owner].pc = registration.a;
                         },
                         .suspended_stream => |stream| self.release(.{ .stream = stream }),
-                        .stream => |stream| {
+                        .stream, .saved_producer => |stream| {
                             var owned = true;
                             errdefer if (owned) self.release(.{ .stream = stream });
                             if (stream.source != .producer) {
@@ -24816,18 +24825,20 @@ const Machine = struct {
                 },
                 .stream_own => {
                     const source = s[inst.b].stream;
-                    if (source.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
+                    const kind: ir.StreamReader = @enumFromInt(inst.c);
+                    if (source.source == .foreign or (source.crossed and kind != .loop and kind != .comprehension)) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
                     const stream = if (source.source == .producer) share(s[inst.b]) else reader: {
                         const shared = source.host();
                         const cursor = try self.heap.create(StreamCursor);
                         cursor.* = .{ .refs = 1, .origin = source.origin, .source = if (listingEntries(shared)) |entries|
                             .{ .directory_snapshot = .{ .entries = share(.{ .list = entries }).list } }
                         else
-                            .{ .reader = .{ .of = share(.{ .stream = shared }).stream, .kind = @enumFromInt(inst.c) } } };
+                            .{ .reader = .{ .of = share(.{ .stream = shared }).stream, .kind = kind } } };
                         break :reader Slot{ .stream = cursor };
                     };
                     errdefer self.release(stream);
-                    try self.cleanups.append(self.heap, .{ .stream = stream.stream });
+                    const saved = source.source == .producer and kind != .delegate;
+                    try self.cleanups.append(self.heap, if (saved) .{ .saved_producer = stream.stream } else .{ .stream = stream.stream });
                     self.store(&s[inst.a], share(stream));
                 },
                 .digest_begin => try self.beginDigest(s[inst.a].stream, s[inst.b].str.bytes, if (inst.c == ir.none) 0 else s[inst.c].int, inst.span),

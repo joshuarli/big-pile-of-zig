@@ -629,10 +629,10 @@ pub const TestScriptKind = enum(u32) { run_script, expect, run_xsh, run_xsht_tra
 pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes };
 
 
-/// When leaving a live stream cancels it, so that another pull fails: a loop
-/// or a delegating `yield` cancels one it leaves early, a comprehension also
-/// one whose pull failed, a pipeline stage any.
-pub const StreamReader = enum(u32) { loop, delegate, comprehension, stage };
+/// When leaving a live stream cancels it, so that another pull fails: a loop,
+/// a delegating `yield` or `.collect()` cancels one it leaves early, a
+/// comprehension also one whose pull failed, a pipeline stage any.
+pub const StreamReader = enum(u32) { loop, delegate, collect, comprehension, stage };
 
 pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, wait, wait_any, wait_ready, command, argv, detached };
 

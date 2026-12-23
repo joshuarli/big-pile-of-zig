@@ -26149,6 +26149,44 @@ test "a saved listing is read whole each time, and a live stream left early is c
         \\for x in t |> take(0) { print never }
         \\
         , .stdout = "p1\nx1\np2\nx2\none\nin two\none\ntwo\n" },
+        // A comprehension takes the items before its first pass.
+        .{ .source =
+        \\stream count() [] -> Stream[Int] { print p1
+        \\  yield 1
+        \\  print p2
+        \\  yield 2 }
+        \\proc show(x: Int) [] -> Int { print "x$x"
+        \\  return x }
+        \\let c = count()
+        \\let l = [show(x) for x in c |> take(2)]
+        \\
+        , .stdout = "p1\np2\nx1\nx2\n" },
+        // The limit is known before the stream is taken.
+        .{ .source =
+        \\proc limit() [fs, error] -> Result[Int] { let _ = p"nope".read_text()?
+        \\  return Ok(1) }
+        \\let s = p"f".lines()?
+        \\let r = try { for x in s |> take(limit()?) { print never } }
+        \\for x in s { print $x }
+        \\
+        , .stdout = "one\ntwo\n" },
+        // A producer keeps the saved producer it reads, unless it delegates to it.
+        .{ .source =
+        \\stream count() [] -> Stream[Int] { defer { print closed }
+        \\  yield 1
+        \\  yield 2 }
+        \\stream each_item(s: Stream[Int]) [error] -> Stream[Int] { for x in s |> take(5) { yield x } }
+        \\stream forward(s: Stream[Int]) [error] -> Stream[Int] { yield @s }
+        \\let a = count()
+        \\for x in each_item(a) { print "a$x"
+        \\  break }
+        \\for x in a { print "a$x" }
+        \\let b = count()
+        \\for x in forward(b) { print "b$x"
+        \\  break }
+        \\for x in b { print "b$x" }
+        \\
+        , .stdout = "a1\na2\nclosed\nb1\nclosed\n" },
         // Another reader reaching the end does not end this one.
         .{ .source = "let s = [1, 2].to_queue()\nfor x in s { for y in s { print $y }\n  break }\nfor x in s { print never }\n", .stdout = "2\n", .canceled = "queue" },
         .{ .source = "let s = fs.children(p\"d\", ordered: false)?\nlet a = s |> collect()\nfor x in s { print never }\n", .stdout = "", .canceled = "fs.children" },
@@ -26193,6 +26231,18 @@ test "a saved listing is read whole each time, and a live stream left early is c
         try testing.expectEqual(std.process.Child.Term{ .exited = if (case.canceled == null) 0 else 3 }, result.term);
         const failure = if (case.canceled) |name| try std.fmt.allocPrint(arena, "err: stream-canceled: {s} stream was canceled\n", .{name}) else "";
         try testing.expect(std.mem.indexOf(u8, result.stderr, failure) != null);
+    }
+}
+
+test "a par-map worker loops over a captured listing but puts it through no stage" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{ "[x for x in s].len()", "s.collect().len()", "(s |> collect()).len()", "(forward(s) |> collect()).len()" }, 0..) |body, i| {
+        const ran = try runCounted(arena, try std.fmt.allocPrint(arena, "stream forward(s: Stream[FsEntry]) -> Stream[FsEntry] {{ yield @s }}\nlet s = fs.children(p\"/\")?\nlet k = [1, 2, 3] |> par-map(jobs: 2) {{ |n| {s} }} |> collect()\nprint ${{k[0] > 0}}\n", .{body}), &.{});
+        try testing.expectEqual(@as(u8, if (i == 0) 0 else 3), ran.status);
+        try testing.expectEqualStrings(if (i == 0) "true\n" else "", ran.stdout);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, if (i == 0) "" else "stream belongs to another evaluator") != null);
     }
 }
 
