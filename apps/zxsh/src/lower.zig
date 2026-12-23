@@ -5001,7 +5001,7 @@ const Lowerer = struct {
                     break :blk try self.list(&.{message});
                 } else try self.errorPayload(variant, payload.args, payload.named, self.facts.call_plans.get(e.id));
                 const dst = try self.temp(family_type);
-                try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
+                try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id], .span = try self.span(e.span) });
                 return dst;
             },
             .int => |v| {
@@ -5509,41 +5509,10 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
                     return dst;
                 }
-                if (self.facts.common_error_fields.get(e.id)) |indexes| {
+                if (target_desc == .error_family and std.mem.eql(u8, f.name, "errno")) {
                     const dst = try self.temp(self.typeOf(e));
-                    const exits = try self.arena.alloc(u32, indexes.len - 1);
-                    for (indexes, 0..) |index, variant| {
-                        const next: ?u32 = if (variant + 1 < indexes.len) blk: {
-                            const matches = try self.temp(.bool);
-                            try self.emit(.{ .op = .is_error_variant, .a = matches, .b = target, .c = @intCast(variant) });
-                            const branch_at = self.here();
-                            try self.emit(.{ .op = .branch, .a = matches, .b = branch_at + 1 });
-                            break :blk branch_at;
-                        } else null;
-                        try self.emit(.{ .op = .error_field, .a = dst, .b = target, .c = index, .d = @intCast(variant) });
-                        if (next) |branch_at| {
-                            exits[variant] = self.here();
-                            try self.emit(.{ .op = .jump });
-                            self.body.items[branch_at].c = self.here();
-                        }
-                    }
-                    for (exits) |exit_at| self.patchTarget(exit_at, self.here());
+                    try self.emit(.{ .op = .failure_errno, .a = dst, .b = target });
                     return dst;
-                }
-                if (target_desc == .error_family and target_desc.error_family.variants.len == 1 and (target_desc.error_family.variants[0].implicit_message or (target_desc.error_family.module == null and std.mem.eql(u8, target_desc.error_family.name, "AssertionError")))) {
-                    const dst = try self.temp(self.typeOf(e));
-                    if (std.mem.eql(u8, f.name, "message")) {
-                        try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
-                    } else try self.emit(.{ .op = .const_null, .a = dst });
-                    return dst;
-                }
-                if (target_desc == .error_family and target_desc.error_family.variants.len == 1) {
-                    for (target_desc.error_family.variants[0].fields, 0..) |field, index| {
-                        if (!std.mem.eql(u8, field.name, f.name) or (field.ty != .str and std.mem.eql(u8, f.name, "message"))) continue;
-                        const dst = try self.temp(field.ty);
-                        try self.emit(.{ .op = .error_field, .a = dst, .b = target, .c = @intCast(index), .d = 0 });
-                        return dst;
-                    }
                 }
                 if (target_desc == .error_family and std.mem.eql(u8, f.name, "kind")) {
                     const dst = try self.temp(.str);
@@ -5720,7 +5689,7 @@ const Lowerer = struct {
                         break :blk try self.list(&.{message});
                     } else try self.errorPayload(variant, m.args, m.named, self.facts.call_plans.get(e.id));
                     const dst = try self.temp(family_type);
-                    try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
+                    try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id], .span = try self.span(e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_read_prefix) {

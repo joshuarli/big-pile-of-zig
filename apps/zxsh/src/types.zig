@@ -1,6 +1,6 @@
 //! Interned types. A `Type` indexes a `Table`, so two types are equal
 //! exactly when their indexes are. The first indexes are the scalar types;
-//! only lists back to an owning enum may follow that enum in the table.
+//! only types an enum's own payloads build from that enum may follow it.
 
 const std = @import("std");
 const Effect = @import("ast.zig").Effect;
@@ -37,6 +37,7 @@ pub const Type = enum(u32) {
     net_job,
     tcp_listener,
     tcp_connection,
+    udp_socket,
     digest,
     _,
 
@@ -47,7 +48,7 @@ pub const Type = enum(u32) {
     }
 
     pub fn isOwnedHandle(t: Type) bool {
-        return t == .process_handle or t == .fs_root or t == .fs_lock or t == .net_job or t == .tcp_listener or t == .tcp_connection;
+        return t == .process_handle or t == .fs_root or t == .fs_lock or t == .net_job or t == .tcp_listener or t == .tcp_connection or t == .udp_socket;
     }
 
     pub fn isSetItem(t: Type) bool {
@@ -767,13 +768,20 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isErrorField(self: Self, ty: Type) bool {
-        if (ty.isScalar() or ty.isOwnedHandle() or ty == .process_status or ty == .any) return true;
+        return ty.isOwnedHandle() or ty == .any or self.isErrorFieldData(ty);
+    }
+
+    /// Data an error field holds, at any depth.
+    fn isErrorFieldData(self: Self, ty: Type) bool {
+        if (self.integerBase(ty).isScalar() or ty == .process_status) return true;
         return switch (self.desc(ty)) {
-            .error_family => |family| isProcessErrorFamily(family),
-            .enumeration => true,
-            .optional => |inner| self.desc(inner) == .enumeration or self.isErrorData(inner),
-            .record, .list, .nonempty => self.isErrorData(ty),
-            .map => |map| map.key == .str and (map.value == .any or self.isErrorData(map.value)),
+            // Payloads that nest further belong to declarations checked on their own.
+            .enumeration, .error_family, .failure => true,
+            .optional, .list, .nonempty => |inner| self.isErrorFieldData(inner),
+            .map => |map| map.key == .str and (map.value == .any or self.isErrorFieldData(map.value)),
+            .record => |fields| for (fields) |part| {
+                if (!self.isErrorFieldData(part.ty)) break false;
+            } else true,
             else => false,
         };
     }
@@ -807,19 +815,22 @@ fn ViewFor(comptime Descriptor: type) type {
     /// Why the descriptors are not a table interning could have built, or
     /// null: the predefined entries first, optionals not nested, record
     /// fields sorted and unique. Components precede their owners except
-    /// for enum payloads consisting of lists of the owning enum.
+    /// for enum payloads that lead back to the owning enum.
     pub fn malformed(self: Self) ?[]const u8 {
         if (self.descs.len < predefined.len) return "the type table lacks the predefined types";
         for (self.descs[0..predefined.len]) |d| if (d != .scalar) return "a predefined type is not scalar";
         return self.malformedFrom(predefined.len);
     }
 
-    fn selfList(self: Self, ty: Type, owner: usize) bool {
+    /// An enum's own type, or lists, maps and optionals that lead back to it.
+    fn leadsToOwner(self: Self, ty: Type, owner: usize) bool {
         var index: usize = @intFromEnum(ty);
+        if (index == owner) return true;
         for (0..max_type_depth) |_| {
             if (index <= owner or index >= self.descs.len) return false;
             const inner = switch (self.descs[index]) {
-                .list => |element| @intFromEnum(element),
+                .list, .optional => |element| @intFromEnum(element),
+                .map => |map| @intFromEnum(map.value),
                 else => return false,
             };
             if (inner == owner) return true;
@@ -857,7 +868,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     if (e.payloads) |payloads| {
                         if (payloads.len != e.variants.len or e.wire_values != null) return "an enum with invalid payloads";
                         for (payloads) |payload| for (payload) |ty| {
-                            if (self.selfList(ty, i)) continue;
+                            if (self.leadsToOwner(ty, i)) continue;
                             if (!earlier(ty, i) or ty == .unit or self.isOpaqueReference(ty)) return "an enum with an invalid payload type";
                         };
                     }
@@ -1744,7 +1755,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     const scalar: ?[]const u8 = switch (ty) {
                         .unit => "Unit", .int => "Int", .bool => "Bool", .str => "Str",
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
-                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .command => "Command", .process_status => "Status", .process_handle => "ProcessHandle", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .digest => "Digest", .float => "Float",
+                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .command => "Command", .process_status => "Status", .process_handle => "ProcessHandle", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .digest => "Digest", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
                         .any => "Any", .erased_record => "Record", .pure_handle => "Pure", .proc_handle => "Proc", .env_path_list => "EnvPathList", _ => null,
                     };

@@ -638,7 +638,7 @@ pub const Client = struct {
         const dirs = paths.rest();
         var settings: trust.Options = .{ .verifier_pem = agent.pem };
         if (agent.pem != null) {
-            settings.roots = if (options.ca_certificate != null) .{ .custom = custom } else .{ .system = .{ .file = file } };
+            settings.roots = if (options.ca_certificate != null) .{ .custom = custom } else .{ .system = .{ .file = if (options.cert_file != null) file else null } };
             settings.environment = .{ .cert_dir = if (options.cert_dir != null) dirs else null };
         }
         agent.policy = .{
@@ -791,18 +791,28 @@ fn readTrust(arena: Allocator, path: []const u8, bundleRejection: *const fn (All
 
 const SystemRoots = union(enum) { pem: []const u8, failure: []const u8 };
 
-/// XSH's system roots: `SSL_CERT_FILE` replaces the platform verifier, and
-/// every root file, including each regular file in `SSL_CERT_DIR`, must be
-/// readable and hold only certificates. Null selects the platform store.
+/// XSH's system roots: the bundle `SSL_CERT_FILE` names, or else the first of
+/// the system's own, and every regular file in the directories `SSL_CERT_DIR`
+/// lists. Each must be readable and hold only certificates. Null selects the
+/// platform store.
 fn systemRoots(arena: Allocator, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!?SystemRoots {
+    const lists_directories = options.cert_dir != null and @import("builtin").os.tag == .linux;
+    if (options.cert_file == null and options.cert_dir == null) return null;
     var pem: std.ArrayList(u8) = .empty;
-    if (options.cert_file) |path| {
+    const system_file = if (options.cert_file == null and lists_directories) for (trust.system_files) |path| {
+        switch (host_stat.at(std.c.AT.FDCWD, try arena.dupeSentinel(u8, path, 0), false)) {
+            .stat => break path,
+            .errno => |code| if (code != .NOENT) break path,
+        }
+    } else null else null;
+    if (options.cert_file orelse system_file) |path| {
         switch (try rootFile(arena, path, bundleRejection)) {
             .pem => |bytes| try pem.appendSlice(arena, bytes),
             .failure => |message| return .{ .failure = message },
         }
     }
-    if (options.cert_dir) |directory| {
+    var directories = std.mem.splitScalar(u8, options.cert_dir orelse "", ':');
+    while (if (options.cert_dir != null) directories.next() else null) |directory| {
         var paths: std.ArrayList([]const u8) = .empty;
         const c_directory = try arena.dupeSentinel(u8, directory, 0);
         const handle = std.c.opendir(c_directory) orelse return .{ .failure = try std.fmt.allocPrint(arena, "{s}: {s}", .{ directory, try osMessage(arena, std.posix.errno(@as(c_int, -1))) }) };
@@ -823,11 +833,11 @@ fn systemRoots(arena: Allocator, options: CallOptions, bundleRejection: *const f
             }
         }.lessThan);
         for (paths.items) |path| switch (try rootFile(arena, path, bundleRejection)) {
-            .pem => |bytes| if (options.cert_file != null) try pem.appendSlice(arena, bytes),
+            .pem => |bytes| if (options.cert_file != null or lists_directories) try pem.appendSlice(arena, bytes),
             .failure => |message| return .{ .failure = message },
         };
     }
-    if (options.cert_file == null) return null;
+    if (options.cert_file == null and !lists_directories) return null;
     return .{ .pem = pem.items };
 }
 
@@ -883,7 +893,10 @@ fn sendFailure(exchange: *const Exchange, err: anyerror, dial_deadline: ?u64) Er
     };
     if (code) |value| return refuse("net-connect", try osMessage(exchange.arena, value));
     switch (err) {
-        error.UnknownHostName, error.InvalidHost => return refuse("dns-lookup", try std.fmt.allocPrint(exchange.arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(std.c.EAI.NONAME)))})),
+        error.UnknownHostName, error.InvalidHost, error.NameServerFailure => {
+            const status: std.c.EAI = if (err == error.NameServerFailure) .AGAIN else .NONAME;
+            return refuse("dns-lookup", try std.fmt.allocPrint(exchange.arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(status)))}));
+        },
         error.TimedOut => if (dial_deadline) |deadline| if (nowNs() +| poll_slack_ns >= deadline) {
             if (exchange.timeouts.connect == null) return refuse("net-dns-timeout", "DNS resolution timed out");
             return refuse("net-connect-timeout", "TCP connection establishment timed out");
@@ -1458,4 +1471,33 @@ fn prepareDestination(client: *Client, arena: Allocator, download: Download, pro
             else => |code| return .{ .failure = try osFailure(arena, "net-write", code) },
         }
     }
+}
+
+test "system roots add every directory SSL_CERT_DIR lists" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][]const u8{ "first", "second" }) |name| {
+        try tmp.dir.createDir(testing.io, name, .default_dir);
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = try std.fs.path.join(arena, &.{ name, "root.pem" }), .data = try std.fmt.allocPrint(arena, "<{s}>", .{name}) });
+    }
+    const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const accept = struct {
+        fn any(_: Allocator, _: []const u8) Error!?[]u8 {
+            return null;
+        }
+    }.any;
+    const listed = try std.fmt.allocPrint(arena, "{s}/first:{s}/second", .{ directory, directory });
+    const alone = (try systemRoots(arena, .{ .cert_dir = listed }, accept)).?;
+    try testing.expect(std.mem.endsWith(u8, alone.pem, "<first><second>"));
+    const file = try std.fs.path.join(arena, &.{ directory, "first", "root.pem" });
+    const both = (try systemRoots(arena, .{ .cert_file = file, .cert_dir = listed }, accept)).?;
+    try testing.expectEqualStrings("<first><first><second>", both.pem);
+    const missing = try std.fmt.allocPrint(arena, "{s}/first:{s}/third", .{ directory, directory });
+    try testing.expect(std.mem.indexOf(u8, (try systemRoots(arena, .{ .cert_dir = missing }, accept)).?.failure, "third: No such file") != null);
+    try testing.expectEqual(@as(?SystemRoots, null), try systemRoots(arena, .{}, accept));
 }

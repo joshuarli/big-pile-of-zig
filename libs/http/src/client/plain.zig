@@ -51,6 +51,8 @@ pub const Error = error{
     TlsUnsupported,
     /// The host is not an address literal and does not resolve.
     UnknownHostName,
+    /// No name server gave a usable answer; a later try may get one.
+    NameServerFailure,
     /// The host is neither an address nor a DNS name.
     InvalidHost,
     /// The deadline expired, in the dial or on a later wait.
@@ -595,6 +597,7 @@ fn resolve(context: transport.Context, deadline: time.OptionalTimestamp, out: []
         if (lookup.failure) |failure| {
             return switch (failure) {
                 error.Canceled => error.Stopped,
+                error.NameServerFailure => error.NameServerFailure,
                 else => error.UnknownHostName,
             };
         }

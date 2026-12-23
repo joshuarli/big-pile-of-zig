@@ -214,6 +214,10 @@ fn resolveSystem(allocator: std.mem.Allocator, name: []const u8, diagnostic: *Di
 /// frees it.
 const Pending = struct {
     refs: std.atomic.Value(u8) = .init(2),
+    /// Who settled the lookup: the worker with an answer, or the caller by
+    /// giving up. A worker the caller gave up on must not touch `io`, whose
+    /// runtime may be gone by then.
+    outcome: std.atomic.Value(Outcome) = .init(.open),
     done: Io.Event = .unset,
     io: Io,
     gpa: std.mem.Allocator,
@@ -221,10 +225,16 @@ const Pending = struct {
     addresses: ResolveError![]Io.net.IpAddress = &.{},
     diagnostic: Diagnostic = .none,
 
+    const Outcome = enum(u8) { open, answered, abandoned };
+
     fn run(self: *Pending) void {
         self.addresses = resolveSystem(self.gpa, self.name, &self.diagnostic);
-        self.done.set(self.io);
+        if (self.settle(.answered)) self.done.set(self.io);
         self.release();
+    }
+
+    fn settle(self: *Pending, outcome: Outcome) bool {
+        return self.outcome.cmpxchgStrong(.open, outcome, .acq_rel, .acquire) == null;
     }
 
     fn release(self: *Pending) void {
@@ -250,11 +260,15 @@ fn resolveTimed(allocator: std.mem.Allocator, io: Io, name: []const u8, limit: L
         _ = pending.refs.fetchSub(1, .acq_rel);
         return resolveSystem(allocator, name, diagnostic);
     };
-    thread.detach();
-    pending.done.waitTimeout(io, .{ .duration = .{ .raw = limit.duration, .clock = .awake } }) catch |err| return switch (err) {
-        error.Timeout => error.TimedOut,
-        error.Canceled => error.Canceled,
+    pending.done.waitTimeout(io, .{ .duration = .{ .raw = limit.duration, .clock = .awake } }) catch |err| {
+        if (pending.settle(.abandoned)) thread.detach() else thread.join();
+        return switch (err) {
+            error.Timeout => error.TimedOut,
+            error.Canceled => error.Canceled,
+        };
     };
+    // The worker may still be inside the wake, which uses `io`.
+    thread.join();
     const addresses = pending.addresses catch |err| {
         diagnostic.* = pending.diagnostic;
         return err;
@@ -404,6 +418,22 @@ test "the platform resolver answers localhost with distinct addresses" {
     defer testing.allocator.free(timed);
     var buffer: [64]u8 = undefined;
     try testing.expectEqualStrings("127.0.0.1", formatIp(&buffer, timed[0]));
+}
+
+test "a bounded lookup leaves nothing behind that uses its Io" {
+    if (!builtin.link_libc) return error.SkipZigTest;
+    // The Io ends right after each lookup, answered or given up on.
+    for (0..40) |round| {
+        var threaded: Io.Threaded = .init(testing.allocator, .{});
+        defer threaded.deinit();
+        var diagnostic: Diagnostic = .none;
+        const limit: Limit = .{ .duration = if (round % 2 == 0) .fromSeconds(5) else .fromMilliseconds(0), .worker_gpa = std.heap.smp_allocator };
+        const addresses = hostAddresses(testing.allocator, threaded.io(), "localhost", .any, limit, &diagnostic) catch |err| {
+            try testing.expectEqual(error.TimedOut, err);
+            continue;
+        };
+        testing.allocator.free(addresses);
+    }
 }
 
 test "reverse lookup names the loopback address" {
