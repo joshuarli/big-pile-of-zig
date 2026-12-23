@@ -12476,6 +12476,203 @@ fn runUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, expected_status: 
     try testing.expectEqual(expected_status, status);
 }
 
+const rebound_collections =
+    \\var map: Map[Str, List[Int]] = {}
+    \\var names: Set[Str] = set.empty()
+    \\var order: List[Str] = []
+    \\proc local() {
+    \\  var map: Map[Str, List[Int]] = {}
+    \\  var names: Set[Str] = set.empty()
+    \\  var order: List[Str] = []
+    \\  for i in range(50) {
+    \\    let key = f"key {i * 7 % 50}"
+    \\    map = map.set(key, [i])
+    \\    map = map.push(key, i)
+    \\    names = names.add(key)
+    \\    order = order.push(key)
+    \\  }
+    \\  let kept = {map, names, order}
+    \\  map = map.push("key 7", 1).set("key 9", [])
+    \\  map = map.push("key 7", 2)
+    \\  map = map.set("key 3", [])
+    \\  names = names.add("late")
+    \\  names = names.add("key 1")
+    \\  order = order.push("late")
+    \\  assert kept.map.get("key 7")? == [1, 1]
+    \\  assert kept.map.get("key 3")? == [29, 29]
+    \\  assert map.get("key 7")? == [1, 1, 1, 2]
+    \\  assert map.get("key 3")? == []
+    \\  assert map.len() == 50 and [@map.keys()] == kept.names.to_list()
+    \\  assert kept.names.len() == 50 and names.len() == 51
+    \\  assert kept.order.len() == 50 and order.len() == 51
+    \\}
+    \\local()
+    \\for i in range(50) {
+    \\  let key = f"key {i * 7 % 50}"
+    \\  map = map.set(key, [i])
+    \\  map[key] = [i]
+    \\  map = map.push(key, i)
+    \\  names = names.add(key)
+    \\  order = order.push(key)
+    \\}
+    \\let kept = {map, names, order}
+    \\map = map.push("key 7", 1)
+    \\map["key 3"] = []
+    \\names = names.add("late")
+    \\order = order.push("late")
+    \\assert kept.map.get("key 7")? == [1, 1]
+    \\assert kept.map.get("key 3")? == [29, 29]
+    \\assert map.get("key 7")? == [1, 1, 1]
+    \\assert map.get("key 3")? == []
+    \\assert map.len() == 50 and [@map.keys()] == kept.names.to_list()
+    \\assert kept.names.len() == 50 and names.len() == 51
+    \\assert kept.order.len() == 50 and order.len() == 51
+;
+
+test "rebinding a collection to its update keeps other holders and survives any failed allocation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(), rebound_collections, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const program = try zxsh.prepare(state.allocator(), "t.xsh", rebound_collections, .run);
+    try testing.expect(program == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+}
+
+test "a loop that rebinds a collection to its update does not copy it" {
+    const updates = [_][]const u8{
+        "Map[Str, Int] = {}|x = x.set(f\"{i}\", i)",
+        "Map[Str, Int] = {}|x[f\"{i}\"] = i",
+        "Map[Str, List[Int]] = {}|x = x.push(f\"{i % 9}\", i)",
+        "Set[Str] = set.empty()|x = x.add(f\"{i}\")",
+        "List[Str] = []|x = x.push(f\"{i}\")",
+        // The update also reads the collection.
+        "Map[Str, Int] = {}|x = x.set(f\"{i}\", (x.get(f\"{i}\") ?? 0) + x.len())",
+        "Map[Str, Int] = {}|if f\"{i}\" in x { x[f\"{i}\"] = x[f\"{i}\"] + 1 } else { x[f\"{i}\"] = 1 }",
+        "Set[Str] = set.empty()|if !(f\"{i}\" in x) { x = x.add(f\"{i}\") }",
+        "List[Int] = [0]|x = x.push(x.len() + x[0] + (x.get(-1) ?? 0))",
+    };
+    for (updates) |update| {
+        const split = std.mem.indexOfScalar(u8, update, '|').?;
+        for (0..2) |form| {
+            var bytes: [2]u64 = undefined;
+            for (&bytes, [_]usize{ 2000, 8000 }) |*allocated, count| {
+                var state: std.heap.ArenaAllocator = .init(testing.allocator);
+                defer state.deinit();
+                const arena = state.allocator();
+                const initial, const step = .{ update[0..split], update[split + 1 ..] };
+                const text = if (form == 0)
+                    try std.fmt.allocPrint(arena, "var x: {s}\nfor i in range({d}) {{ {s} }}\n", .{ initial, count, step })
+                else
+                    try std.fmt.allocPrint(arena, "proc f() {{\n  var x: {s}\n  for i in range({d}) {{ if i >= 0 {{ {s} }} }}\n}}\nf()\n", .{ initial, count, step });
+                const ran = try runCounted(arena, text, &.{});
+                try testing.expectEqualStrings("", ran.stderr);
+                allocated.* = ran.stats.allocated_bytes;
+            }
+            // Copying would cost about sixteen times as much.
+            if (bytes[1] >= bytes[0] * 7) {
+                std.debug.print("form {d} of `{s}` allocated {d}, then {d} bytes\n", .{ form, update, bytes[0], bytes[1] });
+                return error.TestUnexpectedResult;
+            }
+        }
+    }
+}
+
+test "the verifier checks the global that a collection update stores its result in" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\var x: Map[Str, Int] = {}
+        \\var s: Set[Str] = set.empty()
+        \\var l: List[Str] = []
+        \\proc f() { x = x.set("a", 1); s = s.add("a"); l = l.push("a") }
+        \\f()
+    );
+    for ([_]ir.Op{ .map_set, .set_add, .list_concat }) |op| {
+        const at = for (p.code, 0..) |inst, index| {
+            if (inst.op == op and inst.d != ir.none) break index;
+        } else return error.TestUnexpectedResult;
+        {
+            var m = try Mutable.init(arena, p);
+            m.code[at].d = @intCast(p.global_types.len);
+            try expectRejected(arena, m.program(), "bad global collection update");
+        }
+        {
+            var m = try Mutable.init(arena, p);
+            // The global of the update before or after, whose type differs.
+            m.code[at].d = if (op == .map_set) p.code[at].d + 1 else p.code[at].d - 1;
+            try expectRejected(arena, m.program(), "bad global collection update");
+        }
+    }
+    const at = for (p.code, 0..) |inst, index| {
+        if (inst.op == .set_add) break index;
+    } else unreachable;
+    var m = try Mutable.init(arena, p);
+    m.code[at].op = .set_remove;
+    try expectRejected(arena, m.program(), "bad set update");
+
+    m = try Mutable.init(arena, p);
+    m.code[at].d = ir.none;
+    m.code[at].a = p.code[at].c;
+    try expectRejected(arena, m.program(), "bad set update");
+    for (p.functions, 0..) |function, index| {
+        if (function.kind != .proc) continue;
+        m = try Mutable.init(arena, p);
+        m.functions[index].captures.len = 0;
+        try expectRejected(arena, m.program(), "a function accesses a global it does not capture");
+    }
+    m = try Mutable.init(arena, p);
+    const store = for (p.code, 0..) |inst, index| {
+        if (inst.op == .store_global) break index;
+    } else return error.TestUnexpectedResult;
+    m.code[store] = .{ .op = .forget, .a = std.math.maxInt(u32) - 1 };
+    try expectRejected(arena, m.program(), "bad forgotten slot");
+}
+
+test "a par-map worker cannot store a collection update in a global when its check is missing" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "var x: Map[Str, Int] = {}\nproc hit(k: Str) -> Int { x = x.set(k, 1); 1 }",
+        "var x: Map[Str, Int] = {}\nproc hit(k: Str) -> Int { x[k] = 1; 1 }",
+        "var x: Set[Str] = set.empty()\nproc hit(k: Str) -> Int { x = x.add(k); 1 }",
+        "var x: List[Str] = []\nproc hit(k: Str) -> Int { x = x.push(k); 1 }",
+    }) |declarations| {
+        const text = try std.fmt.allocPrint(arena, "{s}\nlet got = [1, 2] |> par-map(jobs: 2) {{ |i| hit(f\"{{i}}\") }} |> collect()\n", .{declarations});
+        const program = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
+            .program => |program| program,
+            .rejected => return error.TestUnexpectedResult,
+        };
+        for ([_]bool{ false, true }) |forged| {
+            var m = try Mutable.init(arena, program.ir);
+            if (forged) for (m.functions) |function| {
+                for (m.code[function.code.start..function.code.end()], 1..) |*inst, next| {
+                    if (inst.op == .check_global_write) inst.* = .{ .op = .jump, .a = @intCast(next) };
+                }
+            };
+            var environ: std.process.Environ.Map = .init(arena);
+            var out: std.Io.Writer.Allocating = .init(arena);
+            var err: std.Io.Writer.Allocating = .init(arena);
+            const status = try zxsh.eval.run(arena, .{
+                .gpa = testing.allocator,
+                .io = testing.io,
+                .out = &out.writer,
+                .err = &err.writer,
+                .executable = "zxsh",
+                .args = &.{},
+                .env = &environ,
+                .source = program.source,
+            }, m.program());
+            try testing.expectEqual(@as(u8, 3), status);
+            try testing.expect(std.mem.indexOf(u8, err.written(), "a par-map callback cannot assign to captured binding `x`") != null);
+        }
+    }
+}
+
 test "text adapters release allocations on failure" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

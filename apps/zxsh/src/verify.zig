@@ -1607,6 +1607,10 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const output = s.typeOf(inst.a) orelse return "bad set_empty output";
             if (s.table().desc(output) != .set) return "bad set_empty";
         },
+        .forget => switch (s.table().desc(s.typeOf(inst.a) orelse return "bad forgotten slot")) {
+            .list, .map, .set => {},
+            else => return "bad forgotten slot",
+        },
         .set_union, .set_intersect, .set_difference => {
             const output = s.typeOf(inst.a) orelse return "bad set operator output";
             if (s.table().desc(output) != .set or !s.is(inst.b, output) or !s.is(inst.c, output)) return "bad set operator domains";
@@ -1615,6 +1619,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const output = s.typeOf(inst.a) orelse return "bad set update output";
             const desc = s.table().desc(output);
             if (desc != .set or !s.is(inst.b, output) or !s.is(inst.c, desc.set)) return "bad set update";
+            if (inst.op == .set_remove and inst.d != ir.none) return "bad set update";
+            if (rebindsGlobal(p, f, s, inst, inst.b)) |reason| return reason;
         },
         .set_to_list => {
             const input = s.typeOf(inst.b) orelse return "bad set conversion input";
@@ -2314,6 +2320,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (inst.op == .map_set and !s.flows(args[2], descriptor.map.value)) return "bad map_set";
             if (inst.op == .map_push and (!s.table().isList(descriptor.map.value) or
                 !s.flows(args[2], s.table().item(descriptor.map.value)))) return "bad map_push";
+            if (inst.op == .map_remove and inst.d != ir.none) return "bad map_set";
+            if (rebindsGlobal(p, f, s, inst, args[0])) |reason| return reason;
         },
         .map_merge => {
             const ty = s.typeOf(inst.b) orelse return "bad map_merge";
@@ -2602,6 +2610,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (!s.list(inst.a) or !s.list(inst.b) or !s.list(inst.c) or
                 !s.table().assignable(s.item(inst.b), s.item(inst.a)) or !s.table().assignable(s.item(inst.c), s.item(inst.a))) return "bad list_concat";
             if (s.table().desc(s.typeOf(inst.a).?) == .nonempty and s.table().desc(s.typeOf(inst.b).?) != .nonempty and s.table().desc(s.typeOf(inst.c).?) != .nonempty) return "bad list_concat";
+            if (rebindsGlobal(p, f, s, inst, inst.b)) |reason| return reason;
         },
         .list_extend => {
             if (!s.list(inst.a) or !s.list(inst.b)) return "bad list_extend";
@@ -2810,6 +2819,17 @@ fn cliFieldType(table: ir.types.View, ty: ir.Type) bool {
         .str, .int, .uint, .bool, .path, .duration, .any => true,
         else => false,
     };
+}
+
+/// Checks the global that a collection update also stores its result in. The update's destination is
+/// left empty, so it has to be the updated collection's own slot.
+fn rebindsGlobal(p: *const ir.Program, f: *const ir.Function, s: anytype, inst: ir.Inst, collection: u32) ?[]const u8 {
+    if (inst.d == ir.none) return null;
+    if (f.kind == .pure) return "a pure function writes a global";
+    if (inst.a != collection or inst.d >= p.global_types.len or !s.is(inst.a, p.global_types[inst.d]) or
+        s.table().desc(p.global_types[inst.d]) == .nonempty) return "bad global collection update";
+    if (!captured(p, f, inst.d)) return "a function accesses a global it does not capture";
+    return null;
 }
 
 /// Whether `f` may access global `g`. The entry function accesses globals
@@ -3039,7 +3059,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
         },
         .io_write_stdout, .io_write_stdout_bytes => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .io_flush_stdout => &.{},
-        .io_write_stderr, .branch, .exit, .list_len, .map_len, .main_arity, .cli_validate => blk: {
+        .io_write_stderr, .branch, .exit, .forget, .list_len, .map_len, .main_arity, .cli_validate => blk: {
             buffer[0] = if (inst.op == .list_len or inst.op == .map_len) inst.b else inst.a;
             break :blk buffer[0..1];
         },
@@ -3187,7 +3207,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_lock_field, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .host_call, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .time_millis, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
         .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_strip_prefix, .path_starts_with, .path_ends_with, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .failure_kind, .error_field, .is_error_variant => inst.a,
         .require_uint_record, .list_set, .map_set, .map_merge, .map_push, .map_remove, .field_set, .list_get_result, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .empty_stream => inst.a,
-        .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_unpack_be, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .regex_captures, .str_replace, .str_split, .str_fields, .str_wrap, .str_transform, .float_pow, .float_atan2, .float_format_number, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_scalar_at, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_pad, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_dirname, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_prefix, .path_read_lines, .path_touch_from, .path_stream, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_collect, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .field_get_result, .is_type, .contains, .test_script => inst.a,
+        .forget, .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_unpack_be, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .regex_captures, .str_replace, .str_split, .str_fields, .str_wrap, .str_transform, .float_pow, .float_atan2, .float_format_number, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_scalar_at, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_pad, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_dirname, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_prefix, .path_read_lines, .path_touch_from, .path_stream, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_collect, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .field_get_result, .is_type, .contains, .test_script => inst.a,
         .call, .closed_call => if (inst.a == ir.none) null else inst.a,
         .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable => inst.a,
         else => null,
