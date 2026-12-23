@@ -17141,7 +17141,8 @@ const Checker = struct {
         try self.facts.parallel_stages.put(self.arena, expression.id, if (workers) .{ .workers = mapped.local } else .{ .single_worker = mapped.local });
         if (worker_recovery) try self.facts.worker_recoveries.put(self.arena, expression.id, {});
         if (queue != null) {
-            if (mapped.ty == .null or self.facts.table.desc(mapped.ty) == .optional)
+            // A null item would read as the end of the work.
+            if (mapped.ty == .null or mapped.ty == .any or self.facts.table.desc(mapped.ty) == .optional)
                 return self.unsupportedTypeExpr(expression, "a nullable work list item");
             return self.facts.table.stream(self.arena, mapped.ty);
         }

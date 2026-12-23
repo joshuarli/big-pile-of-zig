@@ -29501,3 +29501,49 @@ test "forms usr scripts use: nullable growing lists, computed defaults, error va
         try testing.expect(std.mem.indexOf(u8, ran.stderr, case[1]) != null);
     }
 }
+
+test "a queue holds floats, records, lists and paths, and a work loop refuses a result that can be null" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\let values = [3.5, 1.5, 2.5]
+        \\for x in values.to_queue() |> sort |> collect() { print $x }
+        \\
+        , .stdout = "1.5\n2.5\n3.5\n" },
+        .{ .source =
+        \\type R = {n: Int, s: Str}
+        \\let q = [R(n: 1, s: "a"), R(n: 2, s: "b")].to_queue()
+        \\var total = 0
+        \\for r in q |> par-map(jobs: 2) { |r| r.n * 2 } {
+        \\  total += r
+        \\  if r == 2 { q.push(R(n: 5, s: "c")) }
+        \\}
+        \\print $total
+        \\
+        , .stdout = "16\n" },
+        .{ .source =
+        \\for l in [[1, 2], [3]].to_queue() |> par-map(jobs: 1) { |l| l.len() } { print $l }
+        \\for p in [p"/x/a", p"/x/b"].to_queue() { print ${p.name()} }
+        \\for r in [{n: 2, s: "b"}, {n: 1, s: "a"}].to_queue() |> sort-by .n |> collect() { print ${r.s} }
+        \\
+        , .stdout = "2\n1\na\nb\na\nb\n" },
+    }) |case| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+    for ([_][]const u8{
+        "let l: List[Int?] = [1, null]\nfor x in l.to_queue() { print (x == null) }\n",
+        "let q = [[1].to_queue()].to_queue()\nq.push([2].to_queue())\nfor s in q { for x in s { print $x } }\n",
+        // A null result would end the work before its other items.
+        "let q = [\"1\", \"null\", \"3\"].to_queue()\nfor x in q |> par-map(jobs: 1) { |r| json.decode(r)? } { print (x == null) }\n",
+    }) |source| try expectFirstCode(arena, source, "zxsh.unsupported");
+}

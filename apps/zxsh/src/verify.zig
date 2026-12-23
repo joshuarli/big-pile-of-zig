@@ -2648,6 +2648,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const item = p.slot_types[worker.slots.start + slots[0]];
             if (source == .stream) {
                 if (result != .optional or source.stream != item or result.optional != worker.ret) return "bad work list item";
+                if (worker.ret == .null or worker.ret == .any or s.table().desc(worker.ret) == .optional) return "bad work list item";
             } else {
                 if (!s.list(inst.a) or !s.list(inst.b)) return "bad par-map";
                 if (item != s.item(inst.b) or worker.ret != s.item(inst.a)) return "bad par-map item";
