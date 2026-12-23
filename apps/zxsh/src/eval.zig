@@ -10523,7 +10523,7 @@ const Machine = struct {
 
     /// A transfer failure as XSH reports it: a `NetError` variant when the
     /// program names the family, and an untyped failure of its kind otherwise.
-    fn tcpFailure(self: *Machine, call: host_api.Call, err: Tcp.Error, cause: Tcp.Failure, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
+    fn tcpFailure(self: *Machine, call: host_api.Call, err: Tcp.Error, cause: Tcp.Failure, size: usize, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
         if (err == error.Timeout) {
             try self.checkWithin();
             try self.checkTestDeadline();
@@ -10531,13 +10531,18 @@ const Machine = struct {
         const failure: host_http.Failure = switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = "this TCP address is not supported by zxsh yet", .span = span } }),
-            error.Timeout => .{ .kind = "net-timeout", .message = "TCP operation timed out" },
+            error.Timeout => .{ .kind = "net-timeout", .message = if (call == .tcp_send) try std.fmt.allocPrint(self.arena, "send: sent {d} of {d} bytes", .{ cause.sent, size }) else try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ call.signature().name, switch (call) {
+                .tcp_accept => "no connection arrived in time",
+                .tcp_recv => "no bytes arrived in time",
+                .tcp_tls_accept => "the handshake did not finish in time",
+                else => "the connection was not shut down in time",
+            } }) },
             error.Closed => .{ .kind = "net-closed", .message = try std.fmt.allocPrint(self.arena, "{s}: the socket is closed", .{call.signature().name}) },
             error.Credentials => .{ .kind = "net-credentials", .message = if (cause.credential) |key_error| try std.fmt.allocPrint(self.arena, "tls_accept: invalid server credentials ({s})", .{@errorName(key_error)}) else "invalid TLS server credentials" },
             error.Tls => .{ .kind = "net-tls", .message = "TLS operation failed" },
             error.Interrupted => if (self.shutdownRequested()) return error.ShutdownPending else .{ .kind = "net-io", .message = "TCP operation interrupted" },
             error.IoFailure => .{ .kind = "net-io", .message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{
-                if (call == .net_listen) "net.listen" else call.signature().name,
+                if (call == .net_listen or call == .net_connect) try std.fmt.allocPrint(self.arena, "net.{s}", .{call.signature().name}) else call.signature().name,
                 if (cause.errno) |code| try osErrorMessage(self.arena, code) else "invalid socket address",
             }) },
         };
@@ -10559,19 +10564,33 @@ const Machine = struct {
         return self.successValue(value);
     }
 
+    const SocketAddresses = union(enum) { addresses: []const host_net.LinuxSocket.Address, answer: Slot };
+
+    fn socketAddresses(self: *Machine, scratch: std.mem.Allocator, operation: []const u8, host: []const u8, number: i64, span: u32) (Error || error{Failed})!SocketAddresses {
+        const port = std.math.cast(u16, number) orelse
+            return self.propagate("invalid-argument", try std.fmt.allocPrint(self.arena, "{s} port {d} is not between 0 and 65535", .{ operation, number }), span);
+        return switch (try Tcp.resolve(scratch, host, port)) {
+            .addresses => |addresses| .{ .addresses = addresses },
+            .failure => |message| .{ .answer = try self.netFailure(.{ .kind = "dns-lookup", .message = try std.fmt.allocPrint(scratch, "{s}: {s}", .{ operation, message }) }, span) },
+        };
+    }
+
     fn tcpCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
         if (builtin.os.tag != .linux) return self.fail(.{ .dynamic_unsupported = .{ .message = "TCP server operations require Linux", .span = span } });
         var cause: Tcp.Failure = .{};
         switch (call) {
             .net_listen => {
-                const port = std.math.cast(u16, args.int(1)) orelse return self.propagate("invalid-argument", try std.fmt.allocPrint(self.arena, "net.listen port {d} is not between 0 and 65535", .{args.int(1)}), span);
-                const opened = Tcp.listen(args.get(0).?.str.bytes, port, &cause) catch |err| return self.tcpFailure(call, err, cause, span);
+                const addresses = switch (try self.socketAddresses(scratch, "net.listen", args.get(0).?.str.bytes, args.int(1), span)) {
+                    .addresses => |found| found,
+                    .answer => |answer| return answer,
+                };
+                const opened = Tcp.listen(addresses, &cause) catch |err| return self.tcpFailure(call, err, cause, 0, span);
                 return self.tcpOwned(opened, .tcp_listener);
             },
             .tcp_port => return .{ .int = args.get(0).?.tcp_listener.port },
             .tcp_listener_close, .tcp_connection_close => {
                 const socket = if (call == .tcp_listener_close) args.get(0).?.tcp_listener else args.get(0).?.tcp_connection;
-                if (socket.fd == null) return self.tcpFailure(call, error.Closed, cause, span);
+                if (socket.fd == null) return self.tcpFailure(call, error.Closed, cause, 0, span);
                 socket.close(self.heap);
                 return .{ .result_ok = null };
             },
@@ -10588,8 +10607,29 @@ const Machine = struct {
             .end = if (wake == .deadline) wake.deadline else null,
             .cancelled = if (shutdown.requested()) shutdown.escalated else shutdown.requested,
         };
+        if (call == .net_connect) {
+            const host = args.get(0).?.str.bytes;
+            const addresses = switch (try self.socketAddresses(scratch, "net.connect", host, args.int(1), span)) {
+                .addresses => |found| found,
+                .answer => |answer| return answer,
+            };
+            for (addresses) |*address| {
+                const opened = Tcp.connect(address, deadline) catch |err| switch (err) {
+                    error.IoFailure => continue,
+                    error.Timeout => {
+                        try self.checkWithin();
+                        try self.checkTestDeadline();
+                        return self.netFailure(.{ .kind = "net-connect-timeout", .message = try std.fmt.allocPrint(scratch, "net.connect: {s}: timed out", .{try address.text(scratch)}) }, span);
+                    },
+                    else => return self.tcpFailure(call, err, cause, 0, span),
+                };
+                return self.tcpOwned(opened, .tcp_connection);
+            }
+            const refusal = if (cause.errno) |code| try osErrorMessage(scratch, code) else "the name has no address";
+            return self.netFailure(.{ .kind = "net-connect", .message = try std.fmt.allocPrint(scratch, "net.connect: {s}:{d}: {s}", .{ host, args.int(1), refusal }) }, span);
+        }
         if (call == .tcp_accept) {
-            const opened = args.get(0).?.tcp_listener.accept(deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+            const opened = args.get(0).?.tcp_listener.accept(deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
             return self.tcpOwned(opened, .tcp_connection);
         }
         const peer = args.get(0).?.tcp_connection;
@@ -10607,19 +10647,19 @@ const Machine = struct {
                     };
                 }
                 defer std.crypto.secureZero(u8, files[1]);
-                peer.upgrade(self.heap, scratch, files[0], files[1], deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+                peer.upgrade(self.heap, scratch, files[0], files[1], deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
             },
             .tcp_recv => {
                 if (args.int(1) <= 0) return self.propagate("invalid-argument", "recv max_bytes must be positive", span);
                 const len: usize = @intCast(@min(args.int(1), 1 << 20));
                 const buffer = try scratch.alloc(u8, len);
-                const n = peer.recv(buffer, deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+                const n = peer.recv(buffer, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
                 return self.hostBytes(buffer[0..n]);
             },
-            .tcp_send => peer.send(args.get(1).?.bytes.bytes, deadline) catch |err| return self.tcpFailure(call, err, cause, span),
+            .tcp_send => peer.send(args.get(1).?.bytes.bytes, deadline) catch |err| return self.tcpFailure(call, err, cause, args.get(1).?.bytes.bytes.len, span),
             .tcp_shutdown => {
                 const how: host_net.Shutdown = if (args.get(1)) |option| @enumFromInt(option.tag.ordinal) else .Write;
-                peer.shutdown(how, deadline) catch |err| return self.tcpFailure(call, err, cause, span);
+                peer.shutdown(how, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
             },
             else => unreachable,
         }
@@ -16880,7 +16920,7 @@ const Machine = struct {
             .net_pool => return self.netPool(args, result_type, span),
             .net_close_pool => return self.netClosePool(args),
             .net_close_all_pools => return self.netCloseAllPools(),
-            .net_listen, .tcp_port, .tcp_accept, .tcp_tls_accept, .tcp_recv, .tcp_send, .tcp_shutdown, .tcp_listener_close, .tcp_connection_close => return self.tcpCall(scratch, call, args, span),
+            .net_listen, .net_connect, .tcp_port, .tcp_accept, .tcp_tls_accept, .tcp_recv, .tcp_send, .tcp_shutdown, .tcp_listener_close, .tcp_connection_close => return self.tcpCall(scratch, call, args, span),
             .net_job_wait, .net_job_cancel => return self.netJobFinish(call, args, span),
             .process_signal_action, .process_set_signal_action => {
                 const signal = host_process.parseSignal(args.get(0).?.str.bytes) catch |err|

@@ -245,6 +245,17 @@ pub const LinuxSocket = struct {
             return result;
         }
 
+        pub fn family(address: *const Address) u16 {
+            return std.mem.readInt(u16, address.storage[0..2], endian);
+        }
+
+        /// As a URL writes a host and port: `127.0.0.1:80`, `[::1]:80`.
+        pub fn text(address: *const Address, scratch: std.mem.Allocator) error{OutOfMemory}![]const u8 {
+            const fields = try address.decode(scratch);
+            const six = address.family() == linux.AF.INET6;
+            return std.fmt.allocPrint(scratch, "{s}{s}{s}:{d}", .{ if (six) "[" else "", fields.address, if (six) "]" else "", fields.port });
+        }
+
         pub fn bytes(address: *const Address) []const u8 {
             return address.storage[0..@min(address.len, address.storage.len)];
         }

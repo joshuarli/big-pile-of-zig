@@ -233,6 +233,7 @@ pub const Call = enum(u32) {
     net_start,
     net_job_wait,
     net_listen,
+    net_connect,
     tcp_port,
     tcp_accept,
     tcp_tls_accept,
@@ -2238,6 +2239,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .net_listen = .{ .owner = .module, .module = "net", .name = "listen", .output = .tcp_listener, .effects = net, .failure = .network, .params = &.{
         .{ .name = "host", .arg = .str },
         .{ .name = "port", .arg = .int },
+    } },
+    .net_connect = .{ .owner = .module, .module = "net", .name = "connect", .output = .tcp_connection, .effects = net, .failure = .network, .params = &.{
+        .{ .name = "host", .arg = .str },
+        .{ .name = "port", .arg = .int },
+        .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
     } },
     .tcp_port = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "port", .output = .int, .effects = &.{}, .fallible = false, .params = &.{} },
     .tcp_accept = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "accept", .output = .tcp_connection, .effects = net, .failure = .network, .params = &.{

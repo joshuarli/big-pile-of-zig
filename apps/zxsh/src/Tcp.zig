@@ -24,6 +24,8 @@ pub const Error = error{ OutOfMemory, Timeout, IoFailure, Closed, Credentials, T
 pub const Failure = struct {
     errno: ?std.posix.E = null,
     credential: ?anyerror = null,
+    /// The bytes a `send` that failed had handed to the kernel.
+    sent: usize = 0,
 
     fn system(self: *Failure, code: std.posix.E) Error {
         self.errno = code;
@@ -60,14 +62,56 @@ pub const Deadline = struct {
     }
 };
 
-pub fn listen(host: []const u8, port: u16, failure: *Failure) Error!Socket {
-    const v6 = std.mem.indexOfScalar(u8, host, ':') != null;
-    const addr = if (v6) net.Address.ipv6(host, port, 0) catch return error.Unsupported else net.Address.ipv4(host, port) catch return error.Unsupported;
-    const result = net.open(if (v6) linux.AF.INET6 else linux.AF.INET, linux.SOCK.STREAM | linux.SOCK.NONBLOCK, 0);
+extern "c" fn gai_strerror(code: c_int) [*:0]const u8;
+
+pub const Resolution = union(enum) { addresses: []const net.Address, failure: []const u8 };
+
+/// Every stream address `host` has, in the order the C library gives them.
+pub fn resolve(arena: Allocator, host: []const u8, port: u16) error{OutOfMemory}!Resolution {
+    if (std.mem.indexOfScalar(u8, host, 0) != null) return .{ .failure = "file name contained an unexpected NUL byte" };
+    const hints: std.c.addrinfo = .{
+        .flags = .{},
+        .family = std.c.AF.UNSPEC,
+        .socktype = std.c.SOCK.STREAM,
+        .protocol = 0,
+        .addrlen = 0,
+        .canonname = null,
+        .addr = null,
+        .next = null,
+    };
+    var found: ?*std.c.addrinfo = null;
+    const status = std.c.getaddrinfo(try arena.dupeSentinel(u8, host, 0), try std.fmt.allocPrintSentinel(arena, "{d}", .{port}, 0), &hints, &found);
+    if (@intFromEnum(status) != 0) return .{ .failure = try std.fmt.allocPrint(arena, "failed to lookup address information: {s}", .{std.mem.span(gai_strerror(@intFromEnum(status)))}) };
+    defer if (found) |list| std.c.freeaddrinfo(list);
+    var addresses: std.ArrayList(net.Address) = .empty;
+    var entry = found;
+    while (entry) |address| : (entry = address.next) {
+        const bytes: [*]const u8 = @ptrCast(address.addr orelse continue);
+        if (address.addrlen > @as(net.Address, .{}).storage.len) continue;
+        try addresses.append(arena, .raw(bytes[0..address.addrlen]));
+    }
+    return .{ .addresses = addresses.items };
+}
+
+fn open(address: *const net.Address, kind: u32, failure: *Failure) Error!i32 {
+    const result = net.open(address.family(), kind | linux.SOCK.NONBLOCK, 0);
     if (linux.errno(result) != .SUCCESS) return failure.system(linux.errno(result));
-    const fd: i32 = @intCast(result);
+    return @intCast(result);
+}
+
+/// Listens on the first of `addresses` that accepts it.
+pub fn listen(addresses: []const net.Address, failure: *Failure) Error!Socket {
+    for (addresses) |*address| return listenOn(address, failure) catch |err| switch (err) {
+        error.IoFailure => continue,
+        else => return err,
+    };
+    return error.IoFailure;
+}
+
+fn listenOn(address: *const net.Address, failure: *Failure) Error!Socket {
+    const fd = try open(address, linux.SOCK.STREAM, failure);
     errdefer _ = linux.close(fd);
-    const bound_status = linux.errno(net.bindOrConnect(fd, &addr, false));
+    const bound_status = linux.errno(net.bindOrConnect(fd, address, false));
     if (bound_status != .SUCCESS) return failure.system(bound_status);
     const listening = linux.errno(net.listen(fd, 128));
     if (listening != .SUCCESS) return failure.system(listening);
@@ -76,6 +120,22 @@ pub fn listen(host: []const u8, port: u16, failure: *Failure) Error!Socket {
     if (named != .SUCCESS) return failure.system(named);
     if (bound.len < 4) return error.IoFailure;
     return .{ .fd = fd, .port = std.mem.readInt(u16, bound.storage[2..4], .big) };
+}
+
+pub fn connect(address: *const net.Address, deadline: Deadline) Error!Socket {
+    const fd = try open(address, linux.SOCK.STREAM, deadline.failure);
+    errdefer _ = linux.close(fd);
+    switch (linux.errno(net.bindOrConnect(fd, address, true))) {
+        .SUCCESS, .INPROGRESS, .INTR => {},
+        else => |code| return deadline.failure.system(code),
+    }
+    try deadline.wait(fd, std.posix.POLL.OUT);
+    var pending: i32 = 0;
+    var len: linux.socklen_t = @sizeOf(i32);
+    const status = linux.errno(linux.getsockopt(fd, linux.SOL.SOCKET, linux.SO.ERROR, @ptrCast(&pending), &len));
+    if (status != .SUCCESS) return deadline.failure.system(status);
+    if (pending != 0) return deadline.failure.system(@enumFromInt(@as(u16, @intCast(pending))));
+    return .{ .fd = fd };
 }
 
 pub fn accept(self: *Socket, deadline: Deadline) Error!Socket {
@@ -243,8 +303,10 @@ pub fn send(self: *Socket, data: []const u8, deadline: Deadline) Error!void {
             if (n == 0) return error.Tls;
             try drain(fd, server, deadline);
             left = left[n..];
+            deadline.failure.sent = data.len - left.len;
         }
     } else while (left.len != 0) {
         left = left[try write(fd, left, deadline)..];
+        deadline.failure.sent = data.len - left.len;
     }
 }
