@@ -12339,22 +12339,21 @@ const Checker = struct {
         return .variable;
     }
 
-    /// Whether a declaration above the module's statement at `declared` may call `func`, itself or
-    /// through others. Every identifier that is spelled like a function counts as a call of it.
+    /// Whether the module's declaration at `declared`, or one above it, may call `func`, itself or
+    /// through others.
     fn mayBeCheckedBefore(self: *Checker, func: u32, declared: u32) error{OutOfMemory}!bool {
         const target = self.facts.funcs[func].decl;
         const reached = try self.arena.alloc(bool, self.module_statements.len);
-        for (self.module_statements, reached) |stmt, *mark| mark.* = stmt.span.end <= declared and switch (stmt.kind) {
-            .expr, .command, .use, .type_decl => false,
-            else => true,
-        };
+        for (self.module_statements, reached) |stmt, *mark| mark.* = stmt.span.start <= declared and declarationBody(stmt) != null;
         var changed = true;
         while (changed) {
             changed = false;
             for (self.module_statements, reached) |callee, *mark| {
                 if (mark.* or callee.kind != .func) continue;
                 for (self.module_statements, reached) |caller, from| {
-                    if (!from or !mentions(self.source.text[caller.span.start..caller.span.end], callee.kind.func.name)) continue;
+                    if (!from) continue;
+                    const body = declarationBody(caller) orelse continue;
+                    if (!mentions(self.source.text[body.start..body.end], callee.kind.func.name)) continue;
                     mark.* = true;
                     changed = true;
                     break;
@@ -12366,18 +12365,67 @@ const Checker = struct {
         } else false;
     }
 
+    /// The part of a declaration that is checked for it. Other statements are checked after the
+    /// functions they call.
+    fn declarationBody(stmt: *const ast.Stmt) ?Span {
+        return switch (stmt.kind) {
+            .func => |f| if (f.cli or (f.kind != .proc and f.kind != .pure and f.kind != .stream)) null else stmt.span,
+            .let => |l| l.value.span,
+            .if_let => |i| if (i.continuation) i.value.span else null,
+            else => null,
+        };
+    }
+
     fn isWordByte(c: u8) bool {
         return std.ascii.isAlphanumeric(c) or c == '_';
     }
 
+    /// Whether source text may refer to the function `name`. Fields, labels, and comments and
+    /// strings without an interpolation don't.
     fn mentions(text: []const u8, name: []const u8) bool {
         var at: usize = 0;
-        while (std.mem.indexOfPos(u8, text, at, name)) |found| {
-            at = found + 1;
-            const end = found + name.len;
-            if ((found == 0 or !isWordByte(text[found - 1])) and (end == text.len or !isWordByte(text[end]))) return true;
+        var plain_from: usize = 0;
+        while (at < text.len) {
+            const c = text[at];
+            if (c == '#' and std.mem.trimEnd(u8, text[0..at], " \t").len == (if (std.mem.lastIndexOfScalar(u8, text[0..at], '\n')) |line| line + 1 else 0)) {
+                const end = std.mem.indexOfScalarPos(u8, text, at, '\n') orelse text.len;
+                at = if (std.mem.indexOfAny(u8, text[at..end], "{$") == null) end else at + 1;
+            } else if (c == '"') {
+                // After any other string, a quote on the same line may be its end.
+                if (at >= plain_from) if (plainStringEnd(text, at)) |end| {
+                    at = end;
+                    continue;
+                } else {
+                    plain_from = std.mem.indexOfScalarPos(u8, text, at, '\n') orelse text.len;
+                };
+                at += 1;
+            } else if (isWordByte(c)) {
+                var end = at + 1;
+                while (end < text.len and isWordByte(text[end])) end += 1;
+                const field = at != 0 and text[at - 1] == '.' and (at == 1 or text[at - 2] != '.');
+                const after = std.mem.trimStart(u8, text[end..], " \t");
+                const label = after.len != 0 and after[0] == ':';
+                if (!field and !label and std.mem.eql(u8, text[at..end], name)) return true;
+                at = end;
+            } else at += 1;
         }
         return false;
+    }
+
+    /// The end of the one-line string at `start`, unless it may hold an interpolation.
+    fn plainStringEnd(text: []const u8, start: usize) ?usize {
+        if (std.mem.startsWith(u8, text[start..], "\"\"\"")) return null;
+        const raw = start != 0 and (text[start - 1] == 'r' or text[start - 1] == 'x');
+        var at = start + 1;
+        while (at < text.len) : (at += 1) switch (text[at]) {
+            '"' => return if (raw and text[at - 1] == '\\') null else at + 1,
+            '\n', '{', '$' => return null,
+            '\\' => if (!raw) {
+                at += 1;
+            },
+            else => {},
+        };
+        return null;
     }
 
     const RunWord = enum { text, env, input, output, spawn_input, spawn_output, pipeline_output };

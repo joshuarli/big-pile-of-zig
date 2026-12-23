@@ -27924,6 +27924,9 @@ test "a redirection to or from a variable's bare name uses the variable" {
         .{ "proc f() { run printf p > log }\nlet log = \"L\"\nf()\n", "log" },
         .{ "let log = \"L\"\nproc f() { run printf p > log }\nproc g() { f() }\ng()\n", "L" },
         .{ "proc other() { print \"other\" }\nlet log = \"L\"\nproc f() { run printf p > log }\nf()\n", "L" },
+        .{ "const F = \"f\"\nproc h(f: Int) { print \"f\" }\nlet log = \"L\"\nproc f() { run printf p > log }\nf()\n", "L" },
+        .{ "let log = pick(false)\nproc pick(b: Bool) -> Str { if b { save() }; \"L\" }\nproc save() { run printf p > log }\nsave()\n", null },
+        .{ "proc h() { let _s = f\"{1}\" + f() + \"\" }\nlet log = \"L\"\nproc f() -> Str { run printf p > log; \"\" }\nh()\n", null },
         .{ "proc f() { g() }\nlet log = \"L\"\nproc g() { run printf p > log }\nf()\n", null },
         .{ "proc f() { let _t = g() }\nlet log = \"L\"\nproc g() -> Int { run printf p > log; 4 }\nf()\n", null },
     }) |case| {
