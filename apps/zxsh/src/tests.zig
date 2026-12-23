@@ -3213,6 +3213,49 @@ test "only the entry file reports grouping that does not change the parse" {
     try testing.expectEqualStrings("check.redundant-parens", bad.rejected.diagnostics[0].code);
 }
 
+test "omitted arguments read the globals of their defaults from any caller" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let base = "b"
+        \\let mark = "!"
+        \\pure marked(text: Str = base) -> Str { text + mark }
+        \\pure twice(text: Str = marked()) -> Str { text + text }
+        \\proc join(head: Str, tail: Str = twice()) -> Str { head + tail }
+        \\proc direct() -> Str { join("a") }
+        \\pure indirect() -> Str { twice() }
+        \\stream labels(text: Str = base) [] -> Stream[Str] { yield text }
+        \\proc streamed() -> List[Str] { labels().collect() }
+        \\type Step = {name: Str, run: pure(text: Str) -> Str}
+        \\print ${direct()} ${indirect()} ${streamed().join(",")}
+        \\let shown = ["x", "y"] |> map { |head| join(head) } |> collect
+        \\print ${shown.join(" ")}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ab!b! b!b! b\nxb!b! yb!b!\n", ran.stdout);
+}
+
+test "a call that takes no default does not wait for the globals the default reads" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc early(ready: Bool) -> Str {
+        \\  if !ready { return "waiting" }
+        \\  named("a")
+        \\}
+        \\print ${early(false)}
+        \\let base = "b"
+        \\proc named(head: Str, tail: Str = base) -> Str { head + tail }
+        \\print ${early(true)}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("waiting\nab\n", ran.stdout);
+}
+
 test "a proc whose failure is inferred as a Result is accepted in a typed try block" {
     const source =
         \\error LocalError = Bad(message: Str)

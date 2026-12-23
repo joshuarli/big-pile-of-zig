@@ -22558,8 +22558,8 @@ const Machine = struct {
 
     fn swapHookCaptures(self: *Machine, signal: ir.HookSignal) void {
         const hook = self.signal_hooks[@intFromEnum(signal)].?;
-        const captures = self.p.functions[hook.target].captures;
-        for (self.p.captures[captures.start..captures.end()], hook.captures) |index, *slot| std.mem.swap(Slot, &self.globals[index], slot);
+        const captures = self.p.functions[hook.target].requiredCaptures(self.p.captures);
+        for (captures, hook.captures) |index, *slot| std.mem.swap(Slot, &self.globals[index], slot);
     }
 
     fn shutdownRequested(self: *const Machine) bool {
@@ -22866,10 +22866,10 @@ const Machine = struct {
                         .message = "entry-script signal hooks conflict with signal capture",
                         .span = inst.span,
                     } });
-                    const captures = self.p.functions[inst.b].captures;
+                    const captures = self.p.functions[inst.b].requiredCaptures(self.p.captures);
                     const saved = try self.arena.alloc(Slot, captures.len);
                     self.pauseSignalHookArming() catch |err| return self.fail(.{ .runtime_error = .{ .kind = "signal-hook", .message = @errorName(err), .span = inst.span } });
-                    for (self.p.captures[captures.start..captures.end()], saved) |index, *slot| slot.* = share(self.globals[index]);
+                    for (captures, saved) |index, *slot| slot.* = share(self.globals[index]);
                     if (self.signal_hooks[inst.a]) |previous| for (previous.captures) |value| self.release(value);
                     const hook_signal: ir.HookSignal = @enumFromInt(inst.a);
                     const number: u32 = ir.hookSignalNumber(hook_signal);
@@ -24563,7 +24563,7 @@ const Machine = struct {
                         if (machine_depth > max_machine_depth) return self.machineDepthFailure(inst.span);
                         if (self.frames.items.len - 1 >= max_call_depth) return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = producer_state.function } });
                         const callee = self.p.functions[producer_state.function];
-                        for (self.p.captures[callee.captures.start..][0..callee.captures.len]) |g| {
+                        for (callee.requiredCaptures(self.p.captures)) |g| {
                             if (!self.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
                         }
                         producer_state.delegated = delegated;
@@ -25567,7 +25567,7 @@ const Machine = struct {
         }
         const callee = self.p.functions[target];
         const owner = if (self.parallel_worker) |worker| worker.stage.parent else self;
-        for (self.p.captures[callee.captures.start..][0..callee.captures.len]) |g| {
+        for (callee.requiredCaptures(self.p.captures)) |g| {
             if (!owner.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = span } });
         }
     }

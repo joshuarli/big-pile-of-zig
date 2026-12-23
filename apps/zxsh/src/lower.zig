@@ -42,12 +42,15 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     try l.spans.ensureTotalCapacityPrecise(arena, expressions - expressions / 4);
     const entry = modules[0].program.stmts;
     try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
-    for (facts.instances.items) |*instance| try l.lowerFunc(facts.funcs[instance.func], instance);
+    const late = try arena.alloc([]const u32, facts.instances.items.len);
+    for (facts.instances.items, late) |*instance, *globals_read| {
+        try l.lowerFunc(facts.funcs[instance.func], instance);
+        globals_read.* = l.default_captures.items;
+    }
     var captures: std.ArrayList(u32) = .empty;
-    for (facts.instances.items, l.functions.items[1..]) |instance, *f| {
+    for (facts.instances.items, l.functions.items[1..], late) |instance, *f, globals_read| {
         const info = facts.funcs[instance.func];
-        f.captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
-        try captures.appendSlice(arena, info.captures.items);
+        try Lowerer.captureGlobals(arena, f, &captures, info.captures.items, globals_read);
     }
     const runtime_types = try arena.alloc(ir.types.Desc, facts.table.descs.items.len);
     for (facts.table.descs.items, runtime_types) |desc, *out| out.* = switch (desc) {
@@ -362,6 +365,9 @@ const Lowerer = struct {
     active_default_return: ?*DefaultReturn = null,
     result_completion: ?u32 = null,
     frame_captures: ?*std.ArrayList(u32) = null,
+    /// Globals that defaults evaluated in the current function read. The
+    /// checker counts them for the function that declares the default.
+    default_captures: std.ArrayList(u32) = .empty,
     parallel_callbacks: std.ArrayList(ParallelCallback) = .empty,
     parallel_captures: ?*ParallelCaptures = null,
 
@@ -408,6 +414,7 @@ const Lowerer = struct {
         self.body.clearRetainingCapacity();
         self.slots.clearRetainingCapacity();
         self.slot_depths.clearRetainingCapacity();
+        self.default_captures = .empty;
         try self.slot_depths.appendNTimes(self.arena, ir.none, locals.len);
         self.loops = .empty;
         self.cleanup_depth = 0;
@@ -773,8 +780,7 @@ const Lowerer = struct {
             default.* = param.default != null;
             thunk.* = if (param.default) |value| blk: {
                 const function = try self.lowerDefault(info, value, ty);
-                self.functions.items[function].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
-                try captures.appendSlice(self.arena, info.captures.items);
+                try captureGlobals(self.arena, &self.functions.items[function], captures, info.captures.items, self.default_captures.items);
                 break :blk function;
             } else ir.none;
             rest.* = param.rest;
@@ -798,6 +804,18 @@ const Lowerer = struct {
         const index: u32 = @intCast(self.functions.items.len);
         try self.finish(info.name, if (info.decl.kind == .pure) .pure else .proc, 0, irType(ty));
         return index;
+    }
+
+    /// Gives `function` the globals it needs initialized when it is called,
+    /// then those that only the defaults it evaluates read.
+    fn captureGlobals(arena: std.mem.Allocator, function: *ir.Function, captures: *std.ArrayList(u32), required: []const u32, defaults: []const u32) error{OutOfMemory}!void {
+        const start = captures.items.len;
+        try captures.appendSlice(arena, required);
+        for (defaults) |g| if (std.mem.indexOfScalar(u32, captures.items[start..], g) == null) {
+            try captures.append(arena, g);
+            function.late_captures += 1;
+        };
+        function.captures = .{ .start = @intCast(start), .len = @intCast(captures.items.len - start) };
     }
 
     fn lowerDefaultFrame(self: *Lowerer, value: *const ast.Expr, ty: ir.Type, owner: ?u32, captures: *std.ArrayList(u32)) Error!u32 {
@@ -854,8 +872,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .ret, .a = destination });
             entrypoint.* = @intCast(self.functions.items.len);
             try self.finish(info.name, if (info.decl.kind == .proc) .proc else .pure, @intCast(arity), irType(instance.ret));
-            self.functions.items[entrypoint.*].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
-            try captures.appendSlice(self.arena, info.captures.items);
+            try captureGlobals(self.arena, &self.functions.items[entrypoint.*], captures, info.captures.items, self.default_captures.items);
         }
         entrypoints[entrypoints.len - 1] = function;
         const start = try self.list(entrypoints);
@@ -2936,6 +2953,7 @@ const Lowerer = struct {
             .global => |g| {
                 if (self.parallel_captures) |captures| try ParallelCaptures.append(&captures.globals, self.arena, g);
                 if (self.frame_captures) |captures| try ParallelCaptures.append(captures, self.arena, g);
+                if (self.default_depth != 0) try ParallelCaptures.append(&self.default_captures, self.arena, g);
                 const slot = try self.temp(irType(self.facts.globals.items[g]));
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;
