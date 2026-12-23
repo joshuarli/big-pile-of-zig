@@ -1,0 +1,45 @@
+.{
+    .name = .marionette,
+    .version = "0.13.0",
+    .fingerprint = 0x8afb77b114c43a8d, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .redis = .{
+            .url = "git+https://github.com/lalinsky/redis.zig#4879d5a6e6318fe8ec8b0f3df4e37239c0c3e78c",
+            .hash = "redis-0.0.1-4ByUEg4PAQAISkFxe7ml4L8wVbqp2CBu7oAcLiCglQkw",
+            .lazy = true,
+        },
+        .xitdb = .{
+            .url = "git+https://github.com/xit-vcs/xitdb#f8a85b68f02dcc60e91c545c5d1fb972735e01e9",
+            .hash = "xitdb-0.0.0-EEFkxq9uBgCyfXLWHyyb0OexcAow1aT1fx2GzPhOxhtN",
+            .lazy = true,
+        },
+        .mailbox = .{
+            .url = "git+https://github.com/g41797/mailbox#d30ff69f1fa0288e1a8cb96b24ae3b552739f490",
+            .hash = "mailbox-0.0.15-8ABL0kt8AADKxnp3BayHaNX3niZ0mR3lsHc1R4x6npnn",
+            .lazy = true,
+        },
+        .dusty = .{
+            .url = "git+https://github.com/lalinsky/dusty#6f7544f99ec2540e93b0e864d618f8b9f771a414",
+            .hash = "dusty-0.3.1-Qdw7RkH1IQBOa3m2yEhRHPW8J-q--UWYwobluQpxqM8q",
+            .lazy = true,
+        },
+        .pg = .{
+            .url = "git+https://github.com/karlseguin/pg.zig#d7832be453d4d34f6824c32eda6a256d0d50b79d",
+            .hash = "pg-0.0.0-Wp_7gbsXBwDeqybo2lMmbQTSzsice624Lew3SUYIK7lA",
+            .lazy = true,
+        },
+        .beanstalkz = .{
+            .url = "git+https://github.com/g41797/beanstalkz#d8ac61183d80b4cf0e15c52ab4edaea69cb3a56c",
+            .hash = "beanstalkz-0.0.0-SOgqEYSpAADT0GjkD1w3My31q54ZsVrw-Jd-6M_3sStA",
+            .lazy = true,
+        },
+    },
+    .paths = .{
+        "README.md",
+        "LICENSE",
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}
