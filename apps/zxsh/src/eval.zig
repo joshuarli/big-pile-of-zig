@@ -1299,6 +1299,8 @@ const ResultFailure = struct {
 const error_cause_depth_limit = 32;
 
 const TypedError = struct {
+    /// How many errors deep its fields go. Releasing and comparing recurse.
+    nesting: u8 = 0,
     refs: u32,
     family: ir.Type,
     variant: u32,
@@ -1724,6 +1726,30 @@ fn errorCarriesResource(typed: ?*TypedError, annotations: ?*FailureAnnotations) 
     if (typed) |payload| if (carriesResource(.{ .typed_error = payload })) return true;
     if (annotations) |notes| if (notes.cause) |cause| return carriesResource(cause);
     return false;
+}
+
+const max_error_nesting = 64;
+
+/// How many errors deep `value` goes, itself included.
+fn errorNesting(value: Slot) u8 {
+    switch (value) {
+        .typed_error => |typed| return typed.nesting + 1,
+        .result_fail => |failure| {
+            const inner = if (failure.typed) |typed| typed.nesting else if (failure.typed_payload) |payload| errorNesting(payload) else 0;
+            return inner + 1;
+        },
+        .result_ok => |ok| return if (ok) |payload| errorNesting(payload.value) else 0,
+        .list, .map, .set => |list| return deepest(list.items.items),
+        .record => |record| return deepest(record.values),
+        .tag => |tag| return if (tag.payload) |payload| deepest(payload.items.items) else 0,
+        else => return 0,
+    }
+}
+
+fn deepest(values: []const Slot) u8 {
+    var most: u8 = 0;
+    for (values) |value| most = @max(most, errorNesting(value));
+    return most;
 }
 
 fn carriesResource(value: Slot) bool {
@@ -3910,19 +3936,27 @@ const Machine = struct {
     fn typedErrorErrno(self: *const Machine, value: *const TypedError) ?i64 {
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         for (family.variants[value.variant].fields, 0..) |field, index| {
-            if (std.mem.eql(u8, field.name, "errno") and (field.ty == .int or field.ty == .uint)) return value.fields[index].int;
+            if (std.mem.eql(u8, field.name, "errno") and value.fields[index] == .int) return value.fields[index].int;
         }
         return null;
+    }
+
+    /// What an error's `.message` reads: its context-decorated message, its
+    /// message field when it holds text, or its name. The text is borrowed.
+    fn typedErrorMessage(self: *Machine, value: *const TypedError) Error!Str {
+        if (value.contextual_message) |text| return text;
+        const variant = self.p.types[@intFromEnum(value.family)].error_family.variants[value.variant];
+        for (variant.fields, value.fields) |field, payload| {
+            if (payload == .str and std.mem.eql(u8, field.name, "message")) return payload.str;
+        }
+        return .{ .bytes = if (value.process_kind) |kind| kind else try self.variantLabel(value), .obj = null };
     }
 
     fn typedErrorFailure(self: *Machine, value: *TypedError) Error!ResultFailure {
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         const variant = family.variants[value.variant];
         const label = try self.namedFailureLabel(value);
-        const message = if (value.contextual_message) |text| share(.{ .str = text }).str else if (@import("types.zig").streamErrorMessageField(variant)) |index|
-            share(value.fields[index]).str
-        else
-            Str{ .bytes = label, .obj = null };
+        const message = share(.{ .str = try self.typedErrorMessage(value) }).str;
         var facets: std.EnumSet(ir.ErrorFacet) = .empty;
         for (variant.facets) |name| if (ir.ErrorFacet.fromName(name)) |facet| {
             facets.insert(facet);
@@ -3934,8 +3968,7 @@ const Machine = struct {
     /// The typed error a failure holds, carrying the failure's cause and
     /// contexts, and its context-decorated message when it has contexts.
     fn annotatedTypedError(self: *Machine, typed: *TypedError, failure: *const ResultFailure) Error!*TypedError {
-        const variant = self.p.types[@intFromEnum(typed.family)].error_family.variants[typed.variant];
-        const plain = if (typed.contextual_message) |text| text.bytes else if (@import("types.zig").streamErrorMessageField(variant)) |index| typed.fields[index].str.bytes else try self.namedFailureLabel(typed);
+        const plain = (try self.typedErrorMessage(typed)).bytes;
         const decorated = failure.detail == .text and !std.mem.eql(u8, failure.detail.text.bytes, plain);
         if (typed.annotations == failure.annotations and !decorated) return share(.{ .typed_error = typed }).typed_error;
         const fields = try self.heap.alloc(Slot, typed.fields.len);
@@ -3946,13 +3979,12 @@ const Machine = struct {
         errdefer if (message) |value| self.release(.{ .str = value });
         const copy = try self.heap.create(TypedError);
         if (failure.annotations) |annotations| annotations.refs += 1;
-        copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = typed.process_kind, .annotations = failure.annotations };
+        copy.* = .{ .refs = 1, .nesting = typed.nesting, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = typed.process_kind, .annotations = failure.annotations };
         return copy;
     }
 
     fn namedFailureLabel(self: *Machine, value: *const TypedError) Error![]const u8 {
         if (value.process_kind) |kind| return kind;
-        const identity: ErrorVariantIdentity = .{ .family = value.family, .variant = value.variant };
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         const variant = family.variants[value.variant];
         for (variant.fields, value.fields) |field, payload| {
@@ -3960,6 +3992,13 @@ const Machine = struct {
                 return self.arena.dupe(u8, payload.str.bytes);
             }
         }
+        return self.variantLabel(value);
+    }
+
+    fn variantLabel(self: *Machine, value: *const TypedError) Error![]const u8 {
+        const identity: ErrorVariantIdentity = .{ .family = value.family, .variant = value.variant };
+        const family = self.p.types[@intFromEnum(value.family)].error_family;
+        const variant = family.variants[value.variant];
         if (self.named_failure_labels.get(identity)) |label| return label;
         const label = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
         try self.named_failure_labels.put(self.arena, identity, label);
@@ -4392,7 +4431,7 @@ const Machine = struct {
                 const annotations = if (typed.annotations) |notes| try self.transferAnnotations(notes, span) else null;
                 errdefer if (annotations) |notes| self.releaseAnnotations(notes);
                 const kind = if (typed.process_kind) |label| try self.arena.dupe(u8, label) else null;
-                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = kind, .annotations = annotations };
+                copy.* = .{ .refs = 1, .nesting = typed.nesting, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = kind, .annotations = annotations };
                 break :blk .{ .typed_error = copy };
             },
             .result_fail => |failure| blk: {
@@ -7790,7 +7829,7 @@ const Machine = struct {
         for (value.fields, fields) |field, *copy| copy.* = share(field);
         errdefer for (fields) |field| self.release(field);
         const replacement = try self.heap.create(TypedError);
-        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit, .process_span = value.process_span, .process_kind = value.process_kind };
+        replacement.* = .{ .refs = 1, .nesting = value.nesting, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit, .process_span = value.process_span, .process_kind = value.process_kind };
         self.release(.{ .typed_error = value });
         failure.typed = replacement;
         failure.rendered_trace = null;
@@ -10708,7 +10747,7 @@ const Machine = struct {
 
     fn socketAddresses(self: *Machine, scratch: std.mem.Allocator, operation: []const u8, host: []const u8, number: i64, span: u32) (Error || error{Failed})!SocketAddresses {
         const port = std.math.cast(u16, number) orelse
-            return self.propagate("invalid-argument", try std.fmt.allocPrint(self.arena, "{s} port {d} is not between 0 and 65535", .{ operation, number }), span);
+            return self.raise("invalid-argument", try std.fmt.allocPrint(self.arena, "{s} port {d} is not between 0 and 65535", .{ operation, number }), span);
         return switch (try Tcp.resolve(scratch, host, port)) {
             .addresses => |addresses| .{ .addresses = addresses },
             .failure => |message| .{ .answer = try self.netFailure(.{ .kind = "dns-lookup", .message = try std.fmt.allocPrint(scratch, "{s}: {s}", .{ operation, message }) }, span) },
@@ -10848,7 +10887,7 @@ const Machine = struct {
                 peer.upgrade(self.heap, scratch, files[0], files[1], deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
             },
             .tcp_recv => {
-                if (args.int(1) <= 0) return self.propagate("invalid-argument", "recv max_bytes must be positive", span);
+                if (args.int(1) <= 0) return self.raise("invalid-argument", "recv max_bytes must be positive", span);
                 const len: usize = @intCast(@min(args.int(1), 1 << 20));
                 const buffer = try scratch.alloc(u8, len);
                 const n = peer.recv(buffer, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
@@ -24867,11 +24906,17 @@ const Machine = struct {
                 },
                 .typed_error_new => {
                     const sources = self.operands(inst.b);
+                    var nesting: u8 = 0;
+                    for (sources) |source| nesting = @max(nesting, errorNesting(s[source]));
+                    if (nesting >= max_error_nesting) return self.fail(.{ .dynamic_unsupported = .{
+                        .message = std.fmt.comptimePrint("an error holding errors more than {d} deep is not supported by zxsh yet", .{max_error_nesting}),
+                        .span = inst.span,
+                    } });
                     const value = try self.heap.create(TypedError);
                     errdefer self.heap.destroy(value);
                     const fields = try self.heap.alloc(Slot, sources.len);
                     for (sources, fields) |source, *field| field.* = share(s[source]);
-                    value.* = .{ .refs = 1, .family = self.p.slot_types[f.slots.start + inst.a], .variant = inst.c, .fields = fields };
+                    value.* = .{ .refs = 1, .nesting = nesting, .family = self.p.slot_types[f.slots.start + inst.a], .variant = inst.c, .fields = fields };
                     self.store(&s[inst.a], .{ .typed_error = value });
                 },
                 .result_error => {
@@ -24932,13 +24977,7 @@ const Machine = struct {
                     const source = s[inst.b];
                     if (source == .typed_error) {
                         const value = source.typed_error;
-                        const family = self.p.types[@intFromEnum(value.family)].error_family;
-                        const variant = family.variants[value.variant];
-                        const message = if (value.contextual_message) |text| share(.{ .str = text }) else if (@import("types.zig").streamErrorMessageField(variant)) |index|
-                            share(value.fields[index])
-                        else
-                            Slot{ .str = .{ .bytes = try self.namedFailureLabel(value), .obj = null } };
-                        self.store(&s[inst.a], message);
+                        self.store(&s[inst.a], share(.{ .str = try self.typedErrorMessage(value) }));
                     } else {
                         const failure = source.result_fail;
                         const message = try failure.detail.display(self.arena);
@@ -30735,7 +30774,10 @@ const Machine = struct {
                 } else if (e.typed) |typed| {
                     const family = self.p.types[@intFromEnum(typed.family)].error_family;
                     const variant = family.variants[typed.variant];
-                    if (typed.contextual_message == null and @import("types.zig").streamErrorMessageField(variant) == null and std.mem.eql(u8, message, e.kindName()))
+                    const named = for (variant.fields, typed.fields) |field, payload| {
+                        if (payload == .str and std.mem.eql(u8, field.name, "message")) break true;
+                    } else false;
+                    if (typed.contextual_message == null and !named and std.mem.eql(u8, message, e.kindName()))
                         try w.print("err: {s}\nexecutable: {s}\nat ", .{ e.kindName(), self.host.executable })
                     else
                         try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), message, self.host.executable });

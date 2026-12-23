@@ -935,7 +935,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
     if (f.worker_slots != null and ir.escapesWorker(inst)) return "a worker propagates control out of its callback";
     if (writes(inst)) |destination| {
         if (s.typeOf(destination)) |ty| if (s.table().desc(ty) == .nonempty) switch (inst.op) {
-            .list_new, .list_set, .list_nonempty, .copy, .load_global, .call, .field_get, .list_get, .list_index, .list_place_get, .result_value, .result_unwrap, .unwrap, .list_concat, .list_shuffle, .list_sort, .any_require, .map_get, .map_index => {},
+            .list_new, .list_set, .list_nonempty, .copy, .load_global, .call, .field_get, .error_field, .list_get, .list_index, .list_place_get, .result_value, .result_unwrap, .unwrap, .list_concat, .list_shuffle, .list_sort, .any_require, .map_get, .map_index => {},
             else => return "an operation cannot establish a NonEmpty value",
         };
     }

@@ -266,13 +266,15 @@ fn drain(fd: i32, server: *Server, deadline: Deadline) Error!void {
 fn advance(fd: i32, server: *Server, deadline: Deadline) Error!Server.Event {
     while (true) {
         try drain(fd, server, deadline);
-        const event = server.next() catch |err| return if (err == error.UnexpectedEof) error.PeerLeft else error.Tls;
+        const event = server.next() catch return error.Tls;
         switch (event) {
             .need_input => {
                 const buffer = server.receiveBuffer();
                 if (buffer.len == 0) return error.Tls;
                 const n = try read(fd, buffer, deadline);
-                if (n == 0) server.endInput() else server.received(n);
+                // A peer that left without a notice may still read what is sent.
+                if (n == 0) return error.PeerLeft;
+                server.received(n);
             },
             .progress, .need_output, .key_update => continue,
             .issue_ticket, .need_overflow_buffer, .early_data => return error.Tls,

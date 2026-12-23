@@ -5001,7 +5001,7 @@ const Lowerer = struct {
                     break :blk try self.list(&.{message});
                 } else try self.errorPayload(variant, payload.args, payload.named, self.facts.call_plans.get(e.id));
                 const dst = try self.temp(family_type);
-                try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
+                try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id], .span = try self.span(e.span) });
                 return dst;
             },
             .int => |v| {
@@ -5689,7 +5689,7 @@ const Lowerer = struct {
                         break :blk try self.list(&.{message});
                     } else try self.errorPayload(variant, m.args, m.named, self.facts.call_plans.get(e.id));
                     const dst = try self.temp(family_type);
-                    try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
+                    try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id], .span = try self.span(e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_read_prefix) {

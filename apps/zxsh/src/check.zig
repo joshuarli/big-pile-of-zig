@@ -12228,7 +12228,7 @@ const Checker = struct {
         const operand = unparen(value);
         if (operand.kind != .@"try" or !self.facts.plain_propagations.contains(operand.id)) return false;
         const inner = operand.kind.@"try";
-        if (inner.kind != .method or !infallibleMethod(inner.kind.method)) return false;
+        if (inner.kind != .method or (!infallibleMethod(inner.kind.method) and !std.mem.eql(u8, inner.kind.method.name, "collect"))) return false;
         const context = if (self.isResultType(want)) want else try self.facts.table.result(self.arena, want);
         try self.mismatch(inner.span, context, self.facts.types[inner.id]);
         return true;
@@ -13893,6 +13893,7 @@ const Checker = struct {
             return;
         }
         if (value.kind == .list or unparen(value).kind == .collect) self.list_expected = target_ty;
+        if (op == .set or op == .add) self.expectSum(value, target_ty);
         const value_kind = unparen(value).kind;
         const held = self.facts.table.view().present(target_ty);
         const enum_value = self.facts.table.desc(held) == .enumeration and switch (value_kind) {
@@ -17986,6 +17987,7 @@ const Checker = struct {
             if (optional_uint) try self.facts.uint_list_inputs.put(self.arena, e.id, (try self.listOf(try self.facts.table.optional(self.arena, .int))).?);
             for (items, 0..) |item, index| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
+                self.expectSum(item, want);
                 if (item.kind == .variant or item.kind == .variant_payload) self.variant_expected = want;
                 const want_result = self.facts.table.desc(want) == .result or self.facts.table.desc(want) == .typed_result;
                 const actual = if ((want == .pure_handle or self.facts.table.desc(want) == .callable) and item.kind != .spread) blk: {
@@ -23518,6 +23520,16 @@ const Checker = struct {
             !self.facts.table.isOpen(resolved) and self.facts.table.view().fallbackPayload(resolved) == null;
     }
 
+    /// Whether `?` follows a method that cannot fail on a parameter whose type
+    /// is still open, where XSH's own inference expects a Result.
+    fn unsettledPlainMethod(self: *Checker, method: anytype) bool {
+        if (std.mem.eql(u8, method.name, "len") or (!infallibleMethod(method) and !std.mem.eql(u8, method.name, "collect"))) return false;
+        const receiver = unparen(method.receiver);
+        if (receiver.kind != .name) return false;
+        const binding = self.lookup(receiver.kind.name) orelse return false;
+        return self.facts.table.desc(self.solver.resolve(binding.ty)) == .variable;
+    }
+
     /// A method that cannot fail. `?` after it keeps the value.
     fn isPlainMethod(self: *Checker, inner: *const ast.Expr, ty: Type) bool {
         if (!self.plainPostfixOperand(ty)) return false;
@@ -23577,6 +23589,7 @@ const Checker = struct {
             },
             else => {},
         };
+        if (operand.kind == .method and self.unsettledPlainMethod(operand.kind.method)) return self.unsupportedTypeExpr(e, "`?` after this method on an inferred type");
         if (self.ctx.in_recovery and self.ctx.parallel_worker) {
             if (!self.ctx.in_defer and self.ctx.in_pipeline and (inner.kind == .call or inner.kind == .name)) {
                 const ty = try self.checkExpr(inner);
@@ -23831,6 +23844,7 @@ const Checker = struct {
         const ty = try self.methodType(inner, inner.kind.method, !infallible, expected);
         self.facts.types[inner.id] = ty;
         if (infallible and !guarded_chain and self.facts.table.view().isOptional(ty)) {
+            if (e.guarded_method_span != null) return self.unsupportedTypeExpr(e, "`?.` after this method on an optional value");
             try self.rejectTryOnPlainValue(e.span, ty, inner, true);
             return .poison;
         }
@@ -24499,7 +24513,7 @@ const Checker = struct {
             (view.isRecord(ty) and (recordBlockMatches(branch.then, view, ty) or
                 (if (branch.otherwise) |other| recordBlockMatches(other, view, ty) else false) or (if (branch.otherwise) |other| spreadBlockTail(branch.then) and spreadBlockTail(other) else false))) or
             requiresTarget(branch.then) or (if (branch.otherwise) |other| requiresTarget(other) else false) or
-            (view.isOptional(ty) and self.isList(view.present(ty))) or
+            (self.isList(view.present(ty)) and !self.facts.table.isOpen(ty)) or
             ((branch.pattern == .present or branch.pattern == .ok) and view.isOptional(ty) and view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
         const matched = blk: {
             try self.pushScope();
@@ -25009,7 +25023,7 @@ const Checker = struct {
                 return self.checkOperand(operand);
             },
             .binary => self.expectSum(value, list),
-            .if_expr, .if_let_expr => return self.checkOperandExpected(operand, list),
+            .if_expr, .if_let_expr, .scalar_match => return self.checkOperandExpected(operand, list),
             else => {},
         }
         return self.checkOperand(operand);
