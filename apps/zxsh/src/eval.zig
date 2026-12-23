@@ -12919,7 +12919,7 @@ const Machine = struct {
                 try self.unixFakeLog(fake, "set_hostname", &.{.{ .name = "hostname", .value = .{ .text = args.get(0).?.str.bytes } }}, span);
                 return try self.successValue(.unit);
             },
-            .unix_uptime_seconds, .unix_daemon_start, .unix_poll_fds, .unix_signal_setup, .unix_take_signals, .unix_kill_all => {
+            .unix_uptime_seconds, .unix_daemon_start, .unix_connect_stream, .unix_poll_fds, .unix_signal_setup, .unix_take_signals, .unix_kill_all => {
                 if (fake.replay != null)
                     return try self.failureValue("this unix entry is not covered by the replay and would reach the host", "unix-fake-replay", span);
                 return null;
@@ -14852,6 +14852,73 @@ const Machine = struct {
         return null;
     }
 
+    /// The descriptor is nonblocking and close-on-exec, and belongs to the
+    /// script. A listener with a full backlog refuses with `EAGAIN` on Linux
+    /// instead of queueing the connection, so that is retried.
+    fn connectUnixStream(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const kind = "unix-connect-stream";
+        const path = try self.hostPath(scratch, args.path(0));
+        var address: std.c.sockaddr.un = .{ .path = @splat(0) };
+        if (path.len > address.path.len) return self.hostFailure(kind, null, .NAMETOOLONG, span);
+        @memcpy(address.path[0..path.len], path);
+        const io = self.host.io;
+        const started = std.Io.Clock.Timestamp.now(io, .awake);
+        const duration: i96 = @as(i96, args.get(1).?.duration) * std.time.ns_per_ms;
+        while (true) {
+            try self.checkInputWait();
+            const fd = std.c.socket(std.c.AF.UNIX, std.c.SOCK.STREAM, 0);
+            if (fd < 0) return self.hostFailure(kind, null, std.c.errno(fd), span);
+            var kept = false;
+            defer if (!kept) {
+                _ = std.c.close(fd);
+            };
+            const flags = std.c.fcntl(fd, std.c.F.GETFL);
+            const nonblocking: c_int = @bitCast(std.c.O{ .NONBLOCK = true });
+            if (flags < 0 or std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)) < 0 or std.c.fcntl(fd, std.c.F.SETFL, flags | nonblocking) < 0)
+                return self.hostFailure(kind, null, std.c.errno(@as(c_int, -1)), span);
+            switch (std.c.errno(std.c.connect(fd, @ptrCast(&address), @sizeOf(std.c.sockaddr.un)))) {
+                .SUCCESS => {
+                    kept = true;
+                    return self.successValue(.{ .int = fd });
+                },
+                .INPROGRESS, .INTR => while (true) {
+                    try self.checkInputWait();
+                    const left = duration - started.durationTo(.now(io, .awake)).raw.nanoseconds;
+                    var pending: std.c.pollfd = .{ .fd = fd, .events = std.c.POLL.OUT, .revents = 0 };
+                    switch (std.c.errno(std.c.poll(@ptrCast(&pending), 1, pollSlice(left)))) {
+                        .SUCCESS => {},
+                        .INTR => continue,
+                        else => |code| return self.hostFailure(kind, null, code, span),
+                    }
+                    if (pending.revents != 0) {
+                        var code: c_int = 0;
+                        var size: std.c.socklen_t = @sizeOf(c_int);
+                        const read = std.c.errno(std.c.getsockopt(fd, std.c.SOL.SOCKET, std.c.SO.ERROR, &code, &size));
+                        if (read != .SUCCESS) return self.hostFailure(kind, null, read, span);
+                        if (code != 0) return self.hostFailure(kind, null, @enumFromInt(code), span);
+                        kept = true;
+                        return self.successValue(.{ .int = fd });
+                    }
+                    if (left <= 0) return self.failureValue("unix.connect_stream timed out", "timeout", span);
+                },
+                .AGAIN => {
+                    const left = duration - started.durationTo(.now(io, .awake)).raw.nanoseconds;
+                    if (left <= 0) return self.failureValue("unix.connect_stream timed out", "timeout", span);
+                    var none: [0]std.c.pollfd = .{};
+                    _ = std.c.poll(&none, 0, pollSlice(left));
+                },
+                else => |code| return self.hostFailure(kind, null, code, span),
+            }
+        }
+    }
+
+    /// At most 10 ms of a wait, in whole milliseconds rounded up, so that
+    /// signals and deadlines are seen in between.
+    fn pollSlice(left: i96) c_int {
+        const slice = @min(10 * std.time.ns_per_ms, @max(0, left));
+        return @intCast(@divTrunc(slice + std.time.ns_per_ms - 1, std.time.ns_per_ms));
+    }
+
     fn pollDescriptors(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         const poll = @import("sys").unix.poll;
         const kind = "unix-poll-fds";
@@ -14884,9 +14951,7 @@ const Machine = struct {
         while (true) {
             try self.checkInputWait();
             const elapsed = started.durationTo(.now(self.host.io, .awake)).raw.nanoseconds;
-            const left = @min(10 * std.time.ns_per_ms, @max(0, duration - elapsed));
-            const slice: c_int = @intCast(@divTrunc(left + std.time.ns_per_ms - 1, std.time.ns_per_ms));
-            const code = std.c.errno(std.c.poll(fds.ptr, @intCast(fds.len), slice));
+            const code = std.c.errno(std.c.poll(fds.ptr, @intCast(fds.len), pollSlice(duration - elapsed)));
             if (code == .INTR) continue;
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
             var ready = false;
@@ -16376,6 +16441,7 @@ const Machine = struct {
                 return self.successValue(share(.{ .list = list }));
             },
             .unix_poll_fds => return self.pollDescriptors(scratch, args, result_type, span),
+            .unix_connect_stream => return self.connectUnixStream(scratch, args, span),
             .unix_poll_fd => return self.pollDescriptor(scratch, args, span),
             .unix_open_pty, .unix_window_size, .unix_set_window_size, .unix_ttyname, .unix_controlling_tty, .unix_foreground_group, .unix_set_foreground_group, .unix_tty_session, .unix_tty_table, .unix_tty_mode, .unix_set_tty_attrs => return self.unixTerminal(scratch, call, args, result_type, span),
             .unix_cpu_features, .unix_fadvise, .unix_load_average, .unix_uptime_seconds, .unix_read_utmp, .unix_set_hostname, .unix_set_uid, .unix_set_gid, .unix_set_groups, .unix_set_resuid, .unix_set_resgid, .unix_set_credentials, .unix_duplicate_fd, .unix_set_fd_flags => return self.unixHostState(scratch, call, args, result_type, span),
@@ -25402,29 +25468,14 @@ const Machine = struct {
                             const result = try self.newList(&.{items[start..end]}, 0);
                             self.store(&s[inst.a], .{ .list = result });
                         },
-                        .str, .bytes => |text| {
-                            const is_text = value == .str;
-                            var count: usize = 0;
-                            if (is_text) {
-                                for (text.bytes) |byte| if (byte & 0xc0 != 0x80) { count += 1; };
-                            } else count = text.bytes.len;
-                            const start = if (start_offset) |offset| sliceOffset(count, offset) else 0;
-                            const end = @max(start, if (end_offset) |offset| sliceOffset(count, offset) else count);
-                            var byte_start = start;
-                            var byte_end = end;
-                            if (is_text) {
-                                byte_start = 0;
-                                var position: usize = 0;
-                                while (position < start) : (position += 1) {
-                                    byte_start += std.unicode.utf8ByteSequenceLength(text.bytes[byte_start]) catch unreachable;
-                                }
-                                byte_end = byte_start;
-                                while (position < end) : (position += 1) {
-                                    byte_end += std.unicode.utf8ByteSequenceLength(text.bytes[byte_end]) catch unreachable;
-                                }
-                            }
-                            const result: Str = .{ .bytes = text.bytes[byte_start..byte_end], .obj = if (is_text) share(value).str.obj else share(value).bytes.obj };
-                            self.store(&s[inst.a], if (is_text) .{ .str = result } else .{ .bytes = result });
+                        .str => |text| {
+                            const range = textRange(text.bytes, start_offset, end_offset);
+                            self.store(&s[inst.a], .{ .str = .{ .bytes = text.bytes[range[0]..range[1]], .obj = share(value).str.obj } });
+                        },
+                        .bytes => |bytes| {
+                            const start = if (start_offset) |offset| sliceOffset(bytes.bytes.len, offset) else 0;
+                            const end = @max(start, if (end_offset) |offset| sliceOffset(bytes.bytes.len, offset) else bytes.bytes.len);
+                            self.store(&s[inst.a], .{ .bytes = .{ .bytes = bytes.bytes[start..end], .obj = share(value).bytes.obj } });
                         },
                         else => unreachable,
                     }
@@ -30690,6 +30741,43 @@ fn sliceOffset(length: usize, offset: i64) usize {
     if (offset >= 0) return @intCast(@min(@as(u64, @intCast(offset)), length));
     const magnitude: u64 = @intCast(-(@as(i128, offset)));
     return if (magnitude >= length) 0 else length - @as(usize, @intCast(magnitude));
+}
+
+/// The bytes that `text[start..end]` selects by characters. An offset past either end stops there, a
+/// negative one counts from the end, and an end before the start selects nothing. A loop that takes
+/// one character at a time asks this for every character, so it reads no more text than it needs.
+fn textRange(text: []const u8, start: ?i64, end: ?i64) [2]usize {
+    const from = textOffset(text, start orelse 0);
+    const last = end orelse return .{ from, text.len };
+    const first = start orelse 0;
+    if (first < 0 or last < 0) return .{ from, @max(from, textOffset(text, last)) };
+    if (last <= first) return .{ from, from };
+    return .{ from, from + source_mod.scalarOffset(text[from..], @intCast(last - first)) };
+}
+
+fn textOffset(text: []const u8, offset: i64) usize {
+    if (offset >= 0) return source_mod.scalarOffset(text, @intCast(offset));
+    return source_mod.scalarOffsetFromEnd(text, @intCast(@abs(offset)));
+}
+
+test "text slices select the characters their clamped offsets name" {
+    const texts = [_][]const u8{ "", "a", "plain", "é", "aéb漢c🦎d", "🦎🦎", "a line of plain text longer than a vector, then é漢🦎 and more plain text after them" };
+    const least = std.math.minInt(i64);
+    const most = std.math.maxInt(i64);
+    const offsets = [_]?i64{ null, 0, 1, 2, 3, 5, 7, 40, 60, 90, most - 1, most, -1, -2, -3, -7, -40, -90, least + 1, least };
+    for (texts) |text| {
+        const count = source_mod.scalarCount(text);
+        for (offsets) |start| for (offsets) |end| {
+            const first = if (start) |offset| sliceOffset(count, offset) else 0;
+            const last = @max(first, if (end) |offset| sliceOffset(count, offset) else count);
+            var position: usize = 0;
+            var from: usize = 0;
+            while (position < first) : (position += 1) from += try std.unicode.utf8ByteSequenceLength(text[from]);
+            var to = from;
+            while (position < last) : (position += 1) to += try std.unicode.utf8ByteSequenceLength(text[to]);
+            try std.testing.expectEqual([2]usize{ from, to }, textRange(text, start, end));
+        };
+    }
 }
 
 fn textBoundary(text: []const u8, offset: usize) bool {

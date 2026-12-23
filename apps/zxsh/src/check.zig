@@ -1005,7 +1005,7 @@ pub const Facts = struct {
     /// How each call with named or defaulted arguments fills its
     /// parameters, by call expression id.
     call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
-    default_locals: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    default_locals: std.AutoHashMapUnmanaged(u32, DefaultLocals) = .empty,
     /// Constant defaults whose physical value needs validation at argument binding.
     prepared_uint_defaults: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     expanded_calls: std.AutoHashMapUnmanaged(u32, []const *ast.Expr) = .empty,
@@ -1580,6 +1580,10 @@ const implicit_retry_error = "a call with an implicit error in a retry attempt";
 pub const RetryVariant = struct { family: Type, variant: u32 };
 
 pub const RetrySelection = struct { variants: []const RetryVariant = &.{}, facets: []const []const u8 = &.{} };
+
+/// Locals of `func` that checking a parameter default made. With `items`, they
+/// are all item names of comprehensions.
+pub const DefaultLocals = struct { func: u32, start: u32, count: u32, items: bool };
 
 const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null, loop_depth: u32 = 0, expected_item: ?Type = null, expected_result: ?Type = null };
 const ValueLoop = struct { ty: ?Type = null };
@@ -6497,7 +6501,7 @@ const Checker = struct {
                     const locals_before = info.locals.items.len;
                     const actual = if (empty) .poison else try self.checkExpr(default);
                     if (info.locals.items.len != locals_before and func.kind != .stream) {
-                        if (func.exported or func.cli) try self.unsupported(default.span, "local bindings in this parameter default") else try self.facts.default_locals.put(self.arena, default.id, {});
+                        try self.noteDefaultLocals(index, default, locals_before);
                     }
                     var effect_phase: ?u8 = null;
                     for (self.diags.items.items[before..]) |diagnostic| {
@@ -6561,7 +6565,7 @@ const Checker = struct {
                 try self.checkUintArgAs(default, ty);
                 if (!func.cli) try self.prepareUnsignedDefault(default, ty);
                 if (info.locals.items.len != locals_before and func.kind != .stream) {
-                    if (func.exported or func.cli) try self.unsupported(default.span, "local bindings in this parameter default") else try self.facts.default_locals.put(self.arena, default.id, {});
+                    try self.noteDefaultLocals(index, default, locals_before);
                 }
                 if (func.cli) try self.noteCliDefault(default);
             }
@@ -8786,6 +8790,13 @@ const Checker = struct {
                         resolved = .any;
                     }
                     self.facts.types[f.iterable.id] = try self.solver.substitute(self.facts.types[f.iterable.id], &.{}, &.{});
+                    // Only a function settles the types of its expressions afterwards.
+                    if (self.ctx.func == null or self.ctx.in_default) {
+                        const locals = if (self.ctx.func) |function| &self.facts.funcs[function].locals else &self.facts.entry_locals;
+                        for ([_][]Type{ self.facts.types, locals.items }) |list| for (list) |*ty| {
+                            if (self.facts.table.isOpen(ty.*)) ty.* = try self.solver.substitute(ty.*, &.{}, &.{});
+                        };
+                    }
                     if (binding_ref) |ref| switch (ref) {
                         .local => |slot| {
                             const locals = if (self.ctx.func) |function| &self.facts.funcs[function].locals else &self.facts.entry_locals;
@@ -9980,8 +9991,16 @@ const Checker = struct {
             }
             arm_type.* = if (completion_item != null or (typed_arms and !divergingArm(arm.value)))
                 try self.checkMatchArm(arm.value, expected, completion_item, false)
-            else
-                try self.checkExprExpected(arm.value, expected orelse try self.resultArmExpectation(match.arms, arm_types[0..index]));
+            else if (self.armMap(arm.value, expected orelse if (index == 1) arm_types[0] else null)) |map| map: {
+                try self.checkArgAs(arm.value, map);
+                break :map map;
+            } else list: {
+                const context = expected orelse if (index == 1 and arm.value.kind == .list and arm.value.kind.list.len == 0) arm_types[0] else null;
+                if (arm.value.kind == .list) if (context) |ty| if (self.isList(ty)) {
+                    self.list_expected = ty;
+                };
+                break :list try self.checkExprExpected(arm.value, expected orelse try self.resultArmExpectation(match.arms, arm_types[0..index]));
+            };
         }
         try self.facts.result_value_bindings.put(self.arena, expression, bindings);
         const first_diverges = divergingArm(match.arms[0].value);
@@ -10011,9 +10030,8 @@ const Checker = struct {
             }
             return ty;
         }
-        const types_view = self.facts.table.view();
-        if (first == .null and second != .null and second != .unit and !types_view.isOptional(second)) return self.facts.table.optional(self.arena, second);
-        if (second == .null and first != .null and first != .unit and !types_view.isOptional(first)) return self.facts.table.optional(self.arena, first);
+        if (first == .null and second != .any and second != .unit) return self.facts.table.optional(self.arena, second);
+        if (second == .null and first != .any and first != .unit) return self.facts.table.optional(self.arena, first);
         if (self.facts.table.isOpen(first) or self.facts.table.isOpen(second)) {
             try self.unifyTypes(first, second, second_span);
             return self.solver.substitute(first, &.{}, &.{});
@@ -10025,6 +10043,21 @@ const Checker = struct {
         if (self.facts.table.assignable(first, second)) return second;
         try self.mismatch(second_span, first, second);
         return first;
+    }
+
+    /// The Map a record literal in a match arm is read as, if it is one.
+    fn armMap(self: *Checker, value: *const ast.Expr, context: ?Type) ?Type {
+        if (value.kind != .record) return null;
+        const map = context orelse return null;
+        return if (self.facts.table.desc(map) == .map) map else null;
+    }
+
+    fn noteDefaultLocals(self: *Checker, index: u32, default: *const ast.Expr, start: usize) error{OutOfMemory}!void {
+        const info = &self.facts.funcs[index];
+        const count = info.locals.items.len - start;
+        const items = comprehensionItems(default) == count;
+        if (info.decl.cli or (info.decl.exported and !items)) return self.unsupported(default.span, "local bindings in this parameter default");
+        try self.facts.default_locals.put(self.arena, default.id, .{ .func = index, .start = @intCast(start), .count = @intCast(count), .items = items });
     }
 
     fn rejectNonResultConstructor(self: *Checker, span: Span) error{OutOfMemory}!void {
@@ -20759,9 +20792,12 @@ const Checker = struct {
                 break :blk (try self.facts.table.record(self.arena, &.{ .{ .name = "name", .ty = .str }, .{ .name = "number", .ty = .int } })).?;
             },
             .process_wait_timeout => blk: {
-                if (m.args.len != 2 or m.named.len != 0) return self.unsupportedTypeExpr(e, what);
-                try self.checkArgAs(m.args[0], try self.facts.table.list(self.arena, .process_handle));
-                try self.checkArgAs(m.args[1], .duration);
+                if (m.args.len + m.named.len != 2) return self.unsupportedTypeExpr(e, what);
+                for (m.named, m.args.len..) |arg, position| {
+                    if (!std.mem.eql(u8, arg.name, if (position == 0) "handles" else "timeout")) return self.unsupportedTypeExpr(e, what);
+                }
+                try self.checkArgAs(if (m.args.len > 0) m.args[0] else m.named[0].value, try self.facts.table.list(self.arena, .process_handle));
+                try self.checkArgAs(if (m.args.len > 1) m.args[1] else m.named[m.named.len - 1].value, .duration);
                 const finished = (try self.facts.table.record(self.arena, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } })).?;
                 break :blk try self.facts.table.optional(self.arena, finished);
             },
@@ -32128,7 +32164,62 @@ fn hasUnitAlternative(stmt: *const ast.Stmt) bool {
         !diverges(branch.then) and !diverges(alternative.block);
 }
 
+/// How many item names the comprehensions of an expression bind, or null if
+/// it holds a form that could bind a name another way.
+fn comprehensionItems(value: *const ast.Expr) ?usize {
+    var count: usize = 0;
+    switch (value.kind) {
+        .int, .uint, .float, .duration, .string, .path, .bytes, .boolean, .null, .name => {},
+        .paren, .@"try" => |inner| return comprehensionItems(inner),
+        .unary => |unary| return comprehensionItems(unary.operand),
+        .binary => |binary| {
+            count += comprehensionItems(binary.lhs) orelse return null;
+            count += comprehensionItems(binary.rhs) orelse return null;
+        },
+        .field => |field| return comprehensionItems(field.target),
+        .fstring => |parts| for (parts) |part| switch (part) {
+            .text, .dollar_name, .pad => {},
+            .expr => |inner| count += comprehensionItems(inner) orelse return null,
+        },
+        .list => |items| for (items) |item| {
+            count += comprehensionItems(item) orelse return null;
+        },
+        inline .call, .method => |call, tag| {
+            if (tag == .method) count += comprehensionItems(call.receiver) orelse return null;
+            for (call.args) |arg| count += comprehensionItems(arg) orelse return null;
+            for (call.named) |arg| count += comprehensionItems(arg.value) orelse return null;
+        },
+        .collect => |body| {
+            if (!body.comprehension) return null;
+            var block = body;
+            while (true) {
+                if (block.stmts.len != 1) return null;
+                switch (block.stmts[0].kind) {
+                    .@"for" => |loop| {
+                        if (loop.binding != .name) return null;
+                        count += 1 + (comprehensionItems(loop.iterable) orelse return null);
+                        block = loop.body;
+                    },
+                    .@"if" => |filter| {
+                        count += comprehensionItems(filter.cond) orelse return null;
+                        block = filter.then;
+                    },
+                    .yield => |yielded| return count + (comprehensionItems(yielded.value) orelse return null),
+                    else => return null,
+                }
+            }
+        },
+        else => return null,
+    }
+    return count;
+}
+
 fn resultArmHasValue(arm: *const ast.Stmt) bool {
+    if (arm.kind == .result_match) {
+        const match = arm.kind.result_match;
+        return match.value_form != null and (resultArmHasValue(match.success) or resultArmHasValue(match.failure));
+    }
+    if (arm.kind == .@"if") return isValueIf(arm);
     if (arm.kind != .expr) return false;
     const expression = unparen(arm.kind.expr);
     return expression.kind != .block or endsInValue(expression.kind.block);

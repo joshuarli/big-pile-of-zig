@@ -767,11 +767,11 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isErrorField(self: Self, ty: Type) bool {
-        if (ty.isScalar() or ty.isOwnedHandle()) return true;
+        if (ty.isScalar() or ty.isOwnedHandle() or ty == .process_status or ty == .any) return true;
         return switch (self.desc(ty)) {
             .error_family => |family| isProcessErrorFamily(family),
             .enumeration => true,
-            .optional => |inner| inner == .process_status or self.desc(inner) == .enumeration or self.isErrorData(inner),
+            .optional => |inner| self.desc(inner) == .enumeration or self.isErrorData(inner),
             .record, .list, .nonempty => self.isErrorData(ty),
             .map => |map| map.key == .str and (map.value == .any or self.isErrorData(map.value)),
             else => false,
@@ -779,7 +779,7 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isErrorData(self: Self, ty: Type) bool {
-        if (self.integerBase(ty).isScalar()) return true;
+        if (self.integerBase(ty).isScalar() or ty == .process_status) return true;
         return switch (self.desc(ty)) {
             .optional, .list, .nonempty => |inner| self.isErrorData(inner),
             .record => |fields| for (fields) |part| {

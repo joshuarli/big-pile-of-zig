@@ -775,6 +775,9 @@ and 8,192 items) and nothing is live at the end.
   A record pattern after `is` cannot bind names.
   A two-arm Result match expression evaluates its subject once and returns
   the value of its selected arm. Both arms can bind or discard the payload.
+  An arm can be another value-producing match or `if`. An arm that is `null`
+  makes the value Optional. A Map or List literal in an arm takes the
+  expected type, or the type of the arm before it.
   A match expression can name a variant, bind its fields and test named
   fields against Int, Str or Bool literals. A different variant or field
   value takes the `else` arm. `if let Ok(name) = result` binds the success
