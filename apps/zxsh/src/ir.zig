@@ -138,6 +138,13 @@ pub const Op = enum(u16) {
     /// a = parameter slot, b = target when supplied, c = target when omitted.
     stream_default,
     stream_own,
+    /// Starts hashing what a stream yields: a = cursor, b = algorithm,
+    /// c = length in bits or none. The cursor carries the state.
+    digest_begin,
+    /// a = cursor, b = chunk
+    digest_update,
+    /// a = dst (`Digest`), b = cursor
+    digest_end,
     stream_next,
     list_to_queue,
     stream_push,

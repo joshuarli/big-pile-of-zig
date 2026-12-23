@@ -1280,9 +1280,17 @@ const TypedError = struct {
     /// takes it out of an `Err` so a later `Err(value)` restores them.
     annotations: ?*FailureAnnotations = null,
 };
+/// One regular file below a retained root, read as its stream is pulled.
+const FileChunks = struct {
+    fd: std.posix.fd_t,
+    buffer: [65536]u8 = undefined,
+};
+
 const StreamCursor = struct {
     refs: u32,
     origin: u32,
+    /// What `hash.digest_stream` has hashed so far, while it pulls.
+    digest: ?*Machine.NamedDigest = null,
     /// Intrusive worklist link, used only once the last reference is released.
     release_next: ?*StreamCursor = null,
     remaining: ?u64 = null,
@@ -1295,9 +1303,11 @@ const StreamCursor = struct {
             pc: u32 = 0,
             delegated: bool = false,
             cleanups: std.ArrayList(Cleanup) = .empty,
-            recovery: ?Recovery = null,
+            /// The `try`s around the `yield` that suspended it, innermost first.
+            recoveries: std.ArrayList(Recovery) = .empty,
         },
         file_lines: *FileLines,
+        file_chunks: *FileChunks,
         process_lines: *ProcessLines,
         threads: *ThreadStream,
         directory: *DirectoryEntries,
@@ -3338,6 +3348,7 @@ const Machine = struct {
                         else => self.releaseCleanup(cleanup),
                     };
                     producer.cleanups.deinit(self.heap);
+                    producer.recoveries.deinit(self.heap);
                     for (producer.slots) |slot| switch (slot) {
                         .stream => |child| enqueueReleasedStream(&pending, child),
                         else => self.release(slot),
@@ -3347,6 +3358,10 @@ const Machine = struct {
                 .file_lines => |lines| {
                     self.closeFileLines(stream);
                     self.heap.destroy(lines);
+                },
+                .file_chunks => |chunks| {
+                    self.closeFileChunks(stream);
+                    self.heap.destroy(chunks);
                 },
                 .process_lines => |lines| {
                     self.closeProcessLines(stream);
@@ -3379,6 +3394,7 @@ const Machine = struct {
                 },
                 .range, .foreign => {},
             }
+            if (stream.digest) |digest| self.heap.destroy(digest);
             self.heap.destroy(stream);
         }
     }
@@ -7161,14 +7177,43 @@ const Machine = struct {
         self.cleanups.appendAssumeCapacity(.{ .scope = .{} });
     }
 
-    /// Leaves every `try` of `frame`. A suspended producer may still name an
-    /// entry of `outer_recoveries`, so they stay until the frame is popped.
+    /// Leaves every `try` of `frame`. Their entries of `outer_recoveries` stay
+    /// until the frame is popped.
     fn dropRecoveries(self: *Machine, frame: *Frame) void {
         const active = frame.recovery orelse return;
         frame.recovery = null;
         var bottom = active.outer orelse return;
         while (self.outer_recoveries.items[bottom].outer) |below| bottom = below;
         frame.left_recoveries = @min(bottom, frame.left_recoveries orelse bottom);
+    }
+
+    /// Moves the `try`s of a producer's frame out of the machine, whose own
+    /// come and go while the producer is suspended.
+    fn suspendRecoveries(self: *Machine, frame: Frame, saved: *std.ArrayList(Recovery)) error{OutOfMemory}!void {
+        var next = frame.recovery;
+        var bottom = frame.left_recoveries orelse self.outer_recoveries.items.len;
+        while (next) |recovery| {
+            var entry = recovery;
+            entry.cleanup_base -= frame.cleanup_base;
+            entry.outer = null;
+            try saved.append(self.heap, entry);
+            if (recovery.outer) |index| bottom = @min(bottom, index);
+            next = if (recovery.outer) |index| self.outer_recoveries.items[index] else null;
+        }
+        self.outer_recoveries.shrinkRetainingCapacity(@min(bottom, self.outer_recoveries.items.len));
+    }
+
+    fn resumeRecoveries(self: *Machine, frame: *Frame, saved: *std.ArrayList(Recovery)) error{OutOfMemory}!void {
+        while (saved.items.len != 0) {
+            const outer: ?u32 = if (frame.recovery) |active| outer: {
+                try self.outer_recoveries.append(self.heap, active);
+                break :outer @intCast(self.outer_recoveries.items.len - 1);
+            } else null;
+            var entry = saved.pop().?;
+            entry.cleanup_base += frame.cleanup_base;
+            entry.outer = outer;
+            frame.recovery = entry;
+        }
     }
 
     fn popFrame(self: *Machine) void {
@@ -8224,6 +8269,31 @@ const Machine = struct {
                 }
                 const data = try self.ownStr(try bytes.toOwnedSlice(self.heap));
                 return self.successValue(if (call == .root_read_text) data else .{ .bytes = data.str });
+            },
+            .root_read_chunks => {
+                const kind = "fs-root-read";
+                const fd = switch (rootfs.confine.openObservation(root.fd, path, .read)) {
+                    .fd => |fd| fd,
+                    .invalid_path => return self.failureValue("rooted path cannot escape the root", kind, span),
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                };
+                var opened = false;
+                defer if (!opened) {
+                    _ = std.c.close(fd);
+                };
+                switch (hostStat(fd, null, false)) {
+                    .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG)
+                        return self.failureValue("FsRoot.read_chunks path must name a regular file", "not-regular-file", span),
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                }
+                const cursor = try self.heap.create(StreamCursor);
+                errdefer self.heap.destroy(cursor);
+                const chunks = try self.heap.create(FileChunks);
+                errdefer self.heap.destroy(chunks);
+                chunks.* = .{ .fd = fd };
+                cursor.* = .{ .refs = 1, .origin = span, .source = .{ .file_chunks = chunks } };
+                opened = true;
+                return self.successValue(.{ .stream = cursor });
             },
             .root_write => {
                 const value = args.get(2).?;
@@ -10934,8 +11004,10 @@ const Machine = struct {
         }
     };
 
+    const NamedDigest = struct { state: NamedHasher, bits: usize };
+
     const NamedHash = union(enum) {
-        hasher: struct { state: NamedHasher, bits: usize },
+        hasher: NamedDigest,
         algorithm,
         length: []const u8,
     };
@@ -10991,12 +11063,34 @@ const Machine = struct {
             .length => |message| return self.failureValue(message, "hash-length", span),
         };
         if (try self.streamHashInput(input, &chosen.state, span)) |failure| return failure;
-        const out = self.heap.alloc(u8, std.math.divCeil(usize, chosen.bits, 8) catch unreachable) catch
-            return self.failureValue("digest output cannot be allocated: memory allocation failed because the memory allocator returned an error", "hash-length", span);
+        return self.successValue(try self.finishDigest(&chosen) orelse return self.failureValue(oversized_digest, "hash-length", span));
+    }
+
+    const oversized_digest = "digest output cannot be allocated: memory allocation failed because the memory allocator returned an error";
+
+    /// None when the requested length does not fit in memory.
+    fn finishDigest(self: *Machine, chosen: *NamedDigest) Error!?Slot {
+        const out = self.heap.alloc(u8, std.math.divCeil(usize, chosen.bits, 8) catch unreachable) catch return null;
         chosen.state.final(out);
         if (chosen.bits % 8 != 0) out[out.len - 1] &= (@as(u8, 1) << @intCast(chosen.bits % 8)) - 1;
-        const owned = try self.ownStr(out);
-        return self.successValue(.{ .digest = owned.str });
+        return .{ .digest = (try self.ownStr(out)).str };
+    }
+
+    fn beginDigest(self: *Machine, cursor: *StreamCursor, algorithm: []const u8, length: i64, span: u32) (Error || error{Failed})!void {
+        const chosen = switch (namedHash(algorithm, length)) {
+            .hasher => |hasher| hasher,
+            .algorithm => return self.propagate("hash-algorithm", "unsupported digest algorithm", span),
+            .length => |message| return self.propagate("hash-length", message, span),
+        };
+        if (cursor.digest == null) cursor.digest = try self.heap.create(NamedDigest);
+        cursor.digest.?.* = chosen;
+    }
+
+    fn endDigest(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
+        const digest = cursor.digest orelse return self.propagate("hash-incomplete", "hash.digest_stream finished before its stream ended", span);
+        cursor.digest = null;
+        defer self.heap.destroy(digest);
+        return try self.finishDigest(digest) orelse return self.propagate("hash-length", oversized_digest, span);
     }
 
     const NumericChecksum = struct {
@@ -15496,7 +15590,7 @@ const Machine = struct {
             .fs_lock_identity => return self.lockIdentity(args.get(0).?.fs_lock, result_type, span),
             .fs_rewrite_locked => return self.rewriteLockedFile(args.get(0).?.fs_lock, args.get(1).?.bytes.bytes, span),
             .fs_tempdir => return self.temporaryRoot(span, null),
-            .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_write, .root_mkdir, .root_symlink, .root_readlink, .root_chmod, .root_remove, .root_rename, .root_read_regular, .root_write_atomic, .root_children, .root_filesystem_stats, .root_fsync, .root_syncfs, .root_tempdir => return self.rootedHostCall(call, args, result_type, span),
+            .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_read_chunks, .root_write, .root_mkdir, .root_symlink, .root_readlink, .root_chmod, .root_remove, .root_rename, .root_read_regular, .root_write_atomic, .root_children, .root_filesystem_stats, .root_fsync, .root_syncfs, .root_tempdir => return self.rootedHostCall(call, args, result_type, span),
             .fs_stat, .root_stat, .path_kind => {
                 const raw = args.path(@intFromBool(call == .root_stat));
                 const stat = if (call == .root_stat) rooted: {
@@ -16391,6 +16485,7 @@ const Machine = struct {
                 if (self.host.stdin_closed) return self.stdinFailureAs(error.NotOpenForReading, "hash-digest-stdin", span);
                 return self.namedDigest(.stdin, args.get(0).?.str.bytes, args.optionalInt(1) orelse 0, span);
             },
+            .hash_digest_stream => unreachable,
             .hash_checksum_stdin => {
                 if (self.host.stdin_closed) return self.stdinFailureAs(error.NotOpenForReading, "hash-checksum-stdin", span);
                 return self.numericChecksum(.stdin, args.get(0).?.str.bytes, result_type, span);
@@ -20576,6 +20671,31 @@ const Machine = struct {
         return .{ .stream = cursor };
     }
 
+    fn closeFileChunks(self: *Machine, cursor: *StreamCursor) void {
+        _ = self;
+        if (cursor.finished) return;
+        _ = std.c.close(cursor.source.file_chunks.fd);
+        cursor.finished = true;
+    }
+
+    /// The next chunk, none at the end of the file, or a read failure that
+    /// ends the stream.
+    fn nextFileChunk(self: *Machine, cursor: *StreamCursor, span: u32) Error!Slot {
+        if (cursor.finished or cursor.remaining == 0) {
+            self.closeFileChunks(cursor);
+            return .none;
+        }
+        const chunks = cursor.source.file_chunks;
+        while (true) {
+            const count = std.c.read(chunks.fd, &chunks.buffer, chunks.buffer.len);
+            const code = std.posix.errno(count);
+            if (code == .INTR) continue;
+            if (code == .SUCCESS and count != 0) return .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, chunks.buffer[0..@intCast(count)]))).str };
+            self.closeFileChunks(cursor);
+            return if (code == .SUCCESS) .none else self.hostFailure("fs-root-read", null, code, span);
+        }
+    }
+
     fn closeFileLines(self: *Machine, cursor: *StreamCursor) void {
         if (cursor.finished) return;
         cursor.source.file_lines.reader.file.close(self.host.io);
@@ -21525,12 +21645,7 @@ const Machine = struct {
         producer.machine_depth = machine_depth;
         producer.stream_close_action = close_action;
         producer.pc = state.pc;
-        if (state.recovery) |saved| {
-            var active = saved;
-            active.cleanup_base += producer.cleanup_base;
-            producer.recovery = active;
-            state.recovery = null;
-        }
+        try self.resumeRecoveries(producer, &state.recoveries);
         @memcpy(self.slotsOf(producer.*), state.slots);
         @memset(state.slots, .none);
         self.swapSuspendedEnvironments(state.cleanups.items, .resuming);
@@ -21905,6 +22020,7 @@ const Machine = struct {
                             var owned = true;
                             errdefer if (owned) self.release(.{ .stream = stream });
                             if (stream.source == .file_lines) self.closeFileLines(stream);
+                            if (stream.source == .file_chunks) self.closeFileChunks(stream);
                             if (stream.source == .codec_sequence) self.closeCodecSequence(stream);
                             if (stream.source == .process_lines) try self.closeOwnedProcessLines(stream, index);
                             if (stream.source == .directory) self.closeDirectory(stream);
@@ -22293,11 +22409,7 @@ const Machine = struct {
                     const frame = self.frames.items[self.frames.items.len - 1];
                     const stream = frame.stream.?;
                     if (self.owned_hosts != 0) if (self.scopeBefore(frame.cleanup_base)) |caller| try self.transferHosts(value, caller);
-                    if (frame.recovery) |active| {
-                        var saved = active;
-                        saved.cleanup_base -= frame.cleanup_base;
-                        stream.source.producer.recovery = saved;
-                    }
+                    try self.suspendRecoveries(frame, &stream.source.producer.recoveries);
                     try stream.source.producer.cleanups.appendSlice(self.heap, self.cleanups.items[frame.cleanup_base..]);
                     self.notePoppedCleanups(self.cleanups.items[frame.cleanup_base..]);
                     self.cleanups.shrinkRetainingCapacity(frame.cleanup_base);
@@ -24355,6 +24467,9 @@ const Machine = struct {
                     errdefer self.release(stream);
                     try self.cleanups.append(self.heap, .{ .stream = stream.stream });
                 },
+                .digest_begin => try self.beginDigest(s[inst.a].stream, s[inst.b].str.bytes, if (inst.c == ir.none) 0 else s[inst.c].int, inst.span),
+                .digest_update => if (s[inst.a].stream.digest) |digest| digest.state.update(s[inst.b].bytes.bytes),
+                .digest_end => self.store(&s[inst.a], try self.endDigest(s[inst.b].stream, inst.span)),
                 .stream_limit => s[inst.a].stream.remaining = @intCast(@max(0, s[inst.b].int)),
                 .path_lines_open => self.store(&s[inst.a], try self.openFileLines(s[inst.b].path.bytes, inst.span)),
                 .list_to_queue => {
@@ -24411,8 +24526,8 @@ const Machine = struct {
                                 entry.* = .none;
                                 break :blk item;
                             },
-                            .archive => blk: {
-                                const entry = try self.nextArchiveEntry(cursor, inst.span);
+                            .archive, .file_chunks => blk: {
+                                const entry = if (cursor.source == .archive) try self.nextArchiveEntry(cursor, inst.span) else try self.nextFileChunk(cursor, inst.span);
                                 if (entry != .result_fail) break :blk entry;
                                 defer self.release(entry);
                                 const prior = entry.result_fail;
@@ -29359,6 +29474,16 @@ const Machine = struct {
         return true;
     }
 
+    /// The producer that a call path lists for a frame. One that is delegating
+    /// stands aside for its child.
+    fn listedProducer(self: *const Machine, index: usize) ?*StreamCursor {
+        const frames = self.frames.items;
+        if (index + 1 < frames.len) {
+            if (frames[index + 1].stream) |child| if (child.source.producer.delegated) return null;
+        }
+        return frames[index].stream;
+    }
+
     fn reportFailure(self: *Machine, w: *std.Io.Writer, failure: Failure, worker: ?*const WorkerFault) Error!void {
         const source = if (worker) |fault| fault.source else self.host.source;
         const crossed = if (worker) |fault| fault.crossed_call else self.crossedFailureCall(failure);
@@ -29559,7 +29684,8 @@ const Machine = struct {
                     const message = try self.contextMessage(trimmed, 0);
                     const ending = body[trimmed.len..];
                     const during_exit = if (self.activeAction()) |index| self.unwinds.items[index].mode == .exit else false;
-                    if (crossed or during_exit) {
+                    const in_producer = self.frames.items[self.frames.items.len - 1].stream != null;
+                    if ((if (in_producer) self.streamFailureNeedsExcerpt() else crossed) or during_exit) {
                         try w.print("err[runtime.error]: {s}{s}", .{ message, ending });
                         try diag.excerpt(w, source, self.p.spans[a.span], "");
                     }
@@ -29700,7 +29826,7 @@ const Machine = struct {
                     if (index + 1 == self.hook_frame) continue;
                     if (index == 1 and origin.end == 0 and call.call_span != ir.none and self.p.spans[call.call_span].end == 0) continue;
                     const called = self.p.functions[call.func];
-                    const stream = if (index == last_frame) call.stream else null;
+                    const stream = self.listedProducer(index);
                     if (called.kind != .proc and stream == null) continue;
                     if (listed == 0) try w.writeAll("call path:\n");
                     listed += 1;
@@ -29759,11 +29885,10 @@ const Machine = struct {
         try w.writeByte('\n');
         if (call_path and worker == null) {
             var listed: u32 = 0;
-            const show_producer = failure == .stream_producer or failure == .propagated or failure == .command or failure == .stream_exit;
-            const last_frame = self.frames.items.len - 1;
+            const show_producer = failure == .stream_producer or failure == .propagated or failure == .command or failure == .stream_exit or failure == .assertion;
             for (self.frames.items[1..], 1..) |frame, index| {
                 const f = self.p.functions[frame.func];
-                const stream = if (show_producer and index == last_frame) frame.stream else null;
+                const stream = if (show_producer) self.listedProducer(index) else null;
                 if (f.kind != .proc and f.kind != .pure and stream == null) continue;
                 if (listed == 0) try w.writeAll("call path:\n");
                 listed += 1;

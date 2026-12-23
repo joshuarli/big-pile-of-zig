@@ -3749,6 +3749,11 @@ const Lowerer = struct {
                                 try self.emit(.{ .op = .path_lines_open, .a = cursor, .b = path, .span = at });
                                 break :open .{ .slot = cursor, .cursor = file.cursor, .next = file.next };
                             },
+                            .opened => |opened| open: {
+                                const cursor = try self.expr(item.value);
+                                try self.emit(.{ .op = .stream_own, .a = cursor, .span = where });
+                                break :open .{ .slot = cursor, .cursor = opened.cursor, .next = opened.next };
+                            },
                         };
                         const next = try self.temp(stream.next);
                         const top = self.here();
@@ -6978,6 +6983,7 @@ const Lowerer = struct {
     fn hostMethod(self: *Lowerer, expression: *const ast.Expr, call: @import("host.zig").Call, result_type: ir.Type) Error!u32 {
         const method = expression.kind.method;
         const receiver: ?u32 = if (call.signature().owner.receiver() != null) try self.lowerGivenArgument(method.receiver, .snapshot) else null;
+        if (call == .hash_digest_stream) return self.digestStream(expression, result_type);
         const positional = if (@import("host.zig").codecSchemaCall(call)) method.args[0..2] else method.args;
         const args = try self.argumentsWithMode(positional, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
         const operands = try std.mem.concat(self.arena, u32, &.{ if (receiver) |*value| value[0..1] else &.{}, args });
@@ -6985,6 +6991,39 @@ const Lowerer = struct {
         const result = try self.temp(result_type);
         const schema = if (@import("host.zig").codecSchemaCall(call)) @intFromEnum(self.typeOf(method.args[2])) else ir.none;
         try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .d = schema, .span = try self.spanPair(expression.span, expression.span) });
+        return result;
+    }
+
+    /// `hash.digest_stream`: the cursor carries the hash while a loop pulls each
+    /// chunk, and any failure becomes the call's own `Err`.
+    fn digestStream(self: *Lowerer, expression: *const ast.Expr, result_type: ir.Type) Error!u32 {
+        const method = expression.kind.method;
+        const where = try self.spanPair(expression.span, expression.span);
+        // A producer called in the argument opens in a scope around the call.
+        try self.emit(.{ .op = .scope_enter, .span = where });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        const operands = try self.argumentsWithMode(method.args, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
+        const cursor = operands[0];
+        const result = try self.temp(result_type);
+        const start = self.here();
+        try self.emit(.{ .op = .recovery_begin, .a = result, .span = where });
+        try self.emit(.{ .op = .scope_enter, .span = where });
+        try self.emit(.{ .op = .stream_own, .a = cursor, .span = where });
+        try self.emit(.{ .op = .digest_begin, .a = cursor, .b = operands[1], .c = operands[2], .span = where });
+        const next = try self.temp(self.facts.aggregate_stream_next.get(self.slots.items[cursor]).?);
+        const top = self.here();
+        const step = try self.nextStreamValue(cursor, next, .bytes, where);
+        try self.emit(.{ .op = .digest_update, .a = cursor, .b = step.item });
+        try self.emit(.{ .op = .jump, .a = top });
+        self.body.items[step.end_branch].b = self.here();
+        const digest = try self.temp(.digest);
+        try self.emit(.{ .op = .digest_end, .a = digest, .b = cursor, .span = where });
+        try self.emit(.{ .op = .scope_leave, .span = where });
+        try self.emit(.{ .op = .result_ok, .a = result, .b = digest });
+        self.body.items[start].b = self.here();
+        try self.emit(.{ .op = .recovery_end });
+        try self.leaveWithValue(result, where);
         return result;
     }
 
