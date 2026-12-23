@@ -5012,7 +5012,7 @@ const Machine = struct {
                     .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(0), span),
                     .errno => {},
                 };
-                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, .plain, span);
             },
             else => unreachable,
         }
@@ -5429,7 +5429,7 @@ const Machine = struct {
                     .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(0), span),
                     .errno => {},
                 };
-                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, .plain, span);
             },
             else => unreachable,
         }
@@ -5566,7 +5566,7 @@ const Machine = struct {
                     .stat => return self.failureValue("destination exists", "ini-write", span),
                     .errno => {},
                 };
-                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, .plain, span);
             },
             else => unreachable,
         }
@@ -5611,7 +5611,7 @@ const Machine = struct {
                     .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(0), span),
                     .errno => {},
                 };
-                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, .plain, span);
             },
             else => unreachable,
         }
@@ -6054,7 +6054,7 @@ const Machine = struct {
                     .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(1), span),
                     .errno => {},
                 };
-                return self.writePath(args.path(1), encoded.result_ok.?.value.str.bytes, null, false, span);
+                return self.writePath(args.path(1), encoded.result_ok.?.value.str.bytes, null, .plain, span);
             },
             else => unreachable,
         }
@@ -6356,7 +6356,7 @@ const Machine = struct {
                 }, span);
                 if (encoded != .result_ok) return encoded;
                 defer self.release(encoded);
-                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, .plain, span);
             },
             .json_encode_lines => return self.encodeJsonLines(args.get(0).?.list.items.items, .{}, span),
             .json_write_lines => {
@@ -6366,7 +6366,7 @@ const Machine = struct {
                 }, span);
                 if (encoded != .result_ok) return encoded;
                 defer self.release(encoded);
-                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, .plain, span);
             },
             else => unreachable,
         }
@@ -8250,8 +8250,11 @@ const Machine = struct {
         });
     }
 
-    fn syncDurable(fd: std.posix.fd_t, option: ?Slot) std.posix.E {
-        const durability: host_api.Durability = if (option) |value| @enumFromInt(value.tag.ordinal) else .Full;
+    fn durabilityOf(option: ?Slot) host_api.Durability {
+        return if (option) |value| @enumFromInt(value.tag.ordinal) else .Full;
+    }
+
+    fn syncDurable(fd: std.posix.fd_t, durability: host_api.Durability) std.posix.E {
         while (true) {
             const result = if (builtin.os.tag == .macos)
                 std.c.fcntl(fd, if (durability == .Full) std.c.F.FULLFSYNC else std.c.F.BARRIERFSYNC)
@@ -8285,7 +8288,7 @@ const Machine = struct {
             const code = std.posix.errno(std.c.fchmod(file.file.handle, @intCast(m)));
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
         }
-        const synced = syncDurable(file.file.handle, args.get(5));
+        const synced = syncDurable(file.file.handle, durabilityOf(args.get(5)));
         if (synced != .SUCCESS) return self.hostFailure(kind, null, synced, span);
         const leaf = try self.arena.dupeSentinel(u8, scoped.name, 0);
         const absent = switch (hostStat(scoped.dir.handle, leaf, false)) {
@@ -8308,7 +8311,7 @@ const Machine = struct {
         if (builtin.os.tag == .linux and regular and absent) {
             file.link(io) catch |err| return self.rootFileFailure(kind, err, span);
         } else file.replace(io) catch |err| return self.rootFileFailure(kind, err, span);
-        return self.hostUnit(syncDurable(scoped.dir.handle, args.get(5)), kind, null, span);
+        return self.hostUnit(syncDurable(scoped.dir.handle, durabilityOf(args.get(5))), kind, null, span);
     }
 
     fn rootedReadRegular(self: *Machine, root: Root, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
@@ -8390,7 +8393,7 @@ const Machine = struct {
             .root_fsync => {
                 const fd = rootfs.confine.open(root.fd, path, .read, 0, true) catch |err| return self.rootFileFailure("fs-root-fsync", err, span);
                 defer _ = std.c.close(fd);
-                return self.hostUnit(syncDurable(fd, args.get(2)), "fs-root-fsync", null, span);
+                return self.hostUnit(syncDurable(fd, durabilityOf(args.get(2))), "fs-root-fsync", null, span);
             },
             .root_mkdir, .root_symlink, .root_readlink => return self.rootedEntryCall(call, root.fd, args, span),
             .root_read_regular => return self.rootedReadRegular(root, args, result_type, span),
@@ -15990,7 +15993,7 @@ const Machine = struct {
                 const fd = std.c.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
                 if (fd < 0) return self.hostFailure("fs-fsync", null, std.posix.errno(fd), span);
                 defer _ = std.c.close(fd);
-                return self.hostUnit(syncDurable(fd, args.get(1)), "fs-fsync", null, span);
+                return self.hostUnit(syncDurable(fd, durabilityOf(args.get(1))), "fs-fsync", null, span);
             },
             .fs_sync => {
                 std.c.sync();
@@ -16108,6 +16111,7 @@ const Machine = struct {
             },
             .path_du => return self.pathDiskUsage(scratch, try self.hostPath(scratch, args.path(0)), span),
             .path_resolve_lenient => return self.resolveLenient(scratch, args.path(0), span),
+            .path_write_atomic => return self.writePath(args.path(0), textBytes(args.get(1).?), null, .{ .atomic = durabilityOf(args.get(2)) }, span),
             .path_write_new => {
                 const path = args.path(0);
                 const target = try self.hostPath(scratch, path);
@@ -16237,7 +16241,7 @@ const Machine = struct {
                     try data.appendSlice(scratch, line.str.bytes);
                     try data.append(scratch, '\n');
                 }
-                return self.writePath(args.path(0), data.items, null, false, span);
+                return self.writePath(args.path(0), data.items, null, .plain, span);
             },
             .path_touch => {
                 const path = try self.hostPath(scratch, args.path(0));
@@ -16900,6 +16904,25 @@ const Machine = struct {
                 errdefer self.release(list);
                 var words: host_scalar.Words = .{ .text = args.get(0).?.str.bytes };
                 while (words.next()) |word| try self.appendString(list.list, word);
+                return list;
+            },
+            .str_close_matches => {
+                const limit = args.optionalInt(2) orelse 3;
+                const cutoff = if (args.get(3)) |value| value.float else 0.6;
+                if (limit <= 0) return self.raise("text-close-matches", "limit must be positive", span);
+                if (!(cutoff >= 0 and cutoff <= 1)) return self.raise("text-close-matches", "cutoff must be between 0.0 and 1.0", span);
+                var arena: std.heap.ArenaAllocator = .init(self.heap);
+                defer arena.deinit();
+                var work: std.heap.ArenaAllocator = .init(self.heap);
+                defer work.deinit();
+                var matcher: @import("close_matches.zig").Matcher = try .init(arena.allocator(), args.get(0).?.str.bytes, cutoff);
+                for (args.get(1).?.list.items.items) |candidate| {
+                    try matcher.consider(work.allocator(), candidate.str.bytes);
+                    _ = work.reset(.retain_capacity);
+                }
+                const list: Slot = .{ .list = try self.newList(&.{}, 0) };
+                errdefer self.release(list);
+                for (matcher.best(@intCast(limit))) |found| try self.appendString(list.list, found.text);
                 return list;
             },
             .str_base64_decode => return self.strBaseDecode(args.get(0).?.str.bytes, .base64, span),
@@ -20762,7 +20785,9 @@ const Machine = struct {
         return self.pathFailure("fs-write", err, path, span);
     }
 
-    fn writePath(self: *Machine, path: []const u8, data: []const u8, mode: ?i64, atomic: bool, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+    const WriteHow = union(enum) { plain, atomic: host_api.Durability };
+
+    fn writePath(self: *Machine, path: []const u8, data: []const u8, mode: ?i64, how: WriteHow, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const io = self.host.io;
         const host = try self.scopedPath(path);
         defer host.deinit(self.heap);
@@ -20784,7 +20809,7 @@ const Machine = struct {
             if (permissions & 0o6000 != 0) file.setPermissions(io, .fromMode(permissions)) catch |err| return self.pathFailure("fs-chmod", err, path, span);
             return self.successValue(.unit);
         }
-        if (!atomic) {
+        if (how == .plain) {
             if (try self.awaitFifoReader(host.bytes, span)) |fd| {
                 const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
                 defer file.close(io);
@@ -20845,6 +20870,8 @@ const Machine = struct {
             if (result < 0) return self.pathCodeFailure(std.posix.errno(result), path, span);
             written += @intCast(result);
         }
+        const synced = syncDurable(temp_fd, how.atomic);
+        if (synced != .SUCCESS) return self.pathCodeFailure(synced, path, span);
         const rename_rc = std.c.rename(temp_z, path_z);
         if (rename_rc != 0) return self.pathCodeFailure(std.posix.errno(rename_rc), path, span);
         renamed = true;
@@ -24062,7 +24089,7 @@ const Machine = struct {
                 .path_write, .path_write_atomic => {
                     const data = switch (s[inst.c]) { .str => |v| v.bytes, .bytes => |v| v.bytes, else => unreachable };
                     const mode: ?i64 = if (inst.d != ir.none) s[inst.d].int else null;
-                    self.store(&s[inst.a], try self.writePath(s[inst.b].path.bytes, data, mode, inst.op == .path_write_atomic, inst.span));
+                    self.store(&s[inst.a], try self.writePath(s[inst.b].path.bytes, data, mode, if (inst.op == .path_write_atomic) .{ .atomic = .Full } else .plain, inst.span));
                 },
                 .path_mkdir => {
                     const path = s[inst.b].path.bytes;

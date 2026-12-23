@@ -297,7 +297,8 @@ and 8,192 items) and nothing is live at the end.
   links before renaming. Concurrent writers can change the entry between
   the check and rename. Rooted `write_atomic` syncs the file before replacement
   and its parent directory afterward. It and both forms of `fsync` accept
-  `durability: .Barrier` or `.Full` (default). Linux uses `fsync` for both.
+  `durability: .Barrier` or `.Full` (default), as does `Path.write_atomic`.
+  Linux uses `fsync` for both.
   macOS uses `F_BARRIERFSYNC` and `F_FULLFSYNC` respectively.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
   handles. `with name = handle { ... }` closes the handle on scope exit,
@@ -451,6 +452,8 @@ and 8,192 items) and nothing is live at the end.
   A `UInt` can fill an `Int?` position directly. `bit_and`, `bit_or` and
   `clear_bits` accept `Int` and `UInt` operands. Negative operands fail
   with `integer-bitset`, including in pure functions.
+  `Str.close_matches(candidates, limit:, cutoff:)` ranks candidates as Python's
+  `difflib.get_close_matches` does.
   `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
   empty pattern inserts the replacement at Unicode scalar boundaries.
   `Str.percent_decode(plus_as_space: true)` converts plus signs to spaces
@@ -582,7 +585,8 @@ and 8,192 items) and nothing is live at the end.
   `{field: T = default}`, aliases and module-qualified `alias.Name`;
   schemas are structural. Constructors take positional arguments in field
   order (refused where one value could fill two of them), then named ones
-  and puns, with constant defaults. A default can name an enum variant
+  and puns, with constant defaults. A default may compute with literals and
+  with constants declared before it. A default can name an enum variant
   without a payload when its module, or one that module uses, declares a
   `const`, the rule XSH applies.
   A constant list can spread other constant lists. Enums support bare or target-typed
@@ -1138,7 +1142,9 @@ function body; its list items have the receiver type. Calls alone do not
 resolve an otherwise ambiguous overload.
 An immutable local initialized by an empty list can acquire its element
 type from a later use in an inferred body. If the element type stays
-unbound, the initializer requires an annotation.
+unbound, the initializer requires an annotation. A `null` added to such a list,
+alone or in a record field, does not settle the type: a later use gives the
+optional type it belongs to.
 A `map` block ending in an expression produces a list of the mapped
 values. A following `sort` consumes the map before evaluating its
 `desc` option and orders Int, Str, Bool, or Path values.
@@ -1303,7 +1309,8 @@ declared List result can supply the local's item type before the first append.
 within a group retain their input order. `unique-by` keeps the first item
 per key. Both stages compare whole keys by equality, including Result
 values, and close a live producer when a key callback fails.
-`List.to_queue()` copies a list of strings or integers into a FIFO stream.
+`List.to_queue()` copies a list into a FIFO stream. Its items are scalars,
+records, lists or Results.
 The loop body can push more items while iterating. A push after exhaustion
 fails with `stream-push`. Leaving the loop early cancels the queue, and a
 later push fails with `stream-canceled`.

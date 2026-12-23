@@ -1103,6 +1103,12 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    /// What a queue from `List.to_queue()` may hold: anything a stream may
+    /// yield that a worker can also be given.
+    pub fn isQueueItem(self: Self, ty: Type) bool {
+        return self.isStreamItem(ty) and !ty.isOwnedHandle();
+    }
+
     pub fn isStreamError(self: Self, ty: Type) bool {
         const descriptor = self.desc(ty);
         if (descriptor != .error_family) return false;

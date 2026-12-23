@@ -9,6 +9,9 @@ pub const Conflict = struct {
     expected: Type,
     found: Type,
     early_fixed: bool = false,
+    /// The value would have to be converted to an optional inside a
+    /// collection, which holds its items as they were built.
+    converts_item: bool = false,
 };
 
 pub const Outcome = union(enum) {
@@ -33,6 +36,10 @@ pub const Solver = struct {
     arena: std.mem.Allocator,
     table: *types.Table,
     variables: std.ArrayList(Variable) = .empty,
+    /// How many collections enclose the types being unified.
+    collections: u32 = 0,
+    /// Whether the place a value goes to can hold it with optional items.
+    widens_items: bool = false,
 
     pub fn fresh(self: *Solver, origin: Span) error{OutOfMemory}!Type {
         const id: u32 = @intCast(self.variables.items.len);
@@ -164,6 +171,12 @@ pub const Solver = struct {
         return .ok;
     }
 
+    fn unifyItem(self: *Solver, left: Type, right: Type, span: Span, depth: usize) error{OutOfMemory}!Outcome {
+        self.collections += 1;
+        defer self.collections -= 1;
+        return self.unifyAt(left, right, span, depth);
+    }
+
     fn unifyAt(self: *Solver, left: Type, right: Type, span: Span, depth: usize) error{OutOfMemory}!Outcome {
         if (!self.withinDepth(depth)) return .ok;
         const a = self.resolve(left);
@@ -174,7 +187,14 @@ pub const Solver = struct {
         if (ad == .variable) return self.bind(a, b, span);
         if (bd == .variable) return self.bind(b, a, span);
         const view = self.table.view();
-        if (ad == .optional and bd != .optional and b != .null) return self.unifyAt(view.present(a), b, span, depth + 1);
+        if (ad == .optional and bd != .optional and b != .null) {
+            if (self.collections != 0 and !self.widens_items) {
+                var refused = self.conflict(left, right, span);
+                refused.conflict.converts_item = true;
+                return refused;
+            }
+            return self.unifyAt(view.present(a), b, span, depth + 1);
+        }
         if (view.nominal(a) != null or view.nominal(b) != null) return self.conflict(left, right, span);
         if (ad == .result and bd == .typed_result) {
             const failure = try self.unifyAt(try self.table.errorValue(self.arena), bd.typed_result.failure, span, depth + 1);
@@ -184,9 +204,9 @@ pub const Solver = struct {
         if (ad == .typed_result and bd == .result) return self.unifyAt(b, a, span, depth + 1);
         if (std.meta.activeTag(ad) == std.meta.activeTag(bd)) {
             switch (ad) {
-                .list => |inner| return self.unifyAt(inner, bd.list, span, depth + 1),
-                .set => |inner| return self.unifyAt(inner, bd.set, span, depth + 1),
-                .nonempty => |inner| return self.unifyAt(inner, bd.nonempty, span, depth + 1),
+                .list => |inner| return self.unifyItem(inner, bd.list, span, depth + 1),
+                .set => |inner| return self.unifyItem(inner, bd.set, span, depth + 1),
+                .nonempty => |inner| return self.unifyItem(inner, bd.nonempty, span, depth + 1),
                 .result => |inner| return self.unifyAt(inner, bd.result, span, depth + 1),
                 .typed_result => |result| {
                     const failure = try self.unifyAt(result.failure, bd.typed_result.failure, span, depth + 1);
@@ -197,7 +217,7 @@ pub const Solver = struct {
                 .map => |m| {
                     const first = try self.unifyAt(m.key, bd.map.key, span, depth + 1);
                     if (first != .ok) return first;
-                    return self.unifyAt(m.value, bd.map.value, span, depth + 1);
+                    return self.unifyItem(m.value, bd.map.value, span, depth + 1);
                 },
                 .record => return self.unifyRecord(left, right, span, depth, false),
                 else => {},

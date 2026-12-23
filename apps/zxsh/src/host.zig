@@ -72,6 +72,8 @@ pub const Call = enum(u32) {
     path_metadata,
     path_kind,
     path_write_new,
+    /// `write_atomic` with a `durability:`; without one it is an instruction.
+    path_write_atomic,
     path_resolve_lenient,
     path_du,
     path_is_file,
@@ -251,6 +253,7 @@ pub const Call = enum(u32) {
     float_round,
     float_format,
     str_words,
+    str_close_matches,
     str_repeat,
     str_trim_end,
     str_nfc,
@@ -1247,6 +1250,10 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .path_write_new = .{ .owner = .path_method, .module = "Path", .name = "write_new", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "data", .arg = .text_or_bytes },
+    } },
+    .path_write_atomic = .{ .owner = .path_method, .module = "Path", .name = "write_atomic", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "data", .arg = .text_or_bytes },
+        .{ .name = "durability", .arg = .fs_durability },
     } },
     .path_resolve_lenient = .{ .owner = .path_method, .module = "Path", .name = "resolve_lenient", .output = .path, .effects = fs, .worker_supported = true, .params = &.{} },
     .path_metadata = .{ .owner = .path_method, .module = "Path", .name = "metadata", .output = .metadata, .effects = fs, .worker_supported = true, .params = &.{} },
@@ -2291,6 +2298,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .str_remove_combining = .{ .owner = .str_method, .module = "Str", .name = "remove_combining", .output = .str, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .str_ord = .{ .owner = .str_method, .module = "Str", .name = "ord", .output = .optional_int, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .str_close_matches = .{ .owner = .str_method, .module = "Str", .name = "close_matches", .output = .str_list, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "candidates", .arg = .str_list },
+        .{ .name = "limit", .arg = .int, .optional = true },
+        .{ .name = "cutoff", .arg = .float, .optional = true },
+    } },
     .str_base64_decode = .{ .owner = .str_method, .module = "Str", .name = "base64_decode", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .str_base32_decode = .{ .owner = .str_method, .module = "Str", .name = "base32_decode", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .str_percent_decode = .{ .owner = .str_method, .module = "Str", .name = "percent_decode", .output = .str, .effects = &.{}, .worker_supported = true, .params = &.{
