@@ -29328,3 +29328,176 @@ test "a declared error's message includes the context added to it" {
         try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     }
 }
+
+test "forms usr scripts use: nullable growing lists, computed defaults, error variants, queues, sets, close matches" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8 }{
+        .{ .source =
+        \\type Row = {name: Str, note: Str?}
+        \\type Inner = {x: Int?}
+        \\type Deep = {inner: Inner, items: List[Int]}
+        \\pure rows(notes: List[Str?]) -> List[Row] { var out = []
+        \\  out += [{name: "first", note: null}]
+        \\  for note in notes { out += [{name: "n", note}]
+        \\    out += [{name: "gap", note: null}] }
+        \\  out }
+        \\pure pushed() -> List[Int?] { var out = []
+        \\  out = out.push(null)
+        \\  out = out.push(null)
+        \\  out }
+        \\pure deep() -> List[Deep] { var out = []
+        \\  out += [{inner: {x: null}, items: []}]
+        \\  out += [{inner: {x: null}, items: []}]
+        \\  out }
+        \\proc held() -> Result[Map[List[Row]]] { var out = []
+        \\  let row = {name: "r", note: null}
+        \\  out += [row]
+        \\  let kept: List[Row] = out
+        \\  Ok({all: out, kept}) }
+        \\for row in rows(["a", null]) { print "$row.name ${row.note ?? "-"}" }
+        \\print ${pushed().len()} ${deep()[1].inner.x ?? 7} ${deep()[0].items.len()} ${held()?.len()}
+        \\
+        , .stdout = "first -\nn a\ngap -\nn -\ngap -\n2 7 0 2\n" },
+        .{ .source =
+        \\type Pair = {a: Str?, b: Str?}
+        \\type Rows = {rows: List[Pair]}
+        \\proc pairs(keys: List[Str]) -> Result[Rows] { var out = []
+        \\  for k in keys { out += [{a: k, b: null}] }
+        \\  out += [{a: null, b: null}]
+        \\  return Ok(Rows(rows: out)) }
+        \\print ${pairs(["x", "y"])?.rows.len()} ${pairs(["x"])?.rows[0].a ?? "-"}
+        \\type Unsigned = {n: UInt}
+        \\type Job = {id: UInt?, inner: Unsigned}
+        \\let work = [Job(id: 1, inner: {n: 2})].to_queue()
+        \\let more = {id: 3, inner: {n: 4}}
+        \\work.push(more)
+        \\for job in work { print ${job.id ?? 0} $job.inner.n }
+        \\let shown = [1, 2, 3] |> where { |n| n > 1 } |> count
+        \\print $shown ${["a"] |> count}
+        \\print ${fs.children(p".")? |> where { |e| e.name == "case.xsh" } |> count}
+        \\let named = fs.children(p".")? |> map { |e| e.name } |> count
+        \\print ${named > 0}
+        \\let doubled = [1, 2] |> flat-map { |n| [n, n] } |> count
+        \\let words = [1, 2] |> map { |n| if n > 1 { "a" } else { "b" } } |> count
+        \\print $doubled $words ${[1, 2] |> where { |n| n > 1 } |> count?}
+        \\pure padded(xs) -> List[Str?] { var out = []
+        \\  out += [null]
+        \\  for x in xs { out += [x] }
+        \\  out }
+        \\print ${padded(["a"])[1] ?? "-"}
+        \\let sizes: List[UInt] = [1]
+        \\let queue = sizes.to_queue()
+        \\queue.push(2)
+        \\for size in queue { print $size }
+        \\
+        , .stdout = "3 x\n1 2\n3 4\n2 1\n1\ntrue\n4 2 1\na\n1\n2\n" },
+        .{ .source =
+        \\const BASE = "abc"
+        \\let n = 3
+        \\let sums = {total: n * 2 - 1}
+        \\type Release = {tag: Str = "release-" + BASE, count: Int = sums.total + 1, half: Int = 7 / 2, late: Bool = !(n == 3) or n > 2, wait: Duration = 1s + 2s, tags: List[Str] = [BASE + "!"], note: Str? = "a" + "b"}
+        \\let r = Release()
+        \\print $r.tag $r.count $r.half $r.late $r.wait ${r.tags[0]} ${r.note ?? "none"}
+        \\print ${Release(tag: "x").tag}
+        \\
+        , .stdout = "release-abc 6 3 true 3s abc! ab\nx\n" },
+        .{ .source =
+        \\error Fleet = Timeout | Spawn(code: Int)
+        \\error Other = Bad
+        \\proc other() -> Result[Int, Other] { Err(Other.Bad("bad")) }
+        \\proc choose(first: Bool) -> Result[Int] { match other() { Ok(v) => { return Ok(v) }
+        \\  Err(e) => { return Err(if first { Fleet.Timeout("late") } else { e }) } } }
+        \\for first in [true, false] { match choose(first) { Ok(_) => { }
+        \\  Err(e) => { print ${e is Fleet.Timeout} ${e is Other.Bad} $e.message } } }
+        \\let either: Error = if 1 > 2 { Fleet.Timeout("t") } else { Other.Bad("b") }
+        \\print $either.message
+        \\p"bad.gz".write("nope")?
+        \\match archive.list(p"bad.gz", .Tar, compression: .Gzip) { Ok(_) => { print ok }
+        \\  Err(e) => { print ${e is ArchiveError.Corrupt} ${e is ArchiveError.Limit} } }
+        \\
+        , .stdout = "true false late\nfalse true bad\nb\nok\n" },
+        .{ .source =
+        \\type Plan = {gates: List[Str], seen: Int?}
+        \\proc plan(m: Map[Any]) -> Result[Plan] { Ok(Plan(gates: if let Ok(v) = m.get("g") { v.require()? } else { [] }, seen: if let Ok(v) = m.get("n") { v.require()? } else { null })) }
+        \\let full = plan({g: ["a", "b"], n: 4})?
+        \\let none = plan({other: 1})?
+        \\print ${full.gates.len()} ${full.seen ?? 0} ${none.gates.len()} ${none.seen ?? 0}
+        \\match plan({g: [1]}) { Ok(_) => { print ok }
+        \\  Err(_) => { print refused } }
+        \\
+        , .stdout = "2 4 0 0\nrefused\n" },
+        .{ .source =
+        \\let work = [{id: 1, names: ["a"]}, {id: 2, names: ["d"]}].to_queue()
+        \\var seen = 0
+        \\for job in work { seen += job.id
+        \\  if job.id == 2 { work.push({id: 5, names: ["b", "c"]}) } }
+        \\print $seen
+        \\let more = [{id: 1, name: "x"}, {id: 2, name: "yy"}].to_queue()
+        \\var width = 0
+        \\for done in more |> par-map(jobs: 2) { |job| {size: job.name.byte_len()} } { width += done.size }
+        \\print $width
+        \\for pair in [[p"a"], [p"b", p"c"]].to_queue() { print ${pair.len()} }
+        \\proc names(found: Bool) -> Result[Set[Str]] { return Ok([].to_set()) when !found
+        \\  Ok(["a"].to_set()) }
+        \\pure none() -> Set[Int] { [].to_set() }
+        \\print ${names(false)?.len()} ${names(true)?.len()} ${none().len()}
+        \\
+        , .stdout = "8\n3\n1\n2\n0 1 0\n" },
+        .{ .source =
+        \\print ${"appel".close_matches(["ape", "apple", "peach", "puppy"]).join(" ")}
+        \\print ${"abcd".close_matches(["abcd", "abdc", "dcba", "bcd", "abcd"], 2, 0.5).join(" ")}
+        \\print ${"".close_matches(["", "a"], cutoff: 0.0, limit: 5).len()} ${"zzz".close_matches(["a"]).len()}
+        \\p"a".write_atomic("one\n", durability: .Barrier)?
+        \\p"b".write_atomic(durability: .Full, data: b"two\n")?
+        \\print ${p"a".read_text()? + p"b".read_text()?}
+        \\print ${"a-b".replace("-", with: "+")?} ${"c".upper()?}
+        \\for dir in [p"none", p"."] { let found = match fs.children(dir) { Ok(items) => items
+        \\    Err(_) => { continue } }
+        \\  for entry in found { if entry.name == "a" { print $entry.name } }
+        \\  for entry in found { if entry.name == "b" { print $entry.name } } }
+        \\
+        , .stdout = "apple ape\nabcd abcd\n2 0\none\ntwo\n\na+b C\na\nb\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, result.stderr });
+        try testing.expectEqualStrings(case.stdout, result.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    }
+    for ([_]struct { code: []const u8, source: []const u8 }{
+        .{ .code = "err[check.type-mismatch]", .source = "proc f() -> Result[List[Str?]] { var out = []\n  out = out + [null]\n  Ok(out) }\nprint x\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "var r = {a: \"x\"}\nr.a = \"abc\".upper()?\nprint x\n" },
+        .{ .code = "err[zxsh.unsupported]", .source = "pure f(x) { var out = []\n  out += [null]\n  out += [x]\n  out }\nprint ${f(\"a\").len()}\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "proc f() -> Result[Str] { return Ok(\"abc\".upper()?) }\nprint x\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "print ${\"z\" + \"abc\".upper()?}\n" },
+        .{ .code = "err[check.try-result]", .source = "let o: Str? = \"a\"\nprint ${o?.upper()? ?? \"z\"}\n" },
+        .{ .code = "err[check.record-default]", .source = "type I = {n: Int = 1}\ntype T = {i: I = I()}\nprint x\n" },
+        .{ .code = "err[check.record-default]", .source = "const A = [\"a\"]\ntype T = {x: List[Str] = [@A, \"b\"]}\nprint x\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "pure f() -> List[Str?] { var out = []\n  out += [null]\n  out += [\"x\"]\n  out }\nprint ${f().len()}\n" },
+        .{ .code = "err[check.local-inference]", .source = "pure f() -> Int { var out = []\n  out += [{b: null}]\n  out.len() }\nprint ${f()}\n" },
+        .{ .code = "err[check.record-default]", .source = "type P = {n: Int = 9223372036854775807 + 1}\nprint x\n" },
+        .{ .code = "err[check.record-default]", .source = "let a = env.get(\"HOME\") ?? \"x\"\ntype P = {n: Str = a + \"b\"}\nprint x\n" },
+        .{ .code = "err[check.record-default]", .source = "type P = {n: Str = \"a\" + b}\nlet b = \"q\"\nprint x\n" },
+        .{ .code = "err[check.type-mismatch]", .source = "let r: Str = \"abc\".replace(\"a\", with: \"b\")?\nprint x\n" },
+        .{ .code = "err[check.unknown-type]", .source = "match archive.list(p\"x\", .Tar) { Ok(_) => { }\n  Err(e) => { print ${e is ArchiveError.Nope} } }\n" },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.source, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, ran.term);
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, case.code));
+    }
+    for ([_][2][]const u8{ .{ "limit: 0", "limit must be positive" }, .{ "cutoff: 1.5", "cutoff must be between 0.0 and 1.0" } }) |case| {
+        const ran = try runCounted(arena, try std.fmt.allocPrint(arena, "print ${{\"a\".close_matches([\"a\"], {s}).len()}}\n", .{case[0]}), &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case[1]) != null);
+    }
+}
