@@ -19431,7 +19431,8 @@ const Checker = struct {
         }
         if (!propagated and self.isList(receiver) and m.args.len == 0 and std.mem.eql(u8, m.name, "to_queue")) {
             const item = self.itemOf(receiver);
-            if (item != .str and item != .int) return self.unsupportedTypeExpr(e, "a queue with this item type");
+            if (item == .null or item == .any or item == .unit or self.facts.table.desc(item) == .optional or self.facts.table.isOpen(item))
+                return self.unsupportedTypeExpr(e, "a queue with this item type");
             self.facts.builtins[e.id] = .list_to_queue;
             return self.facts.table.stream(self.arena, item);
         }

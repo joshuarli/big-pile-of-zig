@@ -1303,7 +1303,7 @@ declared List result can supply the local's item type before the first append.
 within a group retain their input order. `unique-by` keeps the first item
 per key. Both stages compare whole keys by equality, including Result
 values, and close a live producer when a key callback fails.
-`List.to_queue()` copies a list of strings or integers into a FIFO stream.
+`List.to_queue()` copies a list, whose items cannot be null, into a FIFO stream.
 The loop body can push more items while iterating. A push after exhaustion
 fails with `stream-push`. Leaving the loop early cancels the queue, and a
 later push fails with `stream-canceled`.

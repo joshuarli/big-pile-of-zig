@@ -1944,7 +1944,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const source = s.typeOf(inst.b) orelse return "bad queue source";
             if (!s.table().isList(source) or s.table().desc(dst) != .stream or inst.span == ir.none) return "bad queue conversion";
             const item = s.table().item(source);
-            if (item != s.table().desc(dst).stream or (item != .str and item != .int)) return "bad queue item";
+            if (item != s.table().desc(dst).stream or item == .null or item == .any or item == .unit or s.table().desc(item) == .optional) return "bad queue item";
         },
         .stream_push => {
             const cursor = s.typeOf(inst.a) orelse return "bad queue cursor";
