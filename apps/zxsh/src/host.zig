@@ -91,6 +91,7 @@ pub const Call = enum(u32) {
     path_relative_to,
     path_components,
     root_read_bytes,
+    root_read_chunks,
     root_mkdir,
     root_symlink,
     root_readlink,
@@ -404,6 +405,8 @@ pub const Call = enum(u32) {
     hash_crc32c,
     hash_digest_file,
     hash_digest_stdin,
+    /// Lowered to a loop over the stream; never a `host_call` instruction.
+    hash_digest_stream,
     hash_checksum,
     hash_checksum_stdin,
     hash_parse_check_line,
@@ -632,6 +635,7 @@ pub const Arg = enum {
     archive_compression,
     archive_collision,
     archive_source,
+    byte_stream,
     fs_durability,
     archive_format,
     path_list,
@@ -694,7 +698,7 @@ pub const Arg = enum {
             .net_job => .net_job,
             .tcp_listener => .tcp_listener,
             .tcp_connection => .tcp_connection,
-            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .fs_durability, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
+            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .byte_stream, .fs_durability, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
             .uint => .uint,
             .digest => .digest,
             .json_value => .any,
@@ -770,6 +774,7 @@ pub const Arg = enum {
                 return types.matchesHostEnum(desc, expected.name, expected.variants);
             },
             .archive_source => ty == .path or ty == .bytes or (desc == .stream and desc.stream == .bytes),
+            .byte_stream => desc == .stream and desc.stream == .bytes,
             .path_list => view.isList(ty) and view.item(ty) == .path,
             .record => ty == .erased_record or view.isRecord(ty),
             .ssh_error => desc == .error_family and host_ssh.isFamily(desc.error_family),
@@ -833,7 +838,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, byte_stream, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -979,6 +984,9 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "data", .arg = .text_or_bytes },
     } },
     .root_read_bytes = .{ .owner = .root_method, .module = "FsRoot", .name = "read_bytes", .output = .bytes, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+    } },
+    .root_read_chunks = .{ .owner = .root_method, .module = "FsRoot", .name = "read_chunks", .output = .byte_stream, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
     } },
     .root_mkdir = .{ .owner = .root_method, .module = "FsRoot", .name = "mkdir", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
@@ -2366,6 +2374,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "length", .arg = .int, .optional = true },
     } },
     .hash_digest_stdin = .{ .owner = .module, .module = "hash", .name = "digest_stdin", .output = .digest, .impure = true, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "algorithm", .arg = .str },
+        .{ .name = "length", .arg = .int, .optional = true },
+    } },
+    .hash_digest_stream = .{ .owner = .module, .module = "hash", .name = "digest_stream", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+        .{ .name = "chunks", .arg = .byte_stream },
         .{ .name = "algorithm", .arg = .str },
         .{ .name = "length", .arg = .int, .optional = true },
     } },
@@ -4013,6 +4026,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .env_entries => table.list(arena, try shapeType(&env_entry_fields, table, arena)),
         .str_list => table.list(arena, .str),
         .bytes_list => table.list(arena, .bytes),
+        .byte_stream => table.stream(arena, .bytes),
         .path_list => table.list(arena, .path),
         .regex_matches => table.list(arena, try shapeType(&regex_match_fields, table, arena)),
         .regex_found => table.list(arena, try shapeType(&regex_found_fields, table, arena)),
@@ -4158,6 +4172,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .env_entries => view.desc(ty) == .list and matchesShape(&env_entry_fields, view, view.desc(ty).list),
         .str_list => view.desc(ty) == .list and view.desc(ty).list == .str,
         .bytes_list => view.desc(ty) == .list and view.desc(ty).list == .bytes,
+        .byte_stream => view.desc(ty) == .stream and view.desc(ty).stream == .bytes,
         .path_list => view.desc(ty) == .list and view.desc(ty).list == .path,
         .regex_matches => view.desc(ty) == .list and matchesShape(&regex_match_fields, view, view.desc(ty).list),
         .regex_found => view.desc(ty) == .list and matchesShape(&regex_found_fields, view, view.desc(ty).list),

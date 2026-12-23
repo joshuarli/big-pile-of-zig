@@ -1258,6 +1258,8 @@ pub const DelegatedStream = union(enum) {
     direct: struct { owner: u32, stream: ForStream },
     bound: BoundStream,
     file_lines: struct { path: *const ast.Expr, method_span: Span, cursor: Type, next: Type },
+    /// A stream that the delegated expression itself opens.
+    opened: struct { cursor: Type, next: Type },
 };
 pub const BoundStream = struct { slot: u32, cursor: Type, next: Type };
 
@@ -1586,6 +1588,9 @@ const Context = struct {
     kind: enum { entry, pure, proc },
     /// Inside a `test` body, where the `test` module's control helpers work.
     in_test: bool = false,
+    /// In the statements of a function's own body, outside any expression. XSH
+    /// lets `var = value.require()?` take its schema from the variable there.
+    stores_infer_schema: bool = false,
     excluded: []const ExcludedEffect = &.{},
     value_loop: ?*ValueLoop = null,
     func: ?u32,
@@ -4596,18 +4601,6 @@ const Checker = struct {
         return false;
     }
 
-    fn producerArgumentsCallProc(self: *Checker, producer: *const ast.Expr) bool {
-        const call = unparen(producer);
-        const args, const named = switch (call.kind) {
-            .call => |c| .{ c.args, c.named },
-            .method => |m| .{ m.args, m.named },
-            else => return true,
-        };
-        for (args) |arg| if (self.callsProc(arg)) return true;
-        for (named) |arg| if (self.callsProc(arg.value)) return true;
-        return false;
-    }
-
     fn callsProc(self: *Checker, e: *const ast.Expr) bool {
         return switch (e.kind) {
             .call => |c| blk: {
@@ -4709,7 +4702,7 @@ const Checker = struct {
     }
 
     fn recoveryBlockCallsProc(self: *Checker, block: *const ast.Block) bool {
-        return self.recoveryBlockCallsProcDepth(block, 0, false);
+        return self.recoveryBlockCallsProcDepth(block, 0);
     }
 
     fn recoveryCallbackCallsProc(self: *Checker, block: *const ast.Block) bool {
@@ -4723,7 +4716,7 @@ const Checker = struct {
         return false;
     }
 
-    fn recoveryBlockCallsProcDepth(self: *Checker, block: *const ast.Block, depth: usize, allow_sources: bool) bool {
+    fn recoveryBlockCallsProcDepth(self: *Checker, block: *const ast.Block, depth: usize) bool {
         std.debug.assert(depth <= 64);
         if (depth == 64) return true;
         for (block.stmts) |stmt| switch (stmt.kind) {
@@ -4732,11 +4725,7 @@ const Checker = struct {
             .assign => |assignment| if ((assignment.target != null and self.callsProc(assignment.target.?)) or self.callsProc(assignment.value)) return true,
             .env_assign => |assignment| if (self.callsProc(assignment.value)) return true,
             .yield => |item| if (self.callsProc(item.value)) return true,
-            .@"if" => |branch| {
-                if (!allow_sources or branch.otherwise != null or self.callsProc(branch.cond)) return true;
-                if (self.recoveryBlockCallsProcDepth(branch.then, depth + 1, allow_sources)) return true;
-            },
-            .@"for" => |loop| if ((!allow_sources and self.callsProc(loop.iterable)) or self.recoveryBlockCallsProcDepth(loop.body, depth + 1, allow_sources)) return true,
+            .@"for" => |loop| if (self.callsProc(loop.iterable) or self.recoveryBlockCallsProcDepth(loop.body, depth + 1)) return true,
             else => return true,
         };
         return false;
@@ -6452,6 +6441,7 @@ const Checker = struct {
         }
         var stream_scope: CollectScope = .{ .expected = info.stream_item, .kind = .stream };
         self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test", .inferred_ret = func.ret == null and func.kind != .@"test" and info.ret == .unit, .inferred_pure = func.ret == null and func.kind == .pure, .collect = if (func.kind == .stream) &stream_scope else null };
+        self.ctx.stores_infer_schema = func.kind != .stream and (func.ret != null or !completesWithValue(func.body));
         if (func.kind == .proc and func.ret == null and info.signature == .active) {
             self.ctx.inferred_proc = true;
             self.ctx.inferred_ret = true;
@@ -8740,6 +8730,9 @@ const Checker = struct {
             .env_scope => |scope| try self.checkEnvScope(stmt, scope.overlay, scope.body, scope.propagated),
             .@"with" => _ = try self.checkWith(stmt, .statement, null),
             .@"for" => |f| {
+                const stores_infer_schema = self.ctx.stores_infer_schema;
+                defer self.ctx.stores_infer_schema = stores_infer_schema;
+                if (f.pipeline or f.comprehension != null) self.ctx.stores_infer_schema = false;
                 const saved_loop = self.ctx.value_loop;
                 self.ctx.value_loop = null;
                 defer self.ctx.value_loop = saved_loop;
@@ -9480,6 +9473,31 @@ const Checker = struct {
         return null;
     }
 
+    fn completesWithValue(body: *const ast.Block) bool {
+        if (body.stmts.len == 0) return false;
+        return switch (body.stmts[body.stmts.len - 1].kind) {
+            .expr => true,
+            .@"return" => |value| value != null,
+            else => false,
+        };
+    }
+
+    /// Whether a stored value holds a `require()` that reads its schema from
+    /// the place it is stored in.
+    fn storeInfersSchema(self: *Checker, value: *const ast.Expr) bool {
+        if (!self.ctx.stores_infer_schema) return false;
+        var operand = unparen(value);
+        if (operand.kind == .if_expr) {
+            const statements = operand.kind.if_expr.then.stmts;
+            if (statements.len == 0 or statements[statements.len - 1].kind != .expr) return false;
+            operand = unparen(statements[statements.len - 1].kind.expr);
+        }
+        if (operand.kind == .@"try") operand = unparen(operand.kind.@"try");
+        if (operand.kind != .method) return false;
+        const method = operand.kind.method;
+        return method.args.len == 0 and method.named.len == 0 and ast.SchemaPolicy.fromMethod(method.name) != null;
+    }
+
     noinline fn checkAssignment(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const a = stmt.kind.assign;
         if (self.ctx.within_scope) |start| if (self.bindingInScopeFrom(a.name, start) == null and try self.withinStreamValue(a.value)) {
@@ -9550,6 +9568,7 @@ const Checker = struct {
             if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
             if (a.op == .set and kind == .if_expr and (ty == .any or self.facts.table.desc(ty) == .enumeration or self.facts.table.desc(ty) == .map or self.facts.table.view().isUnion(ty))) expected = ty;
             if (a.op == .set and (kind == .scalar_match or kind == .variant or kind == .variant_payload or (kind == .record_spread and (self.facts.table.view().isRecord(ty) or self.facts.table.desc(ty) == .map)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
+            if (!self.facts.table.isOpen(ty) and self.storeInfersSchema(a.value)) expected = ty;
         }
         const saved_accumulator_operand = self.integer_accumulator_operand;
         defer self.integer_accumulator_operand = saved_accumulator_operand;
@@ -13546,7 +13565,7 @@ const Checker = struct {
         const value_ty = if (op == .set and value.kind == .record and (self.facts.table.view().isRecord(target_ty) or self.facts.table.desc(target_ty) == .map)) blk: {
             try self.checkArgAs(value, target_ty);
             break :blk self.facts.types[value.id];
-        } else try self.checkExprExpected(value, if (op == .set and contextual) target_ty else null);
+        } else try self.checkExprExpected(value, if ((op == .set and contextual) or (!self.facts.table.isOpen(target_ty) and self.storeInfersSchema(value))) target_ty else null);
         if (target_ty == .poison or value_ty == .poison) return;
         if (op == .add and self.facts.table.desc(target_ty) == .map) return self.rejectCompoundAssignment(assignment_span, op, target_ty);
         if (op == .set and target.kind == .index and self.facts.table.desc(root_type) == .map and self.facts.table.isOpen(target_ty)) {
@@ -13590,48 +13609,17 @@ const Checker = struct {
         return self.checkExprExpected(e, null);
     }
 
-    fn eagerRecoveryExpr(self: *Checker, e: *const ast.Expr) bool {
-        return switch (e.kind) {
-            .collect => |body| !body.comprehension or !self.recoveryBlockCallsProcDepth(body, 0, true),
-            .collect_stream => |source| source.kind == .sort_pipeline and self.eagerRecoveryExpr(source),
-            .sort_pipeline => |sort| blk: {
-                if (sort.source.kind == .collect) {
-                    if (!sort.source.kind.collect.comprehension or !self.eagerRecoveryExpr(sort.source)) break :blk false;
-                } else if (self.callsProc(sort.source) or !self.eagerRecoveryExpr(sort.source)) break :blk false;
-                if (sort.descending) |value| if (self.callsProc(value)) break :blk false;
-                const key = sort.key orelse break :blk true;
-                const named = key.named orelse break :blk false;
-                if (named.kind != .name or self.bindingInScope(named.kind.name) != null) break :blk false;
-                const target = self.moduleFuncs().get(named.kind.name) orelse break :blk false;
-                break :blk self.facts.funcs[target].decl.kind == .pure;
-            },
-            .pipeline, .parallel_pipeline, .fold_pipeline, .take_stream, .aggregate_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .map_collect => false,
-            else => true,
-        };
-    }
-
     fn checkExprExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
         return self.checkExprAt(e, result_expected, .none);
     }
 
     fn checkExprAt(self: *Checker, e: *const ast.Expr, result_expected: ?Type, position: Position) error{OutOfMemory}!Type {
-        const bound_stream_collection = if (e.kind == .collect_stream and unparen(e.kind.collect_stream).kind == .name)
-            if (self.lookup(unparen(e.kind.collect_stream).kind.name)) |binding| self.facts.table.desc(binding.ty) == .stream else false
-        else
-            false;
-        const named_stream_take = e.kind == .take_stream and self.namedStreamProducer(e) != null and
-            !self.producerArgumentsCallProc(e.kind.take_stream.source) and !self.callsProc(e.kind.take_stream.limit);
-        const bound_stream_take = if (e.kind == .take_stream and unparen(e.kind.take_stream.source).kind == .name and !self.callsProc(e.kind.take_stream.limit))
-            if (self.lookup(unparen(e.kind.take_stream.source).kind.name)) |binding| self.facts.table.desc(binding.ty) == .stream else false
-        else
-            false;
-        if (self.ctx.in_recovery and e.kind == .collect_stream and self.namedStreamProducer(e.kind.collect_stream) != null and !self.producerArgumentsCallProc(e.kind.collect_stream)) {
-            const index = self.namedStreamProducer(e.kind.collect_stream).?;
+        const stores_infer_schema = self.ctx.stores_infer_schema;
+        defer self.ctx.stores_infer_schema = stores_infer_schema;
+        self.ctx.stores_infer_schema = false;
+        if (self.ctx.in_recovery and e.kind == .collect_stream) if (self.namedStreamProducer(e.kind.collect_stream)) |index| {
             if (self.producerMayFail(index) and self.ctx.recovery_expected_failure == null) self.ctx.recovery_broad = true;
-        } else if (self.ctx.in_recovery and !bound_stream_collection and !named_stream_take and !bound_stream_take and !self.eagerRecoveryExpr(e) and self.callsProc(e)) {
-            try self.unsupported(e.span, "a proc call in a try block");
-            return .poison;
-        }
+        };
         try self.redundantParens(e, position);
         return self.checkOperandExpected(e, result_expected);
     }
@@ -17445,6 +17433,12 @@ const Checker = struct {
                 item = .str;
             }
         }
+        if (splice and in_stream and delegated == null and self.facts.table.desc(item) == .stream) {
+            const next = try self.facts.table.optional(self.arena, self.facts.table.desc(item).stream);
+            try self.facts.delegated_streams.put(self.arena, value.id, .{ .opened = .{ .cursor = item, .next = next } });
+            item = self.facts.table.desc(item).stream;
+            delegated = item;
+        }
         if (!splice and scope.kind == .collect) {
             const resolved = self.solver.resolve(item);
             if (!try self.checkCollectItem(resolved, value.span, .stage)) {
@@ -20873,6 +20867,25 @@ const Checker = struct {
         return binding.ty;
     }
 
+    /// The type a `Stream[Bytes]` parameter takes. A producer called in the
+    /// argument opens there, so it is checked as a stream value.
+    fn byteStreamArgument(self: *Checker, name: []const u8, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        const cursor = try self.facts.table.stream(self.arena, .bytes);
+        try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, .bytes));
+        const source = if (args.len != 0) args[0] else for (named) |arg| {
+            if (std.mem.eql(u8, arg.name, name)) break arg.value;
+        } else return cursor;
+        if (self.namedStreamProducer(source)) |index| {
+            const stream = (try self.checkNamedStream(index, source, .value)) orelse return .poison;
+            self.facts.types[source.id] = stream.cursor;
+            try self.facts.pipeline_stream_arguments.put(self.arena, source.id, stream);
+            try self.splice_checked.put(self.arena, source.id, stream.cursor);
+        } else if (unparen(source).kind == .name) {
+            try self.splice_checked.put(self.arena, source.id, try self.checkExprExpected(source, cursor));
+        }
+        return cursor;
+    }
+
     fn digestMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
         if (host.find(.digest_method, "Digest", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on Digest", .{m.name}), e.span, try self.diags.fmt("`{s}` is not defined for Digest", .{m.name}));
@@ -21024,6 +21037,7 @@ const Checker = struct {
                 .str_list => try self.facts.table.list(self.arena, .str),
                 .text_or_bytes => .poison,
                 .archive_source => try self.byteStreamSource(args, named) orelse try self.facts.table.@"union"(self.arena, &.{ .path, .bytes }),
+                .byte_stream => try self.byteStreamArgument(param.name, args, named),
                 .path_list => try self.facts.table.list(self.arena, .path),
                 .record => .erased_record,
                 .ssh_error => try host_ssh.family(&self.facts.table, self.arena),
@@ -25454,78 +25468,6 @@ const Checker = struct {
         return self.solver.substitute(container, &.{}, &.{});
     }
 
-    fn streamSimpleExpr(self: *Checker, expr: *const ast.Expr, depth: usize) bool {
-        if (depth > types.max_type_depth) return false;
-        std.debug.assert(depth <= types.max_type_depth);
-        return switch (expr.kind) {
-            .int, .uint, .float, .duration, .string, .path, .bytes, .boolean, .null, .name => true,
-            .paren => |inner| self.streamSimpleExpr(inner, depth + 1),
-            .unary => |unary| self.streamSimpleExpr(unary.operand, depth + 1),
-            .binary => |binary| self.streamSimpleExpr(binary.lhs, depth + 1) and self.streamSimpleExpr(binary.rhs, depth + 1),
-            .field => |field| field.access == .direct and self.streamSimpleExpr(field.target, depth + 1),
-            .if_expr => |branch| self.streamSimpleExpr(branch.cond, depth + 1) and
-                self.streamValueArm(branch.then, depth + 1) and self.streamValueArm(branch.otherwise, depth + 1),
-            .call => |call| blk: {
-                const target = self.facts.calls[expr.id];
-                if (target == no_call or self.facts.funcs[target].decl.kind != .pure) break :blk false;
-                break :blk self.streamValueArgs(call.args, call.named, depth + 1);
-            },
-            .method => |method| switch (self.facts.builtins[expr.id]) {
-                .str_byte_len, .str_is_empty, .str_parse_int => self.streamSimpleExpr(method.receiver, depth + 1) and
-                    self.streamValueArgs(method.args, method.named, depth + 1),
-                else => false,
-            },
-            .list => |items| for (items) |item| {
-                if (!self.streamSimpleExpr(item, depth + 1)) break false;
-            } else true,
-            .fstring => |parts| for (parts) |part| {
-                if (part == .expr and !self.streamSimpleExpr(part.expr, depth + 1)) break false;
-            } else true,
-            .record => |fields| for (fields) |field| {
-                if (!self.streamSimpleExpr(field.value, depth + 1)) break false;
-            } else true,
-            else => false,
-        };
-    }
-
-    fn streamFallibleYield(self: *Checker, yielded: @FieldType(ast.Stmt.Kind, "yield")) bool {
-        if (yielded.splice) return false;
-        const operand = unparen(yielded.value);
-        if (operand.kind == .method and operand.kind.method.receiver.kind == .name) {
-            const module = operand.kind.method.receiver.kind.name;
-            const descriptor = self.facts.table.desc(self.facts.types[operand.id]);
-            if (self.lookup(module) == null and isStandardModule(module) and self.facts.builtins[operand.id] != .none and descriptor != .result and descriptor != .typed_result)
-                return self.streamValueArgs(operand.kind.method.args, operand.kind.method.named, 0);
-        }
-        if (operand.kind == .is_result) {
-            const tested = unparen(operand.kind.is_result.value);
-            return operand.kind.is_result.literal == null and tested.kind == .method and
-                self.streamSimpleExpr(tested.kind.method.receiver, 0) and self.streamValueArgs(tested.kind.method.args, tested.kind.method.named, 0);
-        }
-        if (operand.kind != .@"try") return false;
-        const inner = unparen(operand.kind.@"try");
-        if (isErrorConstructor(inner) and inner.kind.call.args.len == 1 and self.facts.table.desc(self.facts.types[inner.id]) == .typed_result) {
-            const payload = unparen(inner.kind.call.args[0]);
-            if (payload.kind == .method and self.facts.builtins[payload.id] == .typed_error)
-                return self.streamValueArgs(payload.kind.method.args, payload.kind.method.named, 0);
-        }
-        return switch (inner.kind) {
-            .spawn => self.facts.types[yielded.value.id] == .process_handle,
-            .method => |method| self.streamSimpleExpr(method.receiver, 0) and self.streamValueArgs(method.args, method.named, 0),
-            else => false,
-        };
-    }
-
-    fn streamValueArm(self: *Checker, block: *const ast.Block, depth: usize) bool {
-        return block.stmts.len == 1 and block.stmts[0].kind == .expr and self.streamSimpleExpr(block.stmts[0].kind.expr, depth);
-    }
-
-    fn streamValueArgs(self: *Checker, args: []const *ast.Expr, named: []const ast.NamedArg, depth: usize) bool {
-        for (args) |arg| if (!self.streamSimpleExpr(arg, depth)) return false;
-        for (named) |arg| if (!self.streamSimpleExpr(arg.value, depth)) return false;
-        return true;
-    }
-
     fn runnableStream(self: *Checker, index: u32, chain: *[64]u32, depth: usize, at: Span) error{OutOfMemory}!bool {
         if (depth == chain.len) {
             try self.unsupported(at, "deep stream delegation");
@@ -25549,145 +25491,94 @@ const Checker = struct {
         return self.runnableStreamBlock(info.decl.body, chain, depth, 0);
     }
 
+    /// A producer frame suspends at each `yield`, so only what surrounds one is
+    /// limited: a statement that holds no `yield` runs as it does in a proc.
     fn runnableStreamBlock(self: *Checker, block: *const ast.Block, chain: *[64]u32, stream_depth: usize, block_depth: usize) error{OutOfMemory}!bool {
         if (block_depth == 64) {
             try self.unsupported(block.span, "deep stream control flow");
             return false;
         }
         std.debug.assert(block_depth < 64);
-        for (block.stmts) |part| switch (part.kind) {
+        for (block.stmts) |part| {
+            if (!try self.runnableStreamStatement(part, chain, stream_depth, block_depth)) return false;
+        }
+        return true;
+    }
+
+    fn runnableStreamStatement(self: *Checker, part: *const ast.Stmt, chain: *[64]u32, stream_depth: usize, block_depth: usize) error{OutOfMemory}!bool {
+        const depth = block_depth + 1;
+        switch (part.kind) {
             .yield => |yielded| {
-                if (yielded.splice) if (self.facts.delegated_streams.get(yielded.value.id)) |child| {
-                    if (child == .direct and !try self.runnableStream(child.direct.stream.function, chain, stream_depth + 1, yielded.value.span)) return false;
-                    continue;
-                };
-                const operand = unparen(yielded.value);
-                if (yielded.splice and self.isList(self.facts.types[operand.id])) {
-                    if (operand.kind == .call) continue;
-                    if (operand.kind == .list and for (operand.kind.list) |item| {
-                        const element = unparen(item);
-                        const spawned = element.kind == .@"try" and unparen(element.kind.@"try").kind == .spawn;
-                        if (!spawned and !self.streamSimpleExpr(item, 0)) break false;
-                    } else true) continue;
-                    if (operand.kind == .@"try" and operand.kind.@"try".kind == .call) continue;
-                }
-                if (!yielded.splice and operand.kind == .call and self.facts.calls[operand.id] != no_call) {
-                    const call = operand.kind.call;
-                    if (self.streamValueArgs(call.args, call.named, 0)) continue;
-                }
-                const propagated = !yielded.splice and operand.kind == .@"try" and self.streamSimpleExpr(operand.kind.@"try", 0) and
-                    self.facts.table.desc(self.facts.types[operand.kind.@"try".id]) == .typed_result;
-                const env_read = !yielded.splice and operand.kind == .@"try" and operand.kind.@"try".kind == .method and
-                    (self.facts.builtins[operand.kind.@"try".id] == .env_get or self.facts.builtins[operand.kind.@"try".id] == .env_get_or) and
-                    for (operand.kind.@"try".kind.method.args) |argument| {
-                        if (!self.streamSimpleExpr(argument, 0)) break false;
-                    } else true;
-                if (!propagated and !env_read and !self.streamFallibleYield(yielded) and !self.streamSimpleExpr(yielded.value, 0)) {
-                    try self.unsupported(part.span, "this stream yield");
-                    return false;
-                }
+                if (!yielded.splice) return true;
+                const child = self.facts.delegated_streams.get(yielded.value.id) orelse return true;
+                return child != .direct or try self.runnableStream(child.direct.stream.function, chain, stream_depth + 1, yielded.value.span);
             },
-            .assign => |assign| if (assign.target != null or !self.streamSimpleExpr(assign.value, 0)) {
-                try self.unsupported(part.span, "this stream assignment");
-                return false;
+            .@"for" => |loop| return self.runnableStreamBlock(loop.body, chain, stream_depth, depth),
+            .@"if" => |branch| {
+                if (!try self.runnableStreamBlock(branch.then, chain, stream_depth, depth)) return false;
+                return if (branch.otherwise) |alternative| switch (alternative) {
+                    .block => |body| self.runnableStreamBlock(body, chain, stream_depth, depth),
+                    .@"if" => |nested| self.runnableStreamBlock(&.{ .span = nested.span, .stmts = &.{nested} }, chain, stream_depth, depth),
+                } else true;
             },
+            .if_let => |branch| {
+                if (!try self.runnableStreamBlock(branch.then, chain, stream_depth, depth)) return false;
+                return if (branch.otherwise) |body| self.runnableStreamBlock(body, chain, stream_depth, depth) else true;
+            },
+            .guard => |guard| return self.runnableStreamBlock(guard.otherwise, chain, stream_depth, depth),
+            .result_match => |match| return self.runnableStreamBlock(&.{ .span = part.span, .stmts = &.{ match.success, match.failure } }, chain, stream_depth, depth),
+            .@"while" => |loop| return self.runnableStreamBlock(loop.body, chain, stream_depth, depth),
+            .env_scope => |scope| if (scope.kind == .env) return self.runnableStreamBlock(scope.body, chain, stream_depth, depth),
             .let => |binding| {
                 const value = unparen(binding.value);
-                const parse = value.kind == .@"try" and value.kind.@"try".kind == .method and
-                    self.facts.builtins[value.kind.@"try".id] == .str_parse_int and
-                    self.streamSimpleExpr(value.kind.@"try".kind.method.receiver, 0);
-                const clock = self.facts.builtins[value.id] == .time_now;
-                const fallible_read = value.kind == .@"try" and value.kind.@"try".kind == .method and
-                    self.streamSimpleExpr(value.kind.@"try".kind.method.receiver, 0) and
-                    self.streamValueArgs(value.kind.@"try".kind.method.args, value.kind.@"try".kind.method.named, 0);
-                const produced = value.kind == .@"try" and value.kind.@"try".kind == .call and self.facts.calls[value.kind.@"try".id] != no_call and
-                    self.streamValueArgs(value.kind.@"try".kind.call.args, value.kind.@"try".kind.call.named, 0);
-                const spawned = value.kind == .@"try" and value.kind.@"try".kind == .spawn;
-                const captured = value.kind == .recovery and try self.runnableStreamBlock(value.kind.recovery, chain, stream_depth, block_depth + 1);
-                if (!parse and !clock and !fallible_read and !produced and !spawned and !captured and !self.streamSimpleExpr(binding.value, 0)) {
-                    try self.unsupported(part.span, "this stream binding");
-                    return false;
-                }
+                if (value.kind == .recovery) return self.runnableStreamBlock(value.kind.recovery, chain, stream_depth, depth);
             },
-            .deferred => {},
-            .@"for" => |loop| {
-                const iterable = self.facts.types[loop.iterable.id];
-                const inferred = if (self.facts.table.desc(self.solver.resolve(iterable)) == .variable) blk: {
-                    const info = &self.facts.funcs[chain[stream_depth]];
-                    for (info.callProjections()) |requirement| {
-                        if (requirement.selection == .loop_item and self.solver.resolve(requirement.types.receiver) == self.solver.resolve(iterable)) break :blk true;
-                    }
-                    break :blk false;
-                } else false;
-                const indexed = (self.isList(iterable) or iterable == .str or iterable == .bytes or inferred) and self.streamSimpleExpr(loop.iterable, 0);
-                if (!self.facts.for_ranges.contains(part) and !self.facts.bound_stream_loops.contains(part) and !indexed) {
-                    try self.unsupported(part.span, "this stream loop");
-                    return false;
-                }
-                if (!try self.runnableStreamBlock(loop.body, chain, stream_depth, block_depth + 1)) return false;
+            .expr => |expression| switch (expression.kind) {
+                .block => |body| return self.runnableStreamBlock(body, chain, stream_depth, depth),
+                .error_context => |context| return self.runnableStreamBlock(context.body, chain, stream_depth, depth),
+                .scalar_match => |match| {
+                    for (match.arms) |arm| if (arm.value.kind == .block) {
+                        if (!try self.runnableStreamBlock(arm.value.kind.block, chain, stream_depth, depth)) return false;
+                    };
+                    return true;
+                },
+                else => {},
             },
-            .@"if" => |branch| {
-                if (!self.streamSimpleExpr(branch.cond, 0)) {
-                    try self.unsupported(branch.cond.span, "this stream condition");
+            else => {},
+        }
+        if (!holdsYield(part)) return true;
+        try self.unsupported(part.span, "this stream producer body");
+        return false;
+    }
+
+    /// Whether a producer's own `yield` is written in `node`. A `collect`
+    /// block and a comprehension keep theirs.
+    fn holdsYield(node: anytype) bool {
+        switch (@typeInfo(@TypeOf(node))) {
+            .pointer => |pointer| {
+                if (pointer.child == u8) return false;
+                if (pointer.size == .slice) {
+                    for (node) |*item| if (holdsYield(item)) return true;
                     return false;
                 }
-                if (!try self.runnableStreamBlock(branch.then, chain, stream_depth, block_depth + 1)) return false;
-                if (branch.otherwise) |alternative| switch (alternative) {
-                    .block => |body| if (!try self.runnableStreamBlock(body, chain, stream_depth, block_depth + 1)) return false,
-                    .@"if" => |nested| {
-                        const body: ast.Block = .{ .span = nested.span, .stmts = &.{nested} };
-                        if (!try self.runnableStreamBlock(&body, chain, stream_depth, block_depth + 1)) return false;
-                    },
+                if (pointer.child == ast.TypeExpr or pointer.child == ast.Func) return false;
+                if (pointer.child == ast.Stmt and node.kind == .yield) return true;
+                if (pointer.child == ast.Expr) switch (node.kind) {
+                    .collect, .map_collect => return false,
+                    else => {},
                 };
+                return holdsYield(node.*);
             },
-            .@"while" => |loop| {
-                if (!self.streamSimpleExpr(loop.cond, 0)) {
-                    try self.unsupported(loop.cond.span, "this stream condition");
-                    return false;
-                }
-                if (!try self.runnableStreamBlock(loop.body, chain, stream_depth, block_depth + 1)) return false;
-            },
-            .command => {},
-            .expr => |expression| {
-                if (expression.kind == .error_context) {
-                    if (!try self.runnableStreamBlock(expression.kind.error_context.body, chain, stream_depth, block_depth + 1)) return false;
-                    continue;
-                }
-                if (expression.kind == .@"try") {
-                    const operand = expression.kind.@"try";
-                    const descriptor = self.facts.table.desc(self.facts.types[operand.id]);
-                    if (descriptor == .result and descriptor.result == .unit and (operand.kind == .call or operand.kind == .name or self.facts.builtins[operand.id] == .error_fail)) continue;
-                }
-                if (expression.kind == .@"try" and (expression.kind.@"try".kind == .call or expression.kind.@"try".kind == .name)) {
-                    const descriptor = self.facts.table.desc(self.facts.types[expression.kind.@"try".id]);
-                    if (descriptor == .typed_result and descriptor.typed_result.item == .unit and
-                        self.facts.table.desc(descriptor.typed_result.failure) == .error_family) continue;
-                }
-                if (expression.kind == .method and
-                    (self.facts.builtins[expression.id] == .path_write or self.facts.builtins[expression.id] == .process_handle_cancel) and
-                    self.streamValueArgs(expression.kind.method.args, expression.kind.method.named, 0) and
-                    self.streamSimpleExpr(expression.kind.method.receiver, 0)) continue;
-                if (self.streamSimpleExpr(expression, 0)) continue;
-                try self.unsupported(part.span, "this stream producer body");
+            .optional => return if (node) |value| holdsYield(value) else false,
+            .@"struct" => |info| {
+                inline for (info.field_names) |name| if (holdsYield(@field(node, name))) return true;
                 return false;
             },
-            .env_scope => |scope| {
-                const overlay = if (scope.overlay) |head| unparen(head) else null;
-                const simple = scope.kind == .env and overlay != null and (self.streamSimpleExpr(overlay.?, 0) or overlay.?.kind == .map and for (overlay.?.kind.map) |entry| {
-                    if (entry != .pair or !self.streamSimpleExpr(entry.pair.value, 0)) break false;
-                } else true);
-                if (!simple) {
-                    try self.unsupported(part.span, "this stream producer body");
-                    return false;
-                }
-                if (!try self.runnableStreamBlock(scope.body, chain, stream_depth, block_depth + 1)) return false;
+            .@"union" => switch (node) {
+                inline else => |value| return holdsYield(value),
             },
-            else => {
-                try self.unsupported(part.span, "this stream producer body");
-                return false;
-            },
-        };
-        return true;
+            else => return false,
+        }
     }
 
     fn withinStreamValue(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!bool {

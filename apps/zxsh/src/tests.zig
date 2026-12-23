@@ -3010,21 +3010,165 @@ test "direct module propagation in cleanup is refused" {
     }
 }
 
-test "recovery collections refuse effectful callbacks before execution" {
-    const source =
-        \\proc mark(value: Int) [io] -> Int { print ${value}; value }
-        \\let result: Result[List[Int]] = try { [mark(item) for item in [1, 2]] }
-        \\let _ = result
-    ;
+test "try blocks run procs in collections, loops and stream producers" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
-    switch (try zxsh.prepare(state.allocator(), "test.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "a proc call in a try block") != null);
-        },
-    }
+    const ran = try runCounted(state.allocator(),
+        \\error Refused = TooBig(message: Str)
+        \\proc mark(value: Int) -> Int { print $value; value }
+        \\proc small(value: Int) -> Result[Int, Refused] {
+        \\  if value > 2 { return Err(.TooBig(f"{value} is too big")) }
+        \\  Ok(value)
+        \\}
+        \\stream counted(limit: Int) [io, error] -> Stream[Int] {
+        \\  defer { print "closed" }
+        \\  for i in range(limit) { yield small(i)? }
+        \\}
+        \\let result: Result[List[Int], Error] = try { [mark(item) for item in [1, 2]] }
+        \\print ${result?.len()}
+        \\for limit in [2, 5] {
+        \\  let sums = try { [small(value)? + 1 for value in counted(limit)] }
+        \\  match sums {
+        \\    Ok(list) => print ${list.len()}
+        \\    Err(problem) => print ${problem.message}
+        \\  }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\n2\n2\nclosed\n2\nclosed\n3 is too big\n", ran.stdout);
+}
+
+test "a suspended stream keeps every try block around its yield" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc bad(n: Int) -> Result[Int, Error] { if n > 1 { fail f"bad {n}" }; Ok(n) }
+        \\stream s(n: Int) [io, error] -> Stream[Int] {
+        \\  let t = try {
+        \\    let y = try {
+        \\      defer { print "left" }
+        \\      yield 1
+        \\      yield bad(n)?
+        \\      5
+        \\    }
+        \\    match y { Ok(v) => print f"in {v}"; Err(e) => print $e.message }
+        \\    yield 9
+        \\    yield bad(n + 1)?
+        \\    6
+        \\  }
+        \\  match t { Ok(v) => print f"out {v}"; Err(e) => print f"outer {e.message}" }
+        \\  yield 0
+        \\}
+        \\proc some(rows: Stream[Int], count: Int) -> Result[Int, Error] {
+        \\  let sum = try {
+        \\    let part = try {
+        \\      var seen = 0
+        \\      for row in rows { seen += row; let nested = try { try { bad(row)? }? }; print f"{row} {nested is Ok(_)}" }
+        \\      bad(seen)?
+        \\    }
+        \\    part?
+        \\  }
+        \\  sum
+        \\}
+        \\for n in [0, 1, 2] {
+        \\  let rows = s(n)
+        \\  print ${some(rows, 1) is Ok(_)}
+        \\  print ${some(rows, 9) is Ok(_)}
+        \\  print ${rows.collect().len()}
+        \\}
+        \\let half = s(0)
+        \\for row in half { break }
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("1 true\n0 true\nleft\nin 5\n9 false\n1 true\nout 6\n0 true\nfalse\ntrue\n0\n1 true\n1 true\nleft\nin 5\n9 false\nouter bad 2\n0 true\nfalse\ntrue\n0\n1 true\nleft\nbad 2\n9 false\nouter bad 3\n0 true\nfalse\ntrue\n0\nleft\ndone\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a requirement assigned to a typed variable checks the type of that variable" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Entry = Map[Str, Any]
+        \\proc latest(rows: List[Any]) -> Result[Str, Error] {
+        \\  var current: Entry = {}
+        \\  var count = 0
+        \\  for row in rows {
+        \\    current = row.require()?
+        \\    count = current.get("n")?.require()?
+        \\  }
+        \\  Ok(f"{current.len()} {count}")
+        \\}
+        \\let rows = json.decode("[{\"n\": 1}, {\"n\": 7, \"m\": 2}]")?.require(List[Any])?
+        \\print ${latest(rows)?}
+        \\print ${latest([json.decode("3")?]) is Err(_)}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2 7\ntrue\n", ran.stdout);
+}
+
+test "stream producers hold ordinary statements between their yields" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\stream lines(rows: List[Str], limit: Int) [io] -> Stream[Str] {
+        \\  var seen = 0
+        \\  let shown = rows |> where { |row| row != "" } |> collect
+        \\  for row in shown {
+        \\    if seen >= limit { print "limit"; return }
+        \\    let text = match row { "a" => "first"; else => row.upper() }
+        \\    seen += 1
+        \\    yield text
+        \\  }
+        \\  print "end"
+        \\}
+        \\for limit in [1, 9] { for line in lines(["a", "", "b"], limit) { print $line } }
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("first\nlimit\nfirst\nB\nend\n", ran.stdout);
+}
+
+test "digests read confined chunks and stream producers without collecting them" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source = try std.mem.replaceOwned(u8, arena,
+        \\error Lost = Gone(message: Str)
+        \\stream titled(root: FsRoot, name: RelPath, title: Str) [fs, error] -> Stream[Bytes] {
+        \\  yield bytes.from_text(title)
+        \\  yield @root.read_chunks(name)?
+        \\}
+        \\stream broken() [error] -> Stream[Bytes] {
+        \\  yield b"abc"
+        \\  yield Err(Lost.Gone("gone"))?
+        \\}
+        \\let root = fs.open_root(p"DIR")?
+        \\root.write(p"data", bytes.concat([bytes.zero(65536)?, b"tail"]))
+        \\let chunks = root.read_chunks(p"data")?.collect()
+        \\print ${[chunk.len() for chunk in chunks].len()} ${chunks[1].len()}
+        \\print ${hash.digest_stream(root.read_chunks(p"data")?, "sha256")?.hex() == hash.sha256(p"DIR/data")?.hex()}
+        \\print ${hash.digest_stream(titled(root, p"data", "t"), "sha256")?.hex() == hash.sha256(bytes.concat([b"t", bytes.zero(65536)?, b"tail"])).hex()}
+        \\match hash.digest_stream(broken(), "sha256") {
+        \\  Ok(digest) => print ${digest.hex()}
+        \\  Err(problem) => print ${problem.message}
+        \\}
+        \\print ${root.read_chunks(p"absent") is Err(_)}
+        \\
+    , "DIR", root);
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2 4\ntrue\ntrue\ngone\ntrue\n", ran.stdout);
 }
 
 test "a proc whose failure is inferred as a Result is accepted in a typed try block" {
@@ -13061,7 +13205,8 @@ test "eager pipelines in try keep argument and recovery checks" {
     try expectFirstCode(arena, "let x = try { [1] |> repeat(\"x\") }\n", "check.type-mismatch");
     try expectFirstCode(arena, "let x = try { [1] |> repeat(1, 2) }\n", "zxsh.unsupported");
     try expectFirstCode(arena, "let x = try { [] |> range(1) }\n", "zxsh.unsupported");
-    try expectFirstCode(arena, "proc count() -> Int { 2 }\nlet x = try { [1] |> repeat(count()) }\n", "zxsh.unsupported");
+    const called = try runCounted(arena, "proc count() -> Int { 2 }\nlet x = try { [1] |> repeat(count()) }\nprint ${x?.len()}\n", &.{});
+    try testing.expectEqualStrings("2\n", called.stdout);
     try expectFirstCode(arena, "error Stop = Bad(message: Str)\nlet x: Result[List[Int], Stop] = try { [1] |> repeat(2) }\n", "zxsh.unsupported");
 }
 
@@ -14781,26 +14926,18 @@ test "parallel nominal recovery releases worker results" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
-test "recovered parallel callbacks refuse effects before execution" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const source =
+test "a recovered parallel callback runs its effects until an item fails" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
         \\error ItemError = Stop(item: Int)
         \\proc classify(item: Int) [io] -> Result[Int, ItemError] { print "effect"; Err(ItemError.Stop(item)) }
-        \\let outcome = try { [1, 2] |> par-map(jobs: 2) { |item| classify(item)? } }
+        \\let outcome = try { [1, 2] |> par-map(jobs: 1) { |item| classify(item)? } }
+        \\print ${outcome is Err(_)}
         \\
-    ;
-    const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run);
-    switch (result) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |rejected| {
-            var unsupported = false;
-            for (rejected.diagnostics) |diagnostic| {
-                if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported")) unsupported = true;
-            }
-            try testing.expect(unsupported);
-        },
-    }
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("effect\ntrue\n", ran.stdout);
 }
 
 test "indexed completion owns normalized errors across specializations" {
