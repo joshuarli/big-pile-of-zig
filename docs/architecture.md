@@ -6,7 +6,7 @@
 - `build/` — canonical catalog (`catalog.zig`), edge data (`graph_data.zig`), graph reporter.
 - `libs/<name>/` — maintained library packages on the pinned Zig toolchain.
 - `apps/zxsh/` — the Zig XSH port (see `docs/roadmap.md`).
-- `tools/<name>/` — `ziglint`, `zigdoc`, `docgen`, fuzz, conformance and qualification tools, built from this tree.
+- `tools/<name>/` — `ziglint`, `zigdoc`, `docgen`, `zzdoc`, fuzz, conformance and qualification tools, built from this tree.
 - `vendor/` — pinned third-party sources: `zio` (commit `5357759`), `ucd` (UCD 18.0.0), `sqlite3`, `musl-regex`.
 - `support/` — optional packaging, CI, skills and operations material, retained but not applied.
 - `toolchain/` — three Zig 0.17.1 archives from `laputa-systems/zig-build` and their SHA256 manifest.
@@ -71,6 +71,7 @@ tls -> crypto, stdx
 tui -> text
 websocket -> http
 zigdoc -> ziglint
+zzdoc -> datetime
 ziglint -> cli, stdx
 docgen -> cli, stdx
 ```

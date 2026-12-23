@@ -1,0 +1,17 @@
+.{
+    .name = .zzdoc,
+    .version = "0.1.0",
+    .fingerprint = 0x8c26bfd3ef534b7,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .datetime = .{ .path = "../../libs/datetime" },
+    },
+    .paths = .{
+        "LICENSE",
+        "README.md",
+        "main.zig",
+        "build.zig",
+        "build.zig.zon",
+        "zzdoc.zig",
+    },
+}

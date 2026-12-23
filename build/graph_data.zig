@@ -61,6 +61,7 @@ pub const edges = [_]Edge{
     .{ .name = "yaml", .deps = &.{} },
     .{ .name = "ziglint", .deps = &.{"cli", "stdx", "testingx"} },
     .{ .name = "zigdoc", .deps = &.{"ziglint"} },
+    .{ .name = "zzdoc", .deps = &.{"datetime"} },
     .{ .name = "zxsh", .deps = &.{ "archive", "compress", "cpio", "csv", "datetime", "http", "ini", "json", "net", "patch", "posix-regex", "process", "regex", "rootfs", "sqlite", "ssh", "stdx", "sys", "text", "tls", "toml", "trust", "walk", "yaml", "zio" } },
     .{ .name = "docgen", .deps = &.{"cli", "stdx", "testingx"} },
 };
