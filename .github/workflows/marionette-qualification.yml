@@ -50,7 +50,7 @@ jobs:
           ./zig build --build-file libs/net/build.zig test $args
           EOF
           if [ "$(uname)" = Linux ]; then
-            sudo -E unshare -n sh -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups sh run.sh' sh "$(id -u)" "$(id -g)"
+            sudo unshare -n env TARGET="$TARGET" OPTIMIZE="$OPTIMIZE" HOME="$HOME" sh -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --clear-groups sh run.sh' sh "$(id -u)" "$(id -g)"
           else
             sandbox-exec -p '(version 1)(allow default)(deny network*)(allow network* (local ip "localhost:*"))(allow network* (remote ip "localhost:*"))(allow network* (local unix-socket))(allow network* (remote unix-socket))' sh run.sh
           fi
