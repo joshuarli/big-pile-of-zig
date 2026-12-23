@@ -1,6 +1,11 @@
 # Scripts that zxsh is known to end in another way than XSH: the script, what is right, and what zxsh does.
 # They pass only with exactly this result. A wrong 0 can't be listed. Take a line out once zxsh does what is right.
 
+# Worse than zxsh before pull request 144: jobs of a parallel map in cleanup print nothing, or what XSH drops because
+# the hook failed.
+cases/lock-in-jobs-in-defer.xsh | right 3 [got g got g 2] | zxsh 3 []
+main; hook fail; TERM; defer; end; job 2; errdefer; run 1 | right 3 [d1 hook] | zxsh 3 [r5 d1 hook]
+
 # A `retry` in a deferred action is refused.
 main; hook; TERM; defer; fail; retry; fail; signal; fail | right 3 [d1 hook p7 p9] | zxsh refuses
 main; no hook; TERM; defer; fail; signal; retry; fail; fail | right 3 [d1 p7] | zxsh refuses
@@ -21,10 +26,6 @@ top; hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0
 top; hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fail | right 0 [d5 s7 e3 p9 p11] | zxsh 0 [d5 s7 p11]
 top; no hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fail | right 0 [d5 s7 e3 p9 p11] | zxsh 0 [d5 s7 p11]
 top; no hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fault | right 0 [d5 s7 e3 p9 p11] | zxsh 0 [d5 s7 p11]
-
-# An `exit` in a deferred action after a hook that a `within` cut: the script ends with 3.
-top; hook; TERM; defer; within 300; sleep 250 100; sleep 400 0; exit 0 | right 0 [hook d1] | zxsh 3 [hook d1]
-top; hook; TERM; defer; within 300; sleep 250 100; sleep 400 0; exit 5 | right 5 [hook d1] | zxsh 3 [hook d1]
 
 # A `retry` in a hook ends at its first failure once a second signal has come.
 top; hook; TERM; defer; end; signal; defer; retry; signal; fail | right 3 [d1 hook p8 p10 p12 d4 p14] | zxsh 3 [d1 hook]
@@ -62,11 +63,9 @@ top; hook; TERM; defer; fail; signal; signal; signal; retry; fail | right 3 [d1 
 main; no hook; TERM; retry; defer; end; fail | right 0 [d2 p5 p7] | zxsh 3 [d2]
 
 # Jobs of a parallel map in cleanup: zxsh runs the hook after them and not during, so the lines come in another order
-# or the jobs print more. Two scripts print less.
-cases/lock-in-jobs-in-defer.xsh | right 3 [got g got g 2] | zxsh 3 []
+# or the jobs print more. One script prints less.
 top; hook end; TERM; defer; end; job 2; run 1 | right 0 [d1 hook r4 p5 p7] | zxsh 0 [r4 d1 p5 hook p7]
 top; hook exit 7; TERM; defer; end; job 2; run 1 | right 7 [d1 hook] | zxsh 7 [r4 d1 hook]
-main; hook fail; TERM; defer; end; job 2; errdefer; run 1 | right 3 [d1 hook] | zxsh 3 [r5 d1 hook]
 top; hook end; TERM; defer; exit 0; job 2; defer; run 1 | right 0 [d1 hook d4 p6] | zxsh 0 [d1 d4 p6 hook]
 top; hook end; TERM; defer; exit 0; job 2; errdefer; run 1 | right 0 [d1 hook e4 p6] | zxsh 0 [d1 e4 p6 hook]
 top; hook end; TERM; defer; fail; job 2; defer; run 1 | right 3 [d1 hook d4 p6] | zxsh 3 [d1 d4 p6 hook]
