@@ -10228,6 +10228,23 @@ test "a tail Result match takes nested matches and commands as arms" {
     }
 }
 
+test "a match arm whose if leaves on every branch has no value to join" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Bad = High(n: Int)
+        \\pure ok(n: Int) -> Result[Int] { if n > 5 { return Err(Bad.High(n)) }; Ok(n) }
+        \\proc bound(n: Int) -> Int { let v = match ok(n) { Ok(d) => d; Err(_) => if n == 7 { return 20 } else if n == 8 { return 9 } else { return 5 } }; v }
+        \\proc typed(n: Int) -> Int { let v: Int = match ok(n) { Err(_) => if n == 7 { return 20 } else { return 5 }; Ok(d) => d }; v }
+        \\proc tail(n: Int) -> Int { match ok(n) { Ok(d) => d; Err(_) => if n == 7 { return 20 } else { return 5 } } }
+        \\proc scalar(n: Int) -> Int { let v = match n { 1 => 3; else => if n == 7 { return 20 } else { return 5 } }; v }
+        \\proc total(n: Int) -> Int { var t = 0; for x in [n, 6, 2] { let v = match ok(x) { Ok(d) => d; Err(_) => if n == 7 { break } else { continue } }; t = t + v }; t }
+        \\for n in [1, 7, 8, 9] { print (bound(n)) (typed(n)) (tail(n)) (scalar(n)) (total(n)) }
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1 1 1 3 3\n20 20 20 20 0\n9 5 5 5 2\n5 5 5 5 2\n", ran.stdout);
+}
+
 test "a proc tail match may leave subjects unmatched until runtime" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

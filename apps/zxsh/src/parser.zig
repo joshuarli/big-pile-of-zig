@@ -2286,7 +2286,38 @@ const Parser = struct {
             .@"if" => |nested| try self.singleStatementBlock(nested),
         };
         const expression = try self.newExpr(stmt.span, .{ .if_expr = .{ .cond = branch.cond, .then = branch.then, .otherwise = otherwise } });
-        return expression;
+        const arm = try self.leavingArm(expression);
+        return arm;
+    }
+
+    /// An `if` whose branches all leave the arm has no value to join, so it
+    /// becomes the statement block that `{ return ... }` already is.
+    fn leavingArm(self: *Parser, value: *ast.Expr) Error!*ast.Expr {
+        const statement = (try self.leavingIf(value)) orelse return value;
+        return self.newExpr(value.span, .{ .block = try self.singleStatementBlock(statement) });
+    }
+
+    fn leavingIf(self: *Parser, value: *ast.Expr) Error!?*ast.Stmt {
+        if (value.kind != .if_expr) return null;
+        const branch = value.kind.if_expr;
+        const then = (try self.leavingBlock(branch.then)) orelse return null;
+        const otherwise = (try self.leavingBlock(branch.otherwise)) orelse return null;
+        const statement = try self.newStmt(value.span, .{ .@"if" = .{ .cond = branch.cond, .then = then, .otherwise = .{ .block = otherwise } } });
+        return statement;
+    }
+
+    fn leavingBlock(self: *Parser, body: *ast.Block) Error!?*ast.Block {
+        if (body.stmts.len == 0) return null;
+        const last = body.stmts[body.stmts.len - 1];
+        return switch (last.kind) {
+            .@"return", .@"fail", .@"break", .@"continue" => body,
+            .expr => |tail| if (body.stmts.len == 1) try self.singleStatementBlock((try self.leavingIf(tail)) orelse return null) else null,
+            .@"if" => |nested| switch (nested.otherwise orelse return null) {
+                .block => |otherwise| if ((try self.leavingBlock(nested.then)) != null and (try self.leavingBlock(otherwise)) != null) body else null,
+                .@"if" => null,
+            },
+            else => null,
+        };
     }
 
     fn capitalized(self: *Parser, name: Span) bool {
@@ -2812,7 +2843,7 @@ const Parser = struct {
         const saved = self.match_arm_body;
         defer self.match_arm_body = saved;
         self.match_arm_body = .{ .block_depth = self.block_depth, .bracket_depth = self.bracket_depth };
-        if (context == .expression) return self.parseExpr();
+        if (context == .expression) return self.leavingArm(try self.parseExpr());
         const statement = try self.parseResultArmStatement();
         if (statement.kind == .expr) return statement.kind.expr;
         return self.newExpr(statement.span, .{ .block = try self.singleStatementBlock(statement) });
@@ -2875,7 +2906,7 @@ const Parser = struct {
                 .pattern = pattern,
                 .span = pattern_start.join(close),
                 .binding = if (std.mem.eql(u8, self.text(name), "_")) null else .{ .name = self.text(name), .span = name },
-                .value = try self.parseExpr(),
+                .value = try self.leavingArm(try self.parseExpr()),
             };
             if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
             self.skipTerminators();
