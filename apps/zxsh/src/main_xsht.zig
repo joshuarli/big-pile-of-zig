@@ -919,6 +919,26 @@ fn desugar(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     return 0;
 }
 
+/// Findings about a file that do not keep it from being formatted.
+fn formatIgnores(code: []const u8) bool {
+    return std.mem.eql(u8, code, "check.missing-module-doc") or std.mem.eql(u8, code, "check.missing-public-doc") or std.mem.eql(u8, code, "lint.dead-code");
+}
+
+/// Whether `text` could stand at `path` and be formatted again as it is.
+fn checksClean(io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8) !bool {
+    var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer state.deinit();
+    const diagnostics = switch (try zxsh.prepareScript(state.allocator(), io, env, path, text, .check)) {
+        .project_error => return false,
+        .prepared => |prepared| switch (prepared) {
+            .program => |program| program.notes,
+            .rejected => |rejected| rejected.diagnostics,
+        },
+    };
+    for (diagnostics) |diagnostic| if (!formatIgnores(diagnostic.code)) return false;
+    return true;
+}
+
 const FormatEdit = struct { path: []const u8, original: []const u8, formatted: []const u8 };
 
 fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
@@ -975,11 +995,11 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
         var blocked = false;
         for (diagnostics) |diagnostic| {
-            if (std.mem.eql(u8, diagnostic.code, "check.missing-module-doc") or std.mem.eql(u8, diagnostic.code, "check.missing-public-doc") or std.mem.eql(u8, diagnostic.code, "lint.dead-code")) continue;
+            if (formatIgnores(diagnostic.code)) continue;
             if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens")) {
                 const span = diagnostic.span;
                 if (span.end <= original.len) {
-                    try handler_tools.removeParens(arena, &removals, span);
+                    try handler_tools.removeParens(arena, &removals, original, span);
                 }
                 continue;
             }
@@ -997,12 +1017,15 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
                 return refuse(io, env, err, "formatting overlapping redundant parentheses is not supported by zxsh yet");
             break :rewritten try zxsh.Source.init(arena, path, stripped);
         };
-        const formatted = (try @import("xsht_format.zig").format(arena, format_source, width)) orelse {
+        const formatted = (try @import("xsht_format.zig").formatFrom(arena, source, format_source, width)) orelse {
             if (args.len == 1 and files.len == 1 and removals.items.len == 0 and !check_only) {
                 return editHandlerHeaders(arena, io, env, err, .fmt, path);
             }
             return refuse(io, env, err, "formatting this syntax is not supported by zxsh yet");
         };
+        // A file that fails its check, or that the next run would change, is not written.
+        if (!std.mem.eql(u8, original, formatted) and !try checksClean(io, env, path, formatted))
+            return refuse(io, env, err, "formatting this syntax is not supported by zxsh yet");
         if (!std.mem.eql(u8, original, formatted)) try changes.append(arena, .{ .path = path, .original = original, .formatted = formatted });
     }
     if (check_only) {
@@ -1237,7 +1260,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                 if (selected) {
                     const span = diagnostic.span;
                     if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens") and span.end <= original.len) {
-                        try handler_tools.removeParens(arena, &edits, span);
+                        try handler_tools.removeParens(arena, &edits, original, span);
                         continue;
                     }
                     if (diagnostic.migration_edit) |edit| {
