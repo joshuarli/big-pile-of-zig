@@ -768,13 +768,20 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isErrorField(self: Self, ty: Type) bool {
-        if (ty.isScalar() or ty.isOwnedHandle() or ty == .process_status or ty == .any) return true;
+        return ty.isOwnedHandle() or ty == .any or self.isErrorFieldData(ty);
+    }
+
+    /// Data an error field holds, at any depth.
+    fn isErrorFieldData(self: Self, ty: Type) bool {
+        if (self.integerBase(ty).isScalar() or ty == .process_status) return true;
         return switch (self.desc(ty)) {
-            .error_family => |family| isProcessErrorFamily(family),
-            .enumeration => true,
-            .optional => |inner| self.desc(inner) == .enumeration or self.isErrorData(inner),
-            .record, .list, .nonempty => self.isErrorData(ty),
-            .map => |map| map.key == .str and (map.value == .any or self.isErrorData(map.value)),
+            // Payloads that nest further belong to declarations checked on their own.
+            .enumeration, .error_family, .failure => true,
+            .optional, .list, .nonempty => |inner| self.isErrorFieldData(inner),
+            .map => |map| map.key == .str and (map.value == .any or self.isErrorFieldData(map.value)),
+            .record => |fields| for (fields) |part| {
+                if (!self.isErrorFieldData(part.ty)) break false;
+            } else true,
             else => false,
         };
     }
