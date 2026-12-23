@@ -9577,6 +9577,7 @@ const Checker = struct {
             if (a.op == .set and kind == .if_expr and (ty == .any or self.facts.table.desc(ty) == .enumeration or self.facts.table.desc(ty) == .map or self.facts.table.view().isUnion(ty))) expected = ty;
             if (a.op == .set and (kind == .scalar_match or kind == .variant or kind == .variant_payload or (kind == .record_spread and (self.facts.table.view().isRecord(ty) or self.facts.table.desc(ty) == .map)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
             if (!self.facts.table.isOpen(ty) and self.storeInfersSchema(a.value)) expected = ty;
+            if (a.op == .set and kind == .result_match_values and !self.facts.table.isOpen(ty)) expected = ty;
         }
         const saved_accumulator_operand = self.integer_accumulator_operand;
         defer self.integer_accumulator_operand = saved_accumulator_operand;
@@ -9965,6 +9966,9 @@ const Checker = struct {
         };
         if (match.arms.len != 2 or match.arms[0].pattern == match.arms[1].pattern) return self.nonExhaustiveValueMatch(expression, match.value.span);
         const completion_item = self.matchCompletionItem(expression, expected);
+        // A declared type reaches an arm as it reaches an argument, so `{}` is
+        // an empty map.
+        const typed_arms = if (expected) |ty| !self.facts.table.isOpen(ty) else false;
         var bindings: [2]?u32 = @splat(null);
         var arm_types: [2]Type = undefined;
         for (match.arms, &bindings, &arm_types, 0..) |arm, *binding, *arm_type, index| {
@@ -9974,7 +9978,7 @@ const Checker = struct {
                 const payload = if (arm.pattern == .ok) success else failure;
                 binding.* = (try self.declare(pattern_binding.name, payload, false, pattern_binding.span)).local;
             }
-            arm_type.* = if (completion_item != null)
+            arm_type.* = if (completion_item != null or (typed_arms and !divergingArm(arm.value)))
                 try self.checkMatchArm(arm.value, expected, completion_item, false)
             else
                 try self.checkExprExpected(arm.value, expected orelse try self.resultArmExpectation(match.arms, arm_types[0..index]));
@@ -9993,7 +9997,7 @@ const Checker = struct {
         }
         if (expected) |ty| {
             for (match.arms, arm_types) |arm, actual| {
-                if (first_diverges != second_diverges and divergingArm(arm.value)) continue;
+                if ((typed_arms and completion_item == null) or (first_diverges != second_diverges and divergingArm(arm.value))) continue;
                 const expected_desc = self.facts.table.desc(ty);
                 const target = if (completion_item == .unit and actual == .unit)
                     Type.unit
@@ -10007,8 +10011,9 @@ const Checker = struct {
             }
             return ty;
         }
-        if (first == .null and (second.isScalar() or self.facts.table.isOpen(second))) return self.facts.table.optional(self.arena, second);
-        if (second == .null and (first.isScalar() or self.facts.table.isOpen(first))) return self.facts.table.optional(self.arena, first);
+        const types_view = self.facts.table.view();
+        if (first == .null and second != .null and second != .unit and !types_view.isOptional(second)) return self.facts.table.optional(self.arena, second);
+        if (second == .null and first != .null and first != .unit and !types_view.isOptional(first)) return self.facts.table.optional(self.arena, first);
         if (self.facts.table.isOpen(first) or self.facts.table.isOpen(second)) {
             try self.unifyTypes(first, second, second_span);
             return self.solver.substitute(first, &.{}, &.{});

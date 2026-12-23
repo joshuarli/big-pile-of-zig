@@ -10164,6 +10164,41 @@ test "a value Result match needs a catch-all for each side" {
     }) |source| try expectRefusedSource(state.allocator(), source);
 }
 
+test "Result match arms take the declared type and join null with any value" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Bad = High(message: Str)
+        \\pure ok(n: Int) -> Result[Int] { if n > 5 { return Err(Bad.High("big")) }; Ok(n) }
+        \\proc size(m: Map[Int]) -> Int { m.len() }
+        \\proc wrapped(n: Int) -> Result[Map[List[Int]]] { Ok(match ok(n) { Ok(v) => {a: [v]}; Err(_) => {} }) }
+        \\proc tail(n: Int) -> List[Int]? { if n > 0 { match ok(n) { Ok(v) => [v]; Err(_) => null } } else { null } }
+        \\for n in [2, 9] {
+        \\  let map: Map[Any] = match ok(n) { Ok(v) => {a: v, b: "x"}; Err(_) => {} }
+        \\  var stored: Map[Int] = {z: 1}
+        \\  stored = match ok(n) { Err(_) => {}; Ok(v) => {a: v, b: v} }
+        \\  var rows: List[Int]? = [1, 2, 3]
+        \\  rows = match ok(n) { Ok(v) => [v]; Err(_) => [] }
+        \\  let inferred = match ok(n) { Err(_) => null; Ok(v) => {n: v} }
+        \\  let listed = [match ok(v) { Ok(v) => [v].to_set(); Err(_) => null } for v in [n]]
+        \\  print (map.len()) (stored.len()) (size(match ok(n) { Ok(v) => {a: v}; Err(_) => {} })) (wrapped(n)?.len())
+        \\  print (rows == null) (inferred == null) (listed[0] == null) (tail(n) == null)
+        \\}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2 2 1 1\nfalse false false false\n0 0 0 0\nfalse true true true\n", ran.stdout);
+    for ([_][]const u8{
+        "let z: Map[Int] = match f() { Ok(v) => {a: \"x\"}; Err(_) => {} }\n",
+        "let z: Map[Int] = match f() { Ok(v) => {a: v}; Err(_) => null }\n",
+        "let z: Result[Int] = match f() { Ok(v) => v; Err(e) => Err(e) }\n",
+        "let z = match f() { Ok(v) => [v]; Err(_) => \"s\" }\n",
+        "proc g() { var z: Map[Int] = {}; z = match f() { Ok(v) => {a: v}; Err(_) => null } }\n",
+    }) |source| {
+        const program = try std.mem.concat(state.allocator(), u8, &.{ "pure f() -> Result[Int] { Ok(1) }\n", source });
+        try expectFirstCode(state.allocator(), program, "check.type-mismatch");
+    }
+}
+
 test "a proc tail match may leave subjects unmatched until runtime" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
