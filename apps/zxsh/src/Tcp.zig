@@ -10,16 +10,25 @@ const Socket = @This();
 
 refs: usize = 1,
 fd: ?i32,
-port: u16 = 0,
+local: net.Address = .{},
+peer: net.Address = .{},
 secure: ?*Session = null,
 
 const Session = struct {
     server: Server,
     record: [tls.RecordBuffer.min_storage]u8,
     out: [17 * 1024]u8,
+    write_closed: bool = false,
+
+    fn closeWrite(self: *Session) void {
+        if (self.write_closed) return;
+        self.write_closed = true;
+        // A session whose peer already left has no notice to send.
+        self.server.closeWrite() catch {};
+    }
 };
 
-pub const Error = error{ OutOfMemory, Timeout, IoFailure, Closed, Credentials, Tls, Interrupted, Unsupported };
+pub const Error = error{ OutOfMemory, Timeout, IoFailure, Closed, PeerLeft, WriteClosed, Credentials, Tls, Interrupted, Unsupported };
 
 pub const Failure = struct {
     errno: ?std.posix.E = null,
@@ -115,11 +124,62 @@ fn listenOn(address: *const net.Address, failure: *Failure) Error!Socket {
     if (bound_status != .SUCCESS) return failure.system(bound_status);
     const listening = linux.errno(net.listen(fd, 128));
     if (listening != .SUCCESS) return failure.system(listening);
-    var bound: net.Address = .{};
-    const named = linux.errno(net.name(fd, false, &bound));
-    if (named != .SUCCESS) return failure.system(named);
-    if (bound.len < 4) return error.IoFailure;
-    return .{ .fd = fd, .port = std.mem.readInt(u16, bound.storage[2..4], .big) };
+    return named(fd, .{}, failure);
+}
+
+fn named(fd: i32, peer: net.Address, failure: *Failure) Error!Socket {
+    var socket: Socket = .{ .fd = fd, .peer = peer };
+    const status = linux.errno(net.name(fd, false, &socket.local));
+    return if (status == .SUCCESS) socket else failure.system(status);
+}
+
+/// Binds a datagram socket to the first of `addresses` that accepts it.
+pub fn bindDatagram(addresses: []const net.Address, interface: ?[]const u8, broadcast: bool, failure: *Failure) Error!Socket {
+    for (addresses) |*address| return bindDatagramOn(address, interface, broadcast, failure) catch |err| switch (err) {
+        error.IoFailure => continue,
+        else => return err,
+    };
+    return error.IoFailure;
+}
+
+fn bindDatagramOn(address: *const net.Address, interface: ?[]const u8, broadcast: bool, failure: *Failure) Error!Socket {
+    const fd = try open(address, linux.SOCK.DGRAM, failure);
+    errdefer _ = linux.close(fd);
+    const enabled: i32 = 1;
+    const steps = [_]usize{
+        if (interface) |name| net.setOption(fd, linux.SOL.SOCKET, linux.SO.BINDTODEVICE, name) else 0,
+        if (broadcast) net.setOption(fd, linux.SOL.SOCKET, linux.SO.BROADCAST, std.mem.asBytes(&enabled)) else 0,
+        net.bindOrConnect(fd, address, false),
+    };
+    for (steps) |step| if (linux.errno(step) != .SUCCESS) return failure.system(linux.errno(step));
+    return named(fd, .{}, failure);
+}
+
+pub fn sendTo(self: *Socket, data: []const u8, address: *const net.Address, deadline: Deadline) Error!usize {
+    const fd = self.fd orelse return error.Closed;
+    while (true) {
+        const n = net.send(fd, data, address, linux.MSG.DONTWAIT);
+        switch (linux.errno(n)) {
+            .SUCCESS => return n,
+            .AGAIN => try deadline.wait(fd, std.posix.POLL.OUT),
+            else => |code| return deadline.failure.system(code),
+        }
+    }
+}
+
+/// One datagram, and the address it came from in `sender`.
+pub fn receiveFrom(self: *Socket, buffer: []u8, sender: *net.Address, deadline: Deadline) Error!usize {
+    const fd = self.fd orelse return error.Closed;
+    while (true) {
+        try deadline.wait(fd, std.posix.POLL.IN);
+        sender.len = sender.storage.len;
+        const n = linux.recvfrom(fd, buffer.ptr, buffer.len, linux.MSG.DONTWAIT, @ptrCast(&sender.storage), &sender.len);
+        switch (linux.errno(n)) {
+            .SUCCESS => return n,
+            .AGAIN, .INTR => continue,
+            else => |code| return deadline.failure.system(code),
+        }
+    }
 }
 
 pub fn connect(address: *const net.Address, deadline: Deadline) Error!Socket {
@@ -135,7 +195,7 @@ pub fn connect(address: *const net.Address, deadline: Deadline) Error!Socket {
     const status = linux.errno(linux.getsockopt(fd, linux.SOL.SOCKET, linux.SO.ERROR, @ptrCast(&pending), &len));
     if (status != .SUCCESS) return deadline.failure.system(status);
     if (pending != 0) return deadline.failure.system(@enumFromInt(@as(u16, @intCast(pending))));
-    return .{ .fd = fd };
+    return named(fd, address.*, deadline.failure);
 }
 
 pub fn accept(self: *Socket, deadline: Deadline) Error!Socket {
@@ -145,7 +205,10 @@ pub fn accept(self: *Socket, deadline: Deadline) Error!Socket {
         try deadline.wait(fd, std.posix.POLL.IN);
         const result = net.accept(fd, true, &addr);
         switch (linux.errno(result)) {
-            .SUCCESS => return .{ .fd = @intCast(result) },
+            .SUCCESS => {
+                errdefer _ = linux.close(@intCast(result));
+                return named(@intCast(result), addr, deadline.failure);
+            },
             .AGAIN, .INTR => continue,
             else => |code| return deadline.failure.system(code),
         }
@@ -201,7 +264,7 @@ fn drain(fd: i32, server: *Server, deadline: Deadline) Error!void {
 fn advance(fd: i32, server: *Server, deadline: Deadline) Error!Server.Event {
     while (true) {
         try drain(fd, server, deadline);
-        const event = server.next() catch return error.Tls;
+        const event = server.next() catch |err| return if (err == error.UnexpectedEof) error.PeerLeft else error.Tls;
         switch (event) {
             .need_input => {
                 const buffer = server.receiveBuffer();
@@ -257,7 +320,15 @@ pub fn upgrade(self: *Socket, heap: Allocator, scratch: Allocator, chain: []cons
     session.server.init(&options, work, .{ .keypairs = pairs, .random = random }, .{ .record = &session.record, .out = &session.out }) catch |err| return deadline.failure.credentials(err);
     errdefer session.server.deinit();
     errdefer self.close(heap);
-    if (try advance(fd, &session.server, deadline) != .handshake_complete) return error.Tls;
+    session.write_closed = false;
+    const event = advance(fd, &session.server, deadline) catch |err| return switch (err) {
+        error.IoFailure => switch (deadline.failure.errno orelse .SUCCESS) {
+            .CONNRESET, .PIPE => error.PeerLeft,
+            else => err,
+        },
+        else => err,
+    };
+    if (event != .handshake_complete) return error.Tls;
     try drain(fd, &session.server, deadline);
     self.secure = session;
 }
@@ -281,7 +352,7 @@ pub fn shutdown(self: *Socket, how: host_net.Shutdown, deadline: Deadline) Error
     const fd = self.fd orelse return error.Closed;
     if (how != .Read) if (self.secure) |session| {
         try drain(fd, &session.server, deadline);
-        session.server.closeWrite() catch return error.Tls;
+        session.closeWrite();
         try drain(fd, &session.server, deadline);
     };
     const status = linux.errno(linux.shutdown(fd, switch (how) {
@@ -296,6 +367,7 @@ pub fn send(self: *Socket, data: []const u8, deadline: Deadline) Error!void {
     const fd = self.fd orelse return error.Closed;
     var left = data;
     if (self.secure) |session| {
+        if (session.write_closed) return error.WriteClosed;
         const server = &session.server;
         try drain(fd, server, deadline);
         while (left.len != 0) {

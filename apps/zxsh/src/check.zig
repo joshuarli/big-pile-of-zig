@@ -5698,7 +5698,7 @@ const Checker = struct {
     /// one with other field defaults, as pinned XSH's `keeps_schemas_of`
     /// refuses although the record types are the same.
     fn simpleType(name: []const u8) ?Type {
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "UdpSocket", .udp_socket }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
         for (simple) |entry| if (std.mem.eql(u8, name, entry[0])) return entry[1];
         return null;
     }
@@ -8100,7 +8100,7 @@ const Checker = struct {
                     try self.joinReturn(.unit, stmt.span, false);
                     continue;
                 }
-                if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
+                if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and (self.resultItem(ty) orelse Type.poison) == .unit) {
                     try self.statementValue(stmt.kind.expr, ty, stmt.spelling);
                     continue;
                 }
@@ -10311,7 +10311,7 @@ const Checker = struct {
                 .fs_root, .fs_lock => try self.requireEffect(.fs, stmt.span, "a `with` resource scope requires the `fs` effect"),
                 .sqlite_db => {},
                 .ssh_session => try self.requireEffect(.fs, stmt.span, "`with` requires the `fs` effect"),
-                .tcp_listener, .tcp_connection => try self.requireEffect(.net, stmt.span, "`with` requires the `net` effect"),
+                .tcp_listener, .tcp_connection, .udp_socket => try self.requireEffect(.net, stmt.span, "`with` requires the `net` effect"),
                 .poison => return .poison,
                 else => {
                     const message = try self.diags.fmt("`with` without `else` binds a resource it releases when the block ends, and `{s}` is not one; the resource types are `FsRoot` and `FsLock` and `SshSession` and `SqliteDb`", .{try self.typeName(ty)});
@@ -15505,11 +15505,11 @@ const Checker = struct {
                     return self.unsupportedTypeExpr(e, "this Error field");
                 }
                 if (target == .erased_record) return .any;
-                if (target == .tcp_listener and std.mem.eql(u8, f.name, "port")) {
+                if (socketMember(target, f.name)) |call| if (!call.signature().fallible) {
                     self.facts.builtins[e.id] = .host_call;
-                    try self.facts.host_calls.put(self.arena, e.id, .tcp_port);
-                    return .int;
-                }
+                    try self.facts.host_calls.put(self.arena, e.id, call);
+                    return if (call.signature().output == .str) .str else .int;
+                };
                 if (target == .process_handle) {
                     if (try self.processHandleField(e.id, f.name)) |ty| return ty;
                     return self.unknownFixedField(e.span, "ProcessHandle", f.name);
@@ -17396,6 +17396,7 @@ const Checker = struct {
             .sqlite_db => "`SqliteDb` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `sqlite.open` or `sqlite.memory`",
             .ssh_session => "`SshSession` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `ssh.connect`",
             .tcp_listener, .tcp_connection => "TCP handles cannot be constructed with a record literal",
+            .udp_socket => "`UdpSocket` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `net.udp_bind`",
             .net_job => "`NetJob` is a runtime-only type and cannot be constructed with a record literal; obtain it from `net.start`",
             else => null,
         };
@@ -21381,9 +21382,18 @@ const Checker = struct {
     }
 
     fn tcpMethod(receiver: Type, name: []const u8) ?host.Call {
-        if (receiver == .tcp_listener and !std.mem.eql(u8, name, "port")) return host.find(.tcp_listener_method, "TcpListener", name);
-        if (receiver == .tcp_connection) return host.find(.tcp_connection_method, "TcpConnection", name);
-        return null;
+        const call = socketMember(receiver, name) orelse return null;
+        return if (call.signature().fallible) call else null;
+    }
+
+    /// A method of a socket, or one of the address fields it has.
+    fn socketMember(receiver: Type, name: []const u8) ?host.Call {
+        return switch (receiver) {
+            .tcp_listener => host.find(.tcp_listener_method, "TcpListener", name),
+            .tcp_connection => host.find(.tcp_connection_method, "TcpConnection", name),
+            .udp_socket => host.find(.udp_socket_method, "UdpSocket", name),
+            else => null,
+        };
     }
 
     fn isNetworkResult(self: *Checker, ty: Type) bool {
@@ -21421,7 +21431,7 @@ const Checker = struct {
         const written = @min(args.len, signature.params.len);
         var mislabeled = false;
         for (signature.params[0..written], args[0..written]) |param, argument| {
-            if (!param.labeled) continue;
+            if (!param.labeled or argument.kind == .named_spread) continue;
             if (!mislabeled) {
                 for (args) |arg| _ = try self.checkExpr(arg);
                 for (named) |arg| _ = try self.checkExpr(arg.value);
@@ -21519,7 +21529,9 @@ const Checker = struct {
             _ = try self.bindNamedArguments(e, params, wanted, switch (call) {
                 .json_write_lines, .json_declared_keys => .{ .runtime_list = signature.params[1].arg },
                 else => for (signature.params) |param| {
-                    if (param.labeled) break .runtime;
+                    if (param.labeled and !for (args) |arg| {
+                        if (arg.kind == .named_spread) break true;
+                    } else false) break .runtime;
                     switch (param.arg) {
                         .path, .int, .optional_int, .bool, .str, .bytes, .duration => {},
                         else => break .runtime,

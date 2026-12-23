@@ -1659,6 +1659,7 @@ const Slot = union(enum) {
     net_job: *NetJobs.Job,
     tcp_listener: *Tcp,
     tcp_connection: *Tcp,
+    udp_socket: *Tcp,
     fs_root: *FsRoot,
     process_handle: *ProcessHandle,
     fs_lock: FsLock,
@@ -1695,7 +1696,7 @@ fn errorCarriesResource(typed: ?*TypedError, annotations: ?*FailureAnnotations) 
 
 fn carriesResource(value: Slot) bool {
     const children = switch (value) {
-        .stream, .process_handle, .net_job, .tcp_listener, .tcp_connection => return true,
+        .stream, .process_handle, .net_job, .tcp_listener, .tcp_connection, .udp_socket => return true,
         .result_ok => |ok| return if (ok) |payload| carriesResource(payload.value) else false,
         .result_fail => |failure| {
             if (failure.typed_payload) |nested| if (carriesResource(nested)) return true;
@@ -1851,7 +1852,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -3194,7 +3195,7 @@ const Machine = struct {
             .database => |db| db.refs += 1,
             .ssh_session => |session| _ = session.refs.fetchAdd(1, .monotonic),
             .net_job => |job| job.refs += 1,
-            .tcp_listener, .tcp_connection => |socket| socket.refs += 1,
+            .tcp_listener, .tcp_connection, .udp_socket => |socket| socket.refs += 1,
             .fs_root => |root| root.refs += 1,
             .process_handle => |handle| handle.refs += 1,
             .fs_lock => |lock| if (lock.path.obj) |path| { path.refs += 1; },
@@ -3251,7 +3252,7 @@ const Machine = struct {
                     self.dropHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), 150);
                 },
                 .net_job => |job| self.dropNetJob(job),
-                .tcp_listener, .tcp_connection => |socket| if (builtin.os.tag == .linux) socket.close(self.heap),
+                .tcp_listener, .tcp_connection, .udp_socket => |socket| if (builtin.os.tag == .linux) socket.close(self.heap),
                 .fs_lock, .fs_root => {
                     link = &node.next;
                     continue;
@@ -3271,6 +3272,7 @@ const Machine = struct {
             .net_job => |job| owned == .net_job and job == owned.net_job,
             .tcp_listener => |socket| owned == .tcp_listener and socket == owned.tcp_listener,
             .tcp_connection => |socket| owned == .tcp_connection and socket == owned.tcp_connection,
+            .udp_socket => |socket| owned == .udp_socket and socket == owned.udp_socket,
             .fs_root => |root| owned == .fs_root and root == owned.fs_root,
             else => false,
         };
@@ -3314,7 +3316,7 @@ const Machine = struct {
         var current = value;
         while (true) {
             const children: []const Slot, const identity: usize = switch (current) {
-                .fs_lock, .fs_root, .process_handle, .stream, .net_job, .tcp_listener, .tcp_connection => leaf: {
+                .fs_lock, .fs_root, .process_handle, .stream, .net_job, .tcp_listener, .tcp_connection, .udp_socket => leaf: {
                     if (current == .stream and current.stream.source == .producer) break :leaf .{ current.stream.source.producer.slots, @intFromPtr(current.stream) };
                     if (takeOwnedResource(sources, current)) |node| {
                         node.next = destination.hosts;
@@ -3519,7 +3521,7 @@ const Machine = struct {
                     self.heap.destroy(session);
                 }
             },
-            .tcp_listener, .tcp_connection => |socket| {
+            .tcp_listener, .tcp_connection, .udp_socket => |socket| {
                 socket.refs -= 1;
                 if (socket.refs == 0) {
                     if (builtin.os.tag == .linux) socket.close(self.heap);
@@ -4355,7 +4357,7 @@ const Machine = struct {
                 copy.* = .{ .root = null, .temporary_path = null };
                 break :blk .{ .fs_root = copy };
             },
-            .tcp_listener, .tcp_connection => if (self.shares_resources) share(value) else self.unsupportedModuleData(span),
+            .tcp_listener, .tcp_connection, .udp_socket => if (self.shares_resources) share(value) else self.unsupportedModuleData(span),
             .net_job => |job| blk: {
                 if (self.shares_resources) break :blk share(value);
                 if (self.exporting) return self.fail(.{ .dynamic_unsupported = .{
@@ -7431,7 +7433,7 @@ const Machine = struct {
                 }
                 break :blk .{ .result_ok = null };
             },
-            .tcp_listener, .tcp_connection => |socket| blk: {
+            .tcp_listener, .tcp_connection, .udp_socket => |socket| blk: {
                 if (builtin.os.tag == .linux) socket.close(self.heap);
                 self.forgetResource(value);
                 break :blk .{ .result_ok = null };
@@ -10535,14 +10537,20 @@ const Machine = struct {
                 .tcp_accept => "no connection arrived in time",
                 .tcp_recv => "no bytes arrived in time",
                 .tcp_tls_accept => "the handshake did not finish in time",
+                .udp_recv_from => "no datagram arrived in time",
                 else => "the connection was not shut down in time",
             } }) },
             error.Closed => .{ .kind = "net-closed", .message = try std.fmt.allocPrint(self.arena, "{s}: the socket is closed", .{call.signature().name}) },
             error.Credentials => .{ .kind = "net-credentials", .message = if (cause.credential) |key_error| try std.fmt.allocPrint(self.arena, "tls_accept: invalid server credentials ({s})", .{@errorName(key_error)}) else "invalid TLS server credentials" },
+            error.PeerLeft => .{ .kind = "net-io", .message = if (call == .tcp_tls_accept)
+                "tls_accept: the client closed the connection during the handshake"
+            else
+                try std.fmt.allocPrint(self.arena, "{s}: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof", .{call.signature().name}) },
+            error.WriteClosed => .{ .kind = "net-io", .message = "send: the write side is shut down" },
             error.Tls => .{ .kind = "net-tls", .message = "TLS operation failed" },
             error.Interrupted => if (self.shutdownRequested()) return error.ShutdownPending else .{ .kind = "net-io", .message = "TCP operation interrupted" },
             error.IoFailure => .{ .kind = "net-io", .message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{
-                if (call == .net_listen or call == .net_connect) try std.fmt.allocPrint(self.arena, "net.{s}", .{call.signature().name}) else call.signature().name,
+                if (call == .net_listen or call == .net_connect or call == .net_udp_bind) try std.fmt.allocPrint(self.arena, "net.{s}", .{call.signature().name}) else call.signature().name,
                 if (cause.errno) |code| try osErrorMessage(self.arena, code) else "invalid socket address",
             }) },
         };
@@ -10575,7 +10583,7 @@ const Machine = struct {
         };
     }
 
-    fn tcpCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
+    fn tcpCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
         if (builtin.os.tag != .linux) return self.fail(.{ .dynamic_unsupported = .{ .message = "TCP server operations require Linux", .span = span } });
         var cause: Tcp.Failure = .{};
         switch (call) {
@@ -10587,16 +10595,39 @@ const Machine = struct {
                 const opened = Tcp.listen(addresses, &cause) catch |err| return self.tcpFailure(call, err, cause, 0, span);
                 return self.tcpOwned(opened, .tcp_listener);
             },
-            .tcp_port => return .{ .int = args.get(0).?.tcp_listener.port },
-            .tcp_listener_close, .tcp_connection_close => {
-                const socket = if (call == .tcp_listener_close) args.get(0).?.tcp_listener else args.get(0).?.tcp_connection;
+            .net_udp_bind => {
+                const addresses = switch (try self.socketAddresses(scratch, "net.udp_bind", args.get(0).?.str.bytes, args.int(1), span)) {
+                    .addresses => |found| found,
+                    .answer => |answer| return answer,
+                };
+                const interface = if (args.get(2)) |name| name.str.bytes else null;
+                // The kernel cuts a longer name, which would bind some other device.
+                if (interface) |name| if (name.len == 0 or name.len >= std.posix.IFNAMESIZE)
+                    return self.netFailure(.{ .kind = "net-io", .message = "net.udp_bind: not an interface name" }, span);
+                const opened = Tcp.bindDatagram(addresses, interface, args.flag(3, false), &cause) catch |err| return self.tcpFailure(call, err, cause, 0, span);
+                return self.tcpOwned(opened, .udp_socket);
+            },
+            .tcp_host, .tcp_port, .tcp_local_host, .tcp_local_port, .tcp_peer_host, .tcp_peer_port, .udp_host, .udp_port => {
+                const socket = switch (args.get(0).?) {
+                    .tcp_listener, .tcp_connection, .udp_socket => |socket| socket,
+                    else => unreachable,
+                };
+                const fields = try (if (call == .tcp_peer_host or call == .tcp_peer_port) &socket.peer else &socket.local).decode(scratch);
+                if (call.signature().output == .int) return .{ .int = fields.port };
+                return try self.ownStr(try self.heap.dupe(u8, fields.address));
+            },
+            .tcp_listener_close, .tcp_connection_close, .udp_close => {
+                const socket = switch (args.get(0).?) {
+                    .tcp_listener, .tcp_connection, .udp_socket => |socket| socket,
+                    else => unreachable,
+                };
                 if (socket.fd == null) return self.tcpFailure(call, error.Closed, cause, 0, span);
                 socket.close(self.heap);
                 return .{ .result_ok = null };
             },
             else => {},
         }
-        const timeout = if (call == .tcp_shutdown) null else args.get(args.indexes.len - 1);
+        const timeout = if (call == .tcp_shutdown or call == .udp_send_to) null else args.get(args.indexes.len - 1);
         const io = self.host.io;
         const limit = if (self.host.scripts) |host| if (host.clock) |clock| clock.deadline() else host.deadline else .none;
         const scoped = earlierDeadline(io, if (self.nearestWithin()) |scope| scope.when else null, limit);
@@ -10631,6 +10662,41 @@ const Machine = struct {
         if (call == .tcp_accept) {
             const opened = args.get(0).?.tcp_listener.accept(deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
             return self.tcpOwned(opened, .tcp_connection);
+        }
+        if (call == .udp_send_to) {
+            const socket = args.get(0).?.udp_socket;
+            const host = args.get(2).?.str.bytes;
+            // XSH reads the port before it looks at the socket.
+            if (socket.fd == null and std.math.cast(u16, args.int(3)) != null) return self.tcpFailure(call, error.Closed, cause, 0, span);
+            const addresses = switch (try self.socketAddresses(scratch, "send_to", host, args.int(3), span)) {
+                .addresses => |found| found,
+                .answer => |answer| return answer,
+            };
+            const address = for (addresses) |*address| {
+                if (address.family() == socket.local.family()) break address;
+            } else return self.netFailure(.{ .kind = "dns-lookup", .message = try std.fmt.allocPrint(scratch, "send_to: {s} has no address of the socket's family", .{host}) }, span);
+            const sent = socket.sendTo(args.get(1).?.bytes.bytes, address, deadline) catch |err| switch (err) {
+                error.IoFailure => return self.netFailure(.{ .kind = "net-io", .message = try std.fmt.allocPrint(scratch, "send_to: {s}: {s}", .{ try address.text(scratch), try osErrorMessage(scratch, cause.errno.?) }) }, span),
+                else => return self.tcpFailure(call, err, cause, 0, span),
+            };
+            return self.successValue(.{ .int = @intCast(sent) });
+        }
+        if (call == .udp_recv_from) {
+            const buffer = try scratch.alloc(u8, 1 << 16);
+            var sender: host_net.LinuxSocket.Address = .{};
+            const count = args.get(0).?.udp_socket.receiveFrom(buffer, &sender, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
+            const from = try sender.decode(scratch);
+            const data = (try self.ownStr(try self.heap.dupe(u8, buffer[0..count]))).str;
+            defer self.release(.{ .bytes = data });
+            const text = try self.ownStr(try self.heap.dupe(u8, from.address));
+            defer self.release(text);
+            const view: ir.types.View = .{ .descs = self.p.types };
+            const item = switch (view.desc(result_type)) {
+                .result => |item| item,
+                .typed_result => |result| result.item,
+                else => unreachable,
+            };
+            return self.successValue(.{ .record = try self.newRecord(view.desc(item).record, &.{ .{ .bytes = data }, text, .{ .int = from.port } }) });
         }
         const peer = args.get(0).?.tcp_connection;
         switch (call) {
@@ -16920,7 +16986,7 @@ const Machine = struct {
             .net_pool => return self.netPool(args, result_type, span),
             .net_close_pool => return self.netClosePool(args),
             .net_close_all_pools => return self.netCloseAllPools(),
-            .net_listen, .net_connect, .tcp_port, .tcp_accept, .tcp_tls_accept, .tcp_recv, .tcp_send, .tcp_shutdown, .tcp_listener_close, .tcp_connection_close => return self.tcpCall(scratch, call, args, span),
+            .net_listen, .net_connect, .net_udp_bind, .tcp_host, .tcp_port, .tcp_local_host, .tcp_local_port, .tcp_peer_host, .tcp_peer_port, .udp_host, .udp_port, .udp_send_to, .udp_recv_from, .udp_close, .tcp_accept, .tcp_tls_accept, .tcp_recv, .tcp_send, .tcp_shutdown, .tcp_listener_close, .tcp_connection_close => return self.tcpCall(scratch, call, args, result_type, span),
             .net_job_wait, .net_job_cancel => return self.netJobFinish(call, args, span),
             .process_signal_action, .process_set_signal_action => {
                 const signal = host_process.parseSignal(args.get(0).?.str.bytes) catch |err|
@@ -24314,7 +24380,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                     if (self.host.trace != null and inst.span != ir.none) try self.traceReturned();
@@ -26413,6 +26479,7 @@ const Machine = struct {
             .net_job => v == .net_job,
             .tcp_listener => v == .tcp_listener,
             .tcp_connection => v == .tcp_connection,
+            .udp_socket => v == .udp_socket,
             .fs_root => v == .fs_root,
             .process_handle => v == .process_handle,
             .fs_lock => v == .fs_lock,
@@ -30560,7 +30627,7 @@ const DebugStyle = enum { debug, assertion };
 fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize, style: DebugStyle) std.Io.Writer.Error!void {
     if (depth == debug_depth_limit) return w.writeAll(slotTypeName(v));
     switch (v) {
-        .typed_error, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
+        .typed_error, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .digest => try w.writeAll("Digest"),
@@ -31018,6 +31085,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .net_job => |job| job == b.net_job,
         .tcp_listener => |socket| socket == b.tcp_listener,
         .tcp_connection => |socket| socket == b.tcp_connection,
+        .udp_socket => |socket| socket == b.udp_socket,
         .fs_root => |root| root == b.fs_root,
         .process_handle => |handle| handle == b.process_handle,
         .fs_lock => |lock| lock.owner == b.fs_lock.owner and lock.id == b.fs_lock.id,
