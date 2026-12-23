@@ -1456,8 +1456,8 @@ fixtures. The shipped client never shells out to either.
 ### Later: interactive shell
 
 Candidates for the `xshi` profile: `libghostty-vt` (vt-1.0.2) as a terminal
-emulator and test oracle, `libvaxis` for terminal input and rendering, and
-`gmontana/stanza` for line editing.
+emulator and test oracle, `libs/tui` (from `libvaxis`) for terminal input and
+rendering, and `gmontana/stanza` for line editing.
 
 ## zxsh campaign
 
@@ -1707,6 +1707,7 @@ URL, commit, license and notices. Import source and a chosen fixture subset only
 | `zoptia/zoptia0regex` | `a8127d6cc368f40f5d60a12c9ce1d62506d4f3ae` | Apache-2.0, Go and Unicode notices |
 | `dmtrKovalenko/zlob` | `50335fe9600b196441e846df5c3fa545dce0633d` | MIT |
 | `deatil/zig-sm3` | `2d7ae4cfcc608eeac99436d3605e07af12495533` | Apache-2.0 |
+| `rockorager/libvaxis` | `cdd165a6606507ecc9128d60776a622e405d1b34` | MIT |
 | `rockorager/zeit` | `da336369d4e05f9ea38d86c481f269bc2a435560` | MIT |
 | `pedronaugusto/conduit` | `17c327065bd2a5b9995654f0c9d6384e89cc9ab8` | MIT |
 | `rockorager/rush` | `1da97fbd47cc032fe53c055aa5b51ccb1daa0546` | MIT |

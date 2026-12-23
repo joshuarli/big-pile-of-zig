@@ -53,6 +53,7 @@ pub const edges = [_]Edge{
     .{ .name = "toml", .deps = &.{ "stdx", "testingx" } },
     .{ .name = "tracy", .deps = &.{"testingx"} },
     .{ .name = "trust", .deps = &.{"tls"} },
+    .{ .name = "tui", .deps = &.{"text"} },
     .{ .name = "uring", .deps = &.{"testingx"} },
     .{ .name = "utf", .deps = &.{"testingx"} },
     .{ .name = "walk", .deps = &.{"rootfs", "zio"} },

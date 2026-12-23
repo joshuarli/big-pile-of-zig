@@ -277,6 +277,33 @@ pub const Graphemes = struct {
     }
 };
 
+/// Finds grapheme cluster boundaries in a stream of code points, for input
+/// that is not already a `[]const u21`. It gives the same answers as
+/// `graphemes`.
+pub const GraphemeStream = struct {
+    state: ?GraphemeState = null,
+
+    /// Take the next code point. Returns true when a boundary falls before it,
+    /// so the first call always returns true.
+    pub fn next(self: *GraphemeStream, cp: u21) bool {
+        if (self.state) |*state| {
+            const data = graphemeData(cp);
+            if (!state.isBreak(data)) {
+                state.advance(data);
+                return false;
+            }
+        }
+        self.startAt(cp);
+        return true;
+    }
+
+    /// Start a cluster at `cp` whatever came before it. A tailoring that
+    /// breaks where UAX #29 does not calls this in place of `next`.
+    pub fn startAt(self: *GraphemeStream, cp: u21) void {
+        self.state = .init(cp);
+    }
+};
+
 const GraphemeState = struct {
     previous_class: GraphemeBreak,
     regional_count: u8,
@@ -342,10 +369,12 @@ const GraphemeState = struct {
         if (data.pictographic) {
             self.pictographic = true;
             self.zwj_after_pictographic = false;
-        } else if (value == .Extend and self.pictographic) {
-            self.zwj_after_pictographic = false;
-        } else if (value == .ZWJ and self.pictographic) {
-            self.zwj_after_pictographic = true;
+        } else if (self.pictographic and !self.zwj_after_pictographic and
+            (value == .Extend or value == .ZWJ))
+        {
+            // GB11 allows one ZWJ, and only as the last character before the
+            // next pictographic.
+            self.zwj_after_pictographic = value == .ZWJ;
         } else {
             self.pictographic = false;
             self.zwj_after_pictographic = false;
@@ -600,6 +629,57 @@ test "emoji ZWJ sequence stays together" {
     try testing.expectEqualSlices(u21, &input, iterator.next().?);
 }
 
+test "a grapheme stream can be restarted inside a cluster" {
+    var stream: GraphemeStream = .{};
+    try testing.expect(stream.next('a'));
+    try testing.expect(!stream.next(0x0301));
+    stream.startAt(0x1F1FA);
+    try testing.expect(!stream.next(0x1F1F8));
+    try testing.expect(stream.next(0x1F1FA));
+}
+
+test "the iterator and the stream agree with the boundary predicate" {
+    // One code point for each class the grapheme rules tell apart.
+    const representatives = [_]u21{
+        'a',    '\r',   '\n',   0x0001, 0x0301,  0x200D,  0x200C,
+        0x0903, 0x0600, 0x1100, 0x1160, 0x11A8,  0xAC00,  0xAC01,
+        0x0915, 0x094D, 0x1CF5, 0x00A9, 0x1F469, 0x1F3FF, 0x1F1FA,
+    };
+    const base = representatives.len;
+    for (0..base * base * base * base) |sequence| {
+        var input: [5]u21 = undefined;
+        // A leading pictographic, so the ZWJ sequences reach five long.
+        input[0] = 0x1F469;
+        var rest = sequence;
+        for (input[1..]) |*cp| {
+            cp.* = representatives[rest % base];
+            rest /= base;
+        }
+        for ([_][]const u21{ &input, input[1..] }) |slice| {
+            var iterator = graphemes(slice);
+            var stream: GraphemeStream = .{};
+            var next_start: usize = 0;
+            for (slice, 0..) |cp, index| {
+                const boundary = isGraphemeBoundary(slice, index);
+                try testing.expectEqual(boundary, stream.next(cp));
+                try testing.expectEqual(boundary, index == next_start);
+                if (index == next_start) next_start += iterator.next().?.len;
+            }
+        }
+    }
+}
+
+test "a second ZWJ ends an emoji sequence" {
+    for ([_][]const u21{
+        &.{ 0x1F469, 0x200D, 0x200D, 0x1F680 },
+        &.{ 0x1F469, 0x200D, 0x0301, 0x200D, 0x1F680 },
+    }) |input| {
+        var iterator = graphemes(input);
+        try testing.expectEqual(input.len - 1, iterator.next().?.len);
+        try testing.expectEqual(1, iterator.next().?.len);
+    }
+}
+
 test "regional indicators pair" {
     const input = [_]u21{ 0x1F1FA, 0x1F1F8 };
     try testing.expect(!isGraphemeBoundary(&input, 1));
@@ -662,6 +742,12 @@ fn runBreakTest(name: []const u8, kind: BreakKind) !void {
         defer allocator.free(parsed.code_points);
         defer allocator.free(parsed.boundaries);
 
+        if (kind == .grapheme) {
+            var stream: GraphemeStream = .{};
+            for (parsed.code_points, parsed.boundaries[0..parsed.code_points.len]) |cp, expected| {
+                try testing.expectEqual(expected, stream.next(cp));
+            }
+        }
         for (parsed.boundaries, 0..) |expected, index| {
             const actual = switch (kind) {
                 .grapheme => isGraphemeBoundary(parsed.code_points, index),

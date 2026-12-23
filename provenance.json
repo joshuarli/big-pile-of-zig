@@ -5004,6 +5004,71 @@
           "graviola/src/testdata/aes-gcm-ciphertext.bin"
         ]
       }
+    },
+    {
+      "name": "rockorager/libvaxis",
+      "url": "https://github.com/rockorager/libvaxis.git",
+      "commit": "cdd165a6606507ecc9128d60776a622e405d1b34",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "cca4ffa6a45c0b17d3e9840b4cbe5be1e76ab84fda69850e0cb3f117729eeeea",
+        "spdx_basis": "MIT License title and copyright in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/tui",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "conformance",
+        "src/Cell.zig",
+        "src/GraphemeCache.zig",
+        "src/Image.zig",
+        "src/ImageTracker.zig",
+        "src/InternalScreen.zig",
+        "src/Key.zig",
+        "src/Mouse.zig",
+        "src/Parser.zig",
+        "src/Screen.zig",
+        "src/StackedImages.zig",
+        "src/Vaxis.zig",
+        "src/Window.zig",
+        "src/clipboard.zig",
+        "src/ctlseqs.zig",
+        "src/event.zig",
+        "src/graphics.zig",
+        "src/gwidth.zig",
+        "src/main.zig",
+        "src/unicode.zig",
+        "src/graphics/kitty.zig"
+      ],
+      "excluded_paths": [
+        ".agents/",
+        ".gitattributes",
+        ".github/",
+        ".gitignore",
+        "USAGE.md",
+        "bench/",
+        "build.zig",
+        "build.zig.zon",
+        "examples/",
+        "flake.lock",
+        "flake.nix",
+        "include/",
+        "src/c_api.zig",
+        "src/loop.zig",
+        "src/queue.zig",
+        "src/tty.zig",
+        "src/widgets.zig",
+        "src/widgets/",
+        "typos.toml",
+        "vaxis.gif",
+        "src/vxfw/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {

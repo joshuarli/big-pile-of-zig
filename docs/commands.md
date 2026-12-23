@@ -18,6 +18,7 @@ pinned compiler into `.work/toolchain/`. It passes the selected compiler's
 ./zig build --build-file libs/trust/build.zig test-sanitizer
 ./zig build test-unit -Dmodule=patch
 ./zig build test-unit -Dmodule=datetime
+./zig build test-unit -Dmodule=tui
 ./zig build test-unit -Dmodule=net
 ./zig build test-xsh-contract
 ./zig build test-component

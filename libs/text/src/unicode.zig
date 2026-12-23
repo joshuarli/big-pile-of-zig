@@ -181,6 +181,30 @@ pub fn isXidContinue(cp: u21) bool {
     return tables.xid_continue_stage.get(cp);
 }
 
+/// The East_Asian_Width property. Unassigned code points in the CJK blocks
+/// and planes are `Wide`, as `DerivedEastAsianWidth.txt` declares.
+pub const EastAsianWidth = tables.EastAsianWidth;
+
+/// The East_Asian_Width of `cp`. This is the property, not a column count.
+pub fn eastAsianWidth(cp: u21) EastAsianWidth {
+    return tables.east_asian_width_stage.get(cp);
+}
+
+/// True when `cp` has the Emoji_Presentation property.
+pub fn isEmojiPresentation(cp: u21) bool {
+    return tables.emoji_presentation_stage.get(cp);
+}
+
+/// True when `cp` has the Emoji_Modifier property, a skin tone.
+pub fn isEmojiModifier(cp: u21) bool {
+    return tables.emoji_modifier_stage.get(cp);
+}
+
+/// True when `cp` has the Emoji_Modifier_Base property.
+pub fn isEmojiModifierBase(cp: u21) bool {
+    return tables.emoji_modifier_base_stage.get(cp);
+}
+
 /// The simple uppercase mapping from `UnicodeData.txt`, or `cp` when there is
 /// none. `toUpperFull` is the mapping that can expand.
 pub fn toUpper(cp: u21) u21 {
@@ -453,6 +477,10 @@ test "generated stage tables are well formed" {
     try expectBoolStage(tables.cased_stage);
     try expectBoolStage(tables.case_ignorable_stage);
     try expectBoolStage(tables.extended_pictographic_stage);
+    try expectBoolStage(tables.emoji_presentation_stage);
+    try expectBoolStage(tables.emoji_modifier_stage);
+    try expectBoolStage(tables.emoji_modifier_base_stage);
+    try expectStage(EastAsianWidth, tables.east_asian_width_stage);
     try expectMappingStage(tables.upper_stage);
     try expectMappingStage(tables.lower_stage);
     try expectMappingStage(tables.title_stage);
@@ -485,6 +513,28 @@ fn expectMappingStage(stage: tables.MappingStage(u21)) !void {
         try testing.expectEqual(@as(u16, 0), offset % 256);
     }
     for (stage.stage2) |index| try testing.expect(index <= stage.values.len);
+}
+
+test "East Asian width" {
+    try testing.expectEqual(EastAsianWidth.Neutral, eastAsianWidth(0));
+    try testing.expectEqual(EastAsianWidth.Narrow, eastAsianWidth('A'));
+    try testing.expectEqual(EastAsianWidth.Ambiguous, eastAsianWidth(0x00A1));
+    try testing.expectEqual(EastAsianWidth.Halfwidth, eastAsianWidth(0xFF66));
+    try testing.expectEqual(EastAsianWidth.Wide, eastAsianWidth(0x4E00));
+    try testing.expectEqual(EastAsianWidth.Fullwidth, eastAsianWidth(0xFF01));
+    // Unassigned: wide in the CJK planes, neutral elsewhere.
+    try testing.expectEqual(EastAsianWidth.Wide, eastAsianWidth(0x3FFFD));
+    try testing.expectEqual(EastAsianWidth.Neutral, eastAsianWidth(0x3FFFE));
+    try testing.expectEqual(EastAsianWidth.Neutral, eastAsianWidth(0x0378));
+}
+
+test "emoji properties" {
+    try testing.expect(isEmojiPresentation(0x1F600));
+    try testing.expect(!isEmojiPresentation(0x2764)); // text presentation by default
+    try testing.expect(isEmojiModifier(0x1F3FB) and isEmojiModifier(0x1F3FF));
+    try testing.expect(!isEmojiModifier(0x1F3FA) and !isEmojiModifier(0x1F400));
+    try testing.expect(isEmojiModifierBase(0x1F44B));
+    try testing.expect(!isEmojiModifierBase(0x1F600));
 }
 
 test "scripts" {
