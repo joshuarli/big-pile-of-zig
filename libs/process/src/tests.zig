@@ -78,6 +78,91 @@ test "concurrent spawns leave each thread's signal mask as it was" {
     try testing.expect(!termBlocked());
 }
 
+/// Starts a command just as another thread has opened a descriptor, and keeps it running.
+const Neighbor = struct {
+    const wait_ms = 300; // on macOS the thread in the gap holds the fork back, and has to go on
+
+    threadlocal var opens: ?usize = null;
+    var gap: std.atomic.Value(bool) = .init(false);
+    var started: std.atomic.Value(bool) = .init(false);
+    var at: usize = 0;
+
+    fn inGap() void {
+        const count = opens orelse return;
+        opens = count + 1;
+        if (count != at) return;
+        gap.store(true, .release);
+        _ = reached(&started, wait_ms);
+    }
+
+    fn reached(flag: *const std.atomic.Value(bool), limit_ms: usize) bool {
+        for (0..limit_ms) |_| {
+            if (flag.load(.acquire)) return true;
+            testing.io.sleep(.fromMilliseconds(1), .awake) catch return false;
+        }
+        return flag.load(.acquire);
+    }
+};
+
+const InGap = struct {
+    done: std.atomic.Value(bool) = .init(false),
+    result: anyerror!void = {},
+
+    /// Echoes its input through a command: the start, the end of the input and that of the output each wait for a pipe.
+    fn run(self: *InGap) void {
+        defer self.done.store(true, .release);
+        Neighbor.opens = 0;
+        self.result = echo();
+    }
+
+    fn echo() !void {
+        var child = try process.Child.spawn(testing.allocator, testing.io, .{ .argv = &.{"/bin/cat"}, .stdin = .pipe });
+        defer child.deinit(testing.io);
+        var output = try child.exchange(testing.allocator, testing.io, "echo", .{});
+        defer output.deinit(testing.allocator);
+        try testing.expectEqualStrings("echo", output.stdout);
+    }
+};
+
+test "a command that another thread starts meanwhile holds no pipe open" {
+    process.descriptors.in_gap = &Neighbor.inGap;
+    defer process.descriptors.in_gap = null;
+    for (0..4) |at| { // the pipes of standard input, output and error, and the one that tells whether the exec failed
+        Neighbor.at = at;
+        Neighbor.gap.store(false, .release);
+        Neighbor.started.store(false, .release);
+        var state: InGap = .{};
+        const thread = try std.Thread.spawn(.{}, InGap.run, .{&state});
+        const met = Neighbor.reached(&Neighbor.gap, 5000);
+        var neighbor = try process.Child.spawn(testing.allocator, testing.io, .{ .argv = &.{ "/bin/sleep", "60" } });
+        Neighbor.started.store(true, .release);
+        const done = Neighbor.reached(&state.done, 5000);
+        neighbor.deinit(testing.io); // ends what the other thread waits for
+        thread.join();
+        try testing.expect(met);
+        try testing.expect(done);
+        try state.result;
+    }
+}
+
+test "a new pipe, socket and socket pair are close-on-exec" {
+    var ends: [2]c.fd_t = undefined;
+    try testing.expectEqual(.SUCCESS, process.descriptors.pipe(&ends));
+    try expectMarked(&ends);
+    try testing.expectEqual(.SUCCESS, process.descriptors.socketPair(c.AF.UNIX, c.SOCK.STREAM, 0, &ends));
+    try expectMarked(&ends);
+    try testing.expectEqual(.SUCCESS, process.descriptors.socket(c.AF.UNIX, c.SOCK.STREAM, 0, &ends[0]));
+    try expectMarked(ends[0..1]);
+}
+
+fn expectMarked(fds: []const c.fd_t) !void {
+    for (fds) |fd| {
+        const flags = c.fcntl(fd, c.F.GETFD);
+        _ = c.close(fd);
+        try testing.expect(flags >= 0 and flags & c.FD_CLOEXEC != 0);
+    }
+}
+
 test "released pid retains its exit status for the caller" {
     var child = try process.Child.spawn(testing.allocator, testing.io, .{
         .argv = &.{ "/bin/sh", "-c", "exit 23" },

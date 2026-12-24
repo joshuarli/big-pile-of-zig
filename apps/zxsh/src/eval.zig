@@ -666,9 +666,7 @@ pub const shutdown = struct {
         }
 
         fn openPipe(pipe: *[2]std.posix.fd_t) bool {
-            // Another thread may start a command at any time.
-            const opened = if (builtin.os.tag == .linux) std.c.pipe2(pipe, .{ .CLOEXEC = true }) else std.c.pipe(pipe);
-            if (opened != 0) return false;
+            if (process.descriptors.pipe(pipe) != .SUCCESS) return false;
             for (pipe) |*fd| {
                 // Scripts count on low descriptors. From 64 on Linux has to grow the
                 // table, for which it stops a process with threads for milliseconds.
@@ -8762,7 +8760,7 @@ const Machine = struct {
                 self.heap.free(name);
                 return self.rootFileFailure(kind, err, span);
             };
-            const parent_fd = std.c.dup(root.fd);
+            const parent_fd = std.c.fcntl(root.fd, std.c.F.DUPFD_CLOEXEC, @as(c_int, 0));
             if (parent_fd < 0) {
                 _ = std.c.close(fd);
                 // ziglint-ignore: Z026 -- a failed cleanup leaves the reserved directory in place
@@ -13510,14 +13508,13 @@ const Machine = struct {
         switch (call) {
             .unix_open_pty => {
                 const kind = "unix-open-pty";
-                const master = posix_openpt(@bitCast(std.c.O{ .ACCMODE = .RDWR, .NOCTTY = true }));
+                const master = std.c.open("/dev/ptmx", .{ .ACCMODE = .RDWR, .NOCTTY = true, .CLOEXEC = true }, @as(c_uint, 0)); // posix_openpt
                 if (master < 0) return self.hostFailure(kind, null, std.posix.errno(master), span);
                 var owned = true;
                 defer if (owned) {
                     _ = std.c.close(master);
                 };
-                var code = std.posix.errno(std.c.fcntl(master, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)));
-                if (code == .SUCCESS) code = std.posix.errno(grantpt(master));
+                var code = std.posix.errno(grantpt(master));
                 if (code == .SUCCESS) code = std.posix.errno(unlockpt(master));
                 if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
                 const name = ptsname(master) orelse return self.hostFailure(kind, null, std.posix.errno(@as(c_int, -1)), span);
@@ -15508,14 +15505,9 @@ const Machine = struct {
 
         fn open(pipe: *UnixPipe) std.posix.E {
             var ends: [2]std.posix.fd_t = undefined;
-            const code = std.c.errno(std.c.pipe(&ends));
-            if (code != .SUCCESS) return code;
-            pipe.* = .{ .reader = ends[0], .writer = ends[1] };
-            for (ends) |fd| {
-                const flags = std.c.errno(std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)));
-                if (flags != .SUCCESS) return flags;
-            }
-            return .SUCCESS;
+            const code = process.descriptors.pipe(&ends);
+            if (code == .SUCCESS) pipe.* = .{ .reader = ends[0], .writer = ends[1] };
+            return code;
         }
 
         fn closeWriter(pipe: *UnixPipe) void {
@@ -16013,15 +16005,16 @@ const Machine = struct {
         const duration: i96 = @as(i96, args.get(1).?.duration) * std.time.ns_per_ms;
         while (true) {
             try self.checkInputWait();
-            const fd = std.c.socket(std.c.AF.UNIX, std.c.SOCK.STREAM, 0);
-            if (fd < 0) return self.hostFailure(kind, null, std.c.errno(fd), span);
+            var fd: std.posix.fd_t = undefined;
+            const created = process.descriptors.socket(std.c.AF.UNIX, std.c.SOCK.STREAM, 0, &fd);
+            if (created != .SUCCESS) return self.hostFailure(kind, null, created, span);
             var kept = false;
             defer if (!kept) {
                 _ = std.c.close(fd);
             };
             const flags = std.c.fcntl(fd, std.c.F.GETFL);
             const nonblocking: c_int = @bitCast(std.c.O{ .NONBLOCK = true });
-            if (flags < 0 or std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)) < 0 or std.c.fcntl(fd, std.c.F.SETFL, flags | nonblocking) < 0)
+            if (flags < 0 or std.c.fcntl(fd, std.c.F.SETFL, flags | nonblocking) < 0)
                 return self.hostFailure(kind, null, std.c.errno(@as(c_int, -1)), span);
             switch (std.c.errno(std.c.connect(fd, @ptrCast(&address), @sizeOf(std.c.sockaddr.un)))) {
                 .SUCCESS => {
@@ -17375,7 +17368,7 @@ const Machine = struct {
                     .errno => |code| return self.hostFailure("fs-copy", shown, code, span),
                 };
                 defer _ = std.c.close(input);
-                const output = switch (hostOpen(dest, .{ .ACCMODE = .WRONLY, .CREAT = true, .CLOEXEC = true, .TRUNC = overwrite, .EXCL = !overwrite }, mode)) {
+                const output = switch (hostOpen(dest, .{ .ACCMODE = .WRONLY, .CREAT = true, .CLOEXEC = true, .TRUNC = overwrite, .EXCL = !overwrite }, @intCast(mode))) {
                     .fd => |fd| fd,
                     .errno => |code| return self.hostFailure("fs-copy", shown, code, span),
                 };
@@ -30373,7 +30366,7 @@ const Machine = struct {
     }
 
     fn redirectionFlags(append: bool) std.c.O {
-        return .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = !append, .APPEND = append };
+        return .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = !append, .APPEND = append, .CLOEXEC = true };
     }
 
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
@@ -30760,11 +30753,9 @@ const Machine = struct {
         defer if (stderr_write) |file| file.close(io);
         if (capture_stderr) {
             var ends: [2]std.posix.fd_t = undefined;
-            if (std.c.pipe(&ends) != 0) return self.fail(.{ .process = .{ .kind = "process-spawn", .message = "cannot create pipeline stderr pipe", .span = inst.span } });
+            if (process.descriptors.pipe(&ends) != .SUCCESS) return self.fail(.{ .process = .{ .kind = "process-spawn", .message = "cannot create pipeline stderr pipe", .span = inst.span } });
             stderr_read = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
             stderr_write = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
-            for (ends) |fd| if (std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)) < 0)
-                return self.fail(.{ .process = .{ .kind = "process-spawn", .message = "cannot protect pipeline stderr pipe", .span = inst.span } });
         }
         try self.host.out.flush();
         try self.host.err.flush();
@@ -33510,7 +33501,6 @@ extern "c" fn cfgetospeed(attrs: *const std.c.termios) SpeedCode;
 extern "c" fn mkfifo(path: [*:0]const u8, mode: std.c.mode_t) c_int;
 extern "c" fn getloadavg(load: [*]f64, count: c_int) c_int;
 const HostCount = if (builtin.os.tag == .linux) usize else c_int;
-extern "c" fn posix_openpt(flags: c_int) c_int;
 extern "c" fn grantpt(fd: c_int) c_int;
 extern "c" fn unlockpt(fd: c_int) c_int;
 extern "c" fn ptsname(fd: c_int) ?[*:0]const u8;
