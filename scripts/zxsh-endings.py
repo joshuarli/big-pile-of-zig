@@ -353,6 +353,8 @@ def main():
     print("0 comes from " + ", ".join(f"{what} {counts['way', way]}" for way, what in WAYS.items()))
     if sometimes:
         print(f"{len(sometimes)} more did so in some runs: {', '.join(sometimes)}")
+    if sometimes and not options.xsh:  # XSH itself does that once in many thousand scripts
+        return True
     return bool(found) or counts["stale"] > 0 or not counts["scripts"]
 
 

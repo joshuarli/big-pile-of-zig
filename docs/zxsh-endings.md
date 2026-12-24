@@ -30,8 +30,8 @@ change that. `effects.py` orders its events by handshakes instead, and so has no
 the shortest script that shows it, and an exit status of 0 where XSH can't give 0 comes first. A script that is still
 there after 20 seconds hangs, and is reported apart, with its processes and, where there is a gdb, a stack trace of each
 thread. A script counts as different if three runs in a row are, since a busy machine can stretch a wait. What differed
-only at first is printed too: under load two equal signals can reach a script as one. `--path` prints one script and
-runs it.
+only at first is printed too: under load two equal signals can reach a script as one. A wrong 0 in any of the runs fails
+the check. `--path` prints one script and runs it.
 
 `known.txt` lists by name the scripts that zxsh is known to end in another way or to refuse, each with the right result
 and with zxsh's. They pass only with exactly that, or also with the right result if the line ends in "or right". A wrong

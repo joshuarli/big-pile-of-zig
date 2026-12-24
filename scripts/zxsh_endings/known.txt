@@ -87,7 +87,7 @@ effects/spawn: body, two stops | right 3 [a starts / b starts / hook / h starts 
 # to its end.
 top; no hook; TERM; job 2; defer; defer silent; status 1; text 0; drop 0 | right 3 [] | zxsh 3 [r6]
 
-# A stop ends a captured command, which gets 150 ms for its end, and the `within` around it runs out before that. In XSH the
-# `within` always wins, in zxsh at times the stop.
+# A stop comes just as a `run.text` in a `within` starts. XSH waits for the time limit, and zxsh at times ends the script at
+# once.
 top guarded; no hook; TERM; within 300; accept 200 0; text 1 | right 0 [a2 ge g] | zxsh 3 [a2 ge g] or right
 top guarded; no hook; TERM; within 300; sleep 200 0; text 1 | right 0 [s2 ge g] | zxsh 3 [s2 ge g] or right
