@@ -155,7 +155,7 @@ as soon as it starts.
 | the same as the condition of an `if` or `while`, in a `match` or an `assert`, or `run.status a \| run b` as a statement | the `Err` value or the status. Then the end of the statement, or its block, looks at the signal: at the top level a stop is an exit there |
 | `run a \| run b` as a statement, with a `?` or without | an error, also if the hook chose a status |
 | `let r = run.status a`, `let r = run a`, `run.text`, `run.bytes`, `run.capture` | as `run` if the signal is handled by then. If not, the first two give a value and the captures an error. A capture always takes 150 ms to end, so a time limit may run out meanwhile |
-| the pause of a `retry` | ends the `retry`, with its last error as an `Err` value |
+| the pause of a `retry` | ends the `retry` if the script is stopping, with its last error as an `Err` value. In cleanup the pause goes on after the hook, and then the next attempt |
 | parallel map | on two or more jobs the script itself looks at the signal first, so it is a stop at once; else as `run` |
 | `time.sleep`, `unix.poll_fds` | each looks at the signals itself: the hook runs in it, and then it is an exit or it sleeps on. A second signal in the hook is seen as it starts, and its status replaces the hook's |
 | a network wait (`accept`, `recv`, a job's `wait`) | as `time.sleep`. Without a hook a signal cancels it, which is a fault at the wait, also in cleanup, unless success is decided |

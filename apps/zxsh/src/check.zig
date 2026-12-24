@@ -1606,7 +1606,7 @@ pub const RetrySelection = struct { variants: []const RetryVariant = &.{}, facet
 /// are all item names of comprehensions.
 pub const DefaultLocals = struct { func: u32, start: u32, count: u32, items: bool };
 
-const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null, loop_depth: u32 = 0, expected_item: ?Type = null, expected_result: ?Type = null };
+const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null, loop_depth: u32 = 0, expected_item: ?Type = null, expected_result: ?Type = null, in_cleanup: bool = false };
 const ValueLoop = struct { ty: ?Type = null };
 
 const ExcludedEffect = struct { effect: ast.Effect, head: Span };
@@ -8520,6 +8520,10 @@ const Checker = struct {
         const saved = self.ctx.in_defer;
         self.ctx.in_defer = true;
         defer self.ctx.in_defer = saved;
+        const attempt = self.ctx.retry_attempt;
+        const saved_cleanup = if (attempt) |own| own.in_cleanup else false;
+        if (attempt) |own| own.in_cleanup = true;
+        defer if (attempt) |own| { own.in_cleanup = saved_cleanup; };
         try self.defer_scopes.append(self.arena, self.scopes.items.len - 1);
         defer _ = self.defer_scopes.pop();
         var ended: std.ArrayList(EndedStream) = .empty;
@@ -8835,7 +8839,7 @@ const Checker = struct {
         };
         if (self.ctx.retry_attempt != null) switch (stmt.kind) {
             .yield => if (self.ctx.collect == self.ctx.retry_attempt.?.collect) return self.err("check.yield", "cannot yield from a retry block", stmt.span, "cannot yield from a retry block"),
-            .assert => if (self.ctx.in_defer) return self.unsupported(stmt.span, "an assertion during retry cleanup"),
+            .assert => if (self.ctx.retry_attempt.?.in_cleanup) return self.unsupported(stmt.span, "an assertion during retry cleanup"),
             .@"return" => {
                 const ty = self.solver.resolve(self.ctx.ret);
                 if (self.ctx.func == null or self.ctx.in_test or self.facts.table.isOpen(ty) or self.facts.table.view().isOpaqueReference(ty)) return self.unsupported(stmt.span, "this return in a retry attempt");
@@ -23687,7 +23691,7 @@ const Checker = struct {
     }
 
     fn checkRetryDelays(self: *Checker, expr: *const ast.Expr, delays: ?*const ast.Expr, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
-        if (self.ctx.in_defer or self.ctx.in_default or self.ctx.parallel_worker) {
+        if (self.ctx.in_default or self.ctx.parallel_worker) {
             return self.unsupportedTypeExpr(expr, "retry in this context");
         }
         self.list_expected = null;
@@ -29744,7 +29748,7 @@ const Checker = struct {
 
     fn noteProcCall(self: *Checker, e: *const ast.Expr, index: u32, ret: Type) error{OutOfMemory}!void {
         self.invalidateMutableFacts(.globals);
-        const unit_retry_defer = self.ctx.retry_attempt != null and self.ctx.in_defer and self.nonFailingUnitProc(index);
+        const unit_retry_defer = if (self.ctx.retry_attempt) |attempt| attempt.in_cleanup and self.nonFailingUnitProc(index) else false;
         if (ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id and !unit_retry_defer) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
         var handles_error = if (self.ctx.direct_recovery) |propagation| propagation.kind.@"try" == e else false;
         var unsolved_retry_call = false;
