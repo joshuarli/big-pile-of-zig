@@ -1898,6 +1898,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
                 } else if (!s.flows(arg, want)) return "bad module call argument";
             }
             if (s.typeOf(inst.a) == null or !s.table().assignable(method.ret, s.typeOf(inst.a).?)) return "bad module call result";
+            if (inst.d != ir.none and (inst.d != ir.call_observe_result or !s.table().observesFailure(s.typeOf(inst.a).?))) return "bad module call observation";
         },
         .ret => {
             if (f.kind == .entry) return "return from the entry function";

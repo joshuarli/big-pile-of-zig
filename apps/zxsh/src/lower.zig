@@ -5199,7 +5199,8 @@ const Lowerer = struct {
             try operands_list.appendSlice(self.arena, &.{ call.contract, call.method, @intCast(args.len) });
             try operands_list.appendSlice(self.arena, args);
             const result = try self.temp(self.typeOf(e));
-            try self.emit(.{ .op = .module_call, .a = result, .b = receiver, .c = try self.list(operands_list.items), .span = try self.span(e.span) });
+            const observes_result = self.facts.table.view().observesFailure(self.slots.items[result]) and self.observesResult(e);
+            try self.emit(.{ .op = .module_call, .a = result, .b = receiver, .c = try self.list(operands_list.items), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
             return result;
         }
         if (self.facts.dynamic_value_reads.get(e.id)) |value| {
