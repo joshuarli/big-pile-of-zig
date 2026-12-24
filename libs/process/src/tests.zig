@@ -428,6 +428,84 @@ test "a wait checkpoint can signal the child it awaits" {
     try testing.expect(relay.calls >= 1);
 }
 
+/// A signal that comes right after the checkpoint has looked for one.
+const LateSignal = struct {
+    pipes: [2][2]std.posix.fd_t,
+    calls: usize = 0,
+    seen: usize = 0,
+
+    fn init() !LateSignal {
+        var self: LateSignal = .{ .pipes = undefined };
+        for (&self.pipes) |*pipe| if (std.c.pipe(pipe) != 0) return error.PipeFailed;
+        return self;
+    }
+
+    fn deinit(self: *LateSignal) void {
+        for (self.pipes) |pipe| for (pipe) |fd| {
+            _ = std.c.close(fd);
+        };
+        self.* = undefined;
+    }
+
+    fn checkpoint(self: *LateSignal) process.Checkpoint {
+        return .{ .context = self, .run = run, .wake = wake };
+    }
+
+    fn wake(context: *anyopaque) ?std.posix.fd_t {
+        const self: *LateSignal = @ptrCast(@alignCast(context));
+        return self.pipes[self.seen][0];
+    }
+
+    fn run(context: *anyopaque, _: *process.Status) void {
+        const self: *LateSignal = @ptrCast(@alignCast(context));
+        self.calls += 1;
+        if (self.calls != 1) return;
+        _ = std.c.write(self.pipes[0][1], "!", 1);
+        self.seen = 1;
+    }
+};
+
+test "a wait looks again for what came after its checkpoint, also when the child has ended" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "exit 0" },
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    // The end of its output shows that it has ended, or is about to.
+    var byte: [1]u8 = undefined;
+    while (std.c.read(child.stdout.?.handle, &byte, 1) > 0) {}
+    var late: LateSignal = try .init();
+    defer late.deinit();
+    const term = (try child.waitChecking(io, timeout(5000), late.checkpoint())).?;
+    try testing.expectEqual(@as(u8, 0), term.exited);
+    try testing.expect(late.calls >= 2);
+}
+
+test "what can be read ends a wait before its time, and no term is lost" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "exec sleep 600" },
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    var pipe: [2]std.posix.fd_t = undefined;
+    if (std.c.pipe(&pipe) != 0) return error.PipeFailed;
+    defer for (pipe) |fd| {
+        _ = std.c.close(fd);
+    };
+    _ = std.c.write(pipe[1], "!", 1);
+    // Without a time limit this returns only because of the pipe.
+    try testing.expect(try child.status.waitWoken(io, .none, pipe[0]) == null);
+    _ = child.signalGroup(@intFromEnum(std.posix.SIG.KILL));
+    try testing.expect(try child.status.waitWoken(io, .none, pipe[0]) == null);
+    const term = (try child.wait(io, timeout(5000))).?;
+    try testing.expectEqual(@as(u8, @intFromEnum(std.posix.SIG.KILL)), term.signal);
+    try testing.expect(child.status.tryWaitWoken(pipe[0]) == null);
+    try testing.expect(child.status.tryWaitWoken(null) != null);
+}
+
 test "a capture checkpoint can signal the child it collects" {
     const io = testing.io;
     var child = try process.Child.spawn(testing.allocator, io, .{

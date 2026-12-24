@@ -131,6 +131,11 @@ pub const Checkpoint = struct {
     /// When true after `run`, the operation returns `error.Interrupted`
     /// and leaves the child and any open pipes with the caller.
     interrupted: ?*const fn (context: *anyopaque) bool = null,
+    /// A descriptor that can be read once `run` has something new to look at,
+    /// such as one that a signal handler writes to. It is asked for before
+    /// `run`, so what comes after `run` looked still ends the wait at once.
+    /// It has to be one that is not readable yet, or the wait would spin.
+    wake: ?*const fn (context: *anyopaque) ?fd_t = null,
 
     fn check(self: Checkpoint, status: *Status) error{Interrupted}!void {
         self.run(self.context, status);
@@ -421,8 +426,9 @@ pub const Child = struct {
         const active = checkpoint orelse return self.wait(io, timeout);
         const deadline = timeout.toDeadline(io);
         while (true) {
+            const wake = if (active.wake) |next| next(active.context) else null;
             try active.check(self.status);
-            if (try self.wait(io, nextWait(io, deadline, exit_poll))) |term| return term;
+            if (try self.status.waitWoken(io, nextWait(io, deadline, exit_poll), wake)) |term| return term;
             if (expired(io, deadline)) return null;
         }
     }
