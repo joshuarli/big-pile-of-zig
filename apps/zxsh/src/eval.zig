@@ -20920,6 +20920,16 @@ const Machine = struct {
         return null;
     }
 
+    /// Whether an attempt of the `retry` in the frame that runs has a failure of
+    /// that frame. The deferred actions of an attempt are not part of it.
+    fn failsAttempt(self: *Machine) bool {
+        const action = self.unwinds.items[self.activeAction() orelse return true];
+        const top = self.frames.items.len - 1;
+        // An `exit` in an attempt has dropped it before the actions run.
+        const recovery = self.frames.items[top].recovery orelse return false;
+        return top > action.owner or recovery.cleanup_base > action.action_base;
+    }
+
     /// Whether a deferred action runs, here or around the map of the only item.
     fn inAction(self: *Machine) bool {
         return self.activeAction() != null or (if (self.script) |script| script.inAction() else false);
@@ -23957,6 +23967,18 @@ const Machine = struct {
                             const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
                             const recovered = if (frame.recovery) |recovery| failure.recoverable != null and self.catchesImplicitFailure(frame, recovery, failure.failure) else false;
                             const ret = self.p.types[@intFromEnum(function.ret)];
+                            // The attempt of a `retry` fails with what its own cleanup met.
+                            if (!expired) if (failure.result) |result| if (frame.recovery) |recovery| if (recovery.retry and self.cleanups.items.len >= recovery.cleanup_base and self.failsAttempt()) {
+                                // The `?` after the `retry` names the call of this function.
+                                if (recovery.preserve_origin) if (result.calls) |calls| {
+                                    result.calls = retainResultCallChain(calls.next);
+                                    releaseResultCallChain(self.heap, calls);
+                                };
+                                self.store(&self.slotsOf(frame)[recovery.slot], share(.{ .result_fail = result }));
+                                self.releaseCapturedPayload(failure);
+                                try self.beginUnwind(.{ .captured_result = null }, recovery.cleanup_base);
+                                continue;
+                            };
                             if (!expired and !inside_action and !recovered and function.worker_slots == null and function.kind == .proc and !failure.endsProgram() and (frame.completes_as_result or ret == .result or (ret == .typed_result and failure.result != null))) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else {
@@ -26849,7 +26871,9 @@ const Machine = struct {
                         const prior = result.result_fail;
                         if (inst.op == .result_value and inst.d == ir.fatal_propagation) return self.failPipelineInput(prior, inst.span);
                         const worker_transfer = f.worker_slots != null and inst.d == ir.none;
-                        const retry_cleanup = inst.d == ir.retry_propagation and inst.op != .result_value and self.activeAction() != null;
+                        const in_attempt = inst.d == ir.retry_propagation and inst.op != .result_value;
+                        const fails_attempt = in_attempt and self.failsAttempt();
+                        const retry_cleanup = in_attempt and !fails_attempt;
                         const returns_result = worker_transfer or ((inst.d == ir.none or retry_cleanup) and
                             self.returnsResult(frame.*));
                         const returns_text = returns_result and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .typed_result;
@@ -26870,7 +26894,7 @@ const Machine = struct {
                             failure.typed_string = false;
                             failure.rendered_trace = null;
                         }
-                        if (inst.d == ir.retry_propagation and inst.op != .result_value and self.activeAction() == null) {
+                        if (fails_attempt) {
                             const recovery = frame.recovery.?;
                             {
                                 errdefer self.release(.{ .result_fail = failure });
