@@ -10,7 +10,7 @@ script prints and how it exits. Where the text or the model differs from XSH, XS
 ## Checking zxsh
 
 ```sh
-./zig build zxsh-endings                                       # what every pull request runs, in 10 seconds
+./zig build zxsh-endings                                       # what every pull request runs, in 15 seconds
 ./zig build zxsh-endings -Doptimize=ReleaseSafe -- --full      # every set
 python3 -I scripts/zxsh-endings.py "$ZXSH" --random 7          # 5,000 random scripts, the same for the same seed
 python3 -I scripts/zxsh-endings.py "$XSH" --xsh --full         # the model against XSH at the target
@@ -29,20 +29,25 @@ support, and the messages are printed with their numbers. A script that has prin
 
 A line of events names a script, and the model writes it as it follows the events. `plant.py` also has it read the
 finished script back. Where the model never gets to the end of a body, the script has a `print "never"` there, which
-shows if zxsh goes on. With `--exit` it is an `exit 0`, which would make that a wrong success. In `scripts/zxsh_endings`:
+shows if zxsh goes on. With `--exit` it is an `exit 0`, which would make that a wrong success. Most scripts begin with a
+`defer { print "g"; exit 0 }` and an `errdefer { print "ge" }`, called `guarded` in their names. So cleanup that is
+skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/zxsh_endings`:
 
 - `sets.py` walks the model breadth first: every state it reaches within a set's limits, crossed with every event.
-  Those are 399,036 scripts, 302,334 of them with a signal. XSH agreed with the model on each of them on 24 December
-  2026, and on 5,000 random ones for each of the seeds 11, 12 and 13. All sets take 35 minutes on four processors, and
+  Those are 587,563 scripts, 436,963 of them with a signal. XSH agreed with the model on each of them on 24 December
+  2026, and on 5,000 random ones for each of the seeds 11, 12 and 13. All sets take an hour on four processors, and
   `--set "late hook"` runs one of them.
 - `regressions.txt` has the shortest script for each way in which zxsh, or the model itself, once had an ending wrong.
   When you fix an ending, add its line here.
-- `cases/` has programs with statements that the model can't write, such as `while`, `cd`, `with` or `wait_any`. Each
-  once had a wrong ending in zxsh or showed a gap in the model. The first line has XSH's status and the words that it
-  prints.
-- `small.txt` is chosen by `plant.py --choose`, in 20 minutes. It makes 642 wrong models, by leaving out or turning
-  round one condition at a time, and takes scripts that notice. These 557 and the 405 of `regressions.txt`, 28 of
-  them the same, notice 569 of the wrong models. The other 73 give the right result for every script of all sets and
+- `spellings.py` has other ways to write the model's statements, such as `cd` or `match` for a block, `recv` or
+  `poll_fds` for a sleep, or a second step in the same `let`. The set "spellings" and the random scripts use them, and
+  the last word of an event names one: `block cd`.
+- `cases/` has programs that the model can't write, such as comprehensions, work lists or `cli main`. Each once had a
+  wrong ending in zxsh, showed a gap in the model, or stands for a wait that nothing else runs. The first line has XSH's
+  status and the words that it prints.
+- `small.txt` is chosen by `plant.py --choose`, in 40 minutes. It makes 736 wrong models, by leaving out or turning
+  round one condition at a time, and takes scripts that notice. These 1,151 and the 478 of `regressions.txt`, 17 of
+  them the same, notice 650 of the wrong models. The other 86 give the right result for every script of all sets and
   40,000 random ones: most of them drop a check that another one repeats.
 
 After a change to the model, run it against XSH with `--full` and with a few seeds, then choose again.
@@ -79,14 +84,15 @@ or `within` body), a deferred action or a signal hook. It is left with one of th
 6. When cleanup fails on the way of an `exit 0` or a jump, the blocks around it, up to the function (for a jump: up to
    where it goes), run their `errdefer`s.
 7. A producer that its loop left (by `break`, `return`, an error or an exit) runs its `defer`s right after the loop
-   round's own cleanup, and its `errdefer`s only for a stop, and when a time limit ran out. The reason for leaving
-   stays, as in 4, also for an exit.
+   round's own cleanup, and its `errdefer`s only when a time limit ran out or the script is stopping with a status
+   other than 0, whatever the loop was left with. The reason for leaving stays, as in 4, also for an exit.
 
 ## 3. Signals
 
 The handler only records: the first signal, and a second one of any kind. Later ones change nothing. The script looks
 at the record at **checkpoints**: before every statement, at the end of every body, before and after every top-level
-statement, before the `defer`s of a function run, and while it waits.
+statement, before the `defer`s of a function run (if it ended well or was left by a `return`, `return Err` too), and
+while it waits.
 
 | Recorded | A checkpoint then |
 |---|---|
@@ -124,16 +130,25 @@ as soon as it starts.
 | `run` | an exit with the stop's status if the script is stopping or the second signal was already handled, else an error |
 | `let r = run a \| run b`, `let r = wait h` | an `Err` **value**, and the script goes on to its next statement |
 | the same with a `?`: `let r = run a \| run b ?` | an error, also if the hook chose a status |
-| the same as the condition of an `if`, or in a `match` | the `Err` value, and the script goes on in the block, which looks at the signal by itself |
+| the same as the condition of an `if` or `while`, in a `match` or an `assert`, or `run.status a \| run b` as a statement | the `Err` value or the status. Then the end of the statement, or its block, looks at the signal: at the top level a stop is an exit there |
+| `run a \| run b` as a statement, with a `?` or without | an error, also if the hook chose a status |
+| `let r = run.status a`, `let r = run a`, `run.text`, `run.bytes`, `run.capture` | as `run` if the signal is handled by then. If not, the first two give a value and the captures an error. A capture always takes 150 ms to end, so a time limit may run out meanwhile |
+| the pause of a `retry` | ends the `retry`, with its last error as an `Err` value |
 | parallel map | on two or more jobs the script itself looks at the signal first, so it is a stop at once; else as `run` |
-| `time.sleep`, reading stdin | each looks at the signals itself: the hook runs in it, and then it is an exit or it sleeps on. A second signal in the hook is seen as it starts, and its status replaces the hook's |
+| `time.sleep`, `unix.poll_fds` | each looks at the signals itself: the hook runs in it, and then it is an exit or it sleeps on. A second signal in the hook is seen as it starts, and its status replaces the hook's |
 | a network wait (`accept`, `recv`, a job's `wait`) | as `time.sleep`. Without a hook a signal cancels it, which is a fault at the wait, also in cleanup, unless success is decided |
-| `process.wait_timeout`, `wait_any` | looks at no signal. The next checkpoint does |
+| reading stdin | as `time.sleep`, without a time limit. But a failure there, also of the hook, is the `Err` value of the read |
+| `process.wait_timeout`, `wait_any`, `wait_ready`, `cancel`, reading a FIFO | looks at no signal. The next checkpoint does |
+| `fs.copy_file` from a FIFO | a signal ends it as it ends a command, with an `Err` value |
 | `fs.lock` | any signal ends the system call, also in cleanup and in a hook, and gives an `Err` value |
 | first line of a loop over a command | an error, unless the line came first. After a second signal either happens, so no script does this |
 
-If the hook failed while a command (not a sleep or a map on two jobs) was waited for, the hook's failure is lost, and
-only the wait's own end counts.
+If the hook failed while a command (not a sleep, a lock or a map on two jobs) was waited for, the hook's failure is
+lost, and only the wait's own end counts.
+
+A wait that gives a value doesn't end its statement: the next step of the same `let` still runs. If that step looks at
+signals (a `sleep`, a call, `if`, `try` or `within` as a value, each stage of a list pipeline), the stop is an exit
+there. A list comprehension, `join`, `len` and reading or writing a file don't look.
 
 ## 5. Time limits
 
@@ -145,9 +160,9 @@ the timeout. A failure starts:
   around it,
 - at the call, when an error leaves a function (but not one that took the place of an `exit`), and at the loop, when
   an error or a fault leaves a producer,
-- at the interrupted statement, when a hook failed, and at a `?` on an `Err`. The exception is a `?` that leaves a
-  deferred action, unless that belongs to the script itself: it goes out with its own error, and the `within` in the
-  action doesn't catch it.
+- at the interrupted statement, when a hook failed, and at a `?` on an `Err`. The exception is a `?` in an expression
+  (`let v = run a | run b ?`, or a `run.text` that fails) that leaves a deferred action, unless the action belongs to
+  the script itself: it goes out with its own error, and the `within` in the action doesn't catch it.
 
 A command that a time limit ended takes the failure of its hook along (section 4). The limit is then due again at the
 next statement in the `within`.
@@ -190,13 +205,28 @@ One signal from then on can't take the success away. A second one can, and so ca
 
 ## 8. The status
 
-1. An error, timeout or fault that leaves the script: 3.
-2. Else an exit that leaves the script: its *n*.
-3. Else the stop's status, if one is stored.
-4. Else the script's last value (or what `main` returns), and 0 without one. A value over 255 is 3.
+1. An error, timeout or fault left the body of the script: 3, whatever cleanup does.
+2. Else an exit left it, which is an `exit n` or a stop inside a statement: its *n*. Only if the first of the script's
+   own actions that didn't end well failed, and no stop status is stored, it is 3.
+3. Else the first of the script's own actions that didn't end well: *m* if that was an `exit m`, 3 if it failed.
+4. Else the stop's status, if one is stored.
+5. Else the script's last value (or what `main` returns), and 0 without one. A value over 255 is 3.
 
-So a script that a signal reached ends with 0 only if its success was decided first, or an `exit 0` ran (before the
-signal, in a deferred action or in the hook), or by the slip in section 9.
+So these are the only ways to 0, apart from `--help` of a `cli main`:
+
+- an exit with 0 left the body: an `exit 0`, or a stop inside a statement after a hook's `exit 0`,
+- nothing left the body before its end, and the first of the script's own actions that didn't end well did `exit 0`,
+- neither, and the stop's status is 0, from a hook's `exit 0`,
+- none of these, and the last value is 0. A signal then came after success was decided, or nobody looked at it any more,
+  or it is the slip in section 9.
+
+The list was made twice from XSH's source, by two readers who didn't see each other's. `by_table` in the model is this
+section. Each script that the model ends is also checked against it, and the check says how many zeros came each way.
+
+**When a stop is an exit inside a statement:** at the top level a `let`, an assignment or an expression ends well when
+its wait gave a value, and the script simply ends after it: then cleanup and the stored status decide. In any other
+statement, and in a block, `try`, `within` or `retry` in a `let`, the stop is an exit, and only an `exit 0` before it
+counts.
 
 ## 9. XSH's own slip
 
@@ -221,10 +251,13 @@ expects 3 on these paths and XSH's own result on all others. The shortest ones a
 - More than one round of a loop, more than two attempts of a `retry`, a producer that yields twice.
 - A signal that a job of a parallel map sends with `process.kill`, and one that arrives between two of its statements:
   which comes first is chance.
-- `wait_ready`, `poll` and SQLite, which look at signals in their own ways. Of the network waits only `accept` is run.
+- SQLite, `time.measure`, `run_in_namespaces`, `pid1` and the waits of network jobs, which look at signals in their own
+  ways. Of the network waits only `accept` and `recv` are run.
+- A command that waits for a FIFO to open: XSH itself waits there for good, in cleanup and with `run.status`.
+- Reading standard input in a map on two threads, or when there is input. A signal while a module loads.
 - A hook's own `pre_cancel` time, and what a stopped command leaves behind.
 - A `within` as a statement in a `try` or `retry` of a function: XSH at the target can't compile it.
-- `main` calling itself, and two waits in one expression.
+- `main` calling itself. Top-level statements beside a `main` other than the leading `defer` and `errdefer`.
 - HUP without a hook, in the model: XSH and zxsh don't catch it, so the scripts of the sets send it only with a hook.
 - Two things within 80 ms of each other, such as a signal and the end of a time limit: which comes first is chance. The
   sets leave such scripts out, and `small.txt` and `regressions.txt` can't name one.

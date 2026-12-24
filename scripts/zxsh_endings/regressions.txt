@@ -413,3 +413,80 @@ top; hook; TERM; defer; end; run 1; try; try; run 1
 top; hook; TERM; defer; exit 0; run 1; retry; run 1
 top; hook; TERM; defer; try; ask 1; exit 0; run 1
 top; no hook; TERM; defer; exit 0; producer; body; run 1
+# Scripts that begin with a `defer { exit 0 }`, which shows a skipped cleanup or a lost stop: a hook that fails, a status, an
+# `if` around a pipeline, time limits without a signal, and the pause of a `retry` (zxsh at b73cdd014)
+top guarded; hook fail; TERM; block; pipe 1; end
+top; hook fail; TERM; defer; block; pipe 1; end; exit 0
+top guarded; hook end; TERM; status 1
+top guarded; hook exit 7; TERM; status 1
+top guarded; no hook; TERM; status 1
+top guarded; no hook; TERM; if_err 1
+top guarded; hook fail; TERM; if_err 1
+top guarded; no hook; TERM; if_err 0
+top guarded; hook end; TERM; defer; end; if_err 1; print
+top guarded; hook end; TERM; defer; end; if_err 2; print
+top guarded; no hook; TERM; within 200; ask 0 300
+top guarded; no hook; TERM; within 200; text 0 300
+top guarded; no hook; TERM; within 200; piped 0 300
+top guarded; no hook; TERM; within 200; status 0 300
+top guarded; no hook; TERM; producer; defer; body; end; end; within 200; ask 0 300
+top guarded; no hook; TERM; producer; defer; body; end; end; within 200; text 0 300
+top guarded; no hook; TERM; producer; defer; body; end; end; within 200; piped 0 300
+top guarded; no hook; TERM; try; errdefer; fail; within 200; ask 0 300
+top guarded; hook exit 0; TERM; defer; retry 300 100; fail
+top guarded; hook end; TERM; retry 300 100
+top guarded; hook fail; TERM; retry 300 100
+top guarded; hook exit 7; TERM; retry 300 100
+top guarded; no hook; TERM; retry 300 100
+top guarded; no hook; TERM; defer; end; retry 300 100; print
+top guarded; no hook; TERM; proc; retry 300 100
+top guarded; hook; TERM; proc; defer; retry 300 100; signal INT
+top guarded; no hook; TERM; within 200; retry 300 100
+top guarded; no hook; TERM; piped 1
+top guarded; hook end; TERM; piped 1
+top guarded; no hook; TERM; text 1
+top guarded; hook fail; TERM; text 1
+main guarded; hook fail; TERM; text 1
+main guarded; no hook; TERM; run 1
+main guarded; no hook; TERM; defer; end; run 1
+main guarded; no hook; TERM; exit 5
+main guarded; no hook; TERM; exit 0
+# Waits for a lock, standard input and an open stream, cleanup that outlasts a time limit, `return Err` past a block's
+# cleanup, and commands that take their time to end (zxsh at e6d98e5d and the model)
+top guarded; hook; TERM; within 300; signal; within 300; defer; end; sleep 400 0
+top guarded; hook; TERM; within 300; signal; fail; defer; exit 5; sleep 400 0
+top guarded; no hook; TERM; spawn; try; ask 1
+top guarded; hook; TERM; hold 1; within 300 bare; hold 1
+main guarded; no hook; TERM; defer; exit 0; defer; exit 0; run 1
+top guarded; hook; TERM; lock 1; fault
+top guarded; hook; TERM; lock 1; errdefer; fault
+top guarded; hook; TERM; lock 1; proc; defer; run 1
+main guarded; hook; TERM; lock 1; fault
+top guarded; no hook; TERM; block; defer; exit 0; run 1
+main guarded; no hook; TERM; defer; exit 5; producer; body; text 1
+top; no hook; TERM; lines; defer; fault; sleep 300 100 poll
+top; no hook; TERM; lines; sleep 300 100 poll
+top guarded; hook; TERM; stdin 9000 100; fault
+top guarded; hook; TERM; stdin 9000 100; errdefer; text 1; fail
+top guarded; no hook; TERM; spawn; stdin 9000 100
+top guarded; no hook; TERM; defer; spawn; stdin 9000 100; print
+main guarded; hook fail; TERM; defer; stdin 9000 100
+main; hook; INT; sleep 300 100; proc; hold 1 cancel
+top guarded; no hook; TERM; hold 1 any
+top guarded; no hook; TERM; hold 1
+top guarded; no hook; TERM; within 300; sleep 200 0; text 1
+top guarded; no hook; TERM; within 300; sleep 200 0; run 1
+top guarded; hook exit 7; TERM; piped 1 statement
+top guarded; hook; TERM; signal; try; fail missing
+top guarded; no hook; TERM; block cd; defer; end; signal
+top guarded; no hook; TERM; block; defer; end; signal
+top guarded; no hook; TERM; try value; defer; run 1; run 1
+top guarded; no hook; TERM; try; defer; text 1; status 1
+top guarded; hook exit 0; TERM; try; defer; fail; pipe 1; status 1
+top guarded; no hook; TERM; try; proc; defer; block; defer; return_err; signal; end
+top guarded; no hook; TERM; if_err 1 first
+top guarded; hook fail; TERM; if_err 1 stage
+top guarded; hook exit 0; TERM; pipe 1 comprehension
+top guarded; no hook; TERM; pipe 1 join
+main; hook; TERM; producer; errdefer; body; defer; break; signal
+top; hook exit 0; TERM; producer; errdefer; body; defer; break; run 1

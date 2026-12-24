@@ -30,12 +30,16 @@ SWAPPED = "swapped"  # the same in place of an `exit`: a call that it leaves doe
 ERRORS = (FAIL, RAISED, SWAPPED)
 FAULT = "fault"    # a failure that no `try` catches: a runtime error, or a hook whose body failed
 
-COMMANDS = ("run", "pipe", "wait", "ask", "look")
-SLEEPS = ("sleep", "accept")
+COMMANDS = ("run", "piped", "status", "drop", "text", "pipe", "wait", "ask", "look", "if_err")
+COMMAND_NAMES = {"pipe": "q", "piped": "q", "status": "r", "drop": "r"}  # to tell what a command prints from `print`
+QUIET = ("text", "ask", "look", "if_err")  # what these print isn't shown
+SLEEPS = ("sleep", "accept", "stdin")
 LOOPS = ("for", "loop", "lines")
 BLOCKS = ("block", "try", "retry", "within", *LOOPS, "body", "item")  # scopes inside a function
 OPENS = ("proc", "producer", *BLOCKS)
 TARGETS = {RETURN: ("proc", "main"), BREAK: (*LOOPS, "body", "producer"), CONTINUE: (*LOOPS, "body")}
+
+from spellings import CALLS, SCOPES, STATEMENTS, VALUES
 
 Step = namedtuple("Step", "op args name body", defaults=((), None, None))
 END = Step("end")
@@ -71,7 +75,7 @@ class Scope:
 
     def __init__(self, kind, lines, deadline=None, then=None):
         self.kind, self.lines = kind, lines
-        self.actions = []        # registered (only_on_error, name, lines); the last one runs first
+        self.actions = []        # registered (only_on_error, name, lines, rest); the last one runs first
         self.cause = None        # what the scope is left with, once its actions run
         self.with_error = False  # whether `errdefer` actions are due
         self.failure = None      # the first failure of its actions
@@ -81,6 +85,7 @@ class Scope:
         self.again = False       # a `retry` on its second attempt, or a producer that has yielded
         self.deadline, self.delivered = deadline, False  # a `within`'s
         self.bare = False        # a `within` as a statement: its timeout is an error there, not a value
+        self.value = False       # its block is an expression
         self.then = then         # a hook's: the step that the signal interrupted
 
     def key(self, now):
@@ -88,10 +93,28 @@ class Scope:
         op, args, *_ = self.then or END
         if op == "command":
             args = args[0]
-        elif op in ("sleeping", "listening"):
+        elif op in ("sleeping", "listening", "reading", "pausing"):
             args = (args[0] - now, *((at - now, signal) for at, signal in args[1]))
-        return (self.kind, tuple(a[0] for a in self.actions), self.cause, self.with_error, self.failure, self.failed,
-                self.abandoned, self.spawned, self.again, self.bare, limit, self.delivered, op, args)
+        return (self.kind, tuple((a[0], a[3]) for a in self.actions), self.cause, self.with_error, self.failure, self.failed,
+                self.abandoned, self.spawned, self.again, self.bare, self.value, limit, self.delivered, op, args)
+
+
+def by_table(left, cleanup, stop, value):
+    """The status of a script, and by which of the only four ways it is 0.
+
+    left: what left its body, or that of `main`: None, an exit or an error. cleanup: the same for the first of its own
+    actions that didn't end well. stop: the status that a stop has stored, or None."""
+    if left is not None and not is_exit(left):
+        return STOPPED, None
+    if left is not None:
+        status = STOPPED if cleanup is not None and not is_exit(cleanup) and stop is None else left[1]
+        return status, 1 if status == 0 else None
+    if cleanup is not None:
+        status = cleanup[1] if is_exit(cleanup) else STOPPED
+        return status, 2 if status == 0 else None
+    if stop is not None:
+        return stop, 3 if stop == 0 else None
+    return STOPPED if value > 255 else value, 4 if value == 0 else None
 
 
 class World:
@@ -103,13 +126,16 @@ class World:
         self.now = 0             # milliseconds; only waits take time
         self.tight = False       # two things happen so close together that a real run may swap them
         self.names = 0
+        self.second = None       # when a command would send another signal, if the hook takes that long
 
 
 class Machine:
     """hook: False, True if its statements are events too, or the one event that is all of it.
+    guard: the script starts with a `defer` and an `errdefer` that show whether its cleanup runs. The `defer` says
+    `exit 0`, so a stop or a failure that gets lost is a success.
     A job of a parallel map is a machine of its own, and `script` is the one that waits for it."""
 
-    def __init__(self, main=False, hook=False, signal="TERM", script=None):
+    def __init__(self, main=False, hook=False, signal="TERM", guard=False, script=None):
         self.signal, self.has_hook = signal, hook
         self.world = script.world if script else World()
         self.script = script
@@ -122,6 +148,8 @@ class Machine:
         self.decided = False     # the script's success is settled [outcome_decided]
         self.value = 0           # the script's own last value
         self.status = None
+        self.table = None        # the same as `by_table` has it, and the way to 0
+        self.path = []
         self.lost = False        # XSH's own slip: a stop without a status, which reads as 0 at the top level
         self.printed = []
         self.top, self.hook_lines = [[]] if main else [], []  # beside a `main` nothing stands there
@@ -129,6 +157,10 @@ class Machine:
         if isinstance(hook, tuple):
             self.write(self.hook_lines, hook[0], hook[1:], "h", [])
         self.stack = [Scope("job" if script else "script", self.top)]
+        self.guard = guard
+        if guard:
+            self.top.insert(0, ['defer {', '  print "g"', '  exit 0', '}', 'errdefer { print "ge" }'])
+            self.stack[0].actions = [(False, "g", [], Step("exit", (0,))), (True, "ge", [], END)]
         if main:
             self.stack.append(Scope("main", self.main_lines))
 
@@ -155,15 +187,22 @@ class Machine:
         if self.job:
             return self.job.step(event)
         op, *args = event
+        self.path.append(event)
         self.world.names += 1
-        name = f"{'q' if op == 'pipe' else op[0]}{self.world.names}"
+        name = f"{COMMAND_NAMES.get(op, op[0])}{self.world.names}"
         body = [f'print "{name}"'] if op in ("defer", "errdefer") else [[], []] if op == "retry" else []
-        self.write(self.stack[-1].lines, op, args, name, body)
-        self.checkpoint(Step(op, tuple(args), name, body))
+        word = args.pop() if op in STATEMENTS and args and isinstance(args[-1], str) else None
+        self.write(self.stack[-1].lines, op, args, name, body, word)
+        self.start(op, args, name, body, word)
+
+    def start(self, op, args, name, body, word=None):
+        self.checkpoint(Step(op, (*args, *[word] * (word is not None and op in ("hold", "fail"))), name, body))
 
     def checkpoint(self, step):
         """The runtime looks at time limits and signals before each statement and at the end of each body."""
-        if step.op not in ("sleeping", "listening"):
+        if self.world.second and self.world.now > self.world.second - MARGIN:
+            self.world.tight = True
+        if step.op not in ("sleeping", "listening", "reading", "pausing"):
             self.rearm()
         if not self.service(step):
             self.proceed(step)
@@ -207,6 +246,8 @@ class Machine:
         if then.op in ("watch", "leaving"):
             self.gave_up = cause  # it still waits for its job, or leaves already
             self.leave_on(then)
+        elif then.op == "reading" and not is_exit(cause):
+            self.checkpoint(Step("print", name=then.name))  # standard input gives any failure as an `Err` value
         else:
             self.leave(cause)
 
@@ -224,11 +265,20 @@ class Machine:
         op, args, name, body = step
         scope = self.stack[-1]
         if op == "command":  # a hook interrupted it; it is killed when the hook ends, or 150 ms after it began
+            self.world.second = None
             return self.cut(*args)
-        if op in ("sleeping", "listening"):
+        if op == "pausing":  # between two attempts; what ends it ends the `retry` too, as an `Err` value
+            if self.stopping():
+                return self.next_statement()
+            if self.advance(*args):
+                return self.checkpoint(Step("retry", ("again",), name, body))
+            return self.checkpoint(step)
+        if op in ("sleeping", "listening", "reading"):
             if self.world.recorded == 2 or self.stopping():
                 return self.leave(self.stop())
             return self.sleep(op, name, *args)
+        if op == "branch":  # still the same statement
+            return self.leave(self.stop()) if self.stopping() else self.next_statement()
         if scope.kind == "script":
             if self.handled:
                 return self.leave(None)
@@ -240,20 +290,29 @@ class Machine:
             if op == "lines":
                 self.world.tight = True  # the command's first line may come before it is killed
             return self.cut(op, body)
+        if op == "fail" and args and args[0] in ("run", "text", "missing", "piped") and self.world.recorded == 2:
+            self.world.tight = self.world.tight or args[0] == "piped"  # it may end before it is killed
+            return self.cut("run")  # a command that fails by itself
         if op == "print":
             self.printed.append(name)
+            if args:
+                return self.checkpoint(args[0])
         elif op == "signal":
             self.record(args[0] if args else self.signal)
+        elif op == "retry" and len(args) > 1:  # its first attempt starts a command that sends the signal, and fails
+            return self.checkpoint(Step("pausing", (self.world.now + args[0], [(self.world.now + args[1], self.signal)]),
+                                        name, body))
         elif op in OPENS:
             scope.again = scope.again or op == "body"
             self.stack.append(Scope(op, body, deadline=self.world.now + args[0] if op == "within" else None))
             self.stack[-1].bare = "bare" in args
+            self.stack[-1].value = bool(args) and args[-1] in VALUES
             if op == "retry":
                 self.stack[-1].again = "again" in args
                 self.attempt()
             return
         elif op in ("defer", "errdefer"):
-            scope.actions.append((op == "errdefer", name, body))
+            scope.actions.append((op == "errdefer", name, body, None))
         elif op == "job":
             if args[0] == 1:  # it runs on the script's own thread
                 self.stack += [Scope("item", body), Scope("block", body)]
@@ -265,10 +324,12 @@ class Machine:
         elif op == "spawn":
             scope.spawned = True
         elif op in COMMANDS:
-            signals = [(self.world.now + 5, self.signal), (self.world.now + 5, OTHER[self.signal])][:args[0]]
-            return self.command(name, op, body, self.world.now + (300 if signals else 10), signals)
+            second = self.world.now + (5 if op == "wait" else 105)
+            signals = [(self.world.now + 5, self.signal), (second, OTHER[self.signal])][:args[0]]
+            lasts = 10 if args == (0,) else 400 if args[0] == 2 else 300
+            return self.command(name, op, body, self.world.now + lasts, signals)
         elif op == "hold":  # `process.wait_timeout` looks at nothing
-            scope.spawned = True
+            scope.spawned = scope.spawned or len(args) == 1  # the other ones end with their command
             if args[0] and self.world.recorded == 2:
                 return self.cut("run")  # the command that would send the signals
             self.world.now += 300
@@ -276,6 +337,8 @@ class Machine:
             self.record(*[self.signal, OTHER[self.signal]][:args[0]])
         elif op == "lock":  # any signal ends the system call, and the script gets an `Err` value
             self.world.now += 100 if args[0] else 200
+            if args[0] and self.script:  # the system may give the signal to another thread
+                self.world.tight = True
             self.world.tight = self.world.tight or any(s.then and s.then.op == "command" for s in self.stack)
             if args[0]:
                 self.record(self.signal)
@@ -283,7 +346,7 @@ class Machine:
                 return self.checkpoint(Step("print", name=name))
         elif op in SLEEPS:
             signals = [(self.world.now + args[1], self.signal)] if args[1] else []
-            waiting = "sleeping" if op == "sleep" else "listening"
+            waiting = {"sleep": "sleeping", "accept": "listening", "stdin": "reading"}[op]
             return self.checkpoint(Step(waiting, (self.world.now + args[0], signals), name))
         elif op in ("fail", "fault"):
             return self.fail({"fail": FAIL, "fault": FAULT}[op], tried=op == "fail")
@@ -346,11 +409,12 @@ class Machine:
             if given_up or self.due() or self.world.recorded == 2 or self.world.recorded == 1 and not self.outlives():
                 if self.world.recorded == 1 and not self.due() and not given_up \
                         and self.hook == "armed" and self.world.primary == self.signal:
+                    self.world.second = signals and signals[0][0]
                     self.service(Step("command", (kind, body), name))
                     return
                 return self.cut(kind, body)
             if self.advance(until, signals):
-                if kind not in ("ask", "look"):
+                if kind not in QUIET:
                     (self.script or self).printed.append(name)  # a command writes its output itself
                 return self.go_on(kind, body)
 
@@ -358,23 +422,27 @@ class Machine:
         """The script has the value of the wait. An `if` around it goes into its block with that."""
         if kind == "look":
             self.stack.append(Scope("block", body))
+        elif kind in ("if_err", "drop"):  # a pipeline that was ended has a status, too: it isn't an `Err`
+            self.checkpoint(Step("branch"))
         else:
             self.next_statement()
 
     def cut(self, kind, body=None):
-        """The command was killed. A pipeline or a `wait` hands that over as a value, the others fail."""
-        self.world.now += 5
-        if kind in ("run", *SLEEPS, "lock") and (self.stopping() or self.world.recorded == 2 and self.handled):
+        """The command was killed. A pipeline, a `wait` or a status hands that over as a value, the others fail."""
+        self.world.now += 150 if kind == "text" else 5  # what a captured command started gets time to end, too
+        if kind in ("run", "status", "drop", "text", *SLEEPS, "lock") \
+                and (self.stopping() or self.world.recorded == 2 and self.handled):
             self.leave(self.stop())
-        elif kind in ("pipe", "wait", "look"):
+        elif kind in ("status", "drop", "pipe", "wait", "look", "if_err"):
             self.go_on(kind, body)
         else:
             self.rearm()
-            self.fail(RAISED if kind == "lines" else FAIL, tried=kind == "ask")
+            self.fail(RAISED if kind == "lines" else FAIL, tried=kind in ("ask", "text"))
 
     def sleep(self, op, name, until, signals):
         """A sleep and a network wait look at signals and time limits all the time."""
         if self.advance(until, signals):
+            self.world.tight = self.world.tight or op == "reading"  # nothing ends it
             return self.checkpoint(Step("print", name=name))
         self.checkpoint(Step(op, (until, signals), name))
 
@@ -425,7 +493,9 @@ class Machine:
     def leaves_action(self):
         """Whether a `?` leaves a deferred action. That isn't looked at as the start of a failure, except in an action
         of the script itself, which runs on its own."""
-        place = max(at for at, scope in enumerate(self.stack) if scope.kind not in BLOCKS)
+        # The body of a loop over a stream stands in the code around the stream.
+        place = max(at for at, scope in enumerate(self.stack) if scope.kind in ("try", "retry") or scope.kind not in BLOCKS
+                    and not (scope.kind == "producer" and at + 1 < len(self.stack) and self.stack[at + 1].kind == "body"))
         return self.stack[place].kind == "action" and self.stack[place - 1].kind != "script"
 
     # ---- leaving scopes
@@ -449,14 +519,15 @@ class Machine:
             if scope.kind == "script" and self.gave_up is not None:
                 cause = self.gave_up
             self.gave_up = None
-        if scope.kind in ("proc", "main") and scope.actions and (cause is None or cause in JUMPS):
+        if scope.kind in ("proc", "main") and scope.actions and cause in (None, RETURN_ERR, *JUMPS):
             if self.due():
                 cause = self.timeout()
             elif self.stopping():
                 cause = self.stop()  # a signal arrived in the cleanup of a block that a `return` left
         scope.cause, scope.abandoned, scope.failed, scope.spawned = cause, abandoned, failed, False
-        scope.with_error = scope.with_error or is_error(cause) and (not abandoned or self.stopping() or is_timeout(cause)) \
-            or failed and scope.kind in (*BLOCKS, "action")
+        # A producer that the loop left hears of a time limit or a stop, whatever else the loop was left with.
+        error = is_timeout(cause) or self.stopping() and self.verdict != 0 if abandoned else is_error(cause)
+        scope.with_error = scope.with_error or error or failed and scope.kind in (*BLOCKS, "action")
         if scope.kind == "main" and not is_error(cause) and cause != ("exit", 0):
             self.decided = True
         if scope.kind == "script":
@@ -474,10 +545,10 @@ class Machine:
         """Starts the next action that is due, or closes the scope."""
         scope = self.stack[-1]
         while scope.actions:
-            only_on_error, name, lines = scope.actions.pop()
+            only_on_error, name, lines, rest = scope.actions.pop()
             if scope.with_error or not only_on_error:
                 self.stack.append(Scope("action", lines))
-                self.checkpoint(Step("print", name=name))
+                self.checkpoint(Step("print", (rest,) if rest else (), name))
                 return
         self.stack.pop()
         self.close(scope)
@@ -524,6 +595,7 @@ class Machine:
                 self.status = self.verdict
             else:
                 self.status = STOPPED if cause or self.value > 255 else self.value
+            self.table = by_table(passes, scope.failure, self.verdict, self.value)
             self.lost = self.lost and cause is None  # an action may still end the script in its own way
         elif kind == "job":
             self.script.join(cause, self.printed)
@@ -545,7 +617,8 @@ class Machine:
         elif cause == ("timeout", len(self.stack)):  # the `within` was a statement, so its `Err` is a failure there
             self.fail(FAIL, tried=True)
         elif cause is None:
-            if self.stack[-1].kind == "script" and kind in ("block", "producer", *LOOPS) and self.stopping():
+            if self.stack[-1].kind == "script" and kind in ("block", "producer", *LOOPS) \
+                    and not scope.value and self.stopping():
                 self.service()
                 self.leave(self.stop())  # the end of a statement's own block is a checkpoint inside it
             else:
@@ -578,18 +651,29 @@ class Machine:
 
     # ---- the script
 
-    def write(self, lines, op, args, name, body):
+    def write(self, lines, op, args, name, body, word=None):
         signals = [self.signal, OTHER[self.signal]][:args[0]] if op in (*COMMANDS, "hold") else []
         kills = "".join(f"kill -{s} $PPID; " for s in signals)
-        if op == "wait" and signals:
+        if (op == "wait" or word == "wait") and signals:
             kills = "sleep 0.03; " + kills  # so that the script waits already
-        if len(signals) == 2:
+        if len(signals) == 2 and op not in ("hold", "wait"):  # one after the other, unless the first one ends the command
+            kills = kills.replace("; ", "; sleep 0.1; ", 1)
+        elif len(signals) == 2:
             kills = f"kill -STOP $PPID; {kills}kill -CONT $PPID; "  # so that both arrive at once
-        command = f'run sh -c r"{kills}sleep {0.3 if kills else 0.01}; echo {name}"'
+        command = f'run sh -c r"{kills}sleep {0.01 if tuple(args) == (0,) else 0.3}; echo {name}"'
         quiet = command.replace(f"; echo {name}", "")
         delay = {"sleep": args[1:], "lock": [100 * n for n in args]}.get("sleep" if op in SLEEPS else op, ())
         late = f"(sleep {delay[0] / 1000}; kill -{self.signal} $PPID) >/dev/null 2>&1 & " if any(delay) else ""
         later = [f'run sh -c r"{late}"'] if late else []
+        if op == "retry" and len(args) > 1:
+            body[0] = [[f'run sh -c r"(sleep {args[1] / 1000}; kill -{self.signal} $PPID) >/dev/null 2>&1 &"',
+                        'let _ = p"/nope/x".read_text()?']]
+        if op == "hold":
+            later = [f'run sh -c r"(sleep 0.1; {kills}) >/dev/null 2>&1 &"'] if kills else []
+        if other := STATEMENTS.get(op, {}).get(word):
+            inside = (quiet if op in QUIET else command).removeprefix("run ")
+            return lines.append([line.format(name=name, run=inside, shell=inside.removeprefix("sh -c "),
+                                             late=later[0] if later else "", number=args and args[0]) for line in other])
         lines.append({
             "print": [f'print "{name}"'],
             "signal": [f'process.kill(process.current_pid()?, signal: "{args[0] if args else self.signal}")?'],
@@ -597,12 +681,17 @@ class Machine:
             "pipe": [f"let {name} = {command} | run cat"],
             "wait": [f"let {name}h = spawn {command}?", f"let {name} = wait {name}h"],
             "look": ("look", (quiet,), name, body),
+            "if_err": ("if_err", (quiet,), name, body),
             "ask": [f"let {name} = {quiet} | run cat ?"],
-            "hold": [f"let {name}h = spawn run sleep 5?",
-                     f'run sh -c r"(sleep 0.1; {kills}) >/dev/null 2>&1 &"' if kills else "",
+            "piped": [f"{command} | run cat ?"],
+            "status": [f"let {name} = {command.replace('run', 'run.status', 1)}"],
+            "drop": [command.replace("run", "run.status", 1)],
+            "text": [f"let {name} = {quiet.replace('run', 'run.text', 1)}"],
+            "hold": [f"let {name}h = spawn run sleep 5?", *later,
                      f"let {name} = process.wait_timeout([{name}h], 300ms)"],
             "accept": [f'let {name}l = net.listen("127.0.0.1", 0)?', *later,
                        f"let {name} = {name}l.accept(timeout: {args[0] if args else 0}ms)", f'print "{name}"'],
+            "stdin": [*later, f"let {name} = io.stdin_line()", f'print "{name}"'],
             "sleep": [*later, f"time.sleep({args[0] if args else 0}ms)?", f'print "{name}"'],
             "lock": [f'run sh -c r"(flock {name} sleep 0.2; true) >/dev/null 2>&1 & {late}sleep 0.05"',
                      f'let {name} = fs.lock(p"{name}")', f'if {name} is Ok(_) {{ print "{name}" }}'],
@@ -650,18 +739,22 @@ class Machine:
         def nested(op, args, name, body, in_job):
             if op == "proc":
                 callables.append((f"proc {name}() -> Result[Unit] {{", body, "Ok()"))
-                return [f"{name}()?"]
+                return [CALLS.get(args[-1] if args and isinstance(args[-1], str) else None, "{name}()?").format(name=name)]
             if op == "body":
                 return ["yield 1"]
             if op == "producer":
                 callables.append((f"stream {name}() {effects} -> Stream[Int] {{", body, "if false { yield 1 }"))
                 body = next((line[3] for line in body if isinstance(line, tuple) and line[0] == "body"), [])
             if op == "retry":
-                return [f"var {name} = 0", f"let {name}r: Result[Unit] = retry [1ms] {{", f"  {name} += 1",
+                return [f"var {name} = 0", f"let {name}r: Result[Unit] = retry [{[*args, 1][0]}ms] {{", f"  {name} += 1",
                         f"  if {name} == 1 {{", *spelled_out(render(body[0], 2, in_job)), "    let _ = 0", "  } else {",
                         *spelled_out(render(body[1], 2, in_job)), "    let _ = 0", "  }", "}"]
+            if args and (other := SCOPES.get(op, {}).get(args[-1])):
+                return [other[0].format(name=name), *render(body, 1, in_job or op == "job"),
+                        *(line.format(name=name) for line in other[1])]
             items = "[1]" if args and args[0] == 1 else "[1, 2]"
             head = {"block": "if true {", "look": f"if ({args and args[0]} | run cat) is Ok(_) or true {{",
+                    "if_err": f"if ({args and args[0]} | run cat) is Err(_) {{",
                     "try": f"let {name}: Result[Unit] = try {{", "for": "for _ in [1] {",
                     "within": f"let {name}: Result[Unit] = " * ("bare" not in args) + f"within {args and args[0]}ms {{",
                     "lines": 'for _ in run.stream --text sh -c r"echo a; exec sleep 5" {',

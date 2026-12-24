@@ -26,12 +26,12 @@ sys.path.insert(0, str(HERE))
 
 import sets  # noqa: E402
 from explore import complete  # noqa: E402
-from lifecycle import Machine, Step, unfinished  # noqa: E402
+from lifecycle import Machine, unfinished  # noqa: E402
 
 MODEL = (HERE / "lifecycle.py").read_text()
 # What writes the script and what only compares states isn't a rule.
 NO_RULES = {"__init__", "key", "out", "tight", "recorded", "step", "write", "source", "render", "nested", "spelled_out",
-            "unfinished"}
+            "unfinished", "by_table"}
 
 
 def variants(node):
@@ -90,7 +90,7 @@ def program(m):
             super().write(lines, *statement)
 
     statements = {}
-    writer = Writer(main=m.main_lines is not None, hook=m.has_hook, signal=m.signal)
+    writer = Writer(main=m.main_lines is not None, hook=m.has_hook, signal=m.signal, guard=m.guard)
     if isinstance(m.has_hook, tuple):
         statements.clear()  # the hook runs that one by itself
     for event in m.path:
@@ -101,24 +101,24 @@ def program(m):
 
 def read(machine, writer, statements):
     """Runs a script with a model, which so far hasn't chosen where a statement stands. Returns what it expects."""
-    m = machine(main=writer.main_lines is not None, hook=writer.has_hook, signal=writer.signal)
+    m = machine(main=writer.main_lines is not None, hook=writer.has_hook, signal=writer.signal, guard=writer.guard)
     m.stack[0].lines, m.hook_lines = writer.top, writer.hook_lines
     if writer.main_lines is not None:
         m.stack[1].lines = writer.main_lines
     done = {}
     for _ in range(200):
         if m.status is not None:
-            return m.status, m.out, m.lost
+            return m.status, m.out, m.lost, m.table
         active = m.job or m
         scope = active.stack[-1]
         text, number = statements.get(id(scope.lines), ()), done.get(scope, 0)
         done[scope] = number + 1
         if number < len(text):
-            op, args, name, body = text[number]
+            statement = text[number]
         else:
             never = number == len(text) and unfinished(scope.lines)
-            op, args, name, body = ("print" if never else "end"), (), "never", None
-        active.checkpoint(Step(op, tuple(args), name, body))
+            statement = ("print" if never else "end"), (), "never", None
+        active.start(*statement)
     return None  # it never ends
 
 
@@ -128,7 +128,7 @@ def notices(machine, writer, statements):
     WATCHED = True
     signal.setitimer(signal.ITIMER_REAL, 0.5)
     try:
-        return read(machine, writer, statements) != (writer.status, writer.out, writer.lost)
+        return read(machine, writer, statements) != (writer.status, writer.out, writer.lost, writer.table)
     except Exception:  # a wrong model may do anything
         return True
     finally:
@@ -161,7 +161,7 @@ def search(rules, machines, first):
     global SCRIPTS, FIRST
     SCRIPTS, FIRST = [program(m) for m in machines], first
     for m, script in zip(machines, SCRIPTS):
-        if read(Machine, *script) != (m.status, m.out, m.lost):
+        if read(Machine, *script) != (m.status, m.out, m.lost, m.table):
             raise ValueError(f"the model reads this script otherwise than it wrote it: {sets.name(m)}")
     sys.setrecursionlimit(400)
     signal.signal(signal.SIGALRM, late)

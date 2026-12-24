@@ -3,13 +3,16 @@ import hashlib
 from pathlib import Path
 import random
 
-from explore import CORE, JOBS, LIMITS, LOCKS, LOOPS, MIDST, MORE, NATIVE, WAITS, allowed, complete, walk
+from explore import CORE, JOBS, LIMITS, LOCKS, LOOPS, MIDST, MORE, NATIVE, SLOW, WAITS, allowed, complete, walk
 from lifecycle import Machine
+from spellings import CALLS, SCOPES, STATEMENTS
 
 CONFIGS = [dict(main=main, hook=hook) for main in (False, True) for hook in (False, True)]
+GUARDED = [dict(config, guard=True) for config in CONFIGS]
 # With jobs a hook's statements can't be events, since the job goes on while it runs.
 JOB_CONFIGS = [dict(main=main, hook=hook) for main in (False, True)
                for hook in (False, ("end",), ("exit", 0), ("exit", 7), ("fail",))]
+GUARDED_JOBS = [dict(config, guard=True) for config in JOB_CONFIGS]
 # HUP has a status of its own, and without a hook it isn't caught at all.
 OTHER_HOOKS = [dict(main=main, hook=True, signal=signal) for main in (False, True) for signal in ("HUP", "INT")]
 FEW = [("signal",), ("proc",), ("block",), ("try",), ("defer",), ("errdefer",), ("fail",), ("fault",), ("exit", 0),
@@ -34,8 +37,20 @@ SETS = {
                     ("sleep", 400, 0), ("fail",)], 6, 1, 1),  # a `within` as a statement
     "two waits": ([("defer",), ("end",), ("exit", 0), ("run", 1), ("ask", 1), ("block",), ("proc",), ("try",), ("retry",),
                    ("for",), ("producer",), ("body",), ("within", 1000)], 5, 1, 1),  # commands that signals end
+    "waits": ([("defer",), ("end",), ("exit", 5), ("fail",), ("pipe", 1), ("status", 1), ("drop", 1), ("text", 1), ("if_err", 1),
+               ("retry", 300, 100), ("block",), ("proc",), ("try",), ("for",), ("producer",), ("body",)], 5, 1, 1),
+    "slow": ([("defer",), ("errdefer",), ("end",), ("fail",), ("within", 200), ("block",), ("proc",), ("try",),
+              ("producer",), ("body",), *SLOW], 6, 1, 1),  # commands that only a time limit ends
     **{f"late {kind}": (LATE + events, 7, 1, 1) for kind, events in KINDS.items()},  # signals in nested cleanup
 }
+
+
+def spelled():
+    """An event for each other way to write a statement."""
+    first = {"exit": (5,), "sleep": (300, 100), "accept": (300, 100), "stdin": (9000, 100),
+             **dict.fromkeys(("job", "run", "text", "if_err", "status", "hold", "piped", "wait", "ask", "pipe"), (1,))}
+    tables = {"proc": CALLS, **SCOPES, **STATEMENTS}
+    return [(op, *first.get(op, ()), word) for op, words in tables.items() for word in words]
 
 
 def shapes():
@@ -82,22 +97,41 @@ def events(text):
     return [tuple(int(word) if word.isdigit() else word for word in event.split()) for event in text.split(";")]
 
 
+def configs(chosen):
+    """The basic set is plain. The others have the `defer` that turns a lost stop into a success."""
+    if chosen == "core":
+        return CONFIGS
+    if chosen == "hooks":
+        return OTHER_HOOKS
+    if chosen in ("jobs", "late job", "waits"):
+        return GUARDED_JOBS
+    wanted = {"late hook": True, "slow": False}  # the others have both
+    return [config for config in GUARDED if config["hook"] == wanted.get(chosen, config["hook"])]
+
+
 def paths(chosen):
     """Yields a configuration, a path and the machine after it."""
     if chosen == "shapes":
-        for config in CONFIGS:
+        for config in GUARDED:
             for shape in shapes():  # a `break` without a loop, say, makes no script
                 if m := follow(config, events(shape)):
                     yield config, events(shape), m
+    elif chosen == "spellings":
+        for event in spelled():
+            around = [("proc",)] if event[0] == "return" else [("run", 1), ("pipe", 1)]
+            # XSH at the target can't compile a `ctx` as a statement of a function.
+            for config in [config for config in GUARDED if event != ("block", "ctx") or not config["main"]]:
+                for path, m in walk(config, 4, 2, 1, [event, ("defer",), ("end",), ("fail",), ("signal",), *around]):
+                    if event in path:
+                        yield config, path, m
     else:
         among, depth, scopes, actions = SETS[chosen]
-        for config in {"jobs": JOB_CONFIGS, "late job": JOB_CONFIGS, "hooks": OTHER_HOOKS,
-                       "late hook": [c for c in CONFIGS if c["hook"]]}.get(chosen, CONFIGS):
+        for config in configs(chosen):
             for path, m in walk(config, depth, scopes, actions, among):
                 yield config, path, m
 
 
-def machines(names=(*SETS, "shapes")):
+def machines(names=(*SETS, "shapes", "spellings")):
     """The finished machines of the sets, each script once."""
     seen = set()
     for one in names:
@@ -113,12 +147,14 @@ def machines(names=(*SETS, "shapes")):
 def random_machines(seed, count):
     """The same `count` scripts of 4 to 12 random events for the same seed, and of one group of statements each."""
     chance, seen = random.Random(seed), set()
-    groups = [CORE, CORE + MORE, WAITS, MIDST, NATIVE, LOOPS, LIMITS, LOCKS, JOBS]
+    other = [event for event in spelled() if event != ("block", "ctx")]
+    groups = [CORE, CORE + MORE, WAITS, MIDST, NATIVE, LOOPS, LIMITS + SLOW, LOCKS, JOBS, other, other]
     while count > 0:
         jobs, group = chance.random() < 0.15, chance.choice(groups)
         hook = chance.choice((False, True) if group is not JOBS and not jobs else [c["hook"] for c in JOB_CONFIGS])
         among = CORE + group + JOBS * jobs
-        config = dict(main=chance.random() < 0.5, hook=hook, signal=chance.choice(("TERM", "INT", "HUP")) if hook else "TERM")
+        config = dict(main=chance.random() < 0.5, hook=hook, guard=chance.random() < 0.5,
+                      signal=chance.choice(("TERM", "INT", "HUP")) if hook else "TERM")
         m, path = Machine(**config), []
         for _ in range(chance.randint(4, 12)):
             events_here = [event for event in among if m.status is None and allowed(m, event, 4, 3)]
@@ -147,14 +183,15 @@ def small():
 def name(m):
     """A machine in one line. `named` makes it again."""
     hook = "no hook" if not m.has_hook else "hook" if m.has_hook is True else " ".join(["hook", *map(str, m.has_hook)])
-    place = "top" if m.main_lines is None else "main"
+    place = ("top" if m.main_lines is None else "main") + " guarded" * m.guard
     return "; ".join([place, hook, m.signal, *(" ".join(map(str, event)) for event in m.path)])
 
 
 def named(line):
     place, hook, signal, path = line.split("; ", 3)
     hook = {"no hook": False, "hook": True}.get(hook) if hook in ("no hook", "hook") else events(hook)[0][1:]
-    m = follow(dict(main=place == "main", hook=hook, signal=signal), events(path))
+    place, *guard = place.split()
+    m = follow(dict(main=place == "main", hook=hook, signal=signal, guard=bool(guard)), events(path))
     if m is None or complete(m).tight:
         raise ValueError(f"no such script, or a run of it depends on chance: {line}")
     m.path = events(path)

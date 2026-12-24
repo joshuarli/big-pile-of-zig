@@ -19,13 +19,9 @@ top; hook fail; TERM; defer; run 1; job 2; run 0; exit 0 | right 3 [hook d1 r4] 
 main; hook fail; HUP; job 2; proc; defer; return; lines; errdefer; fail; run 0; exit 0 | right 3 [r8 d3 e6] | zxsh refuses
 
 # A stream's `errdefer` doesn't run when the time of a `within` ran out in the cleanup of the loop's round.
-top; no hook; TERM; within 300; producer; errdefer; body; sleep 400 0 | right 0 [e3 p6 p8] | zxsh 0 [p8]
 main; hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail | right 3 [d5 s7 e3 p9] | zxsh 3 [d5 s7]
 main; no hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail | right 3 [d5 s7 e3 p9] | zxsh 3 [d5 s7]
 top; hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail | right 3 [d5 s7 e3 p9] | zxsh 3 [d5 s7]
-top; hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fail | right 0 [d5 s7 e3 p9 p11] | zxsh 0 [d5 s7 p11]
-top; no hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fail | right 0 [d5 s7 e3 p9 p11] | zxsh 0 [d5 s7 p11]
-top; no hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fault | right 0 [d5 s7 e3 p9 p11] | zxsh 0 [d5 s7 p11]
 
 # A `retry` in a hook ends at its first failure once a second signal has come.
 top; hook; TERM; defer; end; signal; defer; retry; signal; fail | right 3 [d1 hook p8 p10 p12 d4 p14] | zxsh 3 [d1 hook]

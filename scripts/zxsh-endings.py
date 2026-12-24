@@ -5,7 +5,7 @@ with the model's. `docs/zxsh-endings.md` has the rules, and how the model was ch
 
     python3 -I scripts/zxsh-endings.py ZXSH                 the small set, what was wrong before, and `cases`
     python3 -I scripts/zxsh-endings.py ZXSH --random 7      5,000 random scripts, the same for the same seed
-    python3 -I scripts/zxsh-endings.py ZXSH --full          every set, about 257,000 scripts
+    python3 -I scripts/zxsh-endings.py ZXSH --full          every set, about 588,000 scripts
     python3 -I scripts/zxsh-endings.py XSH --xsh --full     the model itself, against XSH at the compatibility target
     python3 -I scripts/zxsh-endings.py ZXSH --path 'top; hook; TERM; signal; defer; end; fail'     one script, shown
 
@@ -39,6 +39,9 @@ WRONG = "success where XSH can't"
 GOES_ON = "goes on where XSH stops"  # an `exit 0` in the place of the `print "never"` could be a wrong success
 REFUSED = "refused"
 KNOWN = "known"
+# The only ways to 0, of `by_table` in the model. A 0 without one is what `success where XSH can't` finds.
+WAYS = {1: "an exit that ended the body", 2: "an exit in the script's own cleanup", 3: "the hook's exit",
+        4: "a script that ran to its end"}
 
 
 def run(tool, source, directory):
@@ -52,7 +55,10 @@ def run(tool, source, directory):
     # In a session of its own, away from the terminal's signals, and with every signal that matters at its default.
     # Its commands have process groups of their own: what a script leaves behind ends by itself within 5 seconds.
     # Not `subprocess`: its `preexec_fn` copies this whole process for each script.
-    start = 'cd "$1" && exec "$2" script.xsh </dev/null >out 2>err'
+    waits = "io.stdin" in source or "fd: 0" in source  # then nothing ever comes there, and no end either
+    if waits:
+        os.mkfifo(directory / "in")
+    start = f'cd "$1" && exec "$2" script.xsh {"0<>in" if waits else "</dev/null"} >out 2>err'
     child = os.posix_spawn("/bin/sh", ["sh", "-c", start, "sh", str(directory), tool],
                            {"PATH": "/usr/bin:/bin", "HOME": str(directory)}, setsid=True,
                            setsigdef=[signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGPIPE, signal.SIGXFSZ])
@@ -67,9 +73,9 @@ def run(tool, source, directory):
     return os.waitstatus_to_exitcode(done[1]) if done[0] else None, out.split(), errors
 
 
-def refusal(errors):
-    """The first line of what zxsh says about a script that it doesn't support."""
-    return next((line for line in errors.splitlines() if line.startswith("err[zxsh.unsupported]")), None)
+def refusal(errors, xsh=False):
+    """The first line of what zxsh says about a script that it doesn't support, or XSH if it fails to compile one."""
+    return next((line for line in errors.splitlines() if line.startswith("err[" if xsh else "err[zxsh.unsupported]")), None)
 
 
 def expected(m, xsh):
@@ -79,7 +85,7 @@ def expected(m, xsh):
 
 def difference(m, status, words, errors, xsh):
     """What is wrong with a run of the model's script, or None."""
-    if status == 2 and not words and refusal(errors):  # what has run already isn't refused
+    if status == 2 and not words and refusal(errors, xsh):  # what has run already isn't refused
         return REFUSED
     right = expected(m, xsh)
     if ("job", 2) in m.path:  # what the job's commands write and what the script prints come in no fixed order
@@ -163,8 +169,9 @@ def known():
         if line and not line.startswith("#"):
             script, right, here = line.split(" | ")
             m = Case(HERE / script) if script.startswith("cases/") else sets.named(script)
-            if right != f"right {result(expected(m, xsh=False), m.out)}" \
-                    or here.startswith("zxsh 0 ") and m.status or "never" in here:
+            left_out = set(m.out) - set(here.split("[")[-1].rstrip("]").split())
+            wrong = here.startswith("zxsh 0") and (expected(m, xsh=False) != 0 or left_out)
+            if right != f"right {result(expected(m, xsh=False), m.out)}" or wrong or "never" in here:
                 raise ValueError(f"known.txt can't list this: {line}")
             listed[m.source()] = REFUSED if here == "zxsh refuses" else here.removeprefix("zxsh ")
     return listed
@@ -190,7 +197,7 @@ def main():
     parser.add_argument("--xsh", action="store_true", help="the tool is XSH itself")
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--full", action="store_true")
-    which.add_argument("--set", metavar="NAME", choices=[*sets.SETS, "shapes"], help="one of the sets of --full")
+    which.add_argument("--set", metavar="NAME", choices=[*sets.SETS, "shapes", "spellings"], help="one set of --full")
     which.add_argument("--random", metavar="SEED", type=int, help="random scripts, the same for the same seed")
     parser.add_argument("--exit", action="store_true", help='`exit 0`, not `print "never"`, where XSH never comes')
     parser.add_argument("--count", type=int, default=5000, help="how many of them")
@@ -218,8 +225,10 @@ def main():
         machines = itertools.chain(cases(), sets.machines() if options.full else sets.small())
     for m, kind, status, words, errors, runs in check(options, machines, listed):
         counts.update(["scripts", kind, "signal" if m.recorded else "quiet"])
+        if status == 0 and not isinstance(m, Case):
+            counts["way", m.table[1]] += 1
         if kind == REFUSED:
-            refusals[refusal(errors)] += 1
+            refusals[refusal(errors, options.xsh)] += 1
         here = listed.pop(m.source(), None)
         if small and (here == REFUSED) != (kind == REFUSED) or here and kind is None:
             print(f"known.txt is out of date, this is now {kind or 'right'}: {name(m)}", flush=True)
@@ -246,6 +255,7 @@ def main():
     print(f"{counts['scripts']} scripts, {counts['signal']} of them with a signal, in {time.monotonic() - start:.0f} s: "
           f"{len(found)} differ, {counts[WRONG]} report success where XSH can't, {counts[GOES_ON]} go on where XSH stops, "
           f"{counts[REFUSED]} refused, {counts[KNOWN]} known")
+    print("0 comes from " + ", ".join(f"{what} {counts['way', way]}" for way, what in WAYS.items()))
     if sometimes:
         print(f"{len(sometimes)} more did so in some runs: {', '.join(sometimes)}")
     return bool(found) or counts["stale"] > 0 or not counts["scripts"]

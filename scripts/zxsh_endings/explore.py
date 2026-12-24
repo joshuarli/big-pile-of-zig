@@ -10,18 +10,19 @@ MORE = [("run", 2), ("signal", "INT"), ("return_err",), ("value", 7), ("value", 
 WAITS = [("pipe", 0), ("pipe", 1), ("wait", 0), ("wait", 1), ("wait", 2), ("spawn",)]
 JOBS = [("job", 1), ("job", 2)]
 # A wait in the middle of an expression, and waits for something other than a command.
-MIDST = [("ask", 0), ("ask", 1), ("ask", 2), ("look", 0), ("look", 1), ("look", 2)]
-NATIVE = [("accept", 200, 0), ("accept", 200, 100), ("hold", 0), ("hold", 1), ("hold", 2)]
+MIDST = [(op, signals) for op in ("ask", "look", "if_err", "text", "status", "drop", "piped") for signals in (0, 1, 2)]
+SLOW = [(op, 0, 300) for op in ("run", "ask", "text", "status", "drop", "piped")]
+NATIVE = [("accept", 200, 0), ("accept", 200, 100), ("stdin", 9000, 100), ("hold", 0), ("hold", 1), ("hold", 2)]
 LOCKS = [("lock", 0), ("lock", 1)]
 LOOPS = [("for",), ("loop",), ("lines",), ("producer",), ("body",), ("break",), ("continue",)]
 LIMITS = [("within", 300), ("within", 300, "bare"), ("within", 1000), ("sleep", 20, 0), ("sleep", 400, 0),
-          ("sleep", 250, 100), ("retry",)]
+          ("sleep", 250, 100), ("retry",), ("retry", 300, 100)]
 
 
 def allowed(m, event, scopes, actions):
     """Whether the statement may stand here, and stays within the limits."""
     if m.job:
-        return event[0] not in ("job", "value", "signal") and allowed(m.job, event, scopes, actions)
+        return event[0] not in ("job", "value", "signal", "stdin") and allowed(m.job, event, scopes, actions)
     op, kinds = event[0], [scope.kind for scope in m.stack]
     top = m.stack[-1]
     if op in ("loop", "lines", "break", "continue"):  # a hook's own text can't hold these
@@ -40,10 +41,12 @@ def allowed(m, event, scopes, actions):
         if "bare" in event and kinds[function] in ("main", "proc", "producer") and {"try", "retry"} & set(kinds[function:]):
             return False  # XSH at the target can't compile it
         return kinds.count("within") < 2
+    if op == "retry" and len(event) > 1 and m.recorded == 2:
+        return False
     if op in OPENS or op == "look" and (event[1] == 0 or m.recorded < 2 and not (event[1] == 2 and m.signal == "HUP")):
         return sum(k in OPENS and k != "within" for k in kinds) < scopes
     if op in ("defer", "errdefer"):
-        return len(top.actions) < actions and kinds.count("action") < 2
+        return sum(rest is None for *_, rest in top.actions) < actions and kinds.count("action") < 2
     if op in ("return", "return_err", "break", "continue"):
         targets = [kind for kind in TARGETS[op.split("_")[0]] if kind != "producer"]
         if op == "continue":  # it would go round again
@@ -65,10 +68,13 @@ def allowed(m, event, scopes, actions):
 
 
 def complete(m):
+    """Ends the open scopes. The status must be the one that the table of section 8 gives, too."""
     while m.status is None:
         m.step(("print",))
         if m.status is None:
             m.step(("end",))
+    if m.table[0] != m.status:
+        raise AssertionError(f"the model gives {m.status} and the table {m.table[0]}: {m.path}")
     return m
 
 
