@@ -27,6 +27,13 @@ SETS = {
     "hooks": (CORE + MORE, 3, 2, 1),       # a hook for another signal than TERM
     "deep": (FEW, 5, 2, 1),              # few statements, longer paths
     "jobs": (JOB, 5, 1, 1),                # what one job of a parallel map does, on its own thread and on the script's
+    "late job": ([("defer",), ("try",), ("end",), ("fail",), ("exit", 5), ("run", 1), ("pipe", 1), *JOBS], 6, 1, 1),
+    "late hook": ([("defer",), ("end",), ("exit", 0), ("within", 200), ("run", 1), ("pipe", 1), ("ask", 1),
+                   ("job", 1), ("sleep", 400, 0), ("signal", "INT")], 6, 1, 1),  # the time runs out during the hook
+    "late limit": ([("defer",), ("try",), ("end",), ("exit", 0), ("within", 200, "bare"), ("run", 1), ("ask", 1),
+                    ("sleep", 400, 0), ("fail",)], 6, 1, 1),  # a `within` as a statement
+    "two waits": ([("defer",), ("end",), ("exit", 0), ("run", 1), ("ask", 1), ("block",), ("proc",), ("try",), ("retry",),
+                   ("for",), ("producer",), ("body",), ("within", 1000)], 5, 1, 1),  # commands that signals end
     **{f"late {kind}": (LATE + events, 7, 1, 1) for kind, events in KINDS.items()},  # signals in nested cleanup
 }
 
@@ -84,7 +91,8 @@ def paths(chosen):
                     yield config, events(shape), m
     else:
         among, depth, scopes, actions = SETS[chosen]
-        for config in {"jobs": JOB_CONFIGS, "hooks": OTHER_HOOKS}.get(chosen, CONFIGS):
+        for config in {"jobs": JOB_CONFIGS, "late job": JOB_CONFIGS, "hooks": OTHER_HOOKS,
+                       "late hook": [c for c in CONFIGS if c["hook"]]}.get(chosen, CONFIGS):
             for path, m in walk(config, depth, scopes, actions, among):
                 yield config, path, m
 

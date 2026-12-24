@@ -26,11 +26,12 @@ sys.path.insert(0, str(HERE))
 
 import sets  # noqa: E402
 from explore import complete  # noqa: E402
-from lifecycle import Machine, Step  # noqa: E402
+from lifecycle import Machine, Step, unfinished  # noqa: E402
 
 MODEL = (HERE / "lifecycle.py").read_text()
 # What writes the script and what only compares states isn't a rule.
-NO_RULES = {"__init__", "key", "out", "tight", "recorded", "step", "write", "source", "render", "nested", "spelled_out"}
+NO_RULES = {"__init__", "key", "out", "tight", "recorded", "step", "write", "source", "render", "nested", "spelled_out",
+            "unfinished"}
 
 
 def variants(node):
@@ -112,7 +113,11 @@ def read(machine, writer, statements):
         scope = active.stack[-1]
         text, number = statements.get(id(scope.lines), ()), done.get(scope, 0)
         done[scope] = number + 1
-        op, args, name, body = text[number] if number < len(text) else ("end", (), None, None)
+        if number < len(text):
+            op, args, name, body = text[number]
+        else:
+            never = number == len(text) and unfinished(scope.lines)
+            op, args, name, body = ("print" if never else "end"), (), "never", None
         active.checkpoint(Step(op, tuple(args), name, body))
     return None  # it never ends
 

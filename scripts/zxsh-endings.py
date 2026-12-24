@@ -9,9 +9,9 @@ with the model's. `docs/zxsh-endings.md` has the rules, and how the model was ch
     python3 -I scripts/zxsh-endings.py XSH --xsh --full     the model itself, against XSH at the compatibility target
     python3 -I scripts/zxsh-endings.py ZXSH --path 'top; hook; TERM; signal; defer; end; fail'     one script, shown
 
-Exit status 1 if anything differs. `known.txt` lists what zxsh is known to end in another way: it passes with exactly the
-result given there, and never with a wrong 0. In the small set zxsh may refuse only what is listed there too, elsewhere
-anything that it doesn't support. Refused scripts are counted.
+Exit status 1 if anything differs. `known.txt` lists what zxsh is known to end in another way. It passes with exactly
+the result given there, and never with a wrong 0 or if zxsh goes on where XSH stops. In the small set zxsh may refuse
+only what is listed there too, elsewhere anything that it doesn't support. Refused scripts are counted.
 """
 
 import argparse
@@ -36,6 +36,7 @@ from lifecycle import STOPPED  # noqa: E402
 LIMIT = 20  # seconds for one script
 HANGS = 20  # and no more after this many that took longer
 WRONG = "success where XSH can't"
+GOES_ON = "goes on where XSH stops"  # an `exit 0` in the place of the `print "never"` could be a wrong success
 REFUSED = "refused"
 KNOWN = "known"
 
@@ -92,6 +93,8 @@ def difference(m, status, words, errors, xsh):
         return "hangs"
     if status == 0 != right:
         return WRONG
+    if "never" in words:
+        return GOES_ON
     return "status" if status != right else "output"
 
 
@@ -107,10 +110,11 @@ def check(options, machines, listed):
             results = []
             for _ in range(3):
                 directory = Path(scratch) / str(next(numbers))
-                status, words, errors = run(options.tool, m.source(), directory)
+                source = m.source("exit 0") if options.exit and not isinstance(m, Case) else m.source()
+                status, words, errors = run(options.tool, source, directory)
                 shutil.rmtree(directory)
                 kind = difference(m, status, words, errors, options.xsh)
-                if kind not in (None, REFUSED, WRONG) and result(status, words) == listed.get(m.source()):
+                if kind not in (None, REFUSED, WRONG, GOES_ON) and result(status, words) == listed.get(m.source()):
                     kind = KNOWN
                 results.append((kind, status, words, errors))
                 if kind in (None, REFUSED, KNOWN, "hangs"):
@@ -159,7 +163,8 @@ def known():
         if line and not line.startswith("#"):
             script, right, here = line.split(" | ")
             m = Case(HERE / script) if script.startswith("cases/") else sets.named(script)
-            if right != f"right {result(expected(m, xsh=False), m.out)}" or here.startswith("zxsh 0 ") and m.status:
+            if right != f"right {result(expected(m, xsh=False), m.out)}" \
+                    or here.startswith("zxsh 0 ") and m.status or "never" in here:
                 raise ValueError(f"known.txt can't list this: {line}")
             listed[m.source()] = REFUSED if here == "zxsh refuses" else here.removeprefix("zxsh ")
     return listed
@@ -176,7 +181,7 @@ def grouped(found):
                 break
         else:
             groups.append([difference])
-    return sorted(groups, key=lambda group: (group[0][1] != WRONG, group[0][1], -len(group)))
+    return sorted(groups, key=lambda group: (group[0][1] != WRONG, group[0][1] != GOES_ON, group[0][1], -len(group)))
 
 
 def main():
@@ -185,7 +190,9 @@ def main():
     parser.add_argument("--xsh", action="store_true", help="the tool is XSH itself")
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--full", action="store_true")
+    which.add_argument("--set", metavar="NAME", choices=[*sets.SETS, "shapes"], help="one of the sets of --full")
     which.add_argument("--random", metavar="SEED", type=int, help="random scripts, the same for the same seed")
+    parser.add_argument("--exit", action="store_true", help='`exit 0`, not `print "never"`, where XSH never comes')
     parser.add_argument("--count", type=int, default=5000, help="how many of them")
     which.add_argument("--path")
     parser.add_argument("--jobs", type=int, default=4 * (os.cpu_count() or 1), help="scripts at once; most of them wait")
@@ -194,15 +201,19 @@ def main():
     if options.path:
         m = sets.named(options.path)
         with tempfile.TemporaryDirectory() as scratch:
-            status, words, errors = run(options.tool, m.source(), Path(scratch) / "one")
-        print(m.source(), f"right: {expected(m, options.xsh)} {' '.join(m.out)}", f"tool:  {status} {' '.join(words)}", errors, sep="\n")
+            source = m.source("exit 0") if options.exit else m.source()
+            status, words, errors = run(options.tool, source, Path(scratch) / "one")
+        print(source, f"right: {expected(m, options.xsh)} {' '.join(m.out)}", f"tool:  {status} {' '.join(words)}", errors,
+              sep="\n")
         return difference(m, status, words, errors, options.xsh) not in (None, REFUSED)
 
-    small = not options.xsh and not options.full and options.random is None
+    small = not (options.xsh or options.full or options.set) and options.random is None
     listed, sometimes = {} if options.xsh else known(), []
     start, counts, refusals, found = time.monotonic(), collections.Counter(), collections.Counter(), []
     if options.random is not None:
         machines = sets.random_machines(options.random, options.count)
+    elif options.set:
+        machines = sets.machines([options.set])
     else:
         machines = itertools.chain(cases(), sets.machines() if options.full else sets.small())
     for m, kind, status, words, errors, runs in check(options, machines, listed):
@@ -233,7 +244,8 @@ def main():
               f"    right is {expected(m, options.xsh)} [{' '.join(m.out)}], here {status} [{' '.join(words)}]")
     print("", *(f"refused {number}: {message}" for message, number in refusals.most_common()), sep="\n")
     print(f"{counts['scripts']} scripts, {counts['signal']} of them with a signal, in {time.monotonic() - start:.0f} s: "
-          f"{len(found)} differ, {counts[WRONG]} report success where XSH can't, {counts[REFUSED]} refused, {counts[KNOWN]} known")
+          f"{len(found)} differ, {counts[WRONG]} report success where XSH can't, {counts[GOES_ON]} go on where XSH stops, "
+          f"{counts[REFUSED]} refused, {counts[KNOWN]} known")
     if sometimes:
         print(f"{len(sometimes)} more did so in some runs: {', '.join(sometimes)}")
     return bool(found) or counts["stale"] > 0 or not counts["scripts"]

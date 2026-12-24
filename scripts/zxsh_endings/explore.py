@@ -14,7 +14,8 @@ MIDST = [("ask", 0), ("ask", 1), ("ask", 2), ("look", 0), ("look", 1), ("look", 
 NATIVE = [("accept", 200, 0), ("accept", 200, 100), ("hold", 0), ("hold", 1), ("hold", 2)]
 LOCKS = [("lock", 0), ("lock", 1)]
 LOOPS = [("for",), ("loop",), ("lines",), ("producer",), ("body",), ("break",), ("continue",)]
-LIMITS = [("within", 300), ("within", 1000), ("sleep", 20, 0), ("sleep", 400, 0), ("sleep", 250, 100), ("retry",)]
+LIMITS = [("within", 300), ("within", 300, "bare"), ("within", 1000), ("sleep", 20, 0), ("sleep", 400, 0),
+          ("sleep", 250, 100), ("retry",)]
 
 
 def allowed(m, event, scopes, actions):
@@ -29,12 +30,15 @@ def allowed(m, event, scopes, actions):
         if text[-1] == "hook":
             return False
     if op == "job":
-        return "within" not in kinds and "job" not in kinds and "item" not in kinds
+        return (event[1] == 1 or "within" not in kinds) and "job" not in kinds and "item" not in kinds
     if op == "value":
         return top.kind == "script"
     if op == "body":
         return top.kind == "producer" and not top.again
     if op == "within":
+        function = max(at for at, kind in enumerate(kinds) if kind in ("script", "job", "hook", "main", "proc", "producer"))
+        if "bare" in event and kinds[function] in ("main", "proc", "producer") and {"try", "retry"} & set(kinds[function:]):
+            return False  # XSH at the target can't compile it
         return kinds.count("within") < 2
     if op in OPENS or op == "look" and (event[1] == 0 or m.recorded < 2 and not (event[1] == 2 and m.signal == "HUP")):
         return sum(k in OPENS and k != "within" for k in kinds) < scopes

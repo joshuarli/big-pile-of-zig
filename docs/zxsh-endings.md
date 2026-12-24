@@ -23,24 +23,26 @@ different if three runs in a row are, since a busy machine can stretch a wait. W
 too: under load two equal signals can reach a script as one. `--path` prints one script and runs it.
 
 `known.txt` lists by name the scripts that zxsh is known to end in another way or to refuse, each with the right result
-and with zxsh's. They pass only with exactly that. A wrong 0 can't be listed, and a line that no longer holds fails the
-check until it is taken out. In the other sets zxsh may refuse whatever it doesn't support, and the messages are printed
-with their numbers. A script that has printed something isn't refused: it differs.
+and with zxsh's. They pass only with exactly that. A wrong 0 can't be listed, nor a script that goes on where XSH stops.
+A line that no longer holds fails the check until it is taken out. In the other sets zxsh may refuse whatever it doesn't
+support, and the messages are printed with their numbers. A script that has printed something isn't refused: it differs.
 
 A line of events names a script, and the model writes it as it follows the events. `plant.py` also has it read the
-finished script back. In `scripts/zxsh_endings`:
+finished script back. Where the model never gets to the end of a body, the script has a `print "never"` there, which
+shows if zxsh goes on. With `--exit` it is an `exit 0`, which would make that a wrong success. In `scripts/zxsh_endings`:
 
 - `sets.py` walks the model breadth first: every state it reaches within a set's limits, crossed with every event.
-  Those are 256,934 scripts, 188,322 of them with a signal. XSH agreed with the model on each of them on 23 December
-  2026, and on 5,000 random ones for each of the seeds 11, 12 and 13. All sets take 25 minutes on four processors.
+  Those are 399,036 scripts, 302,334 of them with a signal. XSH agreed with the model on each of them on 24 December
+  2026, and on 5,000 random ones for each of the seeds 11, 12 and 13. All sets take 35 minutes on four processors, and
+  `--set "late hook"` runs one of them.
 - `regressions.txt` has the shortest script for each way in which zxsh, or the model itself, once had an ending wrong.
   When you fix an ending, add its line here.
 - `cases/` has programs with statements that the model can't write, such as `while`, `cd`, `with` or `wait_any`. Each
   once had a wrong ending in zxsh or showed a gap in the model. The first line has XSH's status and the words that it
   prints.
-- `small.txt` is chosen by `plant.py --choose`, in 15 minutes. It makes 615 wrong models, by leaving out or turning
-  round one condition at a time, and takes scripts that notice. These 495 and the 374 of `regressions.txt`, 23 of
-  them the same, notice 536 of the wrong models. The other 79 give the right result for every script of all sets and
+- `small.txt` is chosen by `plant.py --choose`, in 20 minutes. It makes 642 wrong models, by leaving out or turning
+  round one condition at a time, and takes scripts that notice. These 557 and the 405 of `regressions.txt`, 28 of
+  them the same, notice 569 of the wrong models. The other 73 give the right result for every script of all sets and
   40,000 random ones: most of them drop a check that another one repeats.
 
 After a change to the model, run it against XSH with `--full` and with a few seeds, then choose again.
@@ -143,10 +145,17 @@ the timeout. A failure starts:
   around it,
 - at the call, when an error leaves a function (but not one that took the place of an `exit`), and at the loop, when
   an error or a fault leaves a producer,
-- at the interrupted statement, when a hook failed, and at a `?` on a wait that was ended.
+- at the interrupted statement, when a hook failed, and at a `?` on an `Err`. The exception is a `?` that leaves a
+  deferred action, unless that belongs to the script itself: it goes out with its own error, and the `within` in the
+  action doesn't catch it.
+
+A command that a time limit ended takes the failure of its hook along (section 4). The limit is then due again at the
+next statement in the `within`.
 
 A `return` out of a loop over a producer whose round took too long in its cleanup carries the timeout to its function.
 From there only a `within` that is still open catches it.
+
+The `within` gives an `Err` value. Where it is a statement of its own, that is an error there.
 
 It ends commands and sleeps, not `fs.lock`. If several ran out, the earliest does it. A deferred action doesn't see
 the `within`s around it. A hook does.
@@ -156,8 +165,11 @@ the `within`s around it. A hook does.
 With two or more jobs each item runs on a thread of its own, as a function without a hook. With one job or one item
 the script runs it itself, like a block. What follows is about the threads.
 
-- A thread looks at no signal, and success counts as decided in it if the script's own waits outlive a signal (section
-  4).
+- Success counts as decided in a thread if the script's own waits outlive a signal (section 4), so one signal ends
+  nothing in it. But each thread keeps its own note of a handled signal, and makes it at its next statement. A second
+  signal then ends the thread as a stop, which no `try` catches, not even one around the map. If the command that it
+  ends was already running when the first signal came, there is no such note: the command fails with an error, a `try`
+  around it or around the map catches that, and the cleanup goes on.
 - When the script stops, or its hook fails, it gives the threads up. The next statement of each, also in its cleanup,
   is then a fault, and their commands are ended.
 - What a job prints is shown when it ended, or failed with an error. After a fault or an exit it is lost. What its
@@ -169,6 +181,9 @@ the script runs it itself, like a block. What follows is about the threads.
 
 - The outermost `main` ended or returned well, and its cleanup is about to start.
 - Without `main`: the last top-level statement ended well and no stop status is stored.
+
+When `main` failed or exited, the script doesn't look at signals again before its own `defer`s. One that came during
+the last wait stays unseen.
 
 One signal from then on can't take the success away. A second one can, and so can a cleanup that fails and a hook's
 `exit n`.
@@ -208,6 +223,7 @@ expects 3 on these paths and XSH's own result on all others. The shortest ones a
   which comes first is chance.
 - `wait_ready`, `poll` and SQLite, which look at signals in their own ways. Of the network waits only `accept` is run.
 - A hook's own `pre_cancel` time, and what a stopped command leaves behind.
+- A `within` as a statement in a `try` or `retry` of a function: XSH at the target can't compile it.
 - `main` calling itself, and two waits in one expression.
 - HUP without a hook, in the model: XSH and zxsh don't catch it, so the scripts of the sets send it only with a hook.
 - Two things within 80 ms of each other, such as a signal and the end of a time limit: which comes first is chance. The
