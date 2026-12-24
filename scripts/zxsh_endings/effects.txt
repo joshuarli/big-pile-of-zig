@@ -144,6 +144,12 @@ detached: stop | 3 | a starts / b starts / b stopped / LEFT RUNNING: sh work a
 detached: stop, with a lock and a file | 3 | a starts / b starts / b stopped / LEFT RUNNING: flock one.lock work a & sh work a / STILL LOCKED: one.lock / TEMPORARY FILES: 1
 job cleanup: stop | 3 | a starts / a stopped / a cleanup
 job cleanup: hook exits in a defer | 5 | a starts / b starts / hook / a stopped / b stopped
+slow command: the hook stops the script again | 3 | a starts / hook / defer / errdefer
+slow pipeline: the hook stops the script again | 3 | a starts / b starts / hook / defer / errdefer
+slow map: the hook stops the script again | 3 | a starts / b starts / hook / defer / errdefer
+slow command: second stop once the hook runs | 3 | a starts / hook / waits / defer / errdefer
+slow pipeline: second stop once the hook runs | 3 | a starts / b starts / hook / waits / defer / errdefer
+slow map: second stop once the hook runs | 3 | a starts / b starts / hook / waits / defer / errdefer
 stop as a command starts | 3 | waits
 stop as a pipeline starts | 3 | waits
 stop as a map starts | 3 | waits

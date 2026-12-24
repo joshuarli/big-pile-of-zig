@@ -92,6 +92,15 @@ PLACES = {
                     + 'run ./work x\nnote("never")', ["x starts", "TERM", "*"]),
 }
 
+# A second stop from the hook, or once it runs, counts at once, however long the interrupted work takes to end.
+AGAIN = 'process.kill(process.current_pid()?, signal: "INT")?'
+SLOW = {
+    "command": ("run ./stubborn a", ["a starts"]),
+    "pipeline": ("run ./stubborn a | run ./stubborn b", ["a starts", "b starts"]),
+    "map": ('let all = ["a", "b"] |> par-map(jobs: 2) { |n| run ./stubborn $n; n } |> collect()',
+            ["a starts", "b starts"]),
+}
+
 # What the places can't show. `./held` says whether the lock is held, and what is left at the end is always looked at.
 LOCK = 'let lock = fs.lock(p"one.lock")?; '
 SCRATCH = 'tempdir scratch { fp"{scratch}/file".write("text")?; '
@@ -131,6 +140,12 @@ MORE = {
         HOOK.replace("@", "; exit 5") + 'defer { let all = ["a", "b", "c"] |> par-map(jobs: 2) { |n| '
         'defer { note(n + " cleanup") }; run ./work $n; note(n + " done") } |> collect() }',
         ["a starts", "b starts", "TERM"]),
+    **{f"slow {work}: the hook stops the script again": (
+        HOOK.replace("@", f'; {AGAIN}; time.sleep(50ms); p"late.txt".write("late")?; note("never")') + ENDS + code,
+        [*starts, "TERM"]) for work, (code, starts) in SLOW.items()},
+    **{f"slow {work}: second stop once the hook runs": (
+        HOOK.replace("@", '; let _ = word("h"); time.sleep(50ms); p"late.txt".write("late")?; note("never")')
+        + ENDS + code, [*starts, "TERM", "waits", "TERM", "go word"]) for work, (code, starts) in SLOW.items()},
     "stop as a command starts": ('run ./work (word("a"))', ["waits", "TERM", "go word"], "a starts"),
     "stop as a pipeline starts": ('run ./work (word("a")) | run ./work b | run ./work c > c.txt',
                                   ["waits", "TERM", "go word"], "a starts"),

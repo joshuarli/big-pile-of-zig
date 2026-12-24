@@ -54,7 +54,7 @@ skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/
 - `cases/` has programs that the model can't write, such as comprehensions, work lists or `cli main`. Each once had a
   wrong ending in zxsh, showed a gap in the model, or stands for a wait that nothing else runs. The first line has XSH's
   status and the words that it prints.
-- `effects.py` has 154 scripts for what a stop does outside the script. `effects.txt` has XSH's results (section 10).
+- `effects.py` has 160 scripts for what a stop does outside the script. `effects.txt` has XSH's results (section 10).
 - `small.txt` is chosen by `plant.py --choose`, in 40 minutes. It makes 736 wrong models, by leaving out or turning
   round one condition at a time, and takes scripts that notice. These 1,151 and the 478 of `regressions.txt`, 17 of
   them the same, notice 650 of the wrong models. The other 86 give the right result for every script of all sets and
@@ -269,8 +269,9 @@ ended: child processes, locks, temporary directories. Its scripts cross eight ki
 | a spawned command, waited for or not | the hook | a hook with `exit 5` |
 | a map of three items on two threads, and of two on one | | a time limit |
 
-Another 26 hold a lock or a temporary directory, write files one after the other, clean up in a job, or are stopped just
-as a command, a pipeline, a map or a child is about to start. XSH does this:
+Another 32 hold a lock or a temporary directory, write files one after the other, clean up in a job, or are stopped just
+as a command, a pipeline, a map or a child is about to start, or once more by or during the hook while the interrupted
+work takes its time to end. XSH does this:
 
 - A command that a stop or a time limit ends is told so, together with its children, and killed if it is still there
   150 ms later. The script's cleanup starts only after that. All commands of a pipeline are told.
@@ -286,7 +287,7 @@ as a command, a pipeline, a map or a child is about to start. XSH does this:
 
 Nothing there is ordered by sleeping. Each command says in a FIFO when it starts and ends, and waits for a word before
 it ends. The runner sends a signal only when it has heard of everything that should run and the system shows the script and
-all its commands asleep, so in their waits. Then XSH does the same in every run, also on an overloaded machine: 154
+all its commands asleep, so in their waits. Then XSH does the same in every run, also on an overloaded machine: 160
 scripts gave one result each, ten times. `--xsh --record` does that and writes `effects.txt`. The one pause, 0.2 seconds
 before a command in cleanup may end, gives zxsh time to stop it wrongly. It can hide a mistake but not make one up.
 

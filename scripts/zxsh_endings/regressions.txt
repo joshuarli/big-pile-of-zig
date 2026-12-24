@@ -490,3 +490,6 @@ top guarded; hook exit 0; TERM; pipe 1 comprehension
 top guarded; no hook; TERM; pipe 1 join
 main; hook; TERM; producer; errdefer; body; defer; break; signal
 top; hook exit 0; TERM; producer; errdefer; body; defer; break; run 1
+top guarded; hook; TERM; ask 1; defer; signal INT
+top guarded; hook; TERM; defer; exit 0; within 200; job 1; pipe 1; sleep 400 0
+top guarded; hook; TERM; within 200; job 1; pipe 1; sleep 400 0
