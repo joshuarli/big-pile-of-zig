@@ -31,7 +31,7 @@ HELPERS = {
     "family": './work "$1-child" &\ntrap \'trap "" TERM INT; wait; echo "$1 stopped" >events; exit 1\' TERM INT\n'
               'echo "$1 starts" >events\nread -r _ <"go.$1"\nwait\necho "$1 ends" >events\n',
     # Cleans up when it is told to stop, and waits for its word there. Prints a line first, for a stream.
-    "slow": 'trap \'trap "" TERM INT; echo "$1 stopped" >events; read -r _ <"go.$1"; echo "$1 cleaned" >events; \''
+    "slow": 'trap \'trap "" TERM INT; echo "$1 stopped" >events; read -r _ <"go.$1"; echo "$1 cleaned" >events; '
             'exit 1\' TERM INT\necho line\necho "$1 starts" >events\nread -r _ <"go.$1"\n',
     # Says each time that it is told to stop, and goes on. Two stops in a row can come as one.
     "deaf": 'trap \'echo "$1 stopped" >events\' TERM INT\necho line\necho "$1 starts" >events\n'
