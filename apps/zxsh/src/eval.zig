@@ -970,7 +970,8 @@ const ProcessHandle = struct {
     input: ?SpawnInput = null,
     owner: ?*Machine = null,
     hook_owned: bool = false,
-    observation: ?SpawnObservation = null,
+    /// What the script `argv[1]` that a child ZXSH runs reports.
+    observation: ?std.Io.File = null,
     command: []const u8 = "",
     argv: []const []const u8 = &.{},
     detached: bool = false,
@@ -999,15 +1000,10 @@ const SpawnPolicy = struct {
     timeout: ?u64 = null,
     accept: ?SpawnAccept = null,
     input: ?Str = null,
-    observation: ?SpawnObservation = null,
+    observation: ?std.Io.File = null,
     command: []const u8,
     argv: []const []const u8,
     detached: bool,
-};
-
-const SpawnObservation = struct {
-    file: std.Io.File,
-    source: []const u8,
 };
 
 const handle_release_grace_ms = 250;
@@ -3226,11 +3222,13 @@ const ParallelWorker = struct {
         machine.arena = worker.arena.allocator();
         machine.parallel_worker = worker;
         machine.host.environment = &worker.environment;
-        machine.host.io = worker.threaded.io();
-        machine.host.gpa = machine.heap;
         worker.diagnostics = .init(machine.arena);
         worker.output = .init(machine.arena);
-        if (!machine.shares_resources) {
+        // What a map that runs in its caller starts can outlive the worker, and
+        // so must the caller's `Io` and allocator that it goes on with.
+        if (machine.inline_caller == null) {
+            machine.host.io = worker.threaded.io();
+            machine.host.gpa = machine.heap;
             machine.host.out = &worker.output.writer;
             machine.host.err = &worker.diagnostics.writer;
         }
@@ -3509,8 +3507,12 @@ const Machine = struct {
     /// A hook runs inside the wait for a parallel stage, which goes on after it.
     beside_stage: bool = false,
     parallel_depth: usize = 0,
-    /// Rust XSH runs a par-map with one worker in the caller's evaluator, so
-    /// resource handles cross that stage without changing owner.
+    /// XSH runs a par-map with one worker in the caller's evaluator. This is the
+    /// caller while this machine runs such a map: what either starts, locks or
+    /// mocks belongs to `evaluator()`, and goes on when the map ends.
+    inline_caller: ?*Machine = null,
+    /// Whether handles that cross a stage stay the same ones, which they do to
+    /// and from an `inline_caller`.
     shares_resources: bool = false,
     /// Set while a caller takes its workers' results: a worker's own
     /// resource is closed first, as worker teardown does. Either way the
@@ -3641,11 +3643,19 @@ const Machine = struct {
         return if (self.script == null) self.parallel_worker else null;
     }
 
-    /// Releases every value still held, by any frame or global.
+    /// The machine that stands for this one's evaluator in XSH, and holds its
+    /// processes, streams, locks, network jobs and mocks.
+    fn evaluator(self: *Machine) *Machine {
+        var machine = self;
+        while (machine.inline_caller) |caller| machine = caller;
+        return machine;
+    }
+
     fn activeEnv(self: *Machine) *const std.process.Environ.Map {
         return if (self.host.environment) |state| state.get() else self.host.env;
     }
 
+    /// Releases every value still held, by any frame or global.
     fn deinit(self: *Machine) void {
         if (self.hook_error) |failed| self.release(.{ .result_fail = failed.failure });
         self.kept_input.deinit(self.heap);
@@ -3744,19 +3754,29 @@ const Machine = struct {
         return null;
     }
 
+    const ScopeRef = struct { machine: *Machine, index: usize };
+
+    /// The scope around `scope`, which for the outermost one of a map that runs
+    /// in its caller is the caller's.
+    fn scopeAround(self: *Machine, scope: usize) ?ScopeRef {
+        if (self.scopeBefore(scope)) |index| return .{ .machine = self, .index = index };
+        const caller = self.inline_caller orelse return null;
+        return caller.scopeAround(caller.cleanups.items.len);
+    }
+
     fn ownHost(self: *Machine, value: Slot) Error!void {
         const index = self.scopeBefore(self.cleanups.items.len).?;
         const scope = &self.cleanups.items[index].scope;
         const node = try self.heap.create(OwnedResource);
         node.* = .{ .value = share(value), .next = scope.hosts };
         scope.hosts = node;
-        self.owned_hosts += 1;
+        self.evaluator().owned_hosts += 1;
     }
 
     fn discardHost(self: *Machine, node: *OwnedResource) void {
         self.release(node.value);
         self.heap.destroy(node);
-        self.owned_hosts -= 1;
+        self.evaluator().owned_hosts -= 1;
     }
 
     fn releaseActivities(self: *Machine, scope: *BlockScope, unwind: ?usize) Error!void {
@@ -3830,15 +3850,17 @@ const Machine = struct {
     }
 
     fn forgetResource(self: *Machine, value: Slot) void {
-        if (takeOwnedResource(self.cleanups.items, value)) |node| self.discardHost(node);
+        var machine: ?*Machine = self;
+        while (machine) |owner| : (machine = owner.inline_caller)
+            if (takeOwnedResource(owner.cleanups.items, value)) |node| return owner.discardHost(node);
     }
 
-    fn transferHosts(self: *Machine, value: Slot, to: usize) Error!void {
-        const sources = self.cleanups.items[to + 1 ..];
+    fn transferHosts(self: *Machine, value: Slot, to: ScopeRef) Error!void {
+        const sources = self.cleanups.items[if (to.machine == self) to.index + 1 else 0..];
         for (sources) |entry| {
             if (entry == .scope and entry.scope.hosts != null) break;
         } else return;
-        const destination = &self.cleanups.items[to].scope;
+        const destination = &to.machine.cleanups.items[to.index].scope;
 
         var remaining: std.ArrayList(Slot) = .empty;
         defer remaining.deinit(self.heap);
@@ -3906,19 +3928,19 @@ const Machine = struct {
     }
 
     fn transferToGlobal(self: *Machine, value: Slot) Error!void {
-        if (self.owned_hosts == 0) return;
+        if (self.evaluator().owned_hosts == 0) return;
         for (self.cleanups.items, 0..) |entry, index| {
-            if (entry == .scope) return self.transferHosts(value, index);
+            if (entry == .scope) return self.transferHosts(value, .{ .machine = self, .index = index });
         }
     }
 
     fn transferOutward(self: *Machine, value: Slot, levels: u32, span: u32) (Error || error{Failed})!void {
         if (levels == 0) return;
         try self.checkOuterAssignment(value, levels, span);
-        if (self.owned_hosts == 0) return;
+        if (self.evaluator().owned_hosts == 0) return;
         var scope = self.scopeBefore(self.cleanups.items.len).?;
         for (0..levels) |_| scope = self.scopeBefore(scope).?;
-        try self.transferHosts(value, scope);
+        try self.transferHosts(value, .{ .machine = self, .index = scope });
     }
 
     fn releaseCleanup(self: *Machine, cleanup: Cleanup) void {
@@ -3929,7 +3951,7 @@ const Machine = struct {
                 while (owned.hosts) |host| {
                     owned.hosts = host.next;
                     switch (host.value) {
-                        .fs_lock => |lock| if (self.locks.fetchRemove(lock.id)) |entry| {
+                        .fs_lock => |lock| if (self.evaluator().locks.fetchRemove(lock.id)) |entry| {
                             _ = std.c.close(entry.value);
                         },
                         .fs_root => |root| if (self.closeFsRoot(root, true, ir.none)) |closed| self.release(closed) else |_| {},
@@ -5095,8 +5117,9 @@ const Machine = struct {
 
     /// Whether a hook runs that a command still has to be told the signal of,
     /// also while the hook waits for the jobs of a stage.
-    fn owesSignal(self: *const Machine) bool {
-        return self.hook_frame != null and (self.live_handles.first != null or self.live_process_lines.first != null);
+    fn owesSignal(self: *Machine) bool {
+        const owner = self.evaluator();
+        return self.hook_frame != null and (owner.live_handles.first != null or owner.live_process_lines.first != null);
     }
 
     /// Runs the hook that is due while the jobs of a stage go on, which work on
@@ -5276,7 +5299,7 @@ const Machine = struct {
             else => |other| return other,
         } else null;
         const beside = saved != null;
-        const heap = if (beside) std.heap.smp_allocator else synchronized.allocator();
+        const heap = if (beside) std.heap.smp_allocator else if (count == 1) self.heap else synchronized.allocator();
         const output = try self.heap.alloc(Slot, input.len);
         defer self.heap.free(output);
         @memset(output, .none);
@@ -5300,7 +5323,7 @@ const Machine = struct {
         for (workers) |*worker| worker.* = .{
             .stage = &stage,
             .arena = .init(heap),
-            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = if (beside) try copies.allocator().dupe(u8, self.cwd) else self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1, .linux_fake = self.linux_fake, .unix_fake = self.unix_fake, .shares_resources = count == 1 },
+            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = if (beside) try copies.allocator().dupe(u8, self.cwd) else self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1, .linux_fake = self.linux_fake, .unix_fake = self.unix_fake, .shares_resources = count == 1, .inline_caller = if (count == 1) self else null },
             .environment = .{ .base = environ, .parallel_depth = if (self.host.environment) |env| env.parallel_depth else 0 },
         };
         defer {
@@ -9298,15 +9321,16 @@ const Machine = struct {
             if (args.flag(2, false) and @intFromEnum(status) == @intFromEnum(std.posix.E.AGAIN)) failure.result_fail.facets.insert(.would_block);
             return failure;
         }
-        if (self.lock_owner == 0) self.lock_owner = next_lock_owner.fetchAdd(1, .monotonic);
-        self.next_lock += 1;
-        const id = self.next_lock;
-        const lock: FsLock = .{ .owner = self.lock_owner, .id = id, .path = share(.{ .path = shown }).path, .shared = shared };
+        const owner = self.evaluator();
+        if (owner.lock_owner == 0) owner.lock_owner = next_lock_owner.fetchAdd(1, .monotonic);
+        owner.next_lock += 1;
+        const id = owner.next_lock;
+        const lock: FsLock = .{ .owner = owner.lock_owner, .id = id, .path = share(.{ .path = shown }).path, .shared = shared };
         const result = try self.successValue(.{ .fs_lock = lock });
         errdefer self.release(result);
-        try self.locks.ensureUnusedCapacity(self.heap, 1);
+        try owner.locks.ensureUnusedCapacity(owner.heap, 1);
         try self.ownHost(.{ .fs_lock = lock });
-        self.locks.putAssumeCapacity(id, fd);
+        owner.locks.putAssumeCapacity(id, fd);
         owned = false;
         return result;
     }
@@ -9325,8 +9349,9 @@ const Machine = struct {
     }
 
     fn unlockFile(self: *Machine, lock: FsLock, if_held: bool, span: u32) Error!Slot {
-        if (lock.owner != self.lock_owner) return self.failureValue("lock handle is not active", "fs-lock", span);
-        const entry = self.locks.fetchRemove(lock.id) orelse return if (if_held)
+        const owner = self.evaluator();
+        if (lock.owner != owner.lock_owner) return self.failureValue("lock handle is not active", "fs-lock", span);
+        const entry = owner.locks.fetchRemove(lock.id) orelse return if (if_held)
             .{ .result_ok = null }
         else
             self.failureValue("lock handle is not active", "fs-lock", span);
@@ -9336,7 +9361,8 @@ const Machine = struct {
     }
 
     fn lockIdentity(self: *Machine, lock: FsLock, result_type: ir.Type, span: u32) Error!Slot {
-        const fd = if (lock.owner == self.lock_owner) self.locks.get(lock.id) else null;
+        const owner = self.evaluator();
+        const fd = if (lock.owner == owner.lock_owner) owner.locks.get(lock.id) else null;
         return switch (hostStat(fd orelse return self.failureValue("lock handle is not active", "fs-lock", span), null, false)) {
             .stat => |stat| self.rootObservationRecord(result_type, &.{ .{ .int = stat.dev }, .{ .int = stat.ino } }),
             .errno => |code| self.hostFailure("fs-lock", null, code, span),
@@ -9344,8 +9370,9 @@ const Machine = struct {
     }
 
     fn rewriteLockedFile(self: *Machine, lock: FsLock, data: []const u8, span: u32) Error!Slot {
-        if (lock.owner != self.lock_owner) return self.failureValue("lock handle is not active", "fs-lock", span);
-        const fd = self.locks.get(lock.id) orelse return self.failureValue("lock handle is not active", "fs-lock", span);
+        const owner = self.evaluator();
+        if (lock.owner != owner.lock_owner) return self.failureValue("lock handle is not active", "fs-lock", span);
+        const fd = owner.locks.get(lock.id) orelse return self.failureValue("lock handle is not active", "fs-lock", span);
         const stat = switch (hostStat(fd, null, false)) {
             .stat => |stat| stat,
             .errno => |code| return self.hostFailure("fs-lock", null, code, span),
@@ -11642,14 +11669,15 @@ const Machine = struct {
     }
 
     fn netTransport(self: *Machine) Error!*net_transport.Transport {
-        if (self.net_runtime == null) self.net_runtime = try net_transport.Transport.create();
-        return self.net_runtime.?;
+        const owner = self.evaluator();
+        if (owner.net_runtime == null) owner.net_runtime = try net_transport.Transport.create();
+        return owner.net_runtime.?;
     }
 
     /// Waits for `operation` to finish, giving the evaluator's deadlines and
     /// signals a turn; one that ends the wait releases, and so cancels, it.
     fn netAwait(self: *Machine, operation: *net_transport.Operation) error{ Failed, WithinExpired, ShutdownPending }!void {
-        const transport = self.net_runtime.?;
+        const transport = self.evaluator().net_runtime.?;
         while (transport.poll(&.{operation}) == null) {
             self.checkNetWait(operation.span) catch |err| {
                 transport.release(operation);
@@ -11676,10 +11704,11 @@ const Machine = struct {
     }
 
     fn dropNetJob(self: *Machine, job: *NetJobs.Job) void {
-        const outcome = self.net_jobs.take(job) orelse return;
+        const owner = self.evaluator();
+        const outcome = owner.net_jobs.take(job) orelse return;
         switch (outcome) {
             .done => |value| self.release(value),
-            .running => |operation| self.net_runtime.?.release(operation),
+            .running => |operation| owner.net_runtime.?.release(operation),
         }
     }
 
@@ -11802,12 +11831,12 @@ const Machine = struct {
     }
 
     fn netClosePool(self: *Machine, args: HostOperands) Error!Slot {
-        if (self.net_runtime) |transport| transport.client.retire(if (args.get(0)) |value| value.str.bytes else "default");
+        if (self.evaluator().net_runtime) |transport| transport.client.retire(if (args.get(0)) |value| value.str.bytes else "default");
         return self.successValue(.unit);
     }
 
     fn netCloseAllPools(self: *Machine) Error!Slot {
-        if (self.net_runtime) |transport| transport.client.retire(null);
+        if (self.evaluator().net_runtime) |transport| transport.client.retire(null);
         return self.successValue(.unit);
     }
 
@@ -11904,6 +11933,7 @@ const Machine = struct {
     /// or admits the job before any transfer. A job's transfer runs in the
     /// background and its outcome waits until the job is consumed.
     fn netStart(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const owner = self.evaluator();
         const record = args.get(0).?.record;
         var request = switch (try self.netRequest(scratch, .net_request, record, span)) {
             .request => |request| request,
@@ -11914,7 +11944,7 @@ const Machine = struct {
         var outcome: NetJobs.Outcome = undefined;
         if (try self.mockedReply("net.start", args.get(0).?, span)) |reply| {
             if (reply == .result_fail) return reply;
-            if (!self.net_jobs.admit(reserved)) {
+            if (!owner.net_jobs.admit(reserved)) {
                 self.release(reply);
                 return self.failureValue(net_job.overload_message, net_job.overload_kind, span);
             }
@@ -11926,22 +11956,22 @@ const Machine = struct {
                 .agent => |agent| agent,
                 .failure => |refused| return self.netFailure(refused, span),
             };
-            if (!self.net_jobs.admit(reserved)) return self.failureValue(net_job.overload_message, net_job.overload_kind, span);
+            if (!owner.net_jobs.admit(reserved)) return self.failureValue(net_job.overload_message, net_job.overload_kind, span);
             const submitted = transport.submit(agent, request, span) catch |err| {
-                self.net_jobs.unadmit(reserved);
+                owner.net_jobs.unadmit(reserved);
                 return err;
             };
             const operation = submitted orelse {
-                self.net_jobs.unadmit(reserved);
+                owner.net_jobs.unadmit(reserved);
                 return self.failureValue(net_transport.overload_message, net_transport.overload_kind, span);
             };
             outcome = .{ .running = operation };
         }
-        const job = self.net_jobs.create(self.heap, reserved, outcome) catch |err| {
-            self.net_jobs.unadmit(reserved);
+        const job = owner.net_jobs.create(self.heap, reserved, outcome) catch |err| {
+            owner.net_jobs.unadmit(reserved);
             switch (outcome) {
                 .done => |value| self.release(value),
-                .running => |operation| self.net_runtime.?.release(operation),
+                .running => |operation| owner.net_runtime.?.release(operation),
             }
             return err;
         };
@@ -11962,11 +11992,12 @@ const Machine = struct {
     }
 
     fn netJobFinish(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const owner = self.evaluator();
         const job = args.get(0).?.net_job;
         if (call == .net_job_wait) if (job.outcome) |running| if (running == .running) {
             // One that a hook interrupts goes on after it.
             job.awaited = true;
-            while (self.net_runtime.?.poll(&.{running.running}) == null) {
+            while (owner.net_runtime.?.poll(&.{running.running}) == null) {
                 const answered = self.shutdown_handled;
                 try self.hookInWait(.host, span, null);
                 if (!answered and self.shutdown_handled and self.outcome != .decided) {
@@ -11983,7 +12014,7 @@ const Machine = struct {
             }
             job.awaited = false;
         };
-        const outcome = self.net_jobs.take(job) orelse
+        const outcome = owner.net_jobs.take(job) orelse
             return self.failureValue(try net_job.notLiveMessage(self.arena, job.id), net_job.not_live_kind, span);
         self.forgetResource(.{ .net_job = job });
         switch (outcome) {
@@ -11994,10 +12025,10 @@ const Machine = struct {
             .running => |operation| {
                 if (call == .net_job_wait) {
                     try self.netAwait(operation);
-                    defer self.net_runtime.?.release(operation);
+                    defer owner.net_runtime.?.release(operation);
                     return self.netOutcome(operation.outcome, self.netResponseResult(), operation.span);
                 }
-                self.net_runtime.?.release(operation);
+                owner.net_runtime.?.release(operation);
             },
         }
         return .{ .result_ok = null };
@@ -16423,7 +16454,7 @@ const Machine = struct {
             connection.destroy();
             return err;
         };
-        session.* = .{ .refs = .init(1), .connection = connection, .owner = self };
+        session.* = .{ .refs = .init(1), .connection = connection, .owner = self.evaluator() };
         return self.successValue(.{ .ssh_session = session });
     }
 
@@ -16453,16 +16484,16 @@ const Machine = struct {
     }
 
     fn mockedCall(self: *Machine, call: test_mock.Args, values: []const Slot, span: u32) Error!?Slot {
-        if (!self.test_mocks.mocked(call.op())) return null;
+        if (!self.evaluator().test_mocks.mocked(call.op())) return null;
         const record: Slot = .{ .record = try self.newRecord(call.fields(), values) };
         defer self.release(record);
         return self.mockedReply(call.op(), record, span);
     }
 
     fn mockedReply(self: *Machine, op: []const u8, args: Slot, span: u32) Error!?Slot {
-        if (!self.test_mocks.mocked(op)) return null;
+        if (!self.evaluator().test_mocks.mocked(op)) return null;
         const record = share(args);
-        const answer = self.test_mocks.answer(self.heap, op, record, valuesEqual) catch |err| {
+        const answer = self.evaluator().test_mocks.answer(self.heap, op, record, valuesEqual) catch |err| {
             self.release(record);
             return err;
         };
@@ -16481,7 +16512,7 @@ const Machine = struct {
             return self.failureValue(try std.fmt.allocPrint(self.arena, "mock result for `{s}` must match {s}", .{ op, contract.shown }), "test-mock", span);
         };
         const matcher = share(args.get(2).?);
-        self.test_mocks.install(self.heap, op, matcher, share(reply), times) catch |err| {
+        self.evaluator().test_mocks.install(self.heap, op, matcher, share(reply), times) catch |err| {
             self.release(matcher);
             self.release(reply);
             return err;
@@ -16493,10 +16524,10 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         const fields = view.desc(view.desc(result_type).list).record;
         var count: usize = 0;
-        for (self.test_mocks.calls.items) |call| count += @intFromBool(op.len == 0 or std.mem.eql(u8, call.op, op));
+        for (self.evaluator().test_mocks.calls.items) |call| count += @intFromBool(op.len == 0 or std.mem.eql(u8, call.op, op));
         const list = try self.newList(&.{}, count);
         errdefer self.release(.{ .list = list });
-        for (self.test_mocks.calls.items) |call| {
+        for (self.evaluator().test_mocks.calls.items) |call| {
             if (op.len != 0 and !std.mem.eql(u8, call.op, op)) continue;
             const name = try self.ownStr(try self.heap.dupe(u8, call.op));
             defer self.release(name);
@@ -22238,16 +22269,16 @@ const Machine = struct {
     fn checkSpawnRefusals(self: *Machine, span: u32) (Error || error{Failed})!void {
         const host = self.host.scripts orelse return;
         if (!host.stop_on_refusal) return;
-        var cursor = self.live_handles.first;
+        var cursor = self.evaluator().live_handles.first;
         while (cursor) |node| : (cursor = node.next) {
             const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
             const observed = handle.observation orelse continue;
             var marker: [refusal_marker.len]u8 = undefined;
-            const size = observed.file.readPositionalAll(self.host.io, &marker, 0) catch continue;
+            const size = observed.readPositionalAll(self.host.io, &marker, 0) catch continue;
             if (size != marker.len or !std.mem.eql(u8, &marker, refusal_marker)) continue;
             handle.observation = null;
-            defer observed.file.close(self.host.io);
-            try self.notePreparationRefusal(observed.file, &.{ "", observed.source }, span);
+            defer observed.close(self.host.io);
+            try self.notePreparationRefusal(observed, &.{ "", handle.argv[1] }, span);
         }
     }
 
@@ -23435,7 +23466,7 @@ const Machine = struct {
         job.* = .{ .owner = job.owner, .base = frame.cleanup_base, .mode = .{ .fatal = fatal } };
     }
 
-    fn transferFailureHosts(self: *Machine, failure: CleanupFailure, parent: usize) Error!void {
+    fn transferFailureHosts(self: *Machine, failure: CleanupFailure, parent: ScopeRef) Error!void {
         if (failure.result) |result| try self.transferHosts(.{ .result_fail = result }, parent);
         if (failure.recoverable) |captured| {
             if (captured.typed) |typed| try self.transferHosts(.{ .typed_error = typed }, parent);
@@ -23443,7 +23474,7 @@ const Machine = struct {
         }
     }
 
-    fn transferLeavingHosts(self: *Machine, job: Unwind, parent: usize) Error!void {
+    fn transferLeavingHosts(self: *Machine, job: Unwind, parent: ScopeRef) Error!void {
         const frame = self.frames.items[job.owner];
         switch (job.mode) {
             .returned => |value| {
@@ -23716,17 +23747,17 @@ const Machine = struct {
                         job = self.unwinds.items[index];
                     }
                     if (!job.scope_prepared) {
-                        if (self.owned_hosts != 0) {
+                        if (self.evaluator().owned_hosts != 0) {
                             if (self.scopeBefore(self.cleanups.items.len)) |owner| if (owner >= job.base) {
-                                if (self.scopeBefore(owner)) |parent| try self.transferLeavingHosts(job, parent);
+                                if (self.scopeAround(owner)) |parent| try self.transferLeavingHosts(job, parent);
                                 try self.releaseActivities(&self.cleanups.items[owner].scope, index);
                             };
                         }
                         self.unwinds.items[index].scope_prepared = true;
                         job = self.unwinds.items[index];
                     }
-                    if (self.owned_hosts != 0 and self.cleanups.items[self.cleanups.items.len - 1] == .scope and job.failure() != null) {
-                        if (self.scopeBefore(self.cleanups.items.len - 1)) |parent| try self.transferLeavingHosts(job, parent);
+                    if (self.evaluator().owned_hosts != 0 and self.cleanups.items[self.cleanups.items.len - 1] == .scope and job.failure() != null) {
+                        if (self.scopeAround(self.cleanups.items.len - 1)) |parent| try self.transferLeavingHosts(job, parent);
                     }
                     const item = self.cleanups.pop().?;
                     self.notePoppedCleanup(item);
@@ -24234,7 +24265,7 @@ const Machine = struct {
                     errdefer self.release(value);
                     const frame = self.frames.items[self.frames.items.len - 1];
                     const stream = frame.stream.?;
-                    if (self.owned_hosts != 0) if (self.scopeBefore(frame.cleanup_base)) |caller| try self.transferHosts(value, caller);
+                    if (self.evaluator().owned_hosts != 0) if (self.scopeAround(frame.cleanup_base)) |caller| try self.transferHosts(value, caller);
                     try self.suspendRecoveries(frame, &stream.source.producer.recoveries);
                     try stream.source.producer.cleanups.appendSlice(self.heap, self.cleanups.items[frame.cleanup_base..]);
                     self.notePoppedCleanups(self.cleanups.items[frame.cleanup_base..]);
@@ -24539,12 +24570,13 @@ const Machine = struct {
         // while the script itself sleeps.
         const decided = self.outcome == .decided;
         if (decided and self.hook_sleep == null) return;
-        var cursor = if (decided) null else self.live_handles.first;
+        const owner = self.evaluator();
+        var cursor = if (decided) null else owner.live_handles.first;
         while (cursor) |node| : (cursor = node.next) {
             const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
             if (!handle.hook_owned and !handle.detached) Relay.relay(&handle.relay, handle.child.?.status);
         }
-        cursor = self.live_process_lines.first;
+        cursor = owner.live_process_lines.first;
         while (cursor) |node| : (cursor = node.next) {
             const lines: *ProcessLines = @alignCast(@fieldParentPtr("node", node));
             if (!lines.hook_owned) Relay.relay(&lines.relay, lines.child.?.status);
@@ -24553,7 +24585,7 @@ const Machine = struct {
 
     /// Ends the streams that cleanup still reads, whose next item then fails.
     fn endLiveProcessLines(self: *Machine) void {
-        var cursor = self.live_process_lines.first;
+        var cursor = self.evaluator().live_process_lines.first;
         while (cursor) |node| : (cursor = node.next) {
             const lines: *ProcessLines = @alignCast(@fieldParentPtr("node", node));
             if (lines.hook_owned) continue;
@@ -29061,16 +29093,15 @@ const Machine = struct {
             const file = try self.openRunRedirection(path, if (stream == .stdin) .none else mode, inst.span, &s[inst.a]) orelse return;
             files.set(stream, file);
         }
-        const observation: ?SpawnObservation = if (observing and try self.startsZxsh(scratch.allocator(), resolution.path)) observe: {
-            const source = try self.arena.dupe(u8, argv.items[1]);
-            const file = (try self.runObservation(&environment.?, inst.span)) orelse break :observe null;
-            break :observe .{ .file = file, .source = source };
-        } else null;
+        const observation = if (observing and try self.startsZxsh(scratch.allocator(), resolution.path))
+            try self.runObservation(&environment.?, inst.span)
+        else
+            null;
         return self.launchHandle(s, inst, .{
             .argv = argv.items,
             .executable = resolution.path,
             .environ_map = env,
-            .inherited_file = if (observation) |observed| observed.file else null,
+            .inherited_file = observation,
             .cwd = self.childCwd(),
             .stdin = if (files.get(.stdin)) |file| .{ .file = file } else if (flags.stdin == .bytes) .pipe else .inherit,
             .stdout = if (files.get(.stdout) orelse shared) |file| .{ .file = file } else .inherit,
@@ -29122,24 +29153,24 @@ const Machine = struct {
         const io = self.host.io;
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
         const handle = self.heap.create(ProcessHandle) catch |err| {
-            if (policy.observation) |observed| observed.file.close(io);
+            if (policy.observation) |observed| observed.close(io);
             return err;
         };
         const description = self.dupeHandleDescription(policy.command, policy.argv) catch |err| {
-            if (policy.observation) |observed| observed.file.close(io);
+            if (policy.observation) |observed| observed.close(io);
             self.heap.destroy(handle);
             return err;
         };
         var keep_description = false;
         errdefer if (!keep_description) self.freeHandleDescription(description.command, description.argv);
         if (clock) |active| if (!active.beginWorkerLaunch()) {
-            if (policy.observation) |observed| observed.file.close(io);
+            if (policy.observation) |observed| observed.close(io);
             self.heap.destroy(handle);
             return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         };
         const child = process.Child.spawn(self.host.gpa, io, options) catch |err| {
             if (clock) |active| active.finishWorkerLaunch(null);
-            if (policy.observation) |observed| observed.file.close(io);
+            if (policy.observation) |observed| observed.close(io);
             self.heap.destroy(handle);
             if (err == error.CgroupJoinFailed) {
                 const message = try options.cpu_scope.?.joinMessage(self.arena);
@@ -29150,8 +29181,9 @@ const Machine = struct {
             self.freeHandleDescription(description.command, description.argv);
             return;
         };
+        const owner = self.evaluator();
         handle.* = .{
-            .id = self.next_process_handle_id, .pid = child.status.pid, .child = child, .clock = clock,
+            .id = owner.next_process_handle_id, .pid = child.status.pid, .child = child, .clock = clock,
             .group = .{ .pid = child.status.pid, .group = child.status.pgid != null, .next = null },
             .relay = .{ .io = io }, .deadline = timeoutDeadline(io, policy.timeout),
             .accept = policy.accept, .observation = policy.observation,
@@ -29159,10 +29191,10 @@ const Machine = struct {
         };
         keep_description = true;
         if (policy.accept) |accept| _ = share(.{ .str = accept.target });
-        self.next_process_handle_id += 1;
-        handle.owner = self;
+        owner.next_process_handle_id += 1;
+        handle.owner = owner;
         handle.hook_owned = self.inHook();
-        self.live_handles.append(&handle.node);
+        owner.live_handles.append(&handle.node);
         if (clock) |active| active.finishWorkerLaunch(&handle.group);
         const value = Slot{ .process_handle = handle };
         const result = try self.successValue(value);
@@ -29303,7 +29335,8 @@ const Machine = struct {
     }
 
     fn stopLiveHandles(self: *Machine) void {
-        var cursor = self.live_handles.first;
+        const owner = self.evaluator();
+        var cursor = owner.live_handles.first;
         while (cursor) |node| {
             cursor = node.next;
             const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
@@ -29313,7 +29346,7 @@ const Machine = struct {
             }
             Relay.relay(&handle.relay, handle.child.?.status);
         }
-        while (self.live_handles.first) |node| {
+        while (owner.live_handles.first) |node| {
             const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
             self.stopHandle(handle, handle.relay.signal, cancel_grace_ms);
         }
@@ -29434,16 +29467,16 @@ const Machine = struct {
     fn settleObservation(self: *Machine, handle: *ProcessHandle) void {
         const observed = handle.observation orelse return;
         handle.observation = null;
-        defer observed.file.close(self.host.io);
+        defer observed.close(self.host.io);
         var marker: [refusal_marker.len]u8 = undefined;
-        const size = observed.file.readPositionalAll(self.host.io, &marker, 0) catch return;
+        const size = observed.readPositionalAll(self.host.io, &marker, 0) catch return;
         if (size != marker.len or !std.mem.eql(u8, &marker, refusal_marker)) return;
         const serialized = self.parallel_worker != null or self.beside_stage;
         if (serialized) worker_records_lock.lockUncancelable(ParallelAllocator.sync_io);
         defer if (serialized) worker_records_lock.unlock(ParallelAllocator.sync_io);
         const arena = self.recordArena();
         self.host.scripts.?.records.?.append(arena, .{
-            .source = arena.dupe(u8, observed.source) catch return, .argv = &.{},
+            .source = arena.dupe(u8, handle.argv[1]) catch return, .argv = &.{},
             .termination = "exit", .status = 2, .stderr_hex = "", .expected_status = null,
             .expected_stderr = &.{}, .preparation_refused = true,
         }) catch return;
@@ -29500,8 +29533,8 @@ const Machine = struct {
         };
         if (handle.observation) |observed| {
             handle.observation = null;
-            defer observed.file.close(io);
-            try self.notePreparationRefusal(observed.file, &.{ "", observed.source }, span);
+            defer observed.close(io);
+            try self.notePreparationRefusal(observed, &.{ "", handle.argv[1] }, span);
         }
         const lost = child.status.isLost();
         const usage = child.status.usage;
@@ -29567,7 +29600,7 @@ const Machine = struct {
         try self.host.err.flush();
         if (target == .process_handle) {
             const handle = target.process_handle;
-            if (handle.owner != self) {
+            if (handle.owner != self.evaluator()) {
                 const detail = try std.fmt.allocPrint(self.arena, "process handle {d} is no longer live", .{handle.id});
                 const failure = try self.failureValue(detail, "unknown", span);
                 return failure;
@@ -29591,7 +29624,7 @@ const Machine = struct {
                 try self.failureValue("process handle was already requested", "unknown", span)
             else if (handle.foreign)
                 try self.failureValue(try std.fmt.allocPrint(self.arena, "process handle {d} is no longer live", .{handle.id}), "unknown", span)
-            else if (handle.owner != self)
+            else if (handle.owner != self.evaluator())
                 try self.failureValue("process handle is no longer live", "unknown", span)
             else
                 (try self.waitHandle(handle, span)) orelse return null;
@@ -29607,7 +29640,7 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         const success = view.desc(result_type).result;
         const fields = view.desc(if (ready) view.desc(success).list else success).record;
-        for (handles) |value| if (value.process_handle.owner != self) return self.failureValue("process handle is no longer live", "unknown", span);
+        for (handles) |value| if (value.process_handle.owner != self.evaluator()) return self.failureValue("process handle is no longer live", "unknown", span);
         const rows = try self.newList(&.{}, handles.len);
         defer self.release(.{ .list = rows });
         var first_failure: Slot = .none;
@@ -30097,7 +30130,7 @@ const Machine = struct {
             return;
         }
         if (inst.op == .spawn) {
-            const observed: ?SpawnObservation = if (observation) |file| .{ .file = file, .source = try self.arena.dupe(u8, argv.items[1]) } else null;
+            const observed = observation;
             observation = null;
             return self.launchHandle(s, inst, options, .{
                 .timeout = if (values[9] == .duration) values[9].duration else null,
@@ -31374,10 +31407,10 @@ const Machine = struct {
             .group = .{ .pid = child.status.pid, .group = child.status.pgid != null, .next = null },
             .relay = .{ .io = self.host.io },
             .deadline = null,
-            .owner = self,
+            .owner = self.evaluator(),
         };
         const saved = &self.interrupted_command.?;
-        self.live_handles.append(&saved.node);
+        saved.owner.?.live_handles.append(&saved.node);
         if (clock) |active| active.finishWorkerLaunch(&saved.group);
     }
 
@@ -31694,7 +31727,7 @@ const Machine = struct {
         const stdout = child.takeStdout();
         lines.* = .{
             .relay = .{ .io = io },
-            .owner = self,
+            .owner = self.evaluator(),
             .cursor = cursor,
             .hook_owned = self.inHook(),
             .child = child,
@@ -31708,7 +31741,7 @@ const Machine = struct {
             .unsent = input,
             .bytes = inst.c == 1,
         };
-        self.live_process_lines.append(&lines.node);
+        lines.owner.live_process_lines.append(&lines.node);
         _ = ProcessLines.running.fetchAdd(1, .monotonic);
         owned = false;
         self.store(&s[inst.a], .{ .stream = cursor });
@@ -31754,7 +31787,7 @@ const Machine = struct {
     }
 
     fn closeLiveProcessLines(self: *Machine) void {
-        while (self.live_process_lines.last) |node| {
+        while (self.evaluator().live_process_lines.last) |node| {
             const lines: *ProcessLines = @alignCast(@fieldParentPtr("node", node));
             self.closeProcessLines(lines.cursor);
         }
