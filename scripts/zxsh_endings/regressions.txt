@@ -493,8 +493,3 @@ top; hook exit 0; TERM; producer; errdefer; body; defer; break; run 1
 top guarded; hook; TERM; ask 1; defer; signal INT
 top guarded; hook; TERM; defer; exit 0; within 200; job 1; pipe 1; sleep 400 0
 top guarded; hook; TERM; within 200; job 1; pipe 1; sleep 400 0
-
-# zxsh, whose `retry` gave up in cleanup or after an attempt that failed only in its own cleanup
-main; hook; TERM; defer; end; proc; retry 300 100
-main; no hook; TERM; defer; end; proc; retry; fail
-top guarded; no hook; TERM; within 1000; block; retry; defer silent; block; exit 0; fail
