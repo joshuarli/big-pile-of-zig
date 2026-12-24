@@ -8854,9 +8854,6 @@ const Checker = struct {
             .deferred => |cleanup| {
                 const block = cleanup.body;
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
-                if (self.ctx.in_recovery and deferredBlockContainsAssertion(block)) {
-                    return self.unsupported(stmt.span, "an assertion in a deferred action inside a try block");
-                }
                 if (block.deferred_call == .implicit and block.stmts[0].kind.expr.kind == .call) {
                     const call = block.stmts[0].kind.expr.kind.call;
                     const unit_default_call = if (self.ctx.in_default) if (self.callableTarget(call.callee)) |target| blk: {
@@ -32379,11 +32376,6 @@ fn hasCatchAllArm(arms: []const ast.ScalarMatchArm) bool {
 
 fn hasConstructorArm(arms: []const ast.ScalarMatchArm) bool {
     for (arms) |arm| if (arm.constructor != null) return true;
-    return false;
-}
-
-fn deferredBlockContainsAssertion(block: *const ast.Block) bool {
-    for (block.stmts) |stmt| if (stmt.kind == .assert) return true;
     return false;
 }
 
