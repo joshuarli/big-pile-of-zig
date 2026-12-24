@@ -284,7 +284,7 @@ class Machine:
     def proceed(self, step):
         op, args, name, body = step
         scope = self.stack[-1]
-        if op == "command":  # a hook interrupted it; it is killed when the hook ends, or 150 ms after it began
+        if op == "command":  # interrupted by a hook, told to stop when the hook ends, or 150 ms after it began
             self.world.second = None
             return self.cut(*args)
         if op == "pausing":  # between two attempts; what ends it ends the `retry` too, as an `Err` value

@@ -19,6 +19,8 @@ import stuck
 HERE = Path(__file__).resolve().parent
 LIMIT = 15  # seconds for one script; the time limits in the scripts take 1
 QUIET = 0.2  # how long a script that must go on is watched for doing something else
+SOON = 0.03  # within the 150 ms that a command gets, but after a script that ends its commands at once has done so
+CLEANED = 2  # how long a command has to say that it has cleaned up; if it doesn't, it was killed before
 GONE = 2  # seconds for the kernel to clear away what was killed
 
 HELPERS = {
@@ -28,6 +30,12 @@ HELPERS = {
     # The same with a child of its own, in the same process group.
     "family": './work "$1-child" &\ntrap \'trap "" TERM INT; wait; echo "$1 stopped" >events; exit 1\' TERM INT\n'
               'echo "$1 starts" >events\nread -r _ <"go.$1"\nwait\necho "$1 ends" >events\n',
+    # Cleans up when it is told to stop, and waits for its word there. Prints a line first, for a stream.
+    "slow": 'trap \'trap "" TERM INT; echo "$1 stopped" >events; read -r _ <"go.$1"; echo "$1 cleaned" >events; \''
+            'exit 1\' TERM INT\necho line\necho "$1 starts" >events\nread -r _ <"go.$1"\n',
+    # Says each time that it is told to stop, and goes on. Two stops in a row can come as one.
+    "deaf": 'trap \'echo "$1 stopped" >events\' TERM INT\necho line\necho "$1 starts" >events\n'
+            'while :; do read -r _ <"go.$1"; done\n',
     # Takes no notice of a stop: it must be killed.
     "stubborn": 'trap "" TERM INT\necho "$1 starts" >events\nread -r _ <"go.$1"\necho "$1 ends" >events\n',
     # Is the lock on the file $1 held?
@@ -169,6 +177,66 @@ MORE = {
         "run ./work x", ["x starts", "TERM", "waits", "TERM", "go word"], "a starts", "b starts"),
 }
 
+# How long a command may take to clean up: while the hook runs as long as it wants, and 150 ms once the hook has ended.
+# `HELPER` is `./slow`, or `./deaf` where the steps count how often it is told. The hook ends when `h` gets its word.
+LONG_HOOK = HOOK.replace("@", '; run ./work h; note("hook ends")')
+CLEANING = {
+    "command": ("run HELPER a", "a"),
+    "text": ("let text = run.text HELPER a ?", "a"),
+    "wait": ("let child = spawn run HELPER a ?; let done = wait child", "a"),
+    "map-1": ('let all = ["a"] |> par-map(jobs: 1) { |n| run HELPER $n; n } |> collect()', "a"),
+    "nested": (f"proc work() {EFFECTS} {{ let r = within 60s {{ run HELPER a }} }}\nlet r = try {{ work() }}", "a"),
+    "stream": ("for line in run.stream --text HELPER a { let _ = line }", "a"),
+    "pipeline": ("run HELPER a | run HELPER b", "ab"),
+}
+DURING = {
+    "may take long while the hook runs": ("slow", ["quiet", "quiet", "*go", "*cleaned", "go h"]),
+    "is killed after the hook": ("slow", ["quiet", "quiet", "go h"]),
+    "is told again after the hook": ("deaf", ["go h"]),
+    "is killed by a second stop": ("slow", ["TERM"]),
+}
+
+
+def cleaning():
+    """The scripts for that, as in `MORE`."""
+    for work, (code, names) in CLEANING.items():
+        def each(what, first=False):
+            return [f"{what} {name}" if first else f"{name} {what}" for name in names]
+        code = f"{ENDS}{code}\nnote(\"after\")"
+        for title, (helper, then) in DURING.items():
+            if work == "stream" and helper == "deaf":
+                continue  # it is told and killed at once
+            steps = [part for step in then for part in
+                     {"*go": each("go", True), "*cleaned": each("cleaned?")}.get(step, [step])]
+            yield (f"cleanup, {work}: {title}",
+                   (LONG_HOOK + code.replace("HELPER", f"./{helper}"),
+                    [*each("starts"), "TERM", "hook", "h starts", *each("stopped"), *steps]))
+        early, late = (LONG_HOOK.replace("on term", f"on term --pre-cancel={time}") for time in ("0ms", "60s"))
+        yield (f"cleanup, {work}: told as the hook begins",
+               (early + code.replace("HELPER", "./slow"),
+                [*each("starts"), "TERM", "hook", "h starts", *each("stopped"), "quiet", "quiet",
+                 *each("go", True), *each("cleaned?"), "go h"]))
+        if work != "stream":
+            yield (f"cleanup, {work}: told only after the hook",
+                   (late + code.replace("HELPER", "./slow"),
+                    [*each("starts"), "TERM", "hook", "h starts", "quiet", "quiet", "go h"]))
+    loop = "for line in run.stream --text ./slow a { run ./slow b }"
+    both = ["a starts", "b starts", "TERM", "hook", "h starts", "a stopped", "b stopped"]
+    yield ("cleanup, command in a stream: may take long while the hook runs",
+           (LONG_HOOK + ENDS + loop, [*both, "quiet", "quiet", "go b", "b cleaned?", "go a", "a cleaned?", "go h"]))
+    yield ("cleanup, command in a stream: is killed as the hook ends",
+           (LONG_HOOK + ENDS + loop, [*both, "quiet", "go h", "hook ends", "soon", "go b", "go a"]))
+    yield ("cleanup, map: is killed while the hook runs",
+           (LONG_HOOK + ENDS + 'let all = ["a", "b"] |> par-map(jobs: 2) { |n| run ./slow $n; n } |> collect()',
+            [*both, "quiet", "quiet", "go a", "go b", "go h"]))
+    yield ("cleanup, spawn: is told only after the hook if nobody waits for it",
+           (LONG_HOOK + ENDS + "let child = spawn run ./deaf a ?; run ./slow b",
+            ["a starts", "b starts", "TERM", "hook", "h starts", "b stopped", "quiet", "quiet", "go b", "b cleaned?",
+             "go h"]))
+
+
+MORE.update(cleaning())
+
 
 def scripts():
     """Every script: its name, source, what the runner does, and the events that are chance."""
@@ -225,7 +293,7 @@ def ordered(events, steps, told, chance):
     """
     if steps.count("TERM") > 1:
         events = [event for i, event in enumerate(events) if i < told or not event.endswith(" stopped")]
-    events = [event for event in events if event not in chance]
+    events, steps = [event for event in events if event not in chance], [step.rstrip("?") for step in steps]
     for waits, together in itertools.groupby(steps, lambda step: step != "TERM" and not step.startswith("go ")):
         together = [step for step in together if step in events] if waits else []
         for place, step in zip(sorted(events.index(step) for step in together), together):
@@ -272,10 +340,10 @@ def run(tool, source, steps, chance, directory):
             events.extend(line.decode() for line in lines)
         return ready == [handle]
 
-    def reach(done):
+    def reach(done, until=end):
         """Waits until `done()`. False if the script ends or its time is up before."""
         while not done():
-            if look(end - time.monotonic()) or time.monotonic() > end:
+            if look(until - time.monotonic()) or time.monotonic() > until:
                 return False
         return True
 
@@ -292,6 +360,8 @@ def run(tool, source, steps, chance, directory):
             until = time.monotonic() + QUIET
             while time.monotonic() < until and not look(until - time.monotonic()):
                 pass
+        elif step == "soon":
+            time.sleep(SOON)
         elif step == "go word":
             while time.monotonic() < end and not look(0):
                 try:
@@ -301,6 +371,8 @@ def run(tool, source, steps, chance, directory):
                     time.sleep(0.001)
         elif step.startswith("go "):
             os.write(pipes[step.replace(" ", ".")], b"go\n")
+        elif step.endswith("?"):
+            reach(lambda: step[:-1] in events, time.monotonic() + CLEANED)
         elif not reach(lambda: step in events):
             missed = step
             break
