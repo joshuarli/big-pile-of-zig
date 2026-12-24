@@ -1,0 +1,392 @@
+# From the set `leftovers`: each place, each statement that leaves the model as it was, and each way to end the script,
+# in pairs. An interpreter may keep something of such a statement, such as the value of a call, and go on with it.
+# Place, hook, the hook's signal, and the events in order.
+main guarded; hook; TERM; call shown; run 1
+main guarded; hook; TERM; call value; sleep 300 100
+main guarded; hook; TERM; lock 0; fail
+main guarded; no hook; TERM; call outer; pipe 1
+main guarded; no hook; TERM; call pure; run 1
+top guarded; hook; TERM; run 0; hold 1
+top guarded; no hook; TERM; call; run 1
+main guarded; hook end; TERM; job 2; ask 0 wait; sleep 300 100
+main guarded; hook end; TERM; job 2; end; signal INT
+main guarded; hook end; TERM; job 2; print; pipe 1
+main guarded; hook end; TERM; job 2; run 0 plan; sleep 300 100
+main guarded; hook end; TERM; job 2; status 0 plan; sleep 300 100
+main guarded; hook exit 0; TERM; job 2; call; run 1
+main guarded; hook exit 0; TERM; job 2; hold 0 cancel; sleep 300 100
+main guarded; hook exit 0; TERM; job 2; hold 0; end
+main guarded; hook exit 0; TERM; job 2; if_err 0 assert; sleep 300 100
+main guarded; hook exit 0; TERM; job 2; pipe 0 record; run 1
+main guarded; hook exit 0; TERM; job 2; status 0 run; sleep 300 100
+main guarded; hook exit 7; TERM; job 2; call outer; run 1
+main guarded; hook exit 7; TERM; job 2; call pure; sleep 300 100
+main guarded; hook exit 7; TERM; job 2; if_err 0 match; sleep 300 100
+main guarded; hook exit 7; TERM; job 2; if_err 0 when; sleep 300 100
+main guarded; hook exit 7; TERM; job 2; pipe 0 comprehension; run 1
+main guarded; hook exit 7; TERM; job 2; piped 0 statement; sleep 300 100
+main guarded; hook fail; TERM; job 2; hold 0 read; run 1
+main guarded; hook fail; TERM; job 2; if_err 0 branch; run 1
+main guarded; hook fail; TERM; job 2; if_err 0 stage; run 1
+main guarded; hook fail; TERM; job 2; wait 0 list; run 1
+main guarded; hook; TERM; for; call result; sleep 300 100
+main guarded; hook; TERM; job 1 fold; end; signal
+main guarded; hook; TERM; job 1 map; end; sleep 300 100
+main guarded; hook; TERM; job 1 tee; end; sleep 300 100
+main guarded; hook; TERM; job 1 where; end; signal
+main guarded; hook; TERM; job 1; call let; fail
+main guarded; hook; TERM; job 1; call outer; hold 1
+main guarded; hook; TERM; job 1; call shown; pipe 1
+main guarded; hook; TERM; proc module; call value; run 1
+main guarded; hook; TERM; proc module; print; run 1
+main guarded; hook; TERM; proc statement; end; end
+main guarded; hook; TERM; proc; run 0; pipe 1
+main guarded; hook; TERM; producer; call closure; run 1
+main guarded; hook; TERM; retry; call same; sleep 300 100
+main guarded; hook; TERM; signal; call outer; run 1
+main guarded; hook; TERM; signal; call pure; signal INT
+main guarded; hook; TERM; signal; call shown; hold 1
+main guarded; hook; TERM; signal; status 0; end
+main guarded; hook; TERM; signal; status 0; fail
+main guarded; hook; TERM; try; call arg; run 1
+main guarded; no hook; TERM; block cd; end; sleep 300 100
+main guarded; no hook; TERM; block cd_value; end; sleep 300 100
+main guarded; no hook; TERM; block tempdir; end; run 1
+main guarded; no hook; TERM; block; call drop; run 1
+main guarded; no hook; TERM; for; call text; run 1
+main guarded; no hook; TERM; job 1 bare; call; pipe 1
+main guarded; no hook; TERM; job 1 each; end; signal
+main guarded; no hook; TERM; job 1; call branch; sleep 300 100
+main guarded; no hook; TERM; job 1; call pure; signal INT
+main guarded; no hook; TERM; job 1; call when; sleep 300 100
+main guarded; no hook; TERM; job 1; call; sleep 300 100
+main guarded; no hook; TERM; job 1; print; signal
+main guarded; no hook; TERM; print; pipe 1; tell
+main guarded; no hook; TERM; proc module; call pure; run 1
+main guarded; no hook; TERM; proc; call pure; sleep 300 100
+main guarded; no hook; TERM; producer; call closure; sleep 300 100
+main guarded; no hook; TERM; try; call drop; sleep 300 100
+main guarded; no hook; TERM; within 1000; call var; pipe 1
+main guarded; no hook; TERM; within 1000; spawn; end
+top guarded; hook end; TERM; job 2; call value; sleep 300 100
+top guarded; hook end; TERM; job 2; if_err 0 attempt; run 1
+top guarded; hook end; TERM; job 2; pipe 0 join; sleep 300 100
+top guarded; hook end; TERM; job 2; run 0; hold 1
+top guarded; hook end; TERM; job 2; text 0 bytes; sleep 300 100
+top guarded; hook exit 0; TERM; job 2; hold 0 any; sleep 300 100
+top guarded; hook exit 0; TERM; job 2; hold 0 ready; run 1
+top guarded; hook exit 0; TERM; job 2; if_err 0 limit; run 1
+top guarded; hook exit 0; TERM; job 2; if_err 0 while; sleep 300 100
+top guarded; hook exit 0; TERM; job 2; pipe 0 write; sleep 300 100
+top guarded; hook exit 7; TERM; job 2; if_err 0 status; run 1
+top guarded; hook exit 7; TERM; job 2; run 0 errors_to_file; sleep 300 100
+top guarded; hook exit 7; TERM; job 2; text 0 capture; run 1
+top guarded; hook exit 7; TERM; job 2; text 0 unused; run 1
+top guarded; hook fail; TERM; job 2; ask 0; fail
+top guarded; hook fail; TERM; job 2; call shown; run 1
+top guarded; hook fail; TERM; job 2; end; signal
+top guarded; hook fail; TERM; job 2; if_err 0 first; run 1
+top guarded; hook fail; TERM; job 2; pipe 0 length; sleep 300 100
+top guarded; hook fail; TERM; job 2; pipe 0 status; run 1
+top guarded; hook; TERM; job 1 bare; print; signal
+top guarded; hook; TERM; job 1 bare; run 0; pipe 1
+top guarded; hook; TERM; job 1 flat; end; sleep 300 100
+top guarded; hook; TERM; job 1 reduce; end; run 1
+top guarded; hook; TERM; job 1; call value; run 1
+top guarded; hook; TERM; job 1; call when; end
+top guarded; hook; TERM; lines bytes; end; sleep 300 100
+top guarded; hook; TERM; pipe 0; tell; signal INT
+top guarded; hook; TERM; proc module; call outer; sleep 300 100
+top guarded; hook; TERM; proc module; call shown; signal
+top guarded; hook; TERM; proc module; call when; sleep 300 100
+top guarded; hook; TERM; proc module; run 0; hold 1
+top guarded; hook; TERM; proc; call value; sleep 300 100
+top guarded; hook; TERM; proc; call; run 1
+top guarded; hook; TERM; proc; return; end
+top guarded; hook; TERM; retry; call let; run 1
+top guarded; hook; TERM; signal; call value; sleep 300 100
+top guarded; hook; TERM; signal; call; signal
+top guarded; hook; TERM; signal; run 0; pipe 1
+top guarded; hook; TERM; within 1000; ask 0; signal INT
+top guarded; no hook; TERM; block; call err; sleep 300 100
+top guarded; no hook; TERM; for; break; signal
+top guarded; no hook; TERM; job 1 any; end; run 1
+top guarded; no hook; TERM; job 1 bare; ask 0; fail
+top guarded; no hook; TERM; job 1 bare; call branch; sleep 300 100
+top guarded; no hook; TERM; job 1 bare; call outer; run 1
+top guarded; no hook; TERM; job 1 bare; call outer; signal
+top guarded; no hook; TERM; job 1 bare; call pure; run 1
+top guarded; no hook; TERM; job 1 bare; call shown; sleep 300 100
+top guarded; no hook; TERM; job 1 bare; call value; end
+top guarded; no hook; TERM; job 1 bare; call value; hold 1
+top guarded; no hook; TERM; job 1 bare; call when; sleep 300 100
+top guarded; no hook; TERM; job 1; run 0; pipe 1
+top guarded; no hook; TERM; loop while; end; sleep 300 100
+top guarded; no hook; TERM; proc module; call branch; sleep 300 100
+top guarded; no hook; TERM; proc module; call; pipe 1
+top guarded; no hook; TERM; proc; call shown; signal
+top guarded; no hook; TERM; proc; print; pipe 1
+top guarded; no hook; TERM; wait 0; tell; signal
+top guarded; no hook; TERM; within 1000; call branch; fail
+top guarded; no hook; TERM; within 1000; call same; run 1
+main guarded; hook end; TERM; job 2; for range; end; run 1
+main guarded; hook end; TERM; job 2; pipe 0; tell; hold 1
+main guarded; hook end; TERM; producer; job 2; end; fail
+main guarded; hook end; TERM; producer; job 2; end; pipe 1
+main guarded; hook end; TERM; retry; job 2; end; pipe 1
+main guarded; hook exit 0; TERM; block; job 2; end; fail
+main guarded; hook exit 0; TERM; job 2; block env_value; end; run 1
+main guarded; hook exit 0; TERM; job 2; for text; end; run 1
+main guarded; hook exit 0; TERM; job 2; try value; end; run 1
+main guarded; hook exit 7; TERM; job 2; for index; end; run 1
+main guarded; hook exit 7; TERM; job 2; proc list; end; run 1
+main guarded; hook exit 7; TERM; proc module; job 2; end; fail
+main guarded; hook exit 7; TERM; try; job 2; end; hold 1
+main guarded; hook fail; TERM; job 2; block match_value; end; run 1
+main guarded; hook fail; TERM; job 2; proc both; end; sleep 300 100
+main guarded; hook fail; TERM; job 2; proc; return; sleep 300 100
+main guarded; hook fail; TERM; retry; job 2; end; signal
+main guarded; hook; TERM; block; proc let; end; end
+main guarded; hook; TERM; defer silent; end; call outer; run 1
+main guarded; hook; TERM; defer silent; end; call pure; signal INT
+main guarded; hook; TERM; defer silent; end; call value; signal
+main guarded; hook; TERM; defer silent; exit 0; call value; sleep 300 100
+main guarded; hook; TERM; defer silent; exit 0; call; signal INT
+main guarded; hook; TERM; for; look 0; end; pipe 1
+main guarded; hook; TERM; for; producer; end; end
+main guarded; hook; TERM; job 1 bare; proc; return; signal INT
+main guarded; hook; TERM; job 1 bare; wait 0; tell; run 1
+main guarded; hook; TERM; job 1; proc; return; sleep 300 100
+main guarded; hook; TERM; proc; block; end; sleep 300 100
+main guarded; hook; TERM; producer; body; call let; sleep 300 100
+main guarded; hook; TERM; signal; proc; call err; end
+main guarded; hook; TERM; signal; proc; call text; sleep 300 100
+main guarded; hook; TERM; signal; proc; lock 0; signal
+main guarded; hook; TERM; signal; proc; run 0; hold 1
+main guarded; hook; TERM; try; fail; tell; pipe 1
+main guarded; no hook; TERM; defer silent; end; call; hold 1
+main guarded; no hook; TERM; defer; end; call pure; run 1
+main guarded; no hook; TERM; defer; end; print; signal INT
+main guarded; no hook; TERM; errdefer; fail; call arg; sleep 300 100
+main guarded; no hook; TERM; errdefer; fail; call err; run 1
+main guarded; no hook; TERM; job 1 bare; block; end; sleep 300 100
+main guarded; no hook; TERM; job 1 bare; call early; pipe 1; tell
+main guarded; no hook; TERM; job 1; block; end; signal INT
+main guarded; no hook; TERM; job 1; call early; pipe 1; tell
+main guarded; no hook; TERM; job 1; call; end; sleep 300 100
+main guarded; no hook; TERM; proc module; pipe 0; tell; sleep 300 100
+main guarded; no hook; TERM; proc module; proc; end; hold 1
+main guarded; no hook; TERM; proc module; proc; return; pipe 1
+main guarded; no hook; TERM; proc; proc; return; hold 1
+main guarded; no hook; TERM; retry; for; end; signal INT
+main guarded; no hook; TERM; try; end; tell; signal INT
+main guarded; no hook; TERM; within 1000; spawn; pipe 1; tell
+top guarded; hook end; TERM; block; job 2; end; hold 1
+top guarded; hook end; TERM; for; job 2; end; hold 1
+top guarded; hook end; TERM; job 2; block ctx; end; sleep 300 100
+top guarded; hook end; TERM; job 2; block env; end; run 1
+top guarded; hook end; TERM; job 2; block if_let; end; run 1
+top guarded; hook end; TERM; job 2; proc; end; sleep 300 100
+top guarded; hook exit 0; TERM; block; job 2; end; signal
+top guarded; hook exit 0; TERM; job 2; block match; end; sleep 300 100
+top guarded; hook exit 0; TERM; job 2; block with; end; run 1
+top guarded; hook exit 0; TERM; job 2; for stage; end; sleep 300 100
+top guarded; hook exit 7; TERM; job 2; block else; end; sleep 300 100
+top guarded; hook exit 7; TERM; job 2; call; end; run 1
+top guarded; hook exit 7; TERM; job 2; wait 0; tell; pipe 1
+top guarded; hook exit 7; TERM; producer; job 2; end; signal
+top guarded; hook exit 7; TERM; retry; job 2; end; end
+top guarded; hook exit 7; TERM; try; job 2; end; fail
+top guarded; hook fail; TERM; job 2; block ctx_value; end; sleep 300 100
+top guarded; hook fail; TERM; job 2; block if_value; end; sleep 300 100
+top guarded; hook fail; TERM; job 2; for queue; end; sleep 300 100
+top guarded; hook fail; TERM; retry; job 2; end; hold 1
+top guarded; hook; TERM; defer silent; end; call shown; sleep 300 100
+top guarded; hook; TERM; defer silent; exit 0; call outer; pipe 1
+top guarded; hook; TERM; defer silent; exit 0; run 0; hold 1
+top guarded; hook; TERM; defer; end; call outer; sleep 300 100
+top guarded; hook; TERM; defer; end; call value; signal
+top guarded; hook; TERM; defer; end; run 0; pipe 1
+top guarded; hook; TERM; for; for; break; fail
+top guarded; hook; TERM; job 1; proc; end; signal
+top guarded; hook; TERM; job 1; wait 0; tell; signal
+top guarded; hook; TERM; proc module; block; end; hold 1
+top guarded; hook; TERM; proc module; wait 0; tell; run 1
+top guarded; hook; TERM; signal; block; end; pipe 1
+top guarded; hook; TERM; signal; pipe 0; tell; sleep 300 100
+top guarded; hook; TERM; signal; print; pipe 1; tell
+top guarded; hook; TERM; signal; proc; call var; run 1
+top guarded; hook; TERM; signal; proc; end; pipe 1
+top guarded; hook; TERM; signal; proc; run 0; fail
+top guarded; hook; TERM; signal; wait 0; tell; signal
+top guarded; hook; TERM; within 1000; retry; end; hold 1
+top guarded; no hook; TERM; block; job 1; end; signal INT
+top guarded; no hook; TERM; defer silent; end; run 0; pipe 1
+top guarded; no hook; TERM; defer silent; exit 0; call pure; run 1
+top guarded; no hook; TERM; defer silent; exit 0; print; signal
+top guarded; no hook; TERM; defer; end; call shown; hold 1
+top guarded; no hook; TERM; job 1 bare; pipe 0; tell; signal INT
+top guarded; no hook; TERM; job 1 bare; proc; end; signal
+top guarded; no hook; TERM; job 1; pipe 0; tell; sleep 300 100
+top guarded; no hook; TERM; proc module; call early; pipe 1; tell
+top guarded; no hook; TERM; proc; call outer; pipe 1; tell
+top guarded; no hook; TERM; proc; job 1 bare; end; fail
+top guarded; no hook; TERM; proc; pipe 0; tell; signal INT
+top guarded; no hook; TERM; proc; proc module; end; signal
+top guarded; no hook; TERM; proc; proc; end; run 1
+top guarded; no hook; TERM; proc; wait 0; tell; run 1
+top guarded; no hook; TERM; producer; body; call early; run 1
+top guarded; no hook; TERM; producer; loop; end; end
+main guarded; hook end; TERM; defer; end; job 2; end; end
+main guarded; hook end; TERM; errdefer; fail; job 2; end; fail
+main guarded; hook end; TERM; producer; body; job 2; end; end
+main guarded; hook exit 0; TERM; errdefer; fail; job 2; end; pipe 1
+main guarded; hook exit 0; TERM; job 2; block; end; pipe 1; tell
+main guarded; hook exit 0; TERM; producer; body; job 2; end; hold 1
+main guarded; hook exit 0; TERM; producer; body; job 2; end; signal
+main guarded; hook exit 7; TERM; defer; end; job 2; end; fail
+main guarded; hook exit 7; TERM; job 2; defer silent; end; text 0; end
+main guarded; hook exit 7; TERM; producer; body; job 2; end; pipe 1
+main guarded; hook exit 7; TERM; producer; body; job 2; end; signal INT
+main guarded; hook fail; TERM; block; job 2; end; pipe 1; tell
+main guarded; hook fail; TERM; defer silent; end; job 2; end; end
+main guarded; hook fail; TERM; job 2; defer silent; end; call branch; run 1
+main guarded; hook fail; TERM; job 2; defer silent; end; status 0; hold 1
+main guarded; hook fail; TERM; job 2; within 1000; end; tell; hold 1
+main guarded; hook fail; TERM; producer; job 2; end; pipe 1; tell
+main guarded; hook; TERM; defer silent; end; proc; end; sleep 300 100
+main guarded; hook; TERM; defer silent; exit 0; pipe 0; tell; run 1
+main guarded; hook; TERM; defer silent; exit 0; wait 0; tell; run 1
+main guarded; hook; TERM; defer; end; proc; return; run 1
+main guarded; hook; TERM; job 1 bare; try; end; tell; hold 1
+main guarded; hook; TERM; job 1 bare; within 1000; end; tell; signal INT
+main guarded; hook; TERM; job 1; defer; end; call branch; fail
+main guarded; hook; TERM; job 1; defer; end; call branch; hold 1
+main guarded; hook; TERM; proc module; defer; end; call when; run 1
+main guarded; hook; TERM; proc module; try; end; tell; pipe 1
+main guarded; hook; TERM; proc; within 1000; end; tell; signal INT
+main guarded; hook; TERM; producer; proc; run 0; end; signal INT
+main guarded; no hook; TERM; defer silent; end; wait 0; tell; hold 1
+main guarded; no hook; TERM; defer silent; exit 0; block; end; signal
+main guarded; no hook; TERM; defer silent; exit 0; proc module; call pure; run 1
+main guarded; no hook; TERM; defer silent; exit 0; proc module; call value; run 1
+main guarded; no hook; TERM; defer silent; exit 0; proc module; call; run 1
+main guarded; no hook; TERM; defer silent; exit 0; proc; end; pipe 1
+main guarded; no hook; TERM; defer; end; call; pipe 1; tell
+main guarded; no hook; TERM; defer; end; proc module; end; run 1
+main guarded; no hook; TERM; defer; end; proc module; end; sleep 300 100
+main guarded; no hook; TERM; job 1; defer; end; call; pipe 1
+main guarded; no hook; TERM; job 1; try; end; tell; run 1
+main guarded; no hook; TERM; proc module; defer; end; call branch; sleep 300 100
+main guarded; no hook; TERM; proc module; defer; end; call shown; signal
+main guarded; no hook; TERM; producer; body; end; end; fail
+main guarded; no hook; TERM; within 1000; call; end; tell; run 1
+main guarded; no hook; TERM; within 1000; call; end; tell; sleep 300 100
+top guarded; hook end; TERM; defer silent; end; job 2; end; fail
+top guarded; hook end; TERM; errdefer; fail; job 2; end; hold 1
+top guarded; hook end; TERM; for; job 2; end; pipe 1; tell
+top guarded; hook exit 0; TERM; defer silent; exit 0; job 2; end; fail
+top guarded; hook exit 0; TERM; errdefer; fail; job 2; end; signal INT
+top guarded; hook exit 0; TERM; job 2; defer silent; end; call var; sleep 300 100
+top guarded; hook exit 0; TERM; job 2; defer silent; end; spawn; pipe 1
+top guarded; hook exit 0; TERM; try; job 2; end; pipe 1; tell
+top guarded; hook exit 7; TERM; defer silent; exit 0; job 2; end; end
+top guarded; hook exit 7; TERM; errdefer; fail; job 2; end; end
+top guarded; hook exit 7; TERM; job 2; defer silent; end; drop 0; fail
+top guarded; hook exit 7; TERM; retry; job 2; end; pipe 1; tell
+top guarded; hook fail; TERM; errdefer; fail; job 2; end; signal
+top guarded; hook fail; TERM; job 2; try; end; tell; pipe 1
+top guarded; hook fail; TERM; proc module; job 2; call; end; end
+top guarded; hook; TERM; block; defer; end; end; pipe 1
+top guarded; hook; TERM; defer silent; end; block; end; sleep 300 100
+top guarded; hook; TERM; defer silent; end; pipe 0; tell; run 1
+top guarded; hook; TERM; defer silent; end; print; pipe 1; tell
+top guarded; hook; TERM; defer silent; exit 0; proc module; hold 0; signal INT
+top guarded; hook; TERM; defer silent; exit 0; proc module; run 0; run 1
+top guarded; hook; TERM; defer; end; block; end; pipe 1
+top guarded; hook; TERM; defer; end; pipe 0; tell; run 1
+top guarded; hook; TERM; job 1; defer; end; call outer; signal INT
+top guarded; hook; TERM; job 1; defer; end; call when; signal
+top guarded; hook; TERM; job 1; within 1000; end; tell; run 1
+top guarded; hook; TERM; proc; try; end; tell; signal INT
+top guarded; hook; TERM; retry; try; fail; tell; fail
+top guarded; hook; TERM; signal; proc; call var; pipe 1; tell
+top guarded; hook; TERM; signal; proc; run 0; end; signal INT
+top guarded; hook; TERM; signal; try; end; tell; pipe 1
+top guarded; hook; TERM; signal; within 1000; end; tell; signal INT
+top guarded; no hook; TERM; defer silent; end; proc; return; pipe 1
+top guarded; no hook; TERM; defer silent; exit 0; call shown; pipe 1; tell
+top guarded; no hook; TERM; defer silent; exit 0; proc module; call outer; run 1
+top guarded; no hook; TERM; defer silent; exit 0; proc module; call shown; run 1
+top guarded; no hook; TERM; defer silent; exit 0; proc module; hold 0; pipe 1
+top guarded; no hook; TERM; defer silent; exit 0; proc module; hold 0; signal
+top guarded; no hook; TERM; defer silent; exit 0; proc module; print; hold 1
+top guarded; no hook; TERM; defer silent; exit 0; proc module; spawn; sleep 300 100
+top guarded; no hook; TERM; defer silent; exit 0; proc; return; signal INT
+top guarded; no hook; TERM; defer; end; proc module; end; signal
+top guarded; no hook; TERM; defer; end; proc; end; hold 1
+top guarded; no hook; TERM; defer; end; wait 0; tell; pipe 1
+top guarded; no hook; TERM; for; job 1; call; end; signal INT
+top guarded; no hook; TERM; job 1; defer; end; call early; sleep 300 100
+top guarded; no hook; TERM; job 1; defer; end; call result; run 1
+top guarded; no hook; TERM; job 1; defer; end; if_err 0; end
+top guarded; no hook; TERM; proc module; defer; end; status 0; pipe 1
+top guarded; no hook; TERM; proc module; within 1000; end; tell; pipe 1
+top guarded; no hook; TERM; try; proc; fail; tell; signal
+main guarded; hook end; TERM; errdefer; fail; job 2; end; pipe 1; tell
+main guarded; hook end; TERM; job 2; defer silent; end; if_err 0; pipe 1; tell
+main guarded; hook end; TERM; proc; defer; end; job 2; end; signal INT
+main guarded; hook exit 0; TERM; proc module; defer; end; job 2; end; end
+main guarded; hook exit 0; TERM; proc; defer; end; job 2; end; sleep 300 100
+main guarded; hook exit 7; TERM; proc; defer; end; job 2; end; hold 1
+main guarded; hook exit 7; TERM; producer; body; job 2; end; pipe 1; tell
+main guarded; hook fail; TERM; defer silent; exit 0; proc module; job 2; end; fail
+main guarded; hook fail; TERM; proc; defer; end; job 2; end; run 1
+main guarded; hook; TERM; defer silent; end; within 1000; end; tell; pipe 1
+main guarded; hook; TERM; defer; end; try; end; tell; signal INT
+main guarded; hook; TERM; defer; end; within 1000; end; tell; signal INT
+main guarded; hook; TERM; job 1 bare; within 1000; call; end; tell; signal INT
+main guarded; hook; TERM; producer; try; proc; fail; tell; hold 1
+main guarded; hook; TERM; try; producer; body; end; end; end
+main guarded; no hook; TERM; defer silent; end; try; end; tell; hold 1
+main guarded; no hook; TERM; defer silent; exit 0; proc module; block; end; run 1
+main guarded; no hook; TERM; defer silent; exit 0; proc module; proc; return; run 1
+main guarded; no hook; TERM; defer silent; exit 0; try; end; tell; pipe 1
+main guarded; no hook; TERM; job 1; defer; end; call shown; pipe 1; tell
+main guarded; no hook; TERM; job 1; within 1000; call; end; tell; pipe 1
+main guarded; no hook; TERM; proc module; defer; end; status 0; pipe 1; tell
+main guarded; no hook; TERM; within 1000; block; defer; end; end; signal
+top guarded; hook end; TERM; proc; defer; end; job 2; end; end
+top guarded; hook end; TERM; proc; defer; end; job 2; end; signal
+top guarded; hook exit 0; TERM; defer; end; proc module; job 2; end; fail
+top guarded; hook exit 0; TERM; proc module; defer; end; job 2; end; signal INT
+top guarded; hook exit 7; TERM; proc; defer; end; job 2; end; fail
+top guarded; hook exit 7; TERM; proc; defer; end; job 2; end; pipe 1
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; job 2; end; end
+top guarded; hook fail; TERM; defer; end; proc module; job 2; end; end
+top guarded; hook fail; TERM; proc module; defer; end; job 2; end; hold 1
+top guarded; hook; TERM; defer silent; exit 0; proc module; pipe 0; tell; run 1
+top guarded; hook; TERM; defer silent; exit 0; proc module; proc; end; run 1
+top guarded; hook; TERM; defer silent; exit 0; within 1000; end; tell; sleep 300 100
+top guarded; no hook; TERM; defer silent; exit 0; proc module; spawn; pipe 1; tell
+top guarded; no hook; TERM; defer silent; exit 0; proc module; wait 0; tell; run 1
+top guarded; no hook; TERM; proc module; within 1000; call; end; tell; signal INT
+main guarded; hook end; TERM; proc; defer; end; job 2; end; pipe 1; tell
+top guarded; hook; TERM; defer silent; exit 0; proc module; try; end; tell; run 1
+top guarded; hook; TERM; defer silent; exit 0; proc module; within 1000; end; tell; run 1
+main guarded; hook; TERM; job 1; defer; end; within 1000; call; end; tell; signal
+
+# What zxsh doesn't do right yet in a loaded module, and lists in `known.txt`
+top guarded; no hook; TERM; proc module; exit 5
+top guarded; hook exit 7; TERM; proc module; signal
+main guarded; hook fail; TERM; proc module; signal
+top guarded; no hook; TERM; proc module; defer; end; fail
+top guarded; hook; TERM; proc module; defer; end; signal
+top guarded; hook; TERM; proc module; defer; end; hold 1
+top guarded; no hook; TERM; defer; end; proc module; signal
+top guarded; hook; TERM; defer; end; proc module; run 1
+top; no hook; TERM; defer silent; exit 0; proc module; call; sleep 300 100
+
+# Random ones that notice a wrong rule of `plant.py` that nothing else here notices
+top; no hook; TERM; job 2; defer; defer silent; status 1; text 0; drop 0
+top guarded; no hook; TERM; print; errdefer; signal; errdefer; try; defer; call; signal; exit 0; run 0

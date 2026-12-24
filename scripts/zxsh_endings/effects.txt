@@ -1,0 +1,160 @@
+command: body, stop | 3 | a starts / a stopped / defer / errdefer
+family: body, stop | 3 | a starts / a-child starts / a stopped / a-child stopped / defer / errdefer
+stubborn: body, stop | 3 | a starts / defer / errdefer
+pipeline: body, stop | 3 | a starts / b starts / c starts / a stopped / b stopped / c stopped / defer / errdefer / FILE c.txt: 
+spawn: body, stop | 3 | a starts / b starts / a stopped / b stopped / defer / errdefer
+wait: body, stop | 3 | a starts / a stopped / defer / errdefer
+map: body, stop | 3 | a starts / b starts / a stopped / b stopped / defer / errdefer
+map-1: body, stop | 3 | a starts / a stopped / defer / errdefer
+command: body, stop, hook | 3 | a starts / hook / a stopped / defer / errdefer
+family: body, stop, hook | 3 | a starts / a-child starts / hook / a stopped / a-child stopped / defer / errdefer
+stubborn: body, stop, hook | 3 | a starts / hook / defer / errdefer
+pipeline: body, stop, hook | 3 | a starts / b starts / c starts / hook / a stopped / b stopped / c stopped / defer / errdefer / FILE c.txt: 
+spawn: body, stop, hook | 3 | a starts / b starts / hook / a stopped / b stopped / defer / errdefer
+wait: body, stop, hook | 3 | a starts / hook / a stopped / defer / errdefer
+map: body, stop, hook | 3 | a starts / b starts / hook / a stopped / b stopped / defer / errdefer
+map-1: body, stop, hook | 3 | a starts / hook / a stopped / defer / errdefer
+command: body, hook exits | 5 | a starts / hook / a stopped / defer / errdefer
+family: body, hook exits | 5 | a starts / a-child starts / hook / a stopped / a-child stopped / defer / errdefer
+stubborn: body, hook exits | 5 | a starts / hook / defer / errdefer
+pipeline: body, hook exits | 3 | a starts / b starts / c starts / hook / a stopped / b stopped / c stopped / defer / errdefer / FILE c.txt: 
+spawn: body, hook exits | 5 | a starts / b starts / hook / a stopped / b stopped / defer / errdefer
+wait: body, hook exits | 5 | a starts / hook / a stopped / defer / errdefer
+map: body, hook exits | 5 | a starts / b starts / hook / a stopped / b stopped / defer / errdefer
+map-1: body, hook exits | 5 | a starts / hook / a stopped / defer / errdefer
+command: body, two stops | 3 | a starts / hook / h starts / a stopped / defer / errdefer
+family: body, two stops | 3 | a starts / a-child starts / hook / h starts / a stopped / a-child stopped / defer / errdefer
+stubborn: body, two stops | 3 | a starts / hook / h starts / defer / errdefer
+pipeline: body, two stops | 3 | a starts / b starts / c starts / hook / h starts / a stopped / b stopped / c stopped / defer / errdefer / FILE c.txt: 
+spawn: body, two stops | 3 | a starts / b starts / hook / h starts / b stopped / defer / errdefer
+wait: body, two stops | 3 | a starts / hook / h starts / a stopped / defer / errdefer
+map: body, two stops | 3 | a starts / b starts / hook / h starts / a stopped / b stopped / defer / errdefer
+map-1: body, two stops | 3 | a starts / hook / h starts / a stopped / defer / errdefer
+command: body, limit | 0 | a starts / a stopped / after / defer
+family: body, limit | 0 | a starts / a-child starts / a stopped / a-child stopped / after / defer
+stubborn: body, limit | 0 | a starts / after / defer
+pipeline: body, limit | 0 | a starts / b starts / c starts / a stopped / b stopped / c stopped / after / defer / FILE c.txt: 
+spawn: body, limit | 0 | a starts / b starts / a stopped / b stopped / after / defer
+wait: body, limit | 0 | a starts / a stopped / after / defer
+map: body, limit | 0 | a starts / b starts / a stopped / b stopped / after / defer
+map-1: body, limit | 0 | a starts / a stopped / after / defer
+command: defer, stop | 0 | a starts / a ends / after / defer
+family: defer, stop | 0 | a starts / a-child starts / a ends / a-child ends / after / defer
+stubborn: defer, stop | 0 | a starts / a ends / after / defer
+pipeline: defer, stop | 0 | a starts / b starts / c starts / a ends / b ends / c ends / after / defer / FILE c.txt: 
+spawn: defer, stop | 0 | a starts / b starts / a ends / b ends / after / defer
+wait: defer, stop | 0 | a starts / a ends / after / defer
+map: defer, stop | 0 | a starts / b starts / a ends / a done / c starts / c ends / c done / b ends / b done / after / defer
+map-1: defer, stop | 0 | a starts / a ends / a done / b starts / b ends / b done / after / defer
+command: defer, stop, hook | 0 | a starts / a ends / hook / after / defer
+family: defer, stop, hook | 0 | a starts / a-child starts / a ends / a-child ends / hook / after / defer
+stubborn: defer, stop, hook | 0 | a starts / a ends / hook / after / defer
+pipeline: defer, stop, hook | 0 | a starts / b starts / c starts / a ends / b ends / c ends / hook / after / defer / FILE c.txt: 
+spawn: defer, stop, hook | 0 | a starts / b starts / a ends / b ends / hook / after / defer
+wait: defer, stop, hook | 0 | a starts / a ends / hook / after / defer
+map: defer, stop, hook | 0 | a starts / b starts / hook / a ends / a done / c starts / c ends / c done / b ends / b done / after / defer
+map-1: defer, stop, hook | 0 | a starts / a ends / hook / a done / b starts / b ends / b done / after / defer
+command: defer, hook exits | 5 | a starts / a ends / hook / defer
+family: defer, hook exits | 5 | a starts / a-child starts / a ends / a-child ends / hook / defer
+stubborn: defer, hook exits | 5 | a starts / a ends / hook / defer
+pipeline: defer, hook exits | 5 | a starts / b starts / c starts / a ends / b ends / c ends / hook / defer / FILE c.txt: 
+spawn: defer, hook exits | 5 | a starts / b starts / a ends / b ends / hook / defer
+wait: defer, hook exits | 5 | a starts / a ends / hook / defer
+map: defer, hook exits | 5 | a starts / b starts / hook / a stopped / b stopped / defer
+map-1: defer, hook exits | 5 | a starts / a ends / hook / defer
+command: defer, two stops | 3 | a starts / defer
+family: defer, two stops | 3 | a starts / a-child starts / defer
+stubborn: defer, two stops | 3 | a starts / defer
+pipeline: defer, two stops | 3 | a starts / b starts / c starts / defer / FILE c.txt: 
+spawn: defer, two stops | 3 | a starts / b starts / defer
+wait: defer, two stops | 3 | a starts / after / defer
+map: defer, two stops | 3 | a starts / b starts / defer
+map-1: defer, two stops | 3 | a starts / defer
+command: defer, two stops, hook | 3 | a starts / defer
+family: defer, two stops, hook | 3 | a starts / a-child starts / defer
+stubborn: defer, two stops, hook | 3 | a starts / defer
+pipeline: defer, two stops, hook | 3 | a starts / b starts / c starts / defer / FILE c.txt: 
+spawn: defer, two stops, hook | 3 | a starts / b starts / defer
+wait: defer, two stops, hook | 3 | a starts / after / defer
+map: defer, two stops, hook | 3 | a starts / b starts / hook / defer
+map-1: defer, two stops, hook | 3 | a starts / defer
+command: defer, limit | 0 | a starts / a stopped / after / defer
+family: defer, limit | 0 | a starts / a-child starts / a stopped / a-child stopped / after / defer
+stubborn: defer, limit | 0 | a starts / after / defer
+pipeline: defer, limit | 0 | a starts / b starts / c starts / a stopped / b stopped / c stopped / after / defer / FILE c.txt: 
+spawn: defer, limit | 0 | a starts / b starts / a stopped / b stopped / after / defer
+wait: defer, limit | 0 | a starts / a stopped / after / defer
+map: defer, limit | 0 | a starts / b starts / a stopped / b stopped / after / defer
+map-1: defer, limit | 0 | a starts / a stopped / after / defer
+command: defer after a stop | 3 | x starts / x stopped / a starts / a ends / after / defer
+family: defer after a stop | 3 | x starts / x stopped / a starts / a-child starts / a ends / a-child ends / after / defer
+stubborn: defer after a stop | 3 | x starts / x stopped / a starts / a ends / after / defer
+pipeline: defer after a stop | 3 | x starts / x stopped / a starts / b starts / c starts / a ends / b ends / c ends / after / defer / FILE c.txt: 
+spawn: defer after a stop | 3 | x starts / x stopped / a starts / b starts / a ends / b ends / after / defer
+wait: defer after a stop | 3 | x starts / x stopped / a starts / a ends / after / defer
+map: defer after a stop | 3 | x starts / x stopped / a starts / b starts / a ends / a done / c starts / c ends / c done / b ends / b done / after / defer
+map-1: defer after a stop | 3 | x starts / x stopped / a starts / a ends / a done / b starts / b ends / b done / after / defer
+command: defer after a stop, second stop | 3 | x starts / x stopped / a starts / defer
+family: defer after a stop, second stop | 3 | x starts / x stopped / a starts / a-child starts / defer
+stubborn: defer after a stop, second stop | 3 | x starts / x stopped / a starts / defer
+pipeline: defer after a stop, second stop | 3 | x starts / x stopped / a starts / b starts / c starts / defer / FILE c.txt: 
+spawn: defer after a stop, second stop | 3 | x starts / x stopped / a starts / b starts / defer
+wait: defer after a stop, second stop | 3 | x starts / x stopped / a starts / after / defer
+map: defer after a stop, second stop | 3 | x starts / x stopped / a starts / b starts / defer
+map-1: defer after a stop, second stop | 3 | x starts / x stopped / a starts / defer
+command: hook | 3 | x starts / hook / a starts / x stopped / a ends / hook ends / defer / errdefer
+family: hook | 3 | x starts / hook / a starts / a-child starts / x stopped / a ends / a-child ends / hook ends / defer / errdefer
+stubborn: hook | 3 | x starts / hook / a starts / x stopped / a ends / hook ends / defer / errdefer
+pipeline: hook | 3 | x starts / hook / a starts / b starts / c starts / x stopped / a ends / b ends / c ends / hook ends / defer / errdefer / FILE c.txt: 
+spawn: hook | 3 | x starts / hook / a starts / b starts / x stopped / a ends / b ends / hook ends / defer / errdefer
+wait: hook | 3 | x starts / hook / a starts / x stopped / a ends / hook ends / defer / errdefer
+map: hook | 3 | x starts / hook / a starts / b starts / x stopped / a ends / a done / c starts / c ends / c done / b ends / b done / hook ends / defer / errdefer
+map-1: hook | 3 | x starts / hook / a starts / x stopped / a ends / a done / b starts / b ends / b done / hook ends / defer / errdefer
+command: hook, second stop | 3 | x starts / hook / a starts / x stopped / defer / errdefer
+family: hook, second stop | 3 | x starts / hook / a starts / a-child starts / x stopped / defer / errdefer
+stubborn: hook, second stop | 3 | x starts / hook / a starts / x stopped / defer / errdefer
+pipeline: hook, second stop | 3 | x starts / hook / a starts / b starts / c starts / x stopped / defer / errdefer / FILE c.txt: 
+spawn: hook, second stop | 3 | x starts / hook / a starts / b starts / x stopped / defer / errdefer
+wait: hook, second stop | 3 | x starts / hook / a starts / x stopped / defer / errdefer
+map: hook, second stop | 3 | x starts / hook / a starts / b starts / x stopped / defer / errdefer
+map-1: hook, second stop | 3 | x starts / hook / a starts / x stopped / defer / errdefer
+command: hook, limit | 3 | x starts / hook / a starts / a stopped / x stopped / hook ends / defer / errdefer
+family: hook, limit | 3 | x starts / hook / a starts / a-child starts / a stopped / a-child stopped / x stopped / hook ends / defer / errdefer
+stubborn: hook, limit | 3 | x starts / hook / a starts / x stopped / hook ends / defer / errdefer
+pipeline: hook, limit | 3 | x starts / hook / a starts / b starts / c starts / a stopped / b stopped / c stopped / x stopped / hook ends / defer / errdefer / FILE c.txt: 
+spawn: hook, limit | 3 | x starts / hook / a starts / b starts / a stopped / b stopped / x stopped / hook ends / defer / errdefer
+wait: hook, limit | 3 | x starts / hook / a starts / a stopped / x stopped / hook ends / defer / errdefer
+map: hook, limit | 3 | x starts / hook / a starts / b starts / a stopped / b stopped / x stopped / hook ends / defer / errdefer
+map-1: hook, limit | 3 | x starts / hook / a starts / a stopped / x stopped / hook ends / defer / errdefer
+lock: stop | 3 | a starts / a stopped / one.lock is held
+lock: hook exits | 5 | a starts / hook / one.lock is held / a stopped
+lock: two stops | 3 | a starts / hook / h starts / a stopped
+lock: stop in a block | 3 | a starts / a stopped / one.lock is free
+lock: limit | 0 | a starts / a stopped / one.lock is free
+lock: two stops in a defer | 3 | a starts
+tempdir: stop | 3 | a starts / a stopped
+tempdir: hook exits | 5 | a starts / hook / a stopped
+tempdir: two stops | 3 | a starts / hook / h starts / a stopped
+tempdir: limit | 0 | a starts / a stopped
+tempdir: two stops in a defer | 3 | a starts
+files: stop in a loop | 3 | a starts / a ends / b starts / b stopped / FILE a.txt: a
+files: stop in a row | 3 | a starts / a ends / b starts / b stopped / FILE a.txt:  / FILE b.txt: 
+files: limit in a row | 0 | a starts / a stopped / c starts / c ends / FILE a.txt:  / FILE c.txt: 
+detached: stop | 3 | a starts / b starts / b stopped / LEFT RUNNING: sh work a
+detached: stop, with a lock and a file | 3 | a starts / b starts / b stopped / LEFT RUNNING: flock one.lock work a & sh work a / STILL LOCKED: one.lock / TEMPORARY FILES: 1
+job cleanup: stop | 3 | a starts / a stopped / a cleanup
+job cleanup: hook exits in a defer | 5 | a starts / b starts / hook / a stopped / b stopped
+slow command: the hook stops the script again | 3 | a starts / hook / defer / errdefer
+slow pipeline: the hook stops the script again | 3 | a starts / b starts / hook / defer / errdefer
+slow map: the hook stops the script again | 3 | a starts / b starts / hook / defer / errdefer
+slow command: second stop once the hook runs | 3 | a starts / hook / waits / defer / errdefer
+slow pipeline: second stop once the hook runs | 3 | a starts / b starts / hook / waits / defer / errdefer
+slow map: second stop once the hook runs | 3 | a starts / b starts / hook / waits / defer / errdefer
+stop as a command starts | 3 | waits
+stop as a pipeline starts | 3 | waits
+stop as a map starts | 3 | waits
+stop as a map of one job starts | 3 | waits
+stop as a child is spawned | 3 | waits
+second stop as a command starts | 3 | x starts / x stopped / waits
+second stop as a pipeline starts | 3 | x starts / x stopped / waits
+second stop as a map starts | 3 | x starts / x stopped / waits

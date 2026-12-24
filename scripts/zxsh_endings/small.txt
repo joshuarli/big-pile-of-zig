@@ -1,0 +1,1152 @@
+# Chosen by `plant.py --choose`. Place, hook, the hook's signal, and the events in order.
+main guarded; hook end; TERM; block
+main guarded; hook end; TERM; defer
+main guarded; hook end; TERM; end
+main guarded; hook end; TERM; errdefer
+main guarded; hook end; TERM; exit 0
+main guarded; hook end; TERM; exit 5
+main guarded; hook end; TERM; fail
+main guarded; hook end; TERM; for
+main guarded; hook end; TERM; job 1
+main guarded; hook end; TERM; job 2
+main guarded; hook end; TERM; pipe 1
+main guarded; hook end; TERM; proc
+main guarded; hook end; TERM; producer
+main guarded; hook end; TERM; retry 300 100
+main guarded; hook end; TERM; run 0
+main guarded; hook end; TERM; try
+main guarded; hook exit 0; TERM; block
+main guarded; hook exit 0; TERM; defer
+main guarded; hook exit 0; TERM; end
+main guarded; hook exit 0; TERM; errdefer
+main guarded; hook exit 0; TERM; exit 0
+main guarded; hook exit 0; TERM; exit 5
+main guarded; hook exit 0; TERM; fail
+main guarded; hook exit 0; TERM; for
+main guarded; hook exit 0; TERM; job 1
+main guarded; hook exit 0; TERM; job 2
+main guarded; hook exit 0; TERM; pipe 1
+main guarded; hook exit 0; TERM; proc
+main guarded; hook exit 0; TERM; producer
+main guarded; hook exit 0; TERM; retry 300 100
+main guarded; hook exit 0; TERM; run 0
+main guarded; hook exit 0; TERM; try
+main guarded; hook exit 7; TERM; block
+main guarded; hook exit 7; TERM; defer
+main guarded; hook exit 7; TERM; drop 1
+main guarded; hook exit 7; TERM; end
+main guarded; hook exit 7; TERM; errdefer
+main guarded; hook exit 7; TERM; exit 0
+main guarded; hook exit 7; TERM; exit 5
+main guarded; hook exit 7; TERM; fail
+main guarded; hook exit 7; TERM; for
+main guarded; hook exit 7; TERM; if_err 1
+main guarded; hook exit 7; TERM; job 1
+main guarded; hook exit 7; TERM; job 2
+main guarded; hook exit 7; TERM; pipe 1
+main guarded; hook exit 7; TERM; proc
+main guarded; hook exit 7; TERM; producer
+main guarded; hook exit 7; TERM; retry 300 100
+main guarded; hook exit 7; TERM; run 0
+main guarded; hook exit 7; TERM; run 1
+main guarded; hook exit 7; TERM; status 1
+main guarded; hook exit 7; TERM; text 1
+main guarded; hook exit 7; TERM; try
+main guarded; hook fail; TERM; block
+main guarded; hook fail; TERM; defer
+main guarded; hook fail; TERM; end
+main guarded; hook fail; TERM; errdefer
+main guarded; hook fail; TERM; exit 0
+main guarded; hook fail; TERM; exit 5
+main guarded; hook fail; TERM; fail
+main guarded; hook fail; TERM; for
+main guarded; hook fail; TERM; job 1
+main guarded; hook fail; TERM; job 2
+main guarded; hook fail; TERM; pipe 1
+main guarded; hook fail; TERM; proc
+main guarded; hook fail; TERM; producer
+main guarded; hook fail; TERM; run 0
+main guarded; hook fail; TERM; try
+main guarded; hook; TERM; accept 200 0
+main guarded; hook; TERM; accept 200 100
+main guarded; hook; TERM; accept 300 100 recv
+main guarded; hook; TERM; ask 0
+main guarded; hook; TERM; ask 1
+main guarded; hook; TERM; ask 1 wait
+main guarded; hook; TERM; ask 2
+main guarded; hook; TERM; block
+main guarded; hook; TERM; block cd
+main guarded; hook; TERM; block cd_value
+main guarded; hook; TERM; block ctx_value
+main guarded; hook; TERM; block else
+main guarded; hook; TERM; block env
+main guarded; hook; TERM; block env_value
+main guarded; hook; TERM; block if_let
+main guarded; hook; TERM; block if_value
+main guarded; hook; TERM; block match
+main guarded; hook; TERM; block match_value
+main guarded; hook; TERM; block tempdir
+main guarded; hook; TERM; block with
+main guarded; hook; TERM; defer
+main guarded; hook; TERM; drop 0
+main guarded; hook; TERM; drop 1
+main guarded; hook; TERM; drop 2
+main guarded; hook; TERM; end
+main guarded; hook; TERM; errdefer
+main guarded; hook; TERM; exit 0
+main guarded; hook; TERM; exit 5
+main guarded; hook; TERM; exit 5 call
+main guarded; hook; TERM; exit 5 when
+main guarded; hook; TERM; fail
+main guarded; hook; TERM; fail assert
+main guarded; hook; TERM; fail convert
+main guarded; hook; TERM; fail missing
+main guarded; hook; TERM; fail piped
+main guarded; hook; TERM; fail run
+main guarded; hook; TERM; fail text
+main guarded; hook; TERM; fault
+main guarded; hook; TERM; fault index
+main guarded; hook; TERM; fault overflow
+main guarded; hook; TERM; for
+main guarded; hook; TERM; for index
+main guarded; hook; TERM; for queue
+main guarded; hook; TERM; for range
+main guarded; hook; TERM; for stage
+main guarded; hook; TERM; for text
+main guarded; hook; TERM; hold 0
+main guarded; hook; TERM; hold 1
+main guarded; hook; TERM; hold 1 any
+main guarded; hook; TERM; hold 1 cancel
+main guarded; hook; TERM; hold 1 read
+main guarded; hook; TERM; hold 1 ready
+main guarded; hook; TERM; hold 2
+main guarded; hook; TERM; if_err 0
+main guarded; hook; TERM; if_err 1
+main guarded; hook; TERM; if_err 1 assert
+main guarded; hook; TERM; if_err 1 attempt
+main guarded; hook; TERM; if_err 1 branch
+main guarded; hook; TERM; if_err 1 first
+main guarded; hook; TERM; if_err 1 limit
+main guarded; hook; TERM; if_err 1 match
+main guarded; hook; TERM; if_err 1 stage
+main guarded; hook; TERM; if_err 1 status
+main guarded; hook; TERM; if_err 1 when
+main guarded; hook; TERM; if_err 1 while
+main guarded; hook; TERM; if_err 2
+main guarded; hook; TERM; job 1
+main guarded; hook; TERM; job 1 any
+main guarded; hook; TERM; job 1 count
+main guarded; hook; TERM; job 1 each
+main guarded; hook; TERM; job 1 flat
+main guarded; hook; TERM; job 1 fold
+main guarded; hook; TERM; job 1 group
+main guarded; hook; TERM; job 1 map
+main guarded; hook; TERM; job 1 reduce
+main guarded; hook; TERM; job 1 sort
+main guarded; hook; TERM; job 1 tee
+main guarded; hook; TERM; job 1 unique
+main guarded; hook; TERM; job 1 where
+main guarded; hook; TERM; lines
+main guarded; hook; TERM; lines bytes
+main guarded; hook; TERM; lock 0
+main guarded; hook; TERM; lock 1
+main guarded; hook; TERM; look 0
+main guarded; hook; TERM; look 1
+main guarded; hook; TERM; look 2
+main guarded; hook; TERM; loop
+main guarded; hook; TERM; loop while
+main guarded; hook; TERM; pipe 0
+main guarded; hook; TERM; pipe 1
+main guarded; hook; TERM; pipe 1 comprehension
+main guarded; hook; TERM; pipe 1 join
+main guarded; hook; TERM; pipe 1 length
+main guarded; hook; TERM; pipe 1 record
+main guarded; hook; TERM; pipe 1 status
+main guarded; hook; TERM; pipe 1 write
+main guarded; hook; TERM; piped 0
+main guarded; hook; TERM; piped 1
+main guarded; hook; TERM; piped 1 statement
+main guarded; hook; TERM; piped 2
+main guarded; hook; TERM; print
+main guarded; hook; TERM; proc
+main guarded; hook; TERM; proc both
+main guarded; hook; TERM; proc comprehension
+main guarded; hook; TERM; proc let
+main guarded; hook; TERM; proc list
+main guarded; hook; TERM; proc record
+main guarded; hook; TERM; proc statement
+main guarded; hook; TERM; producer
+main guarded; hook; TERM; retry
+main guarded; hook; TERM; retry 300 100
+main guarded; hook; TERM; return
+main guarded; hook; TERM; return when
+main guarded; hook; TERM; return_err
+main guarded; hook; TERM; run 0
+main guarded; hook; TERM; run 1
+main guarded; hook; TERM; run 1 errors_to_file
+main guarded; hook; TERM; run 1 plan
+main guarded; hook; TERM; run 2
+main guarded; hook; TERM; signal
+main guarded; hook; TERM; signal INT
+main guarded; hook; TERM; sleep 20 0
+main guarded; hook; TERM; sleep 250 100
+main guarded; hook; TERM; sleep 300 100 poll
+main guarded; hook; TERM; sleep 400 0
+main guarded; hook; TERM; spawn
+main guarded; hook; TERM; status 0
+main guarded; hook; TERM; status 1
+main guarded; hook; TERM; status 1 plan
+main guarded; hook; TERM; status 1 run
+main guarded; hook; TERM; status 2
+main guarded; hook; TERM; stdin 9000 100
+main guarded; hook; TERM; stdin 9000 100 bytes
+main guarded; hook; TERM; stdin 9000 100 text
+main guarded; hook; TERM; text 0
+main guarded; hook; TERM; text 1
+main guarded; hook; TERM; text 1 bytes
+main guarded; hook; TERM; text 1 capture
+main guarded; hook; TERM; text 1 unused
+main guarded; hook; TERM; text 2
+main guarded; hook; TERM; try
+main guarded; hook; TERM; try value
+main guarded; hook; TERM; wait 0
+main guarded; hook; TERM; wait 1
+main guarded; hook; TERM; wait 1 list
+main guarded; hook; TERM; within 1000
+main guarded; hook; TERM; within 200
+main guarded; hook; TERM; within 200 bare
+main guarded; hook; TERM; within 300
+main guarded; hook; TERM; within 300 bare
+main guarded; no hook; TERM; accept 200 0
+main guarded; no hook; TERM; accept 200 100
+main guarded; no hook; TERM; accept 300 100 recv
+main guarded; no hook; TERM; ask 0
+main guarded; no hook; TERM; ask 0 300
+main guarded; no hook; TERM; ask 1
+main guarded; no hook; TERM; ask 1 wait
+main guarded; no hook; TERM; ask 2
+main guarded; no hook; TERM; block
+main guarded; no hook; TERM; block cd
+main guarded; no hook; TERM; block cd_value
+main guarded; no hook; TERM; block ctx_value
+main guarded; no hook; TERM; block else
+main guarded; no hook; TERM; block env
+main guarded; no hook; TERM; block env_value
+main guarded; no hook; TERM; block if_let
+main guarded; no hook; TERM; block if_value
+main guarded; no hook; TERM; block match
+main guarded; no hook; TERM; block match_value
+main guarded; no hook; TERM; block tempdir
+main guarded; no hook; TERM; block with
+main guarded; no hook; TERM; defer
+main guarded; no hook; TERM; drop 0
+main guarded; no hook; TERM; drop 0 300
+main guarded; no hook; TERM; drop 1
+main guarded; no hook; TERM; drop 2
+main guarded; no hook; TERM; end
+main guarded; no hook; TERM; errdefer
+main guarded; no hook; TERM; exit 0
+main guarded; no hook; TERM; exit 5
+main guarded; no hook; TERM; exit 5 call
+main guarded; no hook; TERM; exit 5 when
+main guarded; no hook; TERM; fail
+main guarded; no hook; TERM; fail assert
+main guarded; no hook; TERM; fail convert
+main guarded; no hook; TERM; fail missing
+main guarded; no hook; TERM; fail piped
+main guarded; no hook; TERM; fail run
+main guarded; no hook; TERM; fail text
+main guarded; no hook; TERM; fault
+main guarded; no hook; TERM; fault index
+main guarded; no hook; TERM; fault overflow
+main guarded; no hook; TERM; for
+main guarded; no hook; TERM; for index
+main guarded; no hook; TERM; for queue
+main guarded; no hook; TERM; for range
+main guarded; no hook; TERM; for stage
+main guarded; no hook; TERM; for text
+main guarded; no hook; TERM; hold 0
+main guarded; no hook; TERM; hold 1
+main guarded; no hook; TERM; hold 1 any
+main guarded; no hook; TERM; hold 1 cancel
+main guarded; no hook; TERM; hold 1 read
+main guarded; no hook; TERM; hold 1 ready
+main guarded; no hook; TERM; hold 2
+main guarded; no hook; TERM; if_err 0
+main guarded; no hook; TERM; if_err 1
+main guarded; no hook; TERM; if_err 1 assert
+main guarded; no hook; TERM; if_err 1 attempt
+main guarded; no hook; TERM; if_err 1 branch
+main guarded; no hook; TERM; if_err 1 first
+main guarded; no hook; TERM; if_err 1 limit
+main guarded; no hook; TERM; if_err 1 match
+main guarded; no hook; TERM; if_err 1 stage
+main guarded; no hook; TERM; if_err 1 status
+main guarded; no hook; TERM; if_err 1 when
+main guarded; no hook; TERM; if_err 1 while
+main guarded; no hook; TERM; if_err 2
+main guarded; no hook; TERM; job 1
+main guarded; no hook; TERM; job 1 any
+main guarded; no hook; TERM; job 1 count
+main guarded; no hook; TERM; job 1 each
+main guarded; no hook; TERM; job 1 flat
+main guarded; no hook; TERM; job 1 fold
+main guarded; no hook; TERM; job 1 group
+main guarded; no hook; TERM; job 1 map
+main guarded; no hook; TERM; job 1 reduce
+main guarded; no hook; TERM; job 1 sort
+main guarded; no hook; TERM; job 1 tee
+main guarded; no hook; TERM; job 1 unique
+main guarded; no hook; TERM; job 1 where
+main guarded; no hook; TERM; job 2
+main guarded; no hook; TERM; lines
+main guarded; no hook; TERM; lines bytes
+main guarded; no hook; TERM; lock 0
+main guarded; no hook; TERM; lock 1
+main guarded; no hook; TERM; look 0
+main guarded; no hook; TERM; look 1
+main guarded; no hook; TERM; look 2
+main guarded; no hook; TERM; loop
+main guarded; no hook; TERM; loop while
+main guarded; no hook; TERM; pipe 0
+main guarded; no hook; TERM; pipe 1
+main guarded; no hook; TERM; pipe 1 comprehension
+main guarded; no hook; TERM; pipe 1 join
+main guarded; no hook; TERM; pipe 1 length
+main guarded; no hook; TERM; pipe 1 record
+main guarded; no hook; TERM; pipe 1 status
+main guarded; no hook; TERM; pipe 1 write
+main guarded; no hook; TERM; piped 0
+main guarded; no hook; TERM; piped 0 300
+main guarded; no hook; TERM; piped 1
+main guarded; no hook; TERM; piped 1 statement
+main guarded; no hook; TERM; piped 2
+main guarded; no hook; TERM; print
+main guarded; no hook; TERM; proc
+main guarded; no hook; TERM; proc both
+main guarded; no hook; TERM; proc comprehension
+main guarded; no hook; TERM; proc let
+main guarded; no hook; TERM; proc list
+main guarded; no hook; TERM; proc record
+main guarded; no hook; TERM; proc statement
+main guarded; no hook; TERM; producer
+main guarded; no hook; TERM; retry
+main guarded; no hook; TERM; retry 300 100
+main guarded; no hook; TERM; return
+main guarded; no hook; TERM; return when
+main guarded; no hook; TERM; return_err
+main guarded; no hook; TERM; run 0
+main guarded; no hook; TERM; run 0 300
+main guarded; no hook; TERM; run 1
+main guarded; no hook; TERM; run 1 errors_to_file
+main guarded; no hook; TERM; run 1 plan
+main guarded; no hook; TERM; run 2
+main guarded; no hook; TERM; signal
+main guarded; no hook; TERM; signal INT
+main guarded; no hook; TERM; sleep 20 0
+main guarded; no hook; TERM; sleep 250 100
+main guarded; no hook; TERM; sleep 300 100 poll
+main guarded; no hook; TERM; sleep 400 0
+main guarded; no hook; TERM; spawn
+main guarded; no hook; TERM; status 0
+main guarded; no hook; TERM; status 0 300
+main guarded; no hook; TERM; status 1
+main guarded; no hook; TERM; status 1 plan
+main guarded; no hook; TERM; status 1 run
+main guarded; no hook; TERM; status 2
+main guarded; no hook; TERM; stdin 9000 100
+main guarded; no hook; TERM; stdin 9000 100 bytes
+main guarded; no hook; TERM; stdin 9000 100 text
+main guarded; no hook; TERM; text 0
+main guarded; no hook; TERM; text 0 300
+main guarded; no hook; TERM; text 1
+main guarded; no hook; TERM; text 1 bytes
+main guarded; no hook; TERM; text 1 capture
+main guarded; no hook; TERM; text 1 unused
+main guarded; no hook; TERM; text 2
+main guarded; no hook; TERM; try
+main guarded; no hook; TERM; try value
+main guarded; no hook; TERM; wait 0
+main guarded; no hook; TERM; wait 1
+main guarded; no hook; TERM; wait 1 list
+main guarded; no hook; TERM; within 1000
+main guarded; no hook; TERM; within 200
+main guarded; no hook; TERM; within 200 bare
+main guarded; no hook; TERM; within 300
+main guarded; no hook; TERM; within 300 bare
+main; hook; HUP; block
+main; hook; HUP; defer
+main; hook; HUP; end
+main; hook; HUP; errdefer
+main; hook; HUP; exit 0
+main; hook; HUP; exit 5
+main; hook; HUP; fail
+main; hook; HUP; fault
+main; hook; HUP; print
+main; hook; HUP; proc
+main; hook; HUP; return
+main; hook; HUP; return_err
+main; hook; HUP; run 0
+main; hook; HUP; run 1
+main; hook; HUP; signal
+main; hook; HUP; signal INT
+main; hook; HUP; try
+main; hook; INT; block
+main; hook; INT; defer
+main; hook; INT; end
+main; hook; INT; errdefer
+main; hook; INT; exit 0
+main; hook; INT; exit 5
+main; hook; INT; fail
+main; hook; INT; fault
+main; hook; INT; print
+main; hook; INT; proc
+main; hook; INT; return
+main; hook; INT; return_err
+main; hook; INT; run 0
+main; hook; INT; run 1
+main; hook; INT; run 2
+main; hook; INT; signal
+main; hook; INT; try
+main; hook; TERM; block
+main; hook; TERM; defer
+main; hook; TERM; end
+main; hook; TERM; errdefer
+main; hook; TERM; exit 0
+main; hook; TERM; exit 5
+main; hook; TERM; fail
+main; hook; TERM; fault
+main; hook; TERM; print
+main; hook; TERM; proc
+main; hook; TERM; return
+main; hook; TERM; return_err
+main; hook; TERM; run 0
+main; hook; TERM; run 1
+main; hook; TERM; run 2
+main; hook; TERM; signal
+main; hook; TERM; signal INT
+main; hook; TERM; try
+main; no hook; TERM; block
+main; no hook; TERM; defer
+main; no hook; TERM; end
+main; no hook; TERM; errdefer
+main; no hook; TERM; exit 0
+main; no hook; TERM; exit 5
+main; no hook; TERM; fail
+main; no hook; TERM; fault
+main; no hook; TERM; print
+main; no hook; TERM; proc
+main; no hook; TERM; return
+main; no hook; TERM; return_err
+main; no hook; TERM; run 0
+main; no hook; TERM; run 1
+main; no hook; TERM; run 2
+main; no hook; TERM; signal
+main; no hook; TERM; signal INT
+main; no hook; TERM; try
+top guarded; hook end; TERM; block
+top guarded; hook end; TERM; defer
+top guarded; hook end; TERM; end
+top guarded; hook end; TERM; errdefer
+top guarded; hook end; TERM; exit 0
+top guarded; hook end; TERM; exit 5
+top guarded; hook end; TERM; fail
+top guarded; hook end; TERM; for
+top guarded; hook end; TERM; job 1
+top guarded; hook end; TERM; job 2
+top guarded; hook end; TERM; proc
+top guarded; hook end; TERM; producer
+top guarded; hook end; TERM; run 0
+top guarded; hook end; TERM; try
+top guarded; hook exit 0; TERM; block
+top guarded; hook exit 0; TERM; defer
+top guarded; hook exit 0; TERM; end
+top guarded; hook exit 0; TERM; errdefer
+top guarded; hook exit 0; TERM; exit 0
+top guarded; hook exit 0; TERM; exit 5
+top guarded; hook exit 0; TERM; fail
+top guarded; hook exit 0; TERM; for
+top guarded; hook exit 0; TERM; job 1
+top guarded; hook exit 0; TERM; job 2
+top guarded; hook exit 0; TERM; proc
+top guarded; hook exit 0; TERM; producer
+top guarded; hook exit 0; TERM; run 0
+top guarded; hook exit 0; TERM; try
+top guarded; hook exit 7; TERM; block
+top guarded; hook exit 7; TERM; defer
+top guarded; hook exit 7; TERM; drop 1
+top guarded; hook exit 7; TERM; end
+top guarded; hook exit 7; TERM; errdefer
+top guarded; hook exit 7; TERM; exit 0
+top guarded; hook exit 7; TERM; exit 5
+top guarded; hook exit 7; TERM; fail
+top guarded; hook exit 7; TERM; for
+top guarded; hook exit 7; TERM; if_err 1
+top guarded; hook exit 7; TERM; job 1
+top guarded; hook exit 7; TERM; job 2
+top guarded; hook exit 7; TERM; pipe 1
+top guarded; hook exit 7; TERM; proc
+top guarded; hook exit 7; TERM; producer
+top guarded; hook exit 7; TERM; retry 300 100
+top guarded; hook exit 7; TERM; run 0
+top guarded; hook exit 7; TERM; run 1
+top guarded; hook exit 7; TERM; status 1
+top guarded; hook exit 7; TERM; text 1
+top guarded; hook exit 7; TERM; try
+top guarded; hook fail; TERM; block
+top guarded; hook fail; TERM; defer
+top guarded; hook fail; TERM; end
+top guarded; hook fail; TERM; errdefer
+top guarded; hook fail; TERM; exit 0
+top guarded; hook fail; TERM; exit 5
+top guarded; hook fail; TERM; fail
+top guarded; hook fail; TERM; for
+top guarded; hook fail; TERM; job 1
+top guarded; hook fail; TERM; job 2
+top guarded; hook fail; TERM; proc
+top guarded; hook fail; TERM; producer
+top guarded; hook fail; TERM; run 0
+top guarded; hook fail; TERM; try
+top guarded; hook; TERM; accept 200 0
+top guarded; hook; TERM; accept 200 100
+top guarded; hook; TERM; accept 300 100 recv
+top guarded; hook; TERM; ask 0
+top guarded; hook; TERM; ask 1
+top guarded; hook; TERM; ask 1 wait
+top guarded; hook; TERM; ask 2
+top guarded; hook; TERM; block
+top guarded; hook; TERM; block cd
+top guarded; hook; TERM; block cd_value
+top guarded; hook; TERM; block ctx
+top guarded; hook; TERM; block ctx_value
+top guarded; hook; TERM; block else
+top guarded; hook; TERM; block env
+top guarded; hook; TERM; block env_value
+top guarded; hook; TERM; block if_let
+top guarded; hook; TERM; block if_value
+top guarded; hook; TERM; block match
+top guarded; hook; TERM; block match_value
+top guarded; hook; TERM; block tempdir
+top guarded; hook; TERM; block with
+top guarded; hook; TERM; defer
+top guarded; hook; TERM; drop 0
+top guarded; hook; TERM; drop 1
+top guarded; hook; TERM; drop 2
+top guarded; hook; TERM; end
+top guarded; hook; TERM; errdefer
+top guarded; hook; TERM; exit 0
+top guarded; hook; TERM; exit 5
+top guarded; hook; TERM; exit 5 call
+top guarded; hook; TERM; exit 5 when
+top guarded; hook; TERM; fail
+top guarded; hook; TERM; fail assert
+top guarded; hook; TERM; fail convert
+top guarded; hook; TERM; fail missing
+top guarded; hook; TERM; fail piped
+top guarded; hook; TERM; fail run
+top guarded; hook; TERM; fail text
+top guarded; hook; TERM; fault
+top guarded; hook; TERM; fault index
+top guarded; hook; TERM; fault overflow
+top guarded; hook; TERM; for
+top guarded; hook; TERM; for index
+top guarded; hook; TERM; for queue
+top guarded; hook; TERM; for range
+top guarded; hook; TERM; for stage
+top guarded; hook; TERM; for text
+top guarded; hook; TERM; hold 0
+top guarded; hook; TERM; hold 1
+top guarded; hook; TERM; hold 1 any
+top guarded; hook; TERM; hold 1 cancel
+top guarded; hook; TERM; hold 1 read
+top guarded; hook; TERM; hold 1 ready
+top guarded; hook; TERM; hold 2
+top guarded; hook; TERM; if_err 0
+top guarded; hook; TERM; if_err 1
+top guarded; hook; TERM; if_err 1 assert
+top guarded; hook; TERM; if_err 1 attempt
+top guarded; hook; TERM; if_err 1 branch
+top guarded; hook; TERM; if_err 1 first
+top guarded; hook; TERM; if_err 1 limit
+top guarded; hook; TERM; if_err 1 match
+top guarded; hook; TERM; if_err 1 stage
+top guarded; hook; TERM; if_err 1 status
+top guarded; hook; TERM; if_err 1 when
+top guarded; hook; TERM; if_err 1 while
+top guarded; hook; TERM; if_err 2
+top guarded; hook; TERM; job 1
+top guarded; hook; TERM; job 1 any
+top guarded; hook; TERM; job 1 count
+top guarded; hook; TERM; job 1 each
+top guarded; hook; TERM; job 1 flat
+top guarded; hook; TERM; job 1 fold
+top guarded; hook; TERM; job 1 group
+top guarded; hook; TERM; job 1 map
+top guarded; hook; TERM; job 1 reduce
+top guarded; hook; TERM; job 1 sort
+top guarded; hook; TERM; job 1 tee
+top guarded; hook; TERM; job 1 unique
+top guarded; hook; TERM; job 1 where
+top guarded; hook; TERM; lines
+top guarded; hook; TERM; lines bytes
+top guarded; hook; TERM; lock 0
+top guarded; hook; TERM; lock 1
+top guarded; hook; TERM; look 0
+top guarded; hook; TERM; look 1
+top guarded; hook; TERM; look 2
+top guarded; hook; TERM; loop
+top guarded; hook; TERM; loop while
+top guarded; hook; TERM; pipe 0
+top guarded; hook; TERM; pipe 1
+top guarded; hook; TERM; pipe 1 comprehension
+top guarded; hook; TERM; pipe 1 join
+top guarded; hook; TERM; pipe 1 length
+top guarded; hook; TERM; pipe 1 record
+top guarded; hook; TERM; pipe 1 status
+top guarded; hook; TERM; pipe 1 write
+top guarded; hook; TERM; piped 0
+top guarded; hook; TERM; piped 1
+top guarded; hook; TERM; piped 1 statement
+top guarded; hook; TERM; piped 2
+top guarded; hook; TERM; print
+top guarded; hook; TERM; proc
+top guarded; hook; TERM; proc both
+top guarded; hook; TERM; proc comprehension
+top guarded; hook; TERM; proc let
+top guarded; hook; TERM; proc list
+top guarded; hook; TERM; proc record
+top guarded; hook; TERM; proc statement
+top guarded; hook; TERM; producer
+top guarded; hook; TERM; retry
+top guarded; hook; TERM; retry 300 100
+top guarded; hook; TERM; run 0
+top guarded; hook; TERM; run 1
+top guarded; hook; TERM; run 1 errors_to_file
+top guarded; hook; TERM; run 1 plan
+top guarded; hook; TERM; run 2
+top guarded; hook; TERM; signal
+top guarded; hook; TERM; signal INT
+top guarded; hook; TERM; sleep 20 0
+top guarded; hook; TERM; sleep 250 100
+top guarded; hook; TERM; sleep 300 100 poll
+top guarded; hook; TERM; sleep 400 0
+top guarded; hook; TERM; spawn
+top guarded; hook; TERM; status 0
+top guarded; hook; TERM; status 1
+top guarded; hook; TERM; status 1 plan
+top guarded; hook; TERM; status 1 run
+top guarded; hook; TERM; status 2
+top guarded; hook; TERM; stdin 9000 100
+top guarded; hook; TERM; stdin 9000 100 bytes
+top guarded; hook; TERM; stdin 9000 100 text
+top guarded; hook; TERM; text 0
+top guarded; hook; TERM; text 1
+top guarded; hook; TERM; text 1 bytes
+top guarded; hook; TERM; text 1 capture
+top guarded; hook; TERM; text 1 unused
+top guarded; hook; TERM; text 2
+top guarded; hook; TERM; try
+top guarded; hook; TERM; try value
+top guarded; hook; TERM; value 300
+top guarded; hook; TERM; value 7
+top guarded; hook; TERM; wait 0
+top guarded; hook; TERM; wait 1
+top guarded; hook; TERM; wait 1 list
+top guarded; hook; TERM; within 1000
+top guarded; hook; TERM; within 200
+top guarded; hook; TERM; within 200 bare
+top guarded; hook; TERM; within 300
+top guarded; hook; TERM; within 300 bare
+top guarded; no hook; TERM; accept 200 0
+top guarded; no hook; TERM; accept 200 100
+top guarded; no hook; TERM; accept 300 100 recv
+top guarded; no hook; TERM; ask 0
+top guarded; no hook; TERM; ask 0 300
+top guarded; no hook; TERM; ask 1
+top guarded; no hook; TERM; ask 1 wait
+top guarded; no hook; TERM; ask 2
+top guarded; no hook; TERM; block
+top guarded; no hook; TERM; block cd
+top guarded; no hook; TERM; block cd_value
+top guarded; no hook; TERM; block ctx
+top guarded; no hook; TERM; block ctx_value
+top guarded; no hook; TERM; block else
+top guarded; no hook; TERM; block env
+top guarded; no hook; TERM; block env_value
+top guarded; no hook; TERM; block if_let
+top guarded; no hook; TERM; block if_value
+top guarded; no hook; TERM; block match
+top guarded; no hook; TERM; block match_value
+top guarded; no hook; TERM; block tempdir
+top guarded; no hook; TERM; block with
+top guarded; no hook; TERM; defer
+top guarded; no hook; TERM; drop 0
+top guarded; no hook; TERM; drop 0 300
+top guarded; no hook; TERM; drop 1
+top guarded; no hook; TERM; drop 2
+top guarded; no hook; TERM; end
+top guarded; no hook; TERM; errdefer
+top guarded; no hook; TERM; exit 0
+top guarded; no hook; TERM; exit 5
+top guarded; no hook; TERM; exit 5 call
+top guarded; no hook; TERM; exit 5 when
+top guarded; no hook; TERM; fail
+top guarded; no hook; TERM; fail assert
+top guarded; no hook; TERM; fail convert
+top guarded; no hook; TERM; fail missing
+top guarded; no hook; TERM; fail piped
+top guarded; no hook; TERM; fail run
+top guarded; no hook; TERM; fail text
+top guarded; no hook; TERM; fault
+top guarded; no hook; TERM; fault index
+top guarded; no hook; TERM; fault overflow
+top guarded; no hook; TERM; for
+top guarded; no hook; TERM; for index
+top guarded; no hook; TERM; for queue
+top guarded; no hook; TERM; for range
+top guarded; no hook; TERM; for stage
+top guarded; no hook; TERM; for text
+top guarded; no hook; TERM; hold 0
+top guarded; no hook; TERM; hold 1
+top guarded; no hook; TERM; hold 1 any
+top guarded; no hook; TERM; hold 1 cancel
+top guarded; no hook; TERM; hold 1 read
+top guarded; no hook; TERM; hold 1 ready
+top guarded; no hook; TERM; hold 2
+top guarded; no hook; TERM; if_err 0
+top guarded; no hook; TERM; if_err 1
+top guarded; no hook; TERM; if_err 1 assert
+top guarded; no hook; TERM; if_err 1 attempt
+top guarded; no hook; TERM; if_err 1 branch
+top guarded; no hook; TERM; if_err 1 first
+top guarded; no hook; TERM; if_err 1 limit
+top guarded; no hook; TERM; if_err 1 match
+top guarded; no hook; TERM; if_err 1 stage
+top guarded; no hook; TERM; if_err 1 status
+top guarded; no hook; TERM; if_err 1 when
+top guarded; no hook; TERM; if_err 1 while
+top guarded; no hook; TERM; if_err 2
+top guarded; no hook; TERM; job 1
+top guarded; no hook; TERM; job 1 any
+top guarded; no hook; TERM; job 1 count
+top guarded; no hook; TERM; job 1 each
+top guarded; no hook; TERM; job 1 flat
+top guarded; no hook; TERM; job 1 fold
+top guarded; no hook; TERM; job 1 group
+top guarded; no hook; TERM; job 1 map
+top guarded; no hook; TERM; job 1 reduce
+top guarded; no hook; TERM; job 1 sort
+top guarded; no hook; TERM; job 1 tee
+top guarded; no hook; TERM; job 1 unique
+top guarded; no hook; TERM; job 1 where
+top guarded; no hook; TERM; job 2
+top guarded; no hook; TERM; lines
+top guarded; no hook; TERM; lines bytes
+top guarded; no hook; TERM; lock 0
+top guarded; no hook; TERM; lock 1
+top guarded; no hook; TERM; look 0
+top guarded; no hook; TERM; look 1
+top guarded; no hook; TERM; look 2
+top guarded; no hook; TERM; loop
+top guarded; no hook; TERM; loop while
+top guarded; no hook; TERM; pipe 0
+top guarded; no hook; TERM; pipe 1
+top guarded; no hook; TERM; pipe 1 comprehension
+top guarded; no hook; TERM; pipe 1 join
+top guarded; no hook; TERM; pipe 1 length
+top guarded; no hook; TERM; pipe 1 record
+top guarded; no hook; TERM; pipe 1 status
+top guarded; no hook; TERM; pipe 1 write
+top guarded; no hook; TERM; piped 0
+top guarded; no hook; TERM; piped 0 300
+top guarded; no hook; TERM; piped 1
+top guarded; no hook; TERM; piped 1 statement
+top guarded; no hook; TERM; piped 2
+top guarded; no hook; TERM; print
+top guarded; no hook; TERM; proc
+top guarded; no hook; TERM; proc both
+top guarded; no hook; TERM; proc comprehension
+top guarded; no hook; TERM; proc let
+top guarded; no hook; TERM; proc list
+top guarded; no hook; TERM; proc record
+top guarded; no hook; TERM; proc statement
+top guarded; no hook; TERM; producer
+top guarded; no hook; TERM; retry
+top guarded; no hook; TERM; retry 300 100
+top guarded; no hook; TERM; run 0
+top guarded; no hook; TERM; run 0 300
+top guarded; no hook; TERM; run 1
+top guarded; no hook; TERM; run 1 errors_to_file
+top guarded; no hook; TERM; run 1 plan
+top guarded; no hook; TERM; run 2
+top guarded; no hook; TERM; signal
+top guarded; no hook; TERM; signal INT
+top guarded; no hook; TERM; sleep 20 0
+top guarded; no hook; TERM; sleep 250 100
+top guarded; no hook; TERM; sleep 300 100 poll
+top guarded; no hook; TERM; sleep 400 0
+top guarded; no hook; TERM; spawn
+top guarded; no hook; TERM; status 0
+top guarded; no hook; TERM; status 0 300
+top guarded; no hook; TERM; status 1
+top guarded; no hook; TERM; status 1 plan
+top guarded; no hook; TERM; status 1 run
+top guarded; no hook; TERM; status 2
+top guarded; no hook; TERM; stdin 9000 100
+top guarded; no hook; TERM; stdin 9000 100 bytes
+top guarded; no hook; TERM; stdin 9000 100 text
+top guarded; no hook; TERM; text 0
+top guarded; no hook; TERM; text 0 300
+top guarded; no hook; TERM; text 1
+top guarded; no hook; TERM; text 1 bytes
+top guarded; no hook; TERM; text 1 capture
+top guarded; no hook; TERM; text 1 unused
+top guarded; no hook; TERM; text 2
+top guarded; no hook; TERM; try
+top guarded; no hook; TERM; try value
+top guarded; no hook; TERM; value 300
+top guarded; no hook; TERM; value 7
+top guarded; no hook; TERM; wait 0
+top guarded; no hook; TERM; wait 1
+top guarded; no hook; TERM; wait 1 list
+top guarded; no hook; TERM; within 1000
+top guarded; no hook; TERM; within 200
+top guarded; no hook; TERM; within 200 bare
+top guarded; no hook; TERM; within 300
+top guarded; no hook; TERM; within 300 bare
+top; hook; HUP; block
+top; hook; HUP; defer
+top; hook; HUP; end
+top; hook; HUP; errdefer
+top; hook; HUP; exit 0
+top; hook; HUP; exit 5
+top; hook; HUP; fail
+top; hook; HUP; fault
+top; hook; HUP; print
+top; hook; HUP; proc
+top; hook; HUP; run 0
+top; hook; HUP; run 1
+top; hook; HUP; signal
+top; hook; HUP; signal INT
+top; hook; HUP; try
+top; hook; HUP; value 300
+top; hook; HUP; value 7
+top; hook; INT; block
+top; hook; INT; defer
+top; hook; INT; end
+top; hook; INT; errdefer
+top; hook; INT; exit 0
+top; hook; INT; exit 5
+top; hook; INT; fail
+top; hook; INT; fault
+top; hook; INT; print
+top; hook; INT; proc
+top; hook; INT; run 0
+top; hook; INT; run 1
+top; hook; INT; run 2
+top; hook; INT; signal
+top; hook; INT; try
+top; hook; INT; value 300
+top; hook; INT; value 7
+top; hook; TERM; block
+top; hook; TERM; defer
+top; hook; TERM; end
+top; hook; TERM; errdefer
+top; hook; TERM; exit 0
+top; hook; TERM; exit 5
+top; hook; TERM; fail
+top; hook; TERM; fault
+top; hook; TERM; print
+top; hook; TERM; proc
+top; hook; TERM; run 0
+top; hook; TERM; run 1
+top; hook; TERM; run 2
+top; hook; TERM; signal
+top; hook; TERM; signal INT
+top; hook; TERM; try
+top; hook; TERM; value 300
+top; hook; TERM; value 7
+top; no hook; TERM; block
+top; no hook; TERM; defer
+top; no hook; TERM; end
+top; no hook; TERM; errdefer
+top; no hook; TERM; exit 0
+top; no hook; TERM; exit 5
+top; no hook; TERM; fail
+top; no hook; TERM; fault
+top; no hook; TERM; print
+top; no hook; TERM; proc
+top; no hook; TERM; run 0
+top; no hook; TERM; run 1
+top; no hook; TERM; run 2
+top; no hook; TERM; signal
+top; no hook; TERM; signal INT
+top; no hook; TERM; try
+top; no hook; TERM; value 300
+top; no hook; TERM; value 7
+main; hook; HUP; run 1; signal INT
+top guarded; hook; TERM; if_err 1 assert; defer
+top guarded; hook; TERM; if_err 1 attempt; fail
+top guarded; hook; TERM; if_err 1 match; defer
+top guarded; hook; TERM; within 300 bare; hold 1
+top guarded; no hook; TERM; retry; run 1
+top guarded; no hook; TERM; spawn; signal
+top; hook; HUP; errdefer; signal INT
+main guarded; hook exit 0; TERM; defer; block; text 1
+main guarded; hook exit 0; TERM; producer; defer; text 1
+main guarded; hook; TERM; accept 200 100; look 0; status 0
+main guarded; hook; TERM; accept 200 100; spawn; sleep 20 0
+main guarded; hook; TERM; block; within 300; hold 1
+main guarded; hook; TERM; drop 1; within 300 bare; look 0
+main guarded; hook; TERM; hold 1; defer; lock 1
+main guarded; hook; TERM; lines; lines; text 2
+main guarded; hook; TERM; look 1; within 1000; exit 0
+main guarded; hook; TERM; retry 300 100; accept 200 0; if_err 0
+main guarded; hook; TERM; run 1; within 200 bare; sleep 400 0
+main guarded; hook; TERM; stdin 9000 100; for; lock 0
+main guarded; hook; TERM; within 300; hold 1; signal INT
+main guarded; no hook; TERM; defer; accept 200 100; drop 2
+main guarded; no hook; TERM; within 300 bare; spawn; drop 0
+main; hook; HUP; defer; end; signal
+main; hook; HUP; signal; exit 0; signal INT
+main; hook; HUP; signal; run 0; signal INT
+main; hook; INT; defer; return; run 2
+top guarded; hook; TERM; defer; fault; status 1
+top guarded; hook; TERM; defer; retry 300 100; look 1
+top guarded; hook; TERM; defer; spawn; stdin 9000 100
+top guarded; hook; TERM; defer; within 300; status 2
+top guarded; hook; TERM; errdefer; block; look 0
+top guarded; hook; TERM; hold 1; for; lock 1
+top guarded; hook; TERM; hold 1; within 300; status 2
+top guarded; hook; TERM; retry 300 100; lock 1; spawn
+top guarded; hook; TERM; retry; piped 1; piped 2
+top guarded; hook; TERM; sleep 250 100; try; lock 0
+top guarded; hook; TERM; sleep 250 100; within 300 bare; text 0
+top guarded; hook; TERM; status 1; producer; run 0
+top guarded; hook; TERM; wait 1; within 300 bare; exit 0
+top guarded; hook; TERM; within 200; ask 1; ask 1
+top guarded; hook; TERM; within 300; accept 200 100; lock 0
+top guarded; hook; TERM; within 300; accept 200 100; lock 1
+top guarded; hook; TERM; within 300; hold 1; end
+top guarded; hook; TERM; within 300; pipe 1; text 1
+top guarded; no hook; TERM; defer; fail; accept 200 100
+top guarded; no hook; TERM; defer; hold 1 any; pipe 1
+top guarded; no hook; TERM; lines; within 1000; lock 0
+top guarded; no hook; TERM; spawn; producer; ask 2
+top guarded; no hook; TERM; try; look 1; wait 1
+top guarded; no hook; TERM; try; producer; fault
+top guarded; no hook; TERM; try; producer; run 1
+top guarded; no hook; TERM; within 200; producer; ask 0 300
+top guarded; no hook; TERM; within 300; accept 200 0; text 1
+top guarded; no hook; TERM; within 300; retry 300 100; status 0
+top guarded; no hook; TERM; within 300; retry 300 100; within 300 bare
+top; hook; HUP; signal; block; run 1
+top; hook; INT; defer; value 300; run 1
+top; hook; TERM; defer; errdefer; value 300
+top; hook; TERM; defer; proc; run 2
+top; hook; TERM; defer; value 300; signal
+top; no hook; TERM; try; proc; return_err
+main guarded; hook exit 7; TERM; defer; fail; producer; drop 1
+main guarded; hook exit 7; TERM; defer; job 2; defer; exit 0
+main guarded; hook fail; TERM; defer; end; proc; drop 1
+main guarded; hook fail; TERM; producer; defer; exit 5; drop 1
+main guarded; hook; TERM; defer; block; ask 1; exit 0
+main guarded; hook; TERM; defer; end; within 200; ask 1
+main guarded; hook; TERM; defer; retry; fail; fail
+main guarded; no hook; TERM; defer; end; retry 300 100; status 1
+main; hook; TERM; defer; end; proc; signal
+main; hook; TERM; errdefer; defer; end; run 1
+main; no hook; TERM; defer; run 1; signal; lock 0
+top guarded; hook exit 0; TERM; defer; end; run 1; run 0
+top guarded; hook exit 0; TERM; defer; pipe 1; try; drop 1
+top guarded; hook exit 0; TERM; defer; status 1; block; if_err 1
+top guarded; hook exit 0; TERM; job 2; defer; fail; run 0
+top guarded; hook exit 7; TERM; defer; pipe 1; proc; text 1
+top guarded; hook exit 7; TERM; defer; pipe 1; producer; drop 1
+top guarded; hook fail; TERM; block; defer; end; drop 1
+top guarded; hook; TERM; defer; end; stdin 9000 100 text; stdin 9000 100 text
+top guarded; hook; TERM; defer; wait 1 list; defer; pipe 1
+top guarded; hook; TERM; hold 1 cancel; defer; run 1; defer
+top guarded; hook; TERM; lines; defer; end; signal
+top guarded; hook; TERM; run 1; defer; end; stdin 9000 100 text
+top guarded; hook; TERM; signal; defer; end; accept 300 100 recv
+top guarded; hook; TERM; stdin 9000 100 bytes; defer; run 1; defer
+top guarded; hook; TERM; try; signal; exit 5; fail
+top guarded; hook; TERM; wait 1 list; defer; fail; wait 1 list
+top guarded; hook; TERM; within 200 bare; run 1; try; sleep 400 0
+top guarded; no hook; TERM; block cd; defer; end; signal
+top guarded; no hook; TERM; block else; defer; end; signal
+top guarded; no hook; TERM; defer; accept 300 100 recv; defer; accept 300 100 recv
+top guarded; no hook; TERM; defer; drop 1; try; fail
+top guarded; no hook; TERM; defer; fail; defer; hold 1 any
+top guarded; no hook; TERM; defer; signal; signal; for text
+top guarded; no hook; TERM; defer; signal; signal; hold 0
+top guarded; no hook; TERM; job 1; defer; exit 0; run 1
+top guarded; no hook; TERM; job 2; producer; body; run 1
+top guarded; no hook; TERM; retry; defer; run 1; exit 0
+top; hook; TERM; defer; defer; signal INT; errdefer
+top; hook; TERM; defer; signal INT; block; try
+top; hook; TERM; defer; value 300; proc; run 2
+top; no hook; TERM; defer; value 7; signal INT; try
+main guarded; hook end; TERM; errdefer; job 2; defer; exit 0; run 0
+main guarded; hook exit 0; TERM; defer; end; job 1; run 1; defer
+main guarded; hook exit 0; TERM; defer; run 1; errdefer; job 1; run 0
+main guarded; hook exit 0; TERM; defer; status 1; defer; retry 300 100; fail
+main guarded; hook exit 7; TERM; defer; end; block; job 2; run 1
+main guarded; hook exit 7; TERM; defer; end; job 2; defer; run 1
+main guarded; hook exit 7; TERM; defer; exit 0; job 2; errdefer; run 1
+main guarded; hook exit 7; TERM; job 2; defer; fail; defer; run 1
+main guarded; hook exit 7; TERM; job 2; defer; fail; errdefer; run 1
+main guarded; hook fail; TERM; defer; exit 5; defer; fail; drop 1
+main guarded; hook; TERM; defer; within 200 bare; defer; end; sleep 400 0
+main guarded; hook; TERM; errdefer; proc; defer; exit 0; signal
+main guarded; hook; TERM; run 1; try; defer; within 200 bare; sleep 400 0
+main guarded; hook; TERM; within 300; defer; end; sleep 400 0; fail
+main guarded; no hook; TERM; defer; exit 0; defer; retry; ask 1
+main guarded; no hook; TERM; defer; exit 0; producer; body; run 1
+main guarded; no hook; TERM; defer; fail; producer; body; break
+main guarded; no hook; TERM; defer; fail; within 200; block; run 0 300
+main guarded; no hook; TERM; errdefer; job 2; defer; fail; run 0
+main guarded; no hook; TERM; job 2; defer; fail; errdefer; run 1
+main guarded; no hook; TERM; try; defer; end; within 200; ask 0 300
+main guarded; no hook; TERM; try; try; defer; return; signal
+main guarded; no hook; TERM; within 1000; block; defer; exit 0; run 1
+top guarded; hook end; TERM; defer; end; defer; exit 0; fail
+top guarded; hook end; TERM; defer; pipe 1; job 2; defer; run 1
+top guarded; hook exit 7; TERM; defer; end; job 2; pipe 1; exit 5
+top guarded; hook exit 7; TERM; defer; exit 5; job 2; defer; run 1
+top guarded; hook exit 7; TERM; defer; fail; defer; retry 300 100; defer
+top guarded; hook exit 7; TERM; defer; producer; defer; end; if_err 1
+top guarded; hook exit 7; TERM; defer; producer; defer; end; status 1
+top guarded; hook fail; TERM; defer; pipe 1; defer; exit 5; job 2
+top guarded; hook fail; TERM; defer; pipe 1; job 2; defer; run 1
+top guarded; hook fail; TERM; defer; try; job 2; pipe 1; run 1
+top guarded; hook; TERM; defer; exit 0; defer; exit 0; fail
+top guarded; hook; TERM; try; defer; signal; try; fail
+top guarded; hook; TERM; within 200; job 1; run 1; defer; sleep 400 0
+top guarded; no hook; TERM; defer; block; defer; end; drop 1
+top guarded; no hook; TERM; defer; drop 1; pipe 1; producer; end
+top guarded; no hook; TERM; defer; exit 0; defer; run 1; job 2
+top guarded; no hook; TERM; defer; exit 0; try; within 200 bare; sleep 400 0
+top guarded; no hook; TERM; producer; defer; end; pipe 1; if_err 1
+top guarded; no hook; TERM; try; within 200 bare; defer; sleep 400 0; exit 0
+top guarded; no hook; TERM; within 1000; text 0 300; retry; ask 0 300; piped 0 300
+top guarded; no hook; TERM; within 300; defer; end; sleep 400 0; exit 5
+main guarded; hook exit 0; TERM; defer; exit 5; job 2; defer; run 1; defer
+main guarded; hook; TERM; defer; block; defer; return; signal; end
+main guarded; hook; TERM; defer; end; defer; signal INT; exit 0; run 1
+main guarded; hook; TERM; defer; end; run 1; try; within 200 bare; sleep 400 0
+main guarded; hook; TERM; defer; exit 0; within 200; defer; pipe 1; run 1
+main guarded; hook; TERM; within 200 bare; try; defer; exit 0; ask 1; ask 1
+main guarded; no hook; TERM; defer; block; defer; return; signal; end
+main guarded; no hook; TERM; defer; end; signal; producer; body; break
+main guarded; no hook; TERM; defer; end; within 200; producer; body; ask 0 300
+main guarded; no hook; TERM; defer; exit 5; producer; body; signal; break
+main guarded; no hook; TERM; defer; fail; defer; producer; within 200; ask 0 300
+main guarded; no hook; TERM; defer; fail; errdefer; try; within 200; ask 0 300
+main guarded; no hook; TERM; errdefer; block; defer; return; signal; end
+main guarded; no hook; TERM; errdefer; pipe 1 length; for range; if_err 1 while; try value; fail assert
+main guarded; no hook; TERM; errdefer; proc; defer; fail; within 200; run 0 300
+main guarded; no hook; TERM; job 1; defer; end; defer; exit 5; run 1
+main guarded; no hook; TERM; proc; defer; end; defer; within 200; piped 0 300
+main guarded; no hook; TERM; producer; body; defer; end; within 200; text 0 300
+main guarded; no hook; TERM; within 200; defer; run 0 300; within 200; errdefer; text 0 300
+main guarded; no hook; TERM; within 200; producer; defer; fail; errdefer; text 0 300
+main guarded; no hook; TERM; within 200; producer; defer; fail; run 0 300; ask 0 300
+main; hook; TERM; defer; print; fail; signal; hold 1; accept 200 100
+top guarded; hook exit 0; TERM; defer; end; defer; fail; job 2; pipe 1
+top guarded; hook exit 0; TERM; defer; run 1; job 2; pipe 1; defer; fail
+top guarded; hook exit 7; TERM; defer; run 1; try; job 2; pipe 1; fail
+top guarded; hook fail; TERM; defer; pipe 1; defer; end; pipe 1; job 1
+top guarded; hook; TERM; ask 1; defer; run 1; try; defer; sleep 400 0
+top guarded; hook; TERM; defer; job 1; defer; exit 0; ask 1; run 1
+top guarded; hook; TERM; defer; signal; defer; end; signal; sleep 400 0
+top guarded; hook; TERM; lines; errdefer; within 1000; defer; break; signal
+top guarded; hook; TERM; within 200; ask 1; defer; end; sleep 400 0; job 1
+top guarded; hook; TERM; within 200; ask 1; defer; sleep 400 0; job 1; run 1
+top guarded; hook; TERM; within 200; ask 1; defer; sleep 400 0; within 200; pipe 1
+top guarded; hook; TERM; within 200; defer; sleep 400 0; within 200; run 1; job 1
+top guarded; hook; TERM; within 200; job 1; defer; end; sleep 400 0; signal INT
+top guarded; hook; TERM; within 200; pipe 1; defer; sleep 400 0; end; run 1
+top guarded; hook; TERM; within 300; proc; defer; exit 0; sleep 400 0; fail
+top guarded; no hook; TERM; block; defer; end; defer; signal; end
+top guarded; no hook; TERM; defer; fail; errdefer; within 200; errdefer; text 0 300
+top guarded; no hook; TERM; errdefer; producer; body; within 200; errdefer; ask 0 300
+top guarded; no hook; TERM; errdefer; try; defer; fail; within 200; ask 0 300
+top guarded; no hook; TERM; for; errdefer; retry; defer; break; exit 0
+top guarded; no hook; TERM; for; errdefer; retry; defer; break; signal
+top guarded; no hook; TERM; loop; errdefer; retry; defer; break; exit 0
+top guarded; no hook; TERM; proc; block; block; defer; return; signal
+top guarded; no hook; TERM; proc; errdefer; block; defer; return; signal
+top guarded; no hook; TERM; proc; errdefer; try; defer; return; signal
+top guarded; no hook; TERM; proc; within 200; defer; run 0 300; within 200; text 0 300
+top guarded; no hook; TERM; try; defer; exit 0; defer; fail; ask 1
+top guarded; no hook; TERM; try; producer; defer; body; exit 0; fail
+top guarded; no hook; TERM; try; producer; defer; body; exit 0; fault
+top guarded; no hook; TERM; try; producer; defer; body; exit 5; fail
+top guarded; no hook; TERM; try; producer; errdefer; body; signal; end
+top guarded; no hook; TERM; try; producer; errdefer; body; signal; fail
+top guarded; no hook; TERM; try; producer; errdefer; body; signal; fault
+top guarded; no hook; TERM; within 300; block; defer; end; sleep 400 0; fault
+top guarded; no hook; TERM; within 300; for; defer; break; sleep 400 0; fault
+top guarded; no hook; TERM; within 300; proc; defer; end; sleep 400 0; fault
+top guarded; no hook; TERM; within 300; proc; defer; exit 0; sleep 400 0; fail
+top guarded; no hook; TERM; within 300; proc; defer; exit 5; sleep 400 0; fail
+top guarded; no hook; TERM; within 300; proc; defer; fail; sleep 400 0; end
+top guarded; no hook; TERM; within 300; proc; defer; fail; sleep 400 0; fail
+top guarded; no hook; TERM; within 300; proc; defer; fail; sleep 400 0; fault
+top guarded; no hook; TERM; within 300; proc; defer; return; sleep 400 0; fault
+top guarded; no hook; TERM; within 300; proc; defer; return_err; sleep 400 0; end
+top guarded; no hook; TERM; within 300; proc; defer; return_err; sleep 400 0; fail
+top guarded; no hook; TERM; within 300; proc; defer; return_err; sleep 400 0; fault
+top guarded; no hook; TERM; within 300; producer; defer; fail; sleep 400 0; end
+top guarded; no hook; TERM; within 300; producer; defer; fault; sleep 400 0; end
+top guarded; no hook; TERM; within 300; producer; defer; fault; sleep 400 0; fail
+top guarded; no hook; TERM; within 300; producer; defer; fault; sleep 400 0; fault
+top; no hook; TERM; defer; pipe 1 join; proc comprehension; if_err 1 attempt; try value; fail missing
+main guarded; hook exit 0; INT; defer; lock 1; lock 0; defer; run 1; try; lock 0
+main guarded; hook; TERM; within 300; producer; body; defer; return; sleep 400 0; end
+main guarded; no hook; TERM; defer; exit 5; lines; defer; end; signal; signal
+main guarded; no hook; TERM; defer; lines; defer; exit 5; defer; exit 5; signal
+main guarded; no hook; TERM; proc; errdefer; producer; errdefer; body; exit 5; fault
+main guarded; no hook; TERM; try; producer; errdefer; defer; body; return; fail
+main guarded; no hook; TERM; within 300; errdefer; proc; defer; exit 0; sleep 400 0; exit 5
+main guarded; no hook; TERM; within 300; producer; body; defer; return; sleep 400 0; end
+top guarded; hook; TERM; defer; exit 5; defer; retry; fail; defer; fail
+top guarded; hook; TERM; defer; exit 5; signal; signal; signal; defer; sleep 400 0
+top guarded; hook; TERM; defer; fail; retry; fail; signal; defer; exit 5
+top guarded; hook; TERM; proc; errdefer; producer; errdefer; body; exit 5; fault
+top guarded; hook; TERM; proc; for; errdefer; retry; defer; return; signal
+top guarded; hook; TERM; within 300; defer; end; signal; sleep 400 0; signal; exit 5
+top guarded; hook; TERM; within 300; defer; signal; within 300; defer; fail; sleep 400 0
+top guarded; hook; TERM; within 300; errdefer; proc; defer; exit 0; sleep 400 0; exit 5
+top guarded; hook; TERM; within 300; for; block; defer; break; sleep 400 0; fail
+top guarded; no hook; TERM; proc; errdefer; producer; errdefer; body; exit 5; fault
+top guarded; no hook; TERM; proc; for; errdefer; retry; defer; return; exit 0
+top guarded; no hook; TERM; within 300; errdefer; proc; defer; exit 0; sleep 400 0; exit 5
+top guarded; no hook; TERM; within 300; for; block; defer; break; sleep 400 0; fail
+top guarded; no hook; TERM; within 300; proc; block; defer; return; sleep 400 0; fault
+main guarded; hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail
+main guarded; no hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; end
+main guarded; no hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; fault
+main guarded; no hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail
+main guarded; no hook; TERM; within 300; producer; errdefer; body; defer; return; sleep 400 0; end
+top guarded; hook fail; HUP; defer; run 1; job 2; run 0; proc; defer; return; fail
+top guarded; hook; HUP; defer; exit 5; stdin 9000 100 bytes; try; proc record; if_err 1 while; job 1 unique; fail run
+top guarded; hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; end
+top guarded; hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; fail
+top guarded; hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; fault
+top guarded; hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fail
+top guarded; no hook; TERM; proc; errdefer; producer; errdefer; defer; body; return; signal
+top guarded; no hook; TERM; try; lines; block; errdefer; block; defer; break; signal
+top guarded; no hook; TERM; try; proc; defer; block; defer; return_err; signal; end
+top guarded; no hook; TERM; try; proc; defer; block; defer; return_err; signal; fail
+top guarded; no hook; TERM; try; proc; errdefer; block; defer; return_err; signal; end
+top guarded; no hook; TERM; within 300; proc; producer; body; defer; break; sleep 400 0; fail
+top guarded; no hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; end
+top guarded; no hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; fail
+top guarded; no hook; TERM; within 300; proc; producer; body; defer; return; sleep 400 0; fault
+top guarded; no hook; TERM; within 300; producer; errdefer; body; defer; break; sleep 400 0; fail
+top guarded; no hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fail
+top guarded; no hook; TERM; within 300; producer; errdefer; body; defer; end; sleep 400 0; fault
+top guarded; hook exit 0; TERM; defer; job 1 count; block tempdir; for index; if_err 1 first; hold 1 read; block cd_value; try value; fail text

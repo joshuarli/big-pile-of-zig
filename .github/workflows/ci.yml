@@ -220,6 +220,10 @@ jobs:
       - name: ZXSH test suite
         run: ./zig build test-unit-zxsh -Dtarget=x86_64-linux-musl --summary all
 
+      # docs/zxsh-endings.md: exit statuses and cleanup, against the model of XSH
+      - name: ZXSH's script endings
+        run: ./zig build zxsh-endings -Dtarget=x86_64-linux-musl --summary all
+
   # The one result of the workflow: it always runs, passes when the shards and the ZXSH suite passed
   # or the filter skipped them, and fails when one of them or the filter failed or was cancelled. Its
   # evidence steps run only when the shards did.
