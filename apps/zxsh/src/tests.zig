@@ -29241,6 +29241,31 @@ test "a command that got the signal early keeps running until the hook has ended
     }
 }
 
+test "the first wait of a script leaves it no more open descriptors, and its commands none" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "count.xsh", .data =
+        \\proc count() [fs, error] -> Int { fs.children(p"/proc/self/fd")? |> count() }
+        \\let before = count()
+        \\run true
+        \\let child = spawn run true ?
+        \\let _ = wait child?
+        \\time.sleep(1ms)?
+        \\assert count() == before
+        \\run sh -c r"for f in /proc/$$/fd/*; do case ${f##*/} in [0-9]) ;; *) echo ${f##*/} ;; esac; done"
+        \\
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "count.xsh" }, .cwd = .{ .dir = tmp.dir } });
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
+}
+
 test "check accepts platform signal hook names and rejects exported hooks" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

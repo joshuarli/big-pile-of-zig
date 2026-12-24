@@ -690,6 +690,12 @@ pub const shutdown = struct {
         }
     };
 
+    /// Opens the pipes before the first statement, so that a script which counts
+    /// its descriptors does not find more of them after its first wait.
+    fn openWake() void {
+        _ = Wake.isOpen();
+    }
+
     /// What a wait can read once the next signal comes. Ask for it before the
     /// signals are looked at: one that comes after that is then not missed.
     fn wakeOnNext() ?std.posix.fd_t {
@@ -2611,6 +2617,7 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
     execution_host.environment = &environment;
     var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = execution_host, .p = p, .cli_values = cli_values, .cli_selected = selected };
     defer m.deinit();
+    shutdown.openWake();
     const status = m.execute() catch |err| switch (err) {
         error.Failed => {
             if (m.mapAttributionRefusal(m.failure.?)) |span| {
@@ -2744,6 +2751,7 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
     execution_host.environment = &environment;
     var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = execution_host, .p = p };
     defer m.deinit();
+    shutdown.openWake();
     m.executeTest(test_fn, name) catch |err| switch (err) {
         error.Failed => {
             if (host.scripts) |scripts| if (scripts.clock) |clock| if (clock.expired.load(.acquire)) {
