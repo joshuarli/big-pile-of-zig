@@ -2570,11 +2570,17 @@ const Unwind = struct {
     interrupted: ?u8 = null,
     /// What cleanup ended in first. Later endings are only reported.
     first: ?Ending = null,
+    /// What the cleanup of the current block met first, and that of the blocks
+    /// it left before. XSH reports what follows at once, and the first last.
+    block_met: Met = .{},
+    blocks_met: Met = .{},
     /// The `try` its frame was in when this action started.
     recovery: ?Recovery = null,
     recovery_depth: usize = 0,
 
     const Ending = union(enum) { failure: CleanupFailure, exit: CleanupExit };
+    /// The report is empty where the ending counts and is told by what it causes.
+    const Met = struct { any: bool = false, report: []const u8 = "" };
 
     fn failure(self: Unwind) ?CleanupFailure {
         const first = self.first orelse return null;
@@ -21126,13 +21132,44 @@ const Machine = struct {
         if (!self.leavesBlockWithExit(job.*) or timed_out) {
             const first = job.first orelse {
                 job.first = .{ .failure = failure };
+                job.block_met.any = true;
                 return;
             };
             const producer = self.frames.items[job.owner].stream != null;
             if (producer and first == .failure and (first.failure.from_stream_close or failure.from_stream_close)) return self.releaseCapturedPayload(failure);
         }
-        try self.host.err.writeAll(failure.secondary);
+        try self.reportEnding(&job.block_met, failure.secondary);
         self.releaseCapturedPayload(failure);
+    }
+
+    /// Reports an ending of a cleanup, or keeps it where it is the first.
+    fn reportEnding(self: *Machine, met: *Unwind.Met, text: []const u8) Error!void {
+        if (met.any) return self.host.err.writeAll(text);
+        met.* = .{ .any = true, .report = text };
+    }
+
+    /// The cleanup of a block has ended. What a failure in it caused is a new
+    /// reason to leave the blocks around it, so only a report moves on.
+    fn endBlock(self: *Machine, job: *Unwind) Error!void {
+        const met = job.block_met;
+        job.block_met = .{};
+        if (met.any and (met.report.len != 0 or job.leavesWithError())) try self.reportEnding(&job.blocks_met, met.report);
+    }
+
+    /// Reports what the cleanup of the blocks met first.
+    fn endBlocks(self: *Machine, job: *Unwind) Error!void {
+        try self.endBlock(job);
+        try self.host.err.writeAll(job.blocks_met.report);
+        job.blocks_met = .{};
+    }
+
+    /// Whether `job` leaves in a failure that its cleanup cannot replace.
+    fn keepsFailure(self: *const Machine, job: Unwind) bool {
+        return switch (job.mode) {
+            .fatal, .recovered, .convert, .action_failure, .captured_result, .timed_out => true,
+            .returned => job.leavesWithError() and self.returnsError(job) and self.returnsResult(self.frames.items[job.owner]),
+            else => false,
+        };
     }
 
     /// Whether an `exit` is leaving a block inside a function or a deferred
@@ -21168,7 +21205,7 @@ const Machine = struct {
         job.with_error = true;
         const counts = job.first == null and !self.leavesBlockWithExit(job.*);
         if (counts) job.first = .{ .exit = exit };
-        if (!counts or job.leavesWithError()) try self.host.err.writeAll(exit.report);
+        if (counts and !job.leavesWithError()) job.block_met.any = true else try self.reportEnding(&job.block_met, exit.report);
     }
 
     /// Leaves the deferred action that runs, or else the script.
@@ -21240,8 +21277,9 @@ const Machine = struct {
     }
 
     /// Forgets the unwinds from `first` on.
-    fn dropUnwinds(self: *Machine, first: usize) void {
+    fn dropUnwinds(self: *Machine, first: usize) Error!void {
         while (self.unwinds.items.len > first) {
+            try self.endBlocks(&self.unwinds.items[self.unwinds.items.len - 1]);
             const old = self.unwinds.pop().?;
             if (old.mode == .returned) self.release(old.mode.returned);
         }
@@ -21253,7 +21291,7 @@ const Machine = struct {
         // Deferred actions of the frames below still run.
         var kept = self.unwinds.items.len;
         while (kept > 0 and self.unwinds.items[kept - 1].owner + 1 >= self.frames.items.len) kept -= 1;
-        self.dropUnwinds(kept);
+        try self.dropUnwinds(kept);
         self.dropRecoveries(frame);
         for (self.deadlines.items) |*deadline| if (deadline.scope.?.owner + 1 == self.frames.items.len) {
             deadline.scope.?.action = std.math.maxInt(usize);
@@ -23787,14 +23825,15 @@ const Machine = struct {
                 const index = self.unwinds.items.len - 1;
                 var job = self.unwinds.items[index];
                 var done = self.cleanups.items.len == job.base;
-                if (job.phase == .blocks and job.mode == .returned and job.leavesWithError() and !self.inBlock(job) and self.returnsError(job) and self.returnsResult(self.frames.items[job.owner])) if (job.failure()) |failure| {
-                    // The error that a function returns is kept, and what the cleanup of
-                    // its blocks met is only reported.
-                    try self.host.err.writeAll(failure.secondary);
-                    self.releaseCapturedPayload(failure);
-                    self.unwinds.items[index].first = null;
-                    job.first = null;
-                };
+                if (job.phase == .blocks and !self.inBlock(job)) {
+                    try self.endBlocks(&self.unwinds.items[index]);
+                    if (self.keepsFailure(job)) if (job.failure()) |failure| {
+                        try self.host.err.writeAll(failure.secondary);
+                        self.releaseCapturedPayload(failure);
+                        self.unwinds.items[index].first = null;
+                    };
+                    job = self.unwinds.items[index];
+                }
                 if (job.phase == .blocks and job.mode == .returned and (!job.leavesWithError() or self.returnsError(job)) and job.first == null and !self.inBlock(job) and self.hasActions(job)) {
                     // A function that returns, also an error, looks for a signal once more before its
                     // own cleanup. One can have come in that of a block it left, or
@@ -23877,6 +23916,7 @@ const Machine = struct {
                             }
                         },
                         .scope => {
+                            try self.endBlock(&self.unwinds.items[index]);
                             self.unwinds.items[index].scope_prepared = false;
                             self.releaseCleanup(item);
                             if (job.mode == .scope) done = true;
@@ -23944,6 +23984,7 @@ const Machine = struct {
                     }
                     if (!done) continue;
                 }
+                try self.endBlocks(&self.unwinds.items[index]);
                 _ = self.unwinds.pop();
                 if (job.mode != .halt and !job.leavesWithError()) if (job.first) |first| if (first == .exit) {
                     if (job.mode == .returned) self.release(job.mode.returned);
@@ -24868,7 +24909,7 @@ const Machine = struct {
                 .exited => |status| status != 0 and self.outcome == .decided,
                 .failed, .cleanup_failed, .timed_out => true,
             };
-            if (raises) self.dropUnwinds(self.unwinds.items.len - 1);
+            if (raises) try self.dropUnwinds(self.unwinds.items.len - 1);
         }
         switch (end) {
             .ended => if (self.outcome != .decided) {
@@ -25142,7 +25183,7 @@ const Machine = struct {
             return null;
         }
         if (self.outcome == .decided) return null;
-        const span = self.shutdownSpan();
+        const span = if (point == .wait) self.stoppedWait() else self.stoppedStatement();
         self.failForShutdown();
         if (self.cancelLiveWork()) {
             return self.fail(try self.signalFailure(shutdown.primary.load(.acquire), span));
@@ -25407,6 +25448,28 @@ const Machine = struct {
             if (frame.call_span != ir.none) return frame.call_span;
         }
         return 0;
+    }
+
+    /// The wait that a stop signal ended. It is the next instruction.
+    fn stoppedWait(self: *const Machine) u32 {
+        const frame = self.frames.items[self.frames.items.len - 1];
+        const span = self.p.code[self.p.functions[frame.func].code.start + frame.pc].span;
+        return if (span != ir.none) span else self.shutdownSpan();
+    }
+
+    /// Where XSH says that a stop signal ended the work of a script: the call of
+    /// the function that runs, or the statement of the script itself.
+    fn stoppedStatement(self: *const Machine) u32 {
+        var frames = std.mem.reverseIterator(self.frames.items[1..]);
+        while (frames.next()) |frame| if (frame.call_span != ir.none) return frame.call_span;
+        var found = self.shutdownSpan();
+        const at = self.p.spans[found].start;
+        // `lowerEntry` notes each statement. Nothing else around `at` is as long.
+        for (self.p.spans, 0..) |span, index| {
+            const widest = self.p.spans[found];
+            if (span.start <= at and at < span.end and span.end - span.start > widest.end - widest.start) found = @intCast(index);
+        }
+        return found;
     }
 
     fn step(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {

@@ -29299,6 +29299,168 @@ test "the first wait of a script leaves it no more open descriptors, and its com
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
 }
 
+test "the first cleanup error of a block is reported after the others" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    // The lines of the calls and defers whose errors XSH reports, in its order.
+    for ([_]struct { u8, []const u8, []const u8 }{
+        .{ 3, "2 3",
+            \\proc work() [process, error] {
+            \\  defer { exit 5 }
+            \\  defer { exit 4 }
+            \\  fail "body"
+            \\}
+            \\work()
+        },
+        .{ 3, "5 6 2 3",
+            \\proc work() [process, error] {
+            \\  defer { exit 7 }
+            \\  defer { exit 6 }
+            \\  if true {
+            \\    defer { exit 5 }
+            \\    defer { exit 4 }
+            \\    fail "body"
+            \\  }
+            \\}
+            \\work()
+        },
+        .{ 3, "7 4 5 8 2",
+            \\proc work() [process, error] {
+            \\  defer { exit 7 }
+            \\  if true {
+            \\    defer { exit 6 }
+            \\    defer { assert false }
+            \\    if true {
+            \\      defer { exit 5 }
+            \\      defer { exit 4 }
+            \\      exit 3
+            \\    }
+            \\  }
+            \\}
+            \\work()
+        },
+        .{ 3, "2 3",
+            \\proc work() [process, error] {
+            \\  defer { exit 6 }
+            \\  defer { exit 5 }
+            \\  for i in [1, 2] {
+            \\    defer { assert false }
+            \\    return
+            \\  }
+            \\}
+            \\work()
+        },
+        .{ 3, "2 3",
+            \\if true {
+            \\  defer { exit 5 }
+            \\  defer { assert false }
+            \\  exit 3
+            \\}
+        },
+        .{ 3, "4 5 1 2",
+            \\defer { exit 6 }
+            \\defer { assert false }
+            \\if true {
+            \\  defer { exit 5 }
+            \\  defer { exit 4 }
+            \\  let _ = error.fail("body")?
+            \\}
+        },
+    }) |case| {
+        const status, const lines, const source = case;
+        const ran = try runCounted(state.allocator(), source, &.{});
+        errdefer std.debug.print("{s}\nstderr: {s}\n", .{ source, ran.stderr });
+        try testing.expectEqual(status, ran.status);
+        var reported: std.ArrayList(u8) = .empty;
+        var rest = std.mem.splitSequence(u8, ran.stderr, "] at t.xsh:");
+        _ = rest.first();
+        while (rest.next()) |place| {
+            if (reported.items.len != 0) try reported.append(state.allocator(), ' ');
+            try reported.appendSlice(state.allocator(), std.mem.sliceTo(place, ':'));
+        }
+        try testing.expectEqualStrings(lines, reported.items);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+}
+
+test "the error of a stop signal names the statement or the call that it ended" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_]struct { []const u8, []const u8 }{
+        .{ "2:1-3:1",
+            \\let child = spawn run sleep 30 ?
+            \\process.kill(process.current_pid()?, "TERM")?
+            \\print "on"
+        },
+        .{ "2:1-2:47",
+            \\let child = spawn run sleep 30 ?
+            \\process.kill(process.current_pid()?, "TERM")?; print "on"
+        },
+        .{ "2:1-4:2",
+            \\let child = spawn run sleep 30 ?
+            \\if true {
+            \\  process.kill(process.current_pid()?, "TERM")?
+            \\}
+            \\print "on"
+        },
+        .{ "2:1-3:1",
+            \\let child = spawn run sleep 30 ?
+            \\let sent = try { process.kill(process.current_pid()?, "TERM")? }
+            \\print "on"
+        },
+        .{ "6:3-6:9",
+            \\let child = spawn run sleep 30 ?
+            \\proc stop() [process, error] {
+            \\  process.kill(process.current_pid()?, "TERM")?
+            \\}
+            \\proc work() [process, error] {
+            \\  stop()
+            \\}
+            \\work()
+            \\print "on"
+        },
+        .{ "1:1-1:1",
+            \\let child = spawn run sleep 30 ?
+            \\proc main() [process, error] {
+            \\  process.kill(process.current_pid()?, "TERM")?
+            \\}
+        },
+        .{ "2:1-3:1",
+            \\let child = spawn run sh -c r"sleep 0.1; kill -TERM $PPID; exec sleep 30" ?
+            \\let ended = process.wait_timeout([child], 5s)?
+            \\print "on"
+        },
+        .{ "2:1-2:15",
+            \\let child = spawn run sh -c r"sleep 0.1; kill -TERM $PPID; exec sleep 30" ?
+            \\time.sleep(5s)?
+            \\print "on"
+        },
+        .{ "4:5-4:19",
+            \\proc work() [process, time, error] {
+            \\  defer {
+            \\    let child = spawn run sh -c r"sleep 0.1; kill -TERM $PPID; exec sleep 30" ?
+            \\    time.sleep(5s)?
+            \\  }
+            \\}
+            \\work()
+            \\print "on"
+        },
+    }) |case| {
+        const place, const source = case;
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = try std.mem.concat(arena, u8, &.{ source, "\n" }) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstderr: {s}\n", .{ source, ran.stderr });
+        try testing.expectEqualStrings("", ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expect(std.mem.endsWith(u8, ran.stderr, try std.mem.concat(arena, u8, &.{ "\nat stop.xsh:", place, "\n" })));
+    }
+}
+
 test "check accepts platform signal hook names and rejects exported hooks" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

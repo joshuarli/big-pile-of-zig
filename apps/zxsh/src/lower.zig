@@ -519,6 +519,11 @@ const Lowerer = struct {
         }
         for (stmts, 0..) |s, i| {
             self.entry_statement_span = s.span;
+            // Where a stop signal ends the script, see `stoppedStatement`.
+            _ = try self.span(switch (s.kind) {
+                .@"if", .@"while", .@"for", .func => s.span,
+                else => self.throughTerminator(s.span),
+            });
             const last = i + 1 == stmts.len;
             if (last and self.facts.exit_value) {
                 const slot = try self.statementValue(s.kind.expr);
