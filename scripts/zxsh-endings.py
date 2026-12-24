@@ -43,6 +43,7 @@ WRONG = "success where XSH can't"
 GOES_ON = "goes on where XSH stops"  # an `exit 0` in the place of the `print "never"` could be a wrong success
 REFUSED = "refused"
 KNOWN = "known"
+FAULT = "to be fixed"
 # The only ways to 0, of `by_table` in the model. A 0 without one is what `success where XSH can't` finds.
 WAYS = {1: "an exit that ended the body", 2: "an exit in the script's own cleanup", 3: "the hook's exit",
         4: "a script that ran to its end"}
@@ -116,7 +117,7 @@ def once(options, m, directory):
     return run(options.tool, m.source("exit 0") if options.exit and not isinstance(m, Case) else m.source(), directory)
 
 
-def check(options, machines, listed):
+def check(options, machines, listed, faults=()):
     """Yields each machine with its difference, status, words and errors, and the same of all its runs.
 
     A script that differs runs twice more, since a busy machine can stretch a wait: only the third time counts. But no
@@ -134,8 +135,10 @@ def check(options, machines, listed):
                 kind = difference(m, status, words, errors, options.xsh)
                 if kind not in (None, REFUSED, WRONG, GOES_ON) and result(status, words) == listed.get(m.source()):
                     kind = KNOWN
+                if kind is not None and m.source() in faults and result(status, words) == listed[m.source()]:
+                    kind = FAULT
                 results.append((kind, status, words, errors))
-                if kind in (None, REFUSED, KNOWN, HANGS) or kind == GOES_ON and isinstance(m, Effect):
+                if kind in (None, REFUSED, KNOWN, FAULT, HANGS) or kind == GOES_ON and isinstance(m, Effect):
                     break
             return m, *results[-1], results
 
@@ -241,6 +244,20 @@ def known():
     return listed, sometimes
 
 
+def unfixed():
+    """`faults.txt`: the same for faults of zxsh that a pull request is about to fix. A wrong 0 may stand there, but only
+    of a script that loads a module."""
+    listed = {}
+    for line in (HERE / "faults.txt").read_text().splitlines():
+        if line and not line.startswith("#"):
+            script, right, here = line.split(" | ")
+            m = named(script)
+            if right != f"right {result(expected(m, xsh=False), m.out)}" or "module.load(" not in m.source():
+                raise ValueError(f"faults.txt can't list this: {line}")
+            listed[m.source()] = here.removeprefix("zxsh ")
+    return listed
+
+
 def grouped(found):
     """Puts each difference under the shortest one of its kind whose events it contains."""
     groups = []
@@ -284,6 +301,8 @@ def main():
 
     small = not (options.xsh or options.full or options.set) and options.random is None
     (listed, chance), met, sometimes = ({}, ()) if options.xsh else known(), set(), []
+    faults = {} if options.xsh else unfixed()
+    listed |= faults
     start, counts, refusals, found = time.monotonic(), collections.Counter(), collections.Counter(), []
     if options.random is not None:
         machines = sets.random_machines(options.random, options.count)
@@ -294,7 +313,7 @@ def main():
     else:
         machines = itertools.chain(cases(), left_behind(), sets.machines() if options.full else sets.small())
     machines = (m for m in machines for _ in range(options.times))
-    for m, kind, status, words, errors, runs in check(options, machines, listed):
+    for m, kind, status, words, errors, runs in check(options, machines, listed, faults):
         counts.update(["scripts", kind, "signal" if m.recorded else "quiet"])
         if status == 0 and not isinstance(m, Case):
             counts["way", m.table[1]] += 1
@@ -303,9 +322,9 @@ def main():
         here = listed.get(m.source())
         met.add(m.source())
         if small and (here == REFUSED) != (kind == REFUSED) or here and kind is None and m.source() not in chance:
-            print(f"known.txt is out of date, this is now {kind or 'right'}: {name(m)}", flush=True)
+            print(f"{'faults' if m.source() in faults else 'known'}.txt is out of date, this is now {kind or 'right'}: {name(m)}", flush=True)
             counts["stale"] += 1
-        if kind not in (None, REFUSED, KNOWN):
+        if kind not in (None, REFUSED, KNOWN, FAULT):
             found.append((m, kind, status, words))
             if kind == HANGS:
                 print(f"hangs, after {result(status, words)}: {name(m)}\n{errors}", flush=True)
@@ -319,7 +338,7 @@ def main():
             print("too many scripts hang, the rest is left out", flush=True)
             break
     if small and (absent := listed.keys() - met):
-        print(f"known.txt has {len(absent)} scripts that aren't in the small set", flush=True)
+        print(f"known.txt or faults.txt has {len(absent)} scripts that aren't in the small set", flush=True)
         counts["stale"] += 1
     for group in grouped(found):
         m, kind, status, words = group[0]
@@ -329,6 +348,8 @@ def main():
     print(f"{counts['scripts']} scripts, {counts['signal']} of them with a signal, in {time.monotonic() - start:.0f} s: "
           f"{counts[HANGS]} hang, {len(found) - counts[HANGS]} differ, {counts[WRONG]} report success where XSH can't, {counts[GOES_ON]} go on where XSH stops, "
           f"{counts[REFUSED]} refused, {counts[KNOWN]} known")
+    if counts[FAULT]:
+        print(f"{counts[FAULT]} more are faults of zxsh that faults.txt lists until they are fixed")
     print("0 comes from " + ", ".join(f"{what} {counts['way', way]}" for way, what in WAYS.items()))
     if sometimes:
         print(f"{len(sometimes)} more did so in some runs: {', '.join(sometimes)}")

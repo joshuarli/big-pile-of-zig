@@ -1,0 +1,249 @@
+# From the set "module": a script's work in a function of a module that it loads. Each place that calls the function,
+# each hook, and each first and last statement, and what zxsh got wrong in them at af49bc6aa or while that was fixed.
+# Place, hook, the hook's signal, and the events in order.
+top guarded; hook end; TERM; proc module; defer
+top guarded; hook end; TERM; proc module; errdefer
+top guarded; hook end; TERM; proc module; exit 5
+top guarded; hook end; TERM; proc module; fail
+top guarded; hook end; TERM; proc module; pipe 1
+top guarded; hook end; TERM; proc module; proc
+top guarded; hook end; TERM; proc module; try
+top guarded; hook exit 0; TERM; proc module; defer
+top guarded; hook exit 0; TERM; proc module; end
+top guarded; hook exit 0; TERM; proc module; errdefer
+top guarded; hook exit 0; TERM; proc module; exit 5
+top guarded; hook exit 0; TERM; proc module; fail
+top guarded; hook exit 0; TERM; proc module; proc
+top guarded; hook exit 0; TERM; proc module; try
+top guarded; hook exit 7; TERM; proc module; defer
+top guarded; hook exit 7; TERM; proc module; end
+top guarded; hook exit 7; TERM; proc module; errdefer
+top guarded; hook exit 7; TERM; proc module; exit 5
+top guarded; hook exit 7; TERM; proc module; fail
+top guarded; hook exit 7; TERM; proc module; proc
+top guarded; hook exit 7; TERM; proc module; try
+top guarded; hook fail; TERM; proc module; defer
+top guarded; hook fail; TERM; proc module; end
+top guarded; hook fail; TERM; proc module; errdefer
+top guarded; hook fail; TERM; proc module; exit 5
+top guarded; hook fail; TERM; proc module; fail
+top guarded; hook fail; TERM; proc module; pipe 1
+top guarded; hook fail; TERM; proc module; proc
+top guarded; hook fail; TERM; proc module; signal
+top guarded; hook fail; TERM; proc module; try
+top guarded; hook; TERM; proc module; defer
+top guarded; hook; TERM; proc module; end
+top guarded; hook; TERM; proc module; errdefer
+top guarded; hook; TERM; proc module; exit 5
+top guarded; hook; TERM; proc module; fail
+top guarded; hook; TERM; proc module; pipe 1
+top guarded; hook; TERM; proc module; proc
+top guarded; hook; TERM; proc module; run 1
+top guarded; hook; TERM; proc module; signal
+top guarded; hook; TERM; proc module; sleep 300 100
+top guarded; hook; TERM; proc module; try
+top guarded; no hook; TERM; proc module; defer
+top guarded; no hook; TERM; proc module; errdefer
+top guarded; no hook; TERM; proc module; exit 5
+top guarded; no hook; TERM; proc module; fail
+top guarded; no hook; TERM; proc module; pipe 1
+top guarded; no hook; TERM; proc module; proc
+top guarded; no hook; TERM; proc module; run 1
+top guarded; no hook; TERM; proc module; signal
+top guarded; no hook; TERM; proc module; sleep 300 100
+top guarded; no hook; TERM; proc module; try
+main guarded; hook; TERM; proc module; pipe 1; pipe 1
+main guarded; hook; TERM; proc module; pipe 1; signal
+main guarded; hook; TERM; proc module; run 1; pipe 1
+main guarded; hook; TERM; proc module; run 1; signal
+main guarded; hook; TERM; proc module; sleep 300 100; pipe 1
+main guarded; hook; TERM; proc module; sleep 300 100; signal
+main guarded; hook; TERM; signal; proc module; defer
+main guarded; hook; TERM; signal; proc module; end
+main guarded; hook; TERM; signal; proc module; errdefer
+main guarded; hook; TERM; signal; proc module; exit 0
+main guarded; hook; TERM; signal; proc module; exit 5
+main guarded; hook; TERM; signal; proc module; pipe 1
+main guarded; hook; TERM; signal; proc module; proc
+main guarded; hook; TERM; signal; proc module; signal
+main guarded; hook; TERM; signal; proc module; sleep 300 100
+main guarded; hook; TERM; signal; proc module; try
+top guarded; hook end; TERM; proc module; defer; run 1
+top guarded; hook end; TERM; proc module; end; exit 0
+top guarded; hook exit 0; TERM; proc module; errdefer; signal
+top guarded; hook fail; TERM; proc module; defer; run 1
+top guarded; hook; TERM; signal; proc module; fail
+top guarded; hook; TERM; signal; proc module; run 1
+top guarded; hook; TERM; signal; proc module; try
+top guarded; no hook; TERM; proc module; end; exit 5
+main guarded; hook exit 7; TERM; proc module; defer; end; signal
+main guarded; hook; TERM; proc module; defer; run 1; pipe 1
+main guarded; hook; TERM; proc module; pipe 1; signal; defer
+main guarded; hook; TERM; proc module; pipe 1; signal; errdefer
+main guarded; hook; TERM; proc module; pipe 1; signal; proc
+main guarded; hook; TERM; proc module; pipe 1; signal; try
+main guarded; hook; TERM; proc module; pipe 1; try; run 1
+main guarded; hook; TERM; proc module; run 1; signal; defer
+main guarded; hook; TERM; proc module; run 1; signal; errdefer
+main guarded; hook; TERM; proc module; run 1; signal; proc
+main guarded; hook; TERM; proc module; run 1; signal; try
+main guarded; hook; TERM; proc module; run 1; try; run 1
+main guarded; hook; TERM; proc module; signal; try; pipe 1
+main guarded; hook; TERM; proc module; signal; try; signal
+main guarded; hook; TERM; proc module; sleep 300 100; signal; defer
+main guarded; hook; TERM; proc module; sleep 300 100; signal; errdefer
+main guarded; hook; TERM; proc module; sleep 300 100; signal; proc
+main guarded; hook; TERM; proc module; sleep 300 100; signal; try
+main guarded; hook; TERM; proc module; sleep 300 100; try; run 1
+top guarded; hook end; TERM; defer silent; exit 0; proc module; defer
+top guarded; hook end; TERM; defer silent; exit 0; proc module; errdefer
+top guarded; hook end; TERM; defer silent; exit 0; proc module; exit 5
+top guarded; hook end; TERM; defer silent; exit 0; proc module; fail
+top guarded; hook end; TERM; defer silent; exit 0; proc module; proc
+top guarded; hook end; TERM; defer silent; exit 0; proc module; signal
+top guarded; hook end; TERM; defer silent; exit 0; proc module; try
+top guarded; hook end; TERM; proc module; defer; end; fail
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; defer
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; end
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; errdefer
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; exit 5
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; fail
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; proc
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; signal
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; try
+top guarded; hook exit 0; TERM; proc module; defer; end; fail
+top guarded; hook exit 0; TERM; proc module; defer; end; signal
+top guarded; hook exit 0; TERM; proc module; defer; fail; pipe 1
+top guarded; hook exit 0; TERM; proc module; defer; fail; sleep 300 100
+top guarded; hook exit 0; TERM; proc module; errdefer; pipe 1; proc
+top guarded; hook exit 0; TERM; proc module; proc; errdefer; pipe 1
+top guarded; hook exit 0; TERM; proc module; proc; errdefer; signal
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; defer
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; end
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; errdefer
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; exit 5
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; fail
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; proc
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; run 1
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; signal
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; try
+top guarded; hook exit 7; TERM; proc module; defer; end; fail
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; defer
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; errdefer
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; fail
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; pipe 1
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; proc
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; signal
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; try
+top guarded; hook fail; TERM; proc module; defer; end; fail
+top guarded; hook fail; TERM; proc module; defer; end; signal
+top guarded; hook; TERM; defer silent; exit 0; proc module; defer
+top guarded; hook; TERM; defer silent; exit 0; proc module; end
+top guarded; hook; TERM; defer silent; exit 0; proc module; errdefer
+top guarded; hook; TERM; defer silent; exit 0; proc module; exit 5
+top guarded; hook; TERM; defer silent; exit 0; proc module; fail
+top guarded; hook; TERM; defer silent; exit 0; proc module; proc
+top guarded; hook; TERM; defer silent; exit 0; proc module; run 1
+top guarded; hook; TERM; defer silent; exit 0; proc module; signal
+top guarded; hook; TERM; defer silent; exit 0; proc module; try
+top guarded; hook; TERM; proc module; defer; end; fail
+top guarded; hook; TERM; proc module; errdefer; run 1; exit 0
+top guarded; hook; TERM; signal; proc module; defer; fail
+top guarded; no hook; TERM; defer silent; exit 0; proc module; defer
+top guarded; no hook; TERM; defer silent; exit 0; proc module; errdefer
+top guarded; no hook; TERM; defer silent; exit 0; proc module; exit 5
+top guarded; no hook; TERM; defer silent; exit 0; proc module; fail
+top guarded; no hook; TERM; defer silent; exit 0; proc module; proc
+top guarded; no hook; TERM; defer silent; exit 0; proc module; run 1
+top guarded; no hook; TERM; defer silent; exit 0; proc module; signal
+top guarded; no hook; TERM; defer silent; exit 0; proc module; try
+top guarded; no hook; TERM; proc module; defer; end; fail
+main guarded; hook exit 0; TERM; proc module; defer; end; pipe 1; signal
+main guarded; hook; TERM; proc module; pipe 1; try; signal; end
+main guarded; hook; TERM; proc module; pipe 1; try; signal; fail
+main guarded; hook; TERM; proc module; run 1; try; signal; end
+main guarded; hook; TERM; proc module; run 1; try; signal; fail
+main guarded; hook; TERM; proc module; signal; try; signal; defer
+main guarded; hook; TERM; proc module; signal; try; signal; errdefer
+main guarded; hook; TERM; proc module; signal; try; signal; proc
+main guarded; hook; TERM; proc module; signal; try; signal; try
+main guarded; hook; TERM; proc module; signal; try; try; run 1
+main guarded; hook; TERM; proc module; sleep 300 100; try; signal; end
+main guarded; hook; TERM; proc module; sleep 300 100; try; signal; fail
+top guarded; hook end; TERM; defer silent; exit 0; proc module; end; pipe 1
+top guarded; hook end; TERM; defer silent; exit 0; proc module; pipe 1; run 1
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; pipe 1; run 1
+top guarded; hook exit 0; TERM; proc module; defer; end; signal; exit 5
+top guarded; hook exit 0; TERM; proc module; defer; fail; signal; defer
+top guarded; hook exit 0; TERM; proc module; defer; fail; signal; end
+top guarded; hook exit 0; TERM; proc module; defer; fail; signal; errdefer
+top guarded; hook exit 0; TERM; proc module; defer; fail; signal; proc
+top guarded; hook exit 0; TERM; proc module; defer; fail; signal; try
+top guarded; hook exit 0; TERM; proc module; defer; fail; try; run 1
+top guarded; hook exit 0; TERM; proc module; errdefer; try; signal; defer
+top guarded; hook exit 0; TERM; proc module; errdefer; try; signal; errdefer
+top guarded; hook exit 0; TERM; proc module; proc; defer; end; run 1
+top guarded; hook exit 0; TERM; proc module; proc; defer; fail; pipe 1
+top guarded; hook exit 0; TERM; proc module; proc; defer; fail; signal
+top guarded; hook exit 0; TERM; proc module; proc; defer; fail; sleep 300 100
+top guarded; hook exit 0; TERM; proc module; proc; errdefer; signal; end
+top guarded; hook exit 0; TERM; proc module; proc; errdefer; signal; exit 5
+top guarded; hook exit 0; TERM; proc module; proc; errdefer; signal; fail
+top guarded; hook exit 0; TERM; proc module; proc; errdefer; signal; run 1
+top guarded; hook exit 0; TERM; proc module; try; defer; exit 5; pipe 1
+top guarded; hook exit 0; TERM; proc module; try; defer; exit 5; run 1
+top guarded; hook exit 0; TERM; proc module; try; defer; exit 5; signal
+top guarded; hook exit 0; TERM; proc module; try; defer; exit 5; sleep 300 100
+top guarded; hook exit 0; TERM; proc module; try; errdefer; signal; end
+top guarded; hook exit 0; TERM; proc module; try; errdefer; signal; exit 5
+top guarded; hook exit 0; TERM; proc module; try; errdefer; signal; fail
+top guarded; hook exit 0; TERM; proc module; try; errdefer; signal; run 1
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; pipe 1; fail
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; signal; fail
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; end; exit 0
+top guarded; hook fail; TERM; proc module; defer; end; signal; defer
+top guarded; hook fail; TERM; proc module; defer; end; signal; errdefer
+top guarded; hook fail; TERM; proc module; defer; end; signal; pipe 1
+top guarded; hook fail; TERM; proc module; defer; end; signal; proc
+top guarded; hook fail; TERM; proc module; defer; end; signal; try
+top guarded; hook fail; TERM; proc module; defer; end; try; sleep 300 100
+top guarded; hook fail; TERM; proc module; proc; defer; end; sleep 300 100
+top guarded; hook fail; TERM; proc module; try; defer; end; sleep 300 100
+top guarded; hook; TERM; defer silent; exit 0; proc module; errdefer; pipe 1
+top guarded; hook; TERM; defer silent; exit 0; proc module; signal; exit 5
+top guarded; hook; TERM; defer silent; exit 0; proc module; sleep 300 100; signal
+top guarded; hook; TERM; proc module; defer; end; sleep 300 100; fail
+top guarded; hook; TERM; proc module; defer; end; sleep 300 100; run 1
+top guarded; hook; TERM; proc module; defer; end; sleep 300 100; sleep 300 100
+top guarded; hook; TERM; proc module; defer; fail; pipe 1; exit 0
+top guarded; hook; TERM; proc module; errdefer; pipe 1; exit 0; end
+top guarded; hook; TERM; proc module; errdefer; pipe 1; exit 0; exit 5
+top guarded; hook; TERM; proc module; errdefer; pipe 1; exit 0; fail
+top guarded; hook; TERM; proc module; pipe 1; defer; exit 0; pipe 1
+top guarded; hook; TERM; proc module; pipe 1; defer; exit 0; signal
+top guarded; hook; TERM; proc module; pipe 1; defer; exit 0; sleep 300 100
+top guarded; hook; TERM; proc module; proc; errdefer; run 1; exit 0
+top guarded; hook; TERM; proc module; try; errdefer; run 1; exit 0
+top guarded; no hook; TERM; defer silent; exit 0; proc module; end; signal
+top guarded; no hook; TERM; defer silent; exit 0; proc module; errdefer; sleep 300 100
+top guarded; no hook; TERM; defer silent; exit 0; proc module; signal; sleep 300 100
+top guarded; hook end; TERM; defer silent; exit 0; proc module; defer; end; fail
+top guarded; hook end; TERM; defer silent; exit 0; proc module; errdefer; try; run 1
+top guarded; hook end; TERM; defer silent; exit 0; proc module; signal; try; run 1
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; defer; end; fail
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; errdefer; signal; try
+top guarded; hook exit 0; TERM; defer silent; exit 0; proc module; signal; try; run 1
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; defer; end; fail
+top guarded; hook exit 7; TERM; defer silent; exit 0; proc module; try; errdefer; signal
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; defer; end; fail
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; try; errdefer; pipe 1
+top guarded; hook; TERM; defer silent; exit 0; proc module; defer; end; fail
+top guarded; hook; TERM; defer silent; exit 0; proc module; pipe 1; end; fail
+top guarded; no hook; TERM; defer silent; exit 0; proc module; defer; end; fail
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; defer; end; signal; run 1
+top guarded; hook fail; TERM; defer silent; exit 0; proc module; defer; end; signal; signal
+top guarded; hook; TERM; defer silent; exit 0; proc module; proc; errdefer; pipe 1; defer
+top guarded; hook; TERM; defer silent; exit 0; proc module; proc; errdefer; pipe 1; errdefer
+top guarded; hook; TERM; defer silent; exit 0; proc module; try; errdefer; pipe 1; defer
+top guarded; hook; TERM; defer silent; exit 0; proc module; try; errdefer; pipe 1; errdefer
+top guarded; no hook; TERM; defer silent; exit 0; proc module; end; errdefer; try; exit 0

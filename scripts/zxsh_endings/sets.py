@@ -212,9 +212,9 @@ def random_machines(seed, count):
 
 def small():
     """What every pull request runs: `small.txt`, a few scripts that tell the model from the wrong ones that `plant.py`
-    makes of it, `regressions.txt`, and `leftovers.txt`."""
+    makes of it, `regressions.txt`, and some of the sets "leftovers" and "module"."""
     seen = set()
-    for file in ("small.txt", "regressions.txt", "leftovers.txt"):
+    for file in ("small.txt", "regressions.txt", "leftovers.txt", "module.txt"):
         for line in (Path(__file__).parent / file).read_text().splitlines():
             if line and not line.startswith("#") and (m := named(line)).source() not in seen:
                 seen.add(m.source())

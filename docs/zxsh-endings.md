@@ -29,15 +29,20 @@ change that. `effects.py` orders its events by handshakes instead, and so has no
 `$XSH` is XSH at the compatibility target, as `zxsh-parity` builds it (docs/commands.md). A difference is printed with
 the shortest script that shows it, and an exit status of 0 where XSH can't give 0 comes first. A script that is still
 there after 20 seconds hangs, and is reported apart, with its processes and, where there is a gdb, a stack trace of each
-thread. A script counts as
-different if three runs in a row are, since a busy machine can stretch a wait. What differed only at first is printed
-too: under load two equal signals can reach a script as one. `--path` prints one script and runs it.
+thread. A script counts as different if three runs in a row are, since a busy machine can stretch a wait. What differed
+only at first is printed too: under load two equal signals can reach a script as one. `--path` prints one script and
+runs it.
 
 `known.txt` lists by name the scripts that zxsh is known to end in another way or to refuse, each with the right result
 and with zxsh's. They pass only with exactly that, or also with the right result if the line ends in "or right". A wrong
-0 can't be listed, nor a script that goes on where XSH stops.
-A line that no longer holds fails the check until it is taken out. In the other sets zxsh may refuse whatever it doesn't
-support, and the messages are printed with their numbers. A script that has printed something isn't refused: it differs.
+0 can't be listed there, nor a script that goes on where XSH stops. A line that no longer holds fails the check until it
+is taken out.
+
+`faults.txt` is no list of accepted differences. It has what zxsh gets wrong in run-time modules, some of it a wrong 0,
+and the pull request that fixes that takes the lines out. Only a script that loads a module can stand there.
+
+In the other sets zxsh may refuse whatever it doesn't support, and the messages are printed with their numbers. A script
+that has printed something isn't refused: it differs.
 
 A line of events names a script, and the model writes it as it follows the events. `plant.py` also has it read the
 finished script back. Where the model never gets to the end of a body, the script has a `print "never"` there, which
@@ -55,8 +60,8 @@ skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/
   such as a call of `proc unit() { let x = 1 }`, and then something that ends the script. The other sets never go on
   after such a statement, since they walk states. An interpreter may keep something of it all the same: zxsh once took
   the value that nobody used for that of the whole job, after a stop, and ended with 0.
-- The set "module" puts a script's work into a function of a module that the script loads. The script calls it, or its
-  hook does, or its last cleanup, with up to two signals: 41,213 scripts.
+- `module.txt` has 246 scripts of the set "module". That set puts a script's work into a function of a module that the
+  script loads. The script calls it, or its hook does, or its last cleanup, with up to two signals.
 - `spellings.py` has other ways to write the model's statements, such as `cd` or `match` for a block, `recv` or
   `poll_fds` for a sleep, or a second step in the same `let`. The set "spellings" and the random scripts use them, and
   the last word of an event names one: `block cd`. It also has the functions that a `call` calls. `proc module` is a
