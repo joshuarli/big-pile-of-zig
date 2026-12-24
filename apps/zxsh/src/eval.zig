@@ -17368,7 +17368,7 @@ const Machine = struct {
                     .errno => |code| return self.hostFailure("fs-copy", shown, code, span),
                 };
                 defer _ = std.c.close(input);
-                const output = switch (hostOpen(dest, .{ .ACCMODE = .WRONLY, .CREAT = true, .CLOEXEC = true, .TRUNC = overwrite, .EXCL = !overwrite }, mode)) {
+                const output = switch (hostOpen(dest, .{ .ACCMODE = .WRONLY, .CREAT = true, .CLOEXEC = true, .TRUNC = overwrite, .EXCL = !overwrite }, @intCast(mode))) {
                     .fd => |fd| fd,
                     .errno => |code| return self.hostFailure("fs-copy", shown, code, span),
                 };
