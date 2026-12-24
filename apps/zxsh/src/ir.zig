@@ -328,7 +328,8 @@ pub const Op = enum(u16) {
     test_temp,
     module_load,
     module_check,
-    /// a = result, b = handle, c = extra (contract, method, count, slots).
+    /// a = result, b = handle, c = extra (contract, method, count, slots),
+    /// d = `call_observe_result` as for `call`.
     module_call,
     module_value,
     module_get,

@@ -3499,9 +3499,15 @@ const Machine = struct {
     releasing_annotations: ?*FailureAnnotations = null,
     parallel_worker: ?*ParallelWorker = null,
     /// The script's own machine, while this one runs the only item of its
-    /// parallel map. XSH runs that in the script itself, so this machine then
-    /// answers stop signals in its place, with its `stop_state`.
+    /// parallel map, or the machine that called this module's code. XSH runs both
+    /// in the script itself, so this machine then answers stop signals in its
+    /// place, with its `stop_state`.
     script: ?*Machine = null,
+    /// The module's code that the running hook interrupted. The hook is the
+    /// script's, so the script's machine runs it.
+    hook_for: ?*Machine = null,
+    /// How that hook ended.
+    hook_end: ?ForeignHookEnd = null,
     /// A hook runs inside the wait for a parallel stage, which goes on after it.
     beside_stage: bool = false,
     parallel_depth: usize = 0,
@@ -3580,6 +3586,8 @@ const Machine = struct {
     hook_error: ?struct { frame: usize, pc: u32, failure: *ResultFailure } = null,
     /// The failure that ends this machine is that of a hook.
     hook_failed: bool = false,
+    /// The failure that is raised now came in the cleanup of a module's `exit`.
+    exit_failed: bool = false,
     /// What a parallel stage printed that a late hook comes before.
     late_output: [2]std.ArrayList(u8) = @splat(.empty),
     /// What standard input gave to a wait that a hook interrupted.
@@ -3623,7 +3631,7 @@ const Machine = struct {
     unix_next_pid: i64 = 1000,
     unix_fake: ?test_unix_fake.Fake = null,
 
-    /// What an item that runs in the script itself shares with it.
+    /// What an item or a module that runs in the script itself shares with it.
     const stop_state = .{
         "shutdown_handled", "stop_escalated",  "escalation_reported", "shutdown_exit",  "stop_raised",
         "outcome",          "hook_stop_at",    "hook_in_cleanup",     "signal_hooks",   "running_hook",
@@ -5130,9 +5138,11 @@ const Machine = struct {
         self.hook_in_cleanup = true;
         self.hook_point = .value;
         self.hook_ended = null;
-        self.beside_stage = true;
-        defer self.beside_stage = false;
-        _ = try self.drive();
+        if (self.inModule()) try self.runHookInScript() else {
+            self.beside_stage = true;
+            defer self.beside_stage = false;
+            _ = try self.drive();
+        }
         const raised = self.hook_ended == null;
         self.hook_ended = null;
         return raised;
@@ -8189,12 +8199,7 @@ const Machine = struct {
             self.hook_in_cleanup = false;
             self.sleep_resume = self.hook_sleep;
             self.hook_sleep = null;
-            if (self.outcome != .decided) {
-                self.stopLiveHandles();
-                _ = self.cancelNetJobs();
-                if (cleanup) self.endLiveProcessLines() else self.closeLiveProcessLines();
-                self.interrupted_command = null;
-            }
+            if (self.outcome != .decided) self.endHookWork(cleanup);
         }
         self.dropRecoveries(&self.frames.items[self.frames.items.len - 1]);
         const frame = self.frames.pop().?;
@@ -20596,6 +20601,7 @@ const Machine = struct {
                 if (pull_owner != null and frame.stream == null) break :recovery frame.cleanup_base;
                 // The wait that the hook interrupted takes its error.
                 if (self.hook_frame == frames.index + 1 and self.cut != null and (self.cut.?.kind == .host or self.cut.?.kind == .input)) break :recovery frame.cleanup_base;
+                if (frames.index == 0) if (self.module_parent) |caller| if (caller.delegation.?.for_try) break :recovery frame.cleanup_base;
             }
             break :recovery null;
         };
@@ -20687,6 +20693,10 @@ const Machine = struct {
             .pull_owner = pull_owner,
             .entry_defer = entry_defer_span != null,
         };
+        if (self.exit_failed) {
+            self.exit_failed = false;
+            captured.exiting = true;
+        }
         if (self.hook_failed) {
             // A hook that ran in the only item of a map failed there.
             self.hook_failed = false;
@@ -20963,7 +20973,7 @@ const Machine = struct {
         const frame = self.frames.items[self.frames.items.len - 1];
         const index = self.activeAction() orelse {
             const script = self.script orelse return false;
-            return self.frames.items.len == 1 and frame.recovery == null and script.inActionBody();
+            return self.module_parent == null and self.frames.items.len == 1 and frame.recovery == null and script.inActionBody();
         };
         const job = self.unwinds.items[index];
         if (job.owner + 1 != self.frames.items.len) return false;
@@ -20976,7 +20986,7 @@ const Machine = struct {
         // The cleanup dispatcher reports action errors with all live labels. It is
         // no function that ends, so XSH doesn't look for a deadline there.
         // Nor is the only item of a parallel map one, but its own limits count.
-        const item = self.activeAction() == null and self.script != null and self.frames.items.len == 1;
+        const item = self.activeAction() == null and self.script != null and self.module_parent == null and self.frames.items.len == 1;
         const action = if (self.activeAction()) |index| self.unwinds.items[index].owner + 1 == self.frames.items.len else item;
         const looks = if (item) if (self.nearestWithin()) |scope| scope.scope != null and !self.inActionBody() else false else !action;
         if (looks) self.checkWithin() catch |err| {
@@ -21075,6 +21085,10 @@ const Machine = struct {
                 return self.beginUnwind(.{ .convert = .{ .failure = failure, .observed = observed } }, frame.cleanup_base);
             }
         }
+        if (self.leavesForTry()) if (failure.recoverable) |observed| {
+            self.module_parent.?.delegation.?.raised = if (failure.becomesResult()) .failure else .exiting;
+            return self.beginUnwind(.{ .convert = .{ .failure = failure, .observed = observed } }, frame.cleanup_base);
+        };
         return self.beginUnwind(.{ .fatal = failure }, frame.cleanup_base);
     }
 
@@ -21276,7 +21290,7 @@ const Machine = struct {
 
     /// Whether the frame at `owner` runs the script's own statements.
     fn isScript(self: *const Machine, owner: usize) bool {
-        return owner == 0 and self.p.functions[self.frames.items[0].func].kind == .entry;
+        return owner == 0 and self.module_parent == null and self.p.functions[self.frames.items[0].func].kind == .entry;
     }
 
     fn returnsResult(self: *const Machine, frame: Frame) bool {
@@ -23494,6 +23508,12 @@ const Machine = struct {
         inst: ir.Inst,
         previous_cwd: []const u8,
         state: enum { running, finished, failed, expired } = .running,
+        /// The status of an `exit` that left the module's code.
+        exited: ?u8 = null,
+        /// A `try` around the call takes what the function fails with.
+        for_try: bool = false,
+        /// It failed so, and whether that was in the cleanup of an `exit`.
+        raised: ?enum { failure, exiting } = null,
         action: union(enum) {
             initialize,
             value: ModuleAccess,
@@ -23513,6 +23533,7 @@ const Machine = struct {
         std.debug.assert(self.delegation == null);
         self.delegation = .{ .child = child, .inst = inst, .action = action, .previous_cwd = owner.cwd };
         owner.module_parent = self;
+        if (self.stageWorker() == null) owner.script = self;
         owner.module_root = self.module_root orelse self;
         owner.module_depth = self.module_depth + self.frames.items.len;
         owner.inherited_deadline = if (self.nearestWithin()) |deadline| deadline.when else null;
@@ -23526,6 +23547,7 @@ const Machine = struct {
         const owner = task.child.machine;
         owner.restoreModuleCwd(task.previous_cwd);
         owner.module_parent = null;
+        owner.script = null;
         owner.module_root = null;
         owner.inherited_deadline = null;
         owner.capture_return = false;
@@ -23593,13 +23615,45 @@ const Machine = struct {
         const expected = self.p.slot_types[caller.slots.start + inst.a];
         call.completes_unit = completesModuleUnit(owner.p.functions[target], .{ .descs = self.p.types }, expected);
         owner.frames.items[0].completes_as_result = call.completes_unit;
-        owner.frames.items[0].observes_result = call.completes_unit;
+        const kept = self.keepsModuleError();
+        owner.frames.items[0].observes_result = call.completes_unit or (inst.op == .module_call and inst.d == ir.call_observe_result) or
+            (kept.result and owner.returnsResult(owner.frames.items[0]));
+        task.for_try = kept.attempt;
         // An Any contract observes Unit as a value, distinct from null.
         owner.frames.items[0].boxes_unit = owner.p.functions[target].ret == .unit;
         @memcpy(owner.slotsOf(owner.frames.items[0])[0..call.resolved.len], call.resolved);
         @memset(call.resolved, .none);
         call.awaiting = null;
         task.state = .running;
+    }
+
+    /// Whether only the module's function is left, and a `try` around its call takes
+    /// what it fails with.
+    fn leavesForTry(self: *const Machine) bool {
+        const caller = self.module_parent orelse return false;
+        return self.frames.items.len == 1 and caller.delegation.?.for_try;
+    }
+
+    /// Who keeps an error of the module's function that is called now, so that it
+    /// comes as a value and not as the report of a failure: whether a `try` or a
+    /// caller takes it as the function's Result, and whether there is a `try`, which
+    /// also takes one that is no Result.
+    fn keepsModuleError(self: *const Machine) struct { result: bool, attempt: bool } {
+        var result: ?bool = null;
+        var index = self.frames.items.len;
+        while (index > 0) : (index -= 1) {
+            const frame = self.frames.items[index - 1];
+            if (frame.recovery != null) return .{ .result = result orelse true, .attempt = true };
+            if (result == null) if (frame.observes_result) {
+                result = true;
+            } else if (self.plainFailureBoundary(frame)) {
+                result = false;
+            };
+            if (self.hook_frame == index) return .{ .result = result orelse false, .attempt = false };
+        }
+        // This may be a module too, called in a `try`.
+        const attempt = if (self.module_parent) |caller| caller.delegation.?.for_try else false;
+        return .{ .result = result orelse false, .attempt = attempt };
     }
 
     fn initializerFailure(self: *Machine, failure: *const ResultFailure) error{OutOfMemory}!?*const ResultFailure {
@@ -23622,7 +23676,10 @@ const Machine = struct {
         const dest = &self.slotsOf(self.frames.items[self.frames.items.len - 1])[inst.a];
         defer if (task.state != .running) self.endDelegation();
         if (task.state == .expired) return error.WithinExpired;
+        // An `exit` in the module leaves the script, as does a stop.
+        if (task.exited) |status| return .{ .exit = .{ .status = status, .span = inst.span, .signal = self.shutdown_handled } };
         if (task.state == .failed) {
+            self.hook_failed = owner.hook_failed;
             if (task.action == .initialize and owner.initializer_failure != null) {
                 self.store(dest, try self.boxFailure(owner.initializer_failure.?.*));
                 return .next;
@@ -23641,7 +23698,12 @@ const Machine = struct {
                     try self.advanceModuleCall();
                 } else {
                     const target = owner.p.exports[call.export_index].function.?;
-                    const value = try self.takeModuleReturn(owner, owner.p.functions[target].ret, inst.span, call.cache_key != null, call.completes_unit);
+                    const value = try self.takeModuleReturn(owner, if (task.raised != null) null else owner.p.functions[target].ret, inst.span, call.cache_key != null, call.completes_unit);
+                    if (task.raised) |raised| {
+                        value.result_fail.origin = inst.span;
+                        self.exit_failed = raised == .exiting;
+                        return self.fail(.{ .result_failure = value.result_fail });
+                    }
                     errdefer self.release(value);
                     if (call.cache_key) |key| try self.saveCachedCall(key, value, task.child);
                     self.store(dest, value);
@@ -23663,6 +23725,7 @@ const Machine = struct {
             const status = active.driveLocal() catch |err| switch (err) {
                 error.Failed => {
                     const parent = active.module_parent orelse return error.Failed;
+                    if (active.script != null) parent.moveStopState(active);
                     parent.delegation.?.state = .failed;
                     active = parent;
                     continue;
@@ -23671,9 +23734,14 @@ const Machine = struct {
             };
             if (status) |code| {
                 const parent = active.module_parent orelse return code;
+                if (active.script != null) parent.moveStopState(active);
                 if (parent.delegation.?.state == .running) parent.delegation.?.state = .finished;
                 active = parent;
-            } else active = active.delegation.?.child.machine;
+            } else {
+                const child = active.delegation.?.child.machine;
+                if (child.script != null) child.moveStopState(active);
+                active = child;
+            }
         }
     }
 
@@ -23705,7 +23773,8 @@ const Machine = struct {
                     // A function that returns, also an error, looks for a signal once more before its
                     // own cleanup. One can have come in that of a block it left, or
                     // have ended the wait whose value it returns.
-                    if (self.pendingHook() != null) self.unwinds.items[index].held = true;
+                    const owes_hook = self.pendingHook() != null;
+                    if (owes_hook) self.unwinds.items[index].held = true;
                     const stopped = self.lookAtReturn(job.looked) catch |err| {
                         self.unwinds.items[index].held = false;
                         self.release(self.unwinds.pop().?.mode.returned);
@@ -23717,7 +23786,7 @@ const Machine = struct {
                         continue;
                     };
                     std.debug.assert(stopped == null);
-                    if (self.unwinds.items[index].held) continue;
+                    if (owes_hook) continue;
                     if (self.stopping()) {
                         self.release(self.unwinds.pop().?.mode.returned);
                         try self.raiseExit(.{ .status = self.shutdown_exit orelse 3 });
@@ -23850,8 +23919,6 @@ const Machine = struct {
                     if (!done) continue;
                 }
                 _ = self.unwinds.pop();
-                // The functions of a module run after its own statements.
-                if (job.mode == .halt and self.module_parent != null) self.outcome = .open;
                 if (job.mode != .halt and !job.leavesWithError()) if (job.first) |first| if (first == .exit) {
                     if (job.mode == .returned) self.release(job.mode.returned);
                     const jump_end = if (job.mode == .scope and job.mode.scope.returning) self.ownScopeEnd(self.frames.items[job.owner].cleanup_base) else if (job.mode == .scope and job.mode.scope.transfer) self.jumpEnd(job.owner) else null;
@@ -24152,6 +24219,9 @@ const Machine = struct {
                             continue;
                         }
                         try self.popTracedFrame();
+                        if (self.frames.items.len == 0 and job.mode == .exit) if (self.module_parent) |parent| {
+                            parent.delegation.?.exited = picked;
+                        };
                         if (self.frames.items.len == 0) return picked orelse self.fail(.{ .exit_status = .{ .code = "runtime.exit-status", .span = job.mode.halt.out_of_range } });
                         const status = picked.?;
                         try self.raiseExit(.{ .status = status });
@@ -24276,13 +24346,19 @@ const Machine = struct {
     }
 
     fn nearestWithin(self: *Machine) ?Deadline {
-        if (self.deadlines.items.len == 0 and self.inherited_deadline == null) return null;
+        if (self.deadlines.items.len == 0 and self.inherited_deadline == null and self.hook_for == null) return null;
         const action = self.activeAction();
         var nearest: ?Deadline = null;
-        if (action == null) if (self.inherited_deadline) |when| {
+        if (self.hook_for) |module| {
+            if (module.nearestWithin()) |scope| {
+                nearest = .{ .when = scope.when, .scope = null };
+                nearest.?.when.raw.nanoseconds += shutdown.hook_late.load(.acquire);
+            }
+        } else if (action == null) if (self.inherited_deadline) |when| {
             nearest = .{ .when = when, .scope = null };
         };
         for (self.deadlines.items) |item| {
+            if (self.hook_for != null and item.scope.?.owner + 1 < self.hook_frame orelse 0) continue;
             var scope = item;
             // One around the code that a late hook interrupted.
             if (self.hook_frame) |frames| if (scope.scope.?.owner + 1 < frames) {
@@ -24563,16 +24639,18 @@ const Machine = struct {
         // while the script itself sleeps.
         const decided = self.outcome == .decided;
         if (decided and self.hook_sleep == null) return;
-        const owner = self.evaluator();
-        var cursor = if (decided) null else owner.live_handles.first;
-        while (cursor) |node| : (cursor = node.next) {
-            const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
-            if (!handle.hook_owned and !handle.detached) Relay.relay(&handle.relay, handle.child.?.status);
-        }
-        cursor = owner.live_process_lines.first;
-        while (cursor) |node| : (cursor = node.next) {
-            const lines: *ProcessLines = @alignCast(@fieldParentPtr("node", node));
-            if (!lines.hook_owned) Relay.relay(&lines.relay, lines.child.?.status);
+        var machine: ?*Machine = self.hook_for orelse self;
+        while (machine) |owner| : (machine = owner.script) {
+            var cursor = if (decided) null else owner.live_handles.first;
+            while (cursor) |node| : (cursor = node.next) {
+                const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
+                if (!handle.hook_owned and !handle.detached) Relay.relay(&handle.relay, handle.child.?.status);
+            }
+            cursor = owner.live_process_lines.first;
+            while (cursor) |node| : (cursor = node.next) {
+                const lines: *ProcessLines = @alignCast(@fieldParentPtr("node", node));
+                if (!lines.hook_owned) Relay.relay(&lines.relay, lines.child.?.status);
+            }
         }
     }
 
@@ -24631,17 +24709,128 @@ const Machine = struct {
         timed_out: ?Within,
     };
 
+    /// The end of a hook that ran in the script while a module's code waits. The
+    /// module has other types and spans, so a failure is told as text.
+    const ForeignHookEnd = struct {
+        kind: std.meta.Tag(HookEnd),
+        status: u8 = 0,
+        text: []const u8 = "",
+        secondary: []const u8 = "",
+        /// The label and the message of an error that the wait can take.
+        value: ?[2][]const u8 = null,
+    };
+
+    /// Whether this machine runs code of a module, be it a function that the
+    /// script called or the only item of a parallel map in one.
+    fn inModule(self: *const Machine) bool {
+        if (self.module_parent != null) return true;
+        return if (self.script) |caller| caller.inModule() else false;
+    }
+
+    /// Runs the script's hook for this module's code, which the signal
+    /// interrupted, and ends it here.
+    fn runHookInScript(self: *Machine) (Error || error{Failed})!void {
+        var script = self.script.?;
+        while (script.inModule()) script = script.script.?;
+        const span = self.hook_trace_span;
+        const cleanup = self.hook_in_cleanup;
+        const delegation = script.delegation;
+        const beside = script.beside_stage;
+        const outer = script.hook_for;
+        script.moveStopState(self);
+        script.delegation = null;
+        script.beside_stage = true;
+        script.hook_for = self;
+        script.cut = self.cut;
+        script.sleep_resume = self.sleep_resume;
+        try script.startHook(script.running_hook);
+        _ = try script.drive();
+        script.delegation = delegation;
+        script.beside_stage = beside;
+        script.hook_for = outer;
+        script.cut = null;
+        script.sleep_resume = null;
+        self.moveStopState(script);
+        self.hook_trace_span = span;
+        self.hook_sleep = null;
+        self.hook_after_jobs = script.hook_after_jobs;
+        self.hook_started = script.hook_started;
+        if (self.outcome != .decided) {
+            var machine = self;
+            while (machine != script) : (machine = machine.script.?) machine.endHookWork(cleanup);
+        }
+        const ended = script.hook_end.?;
+        script.hook_end = null;
+        const end: HookEnd = switch (ended.kind) {
+            .ended => .ended,
+            .exited => .{ .exited = ended.status },
+            .timed_out => .{ .timed_out = if (self.nearestWithin()) |scope| scope.scope else null },
+            .failed, .cleanup_failed => failed: {
+                self.failure = .{ .rendered = try self.arena.dupe(u8, ended.text) };
+                var failure = try self.captureFailure();
+                failure.secondary = try self.arena.dupe(u8, ended.secondary);
+                if (ended.value) |parts| failure.result = (try self.failureValue(try self.arena.dupe(u8, parts[1]), try self.arena.dupe(u8, parts[0]), null)).result_fail;
+                break :failed if (ended.kind == .failed) .{ .failed = failure } else .{ .cleanup_failed = failure };
+            },
+        };
+        self.hook_in_cleanup = false;
+        try self.endHook(end);
+    }
+
+    /// Ends what the interrupted code left running once its hook has ended.
+    fn endHookWork(self: *Machine, cleanup: bool) void {
+        self.stopLiveHandles();
+        _ = self.cancelNetJobs();
+        if (cleanup) self.endLiveProcessLines() else self.closeLiveProcessLines();
+        self.interrupted_command = null;
+    }
+
+    fn foreignHookEnd(self: *Machine, end: HookEnd) Error!ForeignHookEnd {
+        switch (end) {
+            .ended, .timed_out => return .{ .kind = end },
+            .exited => |status| return .{ .kind = end, .status = status },
+            .failed, .cleanup_failed => |failure| {
+                defer self.releaseCapturedPayload(failure);
+                const own: ?*ResultFailure = if (failure.failure == .result_failure)
+                    share(.{ .result_fail = failure.failure.result_failure }).result_fail
+                else if (failure.result) |result|
+                    share(.{ .result_fail = result }).result_fail
+                else if (failure.recoverable orelse failure.observed_error) |observed|
+                    try self.capturedResult(observed)
+                else
+                    null;
+                defer if (own) |result| self.release(.{ .result_fail = result });
+                return .{
+                    .kind = end,
+                    .text = failure.rendered orelse text: {
+                        self.failure = failure.failure;
+                        defer self.failure = null;
+                        break :text try self.renderFailure();
+                    },
+                    .secondary = failure.secondary,
+                    .value = if (own) |result| .{ try self.arena.dupe(u8, result.kindName()), try self.arena.dupe(u8, (try result.detail.display(self.arena)).bytes) } else null,
+                };
+            },
+        }
+    }
+
     /// The hook has ended, and what it ended with picks the stop status. Then the
     /// wait that it interrupted ends, or else the script stops at the next
     /// checkpoint.
     fn closeHook(self: *Machine, end: HookEnd) Error!void {
+        try self.traceHookEnd();
+        if (self.hook_for == null) return self.endHook(end);
+        self.hook_end = try self.foreignHookEnd(end);
+        try self.popTracedFrame();
+    }
+
+    fn endHook(self: *Machine, end: HookEnd) Error!void {
         var work = self.cut;
         self.cut = null;
         self.signal_due = false;
         const late = shutdown.hook_late.swap(0, .acq_rel);
         if (self.hook_after_jobs) self.keepLateLimits(late);
-        try self.traceHookEnd();
-        try self.popTracedFrame();
+        if (!self.inModule()) try self.popTracedFrame();
         const held = self.unwinds.items.len != 0 and self.unwinds.items[self.unwinds.items.len - 1].held;
         if (held) {
             self.unwinds.items[self.unwinds.items.len - 1].held = false;
@@ -24811,7 +25000,7 @@ const Machine = struct {
     /// Whether the second frame is the `proc main` that the script itself does
     /// not call. That call has no place in the source.
     fn runsMain(self: *const Machine) bool {
-        if (self.hook_frame == 2 or self.p.functions[self.frames.items[0].func].kind != .entry) return false;
+        if (self.hook_frame == 2 or self.module_parent != null or self.p.functions[self.frames.items[0].func].kind != .entry) return false;
         const span = self.frames.items[1].call_span;
         return span != ir.none and self.p.spans[span].end == 0;
     }
@@ -24923,6 +25112,7 @@ const Machine = struct {
             self.hook_in_cleanup = cleanup;
             self.hook_point = point;
             if (point == .wait and self.cut == null and (self.hook_sleep != null or self.outcome != .decided)) self.cut = .{ .span = self.hook_trace_span, .kind = .poll };
+            if (self.inModule()) try self.runHookInScript();
             return null;
         }
         if (self.outcome == .decided) return null;
@@ -25101,6 +25291,13 @@ const Machine = struct {
     }
 
     fn startHook(self: *Machine, signal: ir.HookSignal) Error!void {
+        if (self.inModule()) {
+            // `runHookInScript` starts it.
+            self.running_hook = signal;
+            self.hook_trace_span = self.shutdownSpan();
+            self.hook_sleep = self.sleep_resume;
+            return;
+        }
         const hook = self.signal_hooks[@intFromEnum(signal)].?;
         if (self.host.trace != null) {
             self.hook_trace_span = self.shutdownSpan();
@@ -25248,7 +25445,10 @@ const Machine = struct {
                 self.hook_ended = null;
                 if (self.stopBody(point)) |event| return event;
             } else if (self.stopPoint()) |point| {
+                const owes_hook = self.inModule() and self.pendingHook() != null;
                 if (try self.answerSignals(point)) |event| return event;
+                // The script has run its hook, and what that raised comes first.
+                if (owes_hook) return .next;
                 // As at any checkpoint, a deadline comes first. The one before
                 // which a hook ran has looked for it.
                 if (point != .value and self.stopsBody()) try self.checkWithin();
@@ -28227,9 +28427,13 @@ const Machine = struct {
         return self.fail(.{ .rendered = try self.arena.dupe(u8, try child.renderFailure()) });
     }
 
-    fn takeModuleReturn(self: *Machine, owner: *Machine, ret: ir.Type, span: u32, cached: bool, completes_unit: bool) (Error || error{Failed})!Slot {
+    fn takeModuleReturn(self: *Machine, owner: *Machine, declared: ?ir.Type, span: u32, cached: bool, completes_unit: bool) (Error || error{Failed})!Slot {
         const value = try self.takeChildReturn(owner);
         if (completes_unit and value == .unit) return .{ .result_ok = null };
+        const ret = declared orelse {
+            defer owner.release(value);
+            return self.copyModuleError(value.result_fail);
+        };
         // Any can also hide a concrete export with no typed transport.
         // Detach data (including record keys) before the child image can be
         // replaced, and never expose child-local handles through the cache.
@@ -28248,16 +28452,20 @@ const Machine = struct {
             },
             .result_fail => |failure| {
                 defer owner.release(value);
-                const part = try failure.detail.display(self.arena);
-                const label = try self.arena.dupe(u8, failure.kindName());
-                const copy = try self.failureValue(part.bytes, label, null);
-                copy.result_fail.facets = failure.facets;
-                copy.result_fail.errno = failure.errno;
-                return copy;
+                return self.copyModuleError(failure);
             },
             else => {},
         }
         return value;
+    }
+
+    fn copyModuleError(self: *Machine, failure: *const ResultFailure) Error!Slot {
+        const part = try failure.detail.display(self.arena);
+        const label = try self.arena.dupe(u8, failure.kindName());
+        const copy = try self.failureValue(part.bytes, label, null);
+        copy.result_fail.facets = failure.facets;
+        copy.result_fail.errno = failure.errno;
+        return copy;
     }
 
     fn unsupportedModuleData(self: *Machine, span: u32) error{Failed} {
@@ -32586,6 +32794,8 @@ const Machine = struct {
                 }
                 var propagated_call = e.calls;
                 while (propagated_call) |node| : (propagated_call = node.next) {
+                    // The script calls a module's function from another program.
+                    if (node.call.span == ir.none) continue;
                     if (listed == 0) try w.writeAll("call path:\n");
                     listed += 1;
                     const called = self.p.functions[node.call.func];

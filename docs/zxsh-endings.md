@@ -38,9 +38,6 @@ and with zxsh's. They pass only with exactly that, or also with the right result
 0 can't be listed there, nor a script that goes on where XSH stops. A line that no longer holds fails the check until it
 is taken out.
 
-`faults.txt` is no list of accepted differences. It has what zxsh gets wrong in run-time modules, some of it a wrong 0,
-and the pull request that fixes that takes the lines out. Only a script that loads a module can stand there.
-
 In the other sets zxsh may refuse whatever it doesn't support, and the messages are printed with their numbers. A script
 that has printed something isn't refused: it differs.
 
