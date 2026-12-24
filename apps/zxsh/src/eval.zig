@@ -746,6 +746,8 @@ const Relay = struct {
     ends_now: bool = false,
     abandoned: bool = false,
     io: std.Io,
+    /// Whether the script's hook passed the signal on while it still ran.
+    forwarded: bool = false,
     signal: u8 = 0,
     kill_at: std.Io.Clock.Timestamp = undefined,
     killed: bool = false,
@@ -801,6 +803,17 @@ const Relay = struct {
             status.sendGroupKill();
             self.killed = true;
         }
+    }
+
+    /// Passes the first signal on once, as a hook past its `--pre-cancel` does.
+    /// The child's grace period begins only with the cancellation after the
+    /// hook, which signals it again. A second signal ends it at once.
+    fn forward(self: *Relay, status: *process.Status) void {
+        if (shutdown.escalated()) return relay(self, status);
+        if (self.forwarded or self.signal != 0) return;
+        self.forwarded = true;
+        const first = shutdown.primary.load(.acquire);
+        _ = if (status.pgid != null) status.signalGroup(first) else status.signal(first);
     }
 
     /// What would end a child as soon as it is waited for. Then none is started.
@@ -24644,12 +24657,12 @@ const Machine = struct {
             var cursor = if (decided) null else owner.live_handles.first;
             while (cursor) |node| : (cursor = node.next) {
                 const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
-                if (!handle.hook_owned and !handle.detached) Relay.relay(&handle.relay, handle.child.?.status);
+                if (!handle.hook_owned and !handle.detached) handle.relay.forward(handle.child.?.status);
             }
             cursor = owner.live_process_lines.first;
             while (cursor) |node| : (cursor = node.next) {
                 const lines: *ProcessLines = @alignCast(@fieldParentPtr("node", node));
-                if (!lines.hook_owned) Relay.relay(&lines.relay, lines.child.?.status);
+                if (!lines.hook_owned) lines.relay.forward(lines.child.?.status);
             }
         }
     }

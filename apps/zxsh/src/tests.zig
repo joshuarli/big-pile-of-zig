@@ -29205,6 +29205,42 @@ test "a failed signal hook interrupting a command exits through error cleanup" {
     try testing.expectEqualStrings("cleanup\n", ran.stderr);
 }
 
+test "a command that got the signal early keeps running until the hook has ended" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for ([_]struct { []const u8, u8 }{
+        .{ "run sh -c $child", 7 },
+        .{ "let _ = run.text sh -c $child?", 7 },
+        .{ "for _ in run.stream --text sh -c $child { }", 3 },
+    }) |case| {
+        const command, const status = case;
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        // The hook waits for the command, whose own cleanup takes longer than
+        // the 150 ms that a canceled command gets.
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "hook.xsh", .data = try std.mem.concat(arena, u8, &.{
+            \\on USR1 --pre-cancel=0ms [fs, process, time, error, io] {
+            \\  var tries = 0
+            \\  while tries < 1000 and ! p"cleaned".exists()? {
+            \\    time.sleep(10ms)?
+            \\    tries += 1
+            \\  }
+            \\  print (p"cleaned".exists()?)
+            \\  exit 7
+            \\}
+            \\let child = r"trap 'sleep 0.4; : > cleaned; exit 0' USR1; kill -USR1 $PPID; while :; do sleep 0.02; done"
+            \\
+            , command, "\nprint \"continued\"\n",
+        }) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "hook.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstderr: {s}\n", .{ command, ran.stderr });
+        try testing.expectEqualStrings("true\n", ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = status }, ran.term);
+    }
+}
+
 test "check accepts platform signal hook names and rejects exported hooks" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
