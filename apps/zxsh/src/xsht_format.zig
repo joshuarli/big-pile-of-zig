@@ -1176,6 +1176,7 @@ fn writeBlockMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
     }
     const multiline = force_broken or block.stmts.len > 1 or std.mem.indexOfScalar(u8, raw, '\n') != null or comment;
     if (!multiline) {
+        const start = out.end;
         try out.writeByte('{');
         if (header_params) try writeBlockParams(out, params.?);
         if (has_block_params) try writeBlockParameterSpans(out, source, block_params);
@@ -1185,7 +1186,9 @@ fn writeBlockMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
             try out.writeByte(' ');
         } else if (block.stmts.len > 1) return false;
         try out.writeByte('}');
-        return true;
+        // A statement that takes several lines gets lines of its own.
+        if (std.mem.indexOfScalar(u8, out.buffered()[start..], '\n') == null) return true;
+        out.end = start;
     }
     try out.writeByte('{');
     if (header_params) try writeBlockParams(out, params.?);

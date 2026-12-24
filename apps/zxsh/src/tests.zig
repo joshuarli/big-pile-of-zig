@@ -21487,6 +21487,9 @@ test "fmt removes needless parentheses without changing the program" {
         .{ .source = "proc h() [error] -> Result[Str] { Ok(\"a\") }\nproc i() [error] -> Result[Str] {\n  Ok(h()?\n    .trim())\n}\n", .formatted = "proc h() [error] -> Result[Str] { Ok(\"a\") }\n\nproc i() [error] -> Result[Str] {\n  Ok((h()?).trim())\n}\n" },
         .{ .source = "proc h() [error] -> Result[Any] { Ok(1) }\nproc i() [error] -> Result[Int] {\n  let a: Int  = h()?.require()?\n  Ok(a)\n}\n", .formatted = "proc h() [error] -> Result[Any] { Ok(1) }\n\nproc i() [error] -> Result[Int] {\n  let a: Int = h()?.require()?\n  Ok(a)\n}\n" },
         .{ .source = "let r = [{a: 1}]\nlet l = r |> any { .a == 1 }\nprint $l\n", .formatted = "let r = [{a: 1}]\nlet l = r |> any .a == 1\nprint $l\n" },
+        // A block on one line whose statement takes several gets lines too, as what `xsht lint --fix` wrote here.
+        .{ .source = "proc g() [io] -> Int { print 1; 7 }\nproc f() [io, error] { { let a = (g()); let b = (g()); assert a == b } }\n", .formatted = "proc g() [io] -> Int {\n  print 1\n  7\n}\n\nproc f() [error, io] {\n  {\n    let a = g()\n    let b = g()\n    assert a == b\n  }\n}\n" },
+        .{ .source = "proc f() [io] { for x in [1] { print $x; print 2 } }\n", .formatted = "proc f() [io] {\n  for x in [1] {\n    print $x\n    print 2\n  }\n}\n" },
         // A layout that ZXSH does not have, or that would not pass the check, leaves the file alone.
         .{ .source = "proc h() [process, error] {\n  let h = (spawn run sleep 0 ?)\n  let _ = wait h?\n}\n\nh()\n" },
         .{ .source = "proc h() [error, process] {\n  let a = (run.text echo hi)?\n    .trim()\n  print $a\n}\n" },
