@@ -230,12 +230,14 @@ fn openSocket() Error!std.posix.fd_t {
     if (comptime builtin.os.tag != .linux and builtin.os.tag != .macos) {
         @compileError("the agent client supports macOS and Linux");
     }
+    const marks_at_once = comptime builtin.os.tag == .linux;
     const rc = std.posix.system.socket(
         @intCast(std.posix.AF.UNIX),
-        @intCast(std.posix.SOCK.STREAM),
+        @intCast(std.posix.SOCK.STREAM | (if (marks_at_once) std.posix.SOCK.CLOEXEC else 0)),
         0,
     );
     if (std.posix.errno(rc) != .SUCCESS) return error.SocketIo;
+    if (!marks_at_once) _ = std.posix.system.fcntl(@intCast(rc), std.posix.F.SETFD, @as(c_int, std.posix.FD_CLOEXEC));
     return @intCast(rc);
 }
 

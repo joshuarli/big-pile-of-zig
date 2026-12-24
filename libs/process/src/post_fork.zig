@@ -115,7 +115,7 @@ fn perform(setup: *const Setup, exec: bool) ?Failure {
         if (source < 0) continue;
         if (source != target) {
             if (c.dup2(source, @intCast(target)) < 0) return failure(.descriptors);
-        }
+        } else if (c.fcntl(source, c.F.SETFD, @as(c_int, 0)) < 0) return failure(.descriptors);
     }
     for (setup.close_fds) |fd| {
         if (fd >= 3 and fd != report) _ = c.close(fd);

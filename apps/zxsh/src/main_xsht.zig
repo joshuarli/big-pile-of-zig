@@ -2682,10 +2682,13 @@ fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
         try run.err.flush();
     }
     var pair: [2]std.c.fd_t = undefined;
-    if (std.c.socketpair(std.c.AF.UNIX, std.c.SOCK.STREAM, 0, &pair) != 0) return error.SystemResources;
+    if (process.descriptors.socketPair(std.c.AF.UNIX, std.c.SOCK.STREAM, 0, &pair) != .SUCCESS) return error.SystemResources;
     errdefer _ = std.c.close(pair[0]);
     defer _ = std.c.close(pair[1]);
-    for (pair) |fd| try prepareChannel(fd);
+    if (builtin.os.tag.isDarwin()) for (pair) |fd| {
+        const on: c_int = 1;
+        if (std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.NOSIGPIPE, std.mem.asBytes(&on), @sizeOf(c_int)) != 0) return error.SystemResources;
+    };
     const limit = if (run.test_limit) |duration| try std.fmt.allocPrint(run.arena, "{d}", .{duration.nanoseconds}) else "none";
     var argv: std.ArrayList([]const u8) = .empty;
     try argv.appendSlice(run.arena, &.{
@@ -2706,14 +2709,6 @@ fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
         .process_group = .inherited,
     });
     slot.channel = pair[0];
-}
-
-fn prepareChannel(fd: std.c.fd_t) !void {
-    if (std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)) < 0) return error.SystemResources;
-    if (builtin.os.tag.isDarwin()) {
-        const on: c_int = 1;
-        if (std.c.setsockopt(fd, std.c.SOL.SOCKET, std.c.SO.NOSIGPIPE, std.mem.asBytes(&on), @sizeOf(c_int)) != 0) return error.SystemResources;
-    }
 }
 
 const send_flags: u32 = if (builtin.os.tag == .linux) std.c.MSG.NOSIGNAL else 0;

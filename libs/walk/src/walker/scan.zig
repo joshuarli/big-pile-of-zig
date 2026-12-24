@@ -82,7 +82,7 @@ fn scanPosixFallback(sh: *SharedWorkerState, w: *Worker, fd: posix.fd_t) WalkErr
     if (comptime !(is_posix_backend and builtin.os.tag != .linux)) unreachable;
     // fdopendir takes ownership of the fd; iterate on a dup so the caller's fd
     // stays valid for openat() of children.
-    const dup_fd = std.c.dup(fd);
+    const dup_fd = std.c.fcntl(fd, std.c.F.DUPFD_CLOEXEC, @as(c_int, 0));
     if (dup_fd < 0) return error.ReadFailed;
     const dir = std.c.fdopendir(dup_fd) orelse {
         closeFd(dup_fd);

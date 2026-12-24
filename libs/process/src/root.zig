@@ -1,6 +1,7 @@
 const std = @import("std");
 
 pub const post_fork = @import("post_fork.zig");
+pub const descriptors = @import("descriptors.zig");
 pub const Status = @import("status.zig").Status;
 pub const Term = @import("status.zig").Term;
 pub const Usage = @import("status.zig").Usage;
@@ -215,7 +216,6 @@ pub const Child = struct {
                             else => error.SystemResources,
                         };
                         null_fd = null_file.handle;
-                        setCloexec(null_fd.?);
                         child_owned[child_owned_count] = null_fd.?;
                         child_owned_count += 1;
                         all_fds[fd_count] = null_fd.?;
@@ -226,7 +226,8 @@ pub const Child = struct {
                 .file => |file| child_fds[index] = file.handle,
                 .pipe => {
                     var ends: [2]fd_t = undefined;
-                    if (c.pipe(&ends) != 0) return mapErrno(c.errno(@as(c_int, -1)));
+                    const code = descriptors.pipe(&ends);
+                    if (code != .SUCCESS) return mapErrno(code);
                     all_fds[fd_count] = ends[0];
                     all_fds[fd_count + 1] = ends[1];
                     fd_count += 2;
@@ -236,20 +237,16 @@ pub const Child = struct {
                     child_owned[child_owned_count] = child_end;
                     child_owned_count += 1;
                     parent_files[index] = .{ .handle = parent_end, .flags = .{ .nonblocking = false } };
-                    setCloexec(parent_end);
                 },
             }
         }
 
         var report_ends: [2]fd_t = undefined;
-        if (c.pipe(&report_ends) != 0) return mapErrno(c.errno(@as(c_int, -1)));
+        const report_code = descriptors.pipe(&report_ends);
+        if (report_code != .SUCCESS) return mapErrno(report_code);
         defer {
             _ = c.close(report_ends[0]);
             _ = c.close(report_ends[1]);
-        }
-        for (report_ends) |fd| {
-            const rc = c.fcntl(fd, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
-            if (rc < 0) return mapErrno(c.errno(rc));
         }
 
         var previous_mask: posix.sigset_t = undefined;
@@ -291,7 +288,7 @@ pub const Child = struct {
 
         const status = try gpa.create(Status);
         errdefer gpa.destroy(status);
-        const pid = c.fork();
+        const pid = descriptors.fork();
         if (pid < 0) return mapErrno(c.errno(@as(c_int, -1)));
         if (pid == 0) post_fork.run(&setup);
 
@@ -817,12 +814,6 @@ fn resolveCandidates(arena: Allocator, options: SpawnOptions) ![]const [*:0]cons
         try candidates.append(arena, joined.ptr);
     }
     return candidates.toOwnedSlice(arena);
-}
-
-fn setCloexec(fd: fd_t) void {
-    const flags = c.fcntl(fd, c.F.GETFD);
-    if (flags < 0) return;
-    _ = c.fcntl(fd, c.F.SETFD, flags | c.FD_CLOEXEC);
 }
 
 fn readReport(fd: fd_t, buffer: []u8) usize {
