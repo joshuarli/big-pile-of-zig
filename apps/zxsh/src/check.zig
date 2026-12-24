@@ -1104,8 +1104,6 @@ pub const Facts = struct {
     entry_locals: std.ArrayList(Type) = .empty,
     /// The final top-level statement is an `Int` that becomes the exit status.
     exit_value: bool = false,
-    /// Blocks whose last expression is run as a statement, as only a unit is due.
-    unit_tails: std.AutoHashMapUnmanaged(*const ast.Block, void) = .empty,
     /// `if` statements in value position: a body's tail, which XSH reads as
     /// an `if` expression.
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
@@ -8437,7 +8435,6 @@ const Checker = struct {
     }
 
     fn checkBlockContents(self: *Checker, block: *const ast.Block, tail: BlockTail) error{OutOfMemory}!void {
-        if (tail == .unit_completion) try self.facts.unit_tails.put(self.arena, block, {});
         if (!block.generated) try self.recordDeadCode(block);
         const saved_bounds = try self.enterEffectBounds(block);
         defer self.ctx.excluded = saved_bounds;
@@ -16099,7 +16096,6 @@ const Checker = struct {
                 return self.checkEnvScopeValue(scope, result_expected);
             },
             .if_expr => |i| {
-                if (result_expected != null and result_expected.? == .unit) for ([_]*const ast.Block{ i.then, i.otherwise }) |branch| try self.facts.unit_tails.put(self.arena, branch, {});
                 const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
                 if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
@@ -24357,7 +24353,6 @@ const Checker = struct {
     fn blockTailValue(self: *Checker, block: *const ast.Block, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
         const scope_body = position == .scope_body;
         try self.recordDeadCode(block);
-        if (expected == .unit) try self.facts.unit_tails.put(self.arena, block, {});
         try self.rejectBlockParameters(block);
         const saved_bounds = try self.enterEffectBounds(block);
         defer self.ctx.excluded = saved_bounds;

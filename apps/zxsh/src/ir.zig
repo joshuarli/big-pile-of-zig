@@ -445,6 +445,15 @@ pub const Op = enum(u16) {
     time_now,
     time_millis,
     retry_sleep,
+    /// a = dst (Bool), b = the pause (Duration) before the next attempt of a
+    /// `retry`: dst is false if a stop signal ended the `retry` in it.
+    retry_pause,
+    /// a = dst (Bool): in every round of a comprehension over characters or
+    /// bytes, whether it goes on. After a stop signal it ends with what it has.
+    round_goes_on,
+    /// a = a Status that XSH takes for one here, b = the message that says so,
+    /// `none` for a returned one. Fails if a signal ended its command.
+    require_status,
     /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters;
     /// fails on overflow
     inc,
@@ -579,12 +588,12 @@ pub const ErrorFacet = @import("types.zig").ErrorFacet;
 pub const frame_scope = 1;
 /// scope_leave.b transfers resources in slot d without catching cleanup failure in it.
 pub const scope_value = 1;
-/// scope_leave.b ends the body of an expression, which is no statement's end.
-pub const scope_body = 2;
+/// ret.b: the statements of a body ended. XSH looks for a stop signal there, and
+/// not where a body gives a value.
+pub const body_end = 1;
 /// scope_leave.c: a `break`, `continue` or `return` leaves the scope. The value
 /// of a `return` that can be an error is in slot d.
 pub const scope_transfer = 1;
-/// Also in the b of the `ret` of a return that left a `try` or `retry` before it.
 pub const scope_return = 2;
 
 pub const RunFlags = packed struct(u32) {
@@ -697,6 +706,12 @@ pub const schema_unwrapped: u32 = 0;
 pub const schema_call_argument: u32 = 1;
 
 pub const list_set_extend: u32 = 0;
+
+/// `c` of a jump to the next instruction, where XSH looks for a stop signal: at
+/// the end of a block that has no scope of its own, and in a list pipeline.
+pub const block_end: u32 = 1;
+/// `c` of the jump back in a comprehension. XSH looks for no stop signal there.
+pub const comprehension_round: u32 = 2;
 
 pub const Inst = struct {
     op: Op,

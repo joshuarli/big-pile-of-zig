@@ -195,8 +195,22 @@ pub const Status = struct {
     }
 
     pub fn wait(self: *Status, io: std.Io, timeout: std.Io.Timeout) WaitError!?Term {
+        return self.waitWoken(io, timeout, null);
+    }
+
+    /// Like `tryWait`, but null while `wake` can be read: the caller has to look
+    /// at what came before the end of the child.
+    pub fn tryWaitWoken(self: *Status, wake: ?posix.fd_t) ?Term {
+        const term = self.tryWait() orelse return null;
+        const fd = wake orelse return term;
+        var ready = [1]posix.pollfd{.{ .fd = fd, .events = posix.POLL.IN, .revents = 0 }};
+        return if (c.poll(&ready, ready.len, 0) > 0) null else term;
+    }
+
+    /// Like `wait`, but returns null as soon as `wake` can be read.
+    pub fn waitWoken(self: *Status, io: std.Io, timeout: std.Io.Timeout, wake: ?posix.fd_t) WaitError!?Term {
         const deadline = timeout.toDeadline(io);
-        if (self.tryWait()) |term| return term;
+        if (self.tryWaitWoken(wake)) |term| return term;
         const pidfd: ?posix.fd_t = if (@import("builtin").os.tag == .linux) fd: {
             const linux = std.os.linux;
             const rc = linux.pidfd_open(self.pid, 0);
@@ -205,13 +219,20 @@ pub const Status = struct {
         defer if (pidfd) |fd| {
             _ = c.close(fd);
         };
-        while (true) : (if (self.tryWait()) |term| return term) {
+        while (true) : (if (self.tryWaitWoken(wake)) |term| return term) {
             if (deadline == .deadline and std.Io.Clock.Timestamp.untilNow(deadline.deadline, io).raw.nanoseconds >= 0) return null;
-            if (pidfd) |fd| {
-                var ready = [1]posix.pollfd{.{ .fd = fd, .events = posix.POLL.IN, .revents = 0 }};
+            if (pidfd != null or wake != null) {
+                // `poll` skips a negative descriptor.
+                var ready = [2]posix.pollfd{
+                    .{ .fd = pidfd orelse -1, .events = posix.POLL.IN, .revents = 0 },
+                    .{ .fd = wake orelse -1, .events = posix.POLL.IN, .revents = 0 },
+                };
                 const rc = c.poll(&ready, ready.len, 2);
                 if (rc > 0) {
                     try io.checkCancel();
+                    if (ready[1].revents != 0) return null;
+                    // The child ended first, whatever comes before it is reaped.
+                    if (self.tryWait()) |term| return term;
                     continue;
                 }
                 if (rc == 0 or c.errno(rc) == .INTR) {
