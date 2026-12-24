@@ -219,11 +219,13 @@ def result(status, words):
 
 
 def known():
-    """`known.txt`: by source, each script that zxsh is known to refuse or to end in another way, and what it does."""
-    listed = {}
+    """`known.txt`: by source, each script that zxsh is known to refuse or to end in another way, and what it does.
+
+    With them the sources of those that are right at times."""
+    listed, sometimes = {}, set()
     for line in (HERE / "known.txt").read_text().splitlines():
         if line and not line.startswith("#"):
-            script, right, here = line.split(" | ")
+            script, right, here = line.removesuffix(" or right").split(" | ")
             m = named(script)
             left_out = set(m.out) - set(here.split("[")[-1].rstrip("]").split())
             wrong = here.startswith("zxsh 0") and (expected(m, xsh=False) != 0 or left_out)
@@ -231,7 +233,9 @@ def known():
             if right != f"right {result(expected(m, xsh=False), m.out)}" or wrong or "never" in here:
                 raise ValueError(f"known.txt can't list this: {line}")
             listed[m.source()] = REFUSED if here == "zxsh refuses" else here.removeprefix("zxsh ")
-    return listed
+            if line.endswith(" or right"):
+                sometimes.add(m.source())
+    return listed, sometimes
 
 
 def grouped(found):
@@ -276,7 +280,7 @@ def main():
         return difference(m, status, words, errors, options.xsh) not in (None, REFUSED)
 
     small = not (options.xsh or options.full or options.set) and options.random is None
-    listed, met, sometimes = {} if options.xsh else known(), set(), []
+    (listed, chance), met, sometimes = ({}, ()) if options.xsh else known(), set(), []
     start, counts, refusals, found = time.monotonic(), collections.Counter(), collections.Counter(), []
     if options.random is not None:
         machines = sets.random_machines(options.random, options.count)
@@ -295,7 +299,7 @@ def main():
             refusals[refusal(errors, options.xsh)] += 1
         here = listed.get(m.source())
         met.add(m.source())
-        if small and (here == REFUSED) != (kind == REFUSED) or here and kind is None:
+        if small and (here == REFUSED) != (kind == REFUSED) or here and kind is None and m.source() not in chance:
             print(f"known.txt is out of date, this is now {kind or 'right'}: {name(m)}", flush=True)
             counts["stale"] += 1
         if kind not in (None, REFUSED, KNOWN):

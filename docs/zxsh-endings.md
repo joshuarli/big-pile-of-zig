@@ -32,7 +32,8 @@ different if three runs in a row are, since a busy machine can stretch a wait. W
 too: under load two equal signals can reach a script as one. `--path` prints one script and runs it.
 
 `known.txt` lists by name the scripts that zxsh is known to end in another way or to refuse, each with the right result
-and with zxsh's. They pass only with exactly that. A wrong 0 can't be listed, nor a script that goes on where XSH stops.
+and with zxsh's. They pass only with exactly that, or also with the right result if the line ends in "or right". A wrong
+0 can't be listed, nor a script that goes on where XSH stops.
 A line that no longer holds fails the check until it is taken out. In the other sets zxsh may refuse whatever it doesn't
 support, and the messages are printed with their numbers. A script that has printed something isn't refused: it differs.
 
@@ -56,7 +57,7 @@ skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/
   status and the words that it prints.
 - `effects.py` has 160 scripts for what a stop does outside the script. `effects.txt` has XSH's results (section 10).
 - `small.txt` is chosen by `plant.py --choose`, in 40 minutes. It makes 736 wrong models, by leaving out or turning
-  round one condition at a time, and takes scripts that notice. These 1,151 and the 478 of `regressions.txt`, 17 of
+  round one condition at a time, and takes scripts that notice. These 1,151 and the 481 of `regressions.txt`, 17 of
   them the same, notice 650 of the wrong models. The other 86 give the right result for every script of all sets and
   40,000 random ones: most of them drop a check that another one repeats.
 
