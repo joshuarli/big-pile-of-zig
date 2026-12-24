@@ -29786,6 +29786,37 @@ test "retry body cleanup failure preserves the deferred propagation span" {
     try testing.expect(std.mem.indexOf(u8, ran.stderr, "  1. proc work at t.xsh:9:13-9:19\n") != null);
 }
 
+test "a `?` before a closing bracket ends a run.stream" {
+    // Reading such a script once took memory without end.
+    const storage = try testing.allocator.alloc(u8, 32 << 20);
+    defer testing.allocator.free(storage);
+    for ([_][]const u8{
+        "let rows = (run.stream --text /bin/sh -c \"echo a; echo b\" ?) |> collect()\nprint (rows.len())\n",
+        "let rows = (run.stream --text /bin/sh -c \"echo a; echo b\"?) |> collect()\nprint (rows.len())\n",
+        "proc count(rows: Stream[Str]) -> Int { rows |> count() }\nprint (count(run.stream --text /bin/sh -c \"echo a; echo b\" ?))\n",
+        "let streams = [run.stream --text /bin/echo a ?]\nprint (streams.len() + 1)\n",
+    }) |text| {
+        var buffer: std.heap.FixedBufferAllocator = .init(storage);
+        const read = try zxsh.prepare(buffer.allocator(), "t.xsh", text, .run);
+        try testing.expect(read == .program);
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), text, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings("2\n", ran.stdout);
+    }
+    for ([_][]const u8{
+        "let rows = (run.stream --text ?)\n",
+        "let rows = [run.stream --bytes ?]\n",
+        "let rows = (run.stream --text --timeout=1s ?)\n",
+        "let rows = (run.stream --text A= ?)\n",
+        "let rows = [run.stream --text sh > ?\n",
+    }) |text| {
+        var buffer: std.heap.FixedBufferAllocator = .init(storage);
+        try testing.expect(try zxsh.prepare(buffer.allocator(), "t.xsh", text, .run) == .rejected);
+    }
+}
+
 test "an implicit main returning a typed Result reports its failure" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
