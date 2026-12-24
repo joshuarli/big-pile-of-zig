@@ -6984,6 +6984,141 @@ test "a queue starts newly pushed work before a slower sibling finishes" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "a parallel map with one worker shares the script's processes, locks and jobs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // Expected output is the pinned Rust XSH's.
+    for ([_]struct { source: []const u8, stdout: []const u8, status: u8 = 0 }{
+        // What the script started is waited for in the item, by every wait.
+        .{ .source =
+            \\let hs = [spawn run true ?, spawn run true ?, spawn run true ?, spawn run true ?]
+            \\let l = [1] |> par-map(jobs: 2) { |_|
+            \\  print (wait hs[0] is Ok(_))
+            \\  print (wait [hs[1]] is Ok(_))
+            \\  print (process.wait_any([hs[2]]) is Ok(_))
+            \\  process.wait_ready([hs[3]]) is Ok(_)
+            \\} |> collect()
+            \\print (l[0])
+            \\print (wait hs[0] is Ok(_))
+            \\
+        , .stdout = "true\ntrue\ntrue\ntrue\nfalse\n" },
+        // Nested, and with a number of jobs that is only known when it runs.
+        .{ .source =
+            \\let h = spawn run true ?
+            \\let jobs = [1].len()
+            \\let l = [1, 2] |> par-map(jobs:) { |_| ([1] |> par-map { |_| wait h is Ok(_) } |> collect())[0] } |> collect()
+            \\for ok in l { print $ok }
+            \\
+        , .stdout = "true\nfalse\n" },
+        // What an item starts goes on after it, and its message counts it.
+        .{ .source =
+            \\let first = spawn run true ?
+            \\let l = [1] |> par-map(jobs: 2) { |_| spawn run sh -c "sleep 0.1; echo end" ? } |> collect()
+            \\print (process.wait_any(l) is Ok(_))
+            \\match wait l[0] { Ok(_) => { print "no" }, Err(e) => { print (e.message) } }
+            \\print (wait first is Ok(_))
+            \\
+        , .stdout = "end\ntrue\nprocess handle 2 is no longer live\ntrue\n" },
+        .{ .source =
+            \\proc start() [process, error] -> Result[ProcessHandle] {
+            \\  let l = [1] |> par-map(jobs: 2) { |_|
+            \\    let h = spawn run sh -c "sleep 0.1; echo end" ?
+            \\    h
+            \\  } |> collect()
+            \\  l[0]
+            \\}
+            \\let h = start()?
+            \\print (wait h is Ok(_))
+            \\
+        , .stdout = "end\ntrue\n" },
+        // What it doesn't give back ends with it.
+        .{ .source =
+            \\let l = [1] |> par-map(jobs: 2) { |_|
+            \\  let h = spawn run sh -c "sleep 0.2; echo no" ?
+            \\  h.pid > 0
+            \\} |> collect()
+            \\time.sleep(300ms)
+            \\print (l[0])
+            \\
+        , .stdout = "true\n" },
+        // A lock stays held until the script gives it up.
+        .{ .source =
+            \\let l = [1] |> par-map(jobs: 2) { |_| fs.lock(p"held")? } |> collect()
+            \\print (fs.lock(p"held", nonblocking: true) is Ok(_))
+            \\let u = [1] |> par-map(jobs: 2) { |_| fs.lock_identity(l[0]) is Ok(_) and fs.unlock(l[0]) is Ok(_) } |> collect()
+            \\print (u[0])
+            \\print (fs.lock(p"held", nonblocking: true) is Ok(_))
+            \\
+        , .stdout = "false\ntrue\ntrue\n" },
+        .{ .source =
+            \\let job = net.start({method: "GET", url: "http://127.0.0.1:9/"})?
+            \\let l = [1] |> par-map(jobs: 2) { |_| job.cancel() is Ok(_) } |> collect()
+            \\print (l[0])
+            \\print (job.wait() is Ok(_))
+            \\
+        , .stdout = "true\nfalse\n" },
+        // More than one worker has no hold on them.
+        .{ .source =
+            \\let h = spawn run true ?
+            \\let k = fs.lock(p"held")?
+            \\let l = [1, 2] |> par-map(jobs: 2) { |_| wait h is Ok(_) or fs.unlock(k) is Ok(_) } |> collect()
+            \\for ok in l { print $ok }
+            \\print (wait h is Ok(_))
+            \\print (fs.unlock(k) is Ok(_))
+            \\
+        , .stdout = "false\nfalse\ntrue\ntrue\n" },
+        // A stop signal reaches what an item started.
+        .{ .source =
+            \\let pid = process.current_pid()?
+            \\defer { print "d" }
+            \\let l = [1] |> par-map(jobs: 2) { |_| spawn run sh -c r"trap 'echo T; exit 9' TERM; echo up >up; sleep 0.5 & wait" ? } |> collect()
+            \\while ! p"up".exists()? { time.sleep(5ms) }
+            \\let _ = process.kill(pid, signal: "TERM")
+            \\print "no"
+            \\
+        , .stdout = "T\nd\n", .status = 3 },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ case.source, ran.stdout, ran.stderr });
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
+    }
+}
+
+test "a parallel map with one worker uses the test's mocks, and records its calls" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", state.allocator());
+    const outcomes = try runScriptTests(state.allocator(),
+        \\const reply: NetResponse = {
+        \\  status: 299, reason: "OK", bytes: 2, headers: [], url: "http://one.test/", effective_url: "http://one.test/",
+        \\  redirect_count: 0, body: b"ok", truncated: false,
+        \\}
+        \\test mocked { |ctx|
+        \\  let l = [1] |> par-map(jobs: 2) { |_|
+        \\    test.mock(ctx, "net.start", {url: reply.url}, Ok(reply), times: 2)
+        \\    let job = net.start({method: "GET", url: reply.url})?
+        \\    job.wait()?.status
+        \\  } |> collect()
+        \\  assert l == [299]
+        \\  let job = net.start({method: "GET", url: reply.url})?
+        \\  assert job.wait()?.status == 299
+        \\  let calls = test.calls(ctx, "net.start")
+        \\  assert calls.len() == 2
+        \\}
+        \\
+    , root, .fromSeconds(5));
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
 test "parallel queue faults identify the dispatched item" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
