@@ -386,3 +386,7 @@ top guarded; hook; TERM; proc module; defer; end; hold 1
 top guarded; no hook; TERM; defer; end; proc module; signal
 top guarded; hook; TERM; defer; end; proc module; run 1
 top; no hook; TERM; defer silent; exit 0; proc module; call; sleep 300 100
+
+# Random ones that notice a wrong rule of `plant.py` that nothing else here notices
+top; no hook; TERM; job 2; defer; defer silent; status 1; text 0; drop 0
+top guarded; no hook; TERM; print; errdefer; signal; errdefer; try; defer; call; signal; exit 0; run 0

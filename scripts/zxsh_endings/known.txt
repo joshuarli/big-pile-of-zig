@@ -82,3 +82,7 @@ effects/pipeline: body, stop, hook | right 3 [a starts / b starts / c starts / h
 # A spawned command that nothing waits for is told to stop while the hook runs. XSH kills it at the end. Under load
 # it may not come to say so, which is right.
 effects/spawn: body, two stops | right 3 [a starts / b starts / hook / h starts / b stopped / defer / errdefer] | zxsh 3 [a starts / b starts / hook / h starts / a stopped / b stopped / defer / errdefer] or right
+
+# After a stop the script gives up its jobs, and in XSH that ends a command in a job's cleanup. In zxsh the command goes on
+# to its end.
+top; no hook; TERM; job 2; defer; defer silent; status 1; text 0; drop 0 | right 3 [] | zxsh 3 [r6]

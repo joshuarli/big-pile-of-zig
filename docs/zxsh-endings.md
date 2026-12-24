@@ -56,9 +56,9 @@ skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/
   take over an hour on four processors, and `--set "late hook"` runs one of them.
 - `regressions.txt` has the shortest script for each way in which zxsh, or the model itself, once had an ending wrong.
   When you fix an ending, add its line here.
-- `leftovers.txt` has 383 scripts of the set "leftovers". Each has a statement that leaves the model's state as it was,
-  such as a call of `proc unit() { let x = 1 }`, and then something that ends the script. The other sets never go on
-  after such a statement, since they walk states. An interpreter may keep something of it all the same: zxsh once took
+- `leftovers.txt` has 385 scripts, all but two of the set "leftovers". Each has a statement that leaves the model's
+  state as it was, such as a call of `proc unit() { let x = 1 }`, and then something that ends the script. The other
+  sets never go on after such a statement, since they walk states. An interpreter may keep something of it all the same: zxsh once took
   the value that nobody used for that of the whole job, after a stop, and ended with 0.
 - `module.txt` has 246 scripts of the set "module". That set puts a script's work into a function of a module that the
   script loads. The script calls it, or its hook does, or its last cleanup, with up to two signals.
@@ -70,10 +70,10 @@ skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/
   wrong ending in zxsh, showed a gap in the model, or stands for a wait that nothing else runs. The first line has XSH's
   status and the words that it prints.
 - `effects.py` has 160 scripts for what a stop does outside the script. `effects.txt` has XSH's results (section 10).
-- `small.txt` is chosen by `plant.py --choose`, in 40 minutes. It makes 736 wrong models, by leaving out or turning
-  round one condition at a time, and takes scripts that notice. These 1,151 and the 481 of `regressions.txt`, 17 of
-  them the same, notice 650 of the wrong models. The other 86 give the right result for every script of all sets and
-  40,000 random ones: most of them drop a check that another one repeats.
+- `small.txt` is chosen by `plant.py --choose`, in 40 minutes. It makes wrong models, by leaving out or turning
+  round one condition at a time, and takes scripts that notice. The four lists together have 2,244 scripts, and these
+  notice 676 of 774 wrong models. The other 98 give the right result for every script of the sets "leftovers" and
+  "module" and for 40,000 random ones: most of them drop a check that another one repeats.
 
 After a change to the model, run it against XSH with `--full` and with a few seeds, then choose again.
 
