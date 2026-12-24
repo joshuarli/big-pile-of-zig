@@ -3,7 +3,8 @@
 Runs scripts that the model in `zxsh_endings/lifecycle.py` writes, and compares what they print and their exit status
 with the model's. `docs/zxsh-endings.md` has the rules, and how the model was checked against XSH.
 
-    python3 -I scripts/zxsh-endings.py ZXSH                 the small set, what was wrong before, and `cases`
+    python3 -I scripts/zxsh-endings.py ZXSH                 the small set, what was wrong before, `cases` and effects
+    python3 -I scripts/zxsh-endings.py ZXSH --set effects   what stopped scripts leave behind, see `effects.py`
     python3 -I scripts/zxsh-endings.py ZXSH --random 7      5,000 random scripts, the same for the same seed
     python3 -I scripts/zxsh-endings.py ZXSH --full          every set, about 588,000 scripts
     python3 -I scripts/zxsh-endings.py XSH --xsh --full     the model itself, against XSH at the compatibility target
@@ -30,6 +31,7 @@ sys.dont_write_bytecode = True  # an untracked file in the checkout stops the re
 HERE = Path(__file__).resolve().parent / "zxsh_endings"
 sys.path.insert(0, str(HERE))
 
+import effects  # noqa: E402
 import sets  # noqa: E402
 from lifecycle import STOPPED  # noqa: E402
 
@@ -99,15 +101,23 @@ def difference(m, status, words, errors, xsh):
         return "hangs"
     if status == 0 != right:
         return WRONG
-    if "never" in words:
+    if "never" in words or isinstance(m, Effect) and m.more(words):
         return GOES_ON
     return "status" if status != right else "output"
+
+
+def once(options, m, directory):
+    if isinstance(m, Effect):
+        status, seen, errors = effects.run(options.tool, m.text, m.steps, m.chance, directory)
+        return status, seen.split(), errors
+    return run(options.tool, m.source("exit 0") if options.exit and not isinstance(m, Case) else m.source(), directory)
 
 
 def check(options, machines, listed):
     """Yields each machine with its difference, status, words and errors, and the same of all its runs.
 
-    A script that differs runs twice more, since a busy machine can stretch a wait: only the third time counts."""
+    A script that differs runs twice more, since a busy machine can stretch a wait: only the third time counts. But no
+    busy machine makes a stopped script do more outside itself."""
     with tempfile.TemporaryDirectory(prefix="zxsh-endings-") as scratch, \
             concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         numbers = itertools.count()
@@ -116,14 +126,13 @@ def check(options, machines, listed):
             results = []
             for _ in range(3):
                 directory = Path(scratch) / str(next(numbers))
-                source = m.source("exit 0") if options.exit and not isinstance(m, Case) else m.source()
-                status, words, errors = run(options.tool, source, directory)
+                status, words, errors = once(options, m, directory)
                 shutil.rmtree(directory)
                 kind = difference(m, status, words, errors, options.xsh)
                 if kind not in (None, REFUSED, WRONG, GOES_ON) and result(status, words) == listed.get(m.source()):
                     kind = KNOWN
                 results.append((kind, status, words, errors))
-                if kind in (None, REFUSED, KNOWN, "hangs"):
+                if kind in (None, REFUSED, KNOWN, "hangs") or kind == GOES_ON and isinstance(m, Effect):
                     break
             return m, *results[-1], results
 
@@ -149,13 +158,60 @@ class Case:
         return self.text
 
 
+class Effect(Case):
+    """A script of `effects.py`. Its words are what is seen of it from outside, as `effects.txt` has them."""
+
+    def __init__(self, title, source, steps, chance, right):
+        self.file, self.path, self.steps, self.chance = Path(title), [("effects", title)], steps, chance
+        self.text = f"{source}# The runner: {', '.join(steps) or 'only looks'}.\n"
+        self.recorded = "TERM" in steps
+        status, seen = right.split(" | ")
+        self.status, self.out = int(status), seen.split()
+
+    def more(self, words):
+        """Does it do anything that XSH doesn't, or leave more behind? To be told to stop doesn't count."""
+        return {event for event in set(" ".join(words).split(" / ")) - set(" ".join(self.out).split(" / "))
+                if not event.endswith(" stopped")}
+
+
 def name(m):
-    return f"cases/{m.file.name}" if isinstance(m, Case) else sets.name(m)
+    return f"{'effects' if isinstance(m, Effect) else 'cases'}/{m.file.name}" if isinstance(m, Case) else sets.name(m)
 
 
 def cases():
     for file in sorted((HERE / "cases").glob("*.xsh")):
         yield Case(file)
+
+
+def left_behind():
+    right = dict(line.split(" | ", 1) for line in (HERE / "effects.txt").read_text().splitlines())
+    for title, *script in effects.scripts():
+        yield Effect(title, *script, right.pop(title))
+    if right:
+        raise ValueError(f"effects.txt has scripts that effects.py doesn't: {', '.join(right)}")
+
+
+def record(options):
+    """Writes `effects.txt` from what XSH does, if it does the same ten times."""
+    with tempfile.TemporaryDirectory(prefix="zxsh-endings-") as scratch, \
+            concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
+        def ten(script):
+            seen = {effects.run(options.tool, *script[1:], Path(scratch) / f"{number} {script[0]}")[:2]
+                    for number in range(10)}
+            if len(seen) != 1 or None in dict(seen):
+                raise ValueError(f"{script[0]} comes to different ends: {seen}")
+            return f"{script[0]} | {' | '.join(map(str, *seen))}\n"
+
+        (HERE / "effects.txt").write_text("".join(list(pool.map(ten, effects.scripts()))))
+
+
+def named(script):
+    for kind in (cases, left_behind):
+        if script.startswith(("cases/", "effects/")):
+            for m in kind():
+                if name(m) == script:
+                    return m
+    return sets.named(script)
 
 
 def result(status, words):
@@ -168,9 +224,10 @@ def known():
     for line in (HERE / "known.txt").read_text().splitlines():
         if line and not line.startswith("#"):
             script, right, here = line.split(" | ")
-            m = Case(HERE / script) if script.startswith("cases/") else sets.named(script)
+            m = named(script)
             left_out = set(m.out) - set(here.split("[")[-1].rstrip("]").split())
             wrong = here.startswith("zxsh 0") and (expected(m, xsh=False) != 0 or left_out)
+            wrong = wrong or isinstance(m, Effect) and "[" in here and m.more(here.split("[")[1].rstrip("]").split())
             if right != f"right {result(expected(m, xsh=False), m.out)}" or wrong or "never" in here:
                 raise ValueError(f"known.txt can't list this: {line}")
             listed[m.source()] = REFUSED if here == "zxsh refuses" else here.removeprefix("zxsh ")
@@ -197,39 +254,47 @@ def main():
     parser.add_argument("--xsh", action="store_true", help="the tool is XSH itself")
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--full", action="store_true")
-    which.add_argument("--set", metavar="NAME", choices=[*sets.SETS, "shapes", "spellings"], help="one set of --full")
+    which.add_argument("--set", metavar="NAME", choices=[*sets.SETS, "shapes", "spellings", "effects"],
+                       help="one set of --full")
     which.add_argument("--random", metavar="SEED", type=int, help="random scripts, the same for the same seed")
     parser.add_argument("--exit", action="store_true", help='`exit 0`, not `print "never"`, where XSH never comes')
     parser.add_argument("--count", type=int, default=5000, help="how many of them")
     which.add_argument("--path")
     parser.add_argument("--jobs", type=int, default=4 * (os.cpu_count() or 1), help="scripts at once; most of them wait")
+    parser.add_argument("--record", action="store_true", help="with --xsh: write effects.txt")
+    parser.add_argument("--times", type=int, default=1, help="run each script so many times")
     options = parser.parse_args()
+    if options.record:
+        return record(options) if options.xsh else parser.error("--record needs --xsh")
 
     if options.path:
-        m = sets.named(options.path)
+        m = named(options.path)
         with tempfile.TemporaryDirectory() as scratch:
-            source = m.source("exit 0") if options.exit else m.source()
-            status, words, errors = run(options.tool, source, Path(scratch) / "one")
-        print(source, f"right: {expected(m, options.xsh)} {' '.join(m.out)}", f"tool:  {status} {' '.join(words)}", errors,
-              sep="\n")
+            status, words, errors = once(options, m, Path(scratch) / "one")
+        print(m.source("exit 0") if options.exit and not isinstance(m, Case) else m.source(),
+              f"right: {expected(m, options.xsh)} {' '.join(m.out)}", f"tool:  {status} {' '.join(words)}", errors, sep="\n")
         return difference(m, status, words, errors, options.xsh) not in (None, REFUSED)
 
     small = not (options.xsh or options.full or options.set) and options.random is None
-    listed, sometimes = {} if options.xsh else known(), []
+    listed, met, sometimes = {} if options.xsh else known(), set(), []
     start, counts, refusals, found = time.monotonic(), collections.Counter(), collections.Counter(), []
     if options.random is not None:
         machines = sets.random_machines(options.random, options.count)
+    elif options.set == "effects":
+        machines = left_behind()
     elif options.set:
         machines = sets.machines([options.set])
     else:
-        machines = itertools.chain(cases(), sets.machines() if options.full else sets.small())
+        machines = itertools.chain(cases(), left_behind(), sets.machines() if options.full else sets.small())
+    machines = (m for m in machines for _ in range(options.times))
     for m, kind, status, words, errors, runs in check(options, machines, listed):
         counts.update(["scripts", kind, "signal" if m.recorded else "quiet"])
         if status == 0 and not isinstance(m, Case):
             counts["way", m.table[1]] += 1
         if kind == REFUSED:
             refusals[refusal(errors, options.xsh)] += 1
-        here = listed.pop(m.source(), None)
+        here = listed.get(m.source())
+        met.add(m.source())
         if small and (here == REFUSED) != (kind == REFUSED) or here and kind is None:
             print(f"known.txt is out of date, this is now {kind or 'right'}: {name(m)}", flush=True)
             counts["stale"] += 1
@@ -244,8 +309,8 @@ def main():
         if counts["hangs"] == HANGS:
             print("too many scripts hang, the rest is left out", flush=True)
             break
-    if small and listed:
-        print(f"known.txt has {len(listed)} scripts that aren't in the small set", flush=True)
+    if small and (absent := listed.keys() - met):
+        print(f"known.txt has {len(absent)} scripts that aren't in the small set", flush=True)
         counts["stale"] += 1
     for group in grouped(found):
         m, kind, status, words = group[0]

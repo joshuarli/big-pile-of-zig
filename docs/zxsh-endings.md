@@ -10,12 +10,21 @@ script prints and how it exits. Where the text or the model differs from XSH, XS
 ## Checking zxsh
 
 ```sh
-./zig build zxsh-endings                                       # what every pull request runs, in 15 seconds
+./zig build zxsh-endings                                       # what every pull request runs, in about a minute
 ./zig build zxsh-endings -Doptimize=ReleaseSafe -- --full      # every set
+python3 -I scripts/zxsh-endings.py "$ZXSH"                     # the same for a zxsh that is built already
+python3 -I scripts/zxsh-endings.py "$ZXSH" --set effects       # only what stopped scripts leave behind
 python3 -I scripts/zxsh-endings.py "$ZXSH" --random 7          # 5,000 random scripts, the same for the same seed
 python3 -I scripts/zxsh-endings.py "$XSH" --xsh --full         # the model against XSH at the target
 python3 -I scripts/zxsh_endings/plant.py                       # what the small set would miss
 ```
+
+The first two are the check for a release: they run every kept script and the effects, and exit with 0 only if zxsh does
+what is expected in each of them.
+
+**What the check can't see:** two things within 80 ms of each other, such as a signal and the end of a time limit, or
+two signals. Which comes first is chance there, in XSH too, so the scripts leave it out. More random scripts wouldn't
+change that. `effects.py` orders its events by handshakes instead, and so has no such limit for the points it reaches.
 
 `$XSH` is XSH at the compatibility target, as `zxsh-parity` builds it (docs/commands.md). A difference is printed with
 the shortest script that shows it, and an exit status of 0 where XSH can't give 0 comes first. A script counts as
@@ -45,6 +54,7 @@ skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/
 - `cases/` has programs that the model can't write, such as comprehensions, work lists or `cli main`. Each once had a
   wrong ending in zxsh, showed a gap in the model, or stands for a wait that nothing else runs. The first line has XSH's
   status and the words that it prints.
+- `effects.py` has 154 scripts for what a stop does outside the script. `effects.txt` has XSH's results (section 10).
 - `small.txt` is chosen by `plant.py --choose`, in 40 minutes. It makes 736 wrong models, by leaving out or turning
   round one condition at a time, and takes scripts that notice. These 1,151 and the 478 of `regressions.txt`, 17 of
   them the same, notice 650 of the wrong models. The other 86 give the right result for every script of all sets and
@@ -246,7 +256,54 @@ hook fails (5535-5581), and the top level takes a status only if there is one (6
 **zxsh keeps 3 there, on purpose**, as decided on 23 December 2026. It is the one difference from XSH: the check
 expects 3 on these paths and XSH's own result on all others. The shortest ones are at the end of `regressions.txt`.
 
-## 10. Not covered
+## 10. What a stop does outside the script
+
+The model knows only what a script prints and its status. `effects.py` looks from outside: which commands start, are
+told to stop (TERM) and end, in which order, which files they and the script write, and what is left when the script has
+ended: child processes, locks, temporary directories. Its scripts cross eight kinds of work with sixteen places.
+
+| Work | Place | Event |
+|---|---|---|
+| a command, one with a child, one that ignores TERM | the body | a stop, with a hook or without |
+| a pipeline of three | a `defer`, before a stop and after one | a second stop |
+| a spawned command, waited for or not | the hook | a hook with `exit 5` |
+| a map of three items on two threads, and of two on one | | a time limit |
+
+Another 26 hold a lock or a temporary directory, write files one after the other, clean up in a job, or are stopped just
+as a command, a pipeline, a map or a child is about to start. XSH does this:
+
+- A command that a stop or a time limit ends is told so, together with its children, and killed if it is still there
+  150 ms later. The script's cleanup starts only after that. All commands of a pipeline are told.
+- The hook runs first, and the interrupted command is told when the hook ends, or 150 ms after it began. The jobs of a
+  map on threads are told while the hook runs. What the hook starts isn't told of the first stop.
+- A second stop kills everything at once. Cleanup goes on, but each command in it is killed too.
+- After a stop that ends a wait nothing more starts: no later command of a pipeline, no further item of a map, no file
+  for them. In cleanup that outlives the stop everything starts as usual.
+- A hook with `exit 5` in a `defer` runs after the command there has ended, but beside a map on threads, whose jobs are
+  then stopped.
+- A lock and a temporary directory are there until their own scope's cleanup has run, and gone afterwards.
+- When the script has ended, none of its children runs. Only a detached one does.
+
+Nothing there is ordered by sleeping. Each command says in a FIFO when it starts and ends, and waits for a word before
+it ends. The runner sends a signal only when it has heard of everything that should run and the system shows the script and
+all its commands asleep, so in their waits. Then XSH does the same in every run, also on an overloaded machine: 154
+scripts gave one result each, ten times. `--xsh --record` does that and writes `effects.txt`. The one pause, 0.2 seconds
+before a command in cleanup may end, gives zxsh time to stop it wrongly. It can hide a mistake but not make one up.
+
+Whatever zxsh starts, writes or leaves behind beyond what XSH does counts as going on after the stop. One run of it is
+enough, and `known.txt` can't list it.
+
+What no handshake reaches, so that nothing checks it:
+
+- a second signal before the first is recorded, and a signal between the starts of two commands of a pipeline: only one
+  while the words of the pipeline's first command are worked out is checked;
+- a signal between `spawn` and the `wait` after it, or between two statements;
+- whether a job on threads still runs its `defer`s when it is stopped: in XSH that is chance;
+- whether a command that is killed has just come to start or to hear of the stop. Such words are left out;
+- how long anything takes. That 150 ms pass is seen only from the order;
+- a child that moves to a session of its own, and network connections.
+
+## 11. Not covered
 
 - More than one round of a loop, more than two attempts of a `retry`, a producer that yields twice.
 - A signal that a job of a parallel map sends with `process.kill`, and one that arrives between two of its statements:
@@ -255,11 +312,11 @@ expects 3 on these paths and XSH's own result on all others. The shortest ones a
   ways. Of the network waits only `accept` and `recv` are run.
 - A command that waits for a FIFO to open: XSH itself waits there for good, in cleanup and with `run.status`.
 - Reading standard input in a map on two threads, or when there is input. A signal while a module loads.
-- A hook's own `pre_cancel` time, and what a stopped command leaves behind.
+- A hook's own `pre_cancel` time.
 - A `within` as a statement in a `try` or `retry` of a function: XSH at the target can't compile it.
 - `main` calling itself. Top-level statements beside a `main` other than the leading `defer` and `errdefer`.
 - HUP without a hook, in the model: XSH and zxsh don't catch it, so the scripts of the sets send it only with a hook.
 - Two things within 80 ms of each other, such as a signal and the end of a time limit: which comes first is chance. The
   sets leave such scripts out, and `small.txt` and `regressions.txt` can't name one.
-- Messages on stderr. Only the printed words and the status are compared, and for a map on two threads not in which
-  order the output of its commands and of `print` come.
+- Messages on stderr. Apart from section 10 only the printed words and the status are compared, and for a map on two
+  threads not in which order the output of its commands and of `print` come.
