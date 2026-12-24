@@ -754,6 +754,8 @@ const Relay = struct {
     io: std.Io,
     /// Whether the script's hook passed the signal on while it still ran.
     forwarded: bool = false,
+    /// Whether the child keeps its grace period also after a second signal.
+    patient: bool = false,
     signal: u8 = 0,
     kill_at: std.Io.Clock.Timestamp = undefined,
     killed: bool = false,
@@ -792,7 +794,7 @@ const Relay = struct {
             }
             return;
         }
-        const escalated = shutdown.escalated();
+        const escalated = !self.patient and shutdown.escalated();
         if (self.hook_owner) |machine| if (!escalated) {
             if (machine.inHook()) machine.forwardOverdueHook();
             if (!self.ends_now) if (machine.shutdown_handled or (self.pauses and machine.pendingHook() != null) or machine.finishesWork()) return;
@@ -987,6 +989,9 @@ const ProcessHandle = struct {
     input: ?SpawnInput = null,
     owner: ?*Machine = null,
     hook_owned: bool = false,
+    /// Whether a `wait` was on it. Only then does a hook that is still running
+    /// pass the signal on, and a second signal kill it at once.
+    waited: bool = false,
     /// What the script `argv[1]` that a child ZXSH runs reports.
     observation: ?std.Io.File = null,
     command: []const u8 = "",
@@ -24665,7 +24670,7 @@ const Machine = struct {
             var cursor = if (decided) null else owner.live_handles.first;
             while (cursor) |node| : (cursor = node.next) {
                 const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
-                if (!handle.hook_owned and !handle.detached) handle.relay.forward(handle.child.?.status);
+                if (handle.waited and !handle.hook_owned and !handle.detached) handle.relay.forward(handle.child.?.status);
             }
             cursor = owner.live_process_lines.first;
             while (cursor) |node| : (cursor = node.next) {
@@ -29566,6 +29571,7 @@ const Machine = struct {
                 self.releaseDetached(handle);
                 continue;
             }
+            handle.relay.patient = !handle.waited;
             Relay.relay(&handle.relay, handle.child.?.status);
         }
         while (owner.live_handles.first) |node| {
@@ -29707,6 +29713,7 @@ const Machine = struct {
     fn waitHandle(self: *Machine, handle: *ProcessHandle, span: u32) (Error || error{ Failed, WithinExpired })!?Slot {
         const io = self.host.io;
         const child = &handle.child.?;
+        handle.waited = true;
         defer if (handle.child == null) self.forgetResource(.{ .process_handle = handle });
         errdefer self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
         const term = while (true) {
@@ -31628,6 +31635,7 @@ const Machine = struct {
             .relay = .{ .io = self.host.io },
             .deadline = null,
             .owner = self.evaluator(),
+            .waited = true,
         };
         const saved = &self.interrupted_command.?;
         saved.owner.?.live_handles.append(&saved.node);

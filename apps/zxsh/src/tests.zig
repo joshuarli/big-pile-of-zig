@@ -29240,7 +29240,37 @@ test "a command that got the signal early keeps running until the hook has ended
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "hook.xsh" }, .cwd = .{ .dir = tmp.dir } });
         errdefer std.debug.print("{s}\nstderr: {s}\n", .{ command, ran.stderr });
         try testing.expectEqualStrings("true\n", ran.stdout);
+        // On a busy machine the signal can come before the stream is first read.
+        // The loop then never starts, in XSH too.
+        if (status == 3 and std.meta.eql(ran.term, .{ .exited = 7 })) continue;
         try testing.expectEqual(std.process.Child.Term{ .exited = status }, ran.term);
+    }
+}
+
+test "a background command that nothing waits for gets the signal once, after the hook" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for ([_][]const u8{ "time.sleep(10s)?", "let _ = process.wait_timeout([child], 300ms)" }) |statement| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "hook.xsh", .data = try std.mem.concat(arena, u8, &.{
+            \\on USR1 --pre-cancel=0ms [fs, process, time, error, io] {
+            \\  time.sleep(300ms)?
+            \\  print (p"got".read_text()?.lines() |> count())
+            \\}
+            \\let text = r": > got; trap 'echo x >> got' USR1; kill -USR1 $PPID; while :; do sleep 0.02; done"
+            \\let child = spawn run sh -c $text?
+            \\
+            , statement, "\n",
+        }) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "hook.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstderr: {s}\n", .{ statement, ran.stderr });
+        try testing.expectEqualStrings("0\n", ran.stdout);
+        const got = try tmp.dir.readFileAlloc(testing.io, "got", arena, .limited(64));
+        // None if the command had no time to run before its grace period ended.
+        try testing.expect(std.mem.count(u8, got, "x") <= 1);
     }
 }
 
