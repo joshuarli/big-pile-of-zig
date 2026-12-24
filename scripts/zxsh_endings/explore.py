@@ -8,6 +8,8 @@ CORE = [("print",), ("signal",), ("run", 0), ("run", 1), ("proc",), ("block",), 
         ("fail",), ("fault",), ("exit", 0), ("exit", 5), ("return",), ("end",)]
 MORE = [("run", 2), ("signal", "INT"), ("return_err",), ("value", 7), ("value", 300)]
 WAITS = [("pipe", 0), ("pipe", 1), ("wait", 0), ("wait", 1), ("wait", 2), ("spawn",)]
+# Not in the walks: a call and a silent action don't change the state, and what a statement gave isn't part of it.
+EXTRA = [("call",), ("tell",), ("defer", "silent")]
 JOBS = [("job", 1), ("job", 2)]
 # A wait in the middle of an expression, and waits for something other than a command.
 MIDST = [(op, signals) for op in ("ask", "look", "if_err", "text", "status", "drop", "piped") for signals in (0, 1, 2)]
@@ -30,6 +32,8 @@ def allowed(m, event, scopes, actions):
                 if k in ("hook", "proc", "main", "script", "job") or k == "producer" and inner != "body"]
         if text[-1] == "hook":
             return False
+    if op == "tell":
+        return None not in (top.last, top.told)
     if op == "job":
         return (event[1] == 1 or "within" not in kinds) and "job" not in kinds and "item" not in kinds
     if op == "value":
@@ -43,6 +47,8 @@ def allowed(m, event, scopes, actions):
         return kinds.count("within") < 2
     if op == "retry" and len(event) > 1 and m.recorded == 2:
         return False
+    if event == ("proc", "module") and any(s.loaded for s in m.stack):
+        return False  # one module is enough
     if op in OPENS or op == "look" and (event[1] == 0 or m.recorded < 2 and not (event[1] == 2 and m.signal == "HUP")):
         return sum(k in OPENS and k != "within" for k in kinds) < scopes
     if op in ("defer", "errdefer"):
@@ -78,11 +84,13 @@ def complete(m):
     return m
 
 
-def walk(config, depth, scopes=2, actions=2, events=CORE):
+def walk(config, depth, scopes=2, actions=2, events=CORE, begin=()):
     """Breadth first over states: yields each new state's shortest path with one more event, and the
-    machine after it."""
+    machine after it. begin: the events that every path begins with."""
     start = Machine(**config)
-    seen, queue = {start.key()}, collections.deque([((), start)])
+    for event in begin:
+        start.step(event)
+    seen, queue = {start.key()}, collections.deque([(tuple(begin), start)])
     while queue:
         path, base = queue.popleft()
         for event in events:
@@ -91,7 +99,7 @@ def walk(config, depth, scopes=2, actions=2, events=CORE):
             m = copy.deepcopy(base)
             m.step(event)
             new = (*path, event)
-            if m.status is None and len(new) < depth and m.key() not in seen:
+            if m.status is None and len(new) - len(begin) < depth and m.key() not in seen:
                 seen.add(m.key())
                 queue.append((new, copy.deepcopy(m)))
             if not m.tight:

@@ -33,10 +33,12 @@ sys.path.insert(0, str(HERE))
 
 import effects  # noqa: E402
 import sets  # noqa: E402
+import stuck  # noqa: E402
 from lifecycle import STOPPED  # noqa: E402
 
 LIMIT = 20  # seconds for one script
-HANGS = 20  # and no more after this many that took longer
+TOO_MANY = 20  # and no more after this many that took longer
+HANGS = "hangs"
 WRONG = "success where XSH can't"
 GOES_ON = "goes on where XSH stops"  # an `exit 0` in the place of the `print "never"` could be a wrong success
 REFUSED = "refused"
@@ -64,15 +66,16 @@ def run(tool, source, directory):
     child = os.posix_spawn("/bin/sh", ["sh", "-c", start, "sh", str(directory), tool],
                            {"PATH": "/usr/bin:/bin", "HOME": str(directory)}, setsid=True,
                            setsigdef=[signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGPIPE, signal.SIGXFSZ])
-    end = time.monotonic() + LIMIT
+    end, where = time.monotonic() + LIMIT, ""
     while (done := os.waitpid(child, os.WNOHANG)) == (0, 0):
         if time.monotonic() > end:
+            where = stuck.trace(child)
             os.killpg(child, signal.SIGKILL)
             os.waitpid(child, 0)
             break
         time.sleep(0.002)
     out, errors = ((directory / name).read_text(errors="replace") for name in ("out", "err"))
-    return os.waitstatus_to_exitcode(done[1]) if done[0] else None, out.split(), errors
+    return os.waitstatus_to_exitcode(done[1]) if done[0] else None, out.split(), errors + where
 
 
 def refusal(errors, xsh=False):
@@ -98,7 +101,7 @@ def difference(m, status, words, errors, xsh):
     if status == right and same:
         return None
     if status is None:
-        return "hangs"
+        return HANGS
     if status == 0 != right:
         return WRONG
     if "never" in words or isinstance(m, Effect) and m.more(words):
@@ -132,7 +135,7 @@ def check(options, machines, listed):
                 if kind not in (None, REFUSED, WRONG, GOES_ON) and result(status, words) == listed.get(m.source()):
                     kind = KNOWN
                 results.append((kind, status, words, errors))
-                if kind in (None, REFUSED, KNOWN, "hangs") or kind == GOES_ON and isinstance(m, Effect):
+                if kind in (None, REFUSED, KNOWN, HANGS) or kind == GOES_ON and isinstance(m, Effect):
                     break
             return m, *results[-1], results
 
@@ -258,7 +261,7 @@ def main():
     parser.add_argument("--xsh", action="store_true", help="the tool is XSH itself")
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--full", action="store_true")
-    which.add_argument("--set", metavar="NAME", choices=[*sets.SETS, "shapes", "spellings", "effects"],
+    which.add_argument("--set", metavar="NAME", choices=[*sets.SETS, "shapes", "spellings", "leftovers", "module", "effects"],
                        help="one set of --full")
     which.add_argument("--random", metavar="SEED", type=int, help="random scripts, the same for the same seed")
     parser.add_argument("--exit", action="store_true", help='`exit 0`, not `print "never"`, where XSH never comes')
@@ -304,13 +307,15 @@ def main():
             counts["stale"] += 1
         if kind not in (None, REFUSED, KNOWN):
             found.append((m, kind, status, words))
-            if len(found) <= 20:
+            if kind == HANGS:
+                print(f"hangs, after {result(status, words)}: {name(m)}\n{errors}", flush=True)
+            elif len(found) <= 20:
                 print(f"{kind}: {name(m)}", flush=True)
         elif runs[0][0] != kind:
             print(f"only at first, {runs[0][0]}, {result(*runs[0][1:3])}: {name(m)}", flush=True)
         if kind != WRONG and any(run[0] == WRONG for run in runs):
             sometimes.append(name(m))
-        if counts["hangs"] == HANGS:
+        if counts[HANGS] == TOO_MANY:
             print("too many scripts hang, the rest is left out", flush=True)
             break
     if small and (absent := listed.keys() - met):
@@ -322,7 +327,7 @@ def main():
               f"    right is {expected(m, options.xsh)} [{' '.join(m.out)}], here {status} [{' '.join(words)}]")
     print("", *(f"refused {number}: {message}" for message, number in refusals.most_common()), sep="\n")
     print(f"{counts['scripts']} scripts, {counts['signal']} of them with a signal, in {time.monotonic() - start:.0f} s: "
-          f"{len(found)} differ, {counts[WRONG]} report success where XSH can't, {counts[GOES_ON]} go on where XSH stops, "
+          f"{counts[HANGS]} hang, {len(found) - counts[HANGS]} differ, {counts[WRONG]} report success where XSH can't, {counts[GOES_ON]} go on where XSH stops, "
           f"{counts[REFUSED]} refused, {counts[KNOWN]} known")
     print("0 comes from " + ", ".join(f"{what} {counts['way', way]}" for way, what in WAYS.items()))
     if sometimes:

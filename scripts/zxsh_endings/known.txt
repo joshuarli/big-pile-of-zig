@@ -2,6 +2,22 @@
 # They pass only with exactly this result, or with the right one where the line ends in "or right". A wrong 0 can't be
 # listed. Take a line out once zxsh does what is right.
 
+# A function of a loaded module doesn't see that the script is in its last cleanup, or what its hook decided. A stop
+# cuts that cleanup short, and an `exit` in the function gives 3.
+main guarded; hook fail; TERM; proc module; signal | right 3 [hook ge g] | zxsh 3 [hook g]
+top guarded; hook exit 7; TERM; proc module; signal | right 7 [hook ge g] | zxsh 3 [hook ge g]
+top guarded; no hook; TERM; proc module; exit 5 | right 5 [ge g] | zxsh 3 [ge g]
+top guarded; hook; TERM; defer; end; proc module; run 1 | right 0 [d1 r4 hook p5 p7 p9 g] | zxsh 3 [d1 hook ge g]
+top guarded; hook; TERM; proc module; defer; end; hold 1 | right 0 [d2 hook p5 p7 ge g] | zxsh 3 [d2 hook ge g]
+top guarded; no hook; TERM; defer; end; proc module; signal | right 0 [d1 p5 p7 g] | zxsh 3 [d1 ge g]
+top; no hook; TERM; defer silent; exit 0; proc module; call; sleep 300 100 | right 0 [s5 p6 p8] | zxsh 3 []
+
+# Its hook runs only after a deferred action of such a function.
+top guarded; hook; TERM; proc module; defer; end; signal | right 0 [d2 hook p5 p7 ge g] | zxsh 0 [d2 p5 p7 hook ge g]
+
+# A deferred action of such a function that fails crashes zxsh.
+top guarded; no hook; TERM; proc module; defer; end; fail | right 3 [d2 ge g] | zxsh -6 []
+
 # A `retry` in a deferred action is refused.
 main guarded; no hook; TERM; defer; end; retry 300 100; status 1 | right 3 [d1 ge g] | zxsh refuses
 top guarded; no hook; TERM; defer; end; retry 300 100; print | right 0 [d1 p4 p5 p7 g] | zxsh refuses

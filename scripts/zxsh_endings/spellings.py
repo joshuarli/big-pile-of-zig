@@ -33,6 +33,7 @@ SCOPES = {
     "lines": {"bytes": ('for _ in run.stream --bytes sh -c r"echo a; exec sleep 5" {{', ["  break", "}}"])},
     "try": {"value": ("let {name}: Result[Int] = try {{", ["  1", "}}"])},
     "job": {
+        "bare": ("let {name} = [1] |> par-map(jobs: 2) {{ |n|", ["  n", "}} |> collect()"]),
         "map": ("let {name} = [1] |> map {{ |n| if n == 1 {{", ["}}; n }} |> collect()"]),
         "flat": ("let {name} = [1] |> flat-map {{ |n| if n == 1 {{", ["}}; [n] }} |> collect()"]),
         "tee": ("let {name} = [1] |> tee {{ |n| if n == 1 {{", ["}} }} |> collect()"]),
@@ -48,11 +49,26 @@ SCOPES = {
     },
 }
 # How a proc is called.
-CALLS = {"statement": "{name}()", "let": "let _ = {name}()?", "comprehension": "let _ = [{name}()? for _ in [1]]",
+CALLS = {"module": "loaded.{name}()?",  # in a module that the script loads
+         "statement": "{name}()", "let": "let _ = {name}()?", "comprehension": "let _ = [{name}()? for _ in [1]]",
          "list": "let _ = [{name}()?]", "record": "let _ = {{a: {name}()?}}",
          "both": "let _ = [1, 2].len() == 2 and [{name}()?].len() == 1"}
 # Those whose block is an expression, as that of a `try` is.
 VALUES = {"cd", "env", "tempdir", "ctx", "if_value", "match_value", "cd_value", "env_value", "ctx_value", "value"}
+
+
+# Functions that a `call` calls. All but one do nothing that shows, and most procs have no `?` and give nothing back.
+FUNCTIONS = {
+    "outer": "proc outer() { unit(); unit() }",
+    "unit": "proc unit() { let x = 1 }",
+    "early": "proc early() { return }",
+    "shown": "proc shown(text: Str) { print $text }",
+    "number": "proc number() -> Int { 7 }",
+    "maybe": "proc maybe() -> Result[Unit] { let x = 1; Ok() }",
+    "failed": 'proc failed() -> Result[Int, E] { Err(E.Bad(m: "q")) }',
+    "twice": "pure twice(n: Int) -> Int { n * 2 }",
+    "same": "pure same(x) { x }",
+}
 
 
 def two(step):
@@ -62,6 +78,12 @@ def two(step):
 
 # A statement's lines.
 STATEMENTS = {
+    "call": {"when": ["unit() when true"], "branch": ["if [1].len() == 1 {{ unit() }}"], "early": ["early()"],
+             "outer": ["outer()"], "shown": ['shown("{name}")'], "value": ["let {name} = number()"],
+             "drop": ["let _ = number()"], "result": ["maybe()?"], "err": ["let {name} = failed()"],
+             "pure": ["let {name} = twice(2)"], "arg": ["let {name} = twice(number())"], "same": ["let _ = same(1)"],
+             "let": ["let {name} = 1"], "var": ["var {name} = 1", "{name} += 1"], "text": ['let {name} = "a" + "b"'],
+             "closure": ["let {name} = [1, 2] |> map {{ |n| n * 2 }} |> collect()"]},
     "piped": {"statement": ["run {run} | run cat"]},
     "run": {"plan": ['let {name}p = process.command_argv("sh", ["sh", "-c", {shell}])',
                      "let {name} = process.run({name}p)?"],

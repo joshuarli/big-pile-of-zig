@@ -39,10 +39,11 @@ BLOCKS = ("block", "try", "retry", "within", *LOOPS, "body", "item")  # scopes i
 OPENS = ("proc", "producer", *BLOCKS)
 TARGETS = {RETURN: ("proc", "main"), BREAK: (*LOOPS, "body", "producer"), CONTINUE: (*LOOPS, "body")}
 
-from spellings import CALLS, SCOPES, STATEMENTS, VALUES
+from spellings import CALLS, FUNCTIONS, SCOPES, STATEMENTS, VALUES
 
 Step = namedtuple("Step", "op args name body", defaults=((), None, None))
 END = Step("end")
+MODULE = "loaded.xsh"
 
 
 def is_exit(cause):
@@ -60,6 +61,15 @@ def is_broken(cause):
 def is_error(cause):
     """Whether a scope left this way runs its `errdefer` actions."""
     return cause is not None and cause not in JUMPS and cause != ("exit", 0)
+
+
+def with_functions(lines):
+    """The text of a file with those of FUNCTIONS that it calls."""
+    text = "\n".join(lines) + "\n"
+    for function, line in FUNCTIONS.items():  # each stands after those that use it
+        if re.search(rf"\b{function}\(", text):
+            text = f"{line}\n{text}"
+    return text
 
 
 def unfinished(lines):
@@ -87,6 +97,10 @@ class Scope:
         self.bare = False        # a `within` as a statement: its timeout is an error there, not a value
         self.value = False       # its block is an expression
         self.then = then         # a hook's: the step that the signal interrupted
+        self.loaded = False      # a function of the module that the script loads
+        self.name = None         # of the variable that gets its value
+        self.last = None         # the variable of the last statement here, if that can be asked for `Ok`
+        self.told = None         # and whether it is one
 
     def key(self, now):
         limit = self.deadline and max(self.deadline - now, 0)
@@ -190,13 +204,19 @@ class Machine:
         self.path.append(event)
         self.world.names += 1
         name = f"{COMMAND_NAMES.get(op, op[0])}{self.world.names}"
-        body = [f'print "{name}"'] if op in ("defer", "errdefer") else [[], []] if op == "retry" else []
+        body = [f'print "{name}"'] if op in ("defer", "errdefer") and not args else [[], []] if op == "retry" else []
         word = args.pop() if op in STATEMENTS and args and isinstance(args[-1], str) else None
-        self.write(self.stack[-1].lines, op, args, name, body, word)
+        scope = self.stack[-1]
+        if op == "tell":  # what the statement before has given
+            args.append(scope.last)
+        self.write(scope.lines, op, args, name, body, word)
+        scope.last = name if op in ("pipe", "wait") and word is None else None
         self.start(op, args, name, body, word)
 
     def start(self, op, args, name, body, word=None):
-        self.checkpoint(Step(op, (*args, *[word] * (word is not None and op in ("hold", "fail"))), name, body))
+        if op != "tell":
+            self.stack[-1].told = None
+        self.checkpoint(Step(op, (*args, *[word] * (word is not None and op in ("hold", "fail", "call"))), name, body))
 
     def checkpoint(self, step):
         """The runtime looks at time limits and signals before each statement and at the end of each body."""
@@ -297,6 +317,11 @@ class Machine:
             self.printed.append(name)
             if args:
                 return self.checkpoint(args[0])
+        elif op == "tell":
+            self.printed.append("true" if scope.told else "false")
+        elif op == "call":
+            if args == ("shown",):
+                self.printed.append(name)
         elif op == "signal":
             self.record(args[0] if args else self.signal)
         elif op == "retry" and len(args) > 1:  # its first attempt starts a command that sends the signal, and fails
@@ -305,6 +330,8 @@ class Machine:
         elif op in OPENS:
             scope.again = scope.again or op == "body"
             self.stack.append(Scope(op, body, deadline=self.world.now + args[0] if op == "within" else None))
+            self.stack[-1].loaded = op == "proc" and "module" in args
+            self.stack[-1].name = name if op in ("try", "within") and args[-1:] not in (("bare",), ("value",)) else None
             self.stack[-1].bare = "bare" in args
             self.stack[-1].value = bool(args) and args[-1] in VALUES
             if op == "retry":
@@ -312,7 +339,7 @@ class Machine:
                 self.attempt()
             return
         elif op in ("defer", "errdefer"):
-            scope.actions.append((op == "errdefer", name, body, None))
+            scope.actions.append((op == "errdefer", None if args else name, body, None))
         elif op == "job":
             if args[0] == 1:  # it runs on the script's own thread
                 self.stack += [Scope("item", body), Scope("block", body)]
@@ -416,13 +443,14 @@ class Machine:
             if self.advance(until, signals):
                 if kind not in QUIET:
                     (self.script or self).printed.append(name)  # a command writes its output itself
+                self.stack[-1].told = True
                 return self.go_on(kind, body)
 
     def go_on(self, kind, body):
         """The script has the value of the wait. An `if` around it goes into its block with that."""
         if kind == "look":
             self.stack.append(Scope("block", body))
-        elif kind in ("if_err", "drop"):  # a pipeline that was ended has a status, too: it isn't an `Err`
+        elif kind in ("if_err", "drop"):
             self.checkpoint(Step("branch"))
         else:
             self.next_statement()
@@ -434,6 +462,7 @@ class Machine:
                 and (self.stopping() or self.world.recorded == 2 and self.handled):
             self.leave(self.stop())
         elif kind in ("status", "drop", "pipe", "wait", "look", "if_err"):
+            self.stack[-1].told = kind != "wait"  # a pipeline that was ended has a status, too: it isn't an `Err`
             self.go_on(kind, body)
         else:
             self.rearm()
@@ -548,6 +577,8 @@ class Machine:
             only_on_error, name, lines, rest = scope.actions.pop()
             if scope.with_error or not only_on_error:
                 self.stack.append(Scope("action", lines))
+                if name is None:  # it begins with the next event
+                    return
                 self.checkpoint(Step("print", (rest,) if rest else (), name))
                 return
         self.stack.pop()
@@ -617,6 +648,8 @@ class Machine:
         elif cause == ("timeout", len(self.stack)):  # the `within` was a statement, so its `Err` is a failure there
             self.fail(FAIL, tried=True)
         elif cause is None:
+            if scope.name:
+                self.stack[-1].last, self.stack[-1].told = scope.name, passes is None and scope.failure is None
             if self.stack[-1].kind == "script" and kind in ("block", "producer", *LOOPS) \
                     and not scope.value and self.stopping():
                 self.service()
@@ -676,6 +709,8 @@ class Machine:
                                              late=later[0] if later else "", number=args and args[0]) for line in other])
         lines.append({
             "print": [f'print "{name}"'],
+            "call": ["unit()"],
+            "tell": [f"print ({args and args[0]} is Ok(_))"],
             "signal": [f'process.kill(process.current_pid()?, signal: "{args[0] if args else self.signal}")?'],
             "run": [command],
             "pipe": [f"let {name} = {command} | run cat"],
@@ -710,7 +745,8 @@ class Machine:
     def source(self, never='print "never"'):
         """The script. never: the statement that stands where the model never comes, outside jobs."""
         effects = "[process, fs, error, io, time, net]"
-        callables = []
+        callables, exports, helpers = [], [], []  # the last two in a module that the script loads
+        here = callables
 
         def render(lines, depth, in_job=False):
             pad = "  " * depth
@@ -738,12 +774,15 @@ class Machine:
 
         def nested(op, args, name, body, in_job):
             if op == "proc":
-                callables.append((f"proc {name}() -> Result[Unit] {{", body, "Ok()"))
+                if "module" in args:
+                    exports.append((f"export proc {name}() {effects} -> Result[Unit, Error] {{", body, "Ok()"))
+                else:
+                    here.append((f"proc {name}() -> Result[Unit] {{", body, "Ok()"))
                 return [CALLS.get(args[-1] if args and isinstance(args[-1], str) else None, "{name}()?").format(name=name)]
             if op == "body":
                 return ["yield 1"]
             if op == "producer":
-                callables.append((f"stream {name}() {effects} -> Stream[Int] {{", body, "if false { yield 1 }"))
+                here.append((f"stream {name}() {effects} -> Stream[Int] {{", body, "if false { yield 1 }"))
                 body = next((line[3] for line in body if isinstance(line, tuple) and line[0] == "body"), [])
             if op == "retry":
                 return [f"var {name} = 0", f"let {name}r: Result[Unit] = retry [{[*args, 1][0]}ms] {{", f"  {name} += 1",
@@ -772,4 +811,14 @@ class Machine:
         head = ["error E = Bad(m: Str)"]
         for start, body, last in callables:  # grows while it is rendered
             head += [start, *render(body, 1), "  " + last, "}"]
-        return "\n".join(head + text) + "\n"
+        if not exports:
+            return with_functions(head + text)
+        module, signatures, here = ["error E = Bad(m: Str)"], [], helpers
+        for start, body, last in exports:
+            signatures.append("  " + start.removesuffix(" {"))
+            module += ["## One of the script's functions.", start, *render(body, 1), "  " + last, "}"]
+        for start, body, last in helpers:
+            module += [start, *render(body, 1), "  " + last, "}"]
+        load = ["type Loaded = module {", *signatures, "}", f'let loaded = module.load(p"{MODULE}")?.require(Loaded)?']
+        return "".join([with_functions(load + head + text), f"### FILE {MODULE}\n##! What the script loads.\n",
+                        with_functions(module)])

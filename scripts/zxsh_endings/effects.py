@@ -14,6 +14,8 @@ import select
 import signal
 import time
 
+import stuck
+
 HERE = Path(__file__).resolve().parent
 LIMIT = 15  # seconds for one script; the time limits in the scripts take 1
 QUIET = 0.2  # how long a script that must go on is watched for doing something else
@@ -303,6 +305,7 @@ def run(tool, source, steps, chance, directory):
             missed = step
             break
     hangs = not reach(lambda: False) and time.monotonic() > end
+    where = stuck.trace(child) if hangs else ""
     if hangs:
         os.kill(child, signal.SIGKILL)
     status = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
@@ -336,4 +339,4 @@ def run(tool, source, steps, chance, directory):
             seen.append(f"FILE {path.name}: {' '.join(path.read_text().split())}")
     for pipe in pipes.values():
         os.close(pipe)
-    return None if hangs else status, " / ".join(seen), (directory / "err").read_text(errors="replace")
+    return None if hangs else status, " / ".join(seen), (directory / "err").read_text(errors="replace") + where

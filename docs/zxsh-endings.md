@@ -27,7 +27,9 @@ two signals. Which comes first is chance there, in XSH too, so the scripts leave
 change that. `effects.py` orders its events by handshakes instead, and so has no such limit for the points it reaches.
 
 `$XSH` is XSH at the compatibility target, as `zxsh-parity` builds it (docs/commands.md). A difference is printed with
-the shortest script that shows it, and an exit status of 0 where XSH can't give 0 comes first. A script counts as
+the shortest script that shows it, and an exit status of 0 where XSH can't give 0 comes first. A script that is still
+there after 20 seconds hangs, and is reported apart, with its processes and, where there is a gdb, a stack trace of each
+thread. A script counts as
 different if three runs in a row are, since a busy machine can stretch a wait. What differed only at first is printed
 too: under load two equal signals can reach a script as one. `--path` prints one script and runs it.
 
@@ -44,14 +46,21 @@ shows if zxsh goes on. With `--exit` it is an `exit 0`, which would make that a 
 skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/zxsh_endings`:
 
 - `sets.py` walks the model breadth first: every state it reaches within a set's limits, crossed with every event.
-  Those are 587,563 scripts, 436,963 of them with a signal. XSH agreed with the model on each of them on 24 December
-  2026, and on 5,000 random ones for each of the seeds 11, 12 and 13. All sets take an hour on four processors, and
-  `--set "late hook"` runs one of them.
+  Those are 699,793 scripts, 517,511 of them with a signal. XSH agreed with the model on each of them on 24 December
+  2026, and on 5,000 random ones for each of the seeds 11, 12 and 13, but for 4 of these that it can't compile. All sets
+  take over an hour on four processors, and `--set "late hook"` runs one of them.
 - `regressions.txt` has the shortest script for each way in which zxsh, or the model itself, once had an ending wrong.
   When you fix an ending, add its line here.
+- `leftovers.txt` has 383 scripts of the set "leftovers". Each has a statement that leaves the model's state as it was,
+  such as a call of `proc unit() { let x = 1 }`, and then something that ends the script. The other sets never go on
+  after such a statement, since they walk states. An interpreter may keep something of it all the same: zxsh once took
+  the value that nobody used for that of the whole job, after a stop, and ended with 0.
+- The set "module" puts a script's work into a function of a module that the script loads. The script calls it, or its
+  hook does, or its last cleanup, with up to two signals: 41,213 scripts.
 - `spellings.py` has other ways to write the model's statements, such as `cd` or `match` for a block, `recv` or
   `poll_fds` for a sleep, or a second step in the same `let`. The set "spellings" and the random scripts use them, and
-  the last word of an event names one: `block cd`.
+  the last word of an event names one: `block cd`. It also has the functions that a `call` calls. `proc module` is a
+  function of a module that the script loads.
 - `cases/` has programs that the model can't write, such as comprehensions, work lists or `cli main`. Each once had a
   wrong ending in zxsh, showed a gap in the model, or stands for a wait that nothing else runs. The first line has XSH's
   status and the words that it prints.
@@ -319,6 +328,8 @@ What no handshake reaches, so that nothing checks it:
 - `main` calling itself. Top-level statements beside a `main` other than the leading `defer` and `errdefer`.
 - HUP without a hook, in the model: XSH and zxsh don't catch it, so the scripts of the sets send it only with a hook.
 - Two things within 80 ms of each other, such as a signal and the end of a time limit: which comes first is chance. The
-  sets leave such scripts out, and `small.txt` and `regressions.txt` can't name one.
+  sets leave such scripts out, and the files with their names can't name one.
+- A loaded module that loads another one, and streams, constants or a hook of its own.
+- A `main` that gives nothing or a number back, and functions that call themselves, except in `cases/`.
 - Messages on stderr. Apart from section 10 only the printed words and the status are compared, and for a map on two
   threads not in which order the output of its commands and of `print` come.

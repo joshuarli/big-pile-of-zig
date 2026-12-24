@@ -1,9 +1,10 @@
 """The systematic sets. Each walks every state it can reach within its limits, and crosses each with every event."""
 import hashlib
+import itertools
 from pathlib import Path
 import random
 
-from explore import CORE, JOBS, LIMITS, LOCKS, LOOPS, MIDST, MORE, NATIVE, SLOW, WAITS, allowed, complete, walk
+from explore import CORE, EXTRA, JOBS, LIMITS, LOCKS, LOOPS, MIDST, MORE, NATIVE, SLOW, WAITS, allowed, complete, walk
 from lifecycle import Machine
 from spellings import CALLS, SCOPES, STATEMENTS
 
@@ -45,6 +46,13 @@ SETS = {
 }
 
 
+# The set "module" has these in a function of a module that the script loads: called by the script, in the hook, and in
+# the last cleanup.
+MODULE = [("signal",), ("run", 1), ("pipe", 1), ("sleep", 300, 100), ("proc",), ("try",), ("defer",), ("errdefer",),
+          ("fail",), ("exit", 0), ("exit", 5), ("end",)]
+IN_MODULE = [[("proc", "module")], [("signal",), ("proc", "module")], [("defer", "silent"), ("exit", 0), ("proc", "module")]]
+
+
 def spelled():
     """An event for each other way to write a statement."""
     first = {"exit": (5,), "sleep": (300, 100), "accept": (300, 100), "stdin": (9000, 100),
@@ -82,6 +90,34 @@ def shapes():
                     yield f"{scope}{action}; block; defer; {way}; signal; {end}"
 
 
+def leftovers():
+    """A statement that leaves the model as it was, and then what ends the script. The walks over states never go on
+    after such a statement, but an interpreter may keep something of it, such as the value of a call."""
+    places = ("", "proc", "proc module", "block", "try", "for", "within 1000", "retry", "producer", "producer; body",
+              "job 1", "job 1 bare", "job 1; proc module", "job 2",  # and in deferred actions:
+              "defer; end", "defer silent; end", "defer silent; exit 0", "defer; end; proc module",
+              "defer silent; exit 0; proc module", "errdefer; fail", "proc; defer; end", "proc module; defer; end",
+              "job 1; defer; end", "job 2; defer silent; end", "signal", "signal; proc")  # the last two are in the hook
+    whole = ("print", "call", *(f"call {word}" for word in STATEMENTS["call"]), "proc; end", "proc; return",
+             "proc let; end", "proc statement; end", "proc; run 0; end", "block; end", "for; end", "for; break",
+             "loop; end", "try; end; tell", "try; fail; tell", "try; proc; fail; tell", "within 1000; end; tell",
+             "within 1000; call; end; tell", "retry; end", "producer; end", "producer; body; end; end",
+             "block; defer; end; end", "job 1; end", "job 1 bare; end", "job 1; call; end", "job 2; end",
+             "job 2; call; end", "run 0", "pipe 0; tell", "wait 0; tell", "text 0", "status 0", "drop 0", "ask 0",
+             "if_err 0", "look 0; end", "hold 0", "lock 0", "spawn", "tell")
+    ways = ("end", "fail", "exit 0", "exit 5", "signal", "signal INT", "run 1", "pipe 1", "pipe 1; tell", "sleep 300 100",
+            "hold 1")
+    other = []
+    for op, *args, word in spelled():
+        if op not in ("call", "exit", "return", "fail", "fault", "sleep", "accept", "stdin"):
+            args = [0 if op in STATEMENTS else 1] * len(args)
+            other.append(" ".join(map(str, (op, *args, word))) + "; end" * (op in SCOPES or op == "proc"))
+    few = ("", "proc", "proc module", "job 1", "job 1 bare", "job 2", "defer; end", "signal")
+    for crossed in ((places, whole, ways), (few, other, ("signal", "run 1", "sleep 300 100"))):
+        for events_in_order in itertools.product(*crossed):
+            yield "; ".join(filter(None, events_in_order))
+
+
 def follow(config, path):
     """The machine after these events, or None if one of them may not stand there."""
     m = Machine(**config)
@@ -111,11 +147,16 @@ def configs(chosen):
 
 def paths(chosen):
     """Yields a configuration, a path and the machine after it."""
-    if chosen == "shapes":
-        for config in GUARDED:
-            for shape in shapes():  # a `break` without a loop, say, makes no script
-                if m := follow(config, events(shape)):
+    if chosen in ("shapes", "leftovers"):
+        for shape in shapes() if chosen == "shapes" else leftovers():
+            for config in GUARDED_JOBS if chosen == "leftovers" and "job 2" in shape else GUARDED:
+                if m := follow(config, events(shape)):  # a `break` without a loop, say, makes no script
                     yield config, events(shape), m
+    elif chosen == "module":
+        for config, begin in itertools.product([*GUARDED, *(c for c in GUARDED_JOBS if c not in GUARDED)], IN_MODULE):
+            if begin[0] != ("signal",) or config["hook"] is True:  # else the function isn't in the hook
+                for path, m in walk(config, 4, 2, 1, MODULE, begin):
+                    yield config, path, m
     elif chosen == "spellings":
         for event in spelled():
             around = [("proc",)] if event[0] == "return" else [("run", 1), ("pipe", 1)]
@@ -131,7 +172,7 @@ def paths(chosen):
                 yield config, path, m
 
 
-def machines(names=(*SETS, "shapes", "spellings")):
+def machines(names=(*SETS, "shapes", "spellings", "leftovers", "module")):
     """The finished machines of the sets, each script once."""
     seen = set()
     for one in names:
@@ -152,7 +193,7 @@ def random_machines(seed, count):
     while count > 0:
         jobs, group = chance.random() < 0.15, chance.choice(groups)
         hook = chance.choice((False, True) if group is not JOBS and not jobs else [c["hook"] for c in JOB_CONFIGS])
-        among = CORE + group + JOBS * jobs
+        among = CORE + EXTRA + group + JOBS * jobs
         config = dict(main=chance.random() < 0.5, hook=hook, guard=chance.random() < 0.5,
                       signal=chance.choice(("TERM", "INT", "HUP")) if hook else "TERM")
         m, path = Machine(**config), []
@@ -171,9 +212,9 @@ def random_machines(seed, count):
 
 def small():
     """What every pull request runs: `small.txt`, a few scripts that tell the model from the wrong ones that `plant.py`
-    makes of it, and `regressions.txt`."""
+    makes of it, `regressions.txt`, and `leftovers.txt`."""
     seen = set()
-    for file in ("small.txt", "regressions.txt"):
+    for file in ("small.txt", "regressions.txt", "leftovers.txt"):
         for line in (Path(__file__).parent / file).read_text().splitlines():
             if line and not line.startswith("#") and (m := named(line)).source() not in seen:
                 seen.add(m.source())

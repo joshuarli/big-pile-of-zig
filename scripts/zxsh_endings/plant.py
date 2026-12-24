@@ -31,7 +31,7 @@ from lifecycle import Machine, unfinished  # noqa: E402
 MODEL = (HERE / "lifecycle.py").read_text()
 # What writes the script and what only compares states isn't a rule.
 NO_RULES = {"__init__", "key", "out", "tight", "recorded", "step", "write", "source", "render", "nested", "spelled_out",
-            "unfinished", "by_table"}
+            "unfinished", "by_table", "with_functions"}
 
 
 def variants(node):
