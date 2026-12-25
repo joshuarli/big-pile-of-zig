@@ -29306,6 +29306,7 @@ test "the first wait of a script leaves it no more open descriptors, and its com
     const arena = state.allocator();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
+    const list = "for f in /proc/$$/fd/*; do case ${f##*/} in [0-9]) ;; *) echo ${f##*/} ;; esac; done";
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "count.xsh", .data =
         \\proc count() [fs, error] -> Int { fs.children(p"/proc/self/fd")? |> count() }
         \\let before = count()
@@ -29314,13 +29315,14 @@ test "the first wait of a script leaves it no more open descriptors, and its com
         \\let _ = wait child?
         \\time.sleep(1ms)?
         \\assert count() == before
-        \\run sh -c r"for f in /proc/$$/fd/*; do case ${f##*/} in [0-9]) ;; *) echo ${f##*/} ;; esac; done"
-        \\
-    });
+        \\run sh -c r"
+    ++ list ++ "\"\n" });
     const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
     const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "count.xsh" }, .cwd = .{ .dir = tmp.dir } });
     try testing.expectEqualStrings("", ran.stderr);
-    try testing.expectEqualStrings("", ran.stdout);
+    // Whatever runs the tests can leave descriptors open, which every command inherits.
+    const inherited = try std.process.run(arena, testing.io, .{ .argv = &.{ "/bin/sh", "-c", list } });
+    try testing.expectEqualStrings(inherited.stdout, ran.stdout);
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
 }
 
