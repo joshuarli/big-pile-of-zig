@@ -8,8 +8,17 @@ const xsht_reference = @import("xsht_reference.zig");
 const config_name = "xsht-config.ini";
 
 pub const KeyedRules = struct {
+    /// The file is judged as a module of the script that is checked, and
+    /// whether it is a module at all.
     imported: bool = false,
+    module: bool = false,
     collect_without_comprehensions: bool = false,
+    /// Whether the check of the script has a finding that doesn't refuse it.
+    check_noted: bool = false,
+    /// How many it has that do. Needless parentheses don't count.
+    check_failures: usize = 0,
+    /// Whether `lint.prefer-guard` runs and `lint.boolean-guard` doesn't.
+    guard_without_boolean: bool = false,
     item_shorthand: bool = false,
     proc_return: bool = false,
     declare_export_signature: bool = false,
@@ -29,9 +38,16 @@ pub const Discovery = struct {
     err: *std.Io.Writer,
     cwd: []const u8,
     configs: std.StringHashMapUnmanaged(?ini.Document) = .empty,
+    graph: ?zxsh.loader.Graph = null,
 
     pub fn init(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer) !Discovery {
         return .{ .arena = arena, .io = io, .err = err, .cwd = try std.process.currentPathAlloc(io, arena) };
+    }
+
+    /// The file that `path` names and what it imports.
+    pub fn moduleGraph(self: *Discovery, env: *const std.process.Environ.Map, path: []const u8) !?zxsh.loader.Graph.Node {
+        if (self.graph == null) self.graph = .{ .arena = self.arena, .io = self.io, .cwd = self.cwd, .module_path = env.get("XSH_MODULE_PATH") };
+        return self.graph.?.node(path);
     }
 
     fn config(self: *Discovery, directory: []const u8) !?ini.Document {
@@ -317,6 +333,7 @@ pub const Discovery = struct {
         }.has;
         var rules: KeyedRules = .{
             .declare_export_signature = selected(only, "lint.declare-export-signature"),
+            .guard_without_boolean = selected(only, "lint.prefer-guard") and !selected(only, "lint.boolean-guard"),
             .collect_without_comprehensions = selected(only, "lint.prefer-collect") and
                 !selected(only, "lint.prefer-list-comp") and !selected(only, "lint.prefer-map-comp"),
             .item_shorthand = selected(only, "lint.prefer-item-shorthand") or try self.lintKeyEnabled(path, "prefer-item-shorthand", true),
@@ -400,6 +417,12 @@ pub const Discovery = struct {
                 !std.mem.eql(u8, rule, "lint.positional-error-arguments") and
                 !std.mem.eql(u8, rule, "lint.public-result-error")) return roots;
         }
+        return self.withImports(env, roots);
+    }
+
+    /// `roots` with every module of the project that they import, before the
+    /// scripts that import it.
+    pub fn withImports(self: *Discovery, env: *const std.process.Environ.Map, roots: []const []const u8) ![]const []const u8 {
         var files: std.StringArrayHashMapUnmanaged([]const u8) = .empty;
         for (roots) |path| {
             const key = try self.canonical(path);
@@ -444,16 +467,9 @@ pub const Discovery = struct {
         const incoming = try self.arena.alloc(bool, candidates.len);
         @memset(incoming, false);
         for (candidates, edges) |path, *reached| {
-            var scratch: std.heap.ArenaAllocator = .init(self.arena);
-            defer scratch.deinit();
-            const candidate = std.Io.Dir.cwd().readFileAlloc(self.io, path, scratch.allocator(), .limited(zxsh.max_source_bytes)) catch |failure| switch (failure) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => continue,
-            };
-            const closure = try zxsh.loader.load(scratch.allocator(), self.io, self.cwd, path, candidate, env.get("XSH_MODULE_PATH"));
-            if (closure != .loaded) continue;
-            for (closure.loaded.files[1..]) |imported| {
-                const index = indices.get(imported.absolute) orelse continue;
+            const node = try self.moduleGraph(env, path) orelse continue;
+            for ((try node.closure(self.arena))[1..]) |imported| {
+                const index = indices.get(imported.file().absolute) orelse continue;
                 try reached.append(self.arena, index);
                 incoming[index] = true;
             }

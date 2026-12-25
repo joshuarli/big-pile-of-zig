@@ -64,17 +64,11 @@ pub fn formatFrom(arena: std.mem.Allocator, original: zxsh.Source, source: zxsh.
 }
 
 /// The layout of `text`, or null where it is no program.
-fn layOut(arena: std.mem.Allocator, text: []const u8, options: layout.Options) error{OutOfMemory}!?[]const u8 {
+pub fn layOut(arena: std.mem.Allocator, text: []const u8, options: layout.Options) error{OutOfMemory}!?[]const u8 {
     return layout.layOut(arena, text, options) catch |failure| switch (failure) {
         error.Unsupported => null,
         error.OutOfMemory => |e| e,
     };
-}
-
-/// The text of an arm's body laid out on its own, to tell whether two arms do
-/// the same.
-pub fn canonicalArmBody(arena: std.mem.Allocator, source: zxsh.Source, expr: *const ast.Expr) error{OutOfMemory}!?[]const u8 {
-    return layOut(arena, source.slice(expr.span), .{ .width = std.math.maxInt(u32) });
 }
 
 /// Whether `written` is the program of `source` in another layout. It says no

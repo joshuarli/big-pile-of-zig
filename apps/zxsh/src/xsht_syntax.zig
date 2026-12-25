@@ -661,7 +661,7 @@ pub const Token = struct {
 };
 
 /// The tokens of `source[start..end]`, with an `eof` at the end.
-fn lex(arena: std.mem.Allocator, source: []const u8, start: usize, end: usize) Error![]const Token {
+pub fn lex(arena: std.mem.Allocator, source: []const u8, start: usize, end: usize) Error![]const Token {
     var tokens: std.ArrayList(Token) = .empty;
     var lexer: Lexer = .{ .source = source[0..end], .at = start };
     while (try lexer.next()) |token| try tokens.append(arena, token);

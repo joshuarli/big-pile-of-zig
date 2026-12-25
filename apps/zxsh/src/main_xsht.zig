@@ -21,6 +21,7 @@ const Coverage = @import("Coverage.zig");
 const xsht_annotate = @import("xsht_annotate.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
 const xsht_exports = @import("xsht_exports.zig");
+const xsht_fix = @import("xsht_fix.zig");
 const xsht_lint = @import("xsht_lint.zig");
 const xsht_reference = @import("xsht_reference.zig");
 const zxsh = @import("zxsh.zig");
@@ -1141,21 +1142,16 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             else => return failure,
         };
     }
-    if (!unknown_option and fix and (only.items.len != 0 or deny_notes)) {
-        const status = try lintCheckerFixes(arena, io, env, err, paths.items, only.items, deny_notes);
-        return .{ .status = status };
-    }
-    if (!unknown_option and fix and only.items.len == 0) {
-        const status = try lintFixFiles(arena, io, env, err, paths.items);
-        return .{ .status = status };
-    }
+    if (!unknown_option and fix) return .{ .status = try lintFixFiles(arena, io, env, err, paths.items, only.items, deny_notes) };
     if (!unknown_option) {
         return .{ .run = .{ .paths = try arena.dupe([]const u8, paths.items), .only = try arena.dupe([]const u8, only.items), .deny_notes = deny_notes } };
     }
     return null;
 }
 
-fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const []const u8) !u8 {
+/// `xsht lint --fix`: each script is judged with the others as they are on
+/// disk, and the fixed texts are written at the end.
+fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const []const u8, only: []const []const u8, deny_notes: bool) !u8 {
     var discovery = try Discovery.init(arena, io, err);
     const discovered = discovery.scripts(paths, .scripts) catch |failure| switch (failure) {
         error.DiscoveryFailed => return 2,
@@ -1163,275 +1159,42 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
     };
     const files = try arena.dupe([]const u8, discovered);
     std.mem.sort([]const u8, files, {}, pathLessThan);
-    var seen: std.StringHashMapUnmanaged(void) = .empty;
-    var lint_report: handler_tools.LintReport = .{};
+    var named: std.StringHashMapUnmanaged(void) = .empty;
+    for (files) |path| try named.put(arena, std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path, {});
+    // Each script of the command goes before the modules that it brings.
+    const scripts = try arena.dupe([]const u8, try discovery.withImports(env, files));
     var roots: std.StringHashMapUnmanaged(void) = .empty;
-    for (try discovery.lintRoots(env, paths, files)) |root| try roots.put(arena, root, {});
-    var status: u8 = 0;
+    for (try discovery.lintRoots(env, paths, scripts)) |root| try roots.put(arena, root, {});
+    var segment: usize = 0;
+    for (scripts, 0..) |path, i| {
+        if (!roots.contains(path)) continue;
+        std.mem.reverse([]const u8, scripts[segment .. i + 1]);
+        segment = i + 1;
+    }
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var shown: xsht_fix.Report = .{ .arena = arena };
+    var writes: std.ArrayList(handler_tools.Write) = .empty;
+    var status: handler_tools.Exit = .ok;
     const started = std.Io.Clock.Timestamp.now(io, .awake);
-    for (files) |path| {
+    var script_state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer script_state.deinit();
+    for (scripts) |path| {
         const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path;
         if ((try seen.getOrPut(arena, canonical)).found_existing) continue;
-        const imported = !roots.contains(path);
-        switch (try handler_tools.runWithDiagnostics(arena, io, env, err, if (imported) .lint_fix_import else .lint_fix, path, &lint_report)) {
-            .status => |result| status = @max(status, @intFromEnum(result)),
+        _ = script_state.reset(.retain_capacity);
+        switch (try handler_tools.fixScript(arena, script_state.allocator(), io, env, err, path, .{ .only = only, .imported = !roots.contains(path) }, &shown, &writes)) {
+            .status => |result| status = @enumFromInt(@max(@intFromEnum(status), @intFromEnum(result))),
             .unsupported => |reason| return refuse(io, env, err, reason),
         }
     }
-    if (lint_report.notes != 0) {
-        try err.print("xsht lint: {d} finding{s}, {d} note{s}\n", .{ lint_report.findings, if (lint_report.findings == 1) "" else "s", lint_report.notes, if (lint_report.notes == 1) "" else "s" });
+    status = (try handler_tools.writeAll(arena, io, err, writes.items, status)).status;
+    if (deny_notes and shown.notes != 0 and status == .ok) status = .findings;
+    if (shown.notes != 0) {
+        try err.print("xsht lint: {d} finding{s}, {d} note{s}\n", .{ shown.findings, if (shown.findings == 1) "" else "s", shown.notes, if (shown.notes == 1) "" else "s" });
     }
     const elapsed = inSeconds(elapsedNanos(io, started));
-    try err.print("xsht lint: {d} {s} in {d:.2}s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix {d:.2}s)\n", .{ seen.count(), if (seen.count() == 1) "file" else "files", elapsed, elapsed });
-    return status;
-}
-
-fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const []const u8, only: []const []const u8, deny_notes: bool) !u8 {
-    const checked_rules = only.len == 0 or for (only) |rule| {
-        if (std.mem.startsWith(u8, rule, "lint.") and !std.mem.eql(u8, rule, "lint.prefer-as-conversion")) break true;
-    } else false;
-    const prefer_conversion = for (only) |rule| {
-        if (std.mem.eql(u8, rule, "lint.prefer-as-conversion")) break true;
-    } else false;
-    const started = std.Io.Clock.Timestamp.now(io, .awake);
-    var discovery = try Discovery.init(arena, io, err);
-    const discovered = discovery.scripts(paths, .scripts) catch |failure| switch (failure) {
-        error.DiscoveryFailed => return 2,
-        else => return failure,
-    };
-    const files = try arena.dupe([]const u8, discovered);
-    std.mem.sort([]const u8, files, {}, pathLessThan);
-    const discovery_time = elapsedNanos(io, started);
-    var load_time: u64 = 0;
-    var check_time: u64 = 0;
-    var lint_time: u64 = 0;
-    var fix_time: u64 = 0;
-    var status: u8 = 0;
-    var lint_notes: usize = 0;
-    var lint_findings: usize = 0;
-    var seen: std.StringHashMapUnmanaged(void) = .empty;
-    for (try discovery.errorFamilyFiles(env, files, only)) |path| {
-        const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path;
-        if ((try seen.getOrPut(arena, canonical)).found_existing) continue;
-        const load_started = std.Io.Clock.Timestamp.now(io, .awake);
-        const read = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes));
-        load_time += elapsedNanos(io, load_started);
-        const original = read catch |failure| {
-            try writeReadFailure(err, "xsht", path, failure);
-            status = @max(status, 2);
-            continue;
-        };
-        const check_started = std.Io.Clock.Timestamp.now(io, .awake);
-        var analysis: zxsh.Analysis = undefined;
-        const preparation = (try handler_tools.prepareForFix(arena, io, env, err, path, original, if (checked_rules or prefer_conversion) &analysis else null)) orelse {
-            status = @max(status, 2);
-            continue;
-        };
-        check_time += elapsedNanos(io, check_started);
-        const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
-        const checked_source = switch (preparation.prepared) {
-            .program => |p| p.source,
-            .rejected => |r| r.source,
-        };
-        discovery.validateLintConfigs(checked_source) catch |failure| switch (failure) {
-            error.DiscoveryFailed => {
-                status = @max(status, 2);
-                continue;
-            },
-            else => return failure,
-        };
-        if (try handler_tools.migrate(arena, io, err, preparation, only)) |result| {
-            switch (result) {
-                .status => |code| status = @max(status, @intFromEnum(code)),
-                .unsupported => |reason| return refuse(io, env, err, reason),
-            }
-            fix_time += elapsedNanos(io, lint_started);
-            continue;
-        }
-        var edits: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
-        if (preparation.prepared == .program) {
-            if (prefer_conversion) {
-                const source = preparation.prepared.program.source;
-                const findings = try discovery.filterLintFindings(source, try xsht_lint.Findings.collectConversions(arena, source, &analysis));
-                for (findings) |finding| {
-                    if (!std.mem.eql(u8, finding.code, "lint.prefer-as-conversion")) continue;
-                    if (finding.hasFix()) {
-                        _ = try handler_tools.appendFixEdits(arena, &edits, finding, source.files[0].end);
-                        continue;
-                    }
-                    try zxsh.diag.render(err, source, finding);
-                    if (finding.severity == .note) lint_notes += 1 else lint_findings += 1;
-                    status = @max(status, 1);
-                }
-            }
-        } else {
-            const rejected = preparation.prepared.rejected;
-            if (rejected.hasUnsupported()) notePreparationRefusal(io, env, "child xsht preparation is not supported by zxsh yet");
-            for (rejected.diagnostics) |diagnostic| {
-                const selected = only.len == 0 or selectsCheckerDiagnostic(only, diagnostic.code);
-                if (!selected and std.mem.startsWith(u8, diagnostic.code, "check.")) continue;
-                if (selected) {
-                    const span = diagnostic.span;
-                    if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens") and span.end <= original.len) {
-                        try handler_tools.removeParens(arena, &edits, original, span);
-                        continue;
-                    }
-                    if (diagnostic.migration_edit) |edit| {
-                        if (edit.span.end <= rejected.source.files[0].end) {
-                            try edits.append(arena, edit);
-                            continue;
-                        }
-                    } else if (diagnostic.hasFix()) {
-                        if (try handler_tools.appendFixEdits(arena, &edits, diagnostic, rejected.source.files[0].end)) continue;
-                    }
-                }
-                if (rejected.analysis != null and std.mem.startsWith(u8, diagnostic.code, "check.")) continue;
-                try zxsh.diag.render(err, rejected.source, diagnostic);
-                status = @max(status, 2);
-            }
-        }
-        lint_time += elapsedNanos(io, lint_started);
-        if (edits.items.len != 0 or (preparation.prepared == .program and checked_rules) or (preparation.prepared == .rejected and preparation.prepared.rejected.analysis != null)) {
-            const fix_started = std.Io.Clock.Timestamp.now(io, .awake);
-            const rewritten = (if (edits.items.len == 0) original else try handler_tools.applyEdits(arena, original, edits.items)) orelse
-                return refuse(io, env, err, "overlapping checker fixes are not supported by zxsh yet");
-            var cleaned = if (prefer_conversion and preparation.prepared == .program)
-                (try handler_tools.cleanupConversionFixes(arena, io, env, err, path, rewritten)) orelse {
-                    status = @max(status, 2);
-                    continue;
-                }
-            else rewritten;
-            const original_checks = switch (preparation.prepared) {
-                .program => |p| p.notes,
-                .rejected => |r| r.diagnostics,
-            };
-            const result = (try convergeSelectedLints(arena, io, env, err, path, cleaned, only, &discovery, deny_notes, original_checks)) orelse {
-                status = @max(status, 2);
-                continue;
-            };
-            cleaned = result.text;
-            lint_notes += result.notes;
-            lint_findings += result.findings;
-            status = @max(status, result.status);
-            const installed = try handler_tools.install(arena, io, .cwd(), err, path, original, cleaned);
-            status = @max(status, @intFromEnum(installed.status));
-            fix_time += elapsedNanos(io, fix_started);
-        }
-    }
-    if (deny_notes and lint_notes != 0) status = @max(status, 1);
-    if (lint_notes != 0) {
-        try err.print("xsht lint: {d} finding{s}, {d} note{s}\n", .{ lint_findings, if (lint_findings == 1) "" else "s", lint_notes, if (lint_notes == 1) "" else "s" });
-    }
-    try err.print("xsht lint: {d} {s} in {d:.2}s (thread time by stage: discover {d:.2}s, load {d:.2}s, check {d:.2}s, lint {d:.2}s", .{
-        seen.count(),
-        if (seen.count() == 1) "file" else "files",
-        inSeconds(elapsedNanos(io, started)),
-        inSeconds(discovery_time),
-        inSeconds(load_time),
-        inSeconds(check_time),
-        inSeconds(lint_time),
-    });
-    try err.print(", fix {d:.2}s", .{inSeconds(fix_time)});
-    try err.writeAll(")\n");
-    return status;
-}
-
-fn diagnosticSignature(arena: std.mem.Allocator, finding: zxsh.diag.Diagnostic) ![]const u8 {
-    return std.fmt.allocPrint(arena, "{s}:{s}:{s}", .{ @tagName(finding.severity), finding.code, finding.message });
-}
-
-fn preservesChecks(arena: std.mem.Allocator, before: []const zxsh.diag.Diagnostic, after: []const zxsh.diag.Diagnostic) !bool {
-    var remaining: std.StringHashMapUnmanaged(usize) = .empty;
-    for (before) |finding| {
-        const entry = try remaining.getOrPut(arena, try diagnosticSignature(arena, finding));
-        if (!entry.found_existing) entry.value_ptr.* = 0;
-        entry.value_ptr.* += 1;
-    }
-    for (after) |finding| {
-        if (std.mem.eql(u8, finding.code, "check.redundant-parens")) continue;
-        const count = remaining.getPtr(try diagnosticSignature(arena, finding)) orelse return false;
-        if (count.* == 0) return false;
-        count.* -= 1;
-    }
-    return true;
-}
-
-fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8, only: []const []const u8, discovery: *Discovery, deny_notes: bool, original_checks: []const zxsh.diag.Diagnostic) !?struct { text: []const u8, status: u8, notes: usize, findings: usize } {
-    var candidate = text;
-    var changed = false;
-    var seen: std.StringHashMapUnmanaged(void) = .empty;
-    for (0..64) |_| {
-        if ((try seen.getOrPut(arena, candidate)).found_existing) return null;
-        var analysis: zxsh.Analysis = undefined;
-        const checked = zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .lint, &analysis) catch |failure| switch (failure) {
-            error.OutOfMemory => return failure,
-            else => return null,
-        };
-        if (checked == .project_error) return null;
-        var source: zxsh.Source = undefined;
-        var resolved: *const zxsh.Analysis = &analysis;
-        var dead_code_notes: []const zxsh.diag.Diagnostic = &.{};
-        switch (checked.prepared) {
-            .program => |p| {
-                source = p.source;
-                dead_code_notes = p.notes;
-            },
-            .rejected => |r| {
-                if (r.analysis == null or !try preservesChecks(arena, original_checks, r.diagnostics)) {
-                    try zxsh.diag.renderAll(err, r.source, r.diagnostics);
-                    return null;
-                }
-                analysis = r.analysis.?;
-                source = r.source;
-                resolved = &analysis;
-            },
-        }
-        var dead_code: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
-        for (dead_code_notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try dead_code.append(arena, note);
-        const infer_returns = (try discovery.inferPureReturns(path)) or ((for (only) |rule| {
-            if (std.mem.eql(u8, rule, "lint.prefer-inferred-pure-return")) break true;
-        } else false) and !(try discovery.annotateIncludesReturns(path)));
-        const keyed = try discovery.keyedRules(path, only);
-        const findings = try discovery.filterLintFindings(source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-            try xsht_lint.Findings.collectGatedState(arena, source, resolved, infer_returns, keyed, checked.prepared == .rejected),
-            try xsht_lint.Findings.collectReachability(arena, source, resolved),
-            dead_code.items,
-        }));
-        var edits: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
-        var retained: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
-        for (findings) |finding| {
-            const selected = only.len == 0 or for (only) |rule| {
-                if (std.mem.eql(u8, rule, finding.code)) break true;
-            } else false;
-            if (!selected) continue;
-            if (finding.hasFix()) {
-                _ = try handler_tools.appendFixEdits(arena, &edits, finding, source.files[0].end);
-            } else try retained.append(arena, finding);
-        }
-        if (edits.items.len == 0) {
-            if (checked.prepared == .rejected) {
-                var rejected = false;
-                for (checked.prepared.rejected.diagnostics) |finding| {
-                    if (finding.severity != .err or (only.len != 0 and !selectsCheckerDiagnostic(only, finding.code))) continue;
-                    try zxsh.diag.render(err, source, finding);
-                    rejected = true;
-                }
-                if (rejected) return null;
-            }
-            if (changed) return .{ .text = candidate, .status = 0, .notes = 0, .findings = 0 };
-            var notes: usize = 0;
-            var findings_count: usize = 0;
-            for (retained.items) |finding| {
-                try zxsh.diag.render(err, source, finding);
-                if (finding.severity == .note) notes += 1 else findings_count += 1;
-            }
-            const blocking = findings_count != 0 or (deny_notes and notes != 0);
-            return .{ .text = candidate, .status = if (blocking) 1 else 0, .notes = notes, .findings = findings_count };
-        }
-        candidate = (try handler_tools.applyEdits(arena, candidate, edits.items)) orelse return null;
-        changed = true;
-    }
-    return null;
+    try err.print("xsht lint: {d} {s} in {d:.2}s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix {d:.2}s)\n", .{ named.count(), if (named.count() == 1) "file" else "files", elapsed, elapsed });
+    return @intFromEnum(status);
 }
 
 fn readExactIds(arena: std.mem.Allocator, io: std.Io, path: []const u8) ![]const u8 {
@@ -1560,24 +1323,79 @@ const CheckStage = enum { discover, load, check, lower, lint };
 
 const SummaryEntry = struct { count: usize, first: []const u8 };
 
-fn lintBundle(arena: std.mem.Allocator, discovery: *Discovery, source: zxsh.Source, analysis: *const zxsh.Analysis, notes: []const zxsh.diag.Diagnostic, only: []const []const u8, linted: *std.StringHashMapUnmanaged(void)) ![]zxsh.diag.Diagnostic {
+/// What the findings make of the exit status: 2 for needless parentheses,
+/// which are an error of the check, and 1 for another that blocks.
+fn findingsStatus(findings: []const zxsh.diag.Diagnostic, only: []const []const u8) u8 {
+    var status: u8 = 0;
+    for (findings) |finding| {
+        if (std.mem.eql(u8, finding.code, "check.redundant-parens")) return 2;
+        if (xsht_lint.blocksLint(finding) and (only.len == 0 or namesRule(only, finding.code))) status = 1;
+    }
+    return status;
+}
+
+/// `linted` holds the files that the command has linted, in `kept`, with
+/// whether that was as a module.
+fn lintBundle(arena: std.mem.Allocator, kept: std.mem.Allocator, discovery: *Discovery, source: zxsh.Source, analysis: *const zxsh.Analysis, notes: []const zxsh.diag.Diagnostic, only: []const []const u8, linted: *std.StringHashMapUnmanaged(bool)) ![]zxsh.diag.Diagnostic {
     const bundle = try xsht_lint.Findings.Bundle.init(arena, source, analysis);
     const explicit_pure = for (only) |rule| {
         if (std.mem.eql(u8, rule, "lint.prefer-inferred-pure-return")) break true;
     } else false;
     var collected: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
     for (analysis.loaded.?.files, 0..) |file, index| {
-        if (file.embedded_template or (try linted.getOrPut(arena, file.absolute)).found_existing) continue;
+        // The script itself is linted as one, whoever imports it too.
+        if (file.embedded_template or (index != 0 and linted.get(file.absolute) orelse false)) continue;
+        if (index != 0 or !linted.contains(file.absolute)) try linted.put(kept, try kept.dupe(u8, file.absolute), index != 0);
         const path = file.import_path;
         const infer_returns = (try discovery.inferPureReturns(path)) or (explicit_pure and !try discovery.annotateIncludesReturns(path));
         var keyed = try discovery.keyedRules(path, only);
         keyed.imported = index != 0;
+        keyed.module = index != 0;
+        const inside = try analysis.loaded.?.closure(arena, index);
+        keyed.check_noted = for (notes) |note| {
+            if (!std.mem.startsWith(u8, note.code, "check.") or std.mem.eql(u8, note.code, "check.redundant-parens")) continue;
+            const at = for (source.files, 0..) |held, number| {
+                if (note.span.start >= held.start and note.span.start < held.end) break number;
+            } else 0;
+            if (inside[at]) break true;
+        } else false;
         try collected.appendSlice(arena, try bundle.collectFile(index, infer_returns, keyed, false));
+        if (index != 0 and (only.len == 0 or namesRule(only, "check.redundant-parens"))) for (analysis.facts.module_parens.items) |finding| {
+            const held = source.files[index];
+            if (finding.span.start >= held.start and finding.span.start < held.end) try collected.append(arena, finding);
+        };
     }
     try collected.appendSlice(arena, try xsht_lint.Findings.collectReachability(arena, source, analysis));
     for (notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try collected.append(arena, note);
     return discovery.filterLintFindings(source, collected.items);
 }
+
+/// A finding of `xsht lint` with what puts it in its place.
+const Placed = struct {
+    source: zxsh.Source,
+    finding: zxsh.diag.Diagnostic,
+    /// The script first, then its modules by path.
+    file: []const u8 = "",
+    /// What the linter found, unused exports, what the check found.
+    part: enum { linter, exports, check } = .linter,
+
+    fn before(_: void, a: Placed, b: Placed) bool {
+        return switch (std.mem.order(u8, a.file, b.file)) {
+            .lt => true,
+            .gt => false,
+            .eq => @intFromEnum(a.part) < @intFromEnum(b.part),
+        };
+    }
+
+    /// Every procedure that nothing calls goes with the script.
+    fn fileOf(arena: std.mem.Allocator, cwd: []const u8, source: zxsh.Source, finding: zxsh.diag.Diagnostic) ![]const u8 {
+        if (std.mem.eql(u8, finding.code, "lint.unused-callable")) return "";
+        for (source.files[1..]) |file| {
+            if (finding.span.start >= file.start and finding.span.start < file.end) return std.fs.path.resolve(arena, &.{ cwd, file.path });
+        }
+        return "";
+    }
+};
 
 fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const []const u8, tool: CheckTool, only: []const []const u8, deny_notes: bool, paths_preset: bool) !u8 {
     const started = std.Io.Clock.Timestamp.now(io, .awake);
@@ -1705,16 +1523,26 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     var refused = false;
     var annotation_edits: std.ArrayList(FormatEdit) = .empty;
     var printed: std.StringHashMapUnmanaged(void) = .empty;
-    var linted: std.StringHashMapUnmanaged(void) = .empty;
+    var linted: std.StringHashMapUnmanaged(bool) = .empty;
     var summaries: std.StringArrayHashMapUnmanaged(SummaryEntry) = .empty;
     const purpose: zxsh.Purpose = switch (tool) {
         .lint_dead_code => .lint_dead_code,
         .lint => .lint,
         .check => .check,
     };
+    const exports_only = namesRule(only, "lint.unused-export");
+    const unused_exports: []const xsht_exports.Finding = if (tool == .lint and files.items.len != 0 and (only.len == 0 or exports_only))
+        try xsht_exports.collectUnusedExports(arena, env, &discovery, files.items, exports_only)
+    else
+        &.{};
+    // Everything about one script goes with it. An edit is kept for the end.
+    var script_state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer script_state.deinit();
     for (entry_files) |path| {
+        _ = script_state.reset(.retain_capacity);
+        const work = if (annotate != null) arena else script_state.allocator();
         const load_started = std.Io.Clock.Timestamp.now(io, .awake);
-        const read = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes));
+        const read = std.Io.Dir.cwd().readFileAlloc(io, path, work, .limited(zxsh.max_source_bytes));
         stage_nanos.getPtr(.load).* += elapsedNanos(io, load_started);
         reached = @enumFromInt(@max(@intFromEnum(reached), @intFromEnum(CheckStage.load)));
         const text = read catch |failure| {
@@ -1724,7 +1552,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         };
         const check_started = std.Io.Clock.Timestamp.now(io, .awake);
         var analysis: zxsh.Analysis = undefined;
-        const preparation = zxsh.prepareScriptAnalyzed(arena, io, env, path, text, purpose, if (annotate != null or tool == .lint) &analysis else null) catch |e| switch (e) {
+        const preparation = zxsh.prepareScriptAnalyzed(work, io, env, path, text, purpose, if (annotate != null or tool == .lint) &analysis else null) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
@@ -1759,15 +1587,19 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 if (tool == .lint) {
                     if (!hasLintCheckErrors(r.diagnostics)) {
                         var lint_diagnostics_list: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
+                        var parens: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
                         for (r.diagnostics) |finding| {
-                            if (lintCheckCode(finding.code)) |mapped| {
+                            if (xsht_fix.lintCode(finding.code)) |mapped| {
                                 var mapped_finding = finding;
                                 mapped_finding.code = mapped;
                                 mapped_finding.severity = .warn;
                                 mapped_finding.primary_marker = '^';
-                                try lint_diagnostics_list.append(arena, mapped_finding);
+                                try lint_diagnostics_list.append(work, mapped_finding);
                             } else if (!lintHidesCheckDiagnostic(finding.code)) {
-                                try lint_diagnostics_list.append(arena, finding);
+                                try lint_diagnostics_list.append(work, finding);
+                            } else if ((only.len == 0 or namesRule(only, finding.code)) and std.mem.eql(u8, finding.code, "check.redundant-parens")) {
+                                try parens.append(work, finding);
+                                status = 2;
                             }
                         }
                         const lint_diagnostics = lint_diagnostics_list.items;
@@ -1781,40 +1613,19 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                         }
                         if (r.analysis) |*rejected_analysis| {
                             const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
-                            const infer_returns = (discovery.inferPureReturns(path) catch |failure| switch (failure) {
-                                error.DiscoveryFailed => {
-                                    status = 2;
-                                    break :blk .{ .lint, r.source, lint_diagnostics };
-                                },
-                                else => return failure,
-                            }) or ((for (only) |rule| {
-                                if (std.mem.eql(u8, rule, "lint.prefer-inferred-pure-return")) break true;
-                            } else false) and !(discovery.annotateIncludesReturns(path) catch false));
-                            const keyed = discovery.keyedRules(path, only) catch |failure| switch (failure) {
+                            const findings = lintBundle(work, arena, &discovery, r.source, rejected_analysis, r.diagnostics, only, &linted) catch |failure| switch (failure) {
                                 error.DiscoveryFailed => {
                                     status = 2;
                                     break :blk .{ .lint, r.source, lint_diagnostics };
                                 },
                                 else => return failure,
                             };
-                            const collected = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-                                try xsht_lint.Findings.collectGated(arena, r.source, rejected_analysis, infer_returns, keyed),
-                                try xsht_lint.Findings.collectReachability(arena, r.source, rejected_analysis),
-                            });
-                            const findings = try discovery.filterLintFindings(r.source, collected);
                             stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
-                            for (findings) |finding| {
-                                if (!xsht_lint.blocksLint(finding)) continue;
-                                if (only.len != 0 and (for (only) |rule| {
-                                    if (std.mem.eql(u8, rule, finding.code)) break true;
-                                } else false) == false) continue;
-                                status = @max(status, 1);
-                                break;
-                            }
-                            const shown = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{ lint_diagnostics, findings });
+                            status = @max(status, findingsStatus(findings, only));
+                            const shown = try std.mem.concat(work, zxsh.diag.Diagnostic, &.{ lint_diagnostics, findings, parens.items });
                             break :blk .{ .lint, r.source, shown };
                         }
-                        break :blk .{ .lint, r.source, lint_diagnostics };
+                        break :blk .{ .lint, r.source, try std.mem.concat(work, zxsh.diag.Diagnostic, &.{ lint_diagnostics, parens.items }) };
                     }
                 }
                 status = 2;
@@ -1830,10 +1641,10 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 var visible_notes: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
                 for (p.notes) |note| {
                     if (tool == .check and std.mem.eql(u8, note.code, "lint.dead-code")) continue;
-                    try visible_notes.append(arena, note);
+                    try visible_notes.append(work, note);
                 }
                 if (annotate) |selection| {
-                    const changed = annotationEdit(arena, &discovery, io, env, err, path, p.source, &analysis, selection) catch |failure| switch (failure) {
+                    const changed = annotationEdit(work, &discovery, io, env, err, path, p.source, &analysis, selection) catch |failure| switch (failure) {
                         error.DiscoveryFailed => {
                             status = 2;
                             break :blk .{ .lower, p.source, visible_notes.items };
@@ -1853,7 +1664,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 }
                 if (tool == .lint) {
                     const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
-                    const findings = lintBundle(arena, &discovery, p.source, &analysis, p.notes, only, &linted) catch |failure| switch (failure) {
+                    const findings = lintBundle(work, arena, &discovery, p.source, &analysis, p.notes, only, &linted) catch |failure| switch (failure) {
                         error.DiscoveryFailed => {
                             status = 2;
                             break :blk .{ .lint, p.source, &.{} };
@@ -1861,14 +1672,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                         else => return failure,
                     };
                     stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
-                    for (findings) |finding| {
-                        if (!xsht_lint.blocksLint(finding)) continue;
-                        if (only.len != 0 and (for (only) |rule| {
-                            if (std.mem.eql(u8, rule, finding.code)) break true;
-                        } else false) == false) continue;
-                        status = @max(status, 1);
-                        break;
-                    }
+                    status = @max(status, findingsStatus(findings, only));
                     break :blk .{ .lint, p.source, findings };
                 }
                 break :blk .{ if (tool == .check) .lower else .lint, p.source, visible_notes.items };
@@ -1877,8 +1681,28 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         reached = @enumFromInt(@max(@intFromEnum(reached), @intFromEnum(stage)));
         var first_in_file = true;
         var previous_identical_arms = false;
-        for (shown) |d| {
-            if (tool == .lint and only.len != 0 and d.severity != .err) {
+        var placed: std.ArrayList(Placed) = .empty;
+        for (shown) |d| try placed.append(work, .{ .source = source, .finding = d });
+        if (tool == .lint) {
+            for (placed.items) |*item| {
+                item.file = try Placed.fileOf(work, discovery.cwd, source, item.finding);
+                if (std.mem.startsWith(u8, item.finding.code, "check.") or std.mem.eql(u8, item.finding.code, "lint.dead-code")) item.part = .check;
+            }
+            for (unused_exports) |found| {
+                // A script that the check refuses is not linted.
+                if (!linted.contains(found.module)) continue;
+                for (source.files, 0..) |file, number| {
+                    if (!std.mem.eql(u8, file.path, found.source.path)) continue;
+                    try placed.append(work, .{ .source = found.source, .finding = found.diagnostic, .file = if (number == 0) "" else try std.fs.path.resolve(work, &.{ discovery.cwd, file.path }), .part = .exports });
+                    if (found.diagnostic.severity != .note) status = @max(status, 1);
+                    break;
+                }
+            }
+            std.mem.sort(Placed, placed.items, {}, Placed.before);
+        }
+        for (placed.items) |item| {
+            const d = item.finding;
+            if (tool == .lint and only.len != 0 and (d.severity != .err or std.mem.startsWith(u8, d.code, "lint."))) {
                 const selected = for (only) |rule| {
                     if (std.mem.eql(u8, rule, d.code)) break true;
                 } else false;
@@ -1887,11 +1711,12 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             if (tool == .lint) {
                 if (d.severity == .note) lint_notes += 1 else lint_findings += 1;
             }
-            var rendered: std.Io.Writer.Allocating = .init(arena);
-            try zxsh.diag.render(&rendered.writer, source, d);
-            if ((try printed.getOrPut(arena, rendered.written())).found_existing) continue;
+            var rendered: std.Io.Writer.Allocating = .init(work);
+            try zxsh.diag.render(&rendered.writer, item.source, d);
+            if (printed.contains(rendered.written())) continue;
+            try printed.put(arena, try arena.dupe(u8, rendered.written()), {});
             if (format == .json) {
-                try zxsh.diag.renderJson(out, source, d);
+                try zxsh.diag.renderJson(out, item.source, d);
             } else {
                 const identical_arms = tool == .lint and std.mem.eql(u8, d.code, "lint.identical-match-arms");
                 if ((!first_in_file and tool == .check) or (previous_identical_arms and identical_arms)) try err.writeByte('\n');
@@ -1903,43 +1728,8 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             if (entry.found_existing) {
                 entry.value_ptr.count += 1;
             } else {
-                const pos = source.position(d.span.start);
-                entry.value_ptr.* = .{ .count = 1, .first = try std.fmt.allocPrint(arena, "{s}:{d}:{d} {s}", .{ source.pathAt(d.span.start), pos.line, pos.column, d.message }) };
-            }
-        }
-    }
-    if (tool == .lint and files.items.len != 0) {
-        const export_selected = for (only) |rule| {
-            if (std.mem.eql(u8, rule, "lint.unused-export")) break true;
-        } else false;
-        if (only.len == 0 or export_selected) {
-            const include_reduced_use = only.len != 0 and export_selected;
-            const export_findings = try xsht_exports.collectUnusedExports(arena, io, env, &discovery, files.items, include_reduced_use);
-            for (export_findings) |finding| {
-                const diagnostic = finding.diagnostic;
-                if (only.len != 0) {
-                    const selected = for (only) |rule| {
-                        if (std.mem.eql(u8, rule, diagnostic.code)) break true;
-                    } else false;
-                    if (!selected) continue;
-                }
-                if (diagnostic.severity == .note) lint_notes += 1 else lint_findings += 1;
-                if (diagnostic.severity != .note) status = @max(status, 1);
-                var rendered: std.Io.Writer.Allocating = .init(arena);
-                try zxsh.diag.render(&rendered.writer, finding.source, diagnostic);
-                if ((try printed.getOrPut(arena, rendered.written())).found_existing) continue;
-                if (format == .json) {
-                    try zxsh.diag.renderJson(err, finding.source, diagnostic);
-                } else {
-                    try err.writeAll(rendered.written());
-                }
-                const entry = try summaries.getOrPut(arena, diagnostic.code);
-                if (entry.found_existing) {
-                    entry.value_ptr.count += 1;
-                } else {
-                    const pos = finding.source.position(diagnostic.span.start);
-                    entry.value_ptr.* = .{ .count = 1, .first = try std.fmt.allocPrint(arena, "{s}:{d}:{d} {s}", .{ finding.source.pathAt(diagnostic.span.start), pos.line, pos.column, diagnostic.message }) };
-                }
+                const pos = item.source.position(d.span.start);
+                entry.value_ptr.* = .{ .count = 1, .first = try std.fmt.allocPrint(arena, "{s}:{d}:{d} {s}", .{ item.source.pathAt(d.span.start), pos.line, pos.column, d.message }) };
             }
         }
     }
@@ -2000,19 +1790,10 @@ fn annotationEdit(arena: std.mem.Allocator, discovery: *Discovery, io: std.Io, e
     return rewritten;
 }
 
-fn selectsCheckerDiagnostic(only: []const []const u8, code: []const u8) bool {
-    const alias = if (std.mem.eql(u8, code, "parse.env-scope-migration")) "lint.env-scope" else lintCheckCode(code);
-    for (only) |rule| {
-        if (std.mem.eql(u8, rule, code)) return true;
-        if (alias) |mapped| if (std.mem.eql(u8, rule, mapped)) return true;
-    }
-    return false;
-}
-
-fn lintCheckCode(code: []const u8) ?[]const u8 {
-    if (std.mem.eql(u8, code, "check.positional-error-arguments")) return "lint.positional-error-arguments";
-    if (std.mem.eql(u8, code, "check.public-result-error")) return "lint.public-result-error";
-    return null;
+fn namesRule(only: []const []const u8, code: []const u8) bool {
+    return for (only) |rule| {
+        if (std.mem.eql(u8, rule, code)) break true;
+    } else false;
 }
 
 fn lintHidesCheckDiagnostic(code: []const u8) bool {
@@ -2021,7 +1802,7 @@ fn lintHidesCheckDiagnostic(code: []const u8) bool {
 
 fn hasLintCheckErrors(diagnostics: []const zxsh.diag.Diagnostic) bool {
     for (diagnostics) |finding| {
-        if (finding.severity == .err and lintCheckCode(finding.code) == null and !lintHidesCheckDiagnostic(finding.code)) return true;
+        if (finding.severity == .err and xsht_fix.lintCode(finding.code) == null and !lintHidesCheckDiagnostic(finding.code)) return true;
     }
     return false;
 }

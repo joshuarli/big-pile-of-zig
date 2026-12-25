@@ -2,13 +2,14 @@ const std = @import("std");
 const ast = @import("ast.zig");
 const diag = @import("diag.zig");
 const lexer = @import("lexer.zig");
-const loader = @import("loader.zig");
 const parser = @import("parser.zig");
 const zxsh = @import("zxsh.zig");
 const Span = @import("source.zig").Span;
 const Discovery = @import("xsht_discovery.zig").Discovery;
 
 pub const Finding = struct {
+    /// The absolute path of the file it is in.
+    module: []const u8,
     source: zxsh.Source,
     diagnostic: diag.Diagnostic,
 };
@@ -94,7 +95,6 @@ const Context = struct {
 
 pub fn collectUnusedExports(
     arena: std.mem.Allocator,
-    io: std.Io,
     env: *const std.process.Environ.Map,
     discovery: *Discovery,
     files: []const []const u8,
@@ -103,22 +103,12 @@ pub fn collectUnusedExports(
     var modules: std.ArrayList(Module) = .empty;
     var module_index: std.StringHashMapUnmanaged(u32) = .empty;
     for (files) |path| {
-        const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch continue;
-        if (!std.unicode.utf8ValidateSlice(text)) continue;
-        const loaded = switch (try loader.load(arena, io, discovery.cwd, path, text, env.get("XSH_MODULE_PATH"))) {
-            .loaded => |loaded| loaded,
-            .project_error => continue,
-        };
-        const indices = try arena.alloc(?u32, loaded.files.len);
-        for (loaded.files, 0..) |file, position| {
-            if (file.embedded_template or !std.unicode.utf8ValidateSlice(file.text)) {
-                indices[position] = null;
-                continue;
-            }
-            if (module_index.get(file.absolute)) |existing| {
-                indices[position] = existing;
-                continue;
-            }
+        const node = try discovery.moduleGraph(env, path) orelse continue;
+        if (!std.unicode.utf8ValidateSlice(node.file().text)) continue;
+        const nodes = try node.closure(arena);
+        for (nodes) |found| {
+            const file = found.file();
+            if (module_index.contains(file.absolute) or !std.unicode.utf8ValidateSlice(file.text)) continue;
             const source = try zxsh.Source.init(arena, file.display, file.text);
             var diagnostics: diag.List = .{ .arena = arena };
             const program = try parser.parse(arena, source, &diagnostics);
@@ -135,10 +125,10 @@ pub fn collectUnusedExports(
                 .public_api = options.public_api,
                 .enabled = options.enabled,
             });
-            indices[position] = index;
         }
-        for (loaded.files, 0..) |file, position| {
-            const current = indices[position] orelse continue;
+        for (nodes) |found| {
+            const file = found.file();
+            const current = module_index.get(file.absolute) orelse continue;
             const module = &modules.items[current];
             if (module.imports_ready) continue;
             module.imports_ready = true;
@@ -150,9 +140,8 @@ pub fn collectUnusedExports(
                 use_index += 1;
                 const alias = stmt.kind.use.alias;
                 switch (target) {
-                    .module => |loaded_index| {
-                        if (loaded_index >= indices.len) continue;
-                        const target_index = indices[loaded_index] orelse continue;
+                    .module => |imported| {
+                        const target_index = module_index.get(node.project.files.items[imported].absolute) orelse continue;
                         try module.aliases.put(arena, alias, .{ .resolved = target_index });
                     },
                     .standard => {},
@@ -297,7 +286,7 @@ pub fn collectUnusedExports(
             diagnostic.message = try std.fmt.allocPrint(arena, "unused export `{s}`", .{decl.name});
             diagnostic.label = "no module references this export";
         }
-        try findings.append(arena, .{ .source = module.source, .diagnostic = diagnostic });
+        try findings.append(arena, .{ .module = module.key, .source = module.source, .diagnostic = diagnostic });
     }
     return findings.items;
 }
@@ -337,9 +326,17 @@ fn scanTokens(context: *Context, module: Module) error{OutOfMemory}!void {
         if (token.tag == .eof) break;
         try tokens.append(context.arena, token);
     }
+    var hyphenated: u32 = 0;
     for (tokens.items, 0..) |token, position| {
-        if (token.tag != .ident) continue;
         const start = token.span.start;
+        if (token.tag != .ident or start < hyphenated) continue;
+        // A word with a hyphen, as `check-ignore`, is one name.
+        var end = token.span.end;
+        while (end < module.text.len and (module.text[end] == '-' or module.text[end] == '_' or std.ascii.isAlphanumeric(module.text[end]))) end += 1;
+        if (end != token.span.end) {
+            hyphenated = end;
+            continue;
+        }
         var in_use = false;
         for (use_spans.items) |span| {
             if (start >= span.start and start < span.end) {
@@ -419,6 +416,11 @@ fn visitExpr(context: *Context, expr: *const ast.Expr, depth: u32) error{OutOfMe
             try context.recordOwn(call.callee, call.callee_span.start);
             for (call.args) |arg| try visitExpr(context, arg, depth + 1);
             for (call.named) |arg| try visitExpr(context, arg.value, depth + 1);
+        },
+        // Rust reads a key as a name too.
+        .record => |fields| for (fields) |field| {
+            if (field.path_tail.len == 0) try context.recordOwn(field.name, field.name_span.start);
+            try visitExpr(context, field.value, depth + 1);
         },
         .fstring, .fpath => |parts| {
             for (parts) |part| switch (part) {
