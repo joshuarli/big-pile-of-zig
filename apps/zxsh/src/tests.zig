@@ -30335,6 +30335,8 @@ test "a retry tries again after an attempt that failed only in its own cleanup" 
         .{ "proc work() -> Result[Str] {\n  let v = retry [1ms] {\n    n += 1\n    if true { defer { print \"close\"; let gone = p\"/nope/x\".read_text(); let _ = gone? }; return Ok(\"left\") }\n    \"ok\"\n  }\n  print \"after\"\n  v\n}\nlet r = work()\nprint (r is Ok(_))\n", 0, "close\nfalse\n", "" },
         .{ "proc work() -> Result[Str, E] {\n  for _ in [1, 2] {\n    let v = retry [1ms] {\n      n += 1\n      defer close()?\n      break\n    }\n    print \"after\"\n  }\n  Ok(\"ok\")\n}\nlet r = work()\nprint (r is Ok(_))\n", 0, "close\nfalse\n", "" },
         .{ "proc work() {\n  let t = try {\n    for _ in [1, 2] {\n      let v: Result[Int] = retry [1ms] {\n        n += 1\n        defer close()?\n        break\n        4\n      }\n      print \"after\"\n    }\n    3\n  }\n  print (t is Ok(_))\n}\nwork()\nprint \"end\"\n", 0, "close\nfalse\nend\n", "" },
+        // Also where the return leaves a time limit, and a command fails on the way.
+        .{ "proc work() -> Result[Unit] {\n  let r: Result[Unit] = retry [1ms] {\n    n += 1\n    if n == 1 {\n      let t = within 5s {\n        defer { print \"close\"; run false }\n        return Ok()\n      }?\n    }\n  }\n  print \"after\"\n  Ok()\n}\nlet r = work()\nprint (r is Ok(_))\n", 0, "close\nfalse\n", "" },
     }) |case| {
         const body, const status, const stdout, const stderr = case;
         const text = try std.mem.concat(state.allocator(), u8, &.{ declarations, body });

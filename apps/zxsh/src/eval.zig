@@ -24038,6 +24038,9 @@ const Machine = struct {
                             };
                             const owner = self.frames.items.len - 1;
                             const inside_action = if (self.activeAction()) |action| self.unwinds.items[action].owner == owner else false;
+                            // A `return` leaves the attempt of a `retry`, which is not tried
+                            // again. A `break` has left it before its cleanup.
+                            if (leave.returning) self.dropRecoveries(&self.frames.items[owner]);
                             const frame = self.frames.items[owner];
                             const function = self.p.functions[frame.func];
                             const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
@@ -24048,8 +24051,7 @@ const Machine = struct {
                             const recovered = if (frame.recovery) |recovery| failure.recoverable != null and self.catchesImplicitFailure(frame, recovery, failure.failure) else false;
                             const ret = self.p.types[@intFromEnum(function.ret)];
                             // The attempt of a `retry` fails with what its own cleanup met.
-                            // One that a `return` leaves is not tried again, and a `break` has dropped it.
-                            if (!expired and !leave.returning) if (failure.result) |result| if (frame.recovery) |recovery| if (recovery.retry and self.cleanups.items.len >= recovery.cleanup_base and self.failsAttempt()) {
+                            if (!expired) if (failure.result) |result| if (frame.recovery) |recovery| if (recovery.retry and self.cleanups.items.len >= recovery.cleanup_base and self.failsAttempt()) {
                                 // The `?` after the `retry` names the call of this function.
                                 if (recovery.preserve_origin) if (result.calls) |calls| {
                                     result.calls = retainResultCallChain(calls.next);
