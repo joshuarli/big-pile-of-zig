@@ -100,9 +100,9 @@ qualification-out qualify`. CI fans the logical profile set out by runner:
 `isolation` and `M0` share one shard, `M1` through `M4` each have one, the
 logical `offline` profile runs as `offline-checkout` and `offline-relocated`,
 and the logical `tests` profile runs as `tests-compress`, `tests-system` and
-`tests-network`. On amd64, `tests-network` shares the runner of `M3`, the
-shortest shard, so the fanout needs 19 concurrent Linux slots rather than 20; the profile still
-runs once on each architecture. Each shard passes its comma-separated profile
+`tests-network`. On amd64, `tests-network` shares the runner and
+compiler cache of `tests-compress`, so the fanout needs 19 concurrent Linux
+slots rather than 20; the profile still runs once on each architecture. Each shard passes its comma-separated profile
 list through `GATE_LINUX_PROFILES` and executes in the same qualification
 container.
 

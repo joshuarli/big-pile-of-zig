@@ -73,8 +73,8 @@ jobs:
             profiles: M2
           - arch: amd64
             runner: ubuntu-26.04
-            shard: m3-tests-network
-            profiles: M3,tests-network
+            shard: m3
+            profiles: M3
           - arch: amd64
             runner: ubuntu-26.04
             shard: m4
@@ -89,8 +89,8 @@ jobs:
             profiles: offline-relocated
           - arch: amd64
             runner: ubuntu-26.04
-            shard: tests-compress
-            profiles: tests-compress
+            shard: tests-compress-network
+            profiles: tests-compress,tests-network
           - arch: amd64
             runner: ubuntu-26.04
             shard: tests-system
@@ -203,12 +203,6 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-      # Compiled only, so that a change made on Linux that breaks it shows. It runs last because the
-      # qualification copies the checkout, compiler cache included.
-      - name: ZXSH for macOS
-        if: matrix.arch == 'amd64' && matrix.shard == 'm2'
-        run: ./zig build zxsh-build -Dtarget=aarch64-macos --summary all
-
   # The shards build ZXSH and run its scripts, but not its own test suite.
   zxsh-suite:
     name: zxsh-suite
@@ -223,8 +217,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: ZXSH test suite
-        run: ./zig build test-unit-zxsh -Dtarget=x86_64-linux-musl --summary all
+      # The macOS build is compiled only, so that a change made on Linux that breaks it shows. It runs
+      # beside the suite because the tests use one core.
+      - name: ZXSH test suite, and ZXSH for macOS
+        run: |
+          ./zig version
+          ./zig build zxsh-build -Dtarget=aarch64-macos --summary all > "$RUNNER_TEMP/zxsh-macos.log" 2>&1 &
+          macos=$!
+          status=0
+          ./zig build test-unit-zxsh -Dtarget=x86_64-linux-musl --summary all || status=1
+          wait "$macos" || { status=1; echo '::error::ZXSH does not compile for macOS'; }
+          cat "$RUNNER_TEMP/zxsh-macos.log"
+          exit "$status"
 
       # docs/zxsh-endings.md: exit statuses and cleanup, against the model of XSH
       - name: ZXSH's script endings
