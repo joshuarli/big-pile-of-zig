@@ -725,7 +725,7 @@ tests/xsh/collections.xsh	1	test: FAIL without a diagnostic
 tests/xsh/command-continuation.xsh	1	test: FAIL without a diagnostic
 tests/xsh/command-operation-boundaries.xsh	0
 tests/xsh/compact-declarations.xsh	0
-tests/xsh/compatibility-vocabulary.xsh	1	test: FAIL without a diagnostic
+tests/xsh/compatibility-vocabulary.xsh	0
 tests/xsh/condition-propagation.xsh	0
 tests/xsh/constant-key-projections.xsh	0
 tests/xsh/constant-resolution.xsh	0
@@ -1093,7 +1093,7 @@ tests/xsh/stdlib/fs_root_command.xsh	1	this FsRoot method
 tests/xsh/stdlib/fs_root_lifetime.xsh	0
 tests/xsh/stdlib/fs_root_methods.xsh	0
 tests/xsh/stdlib/fs_root_readlink_result.xsh	0
-tests/xsh/stdlib/fs_root_search_permissions.xsh	1	test: FAIL without a diagnostic
+tests/xsh/stdlib/fs_root_search_permissions.xsh	0
 tests/xsh/stdlib/fs_root_symlink_labels.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/fs_root_write_atomic.xsh	0
 tests/xsh/stdlib/fs_virtual_bytes.xsh	0
