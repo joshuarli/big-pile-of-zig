@@ -711,7 +711,8 @@ pub const list_set_extend: u32 = 0;
 /// `c` of a jump to the next instruction, where XSH looks for a stop signal: at
 /// the end of a block that has no scope of its own, and in a list pipeline.
 pub const block_end: u32 = 1;
-/// `c` of the jump back in a comprehension. XSH looks for no stop signal there.
+/// `c` of the jump back in a comprehension, but over a range. XSH looks for no stop
+/// signal there.
 pub const comprehension_round: u32 = 2;
 
 pub const Inst = struct {

@@ -4087,6 +4087,8 @@ const Lowerer = struct {
                 defer if (each) |index| {
                     self.trace_stages.items[index].end = self.absolutePc();
                 };
+                // XSH pulls a range as a stream, and looks before each item.
+                if (f.comprehension != null and source == .range) try self.lookForStop();
                 const top = self.here();
                 const ends = if (f.comprehension != null and (source == .text or source == .bytes)) at: {
                     const goes_on = try self.temp(.bool);
@@ -4133,7 +4135,7 @@ const Lowerer = struct {
                     .text => try self.emit(.{ .op = .add, .a = cursor, .b = cursor, .c = scalar_width, .span = iterable_span }),
                     .range => |stride| try self.emit(.{ .op = .add, .a = cursor, .b = cursor, .c = stride, .span = iterable_span }),
                 }
-                try self.emit(.{ .op = .jump, .a = top, .c = if (f.comprehension != null) ir.comprehension_round else 0 });
+                try self.emit(.{ .op = .jump, .a = top, .c = if (f.comprehension != null and source != .range) ir.comprehension_round else 0 });
                 const exit = self.here();
                 self.body.items[test_at].c = exit;
                 if (ends) |at| self.body.items[at].c = exit;
