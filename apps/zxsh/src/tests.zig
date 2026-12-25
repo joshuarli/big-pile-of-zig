@@ -30629,6 +30629,7 @@ test "a failure that a function cannot return is no caller's Result" {
         .{ "proc plain(n: Int = if true { run false; 1 } else { 2 }) [process, error] -> Int { n }\nproc work() [process, error] -> Result[Int] { let _ = plain(); print \"never\"; Ok(1) }\nlet r = work()\nprint \"on\"\n", 3, "" },
         .{ "pure plain(n: Int = \"x\" as Int) -> Int { n }\npure work() -> Result[Int] { let _ = plain(); Ok(1) }\nlet r = work()\nprint \"on\"\n", 3, "" },
         .{ "proc one() [process, error] -> Result[Int] { run false; Ok(1) }\nproc full(n: Int = one()?) [process, error] -> Result[Int] { Ok(n) }\nproc work() [process, error] -> Result[Int] { let r = full(); print (r is Err(_)); Ok(1) }\nlet r = work()\nprint (r is Err(_))\n", 0, "true\nfalse\n" },
+        .{ "proc one() [process, error] -> Result[Int] { run false; Ok(1) }\nproc plain(n: Int = one()?) [process, error] -> Int { n }\nproc work() [process, error] -> Result[Int] { defer { let _ = plain() }; Ok(1) }\nlet r = work()\nprint (r is Err(_))\n", 0, "true\n" },
     }) |case| {
         const body, const status, const stdout = case;
         var state: std.heap.ArenaAllocator = .init(testing.allocator);
