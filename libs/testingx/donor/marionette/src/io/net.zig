@@ -1,0 +1,608 @@
+//! `std.Io.net` stream operations. With a simulated network configured IP
+//! streams run on the TCP-lite engine (`net_tcp.zig`); without one, they are
+//! in-memory pipes between tasks of the one simulated host. Unix-domain
+//! streams are always in-memory pipes within one host.
+
+const std = @import("std");
+const descriptor = @import("handles.zig");
+const writev = @import("writev.zig");
+const clocks_module = @import("../clocks.zig");
+
+const file_module = @import("file.zig");
+const network_module = @import("../network/root.zig");
+const net_tcp = @import("net_tcp.zig");
+const traceField = @import("../world.zig").traceField;
+const Io = std.Io;
+const SocketHandle = Io.net.Socket.Handle;
+
+pub fn Ops(comptime Backend: type) type {
+    return struct {
+        const tcp_ops = net_tcp.Ops(Backend);
+        const udp_ops = @import("net_udp.zig").Ops(Backend);
+        const file_ops = file_module.Ops(Backend);
+
+        /// Accepted Unix sockets report the placeholder address that
+        /// `std.Io.Threaded` gives any non-IP peer.
+        const unix_placeholder_address: Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+
+        pub fn simNetListenIp(
+            userdata: ?*anyopaque,
+            address: *const Io.net.IpAddress,
+            options: Io.net.IpAddress.ListenOptions,
+        ) Io.net.IpAddress.ListenError!Io.net.Socket {
+            if (options.mode != .stream) return error.SocketModeUnsupported;
+            if (options.protocol != .tcp) return error.ProtocolUnsupportedBySystem;
+
+            const backend = Backend.fromUserdata(userdata);
+            if (backend.tcpEngine()) |engine| return tcp_ops.listen(backend, engine, address, options);
+            try backend.takeCancel();
+            if (!backend.processIsAlive()) return error.NetworkDown;
+            // Port 0 asks for an ephemeral port, per POSIX bind semantics;
+            // the assigned port is surfaced through the returned socket's
+            // address so callers can connect to it.
+            var bound_address = address.*;
+            if (bound_address.getPort() == 0) {
+                bound_address.setPort(try backend.allocateEphemeralPort(&bound_address));
+            } else if (backend.findConflictingListenerRef(&bound_address) != null) {
+                return error.AddressInUse;
+            }
+
+            const listener = backend.allocator.create(Backend.ListenerState) catch return error.SystemResources;
+            errdefer backend.allocator.destroy(listener);
+            listener.* = .{
+                .address = bound_address,
+                .backlog = options.kernel_backlog,
+            };
+            errdefer listener.pending.deinit(backend.allocator);
+
+            const handle = backend.createHandle(.{ .listener = listener }) catch return error.SystemResources;
+            errdefer _ = backend.resources.handles.pop();
+            backend.registerListener(handle, bound_address) catch return error.SystemResources;
+            return .{
+                .handle = handle,
+                .address = bound_address,
+            };
+        }
+
+        /// Deterministic host-name lookup for address literals only.
+        ///
+        /// Resolves IPv4/IPv6 literals and RFC 6761 `localhost` names
+        /// without consulting any host state; real DNS, `/etc/hosts`, and
+        /// search domains are host behavior and stay explicitly
+        /// unsupported (`error.UnknownHostName`). The result protocol
+        /// mirrors `std.Io.Threaded.netLookup`: push `.address` results
+        /// (plus `.canonical_name` when a buffer is supplied), then close
+        /// the queue.
+        pub fn simNetLookup(
+            userdata: ?*anyopaque,
+            host_name: Io.net.HostName,
+            resolved: *Io.Queue(Io.net.HostName.LookupResult),
+            options: Io.net.HostName.LookupOptions,
+        ) Io.net.HostName.LookupError!void {
+            const backend = Backend.fromUserdata(userdata);
+            const backend_io = backend.io();
+            defer resolved.close(backend_io);
+            if (!backend.processIsAlive()) return error.NetworkDown;
+            lookupLiterals(backend, backend_io, host_name, resolved, options) catch |err| switch (err) {
+                error.Closed => unreachable, // `resolved` must not be closed until lookup returns
+                else => |other| return other,
+            };
+        }
+
+        const LookupPutError = Io.net.HostName.LookupError || error{Closed};
+
+        fn lookupLiterals(
+            backend: *Backend,
+            backend_io: Io,
+            host_name: Io.net.HostName,
+            resolved: *Io.Queue(Io.net.HostName.LookupResult),
+            options: Io.net.HostName.LookupOptions,
+        ) LookupPutError!void {
+            const name = host_name.bytes;
+
+            if (Io.net.IpAddress.parseIp6(name, options.port)) |address| {
+                if (options.family == .ip4) return error.UnknownHostName;
+                try putLiteral(backend, backend_io, resolved, options, address, name);
+                return;
+            } else |_| {}
+
+            if (Io.net.IpAddress.parseIp4(name, options.port)) |address| {
+                if (options.family == .ip6) return error.UnknownHostName;
+                try putLiteral(backend, backend_io, resolved, options, address, name);
+                return;
+            } else |_| {}
+
+            // RFC 6761 Section 6.3.3: `localhost` names resolve to loopback
+            // without consulting DNS. IPv6 loopback goes first, matching
+            // the host resolver's ordering; a v6 connect attempt finds no
+            // simulated listener and fails cleanly while v4 wins.
+            const suffix = if (name.len > 0 and name[name.len - 1] == '.') "localhost." else "localhost";
+            if (std.mem.endsWith(u8, name, suffix) and
+                (name.len == suffix.len or name[name.len - suffix.len] == '.'))
+            {
+                var results: [3]Io.net.HostName.LookupResult = undefined;
+                var count: usize = 0;
+                if (options.family != .ip4) {
+                    results[count] = .{ .address = .{ .ip6 = .loopback(options.port) } };
+                    count += 1;
+                }
+                if (options.family != .ip6) {
+                    results[count] = .{ .address = .{ .ip4 = .loopback(options.port) } };
+                    count += 1;
+                }
+                if (copyCanonicalName(options.canonical_name_buffer, "localhost")) |canonical| {
+                    results[count] = .{ .canonical_name = canonical };
+                    count += 1;
+                }
+                backend.world.record(
+                    "io.net.lookup host={s} port={} results={}",
+                    .{ name, options.port, count },
+                ) catch return error.NameServerFailure;
+                try resolved.putAll(backend_io, results[0..count]);
+                return;
+            }
+
+            if (network_module.internal.resolveName(backend.network_control, name)) |node| {
+                var results: [3]Io.net.HostName.LookupResult = undefined;
+                var count: usize = 0;
+                // IPv4 first: RFC 6724 ranks IPv4 above ULA `fd00::/8`.
+                if (options.family != .ip6) {
+                    results[count] = .{ .address = network_module.AnyNetworkControl.hostIp4(node, options.port) };
+                    count += 1;
+                }
+                if (options.family != .ip4) {
+                    results[count] = .{ .address = network_module.AnyNetworkControl.hostIp6(node, options.port) };
+                    count += 1;
+                }
+                if (copyCanonicalName(options.canonical_name_buffer, name)) |canonical| {
+                    results[count] = .{ .canonical_name = canonical };
+                    count += 1;
+                }
+                backend.world.record(
+                    "io.net.lookup host={s} port={} results={} node={}",
+                    .{ name, options.port, count, node },
+                ) catch return error.NameServerFailure;
+                try resolved.putAll(backend_io, results[0..count]);
+                return;
+            }
+
+            return error.UnknownHostName;
+        }
+
+        fn putLiteral(
+            backend: *Backend,
+            backend_io: Io,
+            resolved: *Io.Queue(Io.net.HostName.LookupResult),
+            options: Io.net.HostName.LookupOptions,
+            address: Io.net.IpAddress,
+            name: []const u8,
+        ) LookupPutError!void {
+            backend.world.record(
+                "io.net.lookup host={s} port={} results=1",
+                .{ name, options.port },
+            ) catch return error.NameServerFailure;
+            if (copyCanonicalName(options.canonical_name_buffer, name)) |canonical| {
+                try resolved.putAll(backend_io, &.{
+                    .{ .address = address },
+                    .{ .canonical_name = canonical },
+                });
+            } else {
+                try resolved.putOne(backend_io, .{ .address = address });
+            }
+        }
+
+        fn copyCanonicalName(buffer: ?*[Io.net.HostName.max_len]u8, name: []const u8) ?Io.net.HostName {
+            const destination_buffer = buffer orelse return null;
+            const destination = destination_buffer[0..name.len];
+            @memcpy(destination, name);
+            return .{ .bytes = destination };
+        }
+
+        pub fn simNetConnectIp(
+            userdata: ?*anyopaque,
+            address: *const Io.net.IpAddress,
+            options: Io.net.IpAddress.ConnectOptions,
+        ) Io.net.IpAddress.ConnectError!Io.net.Socket {
+            if (options.mode == .dgram) {
+                return udp_ops.connect(Backend.fromUserdata(userdata), address.*, options);
+            }
+            if (options.mode != .stream) return error.SocketModeUnsupported;
+            if (options.protocol) |protocol| {
+                if (protocol != .tcp) return error.ProtocolUnsupportedBySystem;
+            }
+
+            const backend = Backend.fromUserdata(userdata);
+            if (backend.tcpEngine()) |engine| return tcp_ops.connect(backend, engine, address, options);
+            try backend.takeCancel();
+            if (!backend.processIsAlive()) return error.NetworkDown;
+            if (options.timeout != .none) {
+                if (!Backend.supportsClock(clocks_module.baseClock(options.timeout))) return error.OptionUnsupported;
+                var deadline: clocks_module.Deadline = undefined;
+                backend.armDeadline(&deadline, options.timeout);
+                defer backend.disarmDeadline(&deadline);
+                if (deadline.expired(backend.world.now())) return error.Timeout;
+            }
+
+            const listener_ref = backend.findOpenListenerRef(address) orelse return error.ConnectionRefused;
+            return .{
+                .handle = try connectLocal(backend, listener_ref, .{ .ip = address.* }),
+                .address = address.*,
+            };
+        }
+
+        const LocalAddress = union(enum) { ip: Io.net.IpAddress, unix: []const u8 };
+
+        /// Queue one endpoint for accept. Until the trace record succeeds,
+        /// neither endpoint can escape, so failed connects roll back both
+        /// handle tables and the pending queue without waking the listener.
+        fn connectLocal(
+            backend: *Backend,
+            target: Backend.ListenerRef,
+            address: LocalAddress,
+        ) error{ ConnectionRefused, SystemResources, AddressUnavailable }!SocketHandle {
+            const listener = target.state;
+            if (listener.pending.items.len >= listener.backlog) return error.ConnectionRefused;
+            const remote = target.backend;
+            const client = backend.allocator.create(Backend.ConnectionState) catch return error.SystemResources;
+            errdefer backend.allocator.destroy(client);
+            client.* = switch (address) {
+                .ip => |ip| .{ .address = ip },
+                .unix => .{ .address = unix_placeholder_address, .transport = .unix },
+            };
+            var source = client.address;
+            if (address == .ip) {
+                source.setPort(backend.allocateEphemeralPort(&source) catch return error.AddressUnavailable);
+            }
+
+            const server = remote.allocator.create(Backend.ConnectionState) catch return error.SystemResources;
+            errdefer remote.allocator.destroy(server);
+            server.* = .{ .address = source, .transport = client.transport };
+
+            const client_handle = backend.createHandle(.{ .connection = client }) catch return error.SystemResources;
+            errdefer _ = backend.resources.handles.pop();
+            const server_handle = remote.createHandleFor(.{ .connection = server }, null) catch return error.SystemResources;
+            errdefer _ = remote.resources.handles.pop();
+            client.peer = .{ .backend = remote, .handle = server_handle };
+            server.peer = .{ .backend = backend, .handle = client_handle };
+
+            listener.pending.append(remote.allocator, server_handle) catch return error.SystemResources;
+            errdefer _ = listener.pending.pop();
+            switch (address) {
+                .ip => |ip| backend.world.record(
+                    "io.net.connect handle={} port={}",
+                    .{ descriptor.id(client_handle), ip.getPort() },
+                ) catch return error.SystemResources,
+                .unix => |path| backend.world.recordFields("io.net.connect_unix", &.{
+                    traceField("handle", .{ .uint = descriptor.id(client_handle) }),
+                    if (path[0] == 0)
+                        traceField("abstract", .{ .text = path[1..] })
+                    else
+                        traceField("path", .{ .text = path }),
+                }) catch return error.SystemResources,
+            }
+            remote.wakeListener(target.handle, 1);
+            return client_handle;
+        }
+
+        pub fn simNetAccept(
+            userdata: ?*anyopaque,
+            server: SocketHandle,
+            options: Io.net.Server.AcceptOptions,
+        ) Io.net.Server.AcceptError!Io.net.Socket {
+            _ = options;
+
+            const backend = Backend.fromUserdata(userdata);
+            const unix = if (backend.listener(server)) |state| state.unix != null else false;
+            if (!unix) if (backend.tcpEngine()) |engine| return tcp_ops.accept(backend, engine, server);
+            try backend.takeCancel();
+            const state = backend.listener(server) orelse return error.SocketNotListening;
+            if (state.closed) return error.SocketNotListening;
+            while (state.pending.items.len == 0) {
+                const wait_set = backend.futex_wait_set orelse return error.WouldBlock;
+                state.waiters += 1;
+                const wait_result = wait_set.blockUntilCancelable(backend.listenerWaitKey(server), null);
+                state.waiters -= 1;
+                switch (wait_result) {
+                    .woken => {},
+                    .timed_out => unreachable,
+                    .canceled, .failed => {
+                        // The listener may have been closed between the
+                        // cancel unpark and this task resuming; a closed
+                        // handle with no remaining waiters must still retire.
+                        if (state.closed) backend.retireClosedNetHandleIfIdle(server);
+                        return error.Canceled;
+                    },
+                }
+                if (state.closed) {
+                    backend.retireClosedNetHandleIfIdle(server);
+                    return error.SocketNotListening;
+                }
+            }
+
+            // The listener queue holds the server half until this handoff.
+            const handle = state.pending.orderedRemove(0);
+            backend.tagProgramHandle(handle, backend.callerPid());
+            return .{
+                .handle = handle,
+                .address = (backend.connection(handle) orelse return error.SocketNotListening).address,
+            };
+        }
+
+        pub fn simNetRead(userdata: ?*anyopaque, src: SocketHandle, data: []const []u8) Io.net.Stream.Reader.Error!usize {
+            const backend = Backend.fromUserdata(userdata);
+            try backend.takeCancel();
+            const connection = backend.connection(src) orelse return error.SocketUnconnected;
+            if (connection.closed) {
+                backend.retireClosedNetHandleIfIdle(src);
+                return error.SocketUnconnected;
+            }
+            if (connection.transport == .udp) return udp_ops.read(backend, src, connection, data);
+            if (connection.transport == .tcp) {
+                return tcp_ops.read(backend, backend.tcpEngine().?, src, connection, data, null) catch |err| switch (err) {
+                    error.Timeout => unreachable,
+                    else => |other| other,
+                };
+            }
+            if (connection.read_shutdown) return 0;
+            while (connection.inbox.items.len == 0) {
+                if (connection.read_error) |err| {
+                    connection.read_error = null;
+                    return err;
+                }
+                if (connection.read_failed) return 0;
+                if (peerFinished(connection)) return 0;
+                const wait_set = backend.futex_wait_set orelse return error.ConnectionTimedOut;
+                connection.waiters += 1;
+                const wait_result = wait_set.blockUntilCancelable(backend.connectionWaitKey(src), null);
+                connection.waiters -= 1;
+                switch (wait_result) {
+                    .woken => {},
+                    .timed_out => {},
+                    .canceled, .failed => {
+                        // Same closed-while-canceled race as the accept park:
+                        // never skip retiring a closed idle handle.
+                        if (connection.closed) backend.retireClosedNetHandleIfIdle(src);
+                        return error.Canceled;
+                    },
+                }
+                if (connection.closed) {
+                    backend.retireClosedNetHandleIfIdle(src);
+                    return error.SocketUnconnected;
+                }
+                // A local `shutdown(.recv)` while parked ends the read.
+                if (connection.read_shutdown) return 0;
+            }
+
+            var total_read: usize = 0;
+            for (data) |buffer| {
+                if (buffer.len == 0) continue;
+                const read_count = @min(buffer.len, connection.inbox.items.len - total_read);
+                @memcpy(buffer[0..read_count], connection.inbox.items[total_read..][0..read_count]);
+                total_read += read_count;
+                if (total_read == connection.inbox.items.len) break;
+            }
+
+            connection.inbox.replaceRangeAssumeCapacity(0, total_read, &.{});
+            if (connection.transport == .unix) {
+                // Readers and the peer's writers share wait keys, so wake
+                // all of them: this side's other readers for what is left,
+                // and the peer's writers for the room this read made.
+                if (connection.inbox.items.len > 0 and connection.waiters > 0)
+                    backend.wakeConnection(src, std.math.maxInt(usize));
+                if (connection.peer) |peer| {
+                    peer.backend.wakeConnection(peer.handle, std.math.maxInt(usize));
+                    peer.backend.wakeBatchWaiters(descriptor.id(peer.handle));
+                }
+                return total_read;
+            }
+            // A write wakes one reader. Hand what this read left to the next.
+            if (connection.inbox.items.len > 0 and connection.waiters > 0) backend.wakeConnection(src, 1);
+            return total_read;
+        }
+
+        pub fn simNetWrite(
+            userdata: ?*anyopaque,
+            dest: SocketHandle,
+            header: []const u8,
+            data: []const []const u8,
+            splat: usize,
+        ) Io.net.Stream.Writer.Error!usize {
+            const backend = Backend.fromUserdata(userdata);
+            try backend.takeCancel();
+            const connection = backend.connection(dest) orelse return error.SocketUnconnected;
+            if (connection.transport == .udp) return udp_ops.write(backend, dest, header, data, splat);
+            if (connection.transport == .tcp) {
+                if (connection.closed) return error.SocketUnconnected;
+                return tcp_ops.write(backend, backend.tcpEngine().?, dest, connection, header, data, splat, null) catch |err| switch (err) {
+                    error.Timeout => unreachable,
+                    else => |other| other,
+                };
+            }
+            if (connection.transport == .unix) return writeUnix(backend, dest, header, data, splat);
+            if (connection.closed or connection.write_shutdown) return error.SocketUnconnected;
+            const peer_ref = connection.peer orelse return error.SocketUnconnected;
+            const peer = peer_ref.backend.connection(peer_ref.handle) orelse return error.ConnectionResetByPeer;
+            if (peer.closed) return error.ConnectionResetByPeer;
+
+            const total = writev.length(header, data, splat);
+            writev.appendPrefix(&peer.inbox, peer_ref.backend.allocator, header, data, splat, total) catch return error.SystemResources;
+            peer_ref.backend.wakeConnection(peer_ref.handle, 1);
+            return total;
+        }
+
+        /// Whether a Unix write on `connection` completes without waiting:
+        /// the peer's buffer has room, or the write fails.
+        pub fn unixWriteReady(backend: *Backend, connection: *const Backend.ConnectionState) bool {
+            if (connection.closed or connection.write_shutdown) return true;
+            const peer_ref = connection.peer orelse return true;
+            const peer = peer_ref.backend.connection(peer_ref.handle) orelse return true;
+            if (peer.closed or peer.read_shutdown) return true;
+            return peer.inbox.items.len < backend.world.unix_stream_buffer_bytes;
+        }
+
+        /// A Unix write takes what fits in the peer's buffer and returns that
+        /// count. With no room it waits until the reader drains bytes or
+        /// either side closes. A write to a closed or read-shutdown peer
+        /// fails with EPIPE, which `std.Io.Threaded` reports as
+        /// `SocketUnconnected`.
+        fn writeUnix(
+            backend: *Backend,
+            dest: SocketHandle,
+            header: []const u8,
+            data: []const []const u8,
+            splat: usize,
+        ) Io.net.Stream.Writer.Error!usize {
+            const total = writev.length(header, data, splat);
+            while (true) {
+                const connection = backend.connection(dest) orelse return error.SocketUnconnected;
+                if (connection.closed) {
+                    backend.retireClosedNetHandleIfIdle(dest);
+                    return error.SocketUnconnected;
+                }
+                if (connection.write_shutdown) return error.SocketUnconnected;
+                const peer_ref = connection.peer orelse return error.SocketUnconnected;
+                const peer = peer_ref.backend.connection(peer_ref.handle) orelse return error.SocketUnconnected;
+                if (peer.closed or peer.read_shutdown) return error.SocketUnconnected;
+                if (total == 0) return 0;
+                const space = backend.world.unix_stream_buffer_bytes -| peer.inbox.items.len;
+                if (space > 0) {
+                    const size = @min(space, total);
+                    writev.appendPrefix(&peer.inbox, peer_ref.backend.allocator, header, data, splat, size) catch return error.SystemResources;
+                    // The peer's own writers share its wait key; wake all.
+                    peer_ref.backend.wakeConnection(peer_ref.handle, std.math.maxInt(usize));
+                    peer_ref.backend.wakeBatchWaiters(descriptor.id(peer_ref.handle));
+                    return size;
+                }
+                const wait_set = backend.futex_wait_set orelse return error.ConnectionTimedOut;
+                connection.waiters += 1;
+                const wait_result = wait_set.blockUntilCancelable(backend.connectionWaitKey(dest), null);
+                connection.waiters -= 1;
+                switch (wait_result) {
+                    .woken, .timed_out => {},
+                    .canceled, .failed => {
+                        if (connection.closed) backend.retireClosedNetHandleIfIdle(dest);
+                        return error.Canceled;
+                    },
+                }
+            }
+        }
+
+        pub fn simNetClose(userdata: ?*anyopaque, sockets: []const Io.net.Socket) void {
+            const backend = Backend.fromUserdata(userdata);
+            for (sockets) |socket| {
+                if (!backend.releaseHandleHold(descriptor.id(socket.handle), false, backend.callerPid())) continue;
+                backend.retireNetHandle(socket.handle);
+            }
+        }
+
+        /// Shutdown is local-only in simulation: direction state changes
+        /// immediately, without a FIN traversing the network model.
+        pub fn simNetShutdown(userdata: ?*anyopaque, handle: SocketHandle, how: Io.net.ShutdownHow) Io.net.ShutdownError!void {
+            const backend = Backend.fromUserdata(userdata);
+            try backend.takeCancel();
+            if (!backend.processIsAlive()) return error.NetworkDown;
+            const connection = backend.connection(handle) orelse return error.SocketUnconnected;
+            if (connection.closed) return error.SocketUnconnected;
+            if (connection.transport == .udp) {
+                backend.unmodeled("net_shutdown_datagram");
+                return error.Unexpected;
+            }
+            if (connection.transport == .tcp) return tcp_ops.shutdown(backend, backend.tcpEngine().?, handle, connection, how);
+            backend.world.record(
+                "io.net.shutdown handle={} how={s}",
+                .{ descriptor.id(handle), @tagName(how) },
+            ) catch return error.SystemResources;
+            switch (how) {
+                .recv => connection.read_shutdown = true,
+                .send => connection.write_shutdown = true,
+                .both => {
+                    connection.read_shutdown = true;
+                    connection.write_shutdown = true;
+                },
+            }
+            if (connection.read_shutdown) connection.inbox.clearRetainingCapacity();
+            backend.wakeConnection(handle, std.math.maxInt(usize));
+            if (connection.transport == .unix) backend.wakeBatchWaiters(descriptor.id(handle));
+            if (connection.peer) |peer| {
+                peer.backend.wakeConnection(peer.handle, std.math.maxInt(usize));
+                if (connection.transport == .unix) peer.backend.wakeBatchWaiters(descriptor.id(peer.handle));
+            }
+        }
+
+        /// Whether an in-memory connection's peer will send nothing more.
+        pub fn peerFinished(connection: *const Backend.ConnectionState) bool {
+            const peer_ref = connection.peer orelse return true;
+            const peer = peer_ref.backend.connection(peer_ref.handle) orelse return true;
+            return peer.closed or peer.write_shutdown;
+        }
+
+        /// Binds and listens on a Unix-domain stream socket. A pathname
+        /// creates a socket file through the host's storage domain, so the
+        /// file follows the disk's durability and crash model and stays
+        /// after the listener closes, as a host's does, until it is
+        /// unlinked. A name with a leading NUL binds in the host's abstract
+        /// namespace, which keeps no file.
+        pub fn simNetListenUnix(
+            userdata: ?*anyopaque,
+            address: *const Io.net.UnixAddress,
+            options: Io.net.UnixAddress.ListenOptions,
+        ) Io.net.UnixAddress.ListenError!SocketHandle {
+            const backend = Backend.fromUserdata(userdata);
+            try backend.takeCancel();
+            if (!backend.processIsAlive()) return error.NetworkDown;
+            if (address.path.len == 0) {
+                // An empty address asks Linux to autobind an abstract name.
+                backend.unmodeled("net_listen_unix_autobind");
+                return error.AddressUnavailable;
+            }
+            const binding: Backend.UnixBinding = if (address.path[0] == 0) b: {
+                const name = address.path[1..];
+                if (backend.findUnixListener(.{ .abstract = @constCast(name) }) != null) return error.AddressInUse;
+                break :b .{ .abstract = backend.allocator.dupe(u8, name) catch return error.SystemResources };
+            } else .{ .path = try file_ops.bindSocketPath(backend, address.path) };
+            errdefer switch (binding) {
+                .abstract => |name| backend.allocator.free(name),
+                .path => {},
+            };
+            // Binding can suspend on disk latency; a process killed meanwhile
+            // gets no listener.
+            if (!backend.processIsAlive()) return error.NetworkDown;
+
+            const listener = backend.allocator.create(Backend.ListenerState) catch return error.SystemResources;
+            errdefer backend.allocator.destroy(listener);
+            listener.* = .{
+                .address = unix_placeholder_address,
+                .unix = binding,
+                .backlog = options.kernel_backlog,
+            };
+            return backend.createHandle(.{ .listener = listener }) catch return error.SystemResources;
+        }
+
+        /// Connects to a Unix-domain listener on this host. A missing path
+        /// is `FileNotFound`; a path whose file has no listener bound to it,
+        /// a stale socket file included, is `ConnectionRefused`. A full
+        /// backlog also refuses, as BSD and macOS do; Linux would block.
+        pub fn simNetConnectUnix(
+            userdata: ?*anyopaque,
+            address: *const Io.net.UnixAddress,
+        ) Io.net.UnixAddress.ConnectError!SocketHandle {
+            const backend = Backend.fromUserdata(userdata);
+            try backend.takeCancel();
+            if (!backend.processIsAlive()) return error.NetworkDown;
+            if (address.path.len == 0) {
+                backend.unmodeled("net_connect_unix_autobind");
+                return error.FileNotFound;
+            }
+            const target: Backend.UnixBinding = if (address.path[0] == 0)
+                .{ .abstract = @constCast(address.path[1..]) }
+            else
+                .{ .path = try file_ops.socketPathTarget(backend, address.path) };
+            if (!backend.processIsAlive()) return error.NetworkDown;
+            const listener_ref = backend.findUnixListener(target) orelse return error.ConnectionRefused;
+            return connectLocal(backend, listener_ref, .{ .unix = address.path }) catch |err| switch (err) {
+                error.AddressUnavailable => unreachable, // Only IP allocates a source port.
+                else => |other| other,
+            };
+        }
+    };
+}

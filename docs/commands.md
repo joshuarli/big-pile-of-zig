@@ -1059,6 +1059,21 @@ cases, which `./scripts/xsh-oracle.sh check` verifies against XSH `88c37ad`.
 `bzip2-oracle` harness and cross-checks both directions against the `bzip2` CLI
 and Python `bz2`, including concatenated streams and corruption refusals.
 
+`test-unit -Dmodule=net` also runs the runtime and TCP pipeline on Marionette's
+simulated network: 300 seeds with lost and delayed packets, early hang-ups and a
+closed port, then the same checks against a copy with a planted leak.
+`test-unit -Dmodule=testingx` checks our patch to the simulator and its known
+limits. The simulator's own suites are opt-in, because an optimized build of
+them takes minutes:
+
+```sh
+./zig build --build-file libs/testingx/build.zig test-marionette
+./zig build --build-file libs/testingx/build.zig test-marionette -Doptimize=ReleaseSafe
+```
+
+`libs/testingx/marionette/README.md` says how to use it and where it can fail
+correct code.
+
 ## Differential codec fuzz lane
 
 `./zig build fuzz -Dmodule=fuzz` runs the imported differential lane from

@@ -1,0 +1,15 @@
+A deliberate defect, for tests/simulated_test.zig only
+
+`registerResource` forgets to check whether its operation already ended. A
+connection that comes up just as the deadline passes is then never closed.
+
+--- a/src/runtime.zig
++++ b/src/runtime.zig
+@@ -62,7 +62,6 @@
+ 
+         const previous = self.resource.swap(resource, .acq_rel);
+         if (previous) |old| self.runtime.releaseOne(self, io, old);
+-        if (self.isTerminal()) self.runtime.releaseResource(self, io);
+     }
+ 
+     pub fn isTerminal(self: *const Operation) bool {

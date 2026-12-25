@@ -63,6 +63,24 @@ pub fn addBench(b: *std.Build, options: BenchOptions) *std.Build.Step.Run {
     return b.addRunArtifact(addBenchExe(b, options));
 }
 
+/// `source` with one unified diff applied. The source itself stays as it is.
+fn addPatchedFile(
+    b: *std.Build,
+    source: std.Build.LazyPath,
+    patch: std.Build.LazyPath,
+) std.Build.LazyPath {
+    const run = b.addRunArtifact(b.addExecutable(.{
+        .name = "apply-patch",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("marionette/apply_patch.zig"),
+            .target = b.graph.host,
+        }),
+    }));
+    run.addFileArg(source);
+    run.addFileArg(patch);
+    return run.addOutputFileArg("patched.zig");
+}
+
 pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -266,6 +284,8 @@ pub fn build(b: *std.Build) !void {
         test_step.dependOn(&disasm.step);
     }
 
+    addMarionette(b, target, optimize, test_step);
+
     const check = b.step("check", "Compile tests and the benchmark executable without running");
     check.dependOn(&tests.step);
     // Compiling this fixture is the check that a fuzz-only module builds
@@ -278,6 +298,136 @@ pub fn build(b: *std.Build) !void {
         .root_source_file = b.path("benchmarks/bench.zig"),
         .target = target,
     }).step);
+}
+
+/// The Marionette simulator, module `marionette`: the donor snapshot with
+/// `marionette/patches` applied to a copy. Only a development checkout gets
+/// here, so no exported package can depend on it.
+fn addMarionette(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    test_step: *std.Build.Step,
+) void {
+    const donor = b.path("donor/marionette");
+    const patched_file = "src/io/file.zig";
+    const copy = b.addWriteFiles();
+    // The copy must not carry the marker that `scripts/check.sh` looks for.
+    _ = copy.addCopyDirectory(donor, "", .{ .exclude_extensions = &.{ patched_file, ".donor" } });
+    _ = copy.addCopyFile(addPatchedFile(
+        b,
+        donor.path(b, patched_file),
+        b.path("marionette/patches/0001-hide-a-new-file-until-its-inode-is-known.patch"),
+    ), patched_file);
+    const root = copy.getDirectory();
+
+    const mar = b.addModule("marionette", .{
+        .root_source_file = root.path(b, "src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    const tool_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("marionette/apply_patch.zig"),
+        .target = b.graph.host,
+    }) });
+    test_step.dependOn(&b.addRunArtifact(tool_tests).step);
+
+    // The unpatched snapshot is here only to show what the patch changes.
+    const simulator_tests = b.addTest(.{
+        .name = "marionette-patches",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("marionette/tests/patches.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "marionette", .module = mar },
+                .{ .name = "marionette_unpatched", .module = b.createModule(.{
+                    .root_source_file = donor.path(b, "src/root.zig"),
+                    .target = target,
+                    .optimize = optimize,
+                }) },
+            },
+        }),
+    });
+    test_step.dependOn(&b.addRunArtifact(simulator_tests).step);
+
+    // The donor's own suites, on the patched copy. Its build script isn't used:
+    // it asks for six third-party packages that only its validation programs
+    // need, and Zig would fetch them.
+    const donor_step = b.step("test-marionette", "Run the Marionette donor's own suites on the patched simulator");
+    donor_step.dependOn(&b.addRunArtifact(tool_tests).step);
+    donor_step.dependOn(&b.addRunArtifact(simulator_tests).step);
+
+    const examples = b.createModule(.{
+        .root_source_file = root.path(b, "examples/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "marionette", .module = mar }},
+    });
+    const repro = b.addOptions();
+    repro.addOption(?u64, "seed", null);
+    repro.addOption(?[]const u8, "capsule", null);
+    repro.addOption([]const u8, "build_id", "big-pile-of-zig");
+
+    addDonorSuite(b, donor_step, "marionette-core", mar);
+    addDonorSuite(b, donor_step, "marionette-examples", examples);
+    for ([_]struct { name: []const u8, root: []const u8 }{
+        .{ .name = "marionette-tests", .root = "tests/root.zig" },
+        .{ .name = "marionette-discovery", .root = "benchmarks/discovery.zig" },
+        .{ .name = "marionette-bounded-queue", .root = "validation/bounded_queue_concurrency.zig" },
+        .{ .name = "marionette-kv-compat", .root = "validation/kv_compat.zig" },
+        .{ .name = "marionette-net-kv", .root = "validation/std_io_net_kv.zig" },
+    }) |suite| {
+        const module = b.createModule(.{
+            .root_source_file = root.path(b, suite.root),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "marionette", .module = mar },
+                .{ .name = "examples", .module = examples },
+            },
+        });
+        module.addOptions("marionette_repro", repro);
+        addDonorSuite(b, donor_step, suite.name, module);
+    }
+
+    // A fiber that overflows its stack must say so, and an unrelated fault
+    // must not be reported as one. The check starts the crashing program.
+    const crash = b.addExecutable(.{
+        .name = "marionette-fiber-overflow-crash",
+        .root_module = b.createModule(.{
+            .root_source_file = root.path(b, "tests/fiber_overflow_crash.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "marionette", .module = mar }},
+        }),
+    });
+    const check = b.addExecutable(.{
+        .name = "marionette-fiber-overflow-check",
+        .root_module = b.createModule(.{
+            .root_source_file = root.path(b, "tests/fiber_overflow_check.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    for ([_][]const u8{ "overflow", "non-fiber-fault" }) |mode| {
+        const run = b.addRunArtifact(check);
+        run.addArtifactArg(crash);
+        run.addArg(mode);
+        donor_step.dependOn(&run.step);
+    }
+}
+
+fn addDonorSuite(
+    b: *std.Build,
+    step: *std.Build.Step,
+    name: []const u8,
+    module: *std.Build.Module,
+) void {
+    const run = b.addRunArtifact(b.addTest(.{ .name = name, .root_module = module }));
+    run.has_side_effects = true;
+    step.dependOn(&run.step);
 }
 
 fn addFixtureChecks(
