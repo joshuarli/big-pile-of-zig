@@ -766,7 +766,7 @@ const PipelineRequirementSite = union(enum) {
 const CollectYield = enum { item, delegation };
 
 const ConversionRequirement = struct {
-    kind: enum { command_word, command_input, path_operand, write_data, write_atomic_data, map_key, socket_address, optional_socket_address, process_which },
+    kind: enum { command_word, command_input, path_operand, write_data, write_atomic_data, root_write_atomic_data, map_key, socket_address, optional_socket_address, process_which },
     value: Type,
     span: Span,
 };
@@ -21975,7 +21975,14 @@ const Checker = struct {
             const actual = self.facts.types[operand.id];
             if (actual == .poison or host.Arg.text_or_bytes.matches(view, actual)) continue;
             if (call != .root_write) {
-                if (self.facts.table.isOpen(actual)) try self.unsupported(operand.span, "an inferred operand here") else try self.mismatch(operand.span, .str, actual);
+                // A function can leave the type of the data to its calls. With a
+                // `durability:`, XSH cannot compile it either.
+                const durable = for (named) |argument| {
+                    if (std.mem.eql(u8, argument.name, "durability")) break true;
+                } else false;
+                if (call == .root_write_atomic and !durable and self.ctx.func != null and self.facts.table.isOpen(actual)) {
+                    try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .conversion = .{ .kind = .root_write_atomic_data, .value = actual, .span = operand.span } });
+                } else if (self.facts.table.isOpen(actual)) try self.unsupported(operand.span, "an inferred operand here") else try self.mismatch(operand.span, .str, actual);
                 continue;
             }
             const message = "no registered method matches this body contract";
@@ -31383,10 +31390,11 @@ const Checker = struct {
             .command_word => if (self.facts.table.view().isArgvWord(value)) return true else "a command word, which must be Str or Path",
             .command_input => if (value == .bytes or value == .path) return true else "command input, which must be Bytes or Path",
             .path_operand => if (value == .str or value == .bytes) return true else "a Path operand, which must be Str or Bytes",
-            .write_data, .write_atomic_data => {
+            .write_data, .write_atomic_data, .root_write_atomic_data => {
                 if (value == .str or value == .bytes) return true;
                 const method = if (operand.kind == .write_data) "PathWrite" else "write_atomic";
-                const message = try self.diags.fmt("callable application requirement failed: {s} has no canonical result for Path", .{method});
+                const owner = if (operand.kind == .root_write_atomic_data) "FsRoot" else "Path";
+                const message = try self.diags.fmt("callable application requirement failed: {s} has no canonical result for {s}", .{ method, owner });
                 try self.err("check.callable-mismatch", message, at, message);
                 return false;
             },
@@ -31978,7 +31986,7 @@ const Checker = struct {
                             break :projected null;
                         },
                         .conversion => |value| switch (value.kind) {
-                            .write_data, .write_atomic_data => null,
+                            .write_data, .write_atomic_data, .root_write_atomic_data => null,
                             else => self.loopItemArgumentSpan(&info, value.value, scheme.params, expression, args, named),
                         },
                         .env_value => |value| self.requirementArgumentSpan(value.value, scheme.params, expression, args, named),

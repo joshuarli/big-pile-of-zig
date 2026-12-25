@@ -24170,6 +24170,31 @@ test "rooted atomic replacement and file sync accept both durability levels" {
     try testing.expect(outcomes[0] == .passed);
 }
 
+test "a rooted atomic write leaves the type of its data to the calls of the function" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const atomic = "proc atomic(root: FsRoot, name: RelPath, contents) { root.write_atomic(name, contents) }\n";
+    const ran = try runCounted(arena, atomic ++
+        \\proc private(root: FsRoot, name: RelPath, contents) { root.write_atomic(name, data: contents, mode: 0o600) }
+        \\let root = fs.tempdir()?
+        \\defer root.close()
+        \\atomic(root, p"a", "text")?
+        \\atomic(root, p"b", b"bytes")?
+        \\private(root, p"c", "mode")?
+        \\print ${root.read_text(p"a")?} ${root.read_text(p"b")?} ${root.read_text(p"c")?}
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("text bytes mode\n", ran.stdout);
+    switch (try zxsh.prepare(arena, "t.xsh", atomic ++ "let root = fs.tempdir()?\natomic(root, p\"a\", p\"path\")?\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| {
+            try testing.expectEqualStrings("check.callable-mismatch", rejected.diagnostics[0].code);
+            try testing.expectEqualStrings("callable application requirement failed: write_atomic has no canonical result for FsRoot", rejected.diagnostics[0].message);
+        },
+    }
+}
+
 test "nominal propagation preserves the inferred result of an explicit success" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
