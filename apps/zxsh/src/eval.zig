@@ -597,7 +597,6 @@ pub const shutdown = struct {
     var hook_time: std.atomic.Value(u64) = .init(0);
     var hook_until: std.atomic.Value(u64) = .init(0);
     var hook_late: std.atomic.Value(u64) = .init(0);
-    var held_by: std.atomic.Value(Holder) = .init(.pipeline);
     const hook_start_ns = std.time.ns_per_ms / 2;
 
     fn nowNs() u64 {
@@ -606,12 +605,7 @@ pub const shutdown = struct {
         return @as(u64, @intCast(now.sec)) * std.time.ns_per_s + @as(u64, @intCast(now.nsec));
     }
 
-    /// XSH runs a hook beside parallel jobs. It runs one before it ends a pipeline,
-    /// which takes the same time in all.
-    const Holder = enum(u8) { jobs, pipeline };
-
-    fn holdHook(holder: Holder) void {
-        held_by.store(holder, .release);
+    fn holdHook() void {
         _ = stages.fetchAdd(1, .acq_rel);
     }
 
@@ -981,6 +975,10 @@ const ProcessHandle = struct {
     id: u64 = 0,
     pid: std.posix.pid_t,
     child: ?process.Child,
+    /// Whether a hook interrupted the script's wait for this command.
+    interrupted: bool = false,
+    /// The other commands of an interrupted pipeline, in the group of `child`.
+    rest: []process.Child = &.{},
     clock: ?*TestClock,
     group: TestClock.WorkerGroup,
     relay: Relay,
@@ -1001,6 +999,13 @@ const ProcessHandle = struct {
     /// but cannot act on it.
     foreign: bool = false,
     node: std.DoublyLinkedList.Node = .{},
+
+    /// A command of the group that has not ended, which can still be signaled.
+    fn running(self: *ProcessHandle) *process.Status {
+        const first = &self.child.?;
+        if (first.tryWait() != null) for (self.rest) |*child| if (child.tryWait() == null) return child.status;
+        return first.status;
+    }
 
     fn unlink(self: *ProcessHandle) void {
         if (self.owner) |owner| owner.live_handles.remove(&self.node);
@@ -3628,8 +3633,6 @@ const Machine = struct {
     pipeline_cut: bool = false,
     /// When the running hook started.
     hook_started: u64 = 0,
-    /// Whether parallel jobs held up the running hook.
-    hook_after_jobs: bool = false,
     /// A wait ended for the second signal, and what it was in ends next.
     wait_stopped: bool = false,
     /// Where the `exit` stands that left the item of a parallel map.
@@ -5253,7 +5256,7 @@ const Machine = struct {
             return .{ .item = .none };
         }
         const item = item: {
-            if (self.parallel_worker == null) shutdown.holdHook(.jobs);
+            if (self.parallel_worker == null) shutdown.holdHook();
             defer if (self.parallel_worker == null) {
                 _ = shutdown.stages.fetchSub(1, .acq_rel);
             };
@@ -5417,7 +5420,7 @@ const Machine = struct {
             workers[0].machine.moveStopState(self);
         }
         const holds_hook = count > 1 and self.parallel_worker == null;
-        if (holds_hook) shutdown.holdHook(.jobs);
+        if (holds_hook) shutdown.holdHook();
         defer if (holds_hook) {
             _ = shutdown.stages.fetchSub(1, .acq_rel);
         };
@@ -20502,15 +20505,22 @@ const Machine = struct {
     fn passesUp(self: *const Machine, failure: Failure, end: enum { to_result, out }) struct { observer: ?usize = null, plain: bool = false } {
         // A plain call inside an item of a map has no Result either.
         var plain = failure == .worker_fault and failure.worker_fault.plain_call;
+        // The unwinds stand in the order of their frames, as an action that they
+        // run is above them. A recursion can have as many of them as frames.
+        var unwinds = self.unwinds.items;
         var index = self.frames.items.len;
         while (index > 0) {
             index -= 1;
             const frame = self.frames.items[index];
+            var in_action = false;
+            while (unwinds.len > 0 and unwinds[unwinds.len - 1].owner >= index) : (unwinds.len -= 1) {
+                if (unwinds[unwinds.len - 1].owner == index and unwinds[unwinds.len - 1].active) in_action = true;
+            }
             if (self.inPlainDefault(frame)) plain = true;
             // What fails in a deferred action, or in a stream that is read,
             // fails anew in the function that has or reads it.
             if (frame.stream != null) plain = false;
-            if (self.runsActionOf(index)) plain = !self.returnsActionFailure(frame, failure);
+            if (in_action) plain = !self.returnsActionFailure(frame, failure);
             if (end == .to_result and frame.observes_result and !plain) return .{ .observer = index };
             // A plain call has no Result for its callers to observe, whatever
             // failed in it. An explicit recovery scope can still catch the
@@ -21027,12 +21037,6 @@ const Machine = struct {
         return null;
     }
 
-    /// Whether a deferred action of the frame at `owner` runs.
-    fn runsActionOf(self: *const Machine, owner: usize) bool {
-        for (self.unwinds.items) |job| if (job.active and job.owner == owner) return true;
-        return false;
-    }
-
     /// Whether an attempt of the `retry` in the frame that runs has a failure of
     /// that frame. The deferred actions of an attempt are not part of it.
     fn failsAttempt(self: *Machine) bool {
@@ -21400,6 +21404,7 @@ const Machine = struct {
 
     fn beginUnwind(self: *Machine, mode: @FieldType(Unwind, "mode"), base: usize) Error!void {
         const owner = self.frames.items.len - 1;
+        std.debug.assert(self.unwinds.items.len == 0 or self.unwinds.getLast().owner <= owner);
         const with_error = switch (mode) {
             .scope => |leave| leave.failing,
             .returned => |value| value == .result_fail and (self.returnsResult(self.frames.items[owner]) or (self.parallel_worker != null and owner == 0)),
@@ -24830,7 +24835,7 @@ const Machine = struct {
             var cursor = if (decided) null else owner.live_handles.first;
             while (cursor) |node| : (cursor = node.next) {
                 const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
-                if (handle.waited and !handle.hook_owned and !handle.detached) handle.relay.forward(handle.child.?.status);
+                if (handle.waited and !handle.hook_owned and !handle.detached) handle.relay.forward(handle.running());
             }
             cursor = owner.live_process_lines.first;
             while (cursor) |node| : (cursor = node.next) {
@@ -24939,7 +24944,6 @@ const Machine = struct {
         self.moveStopState(script);
         self.hook_trace_span = span;
         self.hook_sleep = null;
-        self.hook_after_jobs = script.hook_after_jobs;
         self.hook_started = script.hook_started;
         if (self.outcome != .decided) {
             var machine = self;
@@ -25015,7 +25019,7 @@ const Machine = struct {
         self.cut = null;
         self.signal_due = false;
         const late = shutdown.hook_late.swap(0, .acq_rel);
-        if (self.hook_after_jobs) self.keepLateLimits(late);
+        self.keepLateLimits(late);
         if (!self.inModule()) try self.popTracedFrame();
         const held = self.unwinds.items.len != 0 and self.unwinds.items[self.unwinds.items.len - 1].held;
         if (held) {
@@ -25499,7 +25503,6 @@ const Machine = struct {
         self.hook_sleep = self.sleep_resume;
         self.sleep_resume = null;
         self.hook_started = shutdown.nowNs();
-        self.hook_after_jobs = shutdown.held_by.load(.acquire) == .jobs;
         shutdown.startOwedHook();
     }
 
@@ -29705,23 +29708,29 @@ const Machine = struct {
     /// exit, then kills the group and reaps the child.
     fn stopHandle(self: *Machine, handle: *ProcessHandle, signal: u8, grace_ms: u64) void {
         const io = self.host.io;
-        var child = handle.child orelse return;
+        if (handle.child == null) return;
+        const status = handle.running();
+        var child = handle.child.?;
         handle.child = null;
         defer child.deinit(io);
         self.clearSpawnInput(handle);
         handle.unlink();
         defer self.settleObservation(handle);
         defer if (handle.clock) |clock| clock.removeWorkerGroup(&handle.group);
+        const rest = handle.rest;
+        defer self.heap.free(rest);
+        defer for (rest) |*other| other.deinit(io);
         if (handle.relay.signal == 0) {
-            _ = if (child.status.pgid != null) child.signalGroup(signal) else child.signal(signal);
+            _ = if (status.pgid != null) status.signalGroup(signal) else status.signal(signal);
         }
-        if (child.tryWait() == null) {
-            const grace: std.Io.Timeout = .{ .deadline = timeoutDeadline(io, grace_ms).? };
-            const finished = child.waitChecking(io, grace, handle.relay.checkpoint()) catch null;
-            if (finished == null) {
-                _ = child.killGroup(io) catch null;
-                return;
-            }
+        const grace: std.Io.Timeout = .{ .deadline = timeoutDeadline(io, grace_ms).? };
+        var finished = child.tryWait() orelse child.waitChecking(io, grace, handle.relay.checkpoint()) catch null;
+        for (rest) |*other| {
+            if (finished != null) finished = other.tryWait() orelse other.waitChecking(io, grace, handle.relay.checkpoint()) catch null;
+        }
+        if (finished == null) {
+            _ = child.killGroup(io) catch null;
+            return;
         }
         // Background jobs may ignore SIGINT even after their group leader exits.
         if (child.status.pgid != null and (handle.relay.signal != 0 or self.shutdown_handled)) child.status.sendGroupKill();
@@ -29757,11 +29766,20 @@ const Machine = struct {
                 continue;
             }
             handle.relay.patient = !handle.waited;
-            Relay.relay(&handle.relay, handle.child.?.status);
+            Relay.relay(&handle.relay, handle.running());
+        }
+        // With an open `run.stream`, a command that the script itself waited for
+        // is killed after the handles have ended, without a time of its own.
+        const kills = owner.live_process_lines.first != null;
+        cursor = owner.live_handles.first;
+        while (cursor) |node| {
+            cursor = node.next;
+            const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
+            if (!kills or !handle.interrupted) self.stopHandle(handle, handle.relay.signal, cancel_grace_ms);
         }
         while (owner.live_handles.first) |node| {
             const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
-            self.stopHandle(handle, handle.relay.signal, cancel_grace_ms);
+            self.stopHandle(handle, handle.relay.signal, 0);
         }
     }
 
@@ -30602,7 +30620,7 @@ const Machine = struct {
             .checkpoint = relay.checkpoint(),
         }) catch |err| {
             if (err == error.Interrupted) {
-                try self.saveInterruptedCommand(child, clock, inst.span);
+                try self.saveInterruptedCommand(child, &.{}, clock, inst.span);
                 transferred = true;
                 if (self.inCleanup()) {
                     self.cut.?.kind = .status;
@@ -31113,6 +31131,24 @@ const Machine = struct {
         return outcome;
     }
 
+    /// Keeps the commands of a pipeline that a hook interrupted until it has ended.
+    fn savePipeline(self: *Machine, stages: []const PipelineStage, clock: ?*TestClock, span: u32) (Error || error{Failed})!void {
+        const rest = try self.heap.alloc(process.Child, stages.len - 1);
+        errdefer self.heap.free(rest);
+        for (rest, stages[1..]) |*child, stage| child.* = stage.child;
+        try self.saveInterruptedCommand(stages[0].child, rest, clock, span);
+    }
+
+    /// The end of its wait. A status has its value before the hook runs, as a
+    /// `wait` does.
+    fn cutPipeline(self: *Machine, s: []Slot, inst: ir.Inst, statement: bool, gives_status: bool, raises: bool) Error!void {
+        if (gives_status) {
+            self.cut.?.kind = if (raises) .raised else .result;
+            if (!raises) return self.store(&s[inst.a], try self.canceledWork(shutdown.primary.load(.acquire), inst.span));
+        } else if (statement) self.cut.?.kind = .pipeline;
+        self.pipeline_cut = raises or (statement and self.ownAction() != null);
+    }
+
     const PipelineTrace = struct {
         start: RuntimeTrace.Start,
         status: ?RuntimeTrace.Status = null,
@@ -31152,15 +31188,16 @@ const Machine = struct {
         var tracked: TestClock.WorkerGroup = undefined;
         var started: usize = 0;
         var complete = false;
+        var transferred = false;
         const foreground = if (self.stageWorker() == null) foregroundTerminal() else null;
         defer {
             if (started != 0) {
-                if (!complete) stages[0].child.status.sendGroupKill();
+                if (!complete and !transferred) stages[0].child.status.sendGroupKill();
                 restoreForeground(foreground);
                 if (clock) |active| active.removeWorkerGroup(&tracked);
             }
             for (stages[0..started]) |*stage| {
-                stage.child.deinit(io);
+                if (!transferred) stage.child.deinit(io);
                 if (stage.observation) |file| file.close(io);
             }
         }
@@ -31177,14 +31214,6 @@ const Machine = struct {
         try self.host.out.flush();
         try self.host.err.flush();
         var operands_left = self.operands(inst.b);
-        // Its hook runs only once the whole pipeline has ended, also that of a
-        // signal that comes while the commands start. After the script's own end
-        // only a second signal ends it, and that one takes the hook away.
-        const holds_hook = self.stageWorker() == null and self.outcome != .decided;
-        if (holds_hook) shutdown.holdHook(.pipeline);
-        defer if (holds_hook) {
-            _ = shutdown.stages.fetchSub(1, .acq_rel);
-        };
         const to_launch: Relay = .{ .io = io, .hook_owner = self, .pauses = false, .worker = self.stageWorker(), .ends_now = self.stopsBody() };
         var input: ?[]const u8 = null;
         var limit: ?u64 = null;
@@ -31313,39 +31342,44 @@ const Machine = struct {
         const scope = self.nearestWithin();
         const deadline = earlierDeadline(io, if (scope) |active| active.when else null, prior);
         const scope_first = if (scope) |active| prior == .none or active.when.compare(.lte, prior.deadline) else false;
-        var relay: Relay = .{ .io = io, .hook_owner = self, .pauses = false, .worker = self.stageWorker(), .ends_now = self.stopsBody() };
+        var relay: Relay = .{ .io = io, .hook_owner = self, .worker = self.stageWorker(), .ends_now = self.stopsBody() };
         const options: process.CollectOptions = .{
             .max_bytes = capture_limit,
             .timeout = deadline,
             .enforcement = .kill_on_overflow,
             .checkpoint = relay.checkpoint(),
         };
-        var captured = (if (input) |bytes| last.exchange(self.heap, io, bytes, options) else last.output(self.heap, io, options)) catch |err|
-            return self.commandFailed(.{ .spawn = err }, stages[stages.len - 1].argv, inst.span);
+        // Code that asked for the status has the end of the wait as its value.
+        const gives_status = kind == .status and !explicit_accept and !first_flags.timeout;
+        const raises = first_flags.tried and gives_status and self.stageWorker() == null;
+        const status_kept = gives_status and !raises;
+        var captured = (if (input) |bytes| last.exchange(self.heap, io, bytes, options) else last.output(self.heap, io, options)) catch |err| {
+            if (err != error.Interrupted) return self.commandFailed(.{ .spawn = err }, stages[stages.len - 1].argv, inst.span);
+            try self.savePipeline(stages, clock, inst.span);
+            transferred = true;
+            return self.cutPipeline(s, inst, statement, gives_status, raises);
+        };
         defer captured.deinit(self.heap);
         if (relay.abandoned) return self.abandonItem(self.parallel_worker.?, inst.span);
         if (captured.stdout_truncated or captured.stderr_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured pipeline output exceeded the capture limit", .span = inst.span } });
         for (stages) |*stage| {
             if (captured.timed_out) break;
-            stage.term = (stage.child.waitChecking(io, deadline, relay.checkpoint()) catch |err| return self.commandFailed(.{ .spawn = err }, stage.argv, inst.span)) orelse {
+            const waited = stage.child.waitChecking(io, deadline, relay.checkpoint()) catch |err| {
+                if (err != error.Interrupted) return self.commandFailed(.{ .spawn = err }, stage.argv, inst.span);
+                try self.savePipeline(stages, clock, inst.span);
+                transferred = true;
+                return self.cutPipeline(s, inst, statement, gives_status, raises);
+            };
+            stage.term = waited orelse {
                 captured.timed_out = true;
                 break;
             };
             if (relay.abandoned) return self.abandonItem(self.parallel_worker.?, inst.span);
             if (stage.observation) |file| try self.notePreparationRefusal(file, stage.argv, inst.span);
         }
-        // Code that asked for the status has the end of the wait as its value.
-        const gives_status = kind == .status and !explicit_accept and !first_flags.timeout;
-        const raises = first_flags.tried and gives_status and self.stageWorker() == null;
-        const status_kept = gives_status and !raises;
-        // It has its result before the hook runs, as a `wait` does.
-        if (relay.signal != 0 and gives_status and self.pendingHook() != null and (raises or !self.finishesWork())) self.cut = .{ .span = inst.span, .kind = if (raises) .raised else .result };
-        if (relay.signal != 0) {
-            if (!status_kept or captured.timed_out) {
-                if (statement and self.pendingHook() != null) self.cut = .{ .span = inst.span, .kind = .pipeline };
-                self.pipeline_cut = raises or (statement and self.ownAction() != null);
-                return self.commandCanceled(relay.signal, inst.span);
-            }
+        if (relay.signal != 0 and (!status_kept or captured.timed_out)) {
+            self.pipeline_cut = raises or (statement and self.ownAction() != null);
+            return self.commandCanceled(relay.signal, inst.span);
         }
         if (captured.timed_out) {
             if (scope_first) {
@@ -31638,7 +31672,7 @@ const Machine = struct {
             };
             captured = (if (stdin_bytes) |bytes| child.exchange(self.heap, io, bytes, collect_options) else child.output(self.heap, io, collect_options)) catch |err| {
                 if (err == error.Interrupted) {
-                    try self.saveInterruptedCommand(child, launch_clock, inst.span);
+                    try self.saveInterruptedCommand(child, &.{}, launch_clock, inst.span);
                     transferred = true;
                     if (started) |start| self.interrupted_trace = .{ .start = start, .target = try self.arena.dupe(u8, target), .span = inst.span };
                     return;
@@ -31682,7 +31716,7 @@ const Machine = struct {
                 if (deadline == .none or !deadlineReached(io, deadline.deadline)) continue;
             } else if (child.waitChecking(io, deadline, relay.checkpoint()) catch |err| {
                 if (err == error.Interrupted) {
-                    try self.saveInterruptedCommand(child, launch_clock, inst.span);
+                    try self.saveInterruptedCommand(child, &.{}, launch_clock, inst.span);
                     transferred = true;
                     // Cleanup that asked for the status goes on after the hook.
                     if (status_kept) {
@@ -31809,12 +31843,14 @@ const Machine = struct {
         self.store(dst, .{ .record = record });
     }
 
-    fn saveInterruptedCommand(self: *Machine, child: process.Child, clock: ?*TestClock, span: u32) error{Failed}!void {
+    fn saveInterruptedCommand(self: *Machine, child: process.Child, rest: []process.Child, clock: ?*TestClock, span: u32) error{Failed}!void {
         self.cut = .{ .span = span, .kind = .command };
         if (clock) |active| if (!active.beginWorkerLaunch()) return self.failTestDeadline(active);
         self.interrupted_command = .{
             .pid = child.status.pid,
             .child = child,
+            .interrupted = true,
+            .rest = rest,
             .clock = clock,
             .group = .{ .pid = child.status.pid, .group = child.status.pgid != null, .next = null },
             .relay = .{ .io = self.host.io },

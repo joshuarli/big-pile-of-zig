@@ -29969,6 +29969,9 @@ test "a command that got the signal early keeps running until the hook has ended
         .{ "run sh -c $child", 7 },
         .{ "let _ = run.text sh -c $child?", 7 },
         .{ "for _ in run.stream --text sh -c $child { }", 3 },
+        .{ "run sh -c $child | run cat", 3 },
+        .{ "run true | run sh -c $child", 3 },
+        .{ "let _ = run.status true | run sh -c $child | run cat", 7 },
     }) |case| {
         const command, const status = case;
         var tmp = testing.tmpDir(.{});
@@ -30024,6 +30027,28 @@ test "a background command that nothing waits for gets the signal once, after th
         // None if the command had no time to run before its grace period ended.
         try testing.expect(std.mem.count(u8, got, "x") <= 1);
     }
+}
+
+test "a command in the loop of a run.stream is killed when the signal hook has ended" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // Alone it would get 150 ms, enough for its cleanup.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "loop.xsh", .data =
+        \\on USR1 [io] { print "hook" }
+        \\for _ in run.stream --text sh -c "echo go; exec sleep 5" {
+        \\  run sh -c r"trap 'sleep 0.05; echo cleaned; exit' USR1; kill -USR1 $PPID; while :; do sleep 0.01; done"
+        \\}
+        \\print "continued"
+        \\
+    });
+    const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "loop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+    try testing.expectEqualStrings("hook\n", ran.stdout);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 138 }, ran.term);
 }
 
 test "the first wait of a script leaves it no more open descriptors, and its commands none" {

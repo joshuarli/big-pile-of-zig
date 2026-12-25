@@ -57,10 +57,6 @@ top guarded; hook exit 0; TERM; try; defer; fail; pipe 1; status 1 | right 0 [d2
 top guarded; no hook; TERM; block cd; defer; end; signal | right 0 [d2 p5 ge g] | zxsh 3 [d2 p5 ge g]
 top guarded; hook; TERM; within 300; defer; signal; within 300; defer; fail; sleep 400 0 | right 0 [hook d5 s7 p8 d2 p10 g] | zxsh 3 [hook d5 s7 p8 d2 p10 ge g]
 
-# The commands of a pipeline are told to stop before the hook runs, in XSH after it.
-effects/pipeline: body, hook exits | right 3 [a starts / b starts / c starts / hook / a stopped / b stopped / c stopped / defer / errdefer / FILE c.txt:] | zxsh 3 [a starts / b starts / c starts / a stopped / b stopped / c stopped / hook / defer / errdefer / FILE c.txt:]
-effects/pipeline: body, stop, hook | right 3 [a starts / b starts / c starts / hook / a stopped / b stopped / c stopped / defer / errdefer / FILE c.txt:] | zxsh 3 [a starts / b starts / c starts / a stopped / b stopped / c stopped / hook / defer / errdefer / FILE c.txt:]
-
 # A spawned command that nothing waits for is told to stop while the hook runs. XSH kills it at the end. Under load
 # it may not come to say so, which is right.
 effects/spawn: body, two stops | right 3 [a starts / b starts / hook / h starts / b stopped / defer / errdefer] | zxsh 3 [a starts / b starts / hook / h starts / a stopped / b stopped / defer / errdefer] or right
