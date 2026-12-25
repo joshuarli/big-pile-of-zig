@@ -69,6 +69,7 @@ skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/
 - `cases/` has programs that the model can't write, such as comprehensions, work lists or `cli main`. Each once had a
   wrong ending in zxsh, showed a gap in the model, or stands for a wait that nothing else runs. The first line has XSH's
   status and the words that it prints.
+- `failures.py` has 4,589 scripts for failures without a signal (section 11). XSH agreed with each on 25 December 2026.
 - `effects.py` has 160 scripts for what a stop does outside the script. `effects.txt` has XSH's results (section 10).
 - `small.txt` is chosen by `plant.py --choose`, in 40 minutes. It makes wrong models, by leaving out or turning round
   one condition at a time, and takes scripts that notice. The four lists together have 2,307 scripts, and these notice
@@ -319,7 +320,52 @@ What no handshake reaches, so that nothing checks it:
 - how long anything takes. That 150 ms pass is seen only from the order;
 - a child that moves to a session of its own, and network connections.
 
-## 11. Not covered
+## 11. How a failure moves up without a signal
+
+A failure starts in a function and moves up until something takes it. `failures.py` has the places where it can start
+and stand, the functions it can leave and the callers, one short script for each combination, and the rules below as a
+function that gives the right result. The rules are in XSH's description (docs/SPEC.md 8.3, 8.7, 9.3, 10.4 and 13.4) and
+in `src/runtime/eval/lowered_run/indexed_run/explicit_run.rs`, whose lines are given here.
+
+There are five kinds of failure. The first two look alike in the function where they arise, but not to its callers:
+
+| Kind | Starts with | A function that returns a `Result` | Any other function | `try`, a `retry` attempt |
+|---|---|---|---|---|
+| its own | `?` on an `Err`, an `as`, `fail`, `assert`, `run`, a statement or condition that is an `Err`, a pull from a stream that fails (`complete_call`, 11735) | returns it as its `Err` | its call fails: from there on it is *passed up* | takes it |
+| passed up | a call of a function that couldn't return its failure (`finish_call`, 13017) | **fails too, and doesn't return it** (`finish_error_call`, 12843) | its call fails | takes it (`unwind_error_frame`, 3964) |
+| of cleanup | the first failure of a `defer`, if nothing had failed before (12711) | returns it, if its type of error allows that; else it is passed up | its call fails | takes it |
+| a fault | an index, a division | fails | fails | doesn't take it (`capture_checked_error`, values.rs 187) |
+| `exit` | `exit n` | ends the script with n | the same | doesn't take it |
+
+So `let r = work()` has an `Err` only from what `work` itself met. What a function below could not return ends the script
+with 3, unless a `try` or `retry` stands around some call on the way:
+
+```xsh
+proc count() -> Int { load()?; 1 }                # `load` fails
+proc work() -> Result[Unit] { let n = count(); Ok() }
+let r = work()                                    # ends the script with 3
+let s = try { work()? }                           # `s` is an `Err`
+```
+
+- **What a function returns.** `Result[..]` counts, and so does a proc that doesn't say what it returns, for its own
+  failures and those of its cleanup. A pure function that doesn't say so doesn't count, nor do `Unit`, an optional, `Any`
+  or any other type.
+- **Streams.** A failure in a producer comes out where the next item is pulled, as if a `?` stood there. So it is the
+  own failure of the function that pulls, whatever kind it was in the producer, but a fault stays one.
+- **Where the value stands** makes no difference: an argument, a condition, a text, a match arm, a comprehension, a
+  callback. A failure keeps its kind on the way out of a callback and of a map, on threads too. What the jobs of a map on
+  threads have printed is dropped if the map fails with a failure passed up, a fault or an `exit`. After a job's own `?`
+  the output up to and with that job stays.
+- **A default argument** belongs to the function called, not to its caller: what fails there is passed up if that
+  function doesn't return a `Result`.
+- **Blocks, loops, `if`, `match`, `cd`, `env`, `ctx`, `tempdir`, `with` and `within`** don't take a failure. A `within`
+  takes only the end of its own time.
+- **`??` and a handler** take the `Err` of the value before them, and nothing that is passed up.
+- **`defer`** fails its own scope. After an earlier failure, what it meets is only reported, an `exit` too.
+- **Modules** make no difference, those of `module.load` neither.
+- **The script** ends with 3 for each failure that reaches its top, after its `errdefer`.
+
+## 12. Not covered
 
 - More than one round of a loop, more than two attempts of a `retry`, a producer that yields twice.
 - A signal that a job of a parallel map sends with `process.kill`, and one that arrives between two of its statements:
