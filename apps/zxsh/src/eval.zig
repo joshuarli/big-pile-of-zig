@@ -20505,15 +20505,22 @@ const Machine = struct {
     fn passesUp(self: *const Machine, failure: Failure, end: enum { to_result, out }) struct { observer: ?usize = null, plain: bool = false } {
         // A plain call inside an item of a map has no Result either.
         var plain = failure == .worker_fault and failure.worker_fault.plain_call;
+        // The unwinds stand in the order of their frames, as an action that they
+        // run is above them. A recursion can have as many of them as frames.
+        var unwinds = self.unwinds.items;
         var index = self.frames.items.len;
         while (index > 0) {
             index -= 1;
             const frame = self.frames.items[index];
+            var in_action = false;
+            while (unwinds.len > 0 and unwinds[unwinds.len - 1].owner >= index) : (unwinds.len -= 1) {
+                if (unwinds[unwinds.len - 1].owner == index and unwinds[unwinds.len - 1].active) in_action = true;
+            }
             if (self.inPlainDefault(frame)) plain = true;
             // What fails in a deferred action, or in a stream that is read,
             // fails anew in the function that has or reads it.
             if (frame.stream != null) plain = false;
-            if (self.runsActionOf(index)) plain = !self.returnsActionFailure(frame, failure);
+            if (in_action) plain = !self.returnsActionFailure(frame, failure);
             if (end == .to_result and frame.observes_result and !plain) return .{ .observer = index };
             // A plain call has no Result for its callers to observe, whatever
             // failed in it. An explicit recovery scope can still catch the
@@ -21030,12 +21037,6 @@ const Machine = struct {
         return null;
     }
 
-    /// Whether a deferred action of the frame at `owner` runs.
-    fn runsActionOf(self: *const Machine, owner: usize) bool {
-        for (self.unwinds.items) |job| if (job.active and job.owner == owner) return true;
-        return false;
-    }
-
     /// Whether an attempt of the `retry` in the frame that runs has a failure of
     /// that frame. The deferred actions of an attempt are not part of it.
     fn failsAttempt(self: *Machine) bool {
@@ -21403,6 +21404,7 @@ const Machine = struct {
 
     fn beginUnwind(self: *Machine, mode: @FieldType(Unwind, "mode"), base: usize) Error!void {
         const owner = self.frames.items.len - 1;
+        std.debug.assert(self.unwinds.items.len == 0 or self.unwinds.getLast().owner <= owner);
         const with_error = switch (mode) {
             .scope => |leave| leave.failing,
             .returned => |value| value == .result_fail and (self.returnsResult(self.frames.items[owner]) or (self.parallel_worker != null and owner == 0)),
