@@ -2271,7 +2271,7 @@ const Parser = struct {
 
     fn matchArmValue(self: *Parser, stmt: *ast.Stmt) Error!?*ast.Expr {
         if (stmt.kind == .expr) return stmt.kind.expr;
-        if (stmt.kind == .@"return" or stmt.kind == .@"fail" or stmt.kind == .command)
+        if (stmt.kind == .@"return" or stmt.kind == .@"fail" or stmt.kind == .command or (stmt.kind == .if_let and stmt.kind.if_let.otherwise != null))
             return self.newExpr(stmt.span, .{ .block = try self.singleStatementBlock(stmt) });
         if (stmt.kind == .result_match) return stmt.kind.result_match.value_form;
         if (stmt.kind != .@"if") return null;
@@ -5560,6 +5560,18 @@ const Parser = struct {
         return .{ .stage = stage, .tokens = if (stage == .flat_map) 3 else 1 };
     }
 
+    /// Whether `token`, right after the name of a stage, starts the value that
+    /// the stage takes for each item, as `-.size` in `sort-by -.size`.
+    fn startsStageValue(self: *Parser, token: Token) bool {
+        return switch (token.tag) {
+            .dot, .bang, .minus, .string, .fstring, .string_other, .int, .number_other, .lbracket => true,
+            .ident => for ([_][]const u8{ "when", "else", "and", "or", "in" }) |word| {
+                if (std.mem.eql(u8, self.text(token.span), word)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
     fn parseItemStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
         var probe = self.lex;
         const operation: ast.PipelineStage = if (self.isIdent("map")) .map else if (self.isIdent("where")) .where else if (self.isIdent("any")) .any else if (self.isIdent("all")) .all else if (self.isIdent("flat")) blk: {
@@ -5569,13 +5581,7 @@ const Parser = struct {
             break :blk .flat_map;
         } else return null;
         const next = probe.next();
-        const operand = switch (next.tag) {
-            .dot, .bang, .minus, .string, .fstring, .int => true,
-            .lbracket => operation == .map,
-            .ident => operation == .where or probe.next().tag == .lparen,
-            else => false,
-        };
-        if (!operand) return null;
+        if (!self.startsStageValue(next)) return null;
         const start = self.tok.span;
         for (0..@as(usize, if (operation == .flat_map) 3 else 1)) |_| self.advance();
         var end = start;
@@ -5598,7 +5604,7 @@ const Parser = struct {
                 self.fold_item = saved_fold;
                 self.shorthand_pipeline_depth = saved_depth;
             }
-            const value = if (next.tag == .lbracket) try self.parseList() else try self.parseBinary(0);
+            const value = try self.parseBinary(0);
             end = value.span;
             break :blk ast.KeyCallback{
                 .binding = binding, .binding_span = start,
@@ -6130,20 +6136,7 @@ const Parser = struct {
                 .body = try self.singleStatementBlock(try self.newStmt(call.span, .{ .expr = call })),
             };
         }
-        const call_key = self.tok.tag == .ident and blk: {
-            var probe = self.lex;
-            var next = probe.next();
-            while (next.tag == .dot) {
-                if (probe.next().tag != .ident) break :blk false;
-                next = probe.next();
-            }
-            break :blk next.tag == .lparen;
-        };
-        const operand_key = switch (self.tok.tag) {
-            .dot, .bang, .string, .fstring, .int => true,
-            else => call_key,
-        };
-        if (operand_key) {
+        if (self.startsStageValue(self.tok)) {
             const saved_item = self.key_item;
             const saved_explicit = self.explicit_item;
             const saved_used = self.item_used;
@@ -6348,7 +6341,7 @@ const Parser = struct {
                 };
                 const operator = self.tok.span;
                 self.advance();
-                if (self.isIdent("count")) {
+                if (self.isIdent("count") and !(lhs.kind == .pipeline and (try self.leavingBlock(lhs.kind.pipeline.body)) != null)) {
                     var probe = self.lex;
                     if (probe.next().tag == .lparen) {
                         const name = self.tok.span;

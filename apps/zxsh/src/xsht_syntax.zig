@@ -731,6 +731,16 @@ fn scanQuoted(source: []const u8, start: usize) ?Quoted {
     return null;
 }
 
+/// The end of the quoted literal whose prefix starts at `start`.
+pub fn quotedEnd(source: []const u8, start: usize) ?usize {
+    return if (scanQuoted(source, start)) |quoted| quoted.end else null;
+}
+
+/// The end of the value in the `${` whose value starts at `start`.
+pub fn interpolatedEnd(source: []const u8, start: usize) ?usize {
+    return wordInterpolationEnd(source, start);
+}
+
 fn escapeEnd(source: []const u8, at: usize) usize {
     if (std.mem.startsWith(u8, source[at..], "\\u{")) {
         var close = at + 3;

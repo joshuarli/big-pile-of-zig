@@ -63,6 +63,7 @@ pub fn formatFrom(arena: std.mem.Allocator, original: zxsh.Source, source: zxsh.
     return if (std.mem.eql(u8, formatted, again)) formatted else null;
 }
 
+/// The layout of `text`, or null where it is no program.
 fn layOut(arena: std.mem.Allocator, text: []const u8, options: layout.Options) error{OutOfMemory}!?[]const u8 {
     return layout.layOut(arena, text, options) catch |failure| switch (failure) {
         error.Unsupported => null,
@@ -88,8 +89,35 @@ pub fn sameProgram(arena: std.mem.Allocator, source: zxsh.Source, written: zxsh.
     const text = source.text[0..source.files[0].end];
     const x = try essentials(arena, text);
     const y = try essentials(arena, written.text);
-    if (!std.mem.eql(u8, x.code, y.code) or !std.mem.eql(u8, x.comments, y.comments)) return false;
+    if (!sameCode(x.code, y.code) or !std.mem.eql(u8, x.comments, y.comments)) {
+        // `a |> math.sum` is written `math.sum(a)`, with its parts in another order.
+        if ((!x.piped_call and !y.piped_call) or !std.mem.eql(u8, x.comments, y.comments)) return false;
+        if (!std.mem.eql(u8, try sortedCode(arena, x.code), try sortedCode(arena, y.code))) return false;
+    }
     return (SameSyntax{ .a = source, .b = written }).equal([]const *ast.Stmt, before.stmts, after.stmts);
+}
+
+const Essentials = struct {
+    code: []const u8,
+    comments: []const u8,
+    /// Whether a function of a module is a stage, as in `a |> math.sum`.
+    piped_call: bool,
+};
+
+/// `List[Int>` is read as if it ended in a bracket, and is written with one.
+fn sameCode(first: []const u8, second: []const u8) bool {
+    if (first.len != second.len) return false;
+    for (first, second) |a, b| if (a != b and (@min(a, b) != '>' or @max(a, b) != ']')) return false;
+    return true;
+}
+
+fn sortedCode(arena: std.mem.Allocator, code: []const u8) ![]const u8 {
+    const sorted = try arena.dupe(u8, code);
+    for (sorted) |*c| if (c.* == '>' or c.* == '|') {
+        c.* = ' ';
+    };
+    std.mem.sort(u8, sorted, {}, std.sort.asc(u8));
+    return std.mem.trimStart(u8, sorted, " ");
 }
 
 /// The characters of `text` that no layout may add, drop or move: all but line
@@ -97,11 +125,12 @@ pub fn sameProgram(arena: std.mem.Allocator, source: zxsh.Source, written: zxsh.
 /// block, the name repeated in `{a: a}`, the order of an effect list and the
 /// spelling of string literals. The tree tells those apart. The comments stay in
 /// their order, though a branch written on one line leaves its comment outside.
-fn essentials(arena: std.mem.Allocator, text: []const u8) !struct { code: []const u8, comments: []const u8 } {
+fn essentials(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}!Essentials {
     var kept: std.ArrayList(u8) = .empty;
     var comments: std.ArrayList(u8) = .empty;
     var at: usize = 0;
     var spaced = true;
+    var piped_call = false;
     // Something not kept stands between the last kept character and this one.
     var parted = true;
     while (at < text.len) {
@@ -142,6 +171,7 @@ fn essentials(arena: std.mem.Allocator, text: []const u8) !struct { code: []cons
             at += len;
             continue;
         };
+        if (c == '|' and isModuleCall(text[at..])) piped_call = true;
         // `a b` is not `ab`, `first .a` is not `first.a`, and `run a ? == b` does
         // not parse as `run a? == b`.
         const joins = isWord(last) and (if (c == '.') at + 1 < text.len and isWord(text[at + 1]) and ofOperand(text[0..at]) else parted and isWord(c));
@@ -149,7 +179,8 @@ fn essentials(arena: std.mem.Allocator, text: []const u8) !struct { code: []cons
         spaced = false;
         parted = false;
         if (c == '"') {
-            const literal = text[at..stringEnd(text, at)];
+            const end = stringEnd(text, at);
+            const literal = text[at..end];
             // A plain string may be written raw, and a command word that is only
             // `"$name"` may be written `$name`.
             if (isRaw(text, at)) {
@@ -158,6 +189,11 @@ fn essentials(arena: std.mem.Allocator, text: []const u8) !struct { code: []cons
                 try kept.append(arena, '"');
             } else if (at != 0 and isWord(text[at - 1])) {
                 try kept.append(arena, '"');
+            } else if (at != 0 and text[at - 1] == '"') {
+                // A literal right after another only continues it.
+            } else if (valueOnly(literal)) |value| {
+                try kept.append(arena, '$');
+                try kept.appendSlice(arena, (try essentials(arena, value)).code);
             } else if (variableOnly(literal)) |variable| {
                 for (variable) |byte| try kept.appendSlice(arena, if (byte == '.') " ." else &.{byte});
             } else try kept.append(arena, '"');
@@ -172,9 +208,14 @@ fn essentials(arena: std.mem.Allocator, text: []const u8) !struct { code: []cons
             at += found.len + 2;
             continue;
         };
-        if (c == ']' and computedName(text, at)) {
-            const open = std.mem.lastIndexOfScalar(u8, kept.items, '[').?;
-            _ = kept.orderedRemove(open);
+        // The key `[name]:` of a map is written `name:`, and `[row.name]:` as
+        // `row.name:`.
+        if (c == '[' and startsKey(text, at)) {
+            parted = true;
+            at += 1;
+            continue;
+        }
+        if (c == ']' and endsKey(text, at)) {
             parted = true;
             at += 1;
             continue;
@@ -190,11 +231,10 @@ fn essentials(arena: std.mem.Allocator, text: []const u8) !struct { code: []cons
             at += 4;
             continue;
         }
-        // `Result[Int, Error>` is read as if it ended in a bracket.
-        try kept.append(arena, if (c == '>' and std.mem.endsWith(u8, text[0..at], "Error")) ']' else c);
+        try kept.append(arena, c);
         at += 1;
     }
-    return .{ .code = kept.items, .comments = comments.items };
+    return .{ .code = kept.items, .comments = comments.items, .piped_call = piped_call };
 }
 
 /// The end of the white space, `word` and `close` that `text` starts with.
@@ -215,16 +255,30 @@ fn calledMethod(text: []const u8) ?usize {
     return text.len - rest.len;
 }
 
-/// Whether the `]` at `at` ends the key `[name]:` of a map, which is `name:`.
-fn computedName(text: []const u8, at: usize) bool {
-    const after = std.mem.trimStart(u8, text[at + 1 ..], " \t");
-    const name = std.mem.trimEnd(u8, text[0..at], " \t\r\n");
-    var start = name.len;
-    while (start > 0 and isWord(name[start - 1])) start -= 1;
-    const before = std.mem.trimEnd(u8, name[0..start], " \t\r\n");
-    if (after.len == 0 or after[0] != ':' or start == name.len or before.len == 0 or before[before.len - 1] != '[') return false;
-    const entry = std.mem.trimEnd(u8, before[0 .. before.len - 1], " \t\r\n");
-    return entry.len != 0 and (entry[entry.len - 1] == '{' or entry[entry.len - 1] == ',');
+/// Whether `text` starts with a stage such as `|> math.sum`.
+fn isModuleCall(text: []const u8) bool {
+    if (!std.mem.startsWith(u8, text, "|>")) return false;
+    const rest = std.mem.trimStart(u8, text[2..], " \t\r\n");
+    var len: usize = 0;
+    while (len < rest.len and isWord(rest[len])) len += 1;
+    return len != 0 and len != rest.len and rest[len] == '.' and syntax.streamStage(rest[0..len]) == null;
+}
+
+/// Whether the `[` at `at` starts the key of a map, in brackets that hold only
+/// a name and its fields.
+fn startsKey(text: []const u8, at: usize) bool {
+    const entry = std.mem.trimEnd(u8, text[0..at], " \t\r\n");
+    if (entry.len == 0 or (entry[entry.len - 1] != '{' and entry[entry.len - 1] != ',')) return false;
+    const close = std.mem.indexOfScalarPos(u8, text, at, ']') orelse return false;
+    const name = std.mem.trim(u8, text[at + 1 .. close], " \t\r\n");
+    for (name) |c| if (!isWord(c) and c != '.') return false;
+    const after = std.mem.trimStart(u8, text[close + 1 ..], " \t");
+    return name.len != 0 and after.len != 0 and after[0] == ':';
+}
+
+fn endsKey(text: []const u8, at: usize) bool {
+    const open = std.mem.lastIndexOfScalar(u8, text[0..at], '[') orelse return false;
+    return startsKey(text, open) and std.mem.indexOfScalarPos(u8, text, open, ']').? == at;
 }
 
 /// Whether a `.` after `before` belongs to the operand there, also on a line
@@ -268,19 +322,22 @@ fn endsOperand(rest: []const u8) bool {
     return next.len == 0 or std.mem.indexOfScalar(u8, "\n#,;)]}?", next[0]) != null;
 }
 
-fn stringEnd(text: []const u8, start: usize) usize {
-    const quote: []const u8 = if (std.mem.startsWith(u8, text[start..], "\"\"\"")) "\"\"\"" else "\"";
-    const raw = isRaw(text, start);
-    var at = start + quote.len;
-    while (at < text.len) {
-        if (std.mem.startsWith(u8, text[at..], quote)) return at + quote.len;
-        at += if (text[at] == '\\' and !raw) 2 else 1;
-    }
-    return text.len;
+/// The end of the literal whose first quote is at `quote`.
+fn stringEnd(text: []const u8, quote: usize) usize {
+    var start = quote;
+    while (start > 0 and std.ascii.isAlphabetic(text[start - 1])) start -= 1;
+    return syntax.quotedEnd(text, start) orelse syntax.quotedEnd(text, quote) orelse text.len;
 }
 
 fn isRaw(text: []const u8, quote: usize) bool {
     return quote > 0 and text[quote - 1] == 'r' and (quote == 1 or !isWord(text[quote - 2]));
+}
+
+/// The value in the literal `"${value}"`, which a command word may hold bare.
+fn valueOnly(literal: []const u8) ?[]const u8 {
+    if (!std.mem.startsWith(u8, literal, "\"${") or std.mem.startsWith(u8, literal, "\"\"\"")) return null;
+    const end = syntax.interpolatedEnd(literal, 3) orelse return null;
+    return if (end + 2 == literal.len) literal[3..end] else null;
 }
 
 /// `$row.name` for the literal `"$row.name"`.
@@ -313,8 +370,13 @@ const SameSyntax = struct {
             if (choice(x)) |statement| if (isChoice(y)) return self.sameChoice(true, statement, y);
             if (choice(y)) |statement| if (isChoice(x)) return self.sameChoice(false, statement, x);
             if (x.kind == .name and y.kind == .name and isItem(x.kind.name) and isItem(y.kind.name)) return true;
+            if (letChoice(x)) |first| if (letChoice(y)) |second| return self.equal(*const ast.Stmt, first, second);
+            if (variantTest(x)) |value| if (y.kind == .is_type) return self.equal(*const ast.Expr, value, y.kind.is_type.value);
+            if (variantTest(y)) |value| if (x.kind == .is_type) return self.equal(*const ast.Expr, x.kind.is_type.value, value);
             if (sameCall(x, y)) |pair| return self.samePiped(true, pair.piped, pair.called);
             if (sameCall(y, x)) |pair| return self.samePiped(false, pair.piped, pair.called);
+            if (moduleCall(x, y)) |input| return self.sameModuleCall(true, input, x, y);
+            if (moduleCall(y, x)) |input| return self.sameModuleCall(false, input, y, x);
             if (countedPipeline(x)) |pipeline| if (y.kind == .method and y.kind.method.pipeline_count) return self.equal(*const ast.Expr, &pipeline, y.kind.method.receiver);
             if (countedPipeline(y)) |pipeline| if (x.kind == .method and x.kind.method.pipeline_count) return self.equal(*const ast.Expr, x.kind.method.receiver, &pipeline);
             return self.equal(ast.Expr.Kind, x.kind, y.kind) and
@@ -430,6 +492,49 @@ const SameSyntax = struct {
         var method = (if (stage.kind == .@"try") stage.kind.@"try" else stage).kind.method;
         method.receiver = statements[0].kind.let.value;
         return self.either(first, @TypeOf(method), method, called.kind.method);
+    }
+
+    /// The `a` of `a |> math.sum`, held as a block of two statements, beside a
+    /// written `math.sum(a)`.
+    fn moduleCall(piped: *const ast.Expr, called: *const ast.Expr) ?*const ast.Expr {
+        if (!piped.isValueCallPipeline() or called.isValueCallPipeline()) return null;
+        return piped.kind.block.stmts[0].kind.let.value;
+    }
+
+    fn sameModuleCall(self: SameSyntax, first: bool, input: *const ast.Expr, piped: *const ast.Expr, called: *const ast.Expr) bool {
+        const statements = piped.kind.block.stmts;
+        const hidden = statements[0].kind.let.name orelse return false;
+        var x = statements[1].kind.expr;
+        var y = called;
+        if (x.kind == .@"try" and y.kind == .@"try") {
+            x = x.kind.@"try";
+            y = withoutParens(y.kind.@"try");
+        }
+        if (x.kind != .method or y.kind != .method) return false;
+        const a = x.kind.method;
+        const b = y.kind.method;
+        if (a.args.len != b.args.len or a.args.len == 0 or a.args[0].kind != .name or !std.mem.eql(u8, a.args[0].kind.name, hidden)) return false;
+        for (a.args[1..], b.args[1..]) |p, q| if (!self.either(first, *ast.Expr, p, q)) return false;
+        return std.mem.eql(u8, a.name, b.name) and self.either(first, *ast.Expr, a.receiver, b.receiver) and
+            self.either(first, []const ast.NamedArg, a.named, b.named) and self.either(first, *const ast.Expr, input, b.args[0]);
+    }
+
+    /// The `if let` that `expr` is, or that is all of its block.
+    fn letChoice(expr: *const ast.Expr) ?*const ast.Stmt {
+        if (expr.kind == .if_let_expr) return expr.kind.if_let_expr;
+        if (expr.kind != .block) return null;
+        const only = onlyStatement(expr.kind.block) orelse return null;
+        return if (only.kind == .if_let) only else null;
+    }
+
+    /// The value that `value is Family.Variant {..}` tests, which asks for no
+    /// field and so may be written without the braces.
+    fn variantTest(expr: *const ast.Expr) ?*const ast.Expr {
+        if (expr.kind != .scalar_match or !expr.kind.scalar_match.pattern_test) return null;
+        const arm = expr.kind.scalar_match.arms[0];
+        const fields = if (arm.error_fields) |fields| fields.len else 0;
+        if (fields != 0 or arm.error_literals.len != 0 or arm.alternatives.len != 0 or arm.structural_pattern != null or arm.guard != null) return null;
+        return expr.kind.scalar_match.subject;
     }
 
     fn propagated(expr: *const ast.Expr) ?*const ast.Expr {

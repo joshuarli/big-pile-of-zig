@@ -921,7 +921,12 @@ fn desugar(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
 
 /// Findings about a file that do not keep it from being formatted.
 fn formatIgnores(code: []const u8) bool {
-    return std.mem.eql(u8, code, "check.missing-module-doc") or std.mem.eql(u8, code, "check.missing-public-doc") or std.mem.eql(u8, code, "lint.dead-code");
+    for ([_][]const u8{
+        "check.missing-module-doc", "check.duplicate-module-doc", "check.missing-public-doc", "check.orphan-doc-comment", "lint.dead-code",
+    }) |ignored| {
+        if (std.mem.eql(u8, code, ignored)) return true;
+    }
+    return false;
 }
 
 /// Whether `text` could stand at `path` and be formatted again as it is.

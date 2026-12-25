@@ -21493,8 +21493,7 @@ test "fmt removes needless parentheses without changing the program" {
         .{ .source = "proc h() [error, process] {\n  let a = (run.text echo hi)?\n    .trim()\n  print $a\n}\n", .formatted = "proc h() [process, error] {\n  let a = (run.text echo hi?).trim()\n  print $a\n}\n" },
         .{ .source = "proc f() [io] {\n  var x: Int? = 1\n  while let y = x { print $y; x = null }\n}\n\nf()\n", .formatted = "proc f() [io] {\n  var x: Int? = 1\n  while let y = x {\n    print $y\n    x = null\n  }\n}\n\nf()\n" },
         .{ .source = "let rows = [{name: \"a\"}]\nlet x = rows |> first .name\nprint $x\n", .formatted = "let rows = [{name: \"a\"}]\nlet x = rows |> first().name\nprint $x\n" },
-        // What the check refuses is left alone.
-        .{ .source = "proc f(a: List[Int]) -> Int {\n  let n = a |> map { |v| return 23 } |> count\n  n\n}\nprint (f([1]))\n" },
+        .{ .source = "proc f(a: List[Int]) -> Int {\n  let n = a |> map { |v| return 23 } |> count\n  n\n}\nprint (f([1]))\n", .formatted = "proc f(a: List[Int]) -> Int {\n  let n = a |> map { |v| return 23 } |> count()\n  n\n}\n\nprint f([1])\n" },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "fmt", "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
@@ -21532,6 +21531,16 @@ test "xsht fmt writes these programs as XSH does" {
         .{ .source = "let v = 3\nmatch v {\n  1 | 2 => print \"low\"\n  3 if v > 2 => { print $v }\n  else => {}\n}\nprint \"end\" when v == 3\n", .formatted = "let v = 3\n\nmatch v {\n  1 | 2 => print \"low\"\n  3 if v > 2 => print $v\n  else => {}\n}\n\nprint \"end\" when v == 3\n" },
         // Line breaks where the grammar takes them.
         .{ .source = "proc f() [\n  error,\n  io\n] {\n  [3] |> each {\n    # note\n    |v|\n    print $v\n  }\n  let s = \"a\" + (if true { \"b\" } else { \"c\" }\n  )\n  print $s\n}\nf()\n", .formatted = "proc f() [error, io] {\n  [3] |> each {\n    # note\n    |v|\n    print $v\n  }\n  let s = \"a\" + (if true { \"b\" } else { \"c\" })\n  print $s\n}\n\nf()\n" },
+        // The value of a stage may start with any operator, name or keyword.
+        .{ .source = "let s = \"xy\"\nlet a = [2, 1] |> sort-by  -(.)\nlet b = [\"x\"] |> any  s.starts_with(.)\nlet c = [\"x\"] |> map if . == \"x\" { 1 } else { 2 }\nprint ${a.len()} $b ${c.len()}\n", .formatted = "let s = \"xy\"\nlet a = [2, 1] |> sort-by -.\nlet b = [\"x\"] |> any s.starts_with(.)\nlet c = [\"x\"] |> map if . == \"x\" { 1 } else { 2 }\nprint ${a.len()} $b ${c.len()}\n" },
+        // A command word that is only a value stands bare.
+        .{ .source = "let r = {a: 1, b: \"x\"}\nprint \"${r.b}\" \"${r.a + 1}\" \"a ${r.a}\"\n", .formatted = "let r = {a: 1, b: \"x\"}\nprint ${r.b} ${r.a + 1} \"a ${r.a}\"\n" },
+        .{ .source = "type R = {a: Int}\nlet rows: List[R> = [{a: 1}]\nlet m = {[row.a]: 1 for row in rows}\nprint ${m.len()}\n", .formatted = "type R = {a: Int}\n\nlet rows: List[R] = [{a: 1}]\nlet m = {row.a: 1 for row in rows}\nprint ${m.len()}\n" },
+        .{ .source = "let parts = [b\"a\"] |> bytes.concat()\nprint ${parts.len()} f\"\\u{20ac} {\"x\"}\"\n", .formatted = "let parts = bytes.concat([b\"a\"])\nprint ${parts.len()} f\"€ {\"x\"}\"\n" },
+        .{ .source = "pure f(r: Result[Int], o: Int?) -> Int {\n  match r {\n    Ok(v) => {\n      if let n = o { n } else { v }\n    }\n    Err(_) => 0\n  }\n}\nprint ${f(Ok(1), 2)} ${f(Ok(1), null)}\n", .formatted = "pure f(r: Result[Int], o: Int?) -> Int {\n  match r {\n    Ok(v) => if let n = o { n } else { v }\n    Err(_) => 0\n  }\n}\n\nprint ${f(Ok(1), 2)} ${f(Ok(1), null)}\n" },
+        .{ .source = "let output = run.text echo r\"\"\"a\nb\"\"\"\nassert output == \"a\\nb\"\n", .formatted = "let output = run.text echo \"a\\nb\"\nassert output == \"a\\nb\"\n" },
+        .{ .source = "error E = A(n: Int) | B\nlet e = E.A(n: 1)\nassert e is E.A {..}\n", .formatted = "error E = A(n: Int) | B\n\nlet e = E.A(n: 1)\nassert e is E.A\n" },
+        .{ .source = "proc f() -> Int {\n  let n = [1] |> map { |x| return 23 } |> count\n  n\n}\nprint ${f()}\n", .formatted = "proc f() -> Int {\n  let n = [1] |> map { |x| return 23 } |> count()\n  n\n}\n\nprint ${f()}\n" },
     }) |case| {
         errdefer std.debug.print("{s}\n", .{case.source});
         const formatted = try xsht_format.format(arena, try .init(arena, "case.xsh", case.source), 120) orelse return error.TestUnexpectedResult;
@@ -21596,6 +21605,23 @@ test "xsht fmt takes two texts for one program only when they are" {
         .{ "f()\n{ let a = 1 }", "f()\nlet a = 1", false },
         .{ "run echo a > b", "run echo a >> b", false },
         .{ "run echo (a) b", "run echo $a b", false },
+        .{ "print (a |> m.sum())", "print (m.sum(a))", true },
+        .{ "print (a |> m.sum())", "print (m.sum(b))", false },
+        .{ "print (a |> m.sum(b))", "print (m.sum(a, b))", true },
+        .{ "print (a |> m.sum(b))", "print (m.sum(b, a))", false },
+        .{ "print (a |> m.sum(b))", "print (m.sum(a, c: b))", false },
+        .{ "print \"${a.b}\"", "print ${a.b}", true },
+        .{ "print \"${a.b}\"", "print ${b.a}", false },
+        .{ "print \"${a.b} \"", "print ${a.b}", false },
+        .{ "let a: List[Int> = []", "let a: List[Int] = []", true },
+        .{ "let a: List[Int> = []", "let a: List[Str] = []", false },
+        .{ "let a = {[b.c]: 1 for b in d}", "let a = {b.c: 1 for b in d}", true },
+        .{ "let a = {[b.c]: 1 for b in d}", "let a = {b.e: 1 for b in d}", false },
+        .{ "assert a is E.B {..}", "assert a is E.B", true },
+        .{ "assert a is E.B {..}", "assert a is E.C", false },
+        .{ "assert a is E.B {..}", "assert c is E.B", false },
+        .{ "let a = f\"\\u{20ac} {b ?? \"x\"}\"", "let a = f\"€ {b ?? \"x\"}\"", true },
+        .{ "let a = f\"\\u{20ac} {b ?? \"x\"}\"", "let a = f\"€ {b ?? \"y\"}\"", false },
     }) |case| {
         const a: zxsh.Source = try .init(arena, "case.xsh", case[0]);
         const b: zxsh.Source = try .init(arena, "case.xsh", case[1]);
