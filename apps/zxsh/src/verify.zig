@@ -683,6 +683,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         if (f.code.len == 0) return at(index, "function has no code");
         if (f.params > f.slots.len) return at(index, "more parameters than slots");
         if (f.stream_defaults.len != 0 and (f.kind != .stream or f.stream_defaults.len != f.params)) return at(index, "bad stream defaults");
+        for (f.plain_defaults) |range| if (!fits(range, f.code.len)) return at(index, "default argument range out of bounds");
         if (f.worker_slots) |worker_slots| {
             if (f.kind != .proc or f.params != 0 or worker_slots.len == 0 or !fits(worker_slots, p.extra.len)) return at(index, "bad worker slots");
             if (f.worker_return == null or !table.valid(f.worker_return.?)) return at(index, "bad worker return type");

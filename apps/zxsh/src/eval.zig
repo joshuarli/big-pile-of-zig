@@ -1232,6 +1232,7 @@ test "contextual module read failures retain path and cause through worker trans
     }.compile;
     var program: ir.Program = undefined;
     program.spans = &.{ .{ .start = 0, .end = 4 }, .{ .start = 0, .end = 5 } };
+    program.functions = &.{.{ .name = "<script>", .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = 0 }, .code = .{ .start = 0, .len = 0 } }};
     var machine: Machine = .{
         .arena = arena,
         .heap = heap,
@@ -2312,8 +2313,7 @@ const WorkerFault = struct {
     /// The program source belongs to the parent for the duration of the run.
     source: Source,
     crossed_call: bool,
-    /// Whether one of those calls has no Result for the failure to become. A
-    /// stream has none either, but hands the failure to its reader.
+    /// Whether the failure has left a call that has no Result for it to become.
     plain_call: bool,
     in_action: bool,
     call_span: u32,
@@ -2458,6 +2458,8 @@ const CleanupFailure = struct {
     identity: []const u8,
     recoverable: ?RecoverableError = null,
     observed_error: ?RecoverableError = null,
+    /// The frame whose caller has the error above as its Result.
+    observer: ?usize = null,
     pull_owner: ?usize = null,
     /// A deferred action's own Result failure, holding one reference that
     /// `releaseCapturedPayload` drops.
@@ -20445,20 +20447,61 @@ const Machine = struct {
     }
 
     fn crossedFailureCall(self: *const Machine, failure: Failure) bool {
-        return self.crossesCall(failure, true);
-    }
-
-    fn crossedPlainCall(self: *const Machine, failure: Failure) bool {
-        return self.crossesCall(failure, false);
-    }
-
-    fn crossesCall(self: *const Machine, failure: Failure, streams: bool) bool {
         const view: ir.types.View = .{ .descs = self.p.types };
         for (self.frames.items[@min(1, self.frames.items.len)..]) |frame| {
             const f = self.p.functions[frame.func];
-            if (!streams and f.kind == .stream) continue;
             if (failure == .command and view.desc(f.ret) == .typed_result) continue;
             if (frame.ret_slot != ir.none and !frame.completes_as_result and !view.observesFailure(f.ret)) return true;
+        }
+        return false;
+    }
+
+    /// The frame whose Result `failure` becomes, if any.
+    fn observerOf(self: *const Machine, failure: Failure) ?usize {
+        return self.passesUp(failure, .to_result).observer;
+    }
+
+    /// Follows `failure` up the frames, as far as one whose Result it can become
+    /// or out of all of them, and tells whether it left a call with a plain
+    /// value on the way. No Result takes it from there on.
+    fn passesUp(self: *const Machine, failure: Failure, end: enum { to_result, out }) struct { observer: ?usize = null, plain: bool = false } {
+        // A plain call inside an item of a map has no Result either.
+        var plain = failure == .worker_fault and failure.worker_fault.plain_call;
+        var index = self.frames.items.len;
+        while (index > 0) {
+            index -= 1;
+            const frame = self.frames.items[index];
+            // What fails in a deferred action, or in a stream that is read,
+            // fails anew in the function that has or reads it.
+            if (frame.stream != null) plain = false;
+            if (self.runsActionOf(index)) plain = !self.returnsActionFailure(frame, failure);
+            if (self.inPlainDefault(frame)) plain = true;
+            if (end == .to_result and frame.observes_result and !plain) return .{ .observer = index };
+            // A plain call has no Result for its callers to observe, whatever
+            // failed in it. An explicit recovery scope can still catch the
+            // failure after cleanup.
+            if (self.plainFailureBoundary(frame)) plain = true;
+        }
+        return .{ .plain = plain };
+    }
+
+    /// Whether the Result of `frame` can hold what a deferred action of it failed
+    /// with. A nominal error type holds its own errors only.
+    fn returnsActionFailure(self: *const Machine, frame: Frame, failure: Failure) bool {
+        const ret = self.p.types[@intFromEnum(self.p.functions[frame.func].ret)];
+        if (ret != .typed_result) return true;
+        const result = switch (failure) {
+            .result_failure => |result| result,
+            .worker_fault => |fault| if (fault.failure == .result_failure) fault.failure.result_failure else return false,
+            else => return false,
+        };
+        return if (result.typed) |typed| typed.family == ret.typed_result.failure else result.typed_string;
+    }
+
+    /// Whether `frame` is at a default argument of a call with a plain value.
+    fn inPlainDefault(self: *const Machine, frame: Frame) bool {
+        for (self.p.functions[frame.func].plain_defaults) |range| {
+            if (frame.pc > range.start and frame.pc <= range.end()) return true;
         }
         return false;
     }
@@ -20466,7 +20509,8 @@ const Machine = struct {
     fn plainFailureBoundary(self: *const Machine, frame: Frame) bool {
         if (frame.call_span == ir.none) return false;
         const f = self.p.functions[frame.func];
-        if (self.returnsResult(frame)) return false;
+        // The callback of a map is part of the function around it.
+        if (f.worker_slots != null or self.returnsResult(frame)) return false;
         return f.kind == .pure or (f.kind == .proc and (f.ret != .unit or f.explicit_plain_return));
     }
 
@@ -20492,11 +20536,11 @@ const Machine = struct {
             // A stage inside this item can already name the item that failed.
             // Otherwise this item is the one that a call or a deferred action
             // failed in.
-            if (inner.namesItem() or (!crossed and !in_action)) return .{ .worker_fault = try inner.copy(self.arena) };
             var outer = inner.*;
+            outer.plain_call = self.passesUp(primary, .out).plain;
+            if (inner.namesItem() or (!crossed and !in_action)) return .{ .worker_fault = try outer.copy(self.arena) };
             outer.item = worker.stage.first_index + worker.index;
             outer.crossed_call = crossed;
-            outer.plain_call = self.crossedPlainCall(inner.failure);
             outer.in_action = in_action;
             outer.call_span = self.frames.items[self.frames.items.len - 1].call_span;
             return .{ .worker_fault = try outer.copy(self.arena) };
@@ -20507,7 +20551,7 @@ const Machine = struct {
             .item = worker.stage.first_index + worker.index,
             .source = self.host.source,
             .crossed_call = self.crossedFailureCall(primary),
-            .plain_call = self.crossedPlainCall(primary),
+            .plain_call = self.passesUp(primary, .out).plain,
             .in_action = self.activeAction() != null,
             .call_span = self.frames.items[self.frames.items.len - 1].call_span,
             .identity = identity,
@@ -20673,34 +20717,24 @@ const Machine = struct {
             .result_failure => |failure| try self.recoverableResultFailure(failure, base),
             else => null,
         } else null;
-        var candidates = std.mem.reverseIterator(self.frames.items);
-        const observer: ?usize = observer: {
-            while (candidates.next()) |frame| {
-                if (frame.observes_result) break :observer frame.cleanup_base;
-                // A plain call has no Result for its caller to observe. An explicit
-                // recovery scope can still catch the failure after cleanup.
-                if ((primary == .result_failure or primary == .assertion or primary == .propagated or primary == .worker_fault) and self.plainFailureBoundary(frame)) break :observer null;
-            }
-            break :observer null;
-        };
-        const observed_error: ?RecoverableError = if (observer) |base| switch (primary) {
-            // A plain call inside the item has no Result for the caller to observe.
-            .worker_fault => |fault| if (fault.plain_call) null else try self.recoverWorkerFailure(fault, base),
-            .command, .process, .stream_exit => if (self.returnsResult(self.frames.items[self.frames.items.len - 1]))
-                if (recovery == observer) recoverable else try self.captureProcessFailure(primary, base)
-            else
-                null,
-            .adapter_error => |failure| if (failure.process and self.returnsResult(self.frames.items[self.frames.items.len - 1])) recoverable else null,
-            .assertion => |failure| try self.captureAssertion(failure.info, base),
-            .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
-            .propagated => |failure| if (failure.kind == .ordinary)
-                try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
-            else
-                null,
-            .result_failure => |failure| if (failure.cli_stop != null or std.mem.eql(u8, failure.kindName(), "test-skip"))
-                null
-            else if (recovery == observer) recoverable else try self.recoverableResultFailure(failure, base),
-            else => null,
+        const observer = self.observerOf(primary);
+        const observed_error: ?RecoverableError = if (observer) |index| observed: {
+            const base = self.frames.items[index].cleanup_base;
+            break :observed switch (primary) {
+                .worker_fault => |fault| try self.recoverWorkerFailure(fault, base),
+                .command, .process, .stream_exit => if (recovery == base) recoverable else try self.captureProcessFailure(primary, base),
+                .adapter_error => |failure| if (failure.process and self.returnsResult(self.frames.items[self.frames.items.len - 1])) recoverable else null,
+                .assertion => |failure| try self.captureAssertion(failure.info, base),
+                .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
+                .propagated => |failure| if (failure.kind == .ordinary)
+                    try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
+                else
+                    null,
+                .result_failure => |failure| if (failure.cli_stop != null or std.mem.eql(u8, failure.kindName(), "test-skip"))
+                    null
+                else if (recovery == base) recoverable else try self.recoverableResultFailure(failure, base),
+                else => null,
+            };
         } else null;
         const diagnostic = self.diagnostic;
         const secondary = self.renderCleanupFailure() catch return error.OutOfMemory;
@@ -20727,6 +20761,7 @@ const Machine = struct {
             .identity = identity,
             .recoverable = recoverable,
             .observed_error = observed_error,
+            .observer = observer,
             .pull_owner = pull_owner,
             .entry_defer = entry_defer_span != null,
         };
@@ -20957,6 +20992,22 @@ const Machine = struct {
         return null;
     }
 
+    /// Whether a deferred action of the frame at `owner` runs.
+    fn runsActionOf(self: *const Machine, owner: usize) bool {
+        for (self.unwinds.items) |job| if (job.active and job.owner == owner) return true;
+        return false;
+    }
+
+    /// Whether an attempt of the `retry` in the frame that runs has a failure of
+    /// that frame. The deferred actions of an attempt are not part of it.
+    fn failsAttempt(self: *Machine) bool {
+        const action = self.unwinds.items[self.activeAction() orelse return true];
+        const top = self.frames.items.len - 1;
+        // An `exit` in an attempt has dropped it before the actions run.
+        const recovery = self.frames.items[top].recovery orelse return false;
+        return top > action.owner or recovery.cleanup_base > action.action_base;
+    }
+
     /// Whether a deferred action runs, here or around the map of the only item.
     fn inAction(self: *Machine) bool {
         return self.activeAction() != null or (if (self.script) |script| script.inAction() else false);
@@ -21102,7 +21153,7 @@ const Machine = struct {
                 if (failure.recoverable != null) if (frame.recovery) |recovery| {
                     if (self.catchesImplicitFailure(frame, recovery, failure.failure) and (index > action.owner or recovery.cleanup_base > action.action_base)) return self.routeFailure(failure);
                 };
-                if (failure.becomesResult() and failure.observed_error != null and index > action.owner and frame.observes_result) return self.routeFailure(failure);
+                if (failure.becomesResult() and failure.observed_error != null and index > action.owner and failure.observer == index) return self.routeFailure(failure);
                 if (failure.pull_owner == index and index > action.owner) return self.routeFailure(failure);
             }
             return self.leaveForAction(target, .{ .action_failure = .{ .target = target, .failure = failure } });
@@ -21119,7 +21170,7 @@ const Machine = struct {
         if (failure.pull_owner == self.frames.items.len - 1) {
             return self.beginUnwind(.{ .convert = .{ .failure = failure, .observed = failure.recoverable.? } }, frame.cleanup_base);
         }
-        if (failure.becomesResult() and frame.observes_result) {
+        if (failure.becomesResult() and failure.observer == self.frames.items.len - 1) {
             if (failure.observed_error) |observed| {
                 return self.beginUnwind(.{ .convert = .{ .failure = failure, .observed = observed } }, frame.cleanup_base);
             }
@@ -21366,7 +21417,7 @@ const Machine = struct {
 
     fn returnsResult(self: *const Machine, frame: Frame) bool {
         const function = self.p.functions[frame.func];
-        if (function.kind == .@"test") return false;
+        if (function.kind == .@"test" or self.inPlainDefault(frame)) return false;
         const ret = self.p.types[@intFromEnum(function.ret)];
         return ret == .result or ret == .typed_result or frame.completes_as_result;
     }
@@ -24009,7 +24060,8 @@ const Machine = struct {
                             }
                             continue;
                         }
-                        if (job.failure()) |failure| {
+                        if (job.failure()) |met| {
+                            var failure = met;
                             // The failure of a block that ended well starts here, and
                             // that of a `return` where it has left its function.
                             const breaks = leave.transfer and !leave.returning and self.breaksProducer(job.owner);
@@ -24026,13 +24078,30 @@ const Machine = struct {
                             };
                             const owner = self.frames.items.len - 1;
                             const inside_action = if (self.activeAction()) |action| self.unwinds.items[action].owner == owner else false;
-                            // A `return` leaves the attempt of a `retry`, which is not tried again.
+                            // A `return` leaves the attempt of a `retry`, which is not tried
+                            // again. A `break` has left it before its cleanup.
                             if (leave.returning) self.dropRecoveries(&self.frames.items[owner]);
                             const frame = self.frames.items[owner];
                             const function = self.p.functions[frame.func];
                             const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
+                            // A `break` out of an attempt leaves its error to the `try` around it.
+                            if (frame.recovery) |recovery| if (!recovery.retry and failure.recoverable == null) if (failure.result) |result| {
+                                failure.recoverable = try self.recoverableResultFailure(result, recovery.cleanup_base);
+                            };
                             const recovered = if (frame.recovery) |recovery| failure.recoverable != null and self.catchesImplicitFailure(frame, recovery, failure.failure) else false;
                             const ret = self.p.types[@intFromEnum(function.ret)];
+                            // The attempt of a `retry` fails with what its own cleanup met.
+                            if (!expired) if (failure.result) |result| if (frame.recovery) |recovery| if (recovery.retry and self.cleanups.items.len >= recovery.cleanup_base and self.failsAttempt()) {
+                                // The `?` after the `retry` names the call of this function.
+                                if (recovery.preserve_origin) if (result.calls) |calls| {
+                                    result.calls = retainResultCallChain(calls.next);
+                                    releaseResultCallChain(self.heap, calls);
+                                };
+                                self.store(&self.slotsOf(frame)[recovery.slot], share(.{ .result_fail = result }));
+                                self.releaseCapturedPayload(failure);
+                                try self.beginUnwind(.{ .captured_result = null }, recovery.cleanup_base);
+                                continue;
+                            };
                             if (!expired and !inside_action and !recovered and function.worker_slots == null and function.kind == .proc and !failure.endsProgram() and (frame.completes_as_result or ret == .result or (ret == .typed_result and failure.result != null))) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else {
@@ -26947,7 +27016,9 @@ const Machine = struct {
                         const prior = result.result_fail;
                         if (inst.op == .result_value and inst.d == ir.fatal_propagation) return self.failPipelineInput(prior, inst.span);
                         const worker_transfer = f.worker_slots != null and inst.d == ir.none;
-                        const retry_cleanup = inst.d == ir.retry_propagation and inst.op != .result_value and self.activeAction() != null;
+                        const in_attempt = inst.d == ir.retry_propagation and inst.op != .result_value;
+                        const fails_attempt = in_attempt and self.failsAttempt();
+                        const retry_cleanup = in_attempt and !fails_attempt;
                         const returns_result = worker_transfer or ((inst.d == ir.none or retry_cleanup) and
                             self.returnsResult(frame.*));
                         const returns_text = returns_result and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .typed_result;
@@ -26968,7 +27039,7 @@ const Machine = struct {
                             failure.typed_string = false;
                             failure.rendered_trace = null;
                         }
-                        if (inst.d == ir.retry_propagation and inst.op != .result_value and self.activeAction() == null) {
+                        if (fails_attempt) {
                             const recovery = frame.recovery.?;
                             {
                                 errdefer self.release(.{ .result_fail = failure });

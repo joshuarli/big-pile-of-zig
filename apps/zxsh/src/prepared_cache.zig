@@ -29,8 +29,8 @@ const zxsh = @import("zxsh.zig");
 /// have no SHA-256 instructions, and software SHA-256 is several times slower.
 pub const Hash = std.crypto.hash.Blake3;
 
-pub const magic = "ZXSHPR07";
-pub const format_version: u32 = 7;
+pub const magic = "ZXSHPR08";
+pub const format_version: u32 = 8;
 pub const max_entry_bytes: usize = 64 * 1024 * 1024;
 pub const max_slice_len: u32 = 4 * 1024 * 1024;
 pub const max_decode_depth: u32 = 64;

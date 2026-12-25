@@ -395,6 +395,7 @@ const Lowerer = struct {
     /// Globals that defaults evaluated in the current function read. The
     /// checker counts them for the function that declares the default.
     default_captures: std.ArrayList(u32) = .empty,
+    plain_defaults: std.ArrayList(ir.Range) = .empty,
     parallel_callbacks: std.ArrayList(ParallelCallback) = .empty,
     parallel_captures: ?*ParallelCaptures = null,
     rebinding: ?Rebinding = null,
@@ -448,6 +449,7 @@ const Lowerer = struct {
         self.slots.clearRetainingCapacity();
         self.slot_depths.clearRetainingCapacity();
         self.default_captures = .empty;
+        self.plain_defaults = .empty;
         try self.slot_depths.appendNTimes(self.arena, ir.none, locals.len);
         self.loops = .empty;
         self.cleanup_depth = 0;
@@ -477,6 +479,7 @@ const Lowerer = struct {
             .ret = ret,
             .slots = .{ .start = slot_start, .len = @intCast(self.slots.items.len) },
             .code = .{ .start = code_start, .len = @intCast(self.body.items.len) },
+            .plain_defaults = self.plain_defaults.items,
         });
     }
 
@@ -2647,7 +2650,9 @@ const Lowerer = struct {
         const saved_items = self.default_items;
         defer self.default_items = saved_items;
         try self.beginDefaultItems(default);
+        const start = self.here();
         const value = try self.expr(default);
+        if (self.here() != start and self.inPlainDefault()) try self.plain_defaults.append(self.arena, .{ .start = start, .len = self.here() - start });
         if (value != ir.none or self.typeOf(default) != .unit) return value;
         const unit = try self.temp(.unit);
         try self.emit(.{ .op = .const_unit, .a = unit });
@@ -5039,6 +5044,8 @@ const Lowerer = struct {
     }
 
     fn observesResult(self: *const Lowerer, e: *const ast.Expr) bool {
+        // A default argument ends the call that it is for, not the function around it.
+        if (self.active_default_return != null and !self.inPlainDefault()) return true;
         return self.result_completion != e.id and !self.facts.eager_result_uses.contains(e.id);
     }
 
@@ -7598,6 +7605,17 @@ const Lowerer = struct {
         const cursor = try self.temp(stream_value.cursor);
         try self.emitStreamOpen(stream_value, cursor, where);
         return cursor;
+    }
+
+    /// Whether a parameter default is lowered here whose function returns a plain
+    /// value.
+    fn inPlainDefault(self: *const Lowerer) bool {
+        const target = self.active_default_return orelse return false;
+        const decl = self.facts.funcs[self.facts.instances.items[target.owner].func].decl;
+        return switch (self.facts.table.desc(target.ret)) {
+            .result, .typed_result => false,
+            else => decl.kind == .pure or (decl.kind == .proc and decl.ret != null),
+        };
     }
 
     fn propagateResult(self: *Lowerer, value: u32, item: ir.Type, origin: u32, at: Span) Error!u32 {

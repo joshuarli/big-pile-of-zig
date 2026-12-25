@@ -29903,6 +29903,41 @@ test "retry attempt defer failures become attempt errors without masking the pri
     try testing.expectEqualStrings("done\n", ran.stdout);
 }
 
+test "a retry tries again after an attempt that failed only in its own cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const declarations =
+        \\error E = Busy(message: Str)
+        \\var n = 0
+        \\proc close() -> Result[Unit, E] {
+        \\  print "close"
+        \\  if n < 2 { Err(E.Busy(message: "busy")) } else { Ok() }
+        \\}
+        \\
+    ;
+    for ([_]struct { []const u8, u8, []const u8, []const u8 }{
+        .{ "proc work() -> Result[Str, E] {\n  retry [1ms] {\n    n += 1\n    defer close()?\n    \"ok\"\n  }\n}\nprint (work()?)\n", 0, "close\nclose\nok\n", "" },
+        .{ "proc work() -> Result[Str, E] {\n  retry [1ms] {\n    n += 1\n    if true { defer close()?; print \"in\" }\n    \"ok\"\n  }\n}\nprint (work()?)\n", 0, "in\nclose\nin\nclose\nok\n", "" },
+        .{ "proc work() -> Result[Str, E] {\n  let v = retry [] {\n    n += 1\n    defer close()?\n    \"ok\"\n  }?\n  Ok(v)\n}\nprint (work()?)\n", 3, "close\n", "err: E.Busy: busy\nexecutable: zxsh\nat t.xsh:10:11-10:18\ncall path:\n  1. proc work at t.xsh:15:8-15:14\n" },
+        // A `return` or a `break` leaves the attempt: what cleanup meets then ends the
+        // function, or the `try` around the loop.
+        .{ "proc work() -> Result[Str] {\n  let v = retry [1ms] {\n    n += 1\n    if true { defer { print \"close\"; let gone = p\"/nope/x\".read_text(); let _ = gone? }; return Ok(\"left\") }\n    \"ok\"\n  }\n  print \"after\"\n  v\n}\nlet r = work()\nprint (r is Ok(_))\n", 0, "close\nfalse\n", "" },
+        .{ "proc work() -> Result[Str, E] {\n  for _ in [1, 2] {\n    let v = retry [1ms] {\n      n += 1\n      defer close()?\n      break\n    }\n    print \"after\"\n  }\n  Ok(\"ok\")\n}\nlet r = work()\nprint (r is Ok(_))\n", 0, "close\nfalse\n", "" },
+        .{ "proc work() {\n  let t = try {\n    for _ in [1, 2] {\n      let v: Result[Int] = retry [1ms] {\n        n += 1\n        defer close()?\n        break\n        4\n      }\n      print \"after\"\n    }\n    3\n  }\n  print (t is Ok(_))\n}\nwork()\nprint \"end\"\n", 0, "close\nfalse\nend\n", "" },
+    }) |case| {
+        const body, const status, const stdout, const stderr = case;
+        const text = try std.mem.concat(state.allocator(), u8, &.{ declarations, body });
+        const ran = try runCounted(state.allocator(), text, &.{});
+        try testing.expectEqualStrings(stdout, ran.stdout);
+        try testing.expectEqualStrings(stderr, ran.stderr);
+        try testing.expectEqual(status, ran.status);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+        const program = try zxsh.prepare(state.allocator(), "t.xsh", text, .run);
+        try testing.expect(program == .program);
+        try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, status });
+    }
+}
+
 test "exit inside a retry attempt aborts instead of retrying" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -29949,6 +29984,36 @@ test "a return that meets a failure on its way out of a retry ends the function"
         try testing.expectEqual(@as(u8, 3), ran.status);
         try testing.expectEqualStrings("try 1\n", ran.stdout);
         try testing.expect(std.mem.indexOf(u8, ran.stderr, "false") != null);
+    }
+}
+
+test "a failure that a function cannot return is no caller's Result" {
+    // XSH passes it up to a `try` or the top level. What fails in a `defer`, or in a
+    // stream that is read, fails anew in the function that has or reads it.
+    for ([_]struct { []const u8, u8, []const u8 }{
+        .{ "proc count() [process, error] -> Int { bad()?; 1 }\nproc work() [process, error] -> Result[Unit] { let _ = count(); print \"never\"; Ok() }\nlet r = work()\nprint \"on\"\n", 3, "" },
+        .{ "proc clean() [process, error] -> Unit { bad()? }\nproc work() [process, error] -> Result[Unit] { clean(); print \"never\"; Ok() }\nproc outer() [process, error] -> Result[Unit] { work()?; print \"never\"; Ok() }\nlet r = outer()\nprint \"on\"\n", 3, "" },
+        .{ "proc count() [process, error] -> Int { bad()?; 1 }\nproc work() [process, error] -> Result[Unit] {\n  let _ = [1, 2] |> par-map(jobs: 2) { |x| let _ = count(); x } |> collect()\n  Ok()\n}\nlet r = work()\nprint \"on\"\n", 3, "" },
+        .{ "proc count() [process, error] -> Int { bad()?; 1 }\nproc work() [process, error] -> Result[Unit] { let _ = count(); Ok() }\nlet r: Result[Unit] = try { let _ = work() }\nprint (r is Err(_))\n", 0, "true\n" },
+        .{ "proc count() [process, error] -> Int { bad()?; 1 }\nproc work() [process, error] -> Result[Unit] { defer { let _ = count() }; print \"body\"; Ok() }\nlet r = work()\nprint (r is Err(_))\n", 0, "body\ntrue\n" },
+        .{ "stream items() [process, error] -> Stream[Int] { yield 1; run false }\nproc work() [process, error] -> Result[Int] { Ok(items() |> count()) }\nlet r = work()\nprint (r is Err(_))\n", 0, "true\n" },
+        .{ "stream items() [process, error] -> Stream[Int] { yield 1; run false }\nproc total() [process, error] -> Int { items() |> count() }\nproc work() [process, error] -> Result[Int] { Ok(total()) }\nlet r = work()\nprint \"on\"\n", 3, "" },
+        // A nominal error type holds its own errors only.
+        .{ "error E = No(message: Str)\nproc typed() [process, error] -> Result[Unit, E] { defer { run false }; Ok() }\nproc work() [process, error] -> Result[Unit] { typed()?; print \"never\"; Ok() }\nlet r = work()\nprint \"on\"\n", 3, "" },
+        .{ "error E = No(message: Str)\nproc no() [process, error] -> Result[Unit, E] { Err(E.No(message: \"x\")) }\nproc typed() [process, error] -> Result[Unit, E] { defer { no()? }; Ok() }\nlet r = typed()\nprint (r is Err(_))\n", 0, "true\n" },
+        // A default argument that fails ends the call that it is for.
+        .{ "proc one() [process, error] -> Result[Int] { run false; Ok(1) }\nproc plain(n: Int = one()?) [process, error] -> Int { n }\nproc work() [process, error] -> Result[Int] { let _ = plain(); print \"never\"; Ok(1) }\nlet r = work()\nprint \"on\"\n", 3, "" },
+        .{ "proc plain(n: Int = if true { run false; 1 } else { 2 }) [process, error] -> Int { n }\nproc work() [process, error] -> Result[Int] { let _ = plain(); print \"never\"; Ok(1) }\nlet r = work()\nprint \"on\"\n", 3, "" },
+        .{ "pure plain(n: Int = \"x\" as Int) -> Int { n }\npure work() -> Result[Int] { let _ = plain(); Ok(1) }\nlet r = work()\nprint \"on\"\n", 3, "" },
+        .{ "proc one() [process, error] -> Result[Int] { run false; Ok(1) }\nproc full(n: Int = one()?) [process, error] -> Result[Int] { Ok(n) }\nproc work() [process, error] -> Result[Int] { let r = full(); print (r is Err(_)); Ok(1) }\nlet r = work()\nprint (r is Err(_))\n", 0, "true\nfalse\n" },
+    }) |case| {
+        const body, const status, const stdout = case;
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const source = try std.mem.concat(state.allocator(), u8, &.{ "proc bad() [process, error] -> Result[Unit] { run false; Ok() }\n", body });
+        const ran = try runCounted(state.allocator(), source, &.{});
+        try testing.expectEqualStrings(stdout, ran.stdout);
+        try testing.expectEqual(status, ran.status);
     }
 }
 
