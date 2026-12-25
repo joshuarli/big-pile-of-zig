@@ -31,25 +31,16 @@ pub fn parse(arena: std.mem.Allocator, source: Source, diags: *diag.List) error{
 pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List) error{OutOfMemory}!ast.Program {
     var patterns: Patterns = .init(std.heap.page_allocator);
     defer patterns.deinit();
-    return parseFileImpl(arena, source, file, first_id, diags, &patterns, null);
+    return parseFileImpl(arena, source, file, first_id, diags, &patterns);
 }
 
 /// `parseFile` for one of several files whose text outlives `patterns`, which checks a regex
 /// literal that they repeat once. Checking one can take megabytes, so its scratch is not `arena`.
 pub fn parseFileSharing(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List, patterns: *Patterns) error{OutOfMemory}!ast.Program {
-    return parseFileImpl(arena, source, file, first_id, diags, patterns, null);
+    return parseFileImpl(arena, source, file, first_id, diags, patterns);
 }
 
-pub fn handlerHeaderEdits(arena: std.mem.Allocator, source: Source) error{OutOfMemory}![]diag.SourceEdit {
-    var diagnostics: diag.List = .{ .arena = arena };
-    var edits: std.ArrayList(diag.SourceEdit) = .empty;
-    var patterns: Patterns = .init(std.heap.page_allocator);
-    defer patterns.deinit();
-    _ = try parseFileImpl(arena, source, source.files[0], 0, &diagnostics, &patterns, &edits);
-    return if (diagnostics.has()) &.{} else edits.items;
-}
-
-fn parseFileImpl(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List, patterns: *Patterns, handler_edits: ?*std.ArrayList(diag.SourceEdit)) error{OutOfMemory}!ast.Program {
+fn parseFileImpl(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List, patterns: *Patterns) error{OutOfMemory}!ast.Program {
     var continuation_spans: std.ArrayList(Span) = .empty;
     var scan = lexer.Lexer.init(source.text, file.start, file.end);
     if (mayContinue(source.text[0..file.end], file.start)) {
@@ -68,7 +59,6 @@ fn parseFileImpl(arena: std.mem.Allocator, source: Source, file: @import("source
         .tok = undefined,
         .next_id = first_id,
         .continuations = continuation_spans.items,
-        .handler_edits = handler_edits,
     };
     p.advance();
     var stmts: std.ArrayList(*ast.Stmt) = .empty;
@@ -161,7 +151,6 @@ const Parser = struct {
     lex: lexer.Lexer,
     tok: Token,
     continuations: []Span = &.{},
-    handler_edits: ?*std.ArrayList(diag.SourceEdit) = null,
     next_id: u32 = 0,
     parsing_cli_default: bool = false,
     run_capture_head: ?Span = null,
@@ -3366,24 +3355,7 @@ const Parser = struct {
             }
             return self.parseBlock();
         }
-        if (self.tok.tag != .pipe) {
-            const block = try self.parseBlock();
-            if (self.handler_edits) |edits| {
-                if (block.parameters.len == 1) {
-                    var tokens = lexer.Lexer.init(self.source.text, block.parameters[0].end, block.span.end);
-                    var closing = tokens.next();
-                    while (closing.tag == .newline) closing = tokens.next();
-                    const start = block.span.start + 1;
-                    if (closing.tag == .pipe and std.mem.indexOfScalar(u8, self.source.text[start..closing.span.end], '#') == null) {
-                        try edits.append(self.arena, .{
-                            .span = .{ .start = start, .end = closing.span.end },
-                            .replacement = try self.diags.fmt(" |{s}|", .{self.text(block.parameters[0])}),
-                        });
-                    }
-                }
-            }
-            return block;
-        }
+        if (self.tok.tag != .pipe) return self.parseBlock();
 
         const header = try self.parseBlockHeader();
         const comment = header.comment orelse self.skipLines(header.span.end);
