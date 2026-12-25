@@ -73,3 +73,37 @@ top; no hook; TERM; job 2; defer; defer silent; status 1; text 0; drop 0 | right
 # once.
 top guarded; no hook; TERM; within 300; accept 200 0; text 1 | right 0 [a2 ge g] | zxsh 3 [a2 ge g] or right
 top guarded; no hook; TERM; within 300; sleep 200 0; text 1 | right 0 [s2 ge g] | zxsh 3 [s2 ge g] or right
+
+# A `cd` or a `tempdir` in a producer is refused.
+failures/?; cd; stream; call; Result; kept | right 0 [fe fd ge gd err end] | zxsh refuses
+failures/?; tempdir; stream; call; Result; kept | right 0 [fe fd ge gd err end] | zxsh refuses
+failures/closes; cd; stream; call; Result; kept | right 0 [fe fd ge gd err end] | zxsh refuses
+failures/closes; tempdir; stream; call; Result; kept | right 0 [fe fd ge gd err end] | zxsh refuses
+failures/plain; cd; stream; call; Result; kept | right 0 [fe fd ge gd err end] | zxsh refuses
+failures/plain; tempdir; stream; call; Result; kept | right 0 [fe fd ge gd err end] | zxsh refuses
+failures/fault; cd; stream; call; Result; kept | right 3 [fe fd ge gd te] | zxsh refuses
+failures/fault; tempdir; stream; call; Result; kept | right 3 [fe fd ge gd te] | zxsh refuses
+
+# A `with` in a producer is a program that zxsh's own check refuses.
+failures/?; with; stream; call; Result; kept | right 0 [fe fd ge gd err end] | zxsh 70 []
+failures/closes; with; stream; call; Result; kept | right 0 [fe fd ge gd err end] | zxsh 70 []
+failures/plain; with; stream; call; Result; kept | right 0 [fe fd ge gd err end] | zxsh 70 []
+failures/fault; with; stream; call; Result; kept | right 3 [fe fd ge gd te] | zxsh 70 []
+
+# A proc that names no return type calls another one as a statement. In XSH it returns the other's failure, and in zxsh the
+# failure is passed up.
+failures/?; let; unsaid; call; unsaid; kept | right 0 [fe fd ge gd err end] | zxsh 3 [fe fd ge gd te]
+failures/?; let; unsaid; call; unsaid; dropped | right 0 [fe fd ge gd end] | zxsh 3 [fe fd ge gd te]
+failures/?; let; unsaid; call; unsaid; handler | right 0 [fe fd ge gd err end] | zxsh 3 [fe fd ge gd te]
+failures/?; let; unsaid; call; unsaid; try dropped | right 0 [fe fd ge gd end] | zxsh 0 [fe fd ge gd err end]
+failures/?; let; unsaid; call; unsaid; defer kept | right 0 [end fe fd ge gd err] | zxsh 3 [end fe fd ge gd te]
+failures/defer; let; unsaid; call; unsaid; kept | right 0 [fe fd ge gd err end] | zxsh 3 [fe fd ge gd te]
+failures/defer; let; unsaid; call; unsaid; dropped | right 0 [fe fd ge gd end] | zxsh 3 [fe fd ge gd te]
+failures/defer; let; unsaid; call; unsaid; handler | right 0 [fe fd ge gd err end] | zxsh 3 [fe fd ge gd te]
+failures/defer; let; unsaid; call; unsaid; try dropped | right 0 [fe fd ge gd end] | zxsh 0 [fe fd ge gd err end]
+failures/defer; let; unsaid; call; unsaid; defer kept | right 0 [end fe fd ge gd err] | zxsh 3 [end fe fd ge gd te]
+failures/defer plain; let; unsaid; call; unsaid; kept | right 0 [fe fd ge gd err end] | zxsh 3 [fe fd ge gd te]
+failures/defer plain; let; unsaid; call; unsaid; dropped | right 0 [fe fd ge gd end] | zxsh 3 [fe fd ge gd te]
+failures/defer plain; let; unsaid; call; unsaid; handler | right 0 [fe fd ge gd err end] | zxsh 3 [fe fd ge gd te]
+failures/defer plain; let; unsaid; call; unsaid; try dropped | right 0 [fe fd ge gd end] | zxsh 0 [fe fd ge gd err end]
+failures/defer plain; let; unsaid; call; unsaid; defer kept | right 0 [end fe fd ge gd err] | zxsh 3 [end fe fd ge gd te]

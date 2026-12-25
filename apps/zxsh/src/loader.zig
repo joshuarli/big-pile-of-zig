@@ -72,6 +72,24 @@ pub const Loaded = struct {
     /// Probed candidate paths (`xsht-config.ini` or `.xsh`) that were absent
     /// during module resolution; creating any of them invalidates resolution.
     absent_paths: []const []const u8 = &.{},
+
+    /// Which files the script `index` consists of: itself and what it imports,
+    /// directly or not.
+    pub fn closure(self: Loaded, arena: std.mem.Allocator, index: usize) ![]const bool {
+        const inside = try arena.alloc(bool, self.files.len);
+        @memset(inside, false);
+        inside[index] = true;
+        var next = self.order.len;
+        while (next > 0) {
+            next -= 1;
+            const file = self.order[next];
+            if (!inside[file]) continue;
+            for (self.files[file].imports) |target| if (target == .module) {
+                inside[target.module] = true;
+            };
+        }
+        return inside;
+    }
 };
 
 pub const Parsed = struct {
@@ -234,7 +252,7 @@ fn appendTemplate(arena: std.mem.Allocator, files: *std.ArrayList(File)) Error!?
     return null;
 }
 
-fn isStandard(name: []const u8) bool {
+pub fn isStandard(name: []const u8) bool {
     var lines = std.mem.tokenizeScalar(u8, standard_names, '\n');
     while (lines.next()) |line| {
         if (line[0] != '#' and std.mem.eql(u8, line, name)) return true;
@@ -282,6 +300,135 @@ pub fn reparse(arena: std.mem.Allocator, loaded: Loaded, texts: []const []const 
     const order = try arena.dupe(u32, loaded.order);
     const reparsed = try closure.finish(arena, files, order);
     return reparsed;
+}
+
+/// Which files import which, for a command over many scripts: every file is
+/// read once for each set of directories that its importers search.
+pub const Graph = struct {
+    arena: std.mem.Allocator,
+    io: std.Io,
+    cwd: []const u8,
+    module_path: ?[]const u8,
+    projects: std.StringHashMapUnmanaged(*Project) = .empty,
+
+    const Project = struct {
+        search: []const []const u8,
+        files: std.ArrayList(File) = .empty,
+        expanded: usize = 0,
+    };
+
+    pub const Node = struct {
+        project: *const Project,
+        index: u32,
+
+        pub fn file(self: Node) File {
+            return self.project.files.items[self.index];
+        }
+
+        /// The file and everything that it imports, in the order in which
+        /// `load` finds them.
+        pub fn closure(self: Node, arena: std.mem.Allocator) error{OutOfMemory}![]const Node {
+            const seen = try arena.alloc(bool, self.project.files.items.len);
+            @memset(seen, false);
+            var nodes: std.ArrayList(Node) = .empty;
+            seen[self.index] = true;
+            try nodes.append(arena, self);
+            var next: usize = 0;
+            while (next < nodes.items.len) : (next += 1) for (nodes.items[next].file().imports) |target| {
+                if (target != .module or seen[target.module]) continue;
+                seen[target.module] = true;
+                try nodes.append(arena, .{ .project = self.project, .index = target.module });
+            };
+            return nodes.items;
+        }
+    };
+
+    /// The node of a script that a command names. A script that cannot be
+    /// read, or whose project configuration is invalid, has none.
+    pub fn node(self: *Graph, path: []const u8) Error!?Node {
+        const arena = self.arena;
+        const text = std.Io.Dir.cwd().readFileAlloc(self.io, path, arena, .limited(64 * 1024 * 1024)) catch |failure| switch (failure) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return null,
+        };
+        const entry_abs = try absolute(arena, self.cwd, path);
+        var search: std.ArrayList([]const u8) = .empty;
+        if (self.module_path) |list| {
+            var dirs = std.mem.tokenizeScalar(u8, list, ':');
+            while (dirs.next()) |dir| try search.append(arena, dir);
+        }
+        if (try projectRoots(arena, self.io, self.cwd, path, entry_abs, &search, null, null) != null) return null;
+        const slot = try self.projects.getOrPut(arena, try std.mem.join(arena, "\x00", search.items));
+        if (!slot.found_existing) {
+            slot.value_ptr.* = try arena.create(Project);
+            slot.value_ptr.*.* = .{ .search = search.items };
+        }
+        const project = slot.value_ptr.*;
+        const key = try identity(arena, self.io, entry_abs);
+        const index: u32 = for (project.files.items, 0..) |file, i| {
+            if (std.mem.eql(u8, file.absolute, key)) break @intCast(i);
+        } else new: {
+            try project.files.append(arena, .{ .display = try diagnosticPath(arena, self.cwd, path), .import_path = path, .absolute = key, .text = text, .imports = &.{} });
+            break :new @intCast(project.files.items.len - 1);
+        };
+        var import_paths: std.ArrayList(ImportPath) = .empty;
+        var absent_paths: std.ArrayList([]const u8) = .empty;
+        while (project.expanded < project.files.items.len) : (project.expanded += 1) {
+            const importer = project.expanded;
+            var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+            defer state.deinit();
+            var parsing: ParseClosure = .{};
+            defer parsing.deinit();
+            var file = project.files.items[importer];
+            const uses = try discoverUses(state.allocator(), try parsing.parse(state.allocator(), &file));
+            const imports = try arena.alloc(Target, uses.len);
+            for (uses, imports) |segments, *target| {
+                target.* = try resolve(arena, self.io, self.cwd, &project.files, importer, segments, project.search, &import_paths, &absent_paths);
+            }
+            project.files.items[importer].imports = imports;
+        }
+        return .{ .project = project, .index = index };
+    }
+};
+
+/// The program of one imported file: an empty entry, the file and what it
+/// imports, in their former order. A changed text of the file can be checked
+/// with `reparse` in it without the files that don't matter to it.
+pub const FileClosure = struct { loaded: Loaded, file: u32 };
+
+pub fn fileClosure(arena: std.mem.Allocator, loaded: Loaded, file: u32) Error!FileClosure {
+    const indices = try arena.alloc(?u32, loaded.files.len);
+    @memset(indices, null);
+    var pending: std.ArrayList(u32) = .empty;
+    indices[file] = 0;
+    try pending.append(arena, file);
+    while (pending.pop()) |index| for (loaded.files[index].imports) |target| {
+        if (target != .module or indices[target.module] != null) continue;
+        indices[target.module] = 0;
+        try pending.append(arena, target.module);
+    };
+    var files: std.ArrayList(File) = .empty;
+    try files.append(arena, .{ .display = "", .import_path = "", .absolute = "", .text = "", .imports = &.{} });
+    for (loaded.files, indices) |original, *index| {
+        if (original.embedded_template) index.* = 0;
+        if (index.* == null) continue;
+        index.* = @intCast(files.items.len);
+        try files.append(arena, original);
+    }
+    for (files.items) |*copy| {
+        const imports = try arena.dupe(Target, copy.imports);
+        for (imports) |*target| {
+            if (target.* == .module) target.* = .{ .module = indices[target.module].? };
+        }
+        copy.imports = imports;
+    }
+    var order: std.ArrayList(u32) = .empty;
+    for (loaded.order) |index| if (indices[index]) |kept| try order.append(arena, kept);
+    try order.append(arena, 0);
+    var closure: ParseClosure = .{};
+    defer closure.deinit();
+    for (files.items) |*copy| _ = try closure.parse(arena, copy);
+    return .{ .loaded = try closure.finish(arena, files.items, order.items), .file = indices[file].? };
 }
 
 /// Loads the closure of `entry`. `cwd` makes paths absolute; `module_path`

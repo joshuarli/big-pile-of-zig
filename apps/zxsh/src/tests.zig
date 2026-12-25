@@ -9164,12 +9164,13 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
         "let out = run.bytes FOO= printenv FOO\n",
         "run PATH=bin LC_ALL=C true\n",
         "let argv = [\"echo\"]\nlet out = run.bytes @argv\n",
+        "let direct = [[7]].get(0)\nprint direct?[0]\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
     };
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
-        .{ .source = "let direct = [[7]].get(0)\nprint direct?[0]\n", .message = "`?` after a command is not supported by zxsh yet" },
+        .{ .source = "let direct = [[7]].get(0)\nprint ./direct?[0]\n", .message = "`?` after a command is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
@@ -20053,6 +20054,31 @@ test "lint directory covers a cyclic component behind an unreachable member" {
     try testing.expect(std.mem.indexOf(u8, result.stderr, "xsht lint: 3 files") != null);
 }
 
+test "lint prints a script's findings first, then its modules' by path" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(testing.io, "b", .default_dir);
+    for ([_][]const u8{ "a.xsh", "b/a.xsh", "c.xsh" }) |path| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = path, .data = "##! Module.\n\n## Empty.\nexport pure empty(xs: List[Int]) -> Bool { xs.len() == 0 }\n\n## Unused.\nexport pure unused() -> Int { 1 }\n" });
+    }
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "z.xsh", .data = "use c\nuse b.a as inner\nuse a\nif [c.empty([1])].len() == 0 { print \"x\" }\nif a.empty([1]) or inner.empty([2]) { print \"y\" }\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "z.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    errdefer std.debug.print("{s}", .{result.stderr});
+    // The pinned Rust XSH's order.
+    var rest: []const u8 = result.stderr;
+    for ([_][]const u8{ "  z.xsh:4:4\n", "a.xsh:4:44\n", "a.xsh:7:1\n", "b/a.xsh:4:44\n", "b/a.xsh:7:1\n", "  c.xsh:4:44\n", "  c.xsh:7:1\n" }) |place| {
+        const at = std.mem.indexOf(u8, rest, place) orelse return error.TestUnexpectedResult;
+        rest = rest[at + place.len ..];
+    }
+}
+
 test "lint only filtering does not fail on an unselected warning" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -20999,7 +21025,7 @@ test "removed fs function edits preserve nested operands and escaped paths" {
     , fixed);
 }
 
-test "lint selects positional constructor and public Result edits independently" {
+test "lint --fix --only one old spelling rewrites every old spelling" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -21013,19 +21039,16 @@ test "lint selects positional constructor and public Result edits independently"
     ;
     const original = declaration ++ helper ++ "kind, \"missing\"))\n}\n";
     const named = helper ++ "kind:, message: \"missing\"))\n}\n";
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proof.xsh", .data = original });
     const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
-    for ([_][]const u8{ "lint.positional-error-arguments", "lint.public-result-error" }, [_][]const u8{
-        declaration ++ named,
-        "export type Outcome = {detail: Result[Int, Error]}\n" ++ named,
-    }) |rule, expected| {
+    for ([_][]const u8{ "lint.positional-error-arguments", "lint.public-result-error" }) |rule| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "proof.xsh", .data = original });
         const result = try std.process.run(arena, testing.io, .{
             .argv = &.{ tool, "lint", "--fix", "--only", rule, "proof.xsh" },
             .cwd = .{ .dir = tmp.dir },
         });
         if (result.term != .exited or result.term.exited != 0) std.debug.print("{s}", .{result.stderr});
         try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-        try testing.expectEqualStrings(expected, try tmp.dir.readFileAlloc(testing.io, "proof.xsh", arena, .limited(4096)));
+        try testing.expectEqualStrings("export type Outcome = {detail: Result[Int, Error]}\n" ++ named, try tmp.dir.readFileAlloc(testing.io, "proof.xsh", arena, .limited(4096)));
     }
 }
 
@@ -21453,6 +21476,112 @@ test "directory lint fixes a shared module without applying root-only alias edit
         const fixed = try tmp.dir.readFileAlloc(testing.io, "helper.xsh", arena, .limited(4096));
         try testing.expect(std.mem.indexOf(u8, fixed, if (i == 2) "export let relay = accept" else "accept(value:)") != null);
     }
+}
+
+test "a lint fix leaves alone what XSH leaves alone, and makes the edits that XSH makes" {
+    const File = struct { path: []const u8, before: []const u8, after: ?[]const u8 = null };
+    const cases = [_]struct { args: []const []const u8, files: []const File, status: u8, found: []const []const u8 = &.{} }{
+        // Old spellings are changed in the whole program or not at all, a
+        // module's together with the script that imports it.
+        .{ .args = &.{"."}, .status = 2, .found = &.{"check.type-mismatch"}, .files = &.{
+            .{ .path = "helper.xsh", .before = "##! Choices.\n\n## One of two.\nexport type Choice = A | B\n" },
+            .{ .path = "main.xsh", .before = "use helper\nlet x: Int = \"no\"\nprint \"${x}\"\n" },
+        } },
+        .{ .args = &.{"."}, .status = 0, .files = &.{
+            .{ .path = "helper.xsh", .before = "##! Choices.\n\n## One of two.\nexport type Choice = A | B\n", .after = "##! Choices.\n\n## One of two.\nexport enum Choice { A , B }\n" },
+            .{ .path = "main.xsh", .before = "use helper\nlet x: helper.Choice = helper.A\nif x is helper.A { print \"a\" }\n" },
+        } },
+        // A module's `.contains` is changed on its own, whether or not the script checks.
+        .{ .args = &.{"main.xsh"}, .status = 0, .files = &.{
+            .{ .path = "words.xsh", .before = "##! Membership.\n## Check a word.\nexport pure present(s: Str) -> Bool { return s.contains(\"café\") }\n", .after = "##! Membership.\n## Check a word.\nexport pure present(s: Str) -> Bool { \"café\" in s }\n" },
+            .{ .path = "main.xsh", .before = "use words\nassert words.present(\"café\")\n" },
+        } },
+        .{ .args = &.{"main.xsh"}, .status = 2, .found = &.{"check.type-mismatch"}, .files = &.{
+            .{ .path = "words.xsh", .before = "##! Membership.\n## Check a word.\nexport pure present(s: Str) -> Bool { return s.contains(\"café\") }\n", .after = "##! Membership.\n## Check a word.\nexport pure present(s: Str) -> Bool { \"café\" in s }\n" },
+            .{ .path = "main.xsh", .before = "use words\nassert words.present(\"café\")\nprint ${1 + \"bad\"}\n" },
+        } },
+        // Without the formatter's pass the parentheses go too, but for those that mean something.
+        .{ .args = &.{ "--only", "lint.prefer-as-conversion", "a.xsh" }, .status = 0, .files = &.{.{
+            .path = "a.xsh",
+            .before = "pure pick(flag: Bool, left: Bytes, right: Bytes) -> Result[Path] {\n  Ok(Path.parse_bytes(if flag { left } else { right })?)\n}\npure one(raw: Bytes) -> Result[Path] {\n  Ok(Path.parse_bytes(raw)?)\n}\nprint ${pick(true, b\"l\", b\"r\")?} ${one(b\"o\")?}\n",
+            .after = "pure pick(flag: Bool, left: Bytes, right: Bytes) -> Result[Path] {\n  Ok((if flag { left } else { right }) as Path)\n}\npure one(raw: Bytes) -> Result[Path] {\n  Ok(raw as Path)\n}\nprint ${pick(true, b\"l\", b\"r\")?} ${one(b\"o\")?}\n",
+        }} },
+        .{ .args = &.{"a.xsh"}, .status = 0, .files = &.{.{
+            .path = "a.xsh",
+            .before = "proc old(root: FsRoot) [fs, error] {\n  fs.root_mkdir(root, p\"nested\", parents: true)?\n}\n",
+            .after = "proc old(root: FsRoot) [fs, error] {\n  root.mkdir(p\"nested\", parents: true)\n}\n",
+        }} },
+        // A module's error is shown once for two scripts, and stops none of its fixes.
+        .{ .args = &.{ "first.xsh", "second.xsh" }, .status = 2, .found = &.{"check.orphan-doc-comment"}, .files = &.{
+            .{ .path = "helper.xsh", .before = "##! Helper.\n## Exports a value.\nexport const exported = 1\n\n## This is attached to nothing.\n" },
+            .{ .path = "first.xsh", .before = "use helper\nprint $helper.exported\n" },
+            .{ .path = "second.xsh", .before = "use helper\nprint $helper.exported\n" },
+        } },
+    };
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    for (cases) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        for (case.files) |file| try tmp.dir.writeFile(testing.io, .{ .sub_path = file.path, .data = file.before });
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = try std.mem.concat(arena, []const u8, &.{ &.{ tool, "lint", "--fix" }, case.args }),
+            .cwd = .{ .dir = tmp.dir },
+        });
+        for (case.files) |file| {
+            try testing.expectEqualStrings(file.after orelse file.before, try tmp.dir.readFileAlloc(testing.io, file.path, arena, .limited(4096)));
+        }
+        try expectCodes(case.found, result.stderr);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, result.term);
+    }
+}
+
+test "lint findings stand in the order in which a file is read" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "a.xsh",
+        .data =
+        \\let a = 1
+        \\if true {
+        \\  let a = 2
+        \\  let unread = 3
+        \\  print "${a}"
+        \\  if a == 1 or a == 2 { print "x" }
+        \\}
+        \\let c = 1
+        \\if a == 1 or a == 2 { print "y" }
+        \\proc pause(s: Bool) [process, error] {
+        \\  let _ = process.command_argv("true", ["true"], timeout: if s { return } else { return })
+        \\  print "never"
+        \\}
+        \\pause(true)
+        \\
+        ,
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "lint", "a.xsh" }, .cwd = .{ .dir = tmp.dir } });
+    try expectCodes(&.{ "lint.prefer-const", "lint.prefer-const", "lint.lexical-block", "lint.shadowing", "lint.unused-local", "lint.dead-code" }, result.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+}
+
+/// The codes of the findings in `text`, in their order.
+fn expectCodes(codes: []const []const u8, text: []const u8) !void {
+    var found: std.ArrayList([]const u8) = .empty;
+    defer found.deinit(testing.allocator);
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        const open = if (std.mem.startsWith(u8, line, "err[")) @as(usize, 4) else if (std.mem.startsWith(u8, line, "warn[")) 5 else continue;
+        try found.append(testing.allocator, line[open..std.mem.indexOfScalar(u8, line, ']').?]);
+    }
+    errdefer std.debug.print("{s}\n", .{text});
+    try testing.expectEqual(codes.len, found.items.len);
+    for (codes, found.items) |code, actual| try testing.expectEqualStrings(code, actual);
 }
 
 test "error lint separates declarations and shorthand calls across imports" {
@@ -30500,6 +30629,7 @@ test "a failure that a function cannot return is no caller's Result" {
         .{ "proc plain(n: Int = if true { run false; 1 } else { 2 }) [process, error] -> Int { n }\nproc work() [process, error] -> Result[Int] { let _ = plain(); print \"never\"; Ok(1) }\nlet r = work()\nprint \"on\"\n", 3, "" },
         .{ "pure plain(n: Int = \"x\" as Int) -> Int { n }\npure work() -> Result[Int] { let _ = plain(); Ok(1) }\nlet r = work()\nprint \"on\"\n", 3, "" },
         .{ "proc one() [process, error] -> Result[Int] { run false; Ok(1) }\nproc full(n: Int = one()?) [process, error] -> Result[Int] { Ok(n) }\nproc work() [process, error] -> Result[Int] { let r = full(); print (r is Err(_)); Ok(1) }\nlet r = work()\nprint (r is Err(_))\n", 0, "true\nfalse\n" },
+        .{ "proc one() [process, error] -> Result[Int] { run false; Ok(1) }\nproc plain(n: Int = one()?) [process, error] -> Int { n }\nproc work() [process, error] -> Result[Int] { defer { let _ = plain() }; Ok(1) }\nlet r = work()\nprint (r is Err(_))\n", 0, "true\n" },
     }) |case| {
         const body, const status, const stdout = case;
         var state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -33131,4 +33261,141 @@ test "the commands of a script start with default signals when the script starts
         try testing.expectEqualStrings(expected.items, output.stdout);
         try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
     }
+}
+
+test "`each` and `tee` take a value for each item in place of a block" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let k = 1
+        \\proc show(x: Int) { print $x }
+        \\proc even(x: Int) -> Result[Unit] {
+        \\  if x == 3 { fail "odd" }
+        \\  print f"even {x}"
+        \\}
+        \\[1, 2] |> each show(.)
+        \\[1, 2] |> each show(k + .)
+        \\let seen = [4] |> tee show(.) |> map . * 2 |> collect()
+        \\print (seen[0])
+        \\[[5], [6]] |> each show(.[0]) when k == 1
+        \\let first = try { [2, 3, 4] |> each even(.)? }
+        \\print (first is Err(_))
+        \\
+    , &.{});
+    try testing.expectEqualStrings("1\n2\n2\n3\n4\n8\n5\n6\neven 2\ntrue\n", ran.stdout);
+}
+
+test "a proc that is called in a condition ends what the condition says about a variable" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const start =
+        \\var r: Str? = "a"
+        \\proc clear() -> Bool {
+        \\  r = null
+        \\  true
+        \\}
+        \\
+    ;
+    try expectFirstCode(arena, start ++ "if r != null and clear() { print (r.upper()) }\n", "check.optional-method");
+    try expectFirstCode(arena, start ++ "if r != null and clear() {\n  let s: Str = r\n  print $s\n}\n", "check.type-mismatch");
+}
+
+/// The findings in a tool's output as `code line:column` lines, sorted.
+fn sortedFindings(arena: std.mem.Allocator, output: []const u8) ![]const u8 {
+    var found: std.ArrayList([]const u8) = .empty;
+    var lines = std.mem.splitScalar(u8, output, '\n');
+    while (lines.next()) |line| {
+        const code = for ([_][]const u8{ "warn[", "err[", "note[" }) |prefix| {
+            if (!std.mem.startsWith(u8, line, prefix)) continue;
+            const end = std.mem.indexOf(u8, line, "]: ") orelse continue;
+            break line[prefix.len..end];
+        } else continue;
+        const place = lines.next() orelse break;
+        const column = std.mem.lastIndexOfScalar(u8, place, ':') orelse continue;
+        const row = std.mem.lastIndexOfScalar(u8, place[0..column], ':') orelse continue;
+        try found.append(arena, try std.fmt.allocPrint(arena, "{s} {s}\n", .{ code, place[row + 1 ..] }));
+    }
+    std.mem.sort([]const u8, found.items, {}, struct {
+        fn before(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.lessThan(u8, a, b);
+        }
+    }.before);
+    return std.mem.concat(arena, u8, found.items);
+}
+
+// `lint_cases.txt` holds scripts, each with the modules it imports after a
+// line `+++ NAME`, and the answers of the pinned Rust version: the exit code
+// and the findings of `xsht check`, `xsht lint` and `xsht lint --fix`, and the
+// files as `--fix` leaves them (empty: unchanged).
+test "check and lint answer as the pinned Rust version does" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    var failed: usize = 0;
+    var ran: usize = 0;
+    var cases = std.mem.splitSequence(u8, @embedFile("lint_cases.txt")["=== ".len..], "\n=== ");
+    while (cases.next()) |case| {
+        const name_end = std.mem.indexOfScalar(u8, case, '\n').?;
+        var parts = std.mem.splitSequence(u8, case[name_end + 1 ..], "\n--- ");
+        const script = try std.fmt.allocPrint(arena, "{s}\n", .{parts.next().?});
+        while (parts.next()) |part| {
+            const head_end = std.mem.indexOfScalar(u8, part, '\n') orelse part.len;
+            const head = part[0..head_end];
+            const body = std.mem.trimEnd(u8, part[@min(head_end + 1, part.len)..], "\n");
+            if (std.mem.eql(u8, head, "text")) {
+                const text = try caseFiles(arena, tmp.dir, script);
+                const wanted = if (body.len == 0) script else try std.fmt.allocPrint(arena, "{s}\n", .{body});
+                testing.expectEqualStrings(wanted, text) catch {
+                    std.debug.print("{s}: --fix text\n", .{case[0..name_end]});
+                    failed += 1;
+                };
+                continue;
+            }
+            const space = std.mem.indexOfScalar(u8, head, ' ').?;
+            const argv: []const []const u8 = if (std.mem.eql(u8, head[0..space], "check"))
+                &.{ tool, "check", "case.xsh" }
+            else if (std.mem.eql(u8, head[0..space], "lint"))
+                &.{ tool, "lint", "case.xsh" }
+            else
+                &.{ tool, "lint", "--fix", "case.xsh" };
+            var files = std.mem.splitSequence(u8, script, "\n+++ ");
+            const main = files.next().?;
+            try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = if (files.rest().len == 0) main else try std.mem.concat(arena, u8, &.{ main, "\n" }) });
+            while (files.next()) |file| {
+                const end = std.mem.indexOfScalar(u8, file, '\n').?;
+                try tmp.dir.writeFile(testing.io, .{ .sub_path = file[0..end], .data = if (files.peek() == null) file[end + 1 ..] else try std.mem.concat(arena, u8, &.{ file[end + 1 ..], "\n" }) });
+            }
+            const result = try std.process.run(arena, testing.io, .{ .argv = argv, .cwd = .{ .dir = tmp.dir } });
+            const found = std.mem.trimEnd(u8, try sortedFindings(arena, try std.mem.concat(arena, u8, &.{ result.stdout, "\n", result.stderr })), "\n");
+            ran += 1;
+            testing.expectEqualStrings(body, found) catch {
+                std.debug.print("{s}: {s}\n", .{ case[0..name_end], head });
+                failed += 1;
+            };
+            const status = try std.fmt.parseInt(u8, head[space + 1 ..], 10);
+            testing.expectEqual(std.process.Child.Term{ .exited = status }, result.term) catch {
+                std.debug.print("{s}: exit code of {s}\n", .{ case[0..name_end], head });
+                failed += 1;
+            };
+        }
+    }
+    try testing.expect(ran > 150);
+    try testing.expectEqual(@as(usize, 0), failed);
+}
+
+/// The files of a lint case as they are now, written as `script` writes them.
+fn caseFiles(arena: std.mem.Allocator, dir: std.Io.Dir, script: []const u8) ![]const u8 {
+    var text: std.ArrayList(u8) = .empty;
+    try text.appendSlice(arena, try dir.readFileAlloc(testing.io, "case.xsh", arena, .limited(64 * 1024)));
+    var files = std.mem.splitSequence(u8, script, "\n+++ ");
+    _ = files.next();
+    while (files.next()) |file| {
+        const name = file[0..std.mem.indexOfScalar(u8, file, '\n').?];
+        try text.appendSlice(arena, try std.fmt.allocPrint(arena, "+++ {s}\n{s}", .{ name, try dir.readFileAlloc(testing.io, name, arena, .limited(64 * 1024)) }));
+    }
+    return text.items;
 }

@@ -3,8 +3,9 @@
 Runs scripts that the model in `zxsh_endings/lifecycle.py` writes, and compares what they print and their exit status
 with the model's. `docs/zxsh-endings.md` has the rules, and how the model was checked against XSH.
 
-    python3 -I scripts/zxsh-endings.py ZXSH                 the small set, what was wrong before, `cases` and effects
+    python3 -I scripts/zxsh-endings.py ZXSH                 the small set, what was wrong before, `cases`, effects and failures
     python3 -I scripts/zxsh-endings.py ZXSH --set effects   what stopped scripts leave behind, see `effects.py`
+    python3 -I scripts/zxsh-endings.py ZXSH --set failures  how a failure moves up without a signal, see `failures.py`
     python3 -I scripts/zxsh-endings.py ZXSH --random 7      5,000 random scripts, the same for the same seed
     python3 -I scripts/zxsh-endings.py ZXSH --full          every set, about 720,000 scripts
     python3 -I scripts/zxsh-endings.py XSH --xsh --full     the model itself, against XSH at the compatibility target
@@ -32,6 +33,7 @@ HERE = Path(__file__).resolve().parent / "zxsh_endings"
 sys.path.insert(0, str(HERE))
 
 import effects  # noqa: E402
+import failures  # noqa: E402
 import sets  # noqa: E402
 import stuck  # noqa: E402
 from lifecycle import STOPPED  # noqa: E402
@@ -177,7 +179,21 @@ class Effect(Case):
                 if not event.endswith(" stopped")}
 
 
+class Failure(Case):
+    """A script of `failures.py`, with the result that its rule gives."""
+
+    def __init__(self, key):
+        script, *others = failures.files(*key).items()
+        self.file, self.path = Path("; ".join(key)), [("failure", failures.start(key[0]))]
+        self.text = "".join([script[1], *(f"### FILE {name}\n{text}" for name, text in others)])
+        self.recorded = False
+        self.status, words = failures.right(*key)
+        self.out = " ".join(words).split()
+
+
 def name(m):
+    if isinstance(m, Failure):
+        return f"failures/{m.file}"
     return f"{'effects' if isinstance(m, Effect) else 'cases'}/{m.file.name}" if isinstance(m, Case) else sets.name(m)
 
 
@@ -192,6 +208,11 @@ def left_behind():
         yield Effect(title, *script, right.pop(title))
     if right:
         raise ValueError(f"effects.txt has scripts that effects.py doesn't: {', '.join(right)}")
+
+
+def moved_up():
+    for key in failures.keys():
+        yield Failure(key)
 
 
 def record(options):
@@ -209,6 +230,8 @@ def record(options):
 
 
 def named(script):
+    if script.startswith("failures/"):
+        return Failure(script.removeprefix("failures/").split("; "))
     for kind in (cases, left_behind):
         if script.startswith(("cases/", "effects/")):
             for m in kind():
@@ -261,7 +284,7 @@ def main():
     parser.add_argument("--xsh", action="store_true", help="the tool is XSH itself")
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--full", action="store_true")
-    which.add_argument("--set", metavar="NAME", choices=[*sets.SETS, "shapes", "spellings", "leftovers", "module", "effects"],
+    which.add_argument("--set", metavar="NAME", choices=[*sets.SETS, "shapes", "spellings", "leftovers", "module", "effects", "failures"],
                        help="one set of --full")
     which.add_argument("--random", metavar="SEED", type=int, help="random scripts, the same for the same seed")
     parser.add_argument("--exit", action="store_true", help='`exit 0`, not `print "never"`, where XSH never comes')
@@ -289,10 +312,12 @@ def main():
         machines = sets.random_machines(options.random, options.count)
     elif options.set == "effects":
         machines = left_behind()
+    elif options.set == "failures":
+        machines = moved_up()
     elif options.set:
         machines = sets.machines([options.set])
     else:
-        machines = itertools.chain(cases(), left_behind(), sets.machines() if options.full else sets.small())
+        machines = itertools.chain(cases(), left_behind(), moved_up(), sets.machines() if options.full else sets.small())
     machines = (m for m in machines for _ in range(options.times))
     for m, kind, status, words, errors, runs in check(options, machines, listed):
         counts.update(["scripts", kind, "signal" if m.recorded else "quiet"])

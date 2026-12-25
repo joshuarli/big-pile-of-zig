@@ -20506,11 +20506,11 @@ const Machine = struct {
         while (index > 0) {
             index -= 1;
             const frame = self.frames.items[index];
+            if (self.inPlainDefault(frame)) plain = true;
             // What fails in a deferred action, or in a stream that is read,
             // fails anew in the function that has or reads it.
             if (frame.stream != null) plain = false;
             if (self.runsActionOf(index)) plain = !self.returnsActionFailure(frame, failure);
-            if (self.inPlainDefault(frame)) plain = true;
             if (end == .to_result and frame.observes_result and !plain) return .{ .observer = index };
             // A plain call has no Result for its callers to observe, whatever
             // failed in it. An explicit recovery scope can still catch the
