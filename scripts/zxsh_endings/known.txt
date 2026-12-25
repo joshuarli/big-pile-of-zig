@@ -2,14 +2,8 @@
 # They pass only with exactly this result, or with the right one where the line ends in "or right". A wrong 0 can't be
 # listed. Take a line out once zxsh does what is right.
 
-# An `exit`, `return` or `?` out of a job of a parallel map on threads is refused.
-main guarded; hook exit 7; TERM; defer; job 2; defer; exit 0 | right 0 [d1 p7 g] | zxsh refuses
-top guarded; no hook; TERM; job 1; defer; exit 0; run 1 | right 0 [d2 ge g] | zxsh refuses
-main guarded; hook end; TERM; errdefer; job 2; defer; exit 0; run 0 | right 0 [r5 g] | zxsh refuses
-top guarded; hook exit 7; TERM; defer; end; job 2; pipe 1; exit 5 | right 7 [d1 hook ge g] | zxsh refuses
-main guarded; no hook; TERM; job 1; defer; end; defer; exit 5; run 1 | right 5 [d2 d4 ge g] | zxsh refuses
+# A `?` out of a job of a parallel map on threads into a `try` is refused.
 top guarded; hook exit 7; TERM; defer; run 1; try; job 2; pipe 1; fail | right 7 [hook d1 p7 ge g] | zxsh refuses
-top guarded; hook; TERM; defer; job 1; defer; exit 0; ask 1; run 1 | right 0 [d3 hook d1 p7 ge g] | zxsh refuses
 
 # `count`, `group`, `sort` and `unique` after a parallel map are refused.
 main guarded; hook; TERM; job 1 count | right 0 [p2 p4 g] | zxsh refuses

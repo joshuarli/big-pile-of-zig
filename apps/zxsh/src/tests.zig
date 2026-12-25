@@ -13955,10 +13955,10 @@ test "a worker refuses external effects reached through a proc" {
     }
 }
 
-test "a worker pulls streams, and refuses the `exit` one reaches" {
+test "a worker pulls streams, and leaves with the `exit` one reaches" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
-    inline for (.{ .{ "9", 0, "2 3\n", "" }, .{ "1", 2, "", "`exit` in a stream" } }) |case| {
+    inline for (.{ .{ "9", 0, "2 3\n", "" }, .{ "1", 4, "", "" } }) |case| {
         const ran = try runCounted(state.allocator(),
             "let base = 3\nstream rows(n: Int) [io] -> Stream[Int] { yield base; if n == " ++ case[0] ++ " { exit 4 } }\n" ++
             "let values = [1, 2] |> par-map(jobs: 2) { |n| (rows(n) |> collect()).len() + n } |> collect()\nprint ${values[0]} ${values[1]}\n", &.{});
@@ -15751,7 +15751,7 @@ test "the verifier rejects an effect that only a later worker reaches" {
             if (std.mem.eql(u8, f.name, name)) break @intCast(i);
         } else return error.TestUnexpectedResult;
         const add = m.find(function, .add);
-        m.code[add] = .{ .op = .exit, .a = 0, .span = m.code[add].span };
+        m.code[add] = .{ .op = .test_stop, .a = ir.none, .b = 0, .span = m.code[add].span };
         var seen: usize = 0;
         const worker = for (m.functions, 0..) |f, i| {
             if (f.worker_slots == null) continue;
@@ -27395,6 +27395,87 @@ test "one nested producer too many is blamed on the loop that pulls it" {
         try testing.expect(std.mem.indexOf(u8, ran.stderr, case[1]) != null);
         try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
     };
+}
+
+test "an `exit` in one parallel job ends the others, their commands and the script" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // The first job waits in a command that names itself. The second leaves once that runs.
+    const map =
+        \\let done = [1, 2, 3, 4] |> par-map(jobs: 2) { |n|
+        \\  defer { run sh -c f"echo own {n} >>log" }
+        \\  print f"job {n}"
+        \\  if n == 1 {
+        \\    run sh -c r"echo $$ >pid.new; mv pid.new pid; exec sleep 30"
+        \\    run sh -c "echo continued >>log"
+        \\  } else {
+        \\    while !p"pid".exists()? { time.sleep(5ms) }
+        \\    LEAVE
+        \\  }
+        \\  n
+        \\} |> collect()
+        \\run sh -c "echo continued >>log"
+        \\
+    ;
+    const leave = "proc leave(status: Int) { exit status }\n";
+    for ([_]struct { []const u8, u8 }{
+        .{ "exit 0", 0 },
+        .{ "exit 5", 5 },
+        .{ "leave(6)", 6 },
+        .{ "for k in [1, 2] { if k == 1 { continue }; if n == 2 { exit 7 } }", 7 },
+        .{ "defer { exit 8 }", 8 },
+        .{ "let _ = [1, 2] |> par-map(jobs: 2) { |k| if k == 2 { exit 9 }; time.sleep(30s); k } |> collect()", 9 },
+    }) |case| for ([_]struct { []const u8, []const u8, []const u8 }{
+        .{ "defer { print \"cleanup\" }\n", "", "cleanup\n" },
+        // A `try` or a function around it catches no `exit`.
+        .{ "defer { print \"cleanup\" }\nproc f() [error, io, process, time, fs] -> Result[Unit] {\ndefer { print \"f\" }\n", "}\nlet r = try { f()? }\nprint (r is Ok(_))\n", "f\ncleanup\n" },
+    }) |around| {
+        const source = try std.mem.concat(arena, u8, &.{ leave, around[0], try std.mem.replaceOwned(u8, arena, map, "LEAVE", case[0]), around[1] });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "leave.xsh", .data = source });
+        const started = std.Io.Clock.Timestamp.now(testing.io, .awake);
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "leave.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        try testing.expectEqual(std.process.Child.Term{ .exited = case[1] }, ran.term);
+        // As in XSH, what the jobs printed is lost, and what they did stays.
+        try testing.expectEqualStrings(around[2], ran.stdout);
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expect(std.Io.Clock.Timestamp.untilNow(started, testing.io).raw.nanoseconds < 20 * std.time.ns_per_s);
+        const log = try tmp.dir.readFileAlloc(testing.io, "log", arena, .limited(256));
+        try testing.expect(std.mem.indexOf(u8, log, "continued") == null);
+        for ([_][]const u8{ "own 1\n", "own 2\n" }) |own| try testing.expectEqual(@as(usize, 1), std.mem.count(u8, log, own));
+        const pid = std.mem.trim(u8, try tmp.dir.readFileAlloc(testing.io, "pid", arena, .limited(32)), "\n");
+        try testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(testing.io, try std.fmt.allocPrint(arena, "/proc/{s}", .{pid}), .{}));
+        try tmp.dir.deleteFile(testing.io, "pid");
+        try tmp.dir.deleteFile(testing.io, "log");
+    };
+}
+
+test "an `exit` in a parallel job frees what the jobs held" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_]struct { []const u8, u8, []const u8 }{
+        .{ "defer { print \"cleanup\" }\nlet done = ITEMS |> par-map(jobs: 2) { |n| let text = f\"item {n}\"; if n == 2 { exit 5 }; [text] } |> collect()\nprint ${done.len()}\n", 5, "cleanup\n" },
+        // In a deferred action it ends that action, and the other ones run.
+        .{ "defer { print \"last\" }\ndefer {\n  let done = ITEMS |> par-map(jobs: 2) { |n| if n == 2 { exit 0 }; [n] } |> collect()\n  print ${done.len()}\n}\nprint \"body\"\n", 0, "body\nlast\n" },
+        .{ "let done = ITEMS |> par-map(jobs: 2) { |n|\n  var sum = 0\n  for k in [1, 2, 3, 4] { if k == 2 { continue }; if k == 4 { break }; sum += k * n }\n  while true { sum += 1; if sum > 10 { break } }\n  sum\n} |> collect()\nprint ${done[0]}\n", 0, "11\n" },
+    }) |case| {
+        const text, const status, const stdout = case;
+        for ([_][]const u8{ "[1, 2, 3]", "[2]" }) |items| {
+            const ran = try runCounted(state.allocator(), try std.mem.replaceOwned(u8, state.allocator(), text, "ITEMS", items), &.{});
+            try testing.expectEqualStrings(stdout, ran.stdout);
+            try testing.expectEqual(status, ran.status);
+            try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+        }
+        // With one job the same allocations happen in every run.
+        const program = try zxsh.prepare(state.allocator(), "t.xsh", try std.mem.replaceOwned(u8, state.allocator(), text, "ITEMS", "[2]"), .run);
+        try testing.expect(program == .program);
+        try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, status });
+    }
 }
 
 test "every parallel job can fail at once, nested or not" {

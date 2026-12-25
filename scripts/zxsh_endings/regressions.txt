@@ -560,3 +560,15 @@ top guarded; hook; TERM; within 200; job 1; pipe 1; sleep 400 0
 main; hook; TERM; defer; end; proc; retry 300 100
 main; no hook; TERM; defer; end; proc; retry; fail
 top guarded; no hook; TERM; within 1000; block; retry; defer silent; block; exit 0; fail
+
+# zxsh, which refused an `exit` in a job of a parallel map on threads
+main guarded; hook exit 7; TERM; defer; job 2; defer; exit 0
+top guarded; no hook; TERM; job 1; defer; exit 0; run 1
+main guarded; hook end; TERM; errdefer; job 2; defer; exit 0; run 0
+top guarded; hook exit 7; TERM; defer; end; job 2; pipe 1; exit 5
+main guarded; no hook; TERM; job 1; defer; end; defer; exit 5; run 1
+top guarded; hook; TERM; defer; job 1; defer; exit 0; ask 1; run 1
+main guarded; hook end; TERM; defer; fail; job 2; defer; exit 5; run 1
+main guarded; hook end; TERM; defer; exit 5; job 2; defer; exit 5; run 1
+top guarded; no hook; TERM; defer; pipe 1; job 2; pipe 1; exit 5
+main guarded; hook end; TERM; defer; end; run 1; pipe 1; job 2; exit 5

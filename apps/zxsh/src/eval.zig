@@ -2410,7 +2410,7 @@ const WorkerFault = struct {
                 if (argument.expected_name) |name| kept.expected_name = try arena.dupe(u8, name);
                 break :blk .{ .call_argument_type = kept };
             },
-            .exit_status, .stream_producer, .worker_fault => unreachable,
+            .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }
@@ -3192,7 +3192,20 @@ const ParallelWorker = struct {
 
     /// Whether its item failed, other than by being stopped before some work.
     fn failsItself(self: *const ParallelWorker) bool {
+        if (self.exited != null) return true;
         return (self.failure orelse return false) == error.Failed and !self.machine.failure.?.stopsWithWorker();
+    }
+
+    /// The same for the script, which leaves out what a signal after an answered
+    /// one can have caused. An `exit` in the item is never that.
+    fn failsStage(self: *const ParallelWorker, handled: bool) bool {
+        if (self.exited != null and self.machine.exited_at != null) return true;
+        return self.failsItself() and !(handled and self.stage.signal_answered);
+    }
+
+    /// Whether its item ended with neither a value nor a `return`.
+    fn endedEarly(self: *const ParallelWorker) bool {
+        return self.failure != null or self.exited != null;
     }
 
     /// Whether a stop signal ends the command this worker waits for. Work that
@@ -3235,7 +3248,8 @@ const ParallelWorker = struct {
     transferred: bool = false,
     propagated: bool = false,
     control: ?Slot = null,
-    /// The status that an item which runs in the script itself left it with.
+    /// The status of an `exit` that left the item, or of the stop of one that runs
+    /// in the script itself.
     exited: ?u8 = null,
 
     environment: Environment,
@@ -3276,7 +3290,8 @@ const ParallelWorker = struct {
                 stage.stop.report(worker.index, .failure);
                 return;
             };
-            if (worker.canceled or worker.exited != null) return;
+            if (worker.canceled) return;
+            if (worker.exited != null) return stage.stop.report(worker.index, .failure);
             if (worker.transferred) {
                 stage.stop.report(worker.index, if (worker.propagated or worker.control.? == .result_fail) .failure else .control_transfer);
                 return;
@@ -3321,6 +3336,10 @@ const ParallelWorker = struct {
             machine.returned = null;
             return;
         }
+        if (machine.returned == null) {
+            worker.exited = status;
+            return;
+        }
         if (worker.transferred) {
             worker.control = machine.returned.?;
         } else {
@@ -3362,7 +3381,7 @@ const WorkList = struct {
             const work = item.work;
             work.mutex.lockUncancelable(io);
             defer work.mutex.unlock(io);
-            if (item.worker.failure != null or item.worker.transferred) work.stopped = true;
+            if (item.worker.endedEarly() or item.worker.transferred) work.stopped = true;
             if (work.last) |last| last.next = item else work.first = item;
             work.last = item;
             work.ready.signal(io);
@@ -3611,6 +3630,8 @@ const Machine = struct {
     hook_after_jobs: bool = false,
     /// A wait ended for the second signal, and what it was in ends next.
     wait_stopped: bool = false,
+    /// Where the `exit` stands that left the item of a parallel map.
+    exited_at: ?u32 = null,
     /// When a hook that does not wait is stopped after the second signal.
     hook_stop_at: ?std.Io.Clock.Timestamp = null,
     hook_in_cleanup: bool = false,
@@ -5103,6 +5124,13 @@ const Machine = struct {
         return error.ShutdownPending;
     }
 
+    /// The same for an item that an `exit` left.
+    fn exitStage(self: *Machine, status: u8, at: ?u32, failed: bool, span: u32) error{ShutdownPending}!ParallelOutcome {
+        if (!failed or self.pendingHook() == null or !self.inCleanup()) return .{ .exit = .{ .status = status, .span = at } };
+        self.cut = .{ .span = at orelse span, .kind = .map, .status = status };
+        return error.ShutdownPending;
+    }
+
     /// The time limit ended a stage. In XSH a hook that became due while it ran
     /// ran then, so here it comes before the limit.
     fn checkStageWithin(self: *Machine, span: u32) error{ WithinExpired, ShutdownPending }!void {
@@ -5125,7 +5153,7 @@ const Machine = struct {
         return false;
     }
 
-    const ParallelOutcome = union(enum) { list: *ListObj, item: Slot, exit: u8, returned: struct { value: Slot, propagated: bool } };
+    const ParallelOutcome = union(enum) { list: *ListObj, item: Slot, exit: struct { status: u8, span: ?u32 }, returned: struct { value: Slot, propagated: bool } };
 
     /// Copies the globals and the captured values of a callback, so that its items
     /// run while the script's machine goes on.
@@ -5236,8 +5264,9 @@ const Machine = struct {
         try self.checkStageWithin(inst.span);
         try self.checkWorkerStop();
         if (worker.canceled) return self.failStoppedStage(inst.span);
-        const failed = worker.failsItself() and !(self.shutdown_handled and worker.stage.signal_answered);
-        try self.answerWorkerShutdown(worker, if (failed) .failed else if (worker.failure != null) .stopped else .values, inst.span);
+        const failed = worker.failsStage(self.shutdown_handled);
+        try self.answerWorkerShutdown(worker, if (failed) .failed else if (worker.endedEarly()) .stopped else .values, inst.span);
+        if (worker.exited) |status| return self.exitStage(status, worker.machine.exited_at, failed, inst.span);
         if (worker.failure) |err| {
             if (err != error.Failed) return err;
             const failure = worker.machine.failure.?;
@@ -5423,7 +5452,7 @@ const Machine = struct {
             self.hook_failed = machine.hook_failed;
             if (workers[0].exited) |status| {
                 self.release(.{ .list = result });
-                return .{ .exit = status };
+                return .{ .exit = .{ .status = status, .span = machine.exited_at } };
             }
         }
         if (try hook_raised) return error.ShutdownPending;
@@ -5452,14 +5481,19 @@ const Machine = struct {
         // before what they give or fail with.
         if (!single and self.shutdownRequested()) return error.ShutdownPending;
         const failed = for (workers) |*worker| {
-            if (worker.index == cutoff and worker.failure != null) break worker.failsItself() and !(self.shutdown_handled and stage.signal_answered);
+            if (worker.index == cutoff and worker.endedEarly()) break worker.failsStage(self.shutdown_handled);
         } else false;
         const end: StageEnd = if (failed) .failed else for (workers) |*worker| {
-            if (worker.failure != null) break .stopped;
+            if (worker.endedEarly()) break .stopped;
         } else .values;
         if (!single) for (workers) |*worker| try self.answerWorkerShutdown(worker, end, inst.span);
         for (workers) |*worker| {
             if (worker.index != cutoff) continue;
+            if (worker.exited) |status| {
+                const outcome = try self.exitStage(status, worker.machine.exited_at, failed, inst.span);
+                self.release(.{ .list = result });
+                return outcome;
+            }
             if (worker.control) |value| {
                 const transferred = try self.transferSlot(value, inst.span);
                 errdefer self.release(transferred);
@@ -21226,6 +21260,12 @@ const Machine = struct {
         if (counts and !job.leavesWithError()) job.block_met.any = true else try self.reportEnding(&job.block_met, exit.report);
     }
 
+    /// An `exit` that may end a deferred action, with what is said about it then.
+    fn reportedExit(self: *Machine, status: u8, span: u32) Error!CleanupExit {
+        const message = try std.fmt.allocPrint(self.arena, "script aborted with status {d}", .{status});
+        return .{ .status = status, .report = try self.cleanupDiagnostic(null, "abort", message, span) };
+    }
+
     /// Leaves the deferred action that runs, or else the script.
     fn raiseExit(self: *Machine, exit: CleanupExit) Error!void {
         if (self.ownAction()) |target| return self.leaveForAction(target, .{ .interrupt_action = .{ .target = target, .exit = exit } });
@@ -24417,12 +24457,12 @@ const Machine = struct {
                     }
                 },
                 .exit => |exit| {
+                    if (!exit.signal and self.exited_at == null) self.exited_at = exit.span;
                     if (self.ownAction() == null or exit.signal) {
                         try self.raiseExit(.{ .status = exit.status });
                         continue;
                     }
-                    const message = try std.fmt.allocPrint(self.arena, "script aborted with status {d}", .{exit.status});
-                    try self.raiseExit(.{ .status = exit.status, .report = try self.cleanupDiagnostic(null, "abort", message, exit.span) });
+                    try self.raiseExit(try self.reportedExit(exit.status, exit.span));
                 },
                 .action_end => |span| {
                     const action = self.activeAction() orelse return self.fail(.{ .null_unwrapped = .{ .span = span } });
@@ -24669,7 +24709,7 @@ const Machine = struct {
     /// ended with a value, or came before its item failed. The script's own
     /// machine answers the signal, and a worker around it is canceled with it.
     fn answerWorkerShutdown(self: *Machine, worker: *const ParallelWorker, end: StageEnd, span: u32) (Error || error{ Failed, ShutdownPending })!void {
-        const failed_first = worker.failure != null and self.stageWorker() == null and !self.shutdown_handled and shutdown.requested();
+        const failed_first = worker.endedEarly() and self.stageWorker() == null and !self.shutdown_handled and shutdown.requested();
         if (!worker.machine.shutdown_handled and !failed_first) return;
         // Cleanup goes on after a signal, so there the stage ends as its items did.
         // Only where an item stopped does a second signal or a hook that is due end
@@ -25053,7 +25093,7 @@ const Machine = struct {
         if (work.failure) |failure| return self.failCutWait(failure);
         if (work.kind == .map and work.pull == .past_limit) if (self.nearestWithin()) |scope| return self.unwindWithin(scope.scope);
         // An item that stopped between two statements ends the action.
-        if (work.kind == .map) return self.raiseExit(.{ .status = stopStatus() });
+        if (work.kind == .map) return self.raiseExit(if (work.status) |status| try self.reportedExit(status, work.span) else .{ .status = stopStatus() });
         if (work.kind == .raised or work.kind == .pipeline) return self.failCutWait(try self.interruptedFailure(work));
         const stops = switch (work.kind) {
             .command, .poll, .input, .status => self.stopping(),
@@ -27549,8 +27589,6 @@ const Machine = struct {
                     self.store(&s[inst.a], if (bytes_only) .{ .bytes = joined.str } else joined);
                 },
                 .exit => {
-                    // A callback that could end the program is refused before it runs. A stream it pulls is not.
-                    if (self.stageWorker() != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "`exit` in a stream that a multi-worker par-map callback pulls is not supported by zxsh yet", .span = inst.span } });
                     return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } };
                 },
                 .halt => {
@@ -27565,7 +27603,7 @@ const Machine = struct {
                     const caller = &self.frames.items[self.frames.items.len - 1];
                     const dst = &self.slotsOf(caller.*)[inst.a];
                     switch (outcome) {
-                        .exit => |status| return .{ .exit = .{ .status = status, .span = inst.span, .signal = true } },
+                        .exit => |exit| return .{ .exit = .{ .status = exit.status, .span = exit.span orelse inst.span, .signal = exit.span == null } },
                         .item => |value| self.store(dst, value),
                         .list => |list| self.store(dst, .{ .list = list }),
                         .returned => |control| {
@@ -32367,6 +32405,8 @@ const Machine = struct {
         kind: enum { command, pipeline, stream, map, stage, poll, pause, host, input, status, result, raised },
         /// What a parallel stage failed with by itself before the hook could run.
         failure: ?CleanupFailure = null,
+        /// The status of the `exit` that ended such a stage.
+        status: ?u8 = null,
         /// The pull of a loop over a command fails as canceled, also after a
         /// second signal, and where the time limit around it already ended the hook.
         /// A parallel stage is `past_limit` where that limit ended it.

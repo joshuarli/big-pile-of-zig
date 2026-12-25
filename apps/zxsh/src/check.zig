@@ -8833,10 +8833,6 @@ const Checker = struct {
                 else => {},
             };
         }
-        if (self.ctx.parallel_worker) switch (stmt.kind) {
-            .@"break", .break_value, .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
-            else => {},
-        };
         if (self.ctx.retry_attempt != null) switch (stmt.kind) {
             .yield => if (self.ctx.collect == self.ctx.retry_attempt.?.collect) return self.err("check.yield", "cannot yield from a retry block", stmt.span, "cannot yield from a retry block"),
             .assert => if (self.ctx.retry_attempt.?.in_cleanup) return self.unsupported(stmt.span, "an assertion during retry cleanup"),
@@ -10136,7 +10132,10 @@ const Checker = struct {
             return self.err("check.defer-control-flow", message, span, message);
         }
         if (self.ctx.in_pipeline) {
-            const message = "loop control is valid only inside a loop in this callback";
+            const message = switch (kind) {
+                .@"break" => "`break` cannot target a structured stream stage",
+                .@"continue" => "`continue` cannot target a structured stream stage",
+            };
             return self.err("check.loop-control", message, span, message);
         }
         const message = switch (kind) {

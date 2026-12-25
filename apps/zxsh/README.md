@@ -1331,7 +1331,10 @@ items in input order. A failure stops the remaining workers. As in XSH, what
 the workers printed is kept when the callback itself fails, and dropped after
 a runtime error or a failure inside a called function. Returning an `Err` as
 an item preserves the value and forwards buffered diagnostics. An explicit
-callback `return` returns from its enclosing function. A callback that applies
+callback `return` returns from its enclosing function. An `exit` ends the
+script, or the deferred action the stage is in, with its status. It stops the
+other workers as a failure does, no `try` catches it, and what the workers
+printed is dropped, as in XSH. A callback that applies
 `?` to a failed Result propagates that error to the enclosing function. A
 failed item stops sibling commands and nested stages, and the stage returns
 once their cleanup is done. A stopped worker is told once: its deferred
