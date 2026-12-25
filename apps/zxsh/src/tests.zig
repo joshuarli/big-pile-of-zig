@@ -26880,6 +26880,25 @@ test "a failure or a stop signal in one parallel job ends the others and their c
     }
 }
 
+test "a lone minus before a comment is a word that `print` writes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][2][]const u8{
+        .{ "print -#comment\nprint -\n", "-\n-\n" },
+        .{ "print -#comment", "-\n" },
+        .{ "if true { print -# comment\n}\n", "-\n" },
+        .{ "print -\r\nprint \"a\" -#b\n", "-\na -\n" },
+    }) |case| {
+        const ran = try runCounted(state.allocator(), case[0], &.{});
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqualStrings(case[1], ran.stdout);
+        try testing.expectEqual(@as(u8, 0), ran.status);
+    }
+    // Apart from its operand it stays an operator.
+    const apart = try zxsh.prepare(state.allocator(), "t.xsh", "print - #comment\n", .run);
+    try testing.expectEqualStrings("parse.expected-expression", apart.rejected.diagnostics[0].code);
+}
+
 test "every parallel job can fail at once, nested or not" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

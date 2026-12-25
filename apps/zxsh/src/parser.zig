@@ -798,7 +798,9 @@ const Parser = struct {
 
     fn binaryAfterName(self: *Parser, probe: *lexer.Lexer, token: Token, glued: bool) bool {
         return switch (token.tag) {
-            .minus => glued or probe.next().span.start != token.span.end,
+            // A comment or the end of a line right after the sign leaves it a word.
+            .minus => glued or (probe.next().span.start != token.span.end and !std.mem.startsWith(u8, self.source.text[token.span.end..self.lex.limit], "#") and
+                !std.mem.startsWith(u8, self.source.text[token.span.end..self.lex.limit], "\r\n")),
             .ident => eqlAny(self.text(token.span), &.{ "and", "or", "not", "in", "is", "as" }),
             else => binaryOperatorTag(token.tag),
         };
