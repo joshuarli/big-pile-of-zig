@@ -8046,6 +8046,71 @@ test "nested try recovery keeps nested Result success types" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "the branches of a value agree on one Result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const declarations =
+        \\error Bad = Low(at: Int)
+        \\error Other = High(at: Int)
+        \\type Row = {name: Str}
+        \\pure broad(at: Int) -> Error { Bad.Low(at:) }
+        \\pure any(n: Int) -> Result[Int, Error] { if n == 1 { Ok(5) } else { Err(Bad.Low(at: n)) } }
+        \\pure low(n: Int) -> Result[Int, Bad] { if n == 1 { Ok(5) } else { Err(Bad.Low(at: n)) } }
+        \\pure some(n: Int) -> Int? { if n == 1 { 5 } else { null } }
+        \\pure shown(value: Result[Int, Error]) -> Str {
+        \\  match value {
+        \\    Ok(n) => f"{n}"
+        \\    Err(problem) => problem.message
+        \\  }
+        \\}
+        \\
+    ;
+    const ran = try runCounted(state.allocator(), declarations ++
+        \\pure row(n: Int) -> Result[Row, Bad] {
+        \\  let value = match n {
+        \\    1 => Ok(3)
+        \\    2 => Err(Bad.Low(at: n))
+        \\    else => Err(Other.High(at: n))
+        \\  }
+        \\  let error_first = match n {
+        \\    1 => { let at = n; Err(Bad.Low(at:)) }
+        \\    else => Ok(n + 1)
+        \\  }
+        \\  let three = match n {
+        \\    1 => Err(broad(n))
+        \\    2 => low(n)
+        \\    else => Ok(n + 1)
+        \\  }
+        \\  let test = if n < 3 { low(n) } else { Err(Bad.Low(at: n)) }
+        \\  let reverse = if n < 3 { Err(Bad.Low(at: n)) } else { Ok(n + 1) }
+        \\  let binding = if let found = some(n) { any(found) } else { Err(Other.High(at: n)) }
+        \\  let absent = if let _ = some(n) { Err(broad(n)) } else { any(1) }
+        \\  Ok(Row(name: [shown(value), shown(error_first), shown(three), shown(test), shown(reverse), shown(binding), shown(absent)].join(" ")))
+        \\}
+        \\for n in [1, 2, 3] { print row(n)?.name }
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings(
+        "3 Bad.Low Bad.Low 5 Bad.Low Bad.Low Bad.Low\n" ++
+            "Bad.Low 3 Bad.Low Bad.Low Bad.Low Other.High 5\n" ++
+            "Other.High 4 4 Bad.Low 4 Other.High 5\n",
+        ran.stdout,
+    );
+
+    for ([_][]const u8{
+        "let value = if 1 == 1 { low(1) } else { Err(Other.High(at: 1)) }\n",
+        "let value = if 1 == 1 { Err(Bad.Low(at: 1)) } else { any(1) }\n",
+        "let value = match 1 {\n  1 => Ok(3)\n  else => Ok(\"three\")\n}\n",
+    }) |source| {
+        switch (try zxsh.prepare(state.allocator(), "branches.xsh", try std.mem.concat(state.allocator(), u8, &.{ declarations, source }), .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code),
+        }
+    }
+}
+
 test "inferred mixed Result failures use unknown success names" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
