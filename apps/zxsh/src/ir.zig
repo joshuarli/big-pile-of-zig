@@ -754,6 +754,10 @@ pub const Function = struct {
     late_captures: u32 = 0,
     /// For streams with defaults, marks which parameter slots may be omitted.
     stream_defaults: []const bool = &.{},
+    /// The code, by its place in the function, that evaluates default arguments
+    /// of functions with a plain return value. What fails there fails the call,
+    /// and never becomes the Result of the function that holds the code.
+    plain_defaults: []const Range = &.{},
     /// Into extra: the item slot followed by captured local slots shared with
     /// the caller by index. Only the par-map instruction invokes this function.
     worker_slots: ?Range = null,
