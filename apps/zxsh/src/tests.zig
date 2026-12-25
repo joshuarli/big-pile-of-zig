@@ -21487,6 +21487,9 @@ test "fmt removes needless parentheses without changing the program" {
         .{ .source = "proc h() [error] -> Result[Str] { Ok(\"a\") }\nproc i() [error] -> Result[Str] {\n  Ok(h()?\n    .trim())\n}\n", .formatted = "proc h() [error] -> Result[Str] { Ok(\"a\") }\n\nproc i() [error] -> Result[Str] {\n  Ok((h()?).trim())\n}\n" },
         .{ .source = "proc h() [error] -> Result[Any] { Ok(1) }\nproc i() [error] -> Result[Int] {\n  let a: Int  = h()?.require()?\n  Ok(a)\n}\n", .formatted = "proc h() [error] -> Result[Any] { Ok(1) }\n\nproc i() [error] -> Result[Int] {\n  let a: Int = h()?.require()?\n  Ok(a)\n}\n" },
         .{ .source = "let r = [{a: 1}]\nlet l = r |> any { .a == 1 }\nprint $l\n", .formatted = "let r = [{a: 1}]\nlet l = r |> any .a == 1\nprint $l\n" },
+        // A block on one line whose statement takes several gets lines too, as what `xsht lint --fix` wrote here.
+        .{ .source = "proc g() [io] -> Int { print 1; 7 }\nproc f() [io, error] { { let a = (g()); let b = (g()); assert a == b } }\n", .formatted = "proc g() [io] -> Int {\n  print 1\n  7\n}\n\nproc f() [error, io] {\n  {\n    let a = g()\n    let b = g()\n    assert a == b\n  }\n}\n" },
+        .{ .source = "proc f() [io] { for x in [1] { print $x; print 2 } }\n", .formatted = "proc f() [io] {\n  for x in [1] {\n    print $x\n    print 2\n  }\n}\n" },
         // A layout that ZXSH does not have, or that would not pass the check, leaves the file alone.
         .{ .source = "proc h() [process, error] {\n  let h = (spawn run sleep 0 ?)\n  let _ = wait h?\n}\n\nh()\n" },
         .{ .source = "proc h() [error, process] {\n  let a = (run.text echo hi)?\n    .trim()\n  print $a\n}\n" },
@@ -24165,6 +24168,31 @@ test "rooted atomic replacement and file sync accept both durability levels" {
     , root, .zero);
     try testing.expectEqual(@as(usize, 1), outcomes.len);
     try testing.expect(outcomes[0] == .passed);
+}
+
+test "a rooted atomic write leaves the type of its data to the calls of the function" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const atomic = "proc atomic(root: FsRoot, name: RelPath, contents) { root.write_atomic(name, contents) }\n";
+    const ran = try runCounted(arena, atomic ++
+        \\proc private(root: FsRoot, name: RelPath, contents) { root.write_atomic(name, data: contents, mode: 0o600) }
+        \\let root = fs.tempdir()?
+        \\defer root.close()
+        \\atomic(root, p"a", "text")?
+        \\atomic(root, p"b", b"bytes")?
+        \\private(root, p"c", "mode")?
+        \\print ${root.read_text(p"a")?} ${root.read_text(p"b")?} ${root.read_text(p"c")?}
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("text bytes mode\n", ran.stdout);
+    switch (try zxsh.prepare(arena, "t.xsh", atomic ++ "let root = fs.tempdir()?\natomic(root, p\"a\", p\"path\")?\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| {
+            try testing.expectEqualStrings("check.callable-mismatch", rejected.diagnostics[0].code);
+            try testing.expectEqualStrings("callable application requirement failed: write_atomic has no canonical result for FsRoot", rejected.diagnostics[0].message);
+        },
+    }
 }
 
 test "nominal propagation preserves the inferred result of an explicit success" {
@@ -29205,6 +29233,261 @@ test "a failed signal hook interrupting a command exits through error cleanup" {
     try testing.expectEqualStrings("cleanup\n", ran.stderr);
 }
 
+test "a command that got the signal early keeps running until the hook has ended" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for ([_]struct { []const u8, u8 }{
+        .{ "run sh -c $child", 7 },
+        .{ "let _ = run.text sh -c $child?", 7 },
+        .{ "for _ in run.stream --text sh -c $child { }", 3 },
+    }) |case| {
+        const command, const status = case;
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        // The hook waits for the command, whose own cleanup takes longer than
+        // the 150 ms that a canceled command gets.
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "hook.xsh", .data = try std.mem.concat(arena, u8, &.{
+            \\on USR1 --pre-cancel=0ms [fs, process, time, error, io] {
+            \\  var tries = 0
+            \\  while tries < 1000 and ! p"cleaned".exists()? {
+            \\    time.sleep(10ms)?
+            \\    tries += 1
+            \\  }
+            \\  print (p"cleaned".exists()?)
+            \\  exit 7
+            \\}
+            \\let child = r"trap 'sleep 0.4; : > cleaned; exit 0' USR1; kill -USR1 $PPID; while :; do sleep 0.02; done"
+            \\
+            , command, "\nprint \"continued\"\n",
+        }) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "hook.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstderr: {s}\n", .{ command, ran.stderr });
+        try testing.expectEqualStrings("true\n", ran.stdout);
+        // On a busy machine the signal can come before the stream is first read.
+        // The loop then never starts, in XSH too.
+        if (status == 3 and std.meta.eql(ran.term, .{ .exited = 7 })) continue;
+        try testing.expectEqual(std.process.Child.Term{ .exited = status }, ran.term);
+    }
+}
+
+test "a background command that nothing waits for gets the signal once, after the hook" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    for ([_][]const u8{ "time.sleep(10s)?", "let _ = process.wait_timeout([child], 300ms)" }) |statement| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "hook.xsh", .data = try std.mem.concat(arena, u8, &.{
+            \\on USR1 --pre-cancel=0ms [fs, process, time, error, io] {
+            \\  time.sleep(300ms)?
+            \\  print (p"got".read_text()?.lines() |> count())
+            \\}
+            \\let text = r": > got; trap 'echo x >> got' USR1; kill -USR1 $PPID; while :; do sleep 0.02; done"
+            \\let child = spawn run sh -c $text?
+            \\
+            , statement, "\n",
+        }) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "hook.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstderr: {s}\n", .{ statement, ran.stderr });
+        try testing.expectEqualStrings("0\n", ran.stdout);
+        const got = try tmp.dir.readFileAlloc(testing.io, "got", arena, .limited(64));
+        // None if the command had no time to run before its grace period ended.
+        try testing.expect(std.mem.count(u8, got, "x") <= 1);
+    }
+}
+
+test "the first wait of a script leaves it no more open descriptors, and its commands none" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const list = "for f in /proc/$$/fd/*; do case ${f##*/} in [0-9]) ;; *) echo ${f##*/} ;; esac; done";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "count.xsh", .data =
+        \\proc count() [fs, error] -> Int { fs.children(p"/proc/self/fd")? |> count() }
+        \\let before = count()
+        \\run true
+        \\let child = spawn run true ?
+        \\let _ = wait child?
+        \\time.sleep(1ms)?
+        \\assert count() == before
+        \\run sh -c r"
+    ++ list ++ "\"\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "count.xsh" }, .cwd = .{ .dir = tmp.dir } });
+    try testing.expectEqualStrings("", ran.stderr);
+    // Whatever runs the tests can leave descriptors open, which every command inherits.
+    const inherited = try std.process.run(arena, testing.io, .{ .argv = &.{ "/bin/sh", "-c", list } });
+    try testing.expectEqualStrings(inherited.stdout, ran.stdout);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
+}
+
+test "the first cleanup error of a block is reported after the others" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    // The lines of the calls and defers whose errors XSH reports, in its order.
+    for ([_]struct { u8, []const u8, []const u8 }{
+        .{ 3, "2 3",
+            \\proc work() [process, error] {
+            \\  defer { exit 5 }
+            \\  defer { exit 4 }
+            \\  fail "body"
+            \\}
+            \\work()
+        },
+        .{ 3, "5 6 2 3",
+            \\proc work() [process, error] {
+            \\  defer { exit 7 }
+            \\  defer { exit 6 }
+            \\  if true {
+            \\    defer { exit 5 }
+            \\    defer { exit 4 }
+            \\    fail "body"
+            \\  }
+            \\}
+            \\work()
+        },
+        .{ 3, "7 4 5 8 2",
+            \\proc work() [process, error] {
+            \\  defer { exit 7 }
+            \\  if true {
+            \\    defer { exit 6 }
+            \\    defer { assert false }
+            \\    if true {
+            \\      defer { exit 5 }
+            \\      defer { exit 4 }
+            \\      exit 3
+            \\    }
+            \\  }
+            \\}
+            \\work()
+        },
+        .{ 3, "2 3",
+            \\proc work() [process, error] {
+            \\  defer { exit 6 }
+            \\  defer { exit 5 }
+            \\  for i in [1, 2] {
+            \\    defer { assert false }
+            \\    return
+            \\  }
+            \\}
+            \\work()
+        },
+        .{ 3, "2 3",
+            \\if true {
+            \\  defer { exit 5 }
+            \\  defer { assert false }
+            \\  exit 3
+            \\}
+        },
+        .{ 3, "4 5 1 2",
+            \\defer { exit 6 }
+            \\defer { assert false }
+            \\if true {
+            \\  defer { exit 5 }
+            \\  defer { exit 4 }
+            \\  let _ = error.fail("body")?
+            \\}
+        },
+    }) |case| {
+        const status, const lines, const source = case;
+        const ran = try runCounted(state.allocator(), source, &.{});
+        errdefer std.debug.print("{s}\nstderr: {s}\n", .{ source, ran.stderr });
+        try testing.expectEqual(status, ran.status);
+        var reported: std.ArrayList(u8) = .empty;
+        var rest = std.mem.splitSequence(u8, ran.stderr, "] at t.xsh:");
+        _ = rest.first();
+        while (rest.next()) |place| {
+            if (reported.items.len != 0) try reported.append(state.allocator(), ' ');
+            try reported.appendSlice(state.allocator(), std.mem.sliceTo(place, ':'));
+        }
+        try testing.expectEqualStrings(lines, reported.items);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    }
+}
+
+test "the error of a stop signal names the statement or the call that it ended" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_]struct { []const u8, []const u8 }{
+        .{ "2:1-3:1",
+            \\let child = spawn run sleep 30 ?
+            \\process.kill(process.current_pid()?, "TERM")?
+            \\print "on"
+        },
+        .{ "2:1-2:47",
+            \\let child = spawn run sleep 30 ?
+            \\process.kill(process.current_pid()?, "TERM")?; print "on"
+        },
+        .{ "2:1-4:2",
+            \\let child = spawn run sleep 30 ?
+            \\if true {
+            \\  process.kill(process.current_pid()?, "TERM")?
+            \\}
+            \\print "on"
+        },
+        .{ "2:1-3:1",
+            \\let child = spawn run sleep 30 ?
+            \\let sent = try { process.kill(process.current_pid()?, "TERM")? }
+            \\print "on"
+        },
+        .{ "6:3-6:9",
+            \\let child = spawn run sleep 30 ?
+            \\proc stop() [process, error] {
+            \\  process.kill(process.current_pid()?, "TERM")?
+            \\}
+            \\proc work() [process, error] {
+            \\  stop()
+            \\}
+            \\work()
+            \\print "on"
+        },
+        .{ "1:1-1:1",
+            \\let child = spawn run sleep 30 ?
+            \\proc main() [process, error] {
+            \\  process.kill(process.current_pid()?, "TERM")?
+            \\}
+        },
+        .{ "2:1-3:1",
+            \\let child = spawn run sh -c r"sleep 0.1; kill -TERM $PPID; exec sleep 30" ?
+            \\let ended = process.wait_timeout([child], 5s)?
+            \\print "on"
+        },
+        .{ "2:1-2:15",
+            \\let child = spawn run sh -c r"sleep 0.1; kill -TERM $PPID; exec sleep 30" ?
+            \\time.sleep(5s)?
+            \\print "on"
+        },
+        .{ "4:5-4:19",
+            \\proc work() [process, time, error] {
+            \\  defer {
+            \\    let child = spawn run sh -c r"sleep 0.1; kill -TERM $PPID; exec sleep 30" ?
+            \\    time.sleep(5s)?
+            \\  }
+            \\}
+            \\work()
+            \\print "on"
+        },
+    }) |case| {
+        const place, const source = case;
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = try std.mem.concat(arena, u8, &.{ source, "\n" }) });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstderr: {s}\n", .{ source, ran.stderr });
+        try testing.expectEqualStrings("", ran.stdout);
+        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expect(std.mem.endsWith(u8, ran.stderr, try std.mem.concat(arena, u8, &.{ "\nat stop.xsh:", place, "\n" })));
+    }
+}
+
 test "check accepts platform signal hook names and rejects exported hooks" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -29720,6 +30003,37 @@ test "retry body cleanup failure preserves the deferred propagation span" {
     try testing.expect(std.mem.startsWith(u8, ran.stderr, "err: E.Fatal: cleanup\n"));
     try testing.expect(std.mem.indexOf(u8, ran.stderr, "at t.xsh:5:11-5:20\n") != null);
     try testing.expect(std.mem.indexOf(u8, ran.stderr, "  1. proc work at t.xsh:9:13-9:19\n") != null);
+}
+
+test "a `?` before a closing bracket ends a run.stream" {
+    // Reading such a script once took memory without end.
+    const storage = try testing.allocator.alloc(u8, 32 << 20);
+    defer testing.allocator.free(storage);
+    for ([_][]const u8{
+        "let rows = (run.stream --text /bin/sh -c \"echo a; echo b\" ?) |> collect()\nprint (rows.len())\n",
+        "let rows = (run.stream --text /bin/sh -c \"echo a; echo b\"?) |> collect()\nprint (rows.len())\n",
+        "proc count(rows: Stream[Str]) -> Int { rows |> count() }\nprint (count(run.stream --text /bin/sh -c \"echo a; echo b\" ?))\n",
+        "let streams = [run.stream --text /bin/echo a ?]\nprint (streams.len() + 1)\n",
+    }) |text| {
+        var buffer: std.heap.FixedBufferAllocator = .init(storage);
+        const read = try zxsh.prepare(buffer.allocator(), "t.xsh", text, .run);
+        try testing.expect(read == .program);
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), text, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings("2\n", ran.stdout);
+    }
+    for ([_][]const u8{
+        "let rows = (run.stream --text ?)\n",
+        "let rows = [run.stream --bytes ?]\n",
+        "let rows = (run.stream --text --timeout=1s ?)\n",
+        "let rows = (run.stream --text A= ?)\n",
+        "let rows = [run.stream --text sh > ?\n",
+    }) |text| {
+        var buffer: std.heap.FixedBufferAllocator = .init(storage);
+        try testing.expect(try zxsh.prepare(buffer.allocator(), "t.xsh", text, .run) == .rejected);
+    }
 }
 
 test "an implicit main returning a typed Result reports its failure" {

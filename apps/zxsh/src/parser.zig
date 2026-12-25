@@ -4707,7 +4707,8 @@ const Parser = struct {
                 closed = true;
                 break;
             }
-            if (self.run_stream_form and c == '?' and (pos + 1 >= text_all.len or isWordEnd(text_all[pos + 1]))) {
+            // The same `?` ends a word in `parseWord`, which would else give an empty one here again and again.
+            if (self.run_stream_form and c == '?' and endsRunExpression(text_all, pos + 1)) {
                 pos += 1;
                 break;
             }
@@ -5118,8 +5119,7 @@ const Parser = struct {
                     if ((mode == .statement or mode == .pipeline_statement) and !grouped and pos.* != start and statementQuestion(t, pos.*)) break;
                     if (self.spawn_command) break;
                     if (self.run_capture_head != null and !self.run_stream_form and !self.runWordOwnsGuard() and hasGuardedSuffix(t, pos.*)) break;
-                    if (self.run_capture_head != null and (pos.* + 1 >= t.len or isWordEnd(t[pos.* + 1]) or
-                        t[pos.* + 1] == ')' or t[pos.* + 1] == ']')) break;
+                    if (self.run_capture_head != null and endsRunExpression(t, pos.* + 1)) break;
                     if (pos.* + 1 < t.len and t[pos.* + 1] == '.' and parts.items.len != 0 and parts.items[parts.items.len - 1] == .value)
                         return self.fail("parse.expected-terminator", "expected statement terminator", .{ .start = pos.* + 1, .end = pos.* + 2 }, "expected statement terminator");
                     return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "`?` after a command");
@@ -8977,6 +8977,11 @@ fn qualifiedVariantFollows(start: lexer.Lexer) bool {
 
 fn statementQuestion(text: []const u8, pos: u32) bool {
     return text[pos] == '?' and (pos + 1 == text.len or isWordEnd(text[pos + 1]));
+}
+
+/// Whether the `?` before `at` belongs to a `run` that is a value, and not to a word.
+fn endsRunExpression(text: []const u8, at: u32) bool {
+    return at >= text.len or isWordEnd(text[at]) or text[at] == ')' or text[at] == ']';
 }
 
 fn isWordEnd(c: u8) bool {
