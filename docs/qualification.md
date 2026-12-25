@@ -110,8 +110,7 @@ every required test lane succeeded exactly once before uploading the combined
 records and logs. The arm64 M3 shard runs `make lint` before qualification, so
 lint shares a runner already needed by the pipeline instead of occupying an
 extra concurrent job slot; its compiler cache is kept outside the checkout so
-the qualification copy and independent-cache proofs do not see it. The amd64 M2 shard compiles ZXSH for macOS after its qualification, with
-a cache kept outside the checkout in the same way. The manually dispatched
+the qualification copy and independent-cache proofs do not see it. The amd64 M2 shard compiles ZXSH for macOS after its qualification. The manually dispatched
 `qualification-macos.yml` runs `make test`, the HTTP fuzz corpus, the negative
 controls and full `verify`, then checks and uploads the evidence. CI evidence
 alone does not grant production approval.

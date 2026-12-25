@@ -203,24 +203,9 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-      # Outside the checkout, like the lint cache. The key covers what rarely changes: the compiler,
-      # the build files and the vendored C.
-      - name: Restore the macOS compiler cache
-        if: matrix.arch == 'amd64' && matrix.shard == 'm2'
-        uses: actions/cache@v6.1.0
-        with:
-          path: |
-            ${{ runner.temp }}/zig-macos-local
-            ${{ runner.temp }}/zig-macos-global
-          key: zig-macos-cache-${{ matrix.arch }}-${{ hashFiles('zig', 'build.zig', 'build.zig.zon', 'apps/zxsh/build.zig', 'apps/zxsh/build.zig.zon', 'vendor/**') }}
-          restore-keys: zig-macos-cache-${{ matrix.arch }}-
-
       # Compiled only, so that a change made on Linux that breaks it shows.
       - name: ZXSH for macOS
         if: matrix.arch == 'amd64' && matrix.shard == 'm2'
-        env:
-          ZIG_LOCAL_CACHE_DIR: ${{ runner.temp }}/zig-macos-local
-          ZIG_GLOBAL_CACHE_DIR: ${{ runner.temp }}/zig-macos-global
         run: ./zig build zxsh-build -Dtarget=aarch64-macos --summary all
 
   # The shards build ZXSH and run its scripts, but not its own test suite.
