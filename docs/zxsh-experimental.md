@@ -6,15 +6,15 @@ repositories. Unsupported operations and behavioral gaps remain.
 
 ### Try the current prerelease
 
-The [a181c6c5 prerelease](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-experimental-a181c6c533ca01670d416c38ce95169d5c96f65a) is unsigned. Use this trusted digest and the two pinned revisions to verify the downloaded archive before running it. Its release notes give the qualification results, the known issues and the cases that were not measured.
+The [d319a678 prerelease](https://github.com/joshuarli/big-pile-of-zig/releases/tag/zxsh-experimental-d319a678ca0fd423f745a537fe3870c5d174c2a0) is unsigned. Use this trusted digest and the two pinned revisions to verify the downloaded archive before running it. Its release notes give the qualification results, the known issues and the cases that were not measured.
 
 ~~~sh
-tag=zxsh-experimental-a181c6c533ca01670d416c38ce95169d5c96f65a
+tag=zxsh-experimental-d319a678ca0fd423f745a537fe3870c5d174c2a0
 archive="$tag-x86_64-linux-musl.tar.gz"
 gh release download "$tag" --repo joshuarli/big-pile-of-zig --pattern "$archive"
 python3 -I scripts/zxsh-experimental.py unpack "$archive" ./zxsh-trial \
-  --sha256 76842e1ab05aa34781538bfecd6e432d086bb505b60ec0f5206249375eb57d42 \
-  --revision a181c6c533ca01670d416c38ce95169d5c96f65a \
+  --sha256 465cf9794546a9d75ec9cdae238a6c0b326347b9dfe5c520117400afa8f4660f \
+  --revision d319a678ca0fd423f745a537fe3870c5d174c2a0 \
   --xsh 6aa5a740ab1fb218bad6ec161c96edbfda9d99c8
 ~~~
 
