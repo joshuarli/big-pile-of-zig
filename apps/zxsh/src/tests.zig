@@ -21507,6 +21507,66 @@ test "fmt removes needless parentheses without changing the program" {
     }
 }
 
+test "line breaks stand where XSH takes them" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let x = [1, 2] |> map {
+        \\  |v|
+        \\  v * 2
+        \\} |> reduce(init: 1) {
+        \\  # note
+        \\  |a, b|
+        \\  a + b
+        \\}
+        \\print $x
+        \\[3, 4] |> each {
+        \\  |v|
+        \\  print $v
+        \\}
+        \\proc f() [
+        \\  error,
+        \\  env
+        \\] {
+        \\  let s = "a" + (if true { "b" } else { "c" }
+        \\  )
+        \\  print $s
+        \\}
+        \\f()
+        \\
+    , &.{});
+    try testing.expectEqualStrings("7\n3\n4\nab\n", ran.stdout);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectDiagnostic(arena, "proc f() [env, error # c\n] {}\n", "parse.expected-token");
+    try expectDiagnostic(arena, "proc f() [env, # c\n error] {}\n", "parse.expected-ident");
+}
+
+test "parentheses that a block or an argument needs are not redundant" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_]struct { []const u8, bool }{
+        .{ "let xs = [1]\nlet y = match (xs |> count()) { 1 => 1, else => 2 }\n", true },
+        .{ "let xs = [1]\nlet y = match (xs |> collect()) { [1] => 1, else => 2 }\n", true },
+        .{ "let xs = [1]\nlet y = match (xs |> sort) { [1] => 1, else => 2 }\n", false },
+        .{ "let xs = [1]\nlet y = match (xs |> first()) { null => 1, else => 2 }\n", false },
+        .{ "match 4 { 4 => ({ print 1 }), else => {} }\n", true },
+        .{ "match 4 { 4 => ({ a: 1 }), else => {} }\n", false },
+        .{ "let y = match 4 { 4 => ({\n  print 1\n  2\n}), else => 3 }\n", false },
+        .{ "proc g(r: Result[Int, Str]) [io] {\n  match r {\n    Ok(_) => ({ print 1 })\n    Err(m) => ({ print $m })\n  }\n}\n", true },
+        .{ "let a = \"b\"\nlet h = (spawn run echo (a))?\nassert (wait h?).ok\n", true },
+        .{ "let a = \"b\"\nlet h = (spawn run echo fp\"{a}\")?\nassert (wait h?).ok\n", true },
+        .{ "let a = \"b\"\nlet h = (spawn run echo $a)?\nassert (wait h?).ok\n", false },
+        .{ "let a = \"b\"\nlet h = (spawn run echo (a))\n", false },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        const checked = try zxsh.prepare(arena, "case.xsh", case[0], .check);
+        try testing.expectEqual(case[1], checked == .program);
+        if (checked == .rejected) try testing.expectEqualStrings("check.redundant-parens", checked.rejected.diagnostics[0].code);
+    }
+}
+
 test "lint and fmt keep only required conversion parentheses" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
