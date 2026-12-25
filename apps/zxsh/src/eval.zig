@@ -20962,8 +20962,10 @@ const Machine = struct {
         return self.ownAction() != null or (self.hook_frame == null and if (self.script) |script| script.inOwnAction() else false);
     }
 
-    /// Whether a hook runs, here or around the map of the only item.
+    /// Whether a hook runs, here or around the map of the only item. Asked before
+    /// every instruction, so without a signal it must not look at each caller.
     fn inHook(self: *const Machine) bool {
+        if (!shutdown.requested()) return false;
         return self.hook_frame != null or (if (self.script) |script| script.inHook() else false);
     }
 
