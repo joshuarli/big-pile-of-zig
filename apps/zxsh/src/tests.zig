@@ -8199,6 +8199,35 @@ test "name lookups run in the jobs of a parallel map" {
     try testing.expectEqualStrings("x 2 y\n0\ninvalid IP address,invalid IP address\nrecord must be `A` or `AAAA`\n", ran.stdout);
 }
 
+test "a socket stays open for the defers of its block" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc bye(listener: TcpListener, fails: Bool) -> Result[Unit, Error] {
+        \\  let connection = net.connect("127.0.0.1", listener.port)?
+        \\  defer { print f"port {connection.peer_port == listener.port}" }
+        \\  defer { connection.send(b"bye") }
+        \\  if fails { fail "stop" }
+        \\  Ok()
+        \\}
+        \\let listener = net.listen("127.0.0.1", 0)?
+        \\defer {
+        \\  listener.close()
+        \\  print "closed"
+        \\}
+        \\for fails in [false, true] {
+        \\  let result = bye(listener, fails)
+        \\  let peer = listener.accept()?
+        \\  print f"{result is Ok(_)} {peer.recv(10)?.len()} {peer.recv(10)?.len()}"
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("port true\ntrue 3 0\nport true\nfalse 3 0\nclosed\n", ran.stdout);
+}
+
 test "inferred mixed Result failures use unknown success names" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

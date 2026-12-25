@@ -3835,8 +3835,8 @@ const Machine = struct {
                     self.dropHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), 150);
                 },
                 .net_job => |job| self.dropNetJob(job),
-                .tcp_listener, .tcp_connection, .udp_socket => |socket| if (builtin.os.tag == .linux) socket.close(self.heap),
-                .fs_lock, .fs_root => {
+                // The block's `defer`s may still use these.
+                .fs_lock, .fs_root, .tcp_listener, .tcp_connection, .udp_socket => {
                     link = &node.next;
                     continue;
                 },
@@ -3993,6 +3993,7 @@ const Machine = struct {
                             _ = std.c.close(entry.value);
                         },
                         .fs_root => |root| if (self.closeFsRoot(root, true, ir.none)) |closed| self.release(closed) else |_| {},
+                        .tcp_listener, .tcp_connection, .udp_socket => |socket| if (builtin.os.tag == .linux) socket.close(self.heap),
                         else => unreachable,
                     }
                     self.discardHost(host);
