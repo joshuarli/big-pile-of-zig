@@ -1666,6 +1666,8 @@ const Context = struct {
     /// The `Err(...)` that is the first branch of a value whose success type a
     /// later branch gives.
     open_error: ?u32 = null,
+    /// The block whose `defer`s may wait for the types of its later statements.
+    defer_block: ?struct { scope: usize, waiting: *std.ArrayList(Checker.WaitingDefer) } = null,
     result_match_subject: ?u32 = null,
     pipeline_tail: ?*const ast.Stmt = null,
     unit_tail: ?*const ast.Stmt = null,
@@ -8147,6 +8149,10 @@ const Checker = struct {
         try self.pushScope();
         defer self.popScope();
         try self.hoistConstants(body.stmts);
+        var waiting: std.ArrayList(WaitingDefer) = .empty;
+        const outer_defers = self.ctx.defer_block;
+        self.ctx.defer_block = .{ .scope = self.scopes.items.len, .waiting = &waiting };
+        defer self.ctx.defer_block = outer_defers;
         for (body.stmts, 0..) |stmt, i| {
             const saved_pipeline = self.ctx.completion_pipeline;
             self.ctx.completion_pipeline = switch (stmt.kind) {
@@ -8417,6 +8423,7 @@ const Checker = struct {
                 }
             }
         }
+        try self.checkWaitingDefers(waiting.items);
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and body.stmts.len != 0) {
             const tail = body.stmts[body.stmts.len - 1];
             if (tail.kind != .expr and !self.facts.result_env_scopes.contains(tail) and !self.facts.value_env_scopes.contains(tail) and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and !self.facts.first_item_returns.contains(tail) and self.ctx.inferred_type != null) {
@@ -8450,11 +8457,101 @@ const Checker = struct {
         try self.checkBlockContents(block, tail);
     }
 
+    const WaitingDefer = struct { stmt: *const ast.Stmt, body: *const ast.Block, bindings: usize, narrowings: []const Narrowing, proofs: ProofState };
+
+    /// Whether the `defer` waits for the end of its block. It does when it can
+    /// see a mutable binding whose type only a later statement gives, as in
+    /// `var made = []`.
+    fn postponeDefer(self: *Checker, stmt: *const ast.Stmt, body: *const ast.Block) error{OutOfMemory}!bool {
+        const block = self.ctx.defer_block orelse return false;
+        const index = self.ctx.func orelse return false;
+        if (block.scope != self.scopes.items.len or self.facts.funcs[index].signature == .active or self.ctx.kind == .pure) return false;
+        const open = search: {
+            for (self.scopes.items) |scope| for (scope.items) |binding| {
+                if (binding.mutable and binding.ref == .local and self.facts.table.isOpen(try self.solver.substitute(binding.ty, &.{}, &.{}))) break :search true;
+            };
+            break :search false;
+        };
+        if (!open) return false;
+        try block.waiting.append(self.arena, .{
+            .stmt = stmt,
+            .body = body,
+            .bindings = self.scopes.items[block.scope - 1].items.len,
+            .narrowings = try self.arena.dupe(Narrowing, self.narrowings.items),
+            .proofs = try self.saveProofState(),
+        });
+        return true;
+    }
+
+    /// Checks the `defer`s that waited, each with the names and the proofs of
+    /// the place where it stands.
+    fn checkWaitingDefers(self: *Checker, waiting: []const WaitingDefer) error{OutOfMemory}!void {
+        for (waiting) |cleanup| {
+            const proofs = try self.saveProofState();
+            const narrowings = self.narrowings;
+            self.narrowings = .empty;
+            try self.narrowings.appendSlice(self.arena, cleanup.narrowings);
+            const scope = self.scopes.items.len - 1;
+            const later = try self.arena.dupe(Binding, self.scopes.items[scope].items[cleanup.bindings..]);
+            self.scopes.items[scope].shrinkRetainingCapacity(cleanup.bindings);
+            self.restoreProofState(cleanup.proofs);
+            try self.checkDefer(cleanup.stmt, cleanup.body);
+            self.scopes.items[scope].appendSliceAssumeCapacity(later);
+            self.narrowings = narrowings;
+            self.restoreProofState(proofs);
+        }
+    }
+
+    fn checkDefer(self: *Checker, stmt: *const ast.Stmt, block: *const ast.Block) error{OutOfMemory}!void {
+        if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
+        if (block.deferred_call == .implicit and block.stmts[0].kind.expr.kind == .call) {
+            const call = block.stmts[0].kind.expr.kind.call;
+            const unit_default_call = if (self.ctx.in_default) if (self.callableTarget(call.callee)) |target| blk: {
+                const info = self.facts.funcs[target];
+                break :blk info.decl.ret != null and info.ret == .unit;
+            } else false else false;
+            const unit_retry_call = if (self.ctx.retry_attempt != null) if (self.callableTarget(call.callee)) |target| self.nonFailingUnitProc(target) else false else false;
+            const unit_explicit_call = if (self.callableTarget(call.callee)) |target| self.facts.funcs[target].decl.ret != null and self.nonFailingUnitProc(target) else false;
+            if (!unit_default_call and !unit_retry_call and !unit_explicit_call) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+        }
+        const saved_proofs = try self.saveProofState();
+        self.invalidateMutableProofs();
+        defer self.restoreProofState(saved_proofs);
+        const saved = self.ctx.in_defer;
+        self.ctx.in_defer = true;
+        defer self.ctx.in_defer = saved;
+        try self.defer_scopes.append(self.arena, self.scopes.items.len - 1);
+        defer _ = self.defer_scopes.pop();
+        var ended: std.ArrayList(EndedStream) = .empty;
+        for (self.scopes.items) |scope| for (scope.items) |binding| {
+            const owned = binding.owned_stream orelse continue;
+            if (std.mem.indexOfScalar(usize, self.defer_scopes.items, owned.scope) != null) try ended.append(self.arena, .{ .slot = binding.ref.local, .stream = owned });
+        };
+        const saved_streams = self.deferred_streams;
+        self.deferred_streams = ended.items;
+        defer self.deferred_streams = saved_streams;
+        try self.facts.ended_streams.put(self.arena, block, ended.items);
+        const saved_loops = self.ctx.loops;
+        self.ctx.loops = 0;
+        defer self.ctx.loops = saved_loops;
+        const saved_loop = self.ctx.value_loop;
+        self.ctx.value_loop = null;
+        defer self.ctx.value_loop = saved_loop;
+        const saved_action = self.ctx.deferred_action;
+        self.ctx.deferred_action = if (block.deferred_call == .none) null else unparen(block.stmts[0].kind.expr).id;
+        defer self.ctx.deferred_action = saved_action;
+        try self.checkBlock(block);
+    }
+
     fn checkBlockContents(self: *Checker, block: *const ast.Block, tail: BlockTail) error{OutOfMemory}!void {
         if (!block.generated) try self.recordDeadCode(block);
         const saved_bounds = try self.enterEffectBounds(block);
         defer self.ctx.excluded = saved_bounds;
         try self.hoistConstants(block.stmts);
+        var waiting: std.ArrayList(WaitingDefer) = .empty;
+        const outer_defers = self.ctx.defer_block;
+        self.ctx.defer_block = .{ .scope = self.scopes.items.len, .waiting = &waiting };
+        defer self.ctx.defer_block = outer_defers;
         const reachable = self.ctx.return_reachable;
         defer self.ctx.return_reachable = reachable;
         for (block.stmts, 0..) |stmt, i| {
@@ -8462,6 +8559,7 @@ const Checker = struct {
             try self.checkListedStmt(stmt, if (!last) .command else if (tail == .unit_completion) .unit_tail else .statement_tail);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
         }
+        try self.checkWaitingDefers(waiting.items);
         self.clearNarrowingsAssignedByDefers(block);
     }
 
@@ -8867,47 +8965,7 @@ const Checker = struct {
                 try self.checkCommand(stmt.span, cmd, .statement);
                 if (cmd.try_operand != null and cmd.kind != .run) try self.rejectTryOnPlainValue(stmt.span, .unit, null, false);
             },
-            .deferred => |cleanup| {
-                const block = cleanup.body;
-                if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
-                if (block.deferred_call == .implicit and block.stmts[0].kind.expr.kind == .call) {
-                    const call = block.stmts[0].kind.expr.kind.call;
-                    const unit_default_call = if (self.ctx.in_default) if (self.callableTarget(call.callee)) |target| blk: {
-                        const info = self.facts.funcs[target];
-                        break :blk info.decl.ret != null and info.ret == .unit;
-                    } else false else false;
-                    const unit_retry_call = if (self.ctx.retry_attempt != null) if (self.callableTarget(call.callee)) |target| self.nonFailingUnitProc(target) else false else false;
-                    const unit_explicit_call = if (self.callableTarget(call.callee)) |target| self.facts.funcs[target].decl.ret != null and self.nonFailingUnitProc(target) else false;
-                    if (!unit_default_call and !unit_retry_call and !unit_explicit_call) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
-                }
-                const saved_proofs = try self.saveProofState();
-                self.invalidateMutableProofs();
-                defer self.restoreProofState(saved_proofs);
-                const saved = self.ctx.in_defer;
-                self.ctx.in_defer = true;
-                defer self.ctx.in_defer = saved;
-                try self.defer_scopes.append(self.arena, self.scopes.items.len - 1);
-                defer _ = self.defer_scopes.pop();
-                var ended: std.ArrayList(EndedStream) = .empty;
-                for (self.scopes.items) |scope| for (scope.items) |binding| {
-                    const owned = binding.owned_stream orelse continue;
-                    if (std.mem.indexOfScalar(usize, self.defer_scopes.items, owned.scope) != null) try ended.append(self.arena, .{ .slot = binding.ref.local, .stream = owned });
-                };
-                const saved_streams = self.deferred_streams;
-                self.deferred_streams = ended.items;
-                defer self.deferred_streams = saved_streams;
-                try self.facts.ended_streams.put(self.arena, block, ended.items);
-                const saved_loops = self.ctx.loops;
-                self.ctx.loops = 0;
-                defer self.ctx.loops = saved_loops;
-                const saved_loop = self.ctx.value_loop;
-                self.ctx.value_loop = null;
-                defer self.ctx.value_loop = saved_loop;
-                const saved_action = self.ctx.deferred_action;
-                self.ctx.deferred_action = if (block.deferred_call == .none) null else unparen(block.stmts[0].kind.expr).id;
-                defer self.ctx.deferred_action = saved_action;
-                try self.checkBlock(block);
-            },
+            .deferred => |cleanup| if (!try self.postponeDefer(stmt, cleanup.body)) try self.checkDefer(stmt, cleanup.body),
             .@"if" => |i| {
                 try self.condition(i.cond, if (i.comprehension_filter) |kind| switch (kind) {
                     .list => "check.listcomp-condition",

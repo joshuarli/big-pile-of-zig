@@ -8138,6 +8138,42 @@ test "a list pattern's element may have several values" {
     try expectDiagnostic(state.allocator(), "let argv = [\"a\"]\nmatch argv {\n  [\"a\" | 1] => print \"a\"\n  else => print \"b\"\n}\n", "check.type-mismatch");
 }
 
+test "a defer reads a list whose item type a later statement gives" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const maybe = "proc maybe(n: Int) -> Str? { if n == 1 { \" s \" } else { null } }\n";
+    const ran = try runCounted(state.allocator(), maybe ++
+        \\proc made() -> Result[Unit, Error] {
+        \\  var rows = []
+        \\  let name = maybe(1)
+        \\  return Ok() when name == null
+        \\  defer { for row in rows { print f"{name.trim()} {row.n}" } }
+        \\  defer {
+        \\    defer { for row in rows { print f"inner {row.n}" } }
+        \\    print f"{rows.len()} left"
+        \\  }
+        \\  for n in [1, 2] {
+        \\    defer { print f"{n} of {rows.len()}" }
+        \\    rows += [{n: n}]
+        \\  }
+        \\  Ok()
+        \\}
+        \\made()?
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1 of 1\n2 of 2\n2 left\ninner 1\ninner 2\ns 1\ns 2\n", ran.stdout);
+    // It sees neither the names nor the proofs of later statements.
+    for ([_][2][]const u8{
+        .{ "  defer { print f\"{late} {rows.len()}\" }\n  let late = 1\n", "check.unresolved-name" },
+        .{ "  let name = maybe(1)\n  defer { print f\"{name.trim()} {rows.len()}\" }\n  return when name == null\n", "check.optional-method" },
+        .{ "  defer { for row in rows { print f\"{row.m}\" } }\n", "check.unknown-field" },
+    }) |case| {
+        try expectDiagnostic(state.allocator(), try std.mem.concat(state.allocator(), u8, &.{ maybe, "proc made() {\n  var rows = []\n", case[0], "  rows += [{n: 1}]\n}\nmade()\n" }), case[1]);
+    }
+}
+
 test "inferred mixed Result failures use unknown success names" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
