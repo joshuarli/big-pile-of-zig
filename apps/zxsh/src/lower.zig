@@ -4237,7 +4237,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .scope_leave, .span = where });
                         return;
                     };
-                    const value = try self.expr(item.value);
+                    const value = try self.unitData(try self.expr(item.value));
                     if (item.splice) {
                         const index = try self.constInt(0);
                         const limit = try self.temp(.int);
@@ -4269,7 +4269,7 @@ const Lowerer = struct {
                 };
                 const list_slot = self.collect_slot.?;
                 const list_type = self.slots.items[list_slot];
-                const value = try self.expr(item.value);
+                const value = try self.unitData(try self.expr(item.value));
                 if (item.splice) {
                     try self.emit(.{ .op = .list_extend, .a = list_slot, .b = value });
                 } else {
