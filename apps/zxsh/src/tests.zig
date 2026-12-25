@@ -32251,7 +32251,7 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
                 try std.fmt.allocPrint(arena, "sleep {s}", .{gap}))
         else
             try std.mem.replaceOwned(u8, arena, worked, "; sleep GAP; kill -INT $PPID", "");
-        tmp.dir.deleteFile(testing.io, "seen") catch {};
+        tmp.dir.deleteFile(testing.io, "seen") catch |failure| if (failure != error.FileNotFound) return failure;
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
         errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
