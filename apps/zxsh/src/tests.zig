@@ -26913,6 +26913,28 @@ test "a value that a stream function returns is reported as such" {
     }
 }
 
+test "one nested producer too many is blamed on the loop that pulls it" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][2][]const u8{
+        .{ "for value in nested(n - 1) {\n      yield value\n    }", "\nat t.xsh:3:5-5:6\n" },
+        .{ "let all = [value for value in nested(n - 1)]\n    yield all[0]", "\nat t.xsh:3:22-3:48\n" },
+    }) |case| for ([_]struct { []const u8, u8 }{ .{ "30", 0 }, .{ "31", 3 } }) |depth| {
+        const ran = try runCounted(state.allocator(), try std.mem.concat(state.allocator(), u8, &.{
+            "stream nested(n: Int) [error] -> Stream[Int] {\n  if n == 0 { yield 42 } else {\n    ", case[0],
+            "\n  }\n}\nlet values = nested(",                                                              depth[0],
+            ") |> collect()\nprint ${values[0]}\n",
+        }), &.{});
+        errdefer std.debug.print("{s}\n", .{ran.stderr});
+        try testing.expectEqual(depth[1], ran.status);
+        try testing.expectEqualStrings(if (depth[1] == 0) "42\n" else "", ran.stdout);
+        if (depth[1] == 0) continue;
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "stack-overflow: more than 32 frame machines are open") != null);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case[1]) != null);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    };
+}
+
 test "every parallel job can fail at once, nested or not" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

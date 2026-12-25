@@ -7432,18 +7432,20 @@ const Parser = struct {
 
     fn parseComprehension(self: *Parser, open: Span, item: *ast.Expr, close_tag: Tag) Error!*ast.Expr {
         const Clause = union(enum) {
-            iteration: struct { binding: ast.ForBinding, iterable: *ast.Expr },
+            iteration: struct { binding: ast.ForBinding, iterable: *ast.Expr, span: Span },
             filter: *ast.Expr,
         };
         var clauses: std.ArrayList(Clause) = .empty;
         while (self.isIdent("for") or self.isIdent("if")) {
             const iteration = self.isIdent("for");
+            const clause = self.tok.span;
             self.advance();
             if (iteration) {
                 const binding = try self.parseForBinding();
                 if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this comprehension");
                 self.advance();
-                try clauses.append(self.arena, .{ .iteration = .{ .binding = binding, .iterable = try self.parseExpr() } });
+                const iterable = try self.parseExpr();
+                try clauses.append(self.arena, .{ .iteration = .{ .binding = binding, .iterable = iterable, .span = clause.join(iterable.span) } });
             } else {
                 try clauses.append(self.arena, .{ .filter = try self.parseExpr() });
             }
@@ -7470,7 +7472,7 @@ const Parser = struct {
         while (index > 0) {
             index -= 1;
             const stmt = switch (clauses.items[index]) {
-                .iteration => |loop| try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = loop.binding, .iterable = loop.iterable, .body = inner, .comprehension = comprehension } }),
+                .iteration => |loop| try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = loop.binding, .iterable = loop.iterable, .body = inner, .comprehension = comprehension, .clause = loop.span } }),
                 .filter => |cond| try self.newStmt(open.join(close), .{ .@"if" = .{ .cond = cond, .then = inner, .otherwise = null, .comprehension_filter = comprehension } }),
             };
             const body = try self.arena.create(ast.Block);

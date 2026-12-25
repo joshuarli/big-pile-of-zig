@@ -3991,7 +3991,11 @@ const Lowerer = struct {
                     if (work) {
                         try self.registerParallelCallback(pipeline, self.facts.table.view().present(self.slots.items[next]));
                         try self.emit(.{ .op = .par_map, .a = next, .b = cursor, .c = jobs, .span = iterable_span });
-                    } else try self.emit(.{ .op = .stream_next, .a = next, .b = cursor, .span = iterable_span });
+                    } else {
+                        // XSH blames the loop itself where one more producer is one too many.
+                        const loop = if (f.pipeline or taken) 0 else 1 + try self.span(f.clause orelse s.span);
+                        try self.emit(.{ .op = .stream_next, .a = next, .b = cursor, .c = loop, .span = iterable_span });
+                    }
                     const empty = try self.temp(.bool);
                     try self.emit(.{ .op = .is_null, .a = empty, .b = next });
                     const branch = self.here();

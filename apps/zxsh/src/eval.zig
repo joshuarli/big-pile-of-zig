@@ -27305,7 +27305,7 @@ const Machine = struct {
                         // A splice suspends the delegating producer while its child runs.
                         const delegated = inst.d == ir.stream_delegate_pull;
                         const machine_depth = frame.machine_depth + @intFromBool(!delegated);
-                        if (machine_depth > max_machine_depth) return self.machineDepthFailure(inst.span);
+                        if (machine_depth > max_machine_depth) return self.machineDepthFailure(if (inst.c != 0) inst.c - 1 else inst.span);
                         if (self.frames.items.len - 1 >= max_call_depth) return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = producer_state.function } });
                         const callee = self.p.functions[producer_state.function];
                         for (callee.requiredCaptures(self.p.captures)) |g| {
