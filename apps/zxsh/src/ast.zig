@@ -351,6 +351,8 @@ pub const Expr = struct {
     propagation_span: ?Span = null,
     guarded_method_span: ?Span = null,
     stage_spread_parameter: ?StageParameter = null,
+    /// Parentheses that a structured pipeline may keep: around the input of a
+    /// stage and around what a comprehension yields.
     grouped_stage_input: bool = false,
     shorthand_span: ?Span = null,
     wait_until: ?WaitUntilSugar = null,

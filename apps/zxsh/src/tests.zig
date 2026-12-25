@@ -9164,12 +9164,13 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
         "let out = run.bytes FOO= printenv FOO\n",
         "run PATH=bin LC_ALL=C true\n",
         "let argv = [\"echo\"]\nlet out = run.bytes @argv\n",
+        "let direct = [[7]].get(0)\nprint direct?[0]\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
     };
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
-        .{ .source = "let direct = [[7]].get(0)\nprint direct?[0]\n", .message = "`?` after a command is not supported by zxsh yet" },
+        .{ .source = "let direct = [[7]].get(0)\nprint ./direct?[0]\n", .message = "`?` after a command is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
@@ -33131,4 +33132,42 @@ test "the commands of a script start with default signals when the script starts
         try testing.expectEqualStrings(expected.items, output.stdout);
         try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
     }
+}
+
+test "`each` and `tee` take a value for each item in place of a block" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let k = 1
+        \\proc show(x: Int) { print $x }
+        \\proc even(x: Int) -> Result[Unit] {
+        \\  if x == 3 { fail "odd" }
+        \\  print f"even {x}"
+        \\}
+        \\[1, 2] |> each show(.)
+        \\[1, 2] |> each show(k + .)
+        \\let seen = [4] |> tee show(.) |> map . * 2 |> collect()
+        \\print (seen[0])
+        \\[[5], [6]] |> each show(.[0]) when k == 1
+        \\let first = try { [2, 3, 4] |> each even(.)? }
+        \\print (first is Err(_))
+        \\
+    , &.{});
+    try testing.expectEqualStrings("1\n2\n2\n3\n4\n8\n5\n6\neven 2\ntrue\n", ran.stdout);
+}
+
+test "a proc that is called in a condition ends what the condition says about a variable" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const start =
+        \\var r: Str? = "a"
+        \\proc clear() -> Bool {
+        \\  r = null
+        \\  true
+        \\}
+        \\
+    ;
+    try expectFirstCode(arena, start ++ "if r != null and clear() { print (r.upper()) }\n", "check.optional-method");
+    try expectFirstCode(arena, start ++ "if r != null and clear() {\n  let s: Str = r\n  print $s\n}\n", "check.type-mismatch");
 }

@@ -1411,7 +1411,7 @@ const Parser = struct {
             const rest = self.tok.tag == .dotdot;
             if (rest) {
                 self.advance();
-                _ = try self.expect(.dot, "`.`");
+                try self.lastSpreadDot();
             }
             const name = (try self.expect(.ident, "parameter name")).span;
             const ty = if (self.tok.tag == .colon) blk: {
@@ -1732,7 +1732,7 @@ const Parser = struct {
             const rest = self.tok.tag == .dotdot;
             if (rest) {
                 self.advance();
-                _ = try self.expect(.dot, "`.`");
+                try self.lastSpreadDot();
             }
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this parameter form");
             const pspan = self.tok.span;
@@ -2454,10 +2454,31 @@ const Parser = struct {
 
     const RetrySelector = struct { expr: ?*ast.Expr = null, facet: ?[]const u8 = null, facet_span: ?Span = null, reject: ?ast.RetrySelectorReject = null };
 
+    /// The third dot of a spread; `....` spreads the item `.`.
+    fn lastSpreadDot(self: *Parser) Error!void {
+        if (self.tok.tag != .dotdot) {
+            _ = try self.expect(.dot, "`.`");
+            return;
+        }
+        self.tok.tag = .dot;
+        self.tok.span.start += 1;
+    }
+
     fn parseRetrySelectorAtom(self: *Parser) Error!*ast.Expr {
         if (self.tok.tag == .string) return self.parsePrimary();
-        if (self.tok.tag != .ident) return self.parseExpr();
         const start = self.tok.span;
+        if (self.tok.tag == .dot) {
+            // `.Variant` of the error family that the attempt fails with.
+            var probe = self.lex;
+            const variant = probe.next();
+            if (variant.tag == .ident and variant.span.start == start.end) {
+                self.advance();
+                self.advance();
+                const span = start.join(variant.span);
+                return self.newExpr(span, .{ .variant = self.text(variant.span) });
+            }
+        }
+        if (self.tok.tag != .ident) return self.parseExpr();
         const name = self.text(start);
         self.advance();
         var value = try self.newExpr(start, .{ .name = name });
@@ -2504,7 +2525,7 @@ const Parser = struct {
             if (self.tok.tag == .lbrace) {
                 var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
                 const pattern = try self.parseBindingFields(&literals);
-                if (atom.kind != .field or literals.items.len != 0) return self.unsupported(on, "retry selection patterns");
+                if ((atom.kind != .field and atom.kind != .variant) or literals.items.len != 0) return self.unsupported(on, "retry selection patterns");
                 for (pattern.fields) |field| {
                     if (field.target != .name or field.target.name == null) return self.unsupported(field.span, "retry field patterns");
                     if (reject == null) reject = .{ .kind = .capture, .span = field.span };
@@ -2782,7 +2803,7 @@ const Parser = struct {
                 while (self.tok.tag == .pipe and error_literals.items.len == 0 and !inferred_head) {
                     self.advance();
                     self.skipNewlines();
-                    try self.parseFieldAlternative(&patterns, &alternative_fields, side != null);
+                    try self.parseFieldAlternative(&patterns, &alternative_fields, true);
                 }
             }
             if (self.isIdent("as")) {
@@ -2963,7 +2984,7 @@ const Parser = struct {
         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
         const first = self.tok.span;
         self.advance();
-        _ = try self.expect(.dot, "`.`");
+        try self.lastSpreadDot();
         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
         var family = first;
         var module: ?[]const u8 = null;
@@ -5574,7 +5595,7 @@ const Parser = struct {
 
     fn parseItemStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
         var probe = self.lex;
-        const operation: ast.PipelineStage = if (self.isIdent("map")) .map else if (self.isIdent("where")) .where else if (self.isIdent("any")) .any else if (self.isIdent("all")) .all else if (self.isIdent("flat")) blk: {
+        const operation: ast.PipelineStage = if (self.isIdent("map")) .map else if (self.isIdent("each")) .each else if (self.isIdent("tee")) .tee else if (self.isIdent("where")) .where else if (self.isIdent("any")) .any else if (self.isIdent("all")) .all else if (self.isIdent("flat")) blk: {
             const minus = probe.next();
             const suffix = probe.next();
             if (minus.tag != .minus or suffix.tag != .ident or minus.span.start != self.tok.span.end or suffix.span.start != minus.span.end or !std.mem.eql(u8, self.text(suffix.span), "map")) return null;
@@ -7260,7 +7281,7 @@ const Parser = struct {
             } else if (self.tok.tag == .dotdot) {
                 const start = self.tok.span;
                 self.advance();
-                _ = try self.expect(.dot, "`.`");
+                try self.lastSpreadDot();
                 const value = try self.parseExpr();
                 if (map_entries) |*entries| {
                     try entries.append(self.arena, .{ .spread = .{ .value = value, .span = start.join(value.span) } });
@@ -7399,10 +7420,12 @@ const Parser = struct {
     }
 
     fn parseListComprehension(self: *Parser, open: Span, item: *ast.Expr) Error!*ast.Expr {
+        if (item.kind == .paren) item.grouped_stage_input = true;
         return self.parseComprehension(open, item, .rbracket);
     }
 
     fn parseMapComprehension(self: *Parser, open: Span, key: *ast.Expr, value: *ast.Expr) Error!*ast.Expr {
+        if (value.kind == .paren) value.grouped_stage_input = true;
         const fields = try self.arena.dupe(ast.RecordField, &.{
             .{ .name = "key", .name_span = key.span, .value = key, .span = key.span },
             .{ .name = "value", .name_span = value.span, .value = value, .span = value.span },
@@ -8515,7 +8538,7 @@ const Parser = struct {
             if (self.tok.tag == .dotdot) {
                 const start = self.tok.span;
                 self.advance();
-                _ = try self.expect(.dot, "`.`");
+                try self.lastSpreadDot();
                 const operand = try self.parseExpr();
                 previous = operand.span;
                 try args.append(self.arena, try self.newExpr(start.join(operand.span), .{ .named_spread = operand }));
@@ -9025,6 +9048,11 @@ fn startsTypedArgument(t: []const u8, at: u32) bool {
             .dot => {
                 label = probe.next();
                 if (label.tag != .ident or label.span.start != next.span.end) return false;
+            },
+            // `a?` goes on with what is taken of its value.
+            .question => {
+                if (next.span.start != label.span.end or next.span.end == t.len or (t[next.span.end] != '[' and t[next.span.end] != '.')) return false;
+                label = next;
             },
             else => return false,
         }

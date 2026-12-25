@@ -33,6 +33,8 @@ pub const Diagnostic = struct {
     fix_edit: ?SourceEdit = null,
     fix_edits: []const SourceEdit = &.{},
     primary_marker: ?u8 = null,
+    /// Only the place is shown, without the source line.
+    unlabeled: bool = false,
     /// XSH reports a stage's diagnostics grouped by pass: lexing before
     /// parsing; module docs and cycles, constant preparation, grouping,
     /// purity, then everything else when checking. Within a phase they keep
@@ -75,7 +77,10 @@ pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Er
     try w.writeAll(@tagName(d.severity));
     if (d.code.len != 0) try w.print("[{s}]", .{d.code});
     try w.print(": {s}\n", .{d.message});
-    if (d.secondary.len == 0) {
+    if (d.unlabeled) {
+        const pos = source.position(d.span.start);
+        try w.print("  {s}:{d}:{d}\n", .{ source.pathAt(d.span.start), pos.line, pos.column });
+    } else if (d.secondary.len == 0) {
         try excerptWithMarker(w, source, d.span, d.label, d.primary_marker orelse if (d.severity == .warn) '-' else '^');
     } else {
         const pos = source.position(d.span.start);
@@ -117,7 +122,7 @@ pub fn renderJson(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Write
     try json.endArray();
     try json.objectField("helps");
     try json.beginArray();
-    if (d.help) |help| try json.write(help);
+    if (d.help) |help| try json.write(helpWithoutEdit(d, help));
     for (d.additional_help) |help| try json.write(help);
     try json.endArray();
     try json.objectField("fixes");
@@ -129,10 +134,18 @@ pub fn renderJson(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Write
     try w.writeByte('\n');
 }
 
+/// `help` without the replacement that the text form shows after it.
+fn helpWithoutEdit(d: Diagnostic, help: []const u8) []const u8 {
+    const edit = d.fix_edit orelse d.migration_edit orelse return help;
+    if (!std.mem.endsWith(u8, help, edit.replacement)) return help;
+    const message = help[0 .. help.len - edit.replacement.len];
+    return if (std.mem.endsWith(u8, message, " -> ")) message[0 .. message.len - " -> ".len] else help;
+}
+
 fn jsonFixEdit(json: *std.json.Stringify, source: Source, d: Diagnostic, edit: SourceEdit) std.Io.Writer.Error!void {
     const file = source.fileAt(edit.span.start);
     try json.beginObject();
-    try jsonField(json, "message", d.help orelse d.message);
+    try jsonField(json, "message", if (d.help) |help| helpWithoutEdit(d, help) else d.message);
     try jsonSpan(json, source, edit.span);
     try jsonField(json, "start_offset", edit.span.start - file.start);
     try jsonField(json, "end_offset", edit.span.end - file.start);
