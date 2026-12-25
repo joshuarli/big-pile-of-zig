@@ -631,7 +631,8 @@ fn connectAddress(
         .ip4 => posix.AF.INET,
         .ip6 => posix.AF.INET6,
     };
-    const raw = posix.system.socket(family, posix.SOCK.STREAM, posix.IPPROTO.TCP);
+    const marks_at_once = comptime builtin.os.tag == .linux;
+    const raw = posix.system.socket(family, posix.SOCK.STREAM | (if (marks_at_once) posix.SOCK.CLOEXEC else 0), posix.IPPROTO.TCP);
     switch (posix.errno(raw)) {
         .SUCCESS => {},
         .AFNOSUPPORT => return error.AddressFamilyUnsupported,
@@ -639,7 +640,7 @@ fn connectAddress(
     }
     const fd: posix.socket_t = @intCast(raw);
     errdefer _ = posix.system.close(fd);
-    try setCloexec(fd);
+    if (!marks_at_once) try setCloexec(fd);
     try setNonBlocking(fd, true);
     errdefer setNonBlocking(fd, false) catch {};
 

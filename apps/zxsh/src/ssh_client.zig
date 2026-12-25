@@ -3,6 +3,7 @@
 //! exchange, host trust and publickey authentication under XSH's deadlines.
 const std = @import("std");
 const builtin = @import("builtin");
+const process = @import("process");
 const ssh = @import("ssh");
 const host_ssh = @import("host_ssh.zig");
 const host_stat = @import("host_stat.zig");
@@ -370,9 +371,9 @@ fn openStream(driver: *Driver) (Stop || error{OutOfMemory})!std.c.fd_t {
 const Attempt = union(enum) { fd: std.c.fd_t, errno: std.posix.E, timed_out };
 
 fn connectOne(driver: *Driver, family: i32, address: *const std.c.sockaddr, length: std.c.socklen_t) (Stop || error{OutOfMemory})!Attempt {
-    const fd = std.c.socket(@intCast(family), std.c.SOCK.STREAM, std.c.IPPROTO.TCP);
-    if (fd < 0) return .{ .errno = std.posix.errno(fd) };
-    _ = std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC));
+    var fd: std.c.fd_t = undefined;
+    const created = process.descriptors.socket(@intCast(family), std.c.SOCK.STREAM, std.c.IPPROTO.TCP, &fd);
+    if (created != .SUCCESS) return .{ .errno = created };
     var keep = false;
     defer if (!keep) {
         _ = std.c.close(fd);

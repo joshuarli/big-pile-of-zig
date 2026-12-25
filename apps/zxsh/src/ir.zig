@@ -328,7 +328,8 @@ pub const Op = enum(u16) {
     test_temp,
     module_load,
     module_check,
-    /// a = result, b = handle, c = extra (contract, method, count, slots).
+    /// a = result, b = handle, c = extra (contract, method, count, slots),
+    /// d = `call_observe_result` as for `call`.
     module_call,
     module_value,
     module_get,
@@ -402,7 +403,8 @@ pub const Op = enum(u16) {
     list_place_get,
     /// d = list_set_extend for indexed List compound assignment, otherwise none.
     list_set,
-    /// a = dst (map), b = extra index (map, key, value). Changes the map in place when a is that
+    /// a = dst (map), b = extra index (map, key, value and further pairs of the two, set in that
+    /// order). Changes the map in place when a is that
     /// map's own slot and nothing else holds it, and copies it first otherwise. d = a global that
     /// holds the map as well and takes the result, or none. a must then be the map's slot and is
     /// left empty, so that a loop which rebinds a global keeps its map unshared.
@@ -444,6 +446,15 @@ pub const Op = enum(u16) {
     time_now,
     time_millis,
     retry_sleep,
+    /// a = dst (Bool), b = the pause (Duration) before the next attempt of a
+    /// `retry`: dst is false if a stop signal ended the `retry` in it.
+    retry_pause,
+    /// a = dst (Bool): in every round of a comprehension over characters or
+    /// bytes, whether it goes on. After a stop signal it ends with what it has.
+    round_goes_on,
+    /// a = a Status that XSH takes for one here, b = the message that says so,
+    /// `none` for a returned one. Fails if a signal ended its command.
+    require_status,
     /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters;
     /// fails on overflow
     inc,
@@ -488,6 +499,8 @@ pub const Op = enum(u16) {
     failure_message,
     failure_kind,
     stream_limit,
+    /// A deferred block's stream, or Result of one, that ended with the scope the block belongs to.
+    stream_end,
     stream_propagate,
     within_begin,
     /// For retry recovery, d = 1 preserves the attempt origin for an
@@ -576,7 +589,13 @@ pub const ErrorFacet = @import("types.zig").ErrorFacet;
 pub const frame_scope = 1;
 /// scope_leave.b transfers resources in slot d without catching cleanup failure in it.
 pub const scope_value = 1;
+/// ret.b: the statements of a body ended. XSH looks for a stop signal there, and
+/// not where a body gives a value.
+pub const body_end = 1;
+/// scope_leave.c: a `break`, `continue` or `return` leaves the scope. The value
+/// of a `return` that can be an error is in slot d.
 pub const scope_transfer = 1;
+pub const scope_return = 2;
 
 pub const RunFlags = packed struct(u32) {
     timeout: bool = false,
@@ -589,7 +608,12 @@ pub const RunFlags = packed struct(u32) {
     overlays: u8 = 0,
     redirect_order: u6 = 0,
     duplication: enum(u2) { none, stdin_from_stdin, stdout_from_stderr, invalid } = .none,
-    unused: u7 = 0,
+    /// On a program whose status is taken with `?`: its failure fails the script. On the first program
+    /// of a pipeline, any program's failure does.
+    propagates: bool = false,
+    /// The command has a `?`, which raises the end of a canceled wait and leaves a deferred action.
+    tried: bool = false,
+    unused: u5 = 0,
 
     pub const Redirect = enum(u2) { none, file, append, bytes };
     pub const Stream = enum(u2) { none, stdin, stdout, stderr };
@@ -683,6 +707,12 @@ pub const schema_unwrapped: u32 = 0;
 pub const schema_call_argument: u32 = 1;
 
 pub const list_set_extend: u32 = 0;
+
+/// `c` of a jump to the next instruction, where XSH looks for a stop signal: at
+/// the end of a block that has no scope of its own, and in a list pipeline.
+pub const block_end: u32 = 1;
+/// `c` of the jump back in a comprehension. XSH looks for no stop signal there.
+pub const comprehension_round: u32 = 2;
 
 pub const Inst = struct {
     op: Op,

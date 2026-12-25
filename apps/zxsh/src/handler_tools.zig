@@ -1,13 +1,12 @@
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
-const handler_format = @import("handler_format.zig");
 const xsht_format = @import("xsht_format.zig");
 const xsht_lint = @import("xsht_lint.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
 const diag = zxsh.diag;
-const unsupported_format: Result = .{ .unsupported = "formatting outside the supported guard error-handler layout" };
+const unsupported_format: Result = .{ .unsupported = "formatting this syntax is not supported by zxsh yet" };
 
-pub const Command = enum { lint_fix, lint_fix_import, fmt };
+pub const Command = enum { lint_fix, lint_fix_import };
 
 pub const Exit = enum(u8) { ok = 0, findings = 1, rejected = 2, write_failed = 4 };
 
@@ -162,7 +161,7 @@ pub const LintReport = struct {
     notes: usize = 0,
 };
 
-pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: Command, path: []const u8) !Result {
+fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: Command, path: []const u8) !Result {
     var report: LintReport = .{};
     return runWithDiagnostics(arena, io, env, err, command, path, &report);
 }
@@ -178,19 +177,6 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
         try err.print("xsht: failed to read '{s}': {s}\n", .{ path, @errorName(cause) });
         return .{ .status = .rejected };
     };
-    if (command == .fmt) {
-        if (!std.unicode.utf8ValidateSlice(original)) return unsupported_format;
-        const source = try zxsh.Source.init(arena, path, original);
-        const edits = try zxsh.parser.handlerHeaderEdits(arena, source);
-        if (edits.len == 0) return unsupported_format;
-        const formatted = (try applyEdits(arena, original, edits)) orelse return unsupported_format;
-        const formatted_source = try zxsh.Source.init(arena, path, formatted);
-        if (!try handler_format.isCanonical(arena, formatted_source)) return unsupported_format;
-        if (!try usesDefaultFormat(arena, io, cwd, path)) return unsupported_format;
-        const checked = try zxsh.prepareScript(arena, io, env, path, formatted, .check);
-        if (checked != .prepared or checked.prepared != .program) return unsupported_format;
-        return install(arena, io, cwd, err, path, original, formatted);
-    }
     var analysis: zxsh.Analysis = undefined;
     const input = (try prepareForFix(arena, io, env, err, path, original, &analysis)) orelse return .{ .status = .rejected };
     const prepared = input.prepared;
@@ -342,31 +328,6 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     return .{ .status = .rejected };
 }
 
-fn usesDefaultFormat(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, path: []const u8) error{OutOfMemory}!bool {
-    const absolute = cwd.realPathFileAlloc(io, path, arena) catch |cause| switch (cause) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return false,
-    };
-    const working_directory = std.process.currentPathAlloc(io, arena) catch |cause| switch (cause) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return false,
-    };
-    const written = try std.fs.path.resolve(arena, &.{ working_directory, path });
-    for ([_][]const u8{ written, absolute }) |candidate| {
-        var current = std.fs.path.dirname(candidate);
-        while (current) |directory| {
-            const config = try std.fs.path.join(arena, &.{ directory, "xsht-config.ini" });
-            if (cwd.statFile(io, config, .{})) |_| {
-                return false;
-            } else |cause| {
-                if (cause != error.FileNotFound) return false;
-            }
-            current = std.fs.path.dirname(directory);
-        }
-    }
-    return true;
-}
-
 pub fn install(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, err: *std.Io.Writer, path: []const u8, original: []const u8, rewritten: []const u8) !Result {
     if (std.mem.eql(u8, original, rewritten)) return .{ .status = .ok };
     replaceFile(arena, io, cwd, path, original, rewritten) catch |cause| {
@@ -386,11 +347,31 @@ fn prepareAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process
     };
 }
 
-pub fn removeParens(arena: std.mem.Allocator, edits: *std.ArrayList(zxsh.diag.SourceEdit), span: @import("source.zig").Span) !void {
+/// Drops the parentheses at the ends of `span` and the blanks inside them, which
+/// would otherwise end a statement at a line break or join two words.
+pub fn removeParens(arena: std.mem.Allocator, edits: *std.ArrayList(zxsh.diag.SourceEdit), text: []const u8, span: @import("source.zig").Span) !void {
+    var first = span.start + 1;
+    while (first + 1 < span.end and std.ascii.isWhitespace(text[first])) first += 1;
+    var last = span.end - 1;
+    // A comment needs the line break after it.
+    if (std.mem.indexOfScalar(u8, text[first..last], '#') == null) {
+        while (last > first and std.ascii.isWhitespace(text[last - 1])) last -= 1;
+    }
+    const joins = span.start > 0 and isWord(text[span.start - 1]) and isWord(text[first]);
+    // What follows on the same line stays a word of its own: `(r)in [1]`, `(c)-1`.
+    const next: u8 = if (span.end < text.len) text[span.end] else '\n';
+    const parts = if (last < span.end - 1)
+        !std.ascii.isWhitespace(next) and std.mem.indexOfScalar(u8, ")]},;.?[(", next) == null
+    else
+        isWord(text[last - 1]) and (isWord(next) or next == '-');
     try edits.appendSlice(arena, &.{
-        .{ .span = .{ .start = span.start, .end = span.start + 1 }, .replacement = "" },
-        .{ .span = .{ .start = span.end - 1, .end = span.end }, .replacement = "" },
+        .{ .span = .{ .start = span.start, .end = first }, .replacement = if (joins) " " else "" },
+        .{ .span = .{ .start = last, .end = span.end }, .replacement = if (parts) " " else "" },
     });
+}
+
+fn isWord(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_';
 }
 
 pub fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8) !?[]const u8 {
@@ -411,7 +392,7 @@ pub fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const 
                             try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
                             return null;
                         }
-                        try removeParens(arena, &removals, diagnostic.span);
+                        try removeParens(arena, &removals, candidate, diagnostic.span);
                     }
                     if (removals.items.len == 0) return null;
                     candidate = (try applyEdits(arena, candidate, removals.items)) orelse return null;

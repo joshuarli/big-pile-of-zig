@@ -104,8 +104,10 @@ the imported files. `zxsht lint FILE...` and
 `zxsht lint --only lint.dead-code FILE...` also reports unreachable statements:
 one finding for each statement sequence, at its first statement after one that
 cannot complete, including a `match` whose arms all exit. It exits 1 when it reports a warning and 2 when preparation rejects a file.
-`zxsht fmt [--check] [FILE...]` handles simple bindings and assertions, and
-explicit-file formatting also handles canonical guard error-handler layouts.
+`zxsht fmt [--check] [FILE...]` writes the layout of XSH's own formatter, from
+the source text and not from the checked program. It leaves a file alone when
+the file does not pass `zxsht check`, or when the new text is not the same
+program, would not pass the check or would change again when formatted.
 `--check` lists files that need formatting. Formatting discovers scripts
 under directories and applies their nearest `[format]` settings.
 

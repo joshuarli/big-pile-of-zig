@@ -78,6 +78,111 @@ test "concurrent spawns leave each thread's signal mask as it was" {
     try testing.expect(!termBlocked());
 }
 
+test "a child blocks what its thread blocks, or no signal when asked" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var blocked = std.posix.sigemptyset();
+    std.posix.sigaddset(&blocked, .USR2);
+    var previous: std.posix.sigset_t = undefined;
+    std.posix.sigprocmask(std.posix.SIG.BLOCK, &blocked, &previous);
+    defer std.posix.sigprocmask(std.posix.SIG.SETMASK, &previous, null);
+    for ([_]bool{ false, true }, [_][]const u8{ "SigBlk:\t0000000000000800\n", "SigBlk:\t0000000000000000\n" }) |clear, mask| {
+        var child = try process.Child.spawn(testing.allocator, testing.io, .{
+            .argv = &.{ "grep", "SigBlk", "/proc/self/status" },
+            .stdin = .ignore,
+            .clear_signal_mask = clear,
+        });
+        defer child.deinit(testing.io);
+        var output = try child.output(testing.allocator, testing.io, .{});
+        defer output.deinit(testing.allocator);
+        try testing.expectEqualStrings(mask, output.stdout);
+    }
+}
+
+/// Starts a command just as another thread has opened a descriptor, and keeps it running.
+const Neighbor = struct {
+    const wait_ms = 300; // on macOS the thread in the gap holds the fork back, and has to go on
+
+    threadlocal var opens: ?usize = null;
+    var gap: std.atomic.Value(bool) = .init(false);
+    var started: std.atomic.Value(bool) = .init(false);
+    var at: usize = 0;
+
+    fn inGap() void {
+        const count = opens orelse return;
+        opens = count + 1;
+        if (count != at) return;
+        gap.store(true, .release);
+        _ = reached(&started, wait_ms);
+    }
+
+    fn reached(flag: *const std.atomic.Value(bool), limit_ms: usize) bool {
+        for (0..limit_ms) |_| {
+            if (flag.load(.acquire)) return true;
+            testing.io.sleep(.fromMilliseconds(1), .awake) catch return false;
+        }
+        return flag.load(.acquire);
+    }
+};
+
+const InGap = struct {
+    done: std.atomic.Value(bool) = .init(false),
+    result: anyerror!void = {},
+
+    /// Echoes its input through a command: the start, the end of the input and that of the output each wait for a pipe.
+    fn run(self: *InGap) void {
+        defer self.done.store(true, .release);
+        Neighbor.opens = 0;
+        self.result = echo();
+    }
+
+    fn echo() !void {
+        var child = try process.Child.spawn(testing.allocator, testing.io, .{ .argv = &.{"/bin/cat"}, .stdin = .pipe });
+        defer child.deinit(testing.io);
+        var output = try child.exchange(testing.allocator, testing.io, "echo", .{});
+        defer output.deinit(testing.allocator);
+        try testing.expectEqualStrings("echo", output.stdout);
+    }
+};
+
+test "a command that another thread starts meanwhile holds no pipe open" {
+    process.descriptors.in_gap = &Neighbor.inGap;
+    defer process.descriptors.in_gap = null;
+    for (0..4) |at| { // the pipes of standard input, output and error, and the one that tells whether the exec failed
+        Neighbor.at = at;
+        Neighbor.gap.store(false, .release);
+        Neighbor.started.store(false, .release);
+        var state: InGap = .{};
+        const thread = try std.Thread.spawn(.{}, InGap.run, .{&state});
+        const met = Neighbor.reached(&Neighbor.gap, 5000);
+        var neighbor = try process.Child.spawn(testing.allocator, testing.io, .{ .argv = &.{ "/bin/sleep", "60" } });
+        Neighbor.started.store(true, .release);
+        const done = Neighbor.reached(&state.done, 5000);
+        neighbor.deinit(testing.io); // ends what the other thread waits for
+        thread.join();
+        try testing.expect(met);
+        try testing.expect(done);
+        try state.result;
+    }
+}
+
+test "a new pipe, socket and socket pair are close-on-exec" {
+    var ends: [2]c.fd_t = undefined;
+    try testing.expectEqual(.SUCCESS, process.descriptors.pipe(&ends));
+    try expectMarked(&ends);
+    try testing.expectEqual(.SUCCESS, process.descriptors.socketPair(c.AF.UNIX, c.SOCK.STREAM, 0, &ends));
+    try expectMarked(&ends);
+    try testing.expectEqual(.SUCCESS, process.descriptors.socket(c.AF.UNIX, c.SOCK.STREAM, 0, &ends[0]));
+    try expectMarked(ends[0..1]);
+}
+
+fn expectMarked(fds: []const c.fd_t) !void {
+    for (fds) |fd| {
+        const flags = c.fcntl(fd, c.F.GETFD);
+        _ = c.close(fd);
+        try testing.expect(flags >= 0 and flags & c.FD_CLOEXEC != 0);
+    }
+}
+
 test "released pid retains its exit status for the caller" {
     var child = try process.Child.spawn(testing.allocator, testing.io, .{
         .argv = &.{ "/bin/sh", "-c", "exit 23" },
@@ -426,6 +531,84 @@ test "a wait checkpoint can signal the child it awaits" {
     const term = (try child.waitChecking(io, timeout(5000), relay.checkpoint())).?;
     try testing.expectEqual(@as(u8, @intFromEnum(std.posix.SIG.TERM)), term.signal);
     try testing.expect(relay.calls >= 1);
+}
+
+/// A signal that comes right after the checkpoint has looked for one.
+const LateSignal = struct {
+    pipes: [2][2]std.posix.fd_t,
+    calls: usize = 0,
+    seen: usize = 0,
+
+    fn init() !LateSignal {
+        var self: LateSignal = .{ .pipes = undefined };
+        for (&self.pipes) |*pipe| if (std.c.pipe(pipe) != 0) return error.PipeFailed;
+        return self;
+    }
+
+    fn deinit(self: *LateSignal) void {
+        for (self.pipes) |pipe| for (pipe) |fd| {
+            _ = std.c.close(fd);
+        };
+        self.* = undefined;
+    }
+
+    fn checkpoint(self: *LateSignal) process.Checkpoint {
+        return .{ .context = self, .run = run, .wake = wake };
+    }
+
+    fn wake(context: *anyopaque) ?std.posix.fd_t {
+        const self: *LateSignal = @ptrCast(@alignCast(context));
+        return self.pipes[self.seen][0];
+    }
+
+    fn run(context: *anyopaque, _: *process.Status) void {
+        const self: *LateSignal = @ptrCast(@alignCast(context));
+        self.calls += 1;
+        if (self.calls != 1) return;
+        _ = std.c.write(self.pipes[0][1], "!", 1);
+        self.seen = 1;
+    }
+};
+
+test "a wait looks again for what came after its checkpoint, also when the child has ended" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "exit 0" },
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    // The end of its output shows that it has ended, or is about to.
+    var byte: [1]u8 = undefined;
+    while (std.c.read(child.stdout.?.handle, &byte, 1) > 0) {}
+    var late: LateSignal = try .init();
+    defer late.deinit();
+    const term = (try child.waitChecking(io, timeout(5000), late.checkpoint())).?;
+    try testing.expectEqual(@as(u8, 0), term.exited);
+    try testing.expect(late.calls >= 2);
+}
+
+test "what can be read ends a wait before its time, and no term is lost" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "exec sleep 600" },
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    var pipe: [2]std.posix.fd_t = undefined;
+    if (std.c.pipe(&pipe) != 0) return error.PipeFailed;
+    defer for (pipe) |fd| {
+        _ = std.c.close(fd);
+    };
+    _ = std.c.write(pipe[1], "!", 1);
+    // Without a time limit this returns only because of the pipe.
+    try testing.expect(try child.status.waitWoken(io, .none, pipe[0]) == null);
+    _ = child.signalGroup(@intFromEnum(std.posix.SIG.KILL));
+    try testing.expect(try child.status.waitWoken(io, .none, pipe[0]) == null);
+    const term = (try child.wait(io, timeout(5000))).?;
+    try testing.expectEqual(@as(u8, @intFromEnum(std.posix.SIG.KILL)), term.signal);
+    try testing.expect(child.status.tryWaitWoken(pipe[0]) == null);
+    try testing.expect(child.status.tryWaitWoken(null) != null);
 }
 
 test "a capture checkpoint can signal the child it collects" {

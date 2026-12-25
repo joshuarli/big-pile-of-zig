@@ -766,7 +766,7 @@ const PipelineRequirementSite = union(enum) {
 const CollectYield = enum { item, delegation };
 
 const ConversionRequirement = struct {
-    kind: enum { command_word, command_input, path_operand, write_data, write_atomic_data, map_key, socket_address, optional_socket_address, process_which },
+    kind: enum { command_word, command_input, path_operand, write_data, write_atomic_data, root_write_atomic_data, map_key, socket_address, optional_socket_address, process_which },
     value: Type,
     span: Span,
 };
@@ -1073,6 +1073,8 @@ pub const Facts = struct {
     stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     any_stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     stream_values: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
+    /// The locals visible in each deferred block that hold a stream which has ended by then.
+    ended_streams: std.AutoHashMapUnmanaged(*const ast.Block, []const EndedStream) = .empty,
     bound_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, BoundStream) = .empty,
     expression_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     bound_stream_collections: std.AutoHashMapUnmanaged(u32, BoundStream) = .empty,
@@ -1267,6 +1269,13 @@ pub const DelegatedStream = union(enum) {
     /// A stream that the delegated expression itself opens.
     opened: struct { cursor: Type, next: Type },
 };
+/// A stream made in the scope at `scope`. Once it may have been handed to another scope, which then
+/// owns it, only the evaluator knows whether it has ended.
+pub const OwnedStream = struct { scope: usize, handed: bool = false };
+
+/// `named` is whether the deferred block mentions the local.
+pub const EndedStream = struct { slot: u32, stream: *const OwnedStream, named: bool = false };
+
 pub const BoundStream = struct { slot: u32, cursor: Type, next: Type };
 
 pub const BindingField = struct {
@@ -1421,6 +1430,9 @@ const Binding = struct {
     computed_record: bool = false,
     entry_stream: bool = false,
     queue: bool = false,
+    /// The scope that owns the stream a `let` names. A deferred block of that scope runs after the
+    /// stream has ended.
+    owned_stream: ?*OwnedStream = null,
     stream_may_fail: bool = false,
     /// The failure is of the child or the file system it reads, which needs no
     /// `error` effect.
@@ -1647,6 +1659,8 @@ const Context = struct {
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
     statement_root: ?u32 = null,
+    /// The body of a `match` statement's arm, which reads `{` as its block.
+    statement_arm: ?u32 = null,
     authored_error: ?struct { success: Type, payload: Type, span: Span } = null,
     result_branch: ?struct { expression: u32, span: Span } = null,
     result_match_subject: ?u32 = null,
@@ -1839,6 +1853,12 @@ const Checker = struct {
     aggregate_initializer: ?*const ast.Expr = null,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
     entry_operands: std.ArrayList(u32) = .empty,
+    /// The scope of each deferred block being checked, outermost first.
+    defer_scopes: std.ArrayList(usize) = .empty,
+    deferred_streams: []EndedStream = &.{},
+    /// Set while checking a value that may take a stream along: one that is stored in a variable
+    /// (`all`), or a new one made with a Result (`results`).
+    handing_streams: enum { none, results, all } = .none,
     collection_method_without_contract: bool = false,
     /// A generic call argument nests deeper than Rust XSH's IR verifier
     /// traces; reported when the program has no other error, as Rust
@@ -4851,8 +4871,69 @@ const Checker = struct {
         return null;
     }
 
+    /// Whether a value of this type is a stream, or a Result of one.
+    fn holdsStream(self: *Checker, ty: Type) bool {
+        const view = self.facts.table.view();
+        return switch (view.desc(ty)) {
+            .stream => true,
+            .result => |item| view.desc(item) == .stream,
+            .typed_result => |result| view.desc(result.item) == .stream,
+            else => false,
+        };
+    }
+
+    /// Records which scope owns the stream that a `let` named, as the last binding of the innermost
+    /// scope.
+    fn ownBoundStream(self: *Checker, name: []const u8, initializer: *const ast.Expr) error{OutOfMemory}!void {
+        const index = self.scopes.items.len - 1;
+        const scope = self.scopes.items[index].items;
+        if (scope.len == 0) return;
+        const binding = &scope[scope.len - 1];
+        if (!std.mem.eql(u8, binding.name, name) or binding.ref != .local or !self.holdsStream(binding.ty)) return;
+        binding.owned_stream = try self.ownedStream(initializer, index);
+    }
+
+    /// The stream an initializer in the scope `made` gives, or null when a caller owns it or that
+    /// can't be told.
+    fn ownedStream(self: *Checker, initializer: *const ast.Expr, made: usize) error{OutOfMemory}!?*OwnedStream {
+        const value = streamCarrier(initializer);
+        const own = switch (value.kind) {
+            .name => |name| return if (self.bindingInScope(name)) |source| source.owned_stream else null,
+            .run_stream => true,
+            .call => |call| self.namedStreamProducer(value) != null or self.builtinRange(call.callee),
+            .method => self.namedStreamProducer(value) != null or self.hostStreamCall(value) != null or switch (self.facts.builtins[value.id]) {
+                .path_stream_lines, .path_stream_bytes, .list_to_queue => true,
+                else => false,
+            },
+            else => false,
+        };
+        if (!own) return null;
+        const stream = try self.arena.create(OwnedStream);
+        stream.* = .{ .scope = made };
+        return stream;
+    }
+
+    /// The expression whose stream `value` passes on: `r` in `r?`, `try r` and `r.context("x")?`.
+    fn streamCarrier(value: *const ast.Expr) *const ast.Expr {
+        const inner = unparen(value);
+        return switch (inner.kind) {
+            .@"try" => |operand| streamCarrier(operand),
+            .recovery => |block| if (block.stmts.len == 1 and block.stmts[0].kind == .expr) streamCarrier(block.stmts[0].kind.expr) else inner,
+            .method => |method| if (std.mem.eql(u8, method.name, "context")) streamCarrier(method.receiver) else inner,
+            else => inner,
+        };
+    }
+
     fn lookup(self: *Checker, name: []const u8) ?Binding {
-        if (self.bindingInScope(name)) |binding| return binding;
+        if (self.bindingInScope(name)) |binding| {
+            if (binding.owned_stream) |owned| {
+                for (self.deferred_streams) |*stream| {
+                    if (stream.slot == binding.ref.local) stream.named = true;
+                }
+                if (self.handing_streams == .all or (self.handing_streams == .results and self.facts.table.desc(binding.ty) != .stream)) owned.handed = true;
+            }
+            return binding;
+        }
         if (self.forward_missing) |missing| if (self.pendingGlobal(name)) { missing.* = true; };
         return null;
     }
@@ -8723,7 +8804,13 @@ const Checker = struct {
                     try self.mismatch(unparen(e).span, .unit, ty);
                 } else try self.statementValue(e, ty, stmt.spelling);
             },
-            .let => try self.checkLet(stmt),
+            .let => |binding| {
+                const handing = self.handing_streams;
+                if (streamCarrier(binding.value).kind != .name) self.handing_streams = .results;
+                defer self.handing_streams = handing;
+                try self.checkLet(stmt);
+                if (binding.name) |name| try self.ownBoundStream(name, binding.value);
+            },
             .env_assign => |a| {
                 const at = self.terminatedStatementSpan(stmt.span);
                 try self.requireEffect(.env, at, "environment assignment requires the `env` effect");
@@ -8756,7 +8843,12 @@ const Checker = struct {
                     try self.err("check.env-value", message, a.value.span, message);
                 }
             },
-            .assign => try self.checkAssignment(stmt),
+            .assign => {
+                const handing = self.handing_streams;
+                self.handing_streams = .all;
+                defer self.handing_streams = handing;
+                try self.checkAssignment(stmt);
+            },
             .command => |cmd| {
                 try self.checkCommand(stmt.span, cmd, .statement);
                 if (cmd.try_operand != null and cmd.kind != .run) try self.rejectTryOnPlainValue(stmt.span, .unit, null, false);
@@ -8764,9 +8856,6 @@ const Checker = struct {
             .deferred => |cleanup| {
                 const block = cleanup.body;
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
-                if (self.ctx.in_recovery and deferredBlockContainsAssertion(block)) {
-                    return self.unsupported(stmt.span, "an assertion in a deferred action inside a try block");
-                }
                 if (block.deferred_call == .implicit and block.stmts[0].kind.expr.kind == .call) {
                     const call = block.stmts[0].kind.expr.kind.call;
                     const unit_default_call = if (self.ctx.in_default) if (self.callableTarget(call.callee)) |target| blk: {
@@ -8783,6 +8872,17 @@ const Checker = struct {
                 const saved = self.ctx.in_defer;
                 self.ctx.in_defer = true;
                 defer self.ctx.in_defer = saved;
+                try self.defer_scopes.append(self.arena, self.scopes.items.len - 1);
+                defer _ = self.defer_scopes.pop();
+                var ended: std.ArrayList(EndedStream) = .empty;
+                for (self.scopes.items) |scope| for (scope.items) |binding| {
+                    const owned = binding.owned_stream orelse continue;
+                    if (std.mem.indexOfScalar(usize, self.defer_scopes.items, owned.scope) != null) try ended.append(self.arena, .{ .slot = binding.ref.local, .stream = owned });
+                };
+                const saved_streams = self.deferred_streams;
+                self.deferred_streams = ended.items;
+                defer self.deferred_streams = saved_streams;
+                try self.facts.ended_streams.put(self.arena, block, ended.items);
                 const saved_loops = self.ctx.loops;
                 self.ctx.loops = 0;
                 defer self.ctx.loops = saved_loops;
@@ -8952,6 +9052,10 @@ const Checker = struct {
                     const function = if (self.ctx.func) |index| self.facts.funcs[index].decl else return self.unsupported(stmt.span, "a return in this parameter default");
                     if (function.ret == null or self.facts.table.isOpen(self.ctx.ret) or function.exported or function.cli or (function.kind != .pure and function.kind != .proc)) return self.unsupported(stmt.span, "a return in this parameter default");
                 }
+                if (value) |v| if (self.ctx.func) |index| if (self.facts.funcs[index].decl.kind == .stream) {
+                    const message = "stream producer return cannot include a value";
+                    try self.err("check.stream-return", message, v.span, message);
+                };
                 if (self.ctx.kind == .entry) {
                     try self.err(
                         "check.return-outside-callable",
@@ -10166,6 +10270,14 @@ const Checker = struct {
         const first = if (first_diverges and !second_diverges) arm_types[1] else arm_types[0];
         const second = if (second_diverges and !first_diverges) arm_types[0] else arm_types[1];
         const second_span = match.arms[1].value.span;
+        if (first_diverges and second_diverges) if (expected) |ty| {
+            // Neither arm gives a value, so the match has whatever type is asked of it.
+            for (match.arms) |arm| {
+                self.facts.types[arm.value.id] = ty;
+                try self.facts.diverging_match_arms.put(self.arena, arm.value.id, {});
+            }
+            return ty;
+        };
         if (first == .poison or second == .poison) return .poison;
         if (first_diverges != second_diverges) {
             const arm = (if (first_diverges) match.arms[0] else match.arms[1]).value;
@@ -10248,10 +10360,6 @@ const Checker = struct {
         const call = unparen(value);
         if (call.kind != .call or call.kind.call.named.len != 0 or !std.mem.eql(u8, call.kind.call.callee, callee)) return null;
         return call;
-    }
-
-    fn divergingArm(value: *const ast.Expr) bool {
-        return value.kind == .block and diverges(value.kind.block);
     }
 
     fn nonExhaustiveValueMatch(self: *Checker, expression: *const ast.Expr, subject: Span) error{OutOfMemory}!Type {
@@ -10988,6 +11096,9 @@ const Checker = struct {
             const value = unparen(arm.value);
             const empty_list = value.kind == .list and value.kind.list.len == 0;
             const arm_expected = expected orelse if (empty_list and joined != null and self.facts.table.desc(joined.?) == .list) joined else null;
+            const saved_arm = self.ctx.statement_arm;
+            defer self.ctx.statement_arm = saved_arm;
+            if (statement or self.ctx.statement_root == expression.id) self.ctx.statement_arm = arm.value.id;
             const actual = try self.checkMatchArm(arm.value, arm_expected, success, statement);
             if (expected != null or statement or actual == .poison) continue;
             const prior = joined orelse {
@@ -16224,6 +16335,33 @@ const Checker = struct {
         return self.openPipelineInput(source, try self.checkExpr(source));
     }
 
+    /// Whether a key is the item itself or a field in it, which can't fail or act.
+    fn fieldKey(key: ast.KeyCallback) bool {
+        if (key.body.stmts.len != 1 or key.body.stmts[0].kind != .expr) return false;
+        var value = unparen(key.body.stmts[0].kind.expr);
+        while (value.kind == .field and value.kind.field.access == .direct) value = unparen(value.kind.field.target);
+        return value.kind == .name and std.mem.eql(u8, value.kind.name, key.binding);
+    }
+
+    /// `checkPipelineSource` for a stage that reads its whole input before anything else happens, so
+    /// that a saved stream may be collected for it.
+    fn checkWholePipelineSource(self: *Checker, source: *const ast.Expr) error{OutOfMemory}!Type {
+        const inner = unparen(source);
+        if (inner.kind == .name) if (self.lookup(inner.kind.name)) |binding| if (try self.boundStream(binding)) |stream| {
+            if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(source, "collecting a stream inside a recovery");
+            const may_fail = self.boundStreamMayFail(binding);
+            if (try self.rejectTypedStreamCollection(may_fail)) return .poison;
+            if (try self.noteStreamPullFailure(source.span, may_fail)) return .poison;
+            try self.redundantParens(source, .none);
+            const list = (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse return .poison;
+            try self.facts.bound_stream_collections.put(self.arena, inner.id, stream);
+            self.facts.types[inner.id] = list;
+            self.facts.types[source.id] = list;
+            return list;
+        };
+        return self.checkPipelineSource(source);
+    }
+
     fn openPipelineInput(self: *Checker, source: *const ast.Expr, ty: Type) error{OutOfMemory}!Type {
         const view = self.facts.table.view();
         const descriptor = view.desc(ty);
@@ -16367,7 +16505,7 @@ const Checker = struct {
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             return self.facts.table.result(self.arena, item);
         }
-        const source = try self.checkPipelineSource(aggregate.source);
+        const source = try self.checkWholePipelineSource(aggregate.source);
         if (source == .poison) return .poison;
         const item = if (self.isList(source))
             self.itemOf(source)
@@ -16424,7 +16562,7 @@ const Checker = struct {
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             return .int;
         }
-        const source = try self.checkPipelineSource(sum.source);
+        const source = try self.checkWholePipelineSource(sum.source);
         if (source == .poison) return .poison;
         if (self.facts.table.desc(source) == .set) _ = try self.listOf(self.facts.table.desc(source).set);
         const list_item = self.facts.table.view().sumItem(source);
@@ -17144,7 +17282,12 @@ const Checker = struct {
             if (sort.key == null or stream.limit != null) stream.collected_list = collected;
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             break :blk collected;
-        } else try self.checkPipelineSource(sort.source);
+        } else if (sort.key == null or fieldKey(sort.key.?))
+            try self.checkWholePipelineSource(sort.source)
+        else
+            // Rust XSH takes a key from each item as it arrives, so a key that ends the program
+            // leaves the rest of the stream unread.
+            try self.checkPipelineSource(sort.source);
         if (list == .poison) return .poison;
         var collected = list;
         if (try self.hostStreamItem(sort.source, list)) |item| {
@@ -17160,6 +17303,13 @@ const Checker = struct {
             if (!plainValueCallback(callback.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             const keyed = try self.checkKeyCallback(callback, item);
             if (keyed.ty == .poison or !try self.requirePipelineKey(.sort, keyed.ty, sort.stage)) return .poison;
+            if (self.facts.bound_stream_collections.contains(unparen(sort.source).id)) {
+                var value = unparen(callback.body.stmts[0].kind.expr);
+                while (value.kind == .field) {
+                    value = unparen(value.kind.field.target);
+                    if (self.facts.table.desc(self.facts.types[value.id]) != .record) return self.unsupportedTypeExpr(expression, "sorting a saved stream by this key");
+                }
+            }
             const keys = (try self.listOf(keyed.ty)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
             try self.facts.key_stages.put(self.arena, expression.id, .{ .item = keyed.local, .keys = keys });
         } else if (!try self.requirePipelineKey(.sort, item, sort.stage)) return .poison;
@@ -18611,6 +18761,9 @@ const Checker = struct {
             if (try self.shapeItemType(m.receiver, e) == .poison) return .poison;
             return .int;
         }
+        if (m.pipeline_count) if (unparen(m.receiver).kind == .name) if (self.lookup(unparen(m.receiver).kind.name)) |binding| if (try self.boundStream(binding) != null) {
+            return if (try self.checkWholePipelineSource(m.receiver) == .poison) .poison else .int;
+        };
         if (std.mem.eql(u8, m.name, "collect") and m.args.len == 0 and m.named.len == 0) {
             const receiver = unparen(m.receiver);
             if (receiver.kind == .call and self.builtinRange(receiver.kind.call.callee)) {
@@ -19459,6 +19612,9 @@ const Checker = struct {
         if (!propagated and m.args.len == 1 and std.mem.eql(u8, m.name, "push") and receiver_expr.kind == .name) {
             if (self.lookup(receiver_expr.kind.name)) |binding| if (try self.boundStream(binding)) |stream| {
                 _ = try self.checkOperandExpected(m.receiver, stream.cursor);
+                const handing = self.handing_streams;
+                self.handing_streams = .all;
+                defer self.handing_streams = handing;
                 try self.checkConvertedArgument(m.args[0], self.facts.table.desc(stream.cursor).stream, .expression);
                 self.facts.builtins[e.id] = .stream_push;
                 return .unit;
@@ -21828,7 +21984,14 @@ const Checker = struct {
             const actual = self.facts.types[operand.id];
             if (actual == .poison or host.Arg.text_or_bytes.matches(view, actual)) continue;
             if (call != .root_write) {
-                if (self.facts.table.isOpen(actual)) try self.unsupported(operand.span, "an inferred operand here") else try self.mismatch(operand.span, .str, actual);
+                // A function can leave the type of the data to its calls. With a
+                // `durability:`, XSH cannot compile it either.
+                const durable = for (named) |argument| {
+                    if (std.mem.eql(u8, argument.name, "durability")) break true;
+                } else false;
+                if (call == .root_write_atomic and !durable and self.ctx.func != null and self.facts.table.isOpen(actual)) {
+                    try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .conversion = .{ .kind = .root_write_atomic_data, .value = actual, .span = operand.span } });
+                } else if (self.facts.table.isOpen(actual)) try self.unsupported(operand.span, "an inferred operand here") else try self.mismatch(operand.span, .str, actual);
                 continue;
             }
             const message = "no registered method matches this body contract";
@@ -23767,7 +23930,7 @@ const Checker = struct {
             }
         }
         if (self.ctx.in_recovery) {
-            if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or inner.kind == .retry_delays or inner.kind == .retry_backoff or inner.kind == .within_scope or operand.kind == .@"try" or operand.kind == .recovery) {
+            if (operand.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or inner.kind == .retry_delays or inner.kind == .retry_backoff or inner.kind == .within_scope or operand.kind == .@"try" or operand.kind == .recovery) {
                 const constructor_context = if (expected) |item| if (isErrorConstructor(inner)) construct: {
                     if (self.ctx.recovery_expected_failure) |failure| break :construct try self.facts.table.typedResult(self.arena, item, failure);
                     break :construct try self.facts.table.result(self.arena, item);
@@ -23853,7 +24016,7 @@ const Checker = struct {
         if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name and operand.kind != .spawn) {
             return self.unsupportedTypeExpr(e, "this Result propagation in a retry attempt");
         }
-        if (operand.kind == .aggregate_pipeline and operand.kind.aggregate_pipeline.operator != .sum) {
+        if ((operand.kind == .spawn and inner.kind == .paren) or (operand.kind == .aggregate_pipeline and operand.kind.aggregate_pipeline.operator != .sum)) {
             return self.checkPropagationType(try self.groupedPropagationOperand(inner), e.span);
         }
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
@@ -31236,10 +31399,11 @@ const Checker = struct {
             .command_word => if (self.facts.table.view().isArgvWord(value)) return true else "a command word, which must be Str or Path",
             .command_input => if (value == .bytes or value == .path) return true else "command input, which must be Bytes or Path",
             .path_operand => if (value == .str or value == .bytes) return true else "a Path operand, which must be Str or Bytes",
-            .write_data, .write_atomic_data => {
+            .write_data, .write_atomic_data, .root_write_atomic_data => {
                 if (value == .str or value == .bytes) return true;
                 const method = if (operand.kind == .write_data) "PathWrite" else "write_atomic";
-                const message = try self.diags.fmt("callable application requirement failed: {s} has no canonical result for Path", .{method});
+                const owner = if (operand.kind == .root_write_atomic_data) "FsRoot" else "Path";
+                const message = try self.diags.fmt("callable application requirement failed: {s} has no canonical result for {s}", .{ method, owner });
                 try self.err("check.callable-mismatch", message, at, message);
                 return false;
             },
@@ -31831,7 +31995,7 @@ const Checker = struct {
                             break :projected null;
                         },
                         .conversion => |value| switch (value.kind) {
-                            .write_data, .write_atomic_data => null,
+                            .write_data, .write_atomic_data, .root_write_atomic_data => null,
                             else => self.loopItemArgumentSpan(&info, value.value, scheme.params, expression, args, named),
                         },
                         .env_value => |value| self.requirementArgumentSpan(value.value, scheme.params, expression, args, named),
@@ -32186,6 +32350,27 @@ const Checker = struct {
         return false;
     }
 
+    fn followedBy(self: *Checker, end: u32, byte: u8) bool {
+        const rest = std.mem.trimStart(u8, self.source.text[end..], " \t");
+        return rest.len != 0 and rest[0] == byte;
+    }
+
+    /// Whether the last argument of a spawned command is an expression, such
+    /// as `(name)` or `fp"{root}/file"`, and not a word.
+    fn endsWithTypedArgument(self: *Checker, inner: *const ast.Expr) bool {
+        if (inner.kind != .spawn or inner.kind.spawn != .run) return false;
+        const segments = inner.kind.spawn.run;
+        const command = segments[segments.len - 1].command;
+        var last: ?Span = if (command.words.len == 0) null else command.words[command.words.len - 1].span;
+        for (command.redirects) |redirect| {
+            const target = redirect.target.span;
+            if (last == null or target.start > last.?.start) last = target;
+        }
+        const word = self.source.slice(last orelse return false);
+        for ([_][]const u8{ "(", "f\"", "fp\"", "p\"", "g\"" }) |typed| if (std.mem.startsWith(u8, word, typed)) return true;
+        return false;
+    }
+
     fn redundantParens(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
         const inner = switch (e.kind) {
             .paren => |inner| inner,
@@ -32201,6 +32386,13 @@ const Checker = struct {
             }
         }
         if (parensRequired(inner, position)) return;
+        // Without them the block after them would be the last stage's own.
+        if (self.followedBy(e.span.end, '{') and awaitsBlock(inner)) return;
+        // A `match` statement's arm that starts with `{` is the arm's own block.
+        const arm = self.ctx.statement_arm == e.id or (self.ctx.statement_root == e.id and std.mem.endsWith(u8, std.mem.trimEnd(u8, self.source.text[0..e.span.start], " \t\r\n"), "=>"));
+        if (position == .none and arm and inner.kind == .block and self.source.text[inner.span.start] == '{') return;
+        // A `?` after a typed argument belongs to that argument.
+        if (position == .postfix and self.followedBy(e.span.end, '?') and self.endsWithTypedArgument(inner)) return;
         if ((inner.kind == .take_stream or inner.kind == .shape_pipeline) and position == .postfix and self.followsOperator(e.span.start)) return;
         if (inner.kind == .@"try") {
             const written = std.mem.trimEnd(u8, self.source.slice(.{ .start = e.span.start + 1, .end = e.span.end - 1 }), " \t\r\n");
@@ -32229,11 +32421,6 @@ fn hasCatchAllArm(arms: []const ast.ScalarMatchArm) bool {
 
 fn hasConstructorArm(arms: []const ast.ScalarMatchArm) bool {
     for (arms) |arm| if (arm.constructor != null) return true;
-    return false;
-}
-
-fn deferredBlockContainsAssertion(block: *const ast.Block) bool {
-    for (block.stmts) |stmt| if (stmt.kind == .assert) return true;
     return false;
 }
 
@@ -32580,9 +32767,11 @@ fn commandTargetNeedsParens(target: *const ast.Expr) bool {
     };
 }
 
-fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
-    if (position == .for_body) return switch (inner.kind) {
+/// Whether a pipeline ends in a stage that takes a block and was given none.
+fn awaitsBlock(inner: *const ast.Expr) bool {
+    return switch (inner.kind) {
         .collect_stream => true,
+        .method => |method| method.pipeline_count,
         .pipeline => |stage| stage.named_callback != null and stage.suffix == .none,
         .sort_pipeline => |stage| if (stage.key) |key| key.named != null else false,
         .count_pipeline => |stage| stage.key.named != null,
@@ -32590,6 +32779,10 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         .parallel_pipeline => |stage| stage.callback.named != null,
         else => false,
     };
+}
+
+fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
+    if (position == .for_body) return awaitsBlock(inner);
     const try_run = inner.kind == .recovery and inner.kind.recovery.stmts.len == 1 and
         inner.kind.recovery.stmts[0].kind == .expr and inner.kind.recovery.stmts[0].kind.expr.kind == .run_capture;
     if (inner.kind == .run_stream or inner.kind == .run_capture or try_run or (inner.kind == .@"try" and inner.kind.@"try".kind == .run_capture)) return true;
@@ -33262,6 +33455,18 @@ fn lintFlowBlockExits(block: *const ast.Block, targets: ControlTargets) bool {
 fn takesExpectedResult(expression: *const ast.Expr) bool {
     const value = unparen(expression);
     return value.kind == .recovery or (value.kind == .within_scope and diverges(value.kind.within_scope.body));
+}
+
+/// Whether a match arm never gives a value, also when a match at its end decides how it leaves.
+pub fn divergingArm(value: *const ast.Expr) bool {
+    if (value.kind != .block) return false;
+    const block = value.kind.block;
+    if (diverges(block)) return true;
+    if (block.stmts.len == 0 or block.stmts[block.stmts.len - 1].kind != .expr) return false;
+    const tail = unparen(block.stmts[block.stmts.len - 1].kind.expr);
+    if (tail.kind != .result_match_values) return false;
+    for (tail.kind.result_match_values.arms) |arm| if (!divergingArm(arm.value)) return false;
+    return true;
 }
 
 pub fn diverges(block: *const ast.Block) bool {

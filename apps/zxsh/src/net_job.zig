@@ -29,6 +29,8 @@ pub fn Jobs(comptime Value: type, comptime Transfer: type) type {
             id: u64,
             reserved: u64,
             outcome: ?Outcome,
+            /// A `wait` for it goes on, or a hook has interrupted one.
+            awaited: bool = false,
         };
 
         live: usize = 0,
