@@ -26162,6 +26162,38 @@ test "trace closes bounded producers once and pairs parallel jobs" {
     try testing.expectEqual(2, std.mem.count(u8, jobs.stderr, "item_count=3"));
 }
 
+test "trace reports each count of a list or stream as one stage" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "counts.xsh", .data =
+        \\let xs = [3, 1, 2]
+        \\let listed = xs |> count()
+        \\let streamed = fs.children(p".")? |> count()
+        \\let sorted = xs |> sort() |> count()
+        \\let kept = xs |> where { |x| x > 1 } |> count()
+        \\let nested = xs |> map { |x| [x, x] |> count() }
+        \\print $listed $streamed $sorted $kept ${nested.len()}
+        \\
+    });
+    const ran = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "trace", "--raw", "--trace-format", "jsonl", "counts.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
+    try testing.expectEqualStrings("3 1 3 2 3\n", ran.stdout);
+    var counts: [2]usize = @splat(0);
+    var lines = std.mem.tokenizeScalar(u8, ran.stderr, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.indexOf(u8, line, "\"stream.count\"") == null) continue;
+        counts[@intFromBool(std.mem.indexOf(u8, line, "\"kind\":\"stream.stage.exit\"") != null)] += 1;
+    }
+    try testing.expectEqual([_]usize{ 7, 7 }, counts);
+}
+
 test "producer failure reaches every active stage after cleanup" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

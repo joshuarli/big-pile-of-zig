@@ -352,7 +352,7 @@ const Lowerer = struct {
     spans: std.ArrayList(Span) = .empty,
     map_bodies: std.ArrayList(Span) = .empty,
     trace_stages: std.ArrayList(ir.TraceStage) = .empty,
-    trace_terminal: ?struct { input: *const ast.Expr, span: Span, kind: enum { collect, count } } = null,
+    trace_terminal: ?struct { input: *const ast.Expr, span: Span, kind: enum { collect, count }, traced: bool = false } = null,
     assertions: std.ArrayList(ir.Assertion) = .empty,
     cli_params: ?[]const ir.CliParam = null,
     cli_entries: std.ArrayList(ir.CliEntry) = .empty,
@@ -1213,6 +1213,18 @@ const Lowerer = struct {
         return index;
     }
 
+    /// Traces a count of `input` as its own stage, unless the pipeline that
+    /// makes the input already traces it among its own.
+    fn beginCount(self: *Lowerer, input: *const ast.Expr, at: Span) Error!?usize {
+        if (self.trace_terminal) |terminal| if (terminal.input == input and terminal.traced) return null;
+        const stage = try self.beginStage(.count, try self.span(at), ir.none);
+        return stage;
+    }
+
+    fn endStage(self: *Lowerer, stage: ?usize) void {
+        if (stage) |index| self.trace_stages.items[index].end = self.absolutePc();
+    }
+
     /// Whether a loop over `expression` can run its body once per produced item
     /// instead of after every stage has finished.
     fn producesPerItem(self: *Lowerer, expression: *const ast.Expr) bool {
@@ -1325,6 +1337,7 @@ const Lowerer = struct {
             break :blk amount;
         } else ir.none;
         const terminal = if (self.trace_terminal) |outer| if (outer.input == expression) outer else null else null;
+        if (terminal != null) self.trace_terminal.?.traced = true;
         const collect = terminal != null and terminal.?.kind == .collect;
         const each = consumer != null and consumer.?.kind.@"for".pipeline;
         const trace_span = try self.span(if (terminal) |outer| outer.span else if (each) consumer.?.span else expression.span);
@@ -5952,7 +5965,7 @@ const Lowerer = struct {
                 const previous_terminal = self.trace_terminal;
                 defer self.trace_terminal = previous_terminal;
                 if (m.pipeline_count) self.trace_terminal = .{ .input = m.receiver, .span = e.span, .kind = .count };
-                if (m.pipeline_count and self.countsStream(self.typeOf(m.receiver))) return self.countStreamValue(m.receiver);
+                if (m.pipeline_count and self.countsStream(self.typeOf(m.receiver))) return self.countStreamValue(m.receiver, e.span);
                 if (self.facts.value_collections.contains(e.id) and std.mem.eql(u8, m.name, "collect")) return self.collectValue(e, m.receiver);
                 if (self.facts.method_collections.contains(e.id)) {
                     var receiver = m.receiver;
@@ -6798,7 +6811,10 @@ const Lowerer = struct {
                 else
                     .list_len;
                 const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
-                try self.emit(.{ .op = length, .a = dst, .b = if (guard) |selection| selection.present else try self.listMethodReceiver(receiver, e.span) });
+                const counted = if (guard) |selection| selection.present else try self.listMethodReceiver(receiver, e.span);
+                const stage = if (m.pipeline_count) try self.beginCount(m.receiver, e.span) else null;
+                try self.emit(.{ .op = length, .a = dst, .b = counted });
+                self.endStage(stage);
                 const result = if (method_builtin == .list_is_empty or method_builtin == .str_is_empty) blk: {
                     const bool_slot = try self.temp(.bool);
                     const zero = try self.constInt(0);
@@ -7831,7 +7847,7 @@ const Lowerer = struct {
         };
     }
 
-    fn countStreamValue(self: *Lowerer, source: *const ast.Expr) Error!u32 {
+    fn countStreamValue(self: *Lowerer, source: *const ast.Expr, stage_span: Span) Error!u32 {
         const where = try self.span(source.span);
         try self.emit(.{ .op = .scope_enter, .span = where });
         self.cleanup_depth += 1;
@@ -7840,10 +7856,12 @@ const Lowerer = struct {
         const total = try self.constInt(0);
         const one = try self.constInt(1);
         const next = try self.temp(input.next.?);
+        const stage = try self.beginCount(source, stage_span);
         const top = self.here();
         const step = try self.nextStreamValue(input.slot, next, self.facts.table.desc(self.slots.items[input.slot]).stream, where);
         try self.emit(.{ .op = .add, .a = total, .b = total, .c = one, .span = where });
         try self.emit(.{ .op = .jump, .a = top });
+        self.endStage(stage);
         self.body.items[step.end_branch].b = self.here();
         try self.leaveWithValue(total, where);
         return total;
