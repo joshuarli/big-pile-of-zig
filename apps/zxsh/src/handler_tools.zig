@@ -1,13 +1,12 @@
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
-const handler_format = @import("handler_format.zig");
 const xsht_format = @import("xsht_format.zig");
 const xsht_lint = @import("xsht_lint.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
 const diag = zxsh.diag;
-const unsupported_format: Result = .{ .unsupported = "formatting outside the supported guard error-handler layout" };
+const unsupported_format: Result = .{ .unsupported = "formatting this syntax is not supported by zxsh yet" };
 
-pub const Command = enum { lint_fix, lint_fix_import, fmt };
+pub const Command = enum { lint_fix, lint_fix_import };
 
 pub const Exit = enum(u8) { ok = 0, findings = 1, rejected = 2, write_failed = 4 };
 
@@ -162,7 +161,7 @@ pub const LintReport = struct {
     notes: usize = 0,
 };
 
-pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: Command, path: []const u8) !Result {
+fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: Command, path: []const u8) !Result {
     var report: LintReport = .{};
     return runWithDiagnostics(arena, io, env, err, command, path, &report);
 }
@@ -178,19 +177,6 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
         try err.print("xsht: failed to read '{s}': {s}\n", .{ path, @errorName(cause) });
         return .{ .status = .rejected };
     };
-    if (command == .fmt) {
-        if (!std.unicode.utf8ValidateSlice(original)) return unsupported_format;
-        const source = try zxsh.Source.init(arena, path, original);
-        const edits = try zxsh.parser.handlerHeaderEdits(arena, source);
-        if (edits.len == 0) return unsupported_format;
-        const formatted = (try applyEdits(arena, original, edits)) orelse return unsupported_format;
-        const formatted_source = try zxsh.Source.init(arena, path, formatted);
-        if (!try handler_format.isCanonical(arena, formatted_source)) return unsupported_format;
-        if (!try usesDefaultFormat(arena, io, cwd, path)) return unsupported_format;
-        const checked = try zxsh.prepareScript(arena, io, env, path, formatted, .check);
-        if (checked != .prepared or checked.prepared != .program) return unsupported_format;
-        return install(arena, io, cwd, err, path, original, formatted);
-    }
     var analysis: zxsh.Analysis = undefined;
     const input = (try prepareForFix(arena, io, env, err, path, original, &analysis)) orelse return .{ .status = .rejected };
     const prepared = input.prepared;
@@ -340,31 +326,6 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     }
     try err.print("xsht: safe fixes for {s} exceeded the convergence limit\n", .{path});
     return .{ .status = .rejected };
-}
-
-fn usesDefaultFormat(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, path: []const u8) error{OutOfMemory}!bool {
-    const absolute = cwd.realPathFileAlloc(io, path, arena) catch |cause| switch (cause) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return false,
-    };
-    const working_directory = std.process.currentPathAlloc(io, arena) catch |cause| switch (cause) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return false,
-    };
-    const written = try std.fs.path.resolve(arena, &.{ working_directory, path });
-    for ([_][]const u8{ written, absolute }) |candidate| {
-        var current = std.fs.path.dirname(candidate);
-        while (current) |directory| {
-            const config = try std.fs.path.join(arena, &.{ directory, "xsht-config.ini" });
-            if (cwd.statFile(io, config, .{})) |_| {
-                return false;
-            } else |cause| {
-                if (cause != error.FileNotFound) return false;
-            }
-            current = std.fs.path.dirname(directory);
-        }
-    }
-    return true;
 }
 
 pub fn install(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, err: *std.Io.Writer, path: []const u8, original: []const u8, rewritten: []const u8) !Result {

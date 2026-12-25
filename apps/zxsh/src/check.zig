@@ -1659,6 +1659,8 @@ const Context = struct {
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
     statement_root: ?u32 = null,
+    /// The body of a `match` statement's arm, which reads `{` as its block.
+    statement_arm: ?u32 = null,
     authored_error: ?struct { success: Type, payload: Type, span: Span } = null,
     result_branch: ?struct { expression: u32, span: Span } = null,
     result_match_subject: ?u32 = null,
@@ -11094,6 +11096,9 @@ const Checker = struct {
             const value = unparen(arm.value);
             const empty_list = value.kind == .list and value.kind.list.len == 0;
             const arm_expected = expected orelse if (empty_list and joined != null and self.facts.table.desc(joined.?) == .list) joined else null;
+            const saved_arm = self.ctx.statement_arm;
+            defer self.ctx.statement_arm = saved_arm;
+            if (statement or self.ctx.statement_root == expression.id) self.ctx.statement_arm = arm.value.id;
             const actual = try self.checkMatchArm(arm.value, arm_expected, success, statement);
             if (expected != null or statement or actual == .poison) continue;
             const prior = joined orelse {
@@ -23925,7 +23930,7 @@ const Checker = struct {
             }
         }
         if (self.ctx.in_recovery) {
-            if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or inner.kind == .retry_delays or inner.kind == .retry_backoff or inner.kind == .within_scope or operand.kind == .@"try" or operand.kind == .recovery) {
+            if (operand.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or inner.kind == .retry_delays or inner.kind == .retry_backoff or inner.kind == .within_scope or operand.kind == .@"try" or operand.kind == .recovery) {
                 const constructor_context = if (expected) |item| if (isErrorConstructor(inner)) construct: {
                     if (self.ctx.recovery_expected_failure) |failure| break :construct try self.facts.table.typedResult(self.arena, item, failure);
                     break :construct try self.facts.table.result(self.arena, item);
@@ -24011,7 +24016,7 @@ const Checker = struct {
         if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name and operand.kind != .spawn) {
             return self.unsupportedTypeExpr(e, "this Result propagation in a retry attempt");
         }
-        if (operand.kind == .aggregate_pipeline and operand.kind.aggregate_pipeline.operator != .sum) {
+        if ((operand.kind == .spawn and inner.kind == .paren) or (operand.kind == .aggregate_pipeline and operand.kind.aggregate_pipeline.operator != .sum)) {
             return self.checkPropagationType(try self.groupedPropagationOperand(inner), e.span);
         }
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
@@ -32345,6 +32350,27 @@ const Checker = struct {
         return false;
     }
 
+    fn followedBy(self: *Checker, end: u32, byte: u8) bool {
+        const rest = std.mem.trimStart(u8, self.source.text[end..], " \t");
+        return rest.len != 0 and rest[0] == byte;
+    }
+
+    /// Whether the last argument of a spawned command is an expression, such
+    /// as `(name)` or `fp"{root}/file"`, and not a word.
+    fn endsWithTypedArgument(self: *Checker, inner: *const ast.Expr) bool {
+        if (inner.kind != .spawn or inner.kind.spawn != .run) return false;
+        const segments = inner.kind.spawn.run;
+        const command = segments[segments.len - 1].command;
+        var last: ?Span = if (command.words.len == 0) null else command.words[command.words.len - 1].span;
+        for (command.redirects) |redirect| {
+            const target = redirect.target.span;
+            if (last == null or target.start > last.?.start) last = target;
+        }
+        const word = self.source.slice(last orelse return false);
+        for ([_][]const u8{ "(", "f\"", "fp\"", "p\"", "g\"" }) |typed| if (std.mem.startsWith(u8, word, typed)) return true;
+        return false;
+    }
+
     fn redundantParens(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
         const inner = switch (e.kind) {
             .paren => |inner| inner,
@@ -32360,6 +32386,13 @@ const Checker = struct {
             }
         }
         if (parensRequired(inner, position)) return;
+        // Without them the block after them would be the last stage's own.
+        if (self.followedBy(e.span.end, '{') and awaitsBlock(inner)) return;
+        // A `match` statement's arm that starts with `{` is the arm's own block.
+        const arm = self.ctx.statement_arm == e.id or (self.ctx.statement_root == e.id and std.mem.endsWith(u8, std.mem.trimEnd(u8, self.source.text[0..e.span.start], " \t\r\n"), "=>"));
+        if (position == .none and arm and inner.kind == .block and self.source.text[inner.span.start] == '{') return;
+        // A `?` after a typed argument belongs to that argument.
+        if (position == .postfix and self.followedBy(e.span.end, '?') and self.endsWithTypedArgument(inner)) return;
         if ((inner.kind == .take_stream or inner.kind == .shape_pipeline) and position == .postfix and self.followsOperator(e.span.start)) return;
         if (inner.kind == .@"try") {
             const written = std.mem.trimEnd(u8, self.source.slice(.{ .start = e.span.start + 1, .end = e.span.end - 1 }), " \t\r\n");
@@ -32734,9 +32767,11 @@ fn commandTargetNeedsParens(target: *const ast.Expr) bool {
     };
 }
 
-fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
-    if (position == .for_body) return switch (inner.kind) {
+/// Whether a pipeline ends in a stage that takes a block and was given none.
+fn awaitsBlock(inner: *const ast.Expr) bool {
+    return switch (inner.kind) {
         .collect_stream => true,
+        .method => |method| method.pipeline_count,
         .pipeline => |stage| stage.named_callback != null and stage.suffix == .none,
         .sort_pipeline => |stage| if (stage.key) |key| key.named != null else false,
         .count_pipeline => |stage| stage.key.named != null,
@@ -32744,6 +32779,10 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         .parallel_pipeline => |stage| stage.callback.named != null,
         else => false,
     };
+}
+
+fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
+    if (position == .for_body) return awaitsBlock(inner);
     const try_run = inner.kind == .recovery and inner.kind.recovery.stmts.len == 1 and
         inner.kind.recovery.stmts[0].kind == .expr and inner.kind.recovery.stmts[0].kind.expr.kind == .run_capture;
     if (inner.kind == .run_stream or inner.kind == .run_capture or try_run or (inner.kind == .@"try" and inner.kind.@"try".kind == .run_capture)) return true;

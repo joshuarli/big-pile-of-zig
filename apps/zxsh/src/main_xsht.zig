@@ -919,23 +919,31 @@ fn desugar(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     return 0;
 }
 
-/// Findings about a file that do not keep it from being formatted.
-fn formatIgnores(code: []const u8) bool {
-    return std.mem.eql(u8, code, "check.missing-module-doc") or std.mem.eql(u8, code, "check.missing-public-doc") or std.mem.eql(u8, code, "lint.dead-code");
+/// Whether `finding` does not keep the script of `source` from being formatted.
+/// As in XSH, only the modules that it imports have to be documented.
+fn formatIgnores(source: zxsh.Source, finding: zxsh.diag.Diagnostic) bool {
+    if (std.mem.eql(u8, finding.code, "lint.dead-code")) return true;
+    if (source.fileAt(finding.span.start).start != 0) return false;
+    for ([_][]const u8{
+        "check.missing-module-doc", "check.duplicate-module-doc", "check.missing-public-doc", "check.orphan-doc-comment",
+    }) |ignored| {
+        if (std.mem.eql(u8, finding.code, ignored)) return true;
+    }
+    return false;
 }
 
 /// Whether `text` could stand at `path` and be formatted again as it is.
 fn checksClean(io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8) !bool {
     var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
     defer state.deinit();
-    const diagnostics = switch (try zxsh.prepareScript(state.allocator(), io, env, path, text, .check)) {
+    const source, const diagnostics = switch (try zxsh.prepareScript(state.allocator(), io, env, path, text, .check)) {
         .project_error => return false,
         .prepared => |prepared| switch (prepared) {
-            .program => |program| program.notes,
-            .rejected => |rejected| rejected.diagnostics,
+            .program => |program| .{ program.source, program.notes },
+            .rejected => |rejected| .{ rejected.source, rejected.diagnostics },
         },
     };
-    for (diagnostics) |diagnostic| if (!formatIgnores(diagnostic.code)) return false;
+    for (diagnostics) |diagnostic| if (!formatIgnores(source, diagnostic)) return false;
     return true;
 }
 
@@ -963,7 +971,12 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     var printed: std.StringHashMapUnmanaged(void) = .empty;
     var status: u8 = 0;
+    // What one file needs; `arena` keeps what outlives it.
+    var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer state.deinit();
+    const file = state.allocator();
     for (files) |path| {
+        _ = state.reset(.{ .retain_with_limit = 64 << 20 });
         const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path;
         if ((try seen.getOrPut(arena, canonical)).found_existing) continue;
         const width = discovery.lineWidth(path) catch |failure| switch (failure) {
@@ -973,12 +986,12 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             },
             else => return failure,
         };
-        const original = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |failure| {
+        const original = std.Io.Dir.cwd().readFileAlloc(io, path, file, .limited(zxsh.max_source_bytes)) catch |failure| {
             try writeReadFailure(err, "xsht", path, failure);
             status = 2;
             continue;
         };
-        const preparation = try zxsh.prepareScript(arena, io, env, path, original, .check);
+        const preparation = try zxsh.prepareScript(file, io, env, path, original, .check);
         const prepared = switch (preparation) {
             .project_error => |message| {
                 try err.print("xsht: {s}\n", .{message});
@@ -995,38 +1008,38 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
         var blocked = false;
         for (diagnostics) |diagnostic| {
-            if (formatIgnores(diagnostic.code)) continue;
+            if (formatIgnores(source, diagnostic)) continue;
             if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens")) {
                 const span = diagnostic.span;
                 if (span.end <= original.len) {
-                    try handler_tools.removeParens(arena, &removals, original, span);
+                    try handler_tools.removeParens(file, &removals, original, span);
                 }
                 continue;
             }
             blocked = true;
-            var rendered: std.Io.Writer.Allocating = .init(arena);
+            var rendered: std.Io.Writer.Allocating = .init(file);
             try zxsh.diag.render(&rendered.writer, source, diagnostic);
-            if (!(try printed.getOrPut(arena, rendered.written())).found_existing) try err.writeAll(rendered.written());
+            if (printed.contains(rendered.written())) continue;
+            try printed.put(arena, try arena.dupe(u8, rendered.written()), {});
+            try err.writeAll(rendered.written());
         }
         if (blocked) {
             status = 2;
             continue;
         }
         const format_source = if (removals.items.len == 0) source else rewritten: {
-            const stripped = (try handler_tools.applyEdits(arena, original, removals.items)) orelse
+            const stripped = (try handler_tools.applyEdits(file, original, removals.items)) orelse
                 return refuse(io, env, err, "formatting overlapping redundant parentheses is not supported by zxsh yet");
-            break :rewritten try zxsh.Source.init(arena, path, stripped);
+            break :rewritten try zxsh.Source.init(file, path, stripped);
         };
-        const formatted = (try @import("xsht_format.zig").formatFrom(arena, source, format_source, width)) orelse {
-            if (args.len == 1 and files.len == 1 and removals.items.len == 0 and !check_only) {
-                return editHandlerHeaders(arena, io, env, err, .fmt, path);
-            }
-            return refuse(io, env, err, "formatting this syntax is not supported by zxsh yet");
-        };
+        const refusal = if (files.len == 1) "formatting this syntax is not supported by zxsh yet" else
+            try std.fmt.allocPrint(arena, "formatting this syntax is not supported by zxsh yet: {s}", .{path});
+        const formatted = (try @import("xsht_format.zig").formatFrom(file, source, format_source, width)) orelse
+            return refuse(io, env, err, refusal);
         // A file that fails its check, or that the next run would change, is not written.
         if (!std.mem.eql(u8, original, formatted) and !try checksClean(io, env, path, formatted))
-            return refuse(io, env, err, "formatting this syntax is not supported by zxsh yet");
-        if (!std.mem.eql(u8, original, formatted)) try changes.append(arena, .{ .path = path, .original = original, .formatted = formatted });
+            return refuse(io, env, err, refusal);
+        if (!std.mem.eql(u8, original, formatted)) try changes.append(arena, .{ .path = path, .original = try arena.dupe(u8, original), .formatted = try arena.dupe(u8, formatted) });
     }
     if (check_only) {
         for (changes.items) |edit| try out.print("{s}: needs formatting\n", .{edit.path});
@@ -2054,13 +2067,6 @@ fn writeReadFailure(err: *std.Io.Writer, command: []const u8, path: []const u8, 
     if (os_error) |detail| {
         try err.print("{s}: failed to read '{s}': {s} (os error {d})\n", .{ command, path, detail.message, @intFromEnum(detail.number) });
     } else try err.print("{s}: failed to read '{s}': {s}\n", .{ command, path, @errorName(failure) });
-}
-
-fn editHandlerHeaders(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: handler_tools.Command, path: []const u8) !u8 {
-    return switch (try handler_tools.run(arena, io, env, err, command, path)) {
-        .status => |status| @intFromEnum(status),
-        .unsupported => |reason| refuse(io, env, err, reason),
-    };
 }
 
 pub fn fileErrorMessage(failure: anyerror) []const u8 {

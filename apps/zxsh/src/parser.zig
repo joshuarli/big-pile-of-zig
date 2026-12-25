@@ -31,25 +31,16 @@ pub fn parse(arena: std.mem.Allocator, source: Source, diags: *diag.List) error{
 pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List) error{OutOfMemory}!ast.Program {
     var patterns: Patterns = .init(std.heap.page_allocator);
     defer patterns.deinit();
-    return parseFileImpl(arena, source, file, first_id, diags, &patterns, null);
+    return parseFileImpl(arena, source, file, first_id, diags, &patterns);
 }
 
 /// `parseFile` for one of several files whose text outlives `patterns`, which checks a regex
 /// literal that they repeat once. Checking one can take megabytes, so its scratch is not `arena`.
 pub fn parseFileSharing(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List, patterns: *Patterns) error{OutOfMemory}!ast.Program {
-    return parseFileImpl(arena, source, file, first_id, diags, patterns, null);
+    return parseFileImpl(arena, source, file, first_id, diags, patterns);
 }
 
-pub fn handlerHeaderEdits(arena: std.mem.Allocator, source: Source) error{OutOfMemory}![]diag.SourceEdit {
-    var diagnostics: diag.List = .{ .arena = arena };
-    var edits: std.ArrayList(diag.SourceEdit) = .empty;
-    var patterns: Patterns = .init(std.heap.page_allocator);
-    defer patterns.deinit();
-    _ = try parseFileImpl(arena, source, source.files[0], 0, &diagnostics, &patterns, &edits);
-    return if (diagnostics.has()) &.{} else edits.items;
-}
-
-fn parseFileImpl(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List, patterns: *Patterns, handler_edits: ?*std.ArrayList(diag.SourceEdit)) error{OutOfMemory}!ast.Program {
+fn parseFileImpl(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List, patterns: *Patterns) error{OutOfMemory}!ast.Program {
     var continuation_spans: std.ArrayList(Span) = .empty;
     var scan = lexer.Lexer.init(source.text, file.start, file.end);
     if (mayContinue(source.text[0..file.end], file.start)) {
@@ -68,7 +59,6 @@ fn parseFileImpl(arena: std.mem.Allocator, source: Source, file: @import("source
         .tok = undefined,
         .next_id = first_id,
         .continuations = continuation_spans.items,
-        .handler_edits = handler_edits,
     };
     p.advance();
     var stmts: std.ArrayList(*ast.Stmt) = .empty;
@@ -161,7 +151,6 @@ const Parser = struct {
     lex: lexer.Lexer,
     tok: Token,
     continuations: []Span = &.{},
-    handler_edits: ?*std.ArrayList(diag.SourceEdit) = null,
     next_id: u32 = 0,
     parsing_cli_default: bool = false,
     run_capture_head: ?Span = null,
@@ -2282,7 +2271,7 @@ const Parser = struct {
 
     fn matchArmValue(self: *Parser, stmt: *ast.Stmt) Error!?*ast.Expr {
         if (stmt.kind == .expr) return stmt.kind.expr;
-        if (stmt.kind == .@"return" or stmt.kind == .@"fail" or stmt.kind == .command)
+        if (stmt.kind == .@"return" or stmt.kind == .@"fail" or stmt.kind == .command or (stmt.kind == .if_let and stmt.kind.if_let.otherwise != null))
             return self.newExpr(stmt.span, .{ .block = try self.singleStatementBlock(stmt) });
         if (stmt.kind == .result_match) return stmt.kind.result_match.value_form;
         if (stmt.kind != .@"if") return null;
@@ -3227,8 +3216,10 @@ const Parser = struct {
     }
 
     fn parseEffects(self: *Parser) Error![]const ast.Effect {
+        const open = self.tok.span;
         self.advance();
         var effects: std.ArrayList(ast.Effect) = .empty;
+        if (self.skipLines(open.end)) |comment| return self.fail("parse.expected-ident", "expected effect name", comment, "expected effect name");
         while (self.tok.tag != .rbracket) {
             if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected effect name", self.tok.span, "expected effect name");
             const name = self.text(self.tok.span);
@@ -3237,9 +3228,13 @@ const Parser = struct {
                 return self.fail("parse.unknown-effect", message, self.tok.span, message);
             };
             try effects.append(self.arena, effect);
+            var end = self.tok.span.end;
             self.advance();
+            if (self.skipLines(end)) |comment| return self.fail("parse.expected-token", "expected `]` after effects", comment, "expected `]` after effects");
             if (self.tok.tag == .comma) {
+                end = self.tok.span.end;
                 self.advance();
+                if (self.skipLines(end)) |comment| return self.fail("parse.expected-ident", "expected effect name", comment, "expected effect name");
                 continue;
             }
             if (self.tok.tag != .rbracket) return self.fail("parse.expected-token", "expected `]`", self.tok.span, "expected `]`");
@@ -3295,7 +3290,8 @@ const Parser = struct {
 
     const BlockHeader = struct { span: Span, parameters: []const Span, comment: ?Span };
 
-    fn skipBlockHeaderNewlines(self: *Parser, after: u32) ?Span {
+    /// Skips line breaks since `after`, and gives the first comment among them.
+    fn skipLines(self: *Parser, after: u32) ?Span {
         self.skipNewlines();
         const skipped = self.source.text[after..self.tok.span.start];
         const offset = std.mem.indexOfScalar(u8, skipped, '#') orelse return null;
@@ -3308,7 +3304,7 @@ const Parser = struct {
         self.advance();
         var end = open.end;
         var parameters: std.ArrayList(Span) = .empty;
-        var comment = self.skipBlockHeaderNewlines(end);
+        var comment = self.skipLines(end);
         while (comment != null or (self.tok.tag != .pipe and self.tok.tag != .eof)) {
             const name = comment orelse self.tok.span;
             if (comment != null or self.tok.tag != .ident or isKeyword(self.text(name))) {
@@ -3327,11 +3323,11 @@ const Parser = struct {
             try parameters.append(self.arena, name);
             end = name.end;
             self.advance();
-            comment = self.skipBlockHeaderNewlines(end);
+            comment = self.skipLines(end);
             if (comment != null or self.tok.tag != .comma) break;
             end = self.tok.span.end;
             self.advance();
-            comment = self.skipBlockHeaderNewlines(end);
+            comment = self.skipLines(end);
         }
         if (comment == null and self.tok.tag == .pipe) {
             end = self.tok.span.end;
@@ -3350,7 +3346,7 @@ const Parser = struct {
 
     fn parseErrorHandlerBlock(self: *Parser, after_else: u32) Error!*ast.Block {
         const brace_message = "expected `{` to start block";
-        if (self.skipBlockHeaderNewlines(after_else)) |comment| {
+        if (self.skipLines(after_else)) |comment| {
             try self.diags.add(.{ .code = "parse.expected-token", .message = brace_message, .span = comment, .label = brace_message });
             if (self.tok.tag == .pipe) {
                 const message = "expected expression";
@@ -3359,27 +3355,10 @@ const Parser = struct {
             }
             return self.parseBlock();
         }
-        if (self.tok.tag != .pipe) {
-            const block = try self.parseBlock();
-            if (self.handler_edits) |edits| {
-                if (block.parameters.len == 1) {
-                    var tokens = lexer.Lexer.init(self.source.text, block.parameters[0].end, block.span.end);
-                    var closing = tokens.next();
-                    while (closing.tag == .newline) closing = tokens.next();
-                    const start = block.span.start + 1;
-                    if (closing.tag == .pipe and std.mem.indexOfScalar(u8, self.source.text[start..closing.span.end], '#') == null) {
-                        try edits.append(self.arena, .{
-                            .span = .{ .start = start, .end = closing.span.end },
-                            .replacement = try self.diags.fmt(" |{s}|", .{self.text(block.parameters[0])}),
-                        });
-                    }
-                }
-            }
-            return block;
-        }
+        if (self.tok.tag != .pipe) return self.parseBlock();
 
         const header = try self.parseBlockHeader();
-        const comment = header.comment orelse self.skipBlockHeaderNewlines(header.span.end);
+        const comment = header.comment orelse self.skipLines(header.span.end);
         if (header.comment != null) {
             while (self.tok.tag == .ident or self.tok.tag == .comma or self.tok.tag == .pipe) self.advance();
             self.skipNewlines();
@@ -3439,6 +3418,8 @@ const Parser = struct {
             return self.fail("parse.expected-token", "expected `{` to start block", at, "expected `{` to start block");
         }
         self.advance();
+        // A block's parameters may stand on a line below its brace.
+        if (parameters != null or self.block_param != null) self.skipNewlines();
         var block_parameters: []const Span = &.{};
         var empty_params: ?Span = null;
         if (self.tok.tag == .pipe_pipe) {
@@ -5546,6 +5527,14 @@ const Parser = struct {
         while (self.tok.tag == .newline) self.advance();
     }
 
+    /// The first token of `probe` that is not a line break.
+    fn pastLines(probe: *lexer.Lexer) Token {
+        while (true) {
+            const token = probe.next();
+            if (token.tag != .newline) return token;
+        }
+    }
+
     const ValueBlockStage = struct { stage: ast.PipelineStage, tokens: u2 };
 
     fn valueStage(self: *Parser, opening: Tag) ?ValueBlockStage {
@@ -5571,6 +5560,18 @@ const Parser = struct {
         return .{ .stage = stage, .tokens = if (stage == .flat_map) 3 else 1 };
     }
 
+    /// Whether `token`, right after the name of a stage, starts the value that
+    /// the stage takes for each item, as `-.size` in `sort-by -.size`.
+    fn startsStageValue(self: *Parser, token: Token) bool {
+        return switch (token.tag) {
+            .dot, .bang, .minus, .string, .fstring, .string_other, .int, .number_other, .lbracket => true,
+            .ident => for ([_][]const u8{ "when", "else", "and", "or", "in" }) |word| {
+                if (std.mem.eql(u8, self.text(token.span), word)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
     fn parseItemStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
         var probe = self.lex;
         const operation: ast.PipelineStage = if (self.isIdent("map")) .map else if (self.isIdent("where")) .where else if (self.isIdent("any")) .any else if (self.isIdent("all")) .all else if (self.isIdent("flat")) blk: {
@@ -5580,13 +5581,7 @@ const Parser = struct {
             break :blk .flat_map;
         } else return null;
         const next = probe.next();
-        const operand = switch (next.tag) {
-            .dot, .bang, .minus, .string, .fstring, .int => true,
-            .lbracket => operation == .map,
-            .ident => operation == .where or probe.next().tag == .lparen,
-            else => false,
-        };
-        if (!operand) return null;
+        if (!self.startsStageValue(next)) return null;
         const start = self.tok.span;
         for (0..@as(usize, if (operation == .flat_map) 3 else 1)) |_| self.advance();
         var end = start;
@@ -5609,7 +5604,7 @@ const Parser = struct {
                 self.fold_item = saved_fold;
                 self.shorthand_pipeline_depth = saved_depth;
             }
-            const value = if (next.tag == .lbracket) try self.parseList() else try self.parseBinary(0);
+            const value = try self.parseBinary(0);
             end = value.span;
             break :blk ast.KeyCallback{
                 .binding = binding, .binding_span = start,
@@ -6032,7 +6027,7 @@ const Parser = struct {
         else
             return self.unsupported(pipe, "the `|>` operator");
         var probe = self.lex;
-        const pair = self.tok.tag == .lbrace and probe.next().tag == .pipe and probe.next().tag == .ident and
+        const pair = self.tok.tag == .lbrace and pastLines(&probe).tag == .pipe and probe.next().tag == .ident and
             probe.next().tag == .comma and probe.next().tag == .ident and
             blk: { const end = probe.next().tag; break :blk end == .pipe or end == .comma; };
         if (self.tok.tag != .lbrace) return self.unsupported(pipe, "the `|>` operator");
@@ -6141,20 +6136,7 @@ const Parser = struct {
                 .body = try self.singleStatementBlock(try self.newStmt(call.span, .{ .expr = call })),
             };
         }
-        const call_key = self.tok.tag == .ident and blk: {
-            var probe = self.lex;
-            var next = probe.next();
-            while (next.tag == .dot) {
-                if (probe.next().tag != .ident) break :blk false;
-                next = probe.next();
-            }
-            break :blk next.tag == .lparen;
-        };
-        const operand_key = switch (self.tok.tag) {
-            .dot, .bang, .string, .fstring, .int => true,
-            else => call_key,
-        };
-        if (operand_key) {
+        if (self.startsStageValue(self.tok)) {
             const saved_item = self.key_item;
             const saved_explicit = self.explicit_item;
             const saved_used = self.item_used;
@@ -6181,7 +6163,7 @@ const Parser = struct {
         }
         if (self.tok.tag != .lbrace) return self.unsupported(pipe, "the `|>` operator");
         var probe = self.lex;
-        const first = probe.next();
+        const first = pastLines(&probe);
         if (first.tag == .pipe) {
             const name = probe.next();
             const delimiter = probe.next();
@@ -6199,7 +6181,7 @@ const Parser = struct {
         self.item_used = null;
         self.fold_item = false;
         var parameter_probe = self.lex;
-        self.explicit_item = if (parameter_probe.next().tag == .pipe) self.text(parameter_probe.next().span) else null;
+        self.explicit_item = if (pastLines(&parameter_probe).tag == .pipe) self.text(parameter_probe.next().span) else null;
         defer {
             self.block_param = null;
             self.key_item = outer_item;
@@ -6359,7 +6341,7 @@ const Parser = struct {
                 };
                 const operator = self.tok.span;
                 self.advance();
-                if (self.isIdent("count")) {
+                if (self.isIdent("count") and !(lhs.kind == .pipeline and (try self.leavingBlock(lhs.kind.pipeline.body)) != null)) {
                     var probe = self.lex;
                     if (probe.next().tag == .lparen) {
                         const name = self.tok.span;
@@ -6525,7 +6507,7 @@ const Parser = struct {
                     const saved_fold = self.fold_item;
                     const saved_header = self.stream_header;
                     self.stream_header = true;
-                    const explicit = probe.next().tag == .pipe;
+                    const explicit = pastLines(&probe).tag == .pipe;
                     self.key_item = if (explicit) null else "\x00stage-item";
                     self.explicit_item = if (explicit) self.text(probe.next().span) else null;
                     self.item_used = null;
@@ -8164,6 +8146,8 @@ const Parser = struct {
                     break :expr try self.parseExpr();
                 };
                 self.bracket_depth -= 1;
+                // A value that ends in a block leaves the line break after it.
+                if (!typed_argument) self.skipNewlines();
                 if (self.tok.tag != .rparen and typed_argument) {
                     const message = "expected `)` after typed command argument";
                     const line_ends = std.mem.indexOfScalar(u8, self.source.text[inner.span.end..self.tok.span.start], '\n') != null;

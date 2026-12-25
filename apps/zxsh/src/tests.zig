@@ -2349,7 +2349,6 @@ test {
     _ = @import("archive_create.zig");
     _ = @import("archive_extract.zig");
     _ = @import("cli_main.zig");
-    _ = @import("handler_format.zig");
     _ = @import("handler_tools.zig");
     _ = @import("sqlite_adapter.zig");
     _ = @import("host_dns.zig");
@@ -2382,6 +2381,9 @@ test {
     _ = @import("types.zig");
     _ = @import("command_program.zig");
     _ = @import("xsht_format.zig");
+    _ = @import("xsht_grouping.zig");
+    _ = @import("xsht_layout.zig");
+    _ = @import("xsht_syntax.zig");
     _ = @import("zxsh.zig");
 }
 
@@ -21452,16 +21454,13 @@ test "fmt keeps an else that opens a pattern condition" {
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     try testing.expectEqualStrings(formatted, try tmp.dir.readFileAlloc(testing.io, "pick.xsh", arena, .limited(4096)));
 
-    // XSH rewrites a chain whose branches mix one line and several; ZXSH leaves it.
-    const mixed = "let value: Result[Int] = Ok(1)\nif false { print \"a\" } else if let Ok(n) = value {\n  print $n\n} else { print \"c\" }\n";
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "mixed.xsh", .data = mixed });
-    const refused = try std.process.run(arena, testing.io, .{
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "mixed.xsh", .data = "let value: Result[Int] = Ok(1)\nif false { print \"a\" } else if let Ok(n) = value {\n  print $n\n} else { print \"c\" }\n" });
+    const mixed = try std.process.run(arena, testing.io, .{
         .argv = &.{ tool, "fmt", "mixed.xsh" },
         .cwd = .{ .dir = tmp.dir },
     });
-    try testing.expect(refused.term == .exited and refused.term.exited != 0);
-    try testing.expect(std.mem.indexOf(u8, refused.stderr, "zxsh.unsupported") != null);
-    try testing.expectEqualStrings(mixed, try tmp.dir.readFileAlloc(testing.io, "mixed.xsh", arena, .limited(4096)));
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, mixed.term);
+    try testing.expectEqualStrings("let value: Result[Int] = Ok(1)\n\nif false {\n  print \"a\"\n} else if let Ok(n) = value {\n  print $n\n} else {\n  print \"c\"\n}\n", try tmp.dir.readFileAlloc(testing.io, "mixed.xsh", arena, .limited(4096)));
 }
 
 test "fmt removes needless parentheses without changing the program" {
@@ -21490,11 +21489,11 @@ test "fmt removes needless parentheses without changing the program" {
         // A block on one line whose statement takes several gets lines too, as what `xsht lint --fix` wrote here.
         .{ .source = "proc g() [io] -> Int { print 1; 7 }\nproc f() [io, error] { { let a = (g()); let b = (g()); assert a == b } }\n", .formatted = "proc g() [io] -> Int {\n  print 1\n  7\n}\n\nproc f() [error, io] {\n  {\n    let a = g()\n    let b = g()\n    assert a == b\n  }\n}\n" },
         .{ .source = "proc f() [io] { for x in [1] { print $x; print 2 } }\n", .formatted = "proc f() [io] {\n  for x in [1] {\n    print $x\n    print 2\n  }\n}\n" },
-        // A layout that ZXSH does not have, or that would not pass the check, leaves the file alone.
-        .{ .source = "proc h() [process, error] {\n  let h = (spawn run sleep 0 ?)\n  let _ = wait h?\n}\n\nh()\n" },
-        .{ .source = "proc h() [error, process] {\n  let a = (run.text echo hi)?\n    .trim()\n  print $a\n}\n" },
-        .{ .source = "let rows = [{name: \"a\"}]\nlet x = rows |> first .name\nprint $x\n" },
-        .{ .source = "proc f() [io] {\n  var x: Int? = 1\n  while let y = x { print $y; x = null }\n}\n\nf()\n" },
+        .{ .source = "proc h() [process, error] {\n  let h = (spawn run sleep 0 ?)\n  let _ = wait h?\n}\n\nh()\n", .formatted = "proc h() [process, error] {\n  let h = spawn run sleep 0 ?\n  let _ = wait h?\n}\n\nh()\n" },
+        .{ .source = "proc h() [error, process] {\n  let a = (run.text echo hi)?\n    .trim()\n  print $a\n}\n", .formatted = "proc h() [process, error] {\n  let a = (run.text echo hi?).trim()\n  print $a\n}\n" },
+        .{ .source = "proc f() [io] {\n  var x: Int? = 1\n  while let y = x { print $y; x = null }\n}\n\nf()\n", .formatted = "proc f() [io] {\n  var x: Int? = 1\n  while let y = x {\n    print $y\n    x = null\n  }\n}\n\nf()\n" },
+        .{ .source = "let rows = [{name: \"a\"}]\nlet x = rows |> first .name\nprint $x\n", .formatted = "let rows = [{name: \"a\"}]\nlet x = rows |> first().name\nprint $x\n" },
+        .{ .source = "proc f(a: List[Int]) -> Int {\n  let n = a |> map { |v| return 23 } |> count\n  n\n}\nprint (f([1]))\n", .formatted = "proc f(a: List[Int]) -> Int {\n  let n = a |> map { |v| return 23 } |> count()\n  n\n}\n\nprint f([1])\n" },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data = case.source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "fmt", "case.xsh" }, .cwd = .{ .dir = tmp.dir } });
@@ -21504,6 +21503,193 @@ test "fmt removes needless parentheses without changing the program" {
             try testing.expect(ran.term == .exited and ran.term.exited != 0);
             try testing.expect(std.mem.indexOf(u8, ran.stderr, "zxsh.unsupported") != null);
         }
+    }
+}
+
+test "xsht fmt writes these programs as XSH does" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const xsht_format = @import("xsht_format.zig");
+    for ([_]struct { source: []const u8, formatted: []const u8 }{
+        // A method after a pipeline stage is a call on the pipeline.
+        .{ .source = "let a = [\"x\"]\nprint (a |> map { |v| v } |> join(\",\"))\nlet n = a |> where { |v| v != \"\" } |> count\nprint $n\nlet s = f\"{a |> sort() |> join(separator: \", \")}\"\nprint $s\n", .formatted = "let a = [\"x\"]\nprint ((a |> map { |v| v }).join(\",\"))\nlet n = a |> where { |v| v != \"\" } |> count()\nprint $n\nlet s = f\"{(a |> sort).join(separator: \", \")}\"\nprint $s\n" },
+        .{ .source = "let m = {[k]: k.byte_len() for k in [\"a\", \"bc\"]}\nprint (m.get(\"bc\") ?? 0)\n", .formatted = "let m = {k: k.byte_len() for k in [\"a\", \"bc\"]}\nprint (m.get(\"bc\") ?? 0)\n" },
+        // A `?.` after a wait asks for its result.
+        .{ .source = "proc f() [error, process] {\n  let h = spawn run true ?\n  assert wait h ?.ok\n  let g = spawn run test -d  \"/\" ?\n  assert wait g?.ok\n}\n\nf()\n", .formatted = "proc f() [process, error] {\n  let h = spawn run true ?\n  assert wait h?.ok\n  let g = spawn run test -d \"/\" ?\n  assert wait g?.ok\n}\n\nf()\n" },
+        // The handle of a command whose last word is an expression.
+        .{ .source = "let word = \"b\"\nlet h = (spawn run echo (word))?\nassert (wait h?).ok\n", .formatted = "let word = \"b\"\nlet h = (spawn run echo (word))?\nassert (wait h?).ok\n" },
+        // An arm and a stage that would take the block keep their parentheses.
+        .{ .source = "let xs = [3, 1]\nlet y = match (xs |> count()) {\n  2 => \"two\", else => \"other\" }\nmatch 4 {\n  4 => ({\n    print $y\n  })\n  else => {}\n}\n", .formatted = "let xs = [3, 1]\nlet y = match (xs |> count()) {\n  2 => \"two\",\n  else => \"other\",\n}\n\nmatch 4 {\n  4 => ({\n    print $y\n  })\n  else => {}\n}\n" },
+        // XSH moves the comment of a branch that it writes on one line.
+        .{ .source = "let a = 1\nlet b = if a == 1 { 2 } else { 3 # tail\n}\nprint $b\n", .formatted = "let a = 1\nlet b = if a == 1 {\n  2 # tail\n} else {\n  3\n}\nprint $b\n" },
+        // `$name` is plain text in an f-string.
+        .{ .source = "let x = \"a\"\nlet t = f\"$y {x} \\$z $\"\nprint $t\n", .formatted = "let x = \"a\"\nlet t = f\"\\$y {x} \\$z $\"\nprint $t\n" },
+        // `if` and `match` as the last statement of a body are its value.
+        .{ .source = "pure f(a: Int) -> Int { if a == 1 { 2 } else if a == 2 { 3 } else { 4 } }\npure g(r: Result[Int]) -> Int { match r { Ok(v) => { v } Err(_) => 0 } }\nprint (f(1)) (g(Ok(2)))\n", .formatted = "pure f(a: Int) -> Int { if a == 1 { 2 } else if a == 2 { 3 } else { 4 } }\n\npure g(r: Result[Int]) -> Int {\n  match r {\n    Ok(v) => v\n    Err(_) => 0\n  }\n}\n\nprint f(1) g(Ok(2))\n" },
+        .{ .source = "type R = {a: Int, b: Str}\nlet a = 1; let r: R = {a: a, b: \"x\",}\nlet {a: a2, b: b} = r\nprint $a2 $b $r.a\n", .formatted = "type R = {a: Int, b: Str}\n\nlet a = 1\nlet r: R = {a: a, b: \"x\"}\nlet {a: a2, b} = r\nprint $a2 $b $r.a\n" },
+        .{ .source = "let v = 3\nmatch v {\n  1 | 2 => print \"low\"\n  3 if v > 2 => { print $v }\n  else => {}\n}\nprint \"end\" when v == 3\n", .formatted = "let v = 3\n\nmatch v {\n  1 | 2 => print \"low\"\n  3 if v > 2 => print $v\n  else => {}\n}\n\nprint \"end\" when v == 3\n" },
+        // Line breaks where the grammar takes them.
+        .{ .source = "proc f() [\n  error,\n  io\n] {\n  [3] |> each {\n    # note\n    |v|\n    print $v\n  }\n  let s = \"a\" + (if true { \"b\" } else { \"c\" }\n  )\n  print $s\n}\nf()\n", .formatted = "proc f() [error, io] {\n  [3] |> each {\n    # note\n    |v|\n    print $v\n  }\n  let s = \"a\" + (if true { \"b\" } else { \"c\" })\n  print $s\n}\n\nf()\n" },
+        // The value of a stage may start with any operator, name or keyword.
+        .{ .source = "let s = \"xy\"\nlet a = [2, 1] |> sort-by  -(.)\nlet b = [\"x\"] |> any  s.starts_with(.)\nlet c = [\"x\"] |> map if . == \"x\" { 1 } else { 2 }\nprint ${a.len()} $b ${c.len()}\n", .formatted = "let s = \"xy\"\nlet a = [2, 1] |> sort-by -.\nlet b = [\"x\"] |> any s.starts_with(.)\nlet c = [\"x\"] |> map if . == \"x\" { 1 } else { 2 }\nprint ${a.len()} $b ${c.len()}\n" },
+        // A command word that is only a value stands bare.
+        .{ .source = "let r = {a: 1, b: \"x\"}\nprint \"${r.b}\" \"${r.a + 1}\" \"a ${r.a}\"\n", .formatted = "let r = {a: 1, b: \"x\"}\nprint ${r.b} ${r.a + 1} \"a ${r.a}\"\n" },
+        .{ .source = "type R = {a: Int}\nlet rows: List[R> = [{a: 1}]\nlet m = {[row.a]: 1 for row in rows}\nprint ${m.len()}\n", .formatted = "type R = {a: Int}\n\nlet rows: List[R] = [{a: 1}]\nlet m = {row.a: 1 for row in rows}\nprint ${m.len()}\n" },
+        .{ .source = "let parts = [b\"a\"] |> bytes.concat()\nprint ${parts.len()} f\"\\u{20ac} {\"x\"}\"\n", .formatted = "let parts = bytes.concat([b\"a\"])\nprint ${parts.len()} f\"€ {\"x\"}\"\n" },
+        .{ .source = "pure f(r: Result[Int], o: Int?) -> Int {\n  match r {\n    Ok(v) => {\n      if let n = o { n } else { v }\n    }\n    Err(_) => 0\n  }\n}\nprint ${f(Ok(1), 2)} ${f(Ok(1), null)}\n", .formatted = "pure f(r: Result[Int], o: Int?) -> Int {\n  match r {\n    Ok(v) => if let n = o { n } else { v }\n    Err(_) => 0\n  }\n}\n\nprint ${f(Ok(1), 2)} ${f(Ok(1), null)}\n" },
+        .{ .source = "let output = run.text echo r\"\"\"a\nb\"\"\"\nassert output == \"a\\nb\"\n", .formatted = "let output = run.text echo \"a\\nb\"\nassert output == \"a\\nb\"\n" },
+        .{ .source = "error E = A(n: Int) | B\nlet e = E.A(n: 1)\nassert e is E.A {..}\n", .formatted = "error E = A(n: Int) | B\n\nlet e = E.A(n: 1)\nassert e is E.A\n" },
+        .{ .source = "proc f() -> Int {\n  let n = [1] |> map { |x| return 23 } |> count\n  n\n}\nprint ${f()}\n", .formatted = "proc f() -> Int {\n  let n = [1] |> map { |x| return 23 } |> count()\n  n\n}\n\nprint ${f()}\n" },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case.source});
+        const formatted = try xsht_format.format(arena, try .init(arena, "case.xsh", case.source), 120) orelse return error.TestUnexpectedResult;
+        try testing.expectEqualStrings(case.formatted, formatted);
+        const checked = try zxsh.prepare(arena, "case.xsh", formatted, .check);
+        try testing.expect(checked == .program);
+        try testing.expectEqualStrings(formatted, (try xsht_format.format(arena, checked.program.source, 120)).?);
+    }
+}
+
+test "xsht fmt takes two texts for one program only when they are" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var wrong: usize = 0;
+    for ([_]struct { []const u8, []const u8, bool }{
+        .{ "print (a |> join(b))", "print (a.join(b))", true },
+        .{ "print (a |> join(b))", "print (a.join(c))", false },
+        .{ "print (a |> join(b)?)", "print (a.join(b)?)", true },
+        .{ "print (a |> join(b)?)", "print (a.join(b))", false },
+        .{ "print (a |> join(b))", "print (b.join(a))", false },
+        .{ "print (a |> k.join(b))", "print (a.k.join(b))", false },
+        .{ "print (a |> join(b, _))", "print (a.join(b))", false },
+        .{ "print (a |> map { |v| v } |> count)", "print (a |> map { |v| v } |> count())", true },
+        .{ "print (a |> map { |v| v } |> count)", "print (a |> map { |v| v })", false },
+        .{ "print (a |> where { |v| v } |> count)", "print (a |> map { |v| v } |> count())", false },
+        .{ "print (a |> first( ))", "print (a |> first())", true },
+        .{ "print (a |> first())", "print (a |> last())", false },
+        .{ "let m = {[k]: 1 for k in a}", "let m = {k: 1 for k in a}", true },
+        .{ "let m = {[k]: 1 for k in a}", "let m = {[b]: 1 for k in a}", false },
+        .{ "let {a: a, b} = r", "let {a, b: b} = r", true },
+        .{ "let {a: a, b} = r", "let {a: b, b} = r", false },
+        .{ "let r = {a: b}", "let r = {a}", false },
+        .{ "assert wait h ?.ok", "assert wait h?.ok", true },
+        .{ "assert wait h?.ok", "assert wait h.ok", false },
+        .{ "assert (a? .ok)", "assert (a.ok)", false },
+        .{ "let s = f\"$x {y}\"", "let s = f\"\\$x {y}\"", true },
+        .{ "let s = f\"$x {y}\"", "let s = f\"{x} {y}\"", false },
+        .{ "let s = f\"$x {y}\"", "let s = f\"$z {y}\"", false },
+        .{ "print \"$x\"", "print $x", true },
+        .{ "print \"$x a\"", "print $x a", false },
+        .{ "print \"a b\"", "print a b", false },
+        .{ "print \"a  b\"", "print \"a b\"", false },
+        .{ "print a.b", "print a .b", false },
+        .{ "f() # one\n# two\n", "# one\nf() # two\n", true },
+        .{ "f() # one\n# two\n", "f() # one\n", false },
+        .{ "f() # one\n# two\n", "f() # two\n# one\n", false },
+        .{ "return 1 if a", "return 1 when a", true },
+        .{ "return 1 if a", "return 1 unless a", false },
+        .{ "f()\ng()", "f(); g()", true },
+        .{ "f()\ng()", "g()\nf()", false },
+        .{ "let a = (1 + 2) * 3", "let a = 1 + 2 * 3", false },
+        .{ "let a = 1 + (2 * 3)", "let a = 1 + 2 * 3", true },
+        .{ "let a = (b - c) - d", "let a = b - (c - d)", false },
+        .{ "proc f() [fs, io] { g() }", "proc f() [io, fs] { g() }", true },
+        .{ "proc f() [fs, io] { g() }", "proc f() [io] { g() }", false },
+        .{ "pure f() -> Int { match r { Ok(v) => v, Err(_) => 0 } }", "pure f() -> Int { match r { Ok(v) => { v } Err(_) => { 0 } } }", true },
+        .{ "pure f() -> Int { match r { Ok(v) => v, Err(_) => 0 } }", "pure f() -> Int { match r { Ok(v) => v, Err(_) => 1 } }", false },
+        .{ "pure f() -> Int { if a { 1 } else { 2 } }", "pure f() -> Int { if a { 2 } else { 1 } }", false },
+        .{ "pure f() -> Int { if a { 1 } else { 2 } }", "pure f() -> Int { if a { 1 } else if b { 2 } else { 2 } }", false },
+        .{ "defer { f() }", "f()", false },
+        .{ "f()\n{ let a = 1 }", "f()\nlet a = 1", false },
+        .{ "run echo a > b", "run echo a >> b", false },
+        .{ "run echo (a) b", "run echo $a b", false },
+        .{ "print (a |> m.sum())", "print (m.sum(a))", true },
+        .{ "print (a |> m.sum())", "print (m.sum(b))", false },
+        .{ "print (a |> m.sum(b))", "print (m.sum(a, b))", true },
+        .{ "print (a |> m.sum(b))", "print (m.sum(b, a))", false },
+        .{ "print (a |> m.sum(b))", "print (m.sum(a, c: b))", false },
+        .{ "print \"${a.b}\"", "print ${a.b}", true },
+        .{ "print \"${a.b}\"", "print ${b.a}", false },
+        .{ "print \"${a.b} \"", "print ${a.b}", false },
+        .{ "let a: List[Int> = []", "let a: List[Int] = []", true },
+        .{ "let a: List[Int> = []", "let a: List[Str] = []", false },
+        .{ "let a = {[b.c]: 1 for b in d}", "let a = {b.c: 1 for b in d}", true },
+        .{ "let a = {[b.c]: 1 for b in d}", "let a = {b.e: 1 for b in d}", false },
+        .{ "assert a is E.B {..}", "assert a is E.B", true },
+        .{ "assert a is E.B {..}", "assert a is E.C", false },
+        .{ "assert a is E.B {..}", "assert c is E.B", false },
+        .{ "let a = f\"\\u{20ac} {b ?? \"x\"}\"", "let a = f\"€ {b ?? \"x\"}\"", true },
+        .{ "let a = f\"\\u{20ac} {b ?? \"x\"}\"", "let a = f\"€ {b ?? \"y\"}\"", false },
+    }) |case| {
+        const a: zxsh.Source = try .init(arena, "case.xsh", case[0]);
+        const b: zxsh.Source = try .init(arena, "case.xsh", case[1]);
+        const same = @import("xsht_format.zig").sameProgram;
+        if (try same(arena, a, b) == case[2] and try same(arena, b, a) == case[2]) continue;
+        std.debug.print("{s}\n{s}\n", .{ case[0], case[1] });
+        wrong += 1;
+    }
+    try testing.expectEqual(@as(usize, 0), wrong);
+}
+
+test "line breaks stand where XSH takes them" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let x = [1, 2] |> map {
+        \\  |v|
+        \\  v * 2
+        \\} |> reduce(init: 1) {
+        \\  # note
+        \\  |a, b|
+        \\  a + b
+        \\}
+        \\print $x
+        \\[3, 4] |> each {
+        \\  |v|
+        \\  print $v
+        \\}
+        \\proc f() [
+        \\  error,
+        \\  env
+        \\] {
+        \\  let s = "a" + (if true { "b" } else { "c" }
+        \\  )
+        \\  print $s
+        \\}
+        \\f()
+        \\
+    , &.{});
+    try testing.expectEqualStrings("7\n3\n4\nab\n", ran.stdout);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try expectDiagnostic(arena, "proc f() [env, error # c\n] {}\n", "parse.expected-token");
+    try expectDiagnostic(arena, "proc f() [env, # c\n error] {}\n", "parse.expected-ident");
+}
+
+test "parentheses that a block or an argument needs are not redundant" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_]struct { []const u8, bool }{
+        .{ "let xs = [1]\nlet y = match (xs |> count()) { 1 => 1, else => 2 }\n", true },
+        .{ "let xs = [1]\nlet y = match (xs |> collect()) { [1] => 1, else => 2 }\n", true },
+        .{ "let xs = [1]\nlet y = match (xs |> sort) { [1] => 1, else => 2 }\n", false },
+        .{ "let xs = [1]\nlet y = match (xs |> first()) { null => 1, else => 2 }\n", false },
+        .{ "match 4 { 4 => ({ print 1 }), else => {} }\n", true },
+        .{ "match 4 { 4 => ({ a: 1 }), else => {} }\n", false },
+        .{ "let y = match 4 { 4 => ({\n  print 1\n  2\n}), else => 3 }\n", false },
+        .{ "proc g(r: Result[Int, Str]) [io] {\n  match r {\n    Ok(_) => ({ print 1 })\n    Err(m) => ({ print $m })\n  }\n}\n", true },
+        .{ "let a = \"b\"\nlet h = (spawn run echo (a))?\nassert (wait h?).ok\n", true },
+        .{ "let a = \"b\"\nlet h = (spawn run echo fp\"{a}\")?\nassert (wait h?).ok\n", true },
+        .{ "let a = \"b\"\nlet h = (spawn run echo $a)?\nassert (wait h?).ok\n", false },
+        .{ "let a = \"b\"\nlet h = (spawn run echo (a))\n", false },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        const checked = try zxsh.prepare(arena, "case.xsh", case[0], .check);
+        try testing.expectEqual(case[1], checked == .program);
+        if (checked == .rejected) try testing.expectEqualStrings("check.redundant-parens", checked.rejected.diagnostics[0].code);
     }
 }
 
