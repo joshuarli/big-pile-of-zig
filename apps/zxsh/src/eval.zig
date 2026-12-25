@@ -24026,6 +24026,8 @@ const Machine = struct {
                             };
                             const owner = self.frames.items.len - 1;
                             const inside_action = if (self.activeAction()) |action| self.unwinds.items[action].owner == owner else false;
+                            // A `return` leaves the attempt of a `retry`, which is not tried again.
+                            if (leave.returning) self.dropRecoveries(&self.frames.items[owner]);
                             const frame = self.frames.items[owner];
                             const function = self.p.functions[frame.func];
                             const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;

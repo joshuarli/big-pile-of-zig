@@ -29918,6 +29918,40 @@ test "exit inside a retry attempt aborts instead of retrying" {
     try testing.expectEqualStrings("attempt\n", ran.stdout);
 }
 
+test "a return that meets a failure on its way out of a retry ends the function" {
+    // XSH does not try the attempt again: the function fails, and nothing after the `retry` runs.
+    for ([_][]const u8{
+        \\      let _ = within 5s { defer { run false }; return Ok() }?
+        ,
+        \\      defer { run false }
+        \\      let _ = within 5s { return Ok() }?
+    }) |leaves| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const source = try std.fmt.allocPrint(state.allocator(),
+            \\proc work() [process, error, io, time] -> Result[Unit] {{
+            \\  var n = 0
+            \\  let _: Result[Unit] = retry [1ms] {{
+            \\    n += 1
+            \\    print f"try {{n}}"
+            \\    if n == 1 {{
+            \\{s}
+            \\    }}
+            \\  }}
+            \\  print "after"
+            \\  Ok()
+            \\}}
+            \\work()?
+            \\print "end"
+            \\
+        , .{leaves});
+        const ran = try runCounted(state.allocator(), source, &.{});
+        try testing.expectEqual(@as(u8, 3), ran.status);
+        try testing.expectEqualStrings("try 1\n", ran.stdout);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "false") != null);
+    }
+}
+
 test "delay-free retry reads a narrowed binding before overwriting it" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
