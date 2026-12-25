@@ -74,7 +74,7 @@ fn supportedPatternArms(arms: []const ast.ScalarMatchArm) bool {
 fn supportedListPattern(list: ast.ListPattern) bool {
     if (list.tail != null) return false;
     for (list.elements) |element| switch (element) {
-        .literal => |literal| if (!supported(literal)) return false,
+        .literals => |literals| if (!supportedItems(literals)) return false,
         .discard => {},
         .list => |nested| if (!supportedListPattern(nested)) return false,
         else => return false,
@@ -87,7 +87,10 @@ fn matchListPattern(arena: std.mem.Allocator, bindings: ?*Bindings, left: ast.Li
     for (left.elements, right.elements) |a, b| {
         if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
         switch (a) {
-            .literal => |literal| if (!try matchNode(arena, bindings, literal, b.literal)) return false,
+            .literals => |literals| {
+                if (literals.len != b.literals.len) return false;
+                for (literals, b.literals) |literal, other| if (!try matchNode(arena, bindings, literal, other)) return false;
+            },
             .list => |nested| if (!try matchListPattern(arena, bindings, nested, b.list)) return false,
             else => {},
         }

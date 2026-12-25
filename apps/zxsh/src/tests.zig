@@ -8046,6 +8046,188 @@ test "nested try recovery keeps nested Result success types" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "the branches of a value agree on one Result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const declarations =
+        \\error Bad = Low(at: Int)
+        \\error Other = High(at: Int)
+        \\type Row = {name: Str}
+        \\pure broad(at: Int) -> Error { Bad.Low(at:) }
+        \\pure any(n: Int) -> Result[Int, Error] { if n == 1 { Ok(5) } else { Err(Bad.Low(at: n)) } }
+        \\pure low(n: Int) -> Result[Int, Bad] { if n == 1 { Ok(5) } else { Err(Bad.Low(at: n)) } }
+        \\pure some(n: Int) -> Int? { if n == 1 { 5 } else { null } }
+        \\pure shown(value: Result[Int, Error]) -> Str {
+        \\  match value {
+        \\    Ok(n) => f"{n}"
+        \\    Err(problem) => problem.message
+        \\  }
+        \\}
+        \\
+    ;
+    const ran = try runCounted(state.allocator(), declarations ++
+        \\pure row(n: Int) -> Result[Row, Bad] {
+        \\  let value = match n {
+        \\    1 => Ok(3)
+        \\    2 => Err(Bad.Low(at: n))
+        \\    else => Err(Other.High(at: n))
+        \\  }
+        \\  let error_first = match n {
+        \\    1 => { let at = n; Err(Bad.Low(at:)) }
+        \\    else => Ok(n + 1)
+        \\  }
+        \\  let three = match n {
+        \\    1 => Err(broad(n))
+        \\    2 => low(n)
+        \\    else => Ok(n + 1)
+        \\  }
+        \\  let test = if n < 3 { low(n) } else { Err(Bad.Low(at: n)) }
+        \\  let reverse = if n < 3 { Err(Bad.Low(at: n)) } else { Ok(n + 1) }
+        \\  let binding = if let found = some(n) { any(found) } else { Err(Other.High(at: n)) }
+        \\  let absent = if let _ = some(n) { Err(broad(n)) } else { any(1) }
+        \\  Ok(Row(name: [shown(value), shown(error_first), shown(three), shown(test), shown(reverse), shown(binding), shown(absent)].join(" ")))
+        \\}
+        \\for n in [1, 2, 3] { print row(n)?.name }
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings(
+        "3 Bad.Low Bad.Low 5 Bad.Low Bad.Low Bad.Low\n" ++
+            "Bad.Low 3 Bad.Low Bad.Low Bad.Low Other.High 5\n" ++
+            "Other.High 4 4 Bad.Low 4 Other.High 5\n",
+        ran.stdout,
+    );
+
+    for ([_][]const u8{
+        "let value = if 1 == 1 { low(1) } else { Err(Other.High(at: 1)) }\n",
+        "let value = if 1 == 1 { Err(Bad.Low(at: 1)) } else { any(1) }\n",
+        "let value = match 1 {\n  1 => Ok(3)\n  else => Ok(\"three\")\n}\n",
+    }) |source| {
+        switch (try zxsh.prepare(state.allocator(), "branches.xsh", try std.mem.concat(state.allocator(), u8, &.{ declarations, source }), .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code),
+        }
+    }
+}
+
+test "a list pattern's element may have several values" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc act(argv: List[Str]) -> Str {
+        \\  match argv {
+        \\    ["-h"] | ["--help"] => "usage"
+        \\    ["toggle", "one" | "two" |
+        \\      "three"] => f"toggle {argv[1]}"
+        \\    [name, "on" | "off", ..rest] if name != "x" => f"{name} {rest.len()}"
+        \\    else => "other"
+        \\  }
+        \\}
+        \\for argv in [["--help"], ["toggle", "one"], ["toggle", "three"], ["toggle", "four"], ["toggle", "one", "two"], ["a", "off", "b"], ["x", "on"], []] {
+        \\  print act(argv)
+        \\}
+        \\for pair in [[[1, 2], [3]], [[4], [3]]] {
+        \\  if let [[1 | 4, ..], [last]] = pair { print f"{last}" }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("usage\ntoggle one\ntoggle three\nother\nother\na 1\nother\nother\n3\n3\n", ran.stdout);
+    try expectDiagnostic(state.allocator(), "let argv = [\"a\"]\nmatch argv {\n  [\"a\" | 1] => print \"a\"\n  else => print \"b\"\n}\n", "check.type-mismatch");
+}
+
+test "a defer reads a list whose item type a later statement gives" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const maybe = "proc maybe(n: Int) -> Str? { if n == 1 { \" s \" } else { null } }\n";
+    const ran = try runCounted(state.allocator(), maybe ++
+        \\proc made() -> Result[Unit, Error] {
+        \\  var rows = []
+        \\  let name = maybe(1)
+        \\  return Ok() when name == null
+        \\  defer { for row in rows { print f"{name.trim()} {row.n}" } }
+        \\  defer {
+        \\    defer { for row in rows { print f"inner {row.n}" } }
+        \\    print f"{rows.len()} left"
+        \\  }
+        \\  for n in [1, 2] {
+        \\    defer { print f"{n} of {rows.len()}" }
+        \\    rows += [{n: n}]
+        \\  }
+        \\  Ok()
+        \\}
+        \\made()?
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1 of 1\n2 of 2\n2 left\ninner 1\ninner 2\ns 1\ns 2\n", ran.stdout);
+    // It sees neither the names nor the proofs of later statements.
+    for ([_][2][]const u8{
+        .{ "  defer { print f\"{late} {rows.len()}\" }\n  let late = 1\n", "check.unresolved-name" },
+        .{ "  let name = maybe(1)\n  defer { print f\"{name.trim()} {rows.len()}\" }\n  return when name == null\n", "check.optional-method" },
+        .{ "  defer { for row in rows { print f\"{row.m}\" } }\n", "check.unknown-field" },
+    }) |case| {
+        try expectDiagnostic(state.allocator(), try std.mem.concat(state.allocator(), u8, &.{ maybe, "proc made() {\n  var rows = []\n", case[0], "  rows += [{n: 1}]\n}\nmade()\n" }), case[1]);
+    }
+}
+
+test "name lookups run in the jobs of a parallel map" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc first(row: DnsLookup, host: DnsHost) -> Str { f"{row.value} {row.ttl + 1} {host.addr}" }
+        \\print first({name: "a", record: "A", ttl: 1, value: "x"}, {addr: "y", family: "ipv4", name: "a"})
+        \\let none: Result[List[DnsLookup], Error] = Ok([])
+        \\print f"{none?.len()}"
+        \\let found = ["nowhere", "::zz"] |> par-map(jobs: 2) { |addr| match dns.reverse(addr) {
+        \\  Ok(_) => "name"
+        \\  Err(problem) => problem.message
+        \\} } |> collect()
+        \\print found.join(",")
+        \\let bad = [1, 2] |> par-map(jobs: 2) { |n| match dns.lookup("a", record: "bad") {
+        \\  Ok(_) => f"{n}"
+        \\  Err(problem) => problem.message
+        \\} } |> collect()
+        \\print bad[1]
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("x 2 y\n0\ninvalid IP address,invalid IP address\nrecord must be `A` or `AAAA`\n", ran.stdout);
+}
+
+test "a socket stays open for the defers of its block" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc bye(listener: TcpListener, fails: Bool) -> Result[Unit, Error] {
+        \\  let connection = net.connect("127.0.0.1", listener.port)?
+        \\  defer { print f"port {connection.peer_port == listener.port}" }
+        \\  defer { connection.send(b"bye") }
+        \\  if fails { fail "stop" }
+        \\  Ok()
+        \\}
+        \\let listener = net.listen("127.0.0.1", 0)?
+        \\defer {
+        \\  listener.close()
+        \\  print "closed"
+        \\}
+        \\for fails in [false, true] {
+        \\  let result = bye(listener, fails)
+        \\  let peer = listener.accept()?
+        \\  print f"{result is Ok(_)} {peer.recv(10)?.len()} {peer.recv(10)?.len()}"
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("port true\ntrue 3 0\nport true\nfalse 3 0\nclosed\n", ran.stdout);
+}
+
 test "inferred mixed Result failures use unknown success names" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -32021,8 +32203,9 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
     const ending = "defer { print \"last\" }\ndefer { WORK; print \"cleaned\" }\n" ++ term;
     const jobs = "let _ = [1, 2] |> par-map(jobs: 2) { |n| run sleep 5; n } |> collect()";
     const print_hook = "on term [io] { print \"hook\" }\n";
-    const loop_hook = "on term [io, time, error] { print \"hook\"; while true { time.sleep(10ms) } }\n";
-    const Case = struct { gaps: []const []const u8 = &.{ "0", "0.01", "0.08" }, hook: []const u8 = "", body: []const u8, work: []const u8 = "", stdout: []const u8, status: u8 = 3 };
+    // A second signal that follows a hook waits until the hook has made `seen`.
+    const loop_hook = "on term [io, fs, time, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); while true { time.sleep(10ms) } }\n";
+    const Case = struct { gaps: []const []const u8 = &.{ "0", "0.01", "0.08" }, hook: []const u8 = "", body: []const u8, work: []const u8 = "", stdout: []const u8, or_stdout: ?[]const u8 = null, status: u8 = 3 };
     // Expected output is the pinned Rust XSH's.
     for ([_]Case{
         // Both signals came during a function's cleanup: the script must not go on.
@@ -32036,17 +32219,20 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
         .{ .gaps = &.{""}, .hook = "on term [io, process, error] { print \"hook\"; run false }\n", .body = function, .work = jobs, .stdout = "hook\nlast\n" },
         // Cleanup that asked for the status goes on with it.
         .{ .body = function, .work = "let _ = run.status sleep 5", .stdout = "cleaned\nlast\n" },
-        // Two signals at once: the hook never starts. Otherwise its wait ends.
-        .{ .gaps = &.{"0"}, .hook = loop_hook ++ "on int [io] { print \"hook\" }\n", .body = ending, .work = jobs, .stdout = "last\n" },
+        // Two signals at once: no hook starts, unless a thread sees the first
+        // signal before the second is noted. The pinned Rust XSH prints `hook`
+        // in a few of thousands of runs as well. The cleanup must stop anyway.
+        .{ .gaps = &.{"0"}, .hook = loop_hook ++ "on int [io] { print \"hook\" }\n", .body = ending, .work = jobs, .stdout = "last\n", .or_stdout = "hook\nlast\n" },
+        // A second signal after the hook has started ends the hook's wait.
         .{ .gaps = &.{ "0.02", "0.3" }, .hook = loop_hook, .body = ending, .work = jobs, .stdout = "hook\nlast\n" },
         .{ .gaps = &.{ "0.02", "0.3" }, .hook = loop_hook, .body = function, .work = "run sleep 5", .stdout = "hook\nlast\n" },
-        // A hook that never waits stops as well.
-        .{ .gaps = &.{"0.02"}, .hook = "on term [io] { print \"hook\"; while true { } }\n", .body = function, .work = "run sleep 5", .stdout = "hook\nlast\n" },
+        // A hook that never waits stops as well (the pinned Rust XSH spins on).
+        .{ .gaps = &.{"0.02"}, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); while true { } }\n", .body = function, .work = "run sleep 5", .stdout = "hook\nlast\n" },
         // The second signal's status replaces the one of `exit N` in the hook.
-        .{ .gaps = &.{"0.05"}, .hook = "on term [io] { print \"hook\"; exit 5 }\n", .body = function, .work = "time.sleep(5s)", .stdout = "hook\nlast\n" },
+        .{ .gaps = &.{"0.05"}, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); exit 5 }\n", .body = function, .work = "time.sleep(5s)", .stdout = "hook\nlast\n" },
         .{ .gaps = &.{""}, .hook = "on term [io] { print \"hook\"; exit 5 }\n", .body = function, .work = "time.sleep(300ms)", .stdout = "hook\ncleaned\nlast\n", .status = 5 },
         // A canceled pipeline is a failure, which `exit 0` in a hook does not hide.
-        .{ .gaps = &.{ "0.02", "" }, .hook = "on term [io] { print \"hook\"; exit 0 }\n", .body = "defer { print \"last\" }\n" ++ term ++ "run sleep 5 | run cat\nprint \"went on\"\n", .stdout = "hook\nlast\n" },
+        .{ .gaps = &.{ "0.02", "" }, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); exit 0 }\n", .body = "defer { print \"last\" }\n" ++ term ++ "run sleep 5 | run cat\nprint \"went on\"\n", .stdout = "hook\nlast\n" },
         // A hook that fails still stops the script.
         .{ .gaps = &.{""}, .hook = "on term [error, process] { run false }\n", .body = "let r = try {\n" ++ term ++ "time.sleep(5s)\n1 }\nprint \"went on\"\n", .stdout = "" },
         // Commands started before the last cleanup outlive a hook that runs in it.
@@ -32059,13 +32245,17 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
         const source = if (std.mem.eql(u8, gap, "0"))
             try std.mem.replaceOwned(u8, arena, worked, "kill -TERM $PPID; sleep GAP; kill -INT $PPID", "kill -STOP $PPID; kill -TERM $PPID; kill -INT $PPID; kill -CONT $PPID")
         else if (gap.len != 0)
-            try std.mem.replaceOwned(u8, arena, worked, "GAP", gap)
+            try std.mem.replaceOwned(u8, arena, worked, "sleep GAP", if (std.mem.indexOf(u8, case.hook, "seen") != null)
+                try std.fmt.allocPrint(arena, "while [ ! -e seen ] && kill -0 $PPID; do sleep 0.01; done; sleep {s}", .{gap})
+            else
+                try std.fmt.allocPrint(arena, "sleep {s}", .{gap}))
         else
             try std.mem.replaceOwned(u8, arena, worked, "; sleep GAP; kill -INT $PPID", "");
+        tmp.dir.deleteFile(testing.io, "seen") catch |failure| if (failure != error.FileNotFound) return failure;
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
         errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
-        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        if (case.or_stdout == null or !std.mem.eql(u8, case.or_stdout.?, ran.stdout)) try testing.expectEqualStrings(case.stdout, ran.stdout);
         try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
     };
 }

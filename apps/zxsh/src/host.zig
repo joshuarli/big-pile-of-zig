@@ -2122,20 +2122,20 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "name", .arg = .str },
         .{ .name = "fallback", .arg = .bool, .optional = true },
     } },
-    .dns_lookup = .{ .owner = .module, .module = "dns", .name = "lookup", .output = .dns_records, .effects = net, .params = &.{
+    .dns_lookup = .{ .owner = .module, .module = "dns", .name = "lookup", .output = .dns_records, .effects = net, .worker_supported = true, .params = &.{
         .{ .name = "name", .arg = .str },
         .{ .name = "record", .arg = .str, .optional = true },
         .{ .name = "server", .arg = .str, .optional = true },
         .{ .name = "timeout", .arg = .duration, .optional = true },
     } },
-    .dns_resolve_host = .{ .owner = .module, .module = "dns", .name = "resolve_host", .output = .dns_hosts, .effects = net, .params = &.{
+    .dns_resolve_host = .{ .owner = .module, .module = "dns", .name = "resolve_host", .output = .dns_hosts, .effects = net, .worker_supported = true, .params = &.{
         .{ .name = "name", .arg = .str },
         .{ .name = "family", .arg = .str, .optional = true },
     } },
-    .dns_reverse = .{ .owner = .module, .module = "dns", .name = "reverse", .output = .str_list, .effects = net, .params = &.{
+    .dns_reverse = .{ .owner = .module, .module = "dns", .name = "reverse", .output = .str_list, .effects = net, .worker_supported = true, .params = &.{
         .{ .name = "addr", .arg = .str },
     } },
-    .dns_nameservers = .{ .owner = .module, .module = "dns", .name = "nameservers", .output = .str_list, .effects = net, .params = &.{} },
+    .dns_nameservers = .{ .owner = .module, .module = "dns", .name = "nameservers", .output = .str_list, .effects = net, .worker_supported = true, .params = &.{} },
     .compression_transform = .{ .owner = .module, .module = "compression", .name = "transform", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "source", .arg = .optional_path, .optional = true },
         .{ .name = "destination", .arg = .optional_path, .optional = true },
@@ -4053,6 +4053,14 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
     if (std.mem.eql(u8, name, "FsStat")) {
         const stat = try shapeType(&stat_fields, table, arena);
         return stat;
+    }
+    if (std.mem.eql(u8, name, "DnsLookup")) {
+        const answer = try shapeType(&dns_record_fields, table, arena);
+        return answer;
+    }
+    if (std.mem.eql(u8, name, "DnsHost")) {
+        const address = try shapeType(&dns_host_fields, table, arena);
+        return address;
     }
     if (std.mem.eql(u8, name, "NetPool")) {
         const pool = try shapeType(&net_pool_fields, table, arena);

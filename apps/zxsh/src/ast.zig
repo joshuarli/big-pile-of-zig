@@ -780,7 +780,8 @@ pub const ListPattern = struct {
     span: Span,
 
     pub const Element = union(enum) {
-        literal: *Expr,
+        /// The values the element may have, one or more.
+        literals: []const *Expr,
         binding: Span,
         result: struct { constructor: ResultConstructor, binding: ?Span },
         discard,

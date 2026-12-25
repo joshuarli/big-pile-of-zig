@@ -1663,6 +1663,11 @@ const Context = struct {
     statement_arm: ?u32 = null,
     authored_error: ?struct { success: Type, payload: Type, span: Span } = null,
     result_branch: ?struct { expression: u32, span: Span } = null,
+    /// The `Err(...)` that is the first branch of a value whose success type a
+    /// later branch gives.
+    open_error: ?u32 = null,
+    /// The block whose `defer`s may wait for the types of its later statements.
+    defer_block: ?struct { scope: usize, waiting: *std.ArrayList(Checker.WaitingDefer) } = null,
     result_match_subject: ?u32 = null,
     pipeline_tail: ?*const ast.Stmt = null,
     unit_tail: ?*const ast.Stmt = null,
@@ -7503,6 +7508,17 @@ const Checker = struct {
         return false;
     }
 
+    /// A branch that gives any error and no success type yet takes the success
+    /// type of one whose error is of a known family.
+    fn joinOpenResult(self: *Checker, prior: Type, actual: Type, span: Span) error{OutOfMemory}!?Type {
+        const broad = self.facts.table.desc(prior);
+        const typed = self.facts.table.desc(actual);
+        if (broad != .result or typed != .typed_result or !self.facts.table.isOpen(broad.result) or typed.typed_result.failure == .str) return null;
+        try self.unifyTypes(broad.result, typed.typed_result.item, span);
+        const joined = try self.solver.substitute(prior, &.{}, &.{});
+        return joined;
+    }
+
     fn unifyTypes(self: *Checker, expected: Type, found: Type, span: Span) error{OutOfMemory}!void {
         if (expected == .erased_record and self.facts.table.view().isRecord(found)) return self.mismatch(span, expected, found);
         const result = try self.solver.unify(expected, found, span);
@@ -8133,6 +8149,10 @@ const Checker = struct {
         try self.pushScope();
         defer self.popScope();
         try self.hoistConstants(body.stmts);
+        var waiting: std.ArrayList(WaitingDefer) = .empty;
+        const outer_defers = self.ctx.defer_block;
+        self.ctx.defer_block = .{ .scope = self.scopes.items.len, .waiting = &waiting };
+        defer self.ctx.defer_block = outer_defers;
         for (body.stmts, 0..) |stmt, i| {
             const saved_pipeline = self.ctx.completion_pipeline;
             self.ctx.completion_pipeline = switch (stmt.kind) {
@@ -8403,6 +8423,7 @@ const Checker = struct {
                 }
             }
         }
+        try self.checkWaitingDefers(waiting.items);
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and body.stmts.len != 0) {
             const tail = body.stmts[body.stmts.len - 1];
             if (tail.kind != .expr and !self.facts.result_env_scopes.contains(tail) and !self.facts.value_env_scopes.contains(tail) and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and !self.facts.first_item_returns.contains(tail) and self.ctx.inferred_type != null) {
@@ -8436,11 +8457,101 @@ const Checker = struct {
         try self.checkBlockContents(block, tail);
     }
 
+    const WaitingDefer = struct { stmt: *const ast.Stmt, body: *const ast.Block, bindings: usize, narrowings: []const Narrowing, proofs: ProofState };
+
+    /// Whether the `defer` waits for the end of its block. It does when it can
+    /// see a mutable binding whose type only a later statement gives, as in
+    /// `var made = []`.
+    fn postponeDefer(self: *Checker, stmt: *const ast.Stmt, body: *const ast.Block) error{OutOfMemory}!bool {
+        const block = self.ctx.defer_block orelse return false;
+        const index = self.ctx.func orelse return false;
+        if (block.scope != self.scopes.items.len or self.facts.funcs[index].signature == .active or self.ctx.kind == .pure) return false;
+        const open = search: {
+            for (self.scopes.items) |scope| for (scope.items) |binding| {
+                if (binding.mutable and binding.ref == .local and self.facts.table.isOpen(try self.solver.substitute(binding.ty, &.{}, &.{}))) break :search true;
+            };
+            break :search false;
+        };
+        if (!open) return false;
+        try block.waiting.append(self.arena, .{
+            .stmt = stmt,
+            .body = body,
+            .bindings = self.scopes.items[block.scope - 1].items.len,
+            .narrowings = try self.arena.dupe(Narrowing, self.narrowings.items),
+            .proofs = try self.saveProofState(),
+        });
+        return true;
+    }
+
+    /// Checks the `defer`s that waited, each with the names and the proofs of
+    /// the place where it stands.
+    fn checkWaitingDefers(self: *Checker, waiting: []const WaitingDefer) error{OutOfMemory}!void {
+        for (waiting) |cleanup| {
+            const proofs = try self.saveProofState();
+            const narrowings = self.narrowings;
+            self.narrowings = .empty;
+            try self.narrowings.appendSlice(self.arena, cleanup.narrowings);
+            const scope = self.scopes.items.len - 1;
+            const later = try self.arena.dupe(Binding, self.scopes.items[scope].items[cleanup.bindings..]);
+            self.scopes.items[scope].shrinkRetainingCapacity(cleanup.bindings);
+            self.restoreProofState(cleanup.proofs);
+            try self.checkDefer(cleanup.stmt, cleanup.body);
+            self.scopes.items[scope].appendSliceAssumeCapacity(later);
+            self.narrowings = narrowings;
+            self.restoreProofState(proofs);
+        }
+    }
+
+    fn checkDefer(self: *Checker, stmt: *const ast.Stmt, block: *const ast.Block) error{OutOfMemory}!void {
+        if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
+        if (block.deferred_call == .implicit and block.stmts[0].kind.expr.kind == .call) {
+            const call = block.stmts[0].kind.expr.kind.call;
+            const unit_default_call = if (self.ctx.in_default) if (self.callableTarget(call.callee)) |target| blk: {
+                const info = self.facts.funcs[target];
+                break :blk info.decl.ret != null and info.ret == .unit;
+            } else false else false;
+            const unit_retry_call = if (self.ctx.retry_attempt != null) if (self.callableTarget(call.callee)) |target| self.nonFailingUnitProc(target) else false else false;
+            const unit_explicit_call = if (self.callableTarget(call.callee)) |target| self.facts.funcs[target].decl.ret != null and self.nonFailingUnitProc(target) else false;
+            if (!unit_default_call and !unit_retry_call and !unit_explicit_call) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+        }
+        const saved_proofs = try self.saveProofState();
+        self.invalidateMutableProofs();
+        defer self.restoreProofState(saved_proofs);
+        const saved = self.ctx.in_defer;
+        self.ctx.in_defer = true;
+        defer self.ctx.in_defer = saved;
+        try self.defer_scopes.append(self.arena, self.scopes.items.len - 1);
+        defer _ = self.defer_scopes.pop();
+        var ended: std.ArrayList(EndedStream) = .empty;
+        for (self.scopes.items) |scope| for (scope.items) |binding| {
+            const owned = binding.owned_stream orelse continue;
+            if (std.mem.indexOfScalar(usize, self.defer_scopes.items, owned.scope) != null) try ended.append(self.arena, .{ .slot = binding.ref.local, .stream = owned });
+        };
+        const saved_streams = self.deferred_streams;
+        self.deferred_streams = ended.items;
+        defer self.deferred_streams = saved_streams;
+        try self.facts.ended_streams.put(self.arena, block, ended.items);
+        const saved_loops = self.ctx.loops;
+        self.ctx.loops = 0;
+        defer self.ctx.loops = saved_loops;
+        const saved_loop = self.ctx.value_loop;
+        self.ctx.value_loop = null;
+        defer self.ctx.value_loop = saved_loop;
+        const saved_action = self.ctx.deferred_action;
+        self.ctx.deferred_action = if (block.deferred_call == .none) null else unparen(block.stmts[0].kind.expr).id;
+        defer self.ctx.deferred_action = saved_action;
+        try self.checkBlock(block);
+    }
+
     fn checkBlockContents(self: *Checker, block: *const ast.Block, tail: BlockTail) error{OutOfMemory}!void {
         if (!block.generated) try self.recordDeadCode(block);
         const saved_bounds = try self.enterEffectBounds(block);
         defer self.ctx.excluded = saved_bounds;
         try self.hoistConstants(block.stmts);
+        var waiting: std.ArrayList(WaitingDefer) = .empty;
+        const outer_defers = self.ctx.defer_block;
+        self.ctx.defer_block = .{ .scope = self.scopes.items.len, .waiting = &waiting };
+        defer self.ctx.defer_block = outer_defers;
         const reachable = self.ctx.return_reachable;
         defer self.ctx.return_reachable = reachable;
         for (block.stmts, 0..) |stmt, i| {
@@ -8448,6 +8559,7 @@ const Checker = struct {
             try self.checkListedStmt(stmt, if (!last) .command else if (tail == .unit_completion) .unit_tail else .statement_tail);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
         }
+        try self.checkWaitingDefers(waiting.items);
         self.clearNarrowingsAssignedByDefers(block);
     }
 
@@ -8853,47 +8965,7 @@ const Checker = struct {
                 try self.checkCommand(stmt.span, cmd, .statement);
                 if (cmd.try_operand != null and cmd.kind != .run) try self.rejectTryOnPlainValue(stmt.span, .unit, null, false);
             },
-            .deferred => |cleanup| {
-                const block = cleanup.body;
-                if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
-                if (block.deferred_call == .implicit and block.stmts[0].kind.expr.kind == .call) {
-                    const call = block.stmts[0].kind.expr.kind.call;
-                    const unit_default_call = if (self.ctx.in_default) if (self.callableTarget(call.callee)) |target| blk: {
-                        const info = self.facts.funcs[target];
-                        break :blk info.decl.ret != null and info.ret == .unit;
-                    } else false else false;
-                    const unit_retry_call = if (self.ctx.retry_attempt != null) if (self.callableTarget(call.callee)) |target| self.nonFailingUnitProc(target) else false else false;
-                    const unit_explicit_call = if (self.callableTarget(call.callee)) |target| self.facts.funcs[target].decl.ret != null and self.nonFailingUnitProc(target) else false;
-                    if (!unit_default_call and !unit_retry_call and !unit_explicit_call) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
-                }
-                const saved_proofs = try self.saveProofState();
-                self.invalidateMutableProofs();
-                defer self.restoreProofState(saved_proofs);
-                const saved = self.ctx.in_defer;
-                self.ctx.in_defer = true;
-                defer self.ctx.in_defer = saved;
-                try self.defer_scopes.append(self.arena, self.scopes.items.len - 1);
-                defer _ = self.defer_scopes.pop();
-                var ended: std.ArrayList(EndedStream) = .empty;
-                for (self.scopes.items) |scope| for (scope.items) |binding| {
-                    const owned = binding.owned_stream orelse continue;
-                    if (std.mem.indexOfScalar(usize, self.defer_scopes.items, owned.scope) != null) try ended.append(self.arena, .{ .slot = binding.ref.local, .stream = owned });
-                };
-                const saved_streams = self.deferred_streams;
-                self.deferred_streams = ended.items;
-                defer self.deferred_streams = saved_streams;
-                try self.facts.ended_streams.put(self.arena, block, ended.items);
-                const saved_loops = self.ctx.loops;
-                self.ctx.loops = 0;
-                defer self.ctx.loops = saved_loops;
-                const saved_loop = self.ctx.value_loop;
-                self.ctx.value_loop = null;
-                defer self.ctx.value_loop = saved_loop;
-                const saved_action = self.ctx.deferred_action;
-                self.ctx.deferred_action = if (block.deferred_call == .none) null else unparen(block.stmts[0].kind.expr).id;
-                defer self.ctx.deferred_action = saved_action;
-                try self.checkBlock(block);
-            },
+            .deferred => |cleanup| if (!try self.postponeDefer(stmt, cleanup.body)) try self.checkDefer(stmt, cleanup.body),
             .@"if" => |i| {
                 try self.condition(i.cond, if (i.comprehension_filter) |kind| switch (kind) {
                     .list => "check.listcomp-condition",
@@ -10355,6 +10427,37 @@ const Checker = struct {
         return null;
     }
 
+    /// The first arm's `Err(...)`, when a later arm gives the success type.
+    fn openErrorArm(arms: []const ast.ScalarMatchArm) ?u32 {
+        const failure = openError(resultArmValue(unparen(arms[0].value), "Err")) orelse return null;
+        var success = false;
+        for (arms[1..]) |arm| {
+            if (resultArmValue(unparen(arm.value), "Err") != null or divergingArm(arm.value)) continue;
+            if (resultArmValue(unparen(arm.value), "Ok") == null and namedErrorConstructor(failure)) return null;
+            success = true;
+        }
+        return if (success) failure.id else null;
+    }
+
+    fn openError(failure: ?*const ast.Expr) ?*const ast.Expr {
+        const arguments = (failure orelse return null).kind.call.args;
+        if (arguments.len != 1) return null;
+        return switch (unparen(arguments[0]).kind) {
+            .variant, .variant_payload => null,
+            else => failure,
+        };
+    }
+
+    /// What an `Ok(...)` or `Err(...)` branch has to be after a branch of type
+    /// `prior`: the first branch says which failures the others may have.
+    fn resultBranchExpectation(self: *const Checker, prior: Type, success: ?*const ast.Expr, failure: ?*const ast.Expr) ?Type {
+        return switch (self.facts.table.desc(prior)) {
+            .result => if (failure != null or (success != null and self.facts.table.isOpen(prior))) prior else null,
+            .typed_result => if (failure != null or success != null) prior else null,
+            else => null,
+        };
+    }
+
     fn resultArmValue(value: *const ast.Expr, callee: []const u8) ?*const ast.Expr {
         if (value.kind == .block) return resultTail(value.kind.block, callee);
         const call = unparen(value);
@@ -11095,7 +11198,16 @@ const Checker = struct {
             if (saved_open_tail == expression.id) self.ctx.open_proc_tail = armTail(arm.value);
             const value = unparen(arm.value);
             const empty_list = value.kind == .list and value.kind.list.len == 0;
-            const arm_expected = expected orelse if (empty_list and joined != null and self.facts.table.desc(joined.?) == .list) joined else null;
+            const saved_open_error = self.ctx.open_error;
+            defer self.ctx.open_error = saved_open_error;
+            const result_joins = expected == null and !statement and success == null and saved_open_tail != expression.id;
+            if (result_joins and joined == null) self.ctx.open_error = openErrorArm(match.arms[arm_index..]);
+            const arm_expected = expected orelse if (empty_list and joined != null and self.facts.table.desc(joined.?) == .list)
+                joined
+            else if (result_joins and joined != null)
+                self.resultBranchExpectation(joined.?, resultArmValue(value, "Ok"), resultArmValue(value, "Err"))
+            else
+                null;
             const saved_arm = self.ctx.statement_arm;
             defer self.ctx.statement_arm = saved_arm;
             if (statement or self.ctx.statement_root == expression.id) self.ctx.statement_arm = arm.value.id;
@@ -11115,6 +11227,8 @@ const Checker = struct {
                 joined = try self.facts.table.optional(self.arena, prior);
             } else if (prior == .null and actual != .unit and !self.facts.table.view().isOptional(actual)) {
                 joined = try self.facts.table.optional(self.arena, actual);
+            } else if (try self.joinOpenResult(prior, actual, arm.value.span)) |result| {
+                joined = result;
             } else if (self.facts.table.isOpen(prior) or self.facts.table.isOpen(actual)) {
                 try self.unifyTypes(prior, actual, arm.value.span);
                 joined = try self.solver.substitute(prior, &.{}, &.{});
@@ -11235,7 +11349,7 @@ const Checker = struct {
                         if (pattern.rest) self.nonempty = true;
                     } else if (pattern.rest and pattern.elements.len == 1) switch (pattern.elements[0]) {
                         .binding, .discard => self.nonempty = true,
-                        .literal, .result, .list => {},
+                        .literals, .result, .list => {},
                     };
                 },
             }
@@ -11250,7 +11364,7 @@ const Checker = struct {
         };
         for (pattern.elements, reference.elements) |element, expected| {
             switch (element) {
-                .literal => |literal| try self.checkArgAs(literal, item),
+                .literals => |literals| for (literals) |literal| try self.checkArgAs(literal, item),
                 .binding => |name| {
                     if (expected != .binding or !std.mem.eql(u8, self.source.slice(name), self.source.slice(expected.binding))) return false;
                 },
@@ -16124,13 +16238,17 @@ const Checker = struct {
                         self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| try self.expectEmptyMapTail(i.then, ty);
-                const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
-                const then, const otherwise = if (then_expected == null and isEmptyListBlock(i.then) and !isEmptyListBlock(i.otherwise)) blk: {
+                const then, const otherwise = if (want == null and isEmptyListBlock(i.then) and !isEmptyListBlock(i.otherwise)) blk: {
                     const alternative = try self.blockValueAssuming(i.otherwise, i.cond, false, .expression, null);
                     const matched = try self.blockValueAssuming(i.then, i.cond, true, .expression, if (alternative == .any or self.isList(alternative)) alternative else null);
                     break :blk .{ matched, alternative };
                 } else blk: {
-                    const matched = try self.blockValueAssuming(i.then, i.cond, true, .expression, then_expected);
+                    const matched = matched: {
+                        const saved = self.ctx.open_error;
+                        defer self.ctx.open_error = saved;
+                        if (want == null) self.ctx.open_error = openErrorBlock(i.then, i.otherwise);
+                        break :matched try self.blockValueAssuming(i.then, i.cond, true, .expression, want);
+                    };
                     try self.expectEmptyMapTail(i.otherwise, expected orelse matched);
                     const alternative = try self.checkResultAlternative(i.otherwise, i.cond, .expression, want, matched, e.span);
                     break :blk .{ matched, alternative };
@@ -16155,6 +16273,7 @@ const Checker = struct {
                     if (self.ctx.func != null) if (self.guardedCopiedBranch(then, otherwise)) |ty| return ty;
                     if (then == .null) return self.facts.table.optional(self.arena, otherwise);
                     if (otherwise == .null) return self.facts.table.optional(self.arena, then);
+                    if (try self.joinOpenResult(then, otherwise, e.span)) |result| return result;
                     const record_join = self.facts.table.view().isRecord(then) and self.facts.table.view().isRecord(otherwise);
                     try self.unifyTypes(then, otherwise, if (record_join) i.otherwise.span else e.span);
                     return self.solver.substitute(then, &.{}, &.{});
@@ -24557,7 +24676,7 @@ const Checker = struct {
 
     fn collectListPatternCaptures(self: *Checker, pattern: ast.ListPattern, subject: Type, item: Type, captures: *std.ArrayList(ListPatternCapture)) error{OutOfMemory}!void {
         for (pattern.elements) |entry| switch (entry) {
-            .literal => |value| try self.checkArgAs(value, item),
+            .literals => |values| for (values) |value| try self.checkArgAs(value, item),
             .binding => |name| try captures.append(self.arena, .{ .name = name, .pattern = name, .ty = item }),
             .result => |nested| {
                 const success = nested.constructor.side == .ok;
@@ -24885,6 +25004,11 @@ const Checker = struct {
                         break :blk ty;
                     }
                 }
+                const saved_open_error = self.ctx.open_error;
+                defer self.ctx.open_error = saved_open_error;
+                if (position == .value and value_type == null) if (branch.otherwise) |other| {
+                    self.ctx.open_error = openErrorBlock(branch.then, other);
+                };
                 break :blk try self.blockValueExpected(branch.then, if (position == .proc_completion) .proc_completion else .expression, value_type);
             }
             try self.checkBlock(branch.then);
@@ -24898,7 +25022,7 @@ const Checker = struct {
         const matched_view = self.facts.table.view();
         const fallback_type = value_type orelse if ((self.isList(matched) and isEmptyListBlock(other)) or
             (matched_view.desc(matched) == .set and emptySetTail(other)) or
-            (matched_view.isRecord(matched) and !self.facts.table.isOpen(matched) and recordBlockMatches(other, matched_view, matched))) matched else null;
+            (matched_view.isRecord(matched) and !self.facts.table.isOpen(matched) and recordBlockMatches(other, matched_view, matched))) matched else if (position == .value) self.resultBranchExpectation(matched, resultTail(other, "Ok"), resultTail(other, "Err")) else null;
         try self.expectEmptyMapTail(other, matched);
         const fallback = if (diverges(other)) blk: {
             try self.checkBlock(other);
@@ -25010,16 +25134,20 @@ const Checker = struct {
             if (view.isRecord(view.present(ty)) and spreadBlockTail(i.then) and i.otherwise.? == .block and spreadBlockTail(i.otherwise.?.block)) break :blk view.present(ty);
             break :blk self.guardedOptionalExpectation(i.cond, ty);
         } else null;
-        const then_expected = expected orelse switch (i.otherwise.?) {
-            .block => |block| if (position != .proc_completion) try self.reverseResultExpectation(i.then, block) else null,
-            .@"if" => null,
-        };
-        const then, const otherwise = if (position != .proc_completion and then_expected == null and isEmptyListBlock(i.then) and i.otherwise.? == .block and !isEmptyListBlock(i.otherwise.?.block)) blk: {
+        const then, const otherwise = if (position != .proc_completion and expected == null and isEmptyListBlock(i.then) and i.otherwise.? == .block and !isEmptyListBlock(i.otherwise.?.block)) blk: {
             const alternative = try self.blockValueAssuming(i.otherwise.?.block, i.cond, false, position, null);
             const matched = try self.blockValueAssuming(i.then, i.cond, true, position, if (self.isList(alternative)) alternative else null);
             break :blk .{ matched, alternative };
         } else blk: {
-            const matched = try self.blockValueAssuming(i.then, i.cond, true, position, then_expected);
+            const matched = matched: {
+                const saved = self.ctx.open_error;
+                defer self.ctx.open_error = saved;
+                if (position != .proc_completion and expected == null) self.ctx.open_error = switch (i.otherwise.?) {
+                    .block => |other| openErrorBlock(i.then, other),
+                    .@"if" => null,
+                };
+                break :matched try self.blockValueAssuming(i.then, i.cond, true, position, expected);
+            };
             const alternative = switch (i.otherwise.?) {
                 .block => |block| try self.checkResultAlternative(block, i.cond, position, expected, matched, stmt.span),
                 .@"if" => |nested| alternative: {
@@ -25072,16 +25200,10 @@ const Checker = struct {
         return true;
     }
 
-    fn reverseResultExpectation(self: *Checker, first: *const ast.Block, second: *const ast.Block) error{OutOfMemory}!?Type {
-        const failure = resultTail(first, "Err") orelse return null;
-        if (resultTail(second, "Ok") == null) return null;
-        const arguments = failure.kind.call.args;
-        if (arguments.len != 1) return null;
-        const payload = unparen(arguments[0]);
-        if (payload.kind != .method and payload.kind != .field) return null;
-        const item = try self.solver.fresh(failure.span);
-        const result = try self.facts.table.result(self.arena, item);
-        return result;
+    fn openErrorBlock(first: *const ast.Block, otherwise: *const ast.Block) ?u32 {
+        const failure = openError(resultTail(first, "Err")) orelse return null;
+        if (resultTail(otherwise, "Err") != null or diverges(otherwise)) return null;
+        return if (resultTail(otherwise, "Ok") == null and namedErrorConstructor(failure)) null else failure.id;
     }
 
     fn checkResultAlternative(self: *Checker, block: *const ast.Block, condition_expr: *const ast.Expr, position: ValuePosition, expected: ?Type, prior: Type, span: Span) error{OutOfMemory}!Type {
@@ -25120,6 +25242,7 @@ const Checker = struct {
                 want = prior;
             }
         }
+        if (want == null and position != .proc_completion) want = self.resultBranchExpectation(prior, resultTail(block, "Ok"), resultTail(block, "Err"));
         return self.branchValueAssuming(block, condition_expr, false, position, want, prior);
     }
 
@@ -25150,7 +25273,7 @@ const Checker = struct {
         else
             false;
         const copied = if (inferred_branch) self.guardedCopiedBranch(then, otherwise) else null;
-        const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (proc_completion and self.ctx.inferred_proc)
+        const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (try self.joinOpenResult(then, otherwise, stmt.span)) |result| result else if (proc_completion and self.ctx.inferred_proc)
             try self.joinCompletions(then, otherwise, stmt.span)
         else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch or nullable_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (view.recordUintConvertible(otherwise, then)) then else if (view.recordUintConvertible(then, otherwise)) otherwise else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else if (self.facts.table.view().widenFits(otherwise, then)) then else blk: {
             try self.mismatch(else_span, then, otherwise);
@@ -27169,6 +27292,15 @@ const Checker = struct {
             try self.facts.generic_constructors.put(self.arena, e.id, .result_ok);
             return pending.result;
         }
+        if (result_expected == null and self.ctx.open_error == e.id) {
+            const failure = try self.checkExpr(call.args[0]);
+            if (failure == .poison) return .poison;
+            const broad = self.facts.table.desc(failure) == .failure;
+            if (!broad and failure != .str and self.facts.table.desc(failure) != .error_family) return self.unsupportedTypeExpr(e, "`Err` with this failure payload");
+            const item = try self.solver.fresh(e.span);
+            try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
+            return if (broad) self.facts.table.result(self.arena, item) else self.facts.table.typedResult(self.arena, item, failure);
+        }
         const wanted = result_expected orelse self.ctx.ret;
         const wanted_desc = self.facts.table.desc(wanted);
         const fresh_text_failure = freshTextErr(e) or if (std.mem.eql(u8, call.callee, "Err") and call.args.len == 1 and call.named.len == 0) text: {
@@ -27277,7 +27409,9 @@ const Checker = struct {
             const expected = if (failure) wanted_desc.typed_result.failure else item;
             const argument = try self.checkArgType(call.args[0], expected, .result_constructor);
             if (argument == .poison) return .poison;
-            if (!self.facts.table.isOpen(argument) and !self.facts.table.assignable(argument, expected) and
+            const settles = !failure and self.facts.table.isOpen(expected);
+            if (settles) try self.unifyTypes(expected, argument, e.span);
+            if (!settles and !self.facts.table.isOpen(argument) and !self.facts.table.assignable(argument, expected) and
                 !self.facts.table.view().recordUintConvertible(argument, expected))
             {
                 const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
