@@ -71,6 +71,39 @@ test "zxsht runs a renamed pair from a project whose tests sit in its top direct
     try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
 }
 
+test "xsht fmt asks the modules that a script imports to be documented, not the script" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const io = testing.io;
+    const zxsht = try std.Io.Dir.cwd().realPathFileAlloc(io, test_paths.zxsht, arena);
+    const entry = "## stray\nuse helper\nprint   $helper.x\n";
+    const documented = "##! m\n\n## x\nexport let x   = 1\n";
+    for ([_]struct { []const u8, ?[]const u8 }{
+        .{ documented, null },
+        .{ "##! m\n\n## stray\nlet y = 1\n\n## x\nexport let x   = 1\n", "check.orphan-doc-comment" },
+        .{ "##! a\n\n" ++ documented, "check.duplicate-module-doc" },
+        .{ "export let x   = 1\n", "check.missing-public-doc" },
+    }) |case| {
+        const helper, const finding = case;
+        try tmp.dir.writeFile(io, .{ .sub_path = "helper.xsh", .data = helper });
+        for ([_][]const []const u8{ &.{ "first.xsh", "second.xsh" }, &.{"helper.xsh"} }) |files| {
+            for ([_][]const u8{ "first.xsh", "second.xsh" }) |name| try tmp.dir.writeFile(io, .{ .sub_path = name, .data = entry });
+            const argv = try std.mem.concat(arena, []const u8, &.{ &.{ zxsht, "fmt" }, files });
+            const ran = try std.process.run(arena, io, .{ .argv = argv, .cwd = .{ .dir = tmp.dir } });
+            errdefer std.debug.print("{s}\n{s}\n", .{ helper, ran.stderr });
+            const refused = if (files.len == 2) finding else null;
+            try testing.expectEqual(std.process.Child.Term{ .exited = if (refused == null) 0 else 2 }, ran.term);
+            // Two scripts import the module, and its finding is told once.
+            if (refused) |code| try testing.expectEqual(@as(usize, 1), std.mem.count(u8, ran.stderr, code)) else try testing.expectEqualStrings("", ran.stderr);
+            const written = try tmp.dir.readFileAlloc(io, files[0], arena, .limited(256));
+            try testing.expectEqual(refused == null, std.mem.indexOf(u8, written, "   ") == null);
+        }
+    }
+}
+
 test "print --flush in a parallel callback shows its line ahead of buffered output" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
