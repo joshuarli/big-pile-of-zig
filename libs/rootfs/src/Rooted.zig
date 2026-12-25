@@ -19,6 +19,11 @@ pub fn open(path: []const u8) !Root {
     return .{ .fd = try confine.openRoot(path) };
 }
 
+/// Opens a root that may be a directory to enter but not to list.
+pub fn openSearchable(path: []const u8) !Root {
+    return .{ .fd = try confine.openSearchableRoot(path) };
+}
+
 pub fn close(root: Root) void {
     closeFd(root.fd);
 }

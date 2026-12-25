@@ -24170,6 +24170,68 @@ test "rooted atomic replacement and file sync accept both durability levels" {
     try testing.expect(outcomes[0] == .passed);
 }
 
+/// Makes directory permission bits count for the calling thread even as root, whose
+/// capabilities pass them otherwise.
+const PermissionBits = struct {
+    data: [6]u32 = @splat(0),
+
+    const linux = std.os.linux;
+    const passes = 1 << linux.CAP.DAC_OVERRIDE | 1 << linux.CAP.DAC_READ_SEARCH;
+
+    fn enforce() !PermissionBits {
+        var bits: PermissionBits = .{};
+        var header = [_]u32{ 0x20080522, 0 };
+        try testing.expectEqual(.SUCCESS, linux.errno(linux.syscall2(.capget, @intFromPtr(&header), @intFromPtr(&bits.data))));
+        var kept = bits.data;
+        kept[0] &= ~@as(u32, passes);
+        try testing.expectEqual(.SUCCESS, linux.errno(linux.syscall2(.capset, @intFromPtr(&header), @intFromPtr(&kept))));
+        return bits;
+    }
+
+    fn restore(bits: *const PermissionBits) void {
+        var header = [_]u32{ 0x20080522, 0 };
+        _ = linux.syscall2(.capset, @intFromPtr(&header), @intFromPtr(&bits.data));
+    }
+};
+
+test "a root may be a directory that can be entered but not listed" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    try tmp.dir.createDir(testing.io, "search", .default_dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "search/file", .data = "data" });
+    try tmp.dir.setFilePermissions(testing.io, "search", .fromMode(0o111), .{});
+    defer tmp.dir.setFilePermissions(testing.io, "search", .default_dir, .{}) catch |err| std.debug.panic("{t}", .{err});
+    const bits: PermissionBits = try .enforce();
+    defer bits.restore();
+    const ran = try runCounted(arena, try std.mem.replaceOwned(u8, arena,
+        \\proc show(root: FsRoot) [fs, io, error] {
+        \\  let listing = root.children(p".")?
+        \\  print ${root.read_text(p"file")?} ${root.stat(p"file")?.size} $listing.state ${listing.children.len()}
+        \\}
+        \\let anchor = fs.open_root(p"DIR/search")?
+        \\show(anchor)
+        \\print ${anchor.syncfs() is Err(_)}
+        \\let base = fs.open_root(p"DIR")?
+        \\show(base.open_root(p"search")?)
+        \\print ${base.read_chunks(p"search/file")?.collect().len()} ${base.children(p"search")?.state}
+        \\
+    , "DIR", base), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings(
+        \\data 4 permission_denied 0
+        \\true
+        \\data 4 permission_denied 0
+        \\1 permission_denied
+        \\
+    , ran.stdout);
+}
+
 test "a rooted atomic write leaves the type of its data to the calls of the function" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -26100,6 +26162,38 @@ test "trace closes bounded producers once and pairs parallel jobs" {
     try testing.expectEqual(2, std.mem.count(u8, jobs.stderr, "item_count=3"));
 }
 
+test "trace reports each count of a list or stream as one stage" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "counts.xsh", .data =
+        \\let xs = [3, 1, 2]
+        \\let listed = xs |> count()
+        \\let streamed = fs.children(p".")? |> count()
+        \\let sorted = xs |> sort() |> count()
+        \\let kept = xs |> where { |x| x > 1 } |> count()
+        \\let nested = xs |> map { |x| [x, x] |> count() }
+        \\print $listed $streamed $sorted $kept ${nested.len()}
+        \\
+    });
+    const ran = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "trace", "--raw", "--trace-format", "jsonl", "counts.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, ran.term);
+    try testing.expectEqualStrings("3 1 3 2 3\n", ran.stdout);
+    var counts: [2]usize = @splat(0);
+    var lines = std.mem.tokenizeScalar(u8, ran.stderr, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.indexOf(u8, line, "\"stream.count\"") == null) continue;
+        counts[@intFromBool(std.mem.indexOf(u8, line, "\"kind\":\"stream.stage.exit\"") != null)] += 1;
+    }
+    try testing.expectEqual([_]usize{ 7, 7 }, counts);
+}
+
 test "producer failure reaches every active stage after cleanup" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -26878,6 +26972,61 @@ test "a failure or a stop signal in one parallel job ends the others and their c
         try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
         try testing.expectEqualStrings(case[1], ran.stdout);
     }
+}
+
+test "a lone minus before a comment is a word that `print` writes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][2][]const u8{
+        .{ "print -#comment\nprint -\n", "-\n-\n" },
+        .{ "print -#comment", "-\n" },
+        .{ "if true { print -# comment\n}\n", "-\n" },
+        .{ "print -\r\nprint \"a\" -#b\n", "-\na -\n" },
+    }) |case| {
+        const ran = try runCounted(state.allocator(), case[0], &.{});
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqualStrings(case[1], ran.stdout);
+        try testing.expectEqual(@as(u8, 0), ran.status);
+    }
+    // Apart from its operand it stays an operator.
+    const apart = try zxsh.prepare(state.allocator(), "t.xsh", "print - #comment\n", .run);
+    try testing.expectEqualStrings("parse.expected-expression", apart.rejected.diagnostics[0].code);
+}
+
+test "a value that a stream function returns is reported as such" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_]struct { []const u8, usize }{
+        .{ "stream bad() -> Stream[Int] {\n  return 1\n}\n", 2 },
+        .{ "stream bad() -> Stream[Int] {\n  yield 1\n  if true { return () }\n}\n", 1 },
+    }) |case| {
+        const p = try zxsh.prepare(state.allocator(), "t.xsh", case[0], .run);
+        try testing.expectEqual(case[1], p.rejected.diagnostics.len);
+        try testing.expectEqualStrings("check.stream-return", p.rejected.diagnostics[0].code);
+        try testing.expectEqualStrings("stream producer return cannot include a value", p.rejected.diagnostics[0].message);
+    }
+}
+
+test "one nested producer too many is blamed on the loop that pulls it" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_][2][]const u8{
+        .{ "for value in nested(n - 1) {\n      yield value\n    }", "\nat t.xsh:3:5-5:6\n" },
+        .{ "let all = [value for value in nested(n - 1)]\n    yield all[0]", "\nat t.xsh:3:22-3:48\n" },
+    }) |case| for ([_]struct { []const u8, u8 }{ .{ "30", 0 }, .{ "31", 3 } }) |depth| {
+        const ran = try runCounted(state.allocator(), try std.mem.concat(state.allocator(), u8, &.{
+            "stream nested(n: Int) [error] -> Stream[Int] {\n  if n == 0 { yield 42 } else {\n    ", case[0],
+            "\n  }\n}\nlet values = nested(",                                                              depth[0],
+            ") |> collect()\nprint ${values[0]}\n",
+        }), &.{});
+        errdefer std.debug.print("{s}\n", .{ran.stderr});
+        try testing.expectEqual(depth[1], ran.status);
+        try testing.expectEqualStrings(if (depth[1] == 0) "42\n" else "", ran.stdout);
+        if (depth[1] == 0) continue;
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "stack-overflow: more than 32 frame machines are open") != null);
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, case[1]) != null);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    };
 }
 
 test "every parallel job can fail at once, nested or not" {
@@ -32294,4 +32443,91 @@ test "files that report no size are read whole, and a directory named for a cach
         \\null
         \\
     , ran.stdout);
+}
+
+test "the commands of a script start with default signals when the script starts with ignored ones" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const S = std.posix.SIG;
+    // In the masks HUP is 1, USR2 800 and WINCH 8000000. A command keeps an
+    // ignored WINCH. It keeps the blocked signals too, unless one of those
+    // that it starts with at their default action is ignored.
+    for ([_]struct { ignored: []const u8, plain: [2][]const u8, hup: [2][]const u8, set: [2][]const u8 }{
+        .{ .ignored = &.{}, .plain = .{ "800", "" }, .hup = .{ "800", "1" }, .set = .{ "", "" } },
+        .{ .ignored = &.{@intFromEnum(S.WINCH)}, .plain = .{ "800", "8000000" }, .hup = .{ "800", "8000001" }, .set = .{ "", "8000000" } },
+        .{ .ignored = &.{ @intFromEnum(S.HUP), @intFromEnum(S.WINCH) }, .plain = .{ "", "8000000" }, .hup = .{ "800", "8000001" }, .set = .{ "", "8000000" } },
+        .{ .ignored = &.{ @intFromEnum(S.INT), @intFromEnum(S.QUIT), @intFromEnum(S.TERM), @intFromEnum(S.TSTP), @intFromEnum(S.ALRM), @intFromEnum(S.XCPU) }, .plain = .{ "", "" }, .hup = .{ "800", "1" }, .set = .{ "", "" } },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data =
+            \\let show = ["sed", "-n", "s/^Sig\\(Blk\\|Ign\\):.0*/\\1=/p", "/proc/self/status"]
+            \\proc written(name: Str) -> Result[Unit, Error] {
+            \\  for _ in range(500) {
+            \\    if fp"{name}".exists()? and fp"{name}".read_text()?.lines().len() == 2 { break }
+            \\    time.sleep(10ms)?
+            \\  }
+            \\  print ${fp"{name}".read_text()?.trim()}
+            \\}
+            \\print "run"
+            \\run @show
+            \\print "text"
+            \\let captured = run.text @show
+            \\print ${captured.trim()}
+            \\print "pipeline"
+            \\run true | run @show
+            \\print "stream"
+            \\for line in run.stream --text sed -n "s/^Sig\\(Blk\\|Ign\\):.0*/\\1=/p" /proc/self/status { print $line }
+            \\print "par-map"
+            \\for text in [1, 2] |> par-map { |i| run.text @show } |> collect() { print ${text.trim()} }
+            \\print "process.run"
+            \\let _ = process.run(process.command_argv("sed", show))?
+            \\print "spawn"
+            \\let a = spawn process.command_argv("sed", show, stdout: p"a")
+            \\written("a")?
+            \\print "spawn run"
+            \\let r = spawn run sed -n "s/^Sig\\(Blk\\|Ign\\):.0*/\\1=/p" /proc/self/status ?
+            \\let _ = wait r?
+            \\print "detached"
+            \\let b = spawn process.command_argv("sed", show, stdout: p"b", detach: true)
+            \\written("b")?
+            \\print "ignore_hup"
+            \\let _ = process.spawn(process.command_argv("sed", show, stdout: p"c", ignore_hup: true))?
+            \\written("c")?
+            \\print "set"
+            \\process.set_signal_action("USR1", "ignore")?
+            \\run @show
+            \\
+        });
+        var child = child: {
+            var blocked = std.posix.sigemptyset();
+            std.posix.sigaddset(&blocked, .USR2);
+            var previous: std.posix.sigset_t = undefined;
+            std.posix.sigprocmask(S.BLOCK, &blocked, &previous);
+            defer std.posix.sigprocmask(S.SETMASK, &previous, null);
+            break :child try process.Child.spawn(testing.allocator, testing.io, .{
+                .argv = &.{ tool, "case.xsh" },
+                .cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena),
+                .stdin = .ignore,
+                // The suite itself may run under `nohup`.
+                .default_signals = &zxsh.eval.command_signals,
+                .ignored_signals = case.ignored,
+            });
+        };
+        defer child.deinit(testing.io);
+        var output = try child.output(testing.allocator, testing.io, .{});
+        defer output.deinit(testing.allocator);
+        try testing.expectEqualStrings("", output.stderr);
+        var expected: std.ArrayList(u8) = .empty;
+        for ([_][]const u8{ "run", "text", "pipeline", "stream", "par-map", "", "process.run", "spawn", "spawn run", "detached", "ignore_hup", "set" }) |way| {
+            const masks = if (std.mem.eql(u8, way, "ignore_hup")) case.hup else if (std.mem.eql(u8, way, "set")) case.set else case.plain;
+            if (way.len != 0) try expected.print(arena, "{s}\n", .{way});
+            try expected.print(arena, "Blk={s}\nIgn={s}\n", .{ masks[0], masks[1] });
+        }
+        try testing.expectEqualStrings(expected.items, output.stdout);
+        try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
+    }
 }

@@ -50,7 +50,7 @@ test "post-fork setup allocates nothing and takes no lock" {
         .default_signals = &.{},
         .ignored_signals = &.{},
         .sigpipe_ignored = false,
-        .previous_mask = posix.sigemptyset(),
+        .signal_mask = posix.sigemptyset(),
     };
 
     var mutex: std.Io.Mutex = std.Io.Mutex.init;

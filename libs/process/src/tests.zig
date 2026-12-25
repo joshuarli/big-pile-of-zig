@@ -78,6 +78,26 @@ test "concurrent spawns leave each thread's signal mask as it was" {
     try testing.expect(!termBlocked());
 }
 
+test "a child blocks what its thread blocks, or no signal when asked" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var blocked = std.posix.sigemptyset();
+    std.posix.sigaddset(&blocked, .USR2);
+    var previous: std.posix.sigset_t = undefined;
+    std.posix.sigprocmask(std.posix.SIG.BLOCK, &blocked, &previous);
+    defer std.posix.sigprocmask(std.posix.SIG.SETMASK, &previous, null);
+    for ([_]bool{ false, true }, [_][]const u8{ "SigBlk:\t0000000000000800\n", "SigBlk:\t0000000000000000\n" }) |clear, mask| {
+        var child = try process.Child.spawn(testing.allocator, testing.io, .{
+            .argv = &.{ "grep", "SigBlk", "/proc/self/status" },
+            .stdin = .ignore,
+            .clear_signal_mask = clear,
+        });
+        defer child.deinit(testing.io);
+        var output = try child.output(testing.allocator, testing.io, .{});
+        defer output.deinit(testing.allocator);
+        try testing.expectEqualStrings(mask, output.stdout);
+    }
+}
+
 /// Starts a command just as another thread has opened a descriptor, and keeps it running.
 const Neighbor = struct {
     const wait_ms = 300; // on macOS the thread in the gap holds the fork back, and has to go on

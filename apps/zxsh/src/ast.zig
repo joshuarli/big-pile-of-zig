@@ -600,6 +600,8 @@ pub const ForLoop = struct {
     body: *Block,
     pipeline: bool = false,
     comprehension: ?Comprehension = null,
+    /// From its `for` to its source, for one in a comprehension.
+    clause: ?Span = null,
     indexed: bool = false,
 
     pub const Head = struct { index: ?[]const u8 = null, item: ForBinding, source: *Expr };

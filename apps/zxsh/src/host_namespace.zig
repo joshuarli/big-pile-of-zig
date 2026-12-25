@@ -39,6 +39,8 @@ pub const Plan = struct {
     stderr_fd: ?std.posix.fd_t = null,
     inherited_fd: ?std.posix.fd_t = null,
     sigpipe_ignored: bool = false,
+    /// Signals the command starts with at their default action.
+    default_signals: []const u8 = &.{},
     unshare_flags: u32 = 0,
     join: []const []const u8 = &.{},
     map_root_user: bool = false,
@@ -216,6 +218,7 @@ fn runLinux(scratch: std.mem.Allocator, plan: Plan) error{OutOfMemory}!Outcome {
             plan.stdout_fd,
             plan.stderr_fd,
             plan.sigpipe_ignored,
+            plan.default_signals,
             plan.unshare_flags,
             join_fds[0..opened_joins],
             plan.map_root_user,
@@ -314,6 +317,7 @@ fn childApplyAndExec(
     stdout_fd: ?std.posix.fd_t,
     stderr_fd: ?std.posix.fd_t,
     sigpipe_ignored: bool,
+    default_signals: []const u8,
     unshare_flags: u32,
     join_fds: []const std.posix.fd_t,
     map_root_user: bool,
@@ -334,16 +338,9 @@ fn childApplyAndExec(
     if (stdout_fd) |fd| keepAs(fd, 1);
     if (stderr_fd) |fd| keepAs(fd, 2);
 
-    if (!sigpipe_ignored) {
-        var empty_mask: std.c.sigset_t = undefined;
-        _ = std.c.sigemptyset(&empty_mask);
-        var sa: std.c.Sigaction = .{
-            .handler = .{ .handler = std.c.SIG.DFL },
-            .mask = empty_mask,
-            .flags = 0,
-        };
-        _ = std.c.sigaction(.PIPE, &sa, null);
-    }
+    const default: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 };
+    for (default_signals) |signal| _ = std.c.sigaction(@enumFromInt(signal), &default, null);
+    if (!sigpipe_ignored) _ = std.c.sigaction(.PIPE, &default, null);
 
     if (unshare_flags != 0) {
         const rc = linux.syscall1(.unshare, unshare_flags);

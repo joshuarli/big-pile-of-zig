@@ -1966,7 +1966,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         },
         .stream_next => {
             if (inst.d != ir.none and (inst.d != ir.stream_delegate_pull or f.kind != .stream)) return "bad delegated stream pull";
-            if (inst.c != 0 and (inst.d != ir.stream_delegate_pull or inst.c - 1 >= p.spans.len)) return "bad delegated stream pull";
+            if (inst.c != 0 and inst.c - 1 >= p.spans.len) return "bad stream pull span";
             const cursor_type = s.typeOf(inst.b) orelse return "bad stream cursor";
             const result_type = s.typeOf(inst.a) orelse return "bad stream result";
             if (inst.span == ir.none or s.table().desc(cursor_type) != .stream or s.table().desc(result_type) != .optional or s.table().desc(result_type).optional != s.table().desc(cursor_type).stream) return "bad stream result";

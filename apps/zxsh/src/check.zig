@@ -9050,6 +9050,10 @@ const Checker = struct {
                     const function = if (self.ctx.func) |index| self.facts.funcs[index].decl else return self.unsupported(stmt.span, "a return in this parameter default");
                     if (function.ret == null or self.facts.table.isOpen(self.ctx.ret) or function.exported or function.cli or (function.kind != .pure and function.kind != .proc)) return self.unsupported(stmt.span, "a return in this parameter default");
                 }
+                if (value) |v| if (self.ctx.func) |index| if (self.facts.funcs[index].decl.kind == .stream) {
+                    const message = "stream producer return cannot include a value";
+                    try self.err("check.stream-return", message, v.span, message);
+                };
                 if (self.ctx.kind == .entry) {
                     try self.err(
                         "check.return-outside-callable",
