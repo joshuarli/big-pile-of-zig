@@ -26899,6 +26899,20 @@ test "a lone minus before a comment is a word that `print` writes" {
     try testing.expectEqualStrings("parse.expected-expression", apart.rejected.diagnostics[0].code);
 }
 
+test "a value that a stream function returns is reported as such" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    for ([_]struct { []const u8, usize }{
+        .{ "stream bad() -> Stream[Int] {\n  return 1\n}\n", 2 },
+        .{ "stream bad() -> Stream[Int] {\n  yield 1\n  if true { return () }\n}\n", 1 },
+    }) |case| {
+        const p = try zxsh.prepare(state.allocator(), "t.xsh", case[0], .run);
+        try testing.expectEqual(case[1], p.rejected.diagnostics.len);
+        try testing.expectEqualStrings("check.stream-return", p.rejected.diagnostics[0].code);
+        try testing.expectEqualStrings("stream producer return cannot include a value", p.rejected.diagnostics[0].message);
+    }
+}
+
 test "every parallel job can fail at once, nested or not" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
