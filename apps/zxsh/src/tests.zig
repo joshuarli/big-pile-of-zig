@@ -32203,8 +32203,9 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
     const ending = "defer { print \"last\" }\ndefer { WORK; print \"cleaned\" }\n" ++ term;
     const jobs = "let _ = [1, 2] |> par-map(jobs: 2) { |n| run sleep 5; n } |> collect()";
     const print_hook = "on term [io] { print \"hook\" }\n";
-    const loop_hook = "on term [io, time, error] { print \"hook\"; while true { time.sleep(10ms) } }\n";
-    const Case = struct { gaps: []const []const u8 = &.{ "0", "0.01", "0.08" }, hook: []const u8 = "", body: []const u8, work: []const u8 = "", stdout: []const u8, status: u8 = 3 };
+    // A second signal that follows a hook waits until the hook has made `seen`.
+    const loop_hook = "on term [io, fs, time, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); while true { time.sleep(10ms) } }\n";
+    const Case = struct { gaps: []const []const u8 = &.{ "0", "0.01", "0.08" }, hook: []const u8 = "", body: []const u8, work: []const u8 = "", stdout: []const u8, or_stdout: ?[]const u8 = null, status: u8 = 3 };
     // Expected output is the pinned Rust XSH's.
     for ([_]Case{
         // Both signals came during a function's cleanup: the script must not go on.
@@ -32218,17 +32219,20 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
         .{ .gaps = &.{""}, .hook = "on term [io, process, error] { print \"hook\"; run false }\n", .body = function, .work = jobs, .stdout = "hook\nlast\n" },
         // Cleanup that asked for the status goes on with it.
         .{ .body = function, .work = "let _ = run.status sleep 5", .stdout = "cleaned\nlast\n" },
-        // Two signals at once: the hook never starts. Otherwise its wait ends.
-        .{ .gaps = &.{"0"}, .hook = loop_hook ++ "on int [io] { print \"hook\" }\n", .body = ending, .work = jobs, .stdout = "last\n" },
+        // Two signals at once: no hook starts, unless a thread sees the first
+        // signal before the second is noted. The pinned Rust XSH prints `hook`
+        // in a few of thousands of runs as well. The cleanup must stop anyway.
+        .{ .gaps = &.{"0"}, .hook = loop_hook ++ "on int [io] { print \"hook\" }\n", .body = ending, .work = jobs, .stdout = "last\n", .or_stdout = "hook\nlast\n" },
+        // A second signal after the hook has started ends the hook's wait.
         .{ .gaps = &.{ "0.02", "0.3" }, .hook = loop_hook, .body = ending, .work = jobs, .stdout = "hook\nlast\n" },
         .{ .gaps = &.{ "0.02", "0.3" }, .hook = loop_hook, .body = function, .work = "run sleep 5", .stdout = "hook\nlast\n" },
-        // A hook that never waits stops as well.
-        .{ .gaps = &.{"0.02"}, .hook = "on term [io] { print \"hook\"; while true { } }\n", .body = function, .work = "run sleep 5", .stdout = "hook\nlast\n" },
+        // A hook that never waits stops as well (the pinned Rust XSH spins on).
+        .{ .gaps = &.{"0.02"}, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); while true { } }\n", .body = function, .work = "run sleep 5", .stdout = "hook\nlast\n" },
         // The second signal's status replaces the one of `exit N` in the hook.
-        .{ .gaps = &.{"0.05"}, .hook = "on term [io] { print \"hook\"; exit 5 }\n", .body = function, .work = "time.sleep(5s)", .stdout = "hook\nlast\n" },
+        .{ .gaps = &.{"0.05"}, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); exit 5 }\n", .body = function, .work = "time.sleep(5s)", .stdout = "hook\nlast\n" },
         .{ .gaps = &.{""}, .hook = "on term [io] { print \"hook\"; exit 5 }\n", .body = function, .work = "time.sleep(300ms)", .stdout = "hook\ncleaned\nlast\n", .status = 5 },
         // A canceled pipeline is a failure, which `exit 0` in a hook does not hide.
-        .{ .gaps = &.{ "0.02", "" }, .hook = "on term [io] { print \"hook\"; exit 0 }\n", .body = "defer { print \"last\" }\n" ++ term ++ "run sleep 5 | run cat\nprint \"went on\"\n", .stdout = "hook\nlast\n" },
+        .{ .gaps = &.{ "0.02", "" }, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); exit 0 }\n", .body = "defer { print \"last\" }\n" ++ term ++ "run sleep 5 | run cat\nprint \"went on\"\n", .stdout = "hook\nlast\n" },
         // A hook that fails still stops the script.
         .{ .gaps = &.{""}, .hook = "on term [error, process] { run false }\n", .body = "let r = try {\n" ++ term ++ "time.sleep(5s)\n1 }\nprint \"went on\"\n", .stdout = "" },
         // Commands started before the last cleanup outlive a hook that runs in it.
@@ -32241,13 +32245,17 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
         const source = if (std.mem.eql(u8, gap, "0"))
             try std.mem.replaceOwned(u8, arena, worked, "kill -TERM $PPID; sleep GAP; kill -INT $PPID", "kill -STOP $PPID; kill -TERM $PPID; kill -INT $PPID; kill -CONT $PPID")
         else if (gap.len != 0)
-            try std.mem.replaceOwned(u8, arena, worked, "GAP", gap)
+            try std.mem.replaceOwned(u8, arena, worked, "sleep GAP", if (std.mem.indexOf(u8, case.hook, "seen") != null)
+                try std.fmt.allocPrint(arena, "while [ ! -e seen ] && kill -0 $PPID; do sleep 0.01; done; sleep {s}", .{gap})
+            else
+                try std.fmt.allocPrint(arena, "sleep {s}", .{gap}))
         else
             try std.mem.replaceOwned(u8, arena, worked, "; sleep GAP; kill -INT $PPID", "");
+        tmp.dir.deleteFile(testing.io, "seen") catch {};
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
         errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
-        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        if (case.or_stdout == null or !std.mem.eql(u8, case.or_stdout.?, ran.stdout)) try testing.expectEqualStrings(case.stdout, ran.stdout);
         try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, ran.term);
     };
 }
