@@ -206,7 +206,7 @@ jobs:
       # Compiled only, so that a change made on Linux that breaks it shows. It runs last because the
       # qualification copies the checkout, compiler cache included.
       - name: ZXSH for macOS
-        if: matrix.arch == 'arm64' && matrix.shard == 'm2'
+        if: matrix.arch == 'amd64' && matrix.shard == 'm2'
         run: ./zig build zxsh-build -Dtarget=aarch64-macos --summary all
 
   # The shards build ZXSH and run its scripts, but not its own test suite.
