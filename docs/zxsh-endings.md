@@ -70,7 +70,7 @@ skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/
   wrong ending in zxsh, showed a gap in the model, or stands for a wait that nothing else runs. The first line has XSH's
   status and the words that it prints.
 - `failures.py` has 4,589 scripts for failures without a signal (section 11). XSH agreed with each on 25 December 2026.
-- `effects.py` has 160 scripts for what a stop does outside the script. `effects.txt` has XSH's results (section 10).
+- `effects.py` has 204 scripts for what a stop does outside the script. `effects.txt` has XSH's results (section 10).
 - `small.txt` is chosen by `plant.py --choose`, in 40 minutes. It makes wrong models, by leaving out or turning round
   one condition at a time, and takes scripts that notice. The four lists together have 2,307 scripts, and these notice
   689 of 788 wrong models. Of the others, 98 give the right result for every script of the sets "leftovers" and
@@ -148,8 +148,8 @@ and new waits go on.
 
 A command (`run`, a pipeline, `wait`, a parallel map) goes on to its own end if the hook is running, if success is
 decided, or if the signal was handled in this cleanup before. Otherwise the first signal ends it, after the hook if
-there is one (and at most 150 ms after the hook began). A second signal ends every wait at once, and every later one
-as soon as it starts.
+there is one (it is told so at most 150 ms after the hook began, see section 10). A second signal ends every wait at
+once, and every later one as soon as it starts.
 
 | Wait that was ended | Then |
 |---|---|
@@ -285,14 +285,25 @@ ended: child processes, locks, temporary directories. Its scripts cross eight ki
 | a spawned command, waited for or not | the hook | a hook with `exit 5` |
 | a map of three items on two threads, and of two on one | | a time limit |
 
-Another 32 hold a lock or a temporary directory, write files one after the other, clean up in a job, or are stopped just
-as a command, a pipeline, a map or a child is about to start, or once more by or during the hook while the interrupted
-work takes its time to end. XSH does this:
+Another 44 look at commands that clean up when they are told to stop, while a hook runs and after it: a command, a
+captured one, a waited-for one, a map of one job, a command in a function, a `within` and a `try`, a stream, a pipeline,
+a command in a stream's loop, a map and a spawned one.
 
-- A command that a stop or a time limit ends is told so, together with its children, and killed if it is still there
-  150 ms later. The script's cleanup starts only after that. All commands of a pipeline are told.
-- The hook runs first, and the interrupted command is told when the hook ends, or 150 ms after it began. The jobs of a
-  map on threads are told while the hook runs. What the hook starts isn't told of the first stop.
+The other 32 hold a lock or a temporary directory, write files one after the other, clean up in a job, or are stopped
+just as a command, a pipeline, a map or a child is about to start, or once more by or during the hook while the
+interrupted work takes its time to end. XSH does this:
+
+- A command that is ended by a time limit, or by a stop without a hook, is told so, together with its children, and
+  killed if it is still there 150 ms later. The script's cleanup starts only after that. All commands of a pipeline are told.
+- With a hook, the hook runs first. The interrupted command is told when the hook ends, or already 150 ms after the hook
+  began, or after the hook's `--pre-cancel` time if it has one. **As long as the hook runs it isn't killed**, however
+  long its own cleanup takes. When the hook has ended, it is told once more, and only then the 150 ms begin. This holds
+  for all commands of a pipeline too.
+- If a program's stream (`run.stream`) is open when the hook ends, everything that still runs is killed at once, also a
+  command in the body of the loop.
+- A spawned command that nothing waits for is told only when the hook has ended.
+- The jobs of a map on threads are told while the hook runs, and killed 150 ms later, also if it still runs. What the
+  hook starts isn't told of the first stop.
 - A second stop kills everything at once. Cleanup goes on, but each command in it is killed too.
 - After a stop that ends a wait nothing more starts: no later command of a pipeline, no further item of a map, no file
   for them. In cleanup that outlives the stop everything starts as usual.
@@ -302,10 +313,18 @@ work takes its time to end. XSH does this:
 - When the script has ended, none of its children runs. Only a detached one does.
 
 Nothing there is ordered by sleeping. Each command says in a FIFO when it starts and ends, and waits for a word before
-it ends. The runner sends a signal only when it has heard of everything that should run and the system shows the script and
-all its commands asleep, so in their waits. Then XSH does the same in every run, also on an overloaded machine: 160
-scripts gave one result each, ten times. `--xsh --record` does that and writes `effects.txt`. The one pause, 0.2 seconds
-before a command in cleanup may end, gives zxsh time to stop it wrongly. It can hide a mistake but not make one up.
+it ends. The runner sends a signal only when it has heard of everything that should run and the system shows the script
+and all its commands asleep, so in their waits. Then XSH does the same in every run, also on an overloaded machine: 204
+scripts gave one result each, ten times. `--xsh --record` does that and writes `effects.txt`.
+
+There are two pauses. One of 0.2 seconds, or twice that, before a command in cleanup may end gives zxsh time to stop it
+wrongly. One of 0.03 seconds after a hook lets XSH kill what it kills at once. They can hide a mistake but not make one
+up.
+
+The 150 ms after the hook come from `check_process_group` and `forward_primary_to_active` in `src/runtime/eval.rs`
+(8959-9040, 5754) and `Cancellation` in `src/runtime/process.rs` (3521, 4126-4160): while the hook runs the signal is
+passed on once, and a cancellation, which counts the time, starts only when the wait goes on after the hook. The end of
+everything at an open stream is `kill_active_process_groups` where the hook ends (`eval.rs`, 5525-5533).
 
 Whatever zxsh starts, writes or leaves behind beyond what XSH does counts as going on after the stop. One run of it is
 enough, and `known.txt` can't list it.
@@ -317,7 +336,8 @@ What no handshake reaches, so that nothing checks it:
 - a signal between `spawn` and the `wait` after it, or between two statements;
 - whether a job on threads still runs its `defer`s when it is stopped: in XSH that is chance;
 - whether a command that is killed has just come to start or to hear of the stop. Such words are left out;
-- how long anything takes. That 150 ms pass is seen only from the order;
+- how long anything takes. That 150 ms pass is seen only from the order. That a command may still finish its cleanup in
+  the 150 ms after the hook isn't checked, only that it is told again and then killed;
 - a child that moves to a session of its own, and network connections.
 
 ## 11. How a failure moves up without a signal
@@ -374,7 +394,7 @@ let s = try { work()? }                           # `s` is an `Err`
   ways. Of the network waits only `accept` and `recv` are run.
 - A command that waits for a FIFO to open: XSH itself waits there for good, in cleanup and with `run.status`.
 - Reading standard input in a map on two threads, or when there is input. A signal while a module loads.
-- A hook's own `pre_cancel` time.
+- A hook's own `--pre-cancel` time, in the model. The effects have 0 ms and 60 s.
 - A `within` as a statement in a `try` or `retry` of a function, and an `exit` out of a `within ... ?` in one: XSH at
   the target can't compile either.
 - `main` calling itself. Top-level statements beside a `main` other than the leading `defer` and `errdefer`.

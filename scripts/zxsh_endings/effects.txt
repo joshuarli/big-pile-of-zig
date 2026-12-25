@@ -158,3 +158,47 @@ stop as a child is spawned | 3 | waits
 second stop as a command starts | 3 | x starts / x stopped / waits
 second stop as a pipeline starts | 3 | x starts / x stopped / waits
 second stop as a map starts | 3 | x starts / x stopped / waits
+cleanup, command: may take long while the hook runs | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, command: is killed after the hook | 3 | a starts / hook / h starts / a stopped / h ends / hook ends / defer / errdefer
+cleanup, command: is told again after the hook | 3 | a starts / hook / h starts / a stopped / h ends / hook ends / a stopped / defer / errdefer
+cleanup, command: is killed by a second stop | 3 | a starts / hook / h starts / a stopped / defer / errdefer
+cleanup, command: told as the hook begins | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, command: told only after the hook | 3 | a starts / hook / h starts / h ends / hook ends / a stopped / defer / errdefer
+cleanup, text: may take long while the hook runs | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, text: is killed after the hook | 3 | a starts / hook / h starts / a stopped / h ends / hook ends / defer / errdefer
+cleanup, text: is told again after the hook | 3 | a starts / hook / h starts / a stopped / h ends / hook ends / a stopped / defer / errdefer
+cleanup, text: is killed by a second stop | 3 | a starts / hook / h starts / a stopped / defer / errdefer
+cleanup, text: told as the hook begins | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, text: told only after the hook | 3 | a starts / hook / h starts / h ends / hook ends / a stopped / defer / errdefer
+cleanup, wait: may take long while the hook runs | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, wait: is killed after the hook | 3 | a starts / hook / h starts / a stopped / h ends / hook ends / defer / errdefer
+cleanup, wait: is told again after the hook | 3 | a starts / hook / h starts / a stopped / h ends / hook ends / a stopped / defer / errdefer
+cleanup, wait: is killed by a second stop | 3 | a starts / hook / h starts / a stopped / defer / errdefer
+cleanup, wait: told as the hook begins | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, wait: told only after the hook | 3 | a starts / hook / h starts / h ends / hook ends / a stopped / defer / errdefer
+cleanup, map-1: may take long while the hook runs | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, map-1: is killed after the hook | 3 | a starts / hook / h starts / a stopped / h ends / hook ends / defer / errdefer
+cleanup, map-1: is told again after the hook | 3 | a starts / hook / h starts / a stopped / h ends / hook ends / a stopped / defer / errdefer
+cleanup, map-1: is killed by a second stop | 3 | a starts / hook / h starts / a stopped / defer / errdefer
+cleanup, map-1: told as the hook begins | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, map-1: told only after the hook | 3 | a starts / hook / h starts / h ends / hook ends / a stopped / defer / errdefer
+cleanup, nested: may take long while the hook runs | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, nested: is killed after the hook | 3 | a starts / hook / h starts / a stopped / h ends / hook ends / defer / errdefer
+cleanup, nested: is told again after the hook | 3 | a starts / hook / h starts / a stopped / h ends / hook ends / a stopped / defer / errdefer
+cleanup, nested: is killed by a second stop | 3 | a starts / hook / h starts / a stopped / defer / errdefer
+cleanup, nested: told as the hook begins | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, nested: told only after the hook | 3 | a starts / hook / h starts / h ends / hook ends / a stopped / defer / errdefer
+cleanup, stream: may take long while the hook runs | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, stream: is killed after the hook | 3 | a starts / hook / h starts / a stopped / h ends / hook ends / defer / errdefer
+cleanup, stream: is killed by a second stop | 3 | a starts / hook / h starts / a stopped / defer / errdefer
+cleanup, stream: told as the hook begins | 3 | a starts / hook / h starts / a stopped / a cleaned / h ends / hook ends / defer / errdefer
+cleanup, pipeline: may take long while the hook runs | 3 | a starts / b starts / hook / h starts / a stopped / b stopped / a cleaned / b cleaned / h ends / hook ends / defer / errdefer
+cleanup, pipeline: is killed after the hook | 3 | a starts / b starts / hook / h starts / a stopped / b stopped / h ends / hook ends / defer / errdefer
+cleanup, pipeline: is told again after the hook | 3 | a starts / b starts / hook / h starts / a stopped / b stopped / h ends / hook ends / a stopped / b stopped / defer / errdefer
+cleanup, pipeline: is killed by a second stop | 3 | a starts / b starts / hook / h starts / a stopped / b stopped / defer / errdefer
+cleanup, pipeline: told as the hook begins | 3 | a starts / b starts / hook / h starts / a stopped / b stopped / a cleaned / b cleaned / h ends / hook ends / defer / errdefer
+cleanup, pipeline: told only after the hook | 3 | a starts / b starts / hook / h starts / h ends / hook ends / a stopped / b stopped / defer / errdefer
+cleanup, command in a stream: may take long while the hook runs | 3 | a starts / b starts / hook / h starts / a stopped / b stopped / a cleaned / b cleaned / h ends / hook ends / defer / errdefer
+cleanup, command in a stream: is killed as the hook ends | 3 | a starts / b starts / hook / h starts / a stopped / b stopped / h ends / hook ends / defer / errdefer
+cleanup, map: is killed while the hook runs | 3 | a starts / b starts / hook / h starts / a stopped / b stopped / h ends / hook ends / defer / errdefer
+cleanup, spawn: is told only after the hook if nobody waits for it | 3 | a starts / b starts / hook / h starts / b stopped / b cleaned / h ends / hook ends / a stopped / defer / errdefer
