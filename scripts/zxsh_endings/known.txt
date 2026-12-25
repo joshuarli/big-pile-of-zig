@@ -34,15 +34,6 @@ top guarded; no hook; TERM; proc record | right 0 [p2 p4 g] | zxsh refuses
 top guarded; hook; TERM; signal; defer; end; accept 300 100 recv | right 0 [hook d2 ge g] | zxsh refuses
 top guarded; hook exit 0; TERM; defer; job 1 count; block tempdir; for index; if_err 1 first; hold 1 read; block cd_value; try value; fail text | right 0 [hook d1 ge g] | zxsh refuses
 
-# `[p()? for ..]` crashes before the script starts if `p` returns nothing, and in a deferred action zxsh reports an error
-# in the script.
-cases/comprehension-in-defer-second-signal.xsh | right 3 [defer hook on error] | zxsh 2 []
-main guarded; hook; TERM; proc comprehension | right 0 [p2 p4 g] | zxsh -6 []
-main guarded; no hook; TERM; proc comprehension | right 0 [p2 p4 g] | zxsh -6 []
-top guarded; hook; TERM; proc comprehension | right 0 [p2 p4 g] | zxsh -6 []
-top guarded; no hook; TERM; proc comprehension | right 0 [p2 p4 g] | zxsh -6 []
-top; no hook; TERM; defer; pipe 1 join; proc comprehension; if_err 1 attempt; try value; fail missing | right 3 [d1] | zxsh 2 []
-
 # Reading standard input: in XSH a stop or a failed hook is the `Err` value of the read, in zxsh the script fails.
 top guarded; hook; TERM; stdin 9000 100; fault | right 0 [hook g] | zxsh 3 [hook ge g]
 top guarded; no hook; TERM; spawn; stdin 9000 100 | right 0 [ge g] | zxsh 3 [ge g]

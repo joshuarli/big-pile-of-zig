@@ -1619,6 +1619,8 @@ const Narrowing = struct {
 const CollectScope = struct {
     expected: ?Type,
     kind: enum { stream, collect },
+    /// A comprehension yields its items itself, so it may stand in a deferred action.
+    comprehension: bool = false,
     map_rows: bool = false,
     empty_splices: std.ArrayList(*const ast.Expr) = .empty,
     item: ?Type = null,
@@ -9328,7 +9330,7 @@ const Checker = struct {
                     try self.mismatch(stmt.span, expected, .unit);
                 }
             },
-            .yield => |item| if (self.ctx.in_defer) {
+            .yield => |item| if (self.ctx.in_defer and (self.ctx.collect == null or !self.ctx.collect.?.comprehension)) {
                 const message = "`yield` is not allowed in a deferred cleanup block";
                 try self.err("check.defer-control-flow", message, stmt.span, message);
             } else try self.checkYield(stmt.span, item.value, item.splice),
@@ -18241,7 +18243,7 @@ const Checker = struct {
     fn collectType(self: *Checker, e: *const ast.Expr, body: *const ast.Block) error{OutOfMemory}!Type {
         const expected_list = self.facts.table.view().present(self.list_expected orelse .poison);
         self.list_expected = null;
-        var scope: CollectScope = .{ .expected = if (self.isList(expected_list)) self.itemOf(expected_list) else null, .kind = .collect };
+        var scope: CollectScope = .{ .expected = if (self.isList(expected_list)) self.itemOf(expected_list) else null, .kind = .collect, .comprehension = body.comprehension };
         scope.map_rows = body.comprehension and body.stmts.len == 1 and body.stmts[0].kind == .@"for" and body.stmts[0].kind.@"for".comprehension == .map;
         const outer = self.ctx.collect;
         self.ctx.collect = &scope;

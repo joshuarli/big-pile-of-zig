@@ -2960,17 +2960,26 @@ test "par-map bounds workers and arbitrates independently reported failures by i
     }
 }
 
-test "a claimed worker delayed past another failure stops at the first interruption point" {
+test "a claimed worker delayed past another failure ends the expression it began" {
+    try delayedWorker("1 / n", true);
+    try delayedWorker("\n  assert n > 0, f\"item {n}\"\n  n\n", true);
+    try delayedWorker("\"ab\".upper().byte_len() / n", true);
+    try delayedWorker("(if n == 1 { 1 } else { \"ab\".byte_len() }) / n", false);
+    try delayedWorker("\n  let m = n + 1\n  m / n\n", false);
+}
+
+/// Runs each of two items with `body` after the other one has failed. The later
+/// one stops before it begins, the earlier one before its next statement, so it
+/// fails by itself where `body` has none.
+fn delayedWorker(body: []const u8, comptime fails: bool) !void {
     const testing = std.testing;
     var memory: std.heap.ArenaAllocator = .init(testing.allocator);
     defer memory.deinit();
     const arena = memory.allocator();
     var output: std.Io.Writer.Allocating = .init(arena);
     const env: std.process.Environ.Map = .init(arena);
-    const prepared = try @import("zxsh.zig").prepare(arena, "late.xsh",
-        \\let _ = [0, 0] |> par-map(jobs: 2) { |n| 1 / n }
-        \\
-    , .run);
+    const text = try std.fmt.allocPrint(arena, "let _ = [0, 0] |> par-map(jobs: 2) {{ |n| {s} }}\n", .{body});
+    const prepared = try @import("zxsh.zig").prepare(arena, "late.xsh", text, .run);
     try testing.expect(prepared == .program);
     const program = prepared.program;
     const inst = for (program.ir.code) |instruction| {
@@ -3002,14 +3011,9 @@ test "a claimed worker delayed past another failure stops at the first interrupt
         defer worker.machine.deinit();
         worker.machine.parallel_worker = &worker;
         try testing.expectError(error.Failed, worker.runItem(program.ir.extra[captures.start..captures.end()]));
-        try testing.expectEqual(delayed == 1, worker.canceled);
-        if (!worker.canceled) {
-            const fault = worker.machine.failure.?.worker_fault;
-            try testing.expectEqual(@as(usize, 0), fault.item);
-            try testing.expectEqual(ArithmeticFailure.division_by_zero, fault.failure.arithmetic.kind);
-            stage.stop.report(delayed, .failure);
-        }
-        try testing.expectEqual(@as(usize, 0), stage.stop.cutoff.load(.acquire));
+        try testing.expectEqual(delayed == 1 or !fails, worker.canceled);
+        worker.failure = error.Failed;
+        try testing.expectEqual(!worker.canceled, worker.failsItself());
     }
 }
 
@@ -3108,29 +3112,6 @@ test "archive checkpoints retain worker stop and inherited deadline through clea
     try testing.expect(worker.canceled);
 }
 
-test "worker interruption points precede new statements, calls, loops, effects and cleanup" {
-    const testing = std.testing;
-    for ([_]ir.Op{
-        .scope_enter, .scope_leave, .defer_register, .defer_end, .jump, .branch,
-        .call, .proc_call, .pure_call, .host_call, .run, .process_call,
-        .stream_next, .par_map, .path_write, .sqlite_query, .store_global,
-    }) |op| {
-        const code = [_]ir.Inst{
-            .{ .op = .scope_enter },
-            .{ .op = .load_global, .checkpoint = true },
-            .{ .op = .list_index },
-            .{ .op = .forget },
-            .{ .op = op },
-        };
-        try testing.expectEqual(@as(u32, 4), ParallelWorker.firstCheckpoint(&code));
-    }
-    try testing.expectEqual(@as(u32, 2), ParallelWorker.firstCheckpoint(&.{
-        .{ .op = .scope_enter },
-        .{ .op = .const_int, .checkpoint = true },
-        .{ .op = .div, .checkpoint = true },
-    }));
-}
-
 const ParallelStage = struct {
     // The parent reserves bounded timestamp storage before launch. A claimed
     // input has exactly one writer and is read only after every worker joins.
@@ -3156,24 +3137,6 @@ const ParallelStage = struct {
 };
 
 const ParallelWorker = struct {
-    // Claiming an input starts its first expression. Stop at every later
-    // statement and before control flow, calls, cleanup or external effects.
-    // Only a straight-line prefix of value operations can finish first.
-    fn firstCheckpoint(code: []const ir.Inst) u32 {
-        for (code, 0..) |inst, pc| {
-            if (pc > 1 and inst.checkpoint) return @intCast(pc);
-            switch (inst.op) {
-                .scope_enter => if (pc != 0 or inst.d != ir.none) return @intCast(pc),
-                .const_int, .const_float, .const_bool, .const_unsigned, .const_str, .const_null,
-                .load_global, .copy, .field_get, .list_new, .list_index, .list_len, .forget, .bytes_get,
-                .add, .sub, .mul, .div, .rem, .neg, .not, .require_uint,
-                => {},
-                else => return @intCast(pc),
-            }
-        }
-        return @intCast(code.len);
-    }
-
     /// Whether this worker must still give up its item because its stage, or
     /// one around it, has stopped. It is told once, as XSH does, so the cleanup
     /// that follows runs to its end. A signal it answered tells it as well.
@@ -3227,21 +3190,15 @@ const ParallelWorker = struct {
         return shutdown.escalated() and !self.stage.second_answered;
     }
 
-    fn completingClaim(self: *ParallelWorker, pc: u32) bool {
+    /// Whether an item before every one that failed can still fail by itself.
+    fn mayDecideStage(self: *const ParallelWorker) bool {
         const cutoff = self.stage.stop.cutoff.load(.acquire);
         // A parent canceling the entire stage has no competing item.
-        if (cutoff == ParallelStop.running or self.index >= cutoff) return false;
-        if (self.first_checkpoint == null) {
-            const p = self.machine.p;
-            const range = p.functions[self.stage.function].code;
-            self.first_checkpoint = firstCheckpoint(p.code[range.start..range.end()]);
-        }
-        return pc < self.first_checkpoint.?;
+        return cutoff != ParallelStop.running and self.index < cutoff;
     }
 
     stage: *ParallelStage,
     dropped_jobs: usize = 0,
-    first_checkpoint: ?u32 = null,
     arena: std.heap.ArenaAllocator,
     machine: Machine,
     diagnostics: std.Io.Writer.Allocating = undefined,
@@ -24715,9 +24672,19 @@ const Machine = struct {
             if (pc) |offset| if (self.hasItemValue(offset)) return;
             return self.fail(signalStop(worker));
         }
-        if (pc) |offset| if (self.frames.items.len == 1 and worker.completingClaim(offset)) return;
+        if (pc) |offset| if (!self.looksForStop(worker, offset)) return;
         const call_span = self.frames.items[self.frames.items.len - 1].call_span;
         return self.abandonItem(worker, if (call_span != ir.none) call_span else worker.stage.span);
+    }
+
+    /// Whether an item looks for its stage's stop before the instruction at `pc`:
+    /// where XSH does, so an expression that began can still fail by itself. The
+    /// first statement of an item that may decide the stage counts as begun when
+    /// the item was claimed.
+    fn looksForStop(self: *const Machine, worker: *const ParallelWorker, pc: u32) bool {
+        const frame = self.frames.items[self.frames.items.len - 1];
+        if (self.frames.items.len == 1 and pc <= 1) return !worker.mayDecideStage();
+        return self.statementPoint(frame, self.p.code[self.p.functions[frame.func].code.start + pc]) != null;
     }
 
     fn signalStop(worker: *const ParallelWorker) Failure {

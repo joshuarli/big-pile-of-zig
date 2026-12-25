@@ -12,7 +12,11 @@ for result in results {
   print (process.list()? |> any .pid == result.child.pid)
   let c = match result.child.cancel(signal: "TERM", kill_after: 0ms) { Ok(_) => "ok", Err(e) => e.message }
   print $c
-  let w = match wait result.child { Ok(_) => "ok", Err(e) => e.message }
+  # A worker numbers its own handles, so a job gets 1, or 2 when one worker took both jobs.
+  let w = match wait result.child {
+    Ok(_) => "ok"
+    Err(e) => e.message.replace("process handle 1 ", with: "process handle N ").replace("process handle 2 ", with: "process handle N ")
+  }
   print $w
 }
 let grouped = [1, 2] |> par-map(jobs: 2) { |_|
