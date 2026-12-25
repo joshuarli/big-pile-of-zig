@@ -7626,7 +7626,7 @@ const Parser = struct {
                 const close_result = (try self.expect(.rparen, "`)`")).span;
                 break :blk .{ .result = .{ .constructor = .{ .side = side, .span = start.join(close_result) }, .binding = if (discard) null else name } };
             } else if (self.tok.tag == .string or self.tok.tag == .int or self.isIdent("true") or self.isIdent("false"))
-                .{ .literal = try self.parsePrimary() }
+                .{ .literals = try self.parseListPatternLiterals(context == .test_only) }
             else if (self.tok.tag == .ident) blk: {
                 const name = self.tok.span;
                 const discard = self.isIdent("_");
@@ -7643,6 +7643,19 @@ const Parser = struct {
         self.skipNewlines();
         const close = (try self.expect(.rbracket, "`]`")).span;
         return .{ .conditional = if (context == .conditional) context.conditional else null, .elements = try elements.toOwnedSlice(self.arena), .rest = rest, .tail = tail, .span = open.join(close) };
+    }
+
+    /// `"a" | "b"` as one element. A pattern test takes no alternatives here.
+    fn parseListPatternLiterals(self: *Parser, one: bool) Error![]const *ast.Expr {
+        var literals: std.ArrayList(*ast.Expr) = .empty;
+        try literals.append(self.arena, try self.parsePrimary());
+        while (!one and self.tok.tag == .pipe) {
+            self.advance();
+            self.skipNewlines();
+            if (self.tok.tag != .string and self.tok.tag != .int and !self.isIdent("true") and !self.isIdent("false")) return self.unsupported(self.tok.span, "this list pattern element");
+            try literals.append(self.arena, try self.parsePrimary());
+        }
+        return literals.toOwnedSlice(self.arena);
     }
 
     fn literalRecordPattern(expr: *const ast.Expr) bool {

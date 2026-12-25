@@ -11291,7 +11291,7 @@ const Checker = struct {
                         if (pattern.rest) self.nonempty = true;
                     } else if (pattern.rest and pattern.elements.len == 1) switch (pattern.elements[0]) {
                         .binding, .discard => self.nonempty = true,
-                        .literal, .result, .list => {},
+                        .literals, .result, .list => {},
                     };
                 },
             }
@@ -11306,7 +11306,7 @@ const Checker = struct {
         };
         for (pattern.elements, reference.elements) |element, expected| {
             switch (element) {
-                .literal => |literal| try self.checkArgAs(literal, item),
+                .literals => |literals| for (literals) |literal| try self.checkArgAs(literal, item),
                 .binding => |name| {
                     if (expected != .binding or !std.mem.eql(u8, self.source.slice(name), self.source.slice(expected.binding))) return false;
                 },
@@ -24618,7 +24618,7 @@ const Checker = struct {
 
     fn collectListPatternCaptures(self: *Checker, pattern: ast.ListPattern, subject: Type, item: Type, captures: *std.ArrayList(ListPatternCapture)) error{OutOfMemory}!void {
         for (pattern.elements) |entry| switch (entry) {
-            .literal => |value| try self.checkArgAs(value, item),
+            .literals => |values| for (values) |value| try self.checkArgAs(value, item),
             .binding => |name| try captures.append(self.arena, .{ .name = name, .pattern = name, .ty = item }),
             .result => |nested| {
                 const success = nested.constructor.side == .ok;

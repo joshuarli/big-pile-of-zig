@@ -8478,7 +8478,7 @@ const Lowerer = struct {
         const element_type = self.facts.table.item(self.slots.items[value]);
         for (pattern.elements, 0..) |entry, index| {
             const at = switch (entry) {
-                .literal => |literal| literal.span,
+                .literals => |literals| literals[0].span,
                 .result => |nested| nested.constructor.span,
                 .list => |nested| nested.span,
                 .binding, .discard => continue,
@@ -8489,7 +8489,17 @@ const Lowerer = struct {
             const element = try self.temp(element_type);
             try self.emit(.{ .op = .list_index, .a = element, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(at) });
             switch (entry) {
-                .literal => |literal| try self.emit(.{ .op = .eq, .a = condition, .b = element, .c = try self.expr(literal) }),
+                .literals => |literals| {
+                    var hits: std.ArrayList(u32) = .empty;
+                    for (literals, 1..) |literal, count| {
+                        try self.emit(.{ .op = .eq, .a = condition, .b = element, .c = try self.expr(literal) });
+                        if (count == literals.len) break;
+                        const hit = self.here();
+                        try hits.append(self.arena, hit);
+                        try self.emit(.{ .op = .branch, .a = condition, .c = hit + 1 });
+                    }
+                    for (hits.items) |hit| self.body.items[hit].b = self.here();
+                },
                 .result => |nested| {
                     try self.emit(.{ .op = .is_result_fail, .a = condition, .b = element });
                     if (nested.constructor.side == .ok) try self.emit(.{ .op = .not, .a = condition, .b = condition });
@@ -8513,7 +8523,7 @@ const Lowerer = struct {
     fn bindListPatternFrom(self: *Lowerer, value: u32, items: ast.ListPattern, bindings: []const check.Ref, next: *usize) Error!void {
         const subject_type = self.slots.items[value];
         for (items.elements, 0..) |entry, index| switch (entry) {
-            .literal, .discard => {},
+            .literals, .discard => {},
             .list => |nested| {
                 const item = try self.temp(self.facts.table.item(subject_type));
                 try self.emit(.{ .op = .list_index, .a = item, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(nested.span) });

@@ -8111,6 +8111,33 @@ test "the branches of a value agree on one Result" {
     }
 }
 
+test "a list pattern's element may have several values" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc act(argv: List[Str]) -> Str {
+        \\  match argv {
+        \\    ["-h"] | ["--help"] => "usage"
+        \\    ["toggle", "one" | "two" |
+        \\      "three"] => f"toggle {argv[1]}"
+        \\    [name, "on" | "off", ..rest] if name != "x" => f"{name} {rest.len()}"
+        \\    else => "other"
+        \\  }
+        \\}
+        \\for argv in [["--help"], ["toggle", "one"], ["toggle", "three"], ["toggle", "four"], ["toggle", "one", "two"], ["a", "off", "b"], ["x", "on"], []] {
+        \\  print act(argv)
+        \\}
+        \\for pair in [[[1, 2], [3]], [[4], [3]]] {
+        \\  if let [[1 | 4, ..], [last]] = pair { print f"{last}" }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("usage\ntoggle one\ntoggle three\nother\nother\na 1\nother\nother\n3\n3\n", ran.stdout);
+    try expectDiagnostic(state.allocator(), "let argv = [\"a\"]\nmatch argv {\n  [\"a\" | 1] => print \"a\"\n  else => print \"b\"\n}\n", "check.type-mismatch");
+}
+
 test "inferred mixed Result failures use unknown success names" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
