@@ -58,6 +58,25 @@ pub fn openRoot(path: []const u8) ConfineError!posix.fd_t {
     return rawOpenAt(posix.AT.FDCWD, path, @bitCast(flags), 0, null);
 }
 
+/// Opens the trusted root anchor as `openRoot` does, or only for lookups below
+/// it when the directory may be entered but not listed.
+pub fn openSearchableRoot(path: []const u8) ConfineError!posix.fd_t {
+    return openRoot(path) catch |err| {
+        if (err != error.AccessDenied or builtin.os.tag != .linux) return err;
+        const flags: posix.O = .{ .PATH = true, .DIRECTORY = true, .CLOEXEC = true };
+        return rawOpenAt(posix.AT.FDCWD, path, @bitCast(flags), 0, null);
+    };
+}
+
+/// Opens a directory beneath `dirfd` as an anchor of its own, or only for
+/// lookups below it when it may be entered but not listed.
+pub fn openSearchable(dirfd: posix.fd_t, path: []const u8) ConfineError!posix.fd_t {
+    return open(dirfd, path, .dir, 0, false) catch |err| {
+        if (err != error.AccessDenied or builtin.os.tag != .linux) return err;
+        return open(dirfd, path, .dir_anchor, 0, false);
+    };
+}
+
 extern "c" fn openat(dirfd: c_int, path: [*:0]const u8, flags: c_int, mode: c_uint) c_int;
 
 fn rawOpenAt(dirfd: posix.fd_t, path: []const u8, flags: u32, mode: posix.mode_t, code_out: ?*posix.E) ConfineError!posix.fd_t {

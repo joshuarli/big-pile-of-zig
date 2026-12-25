@@ -24170,6 +24170,68 @@ test "rooted atomic replacement and file sync accept both durability levels" {
     try testing.expect(outcomes[0] == .passed);
 }
 
+/// Makes directory permission bits count for the calling thread even as root, whose
+/// capabilities pass them otherwise.
+const PermissionBits = struct {
+    data: [6]u32 = @splat(0),
+
+    const linux = std.os.linux;
+    const passes = 1 << linux.CAP.DAC_OVERRIDE | 1 << linux.CAP.DAC_READ_SEARCH;
+
+    fn enforce() !PermissionBits {
+        var bits: PermissionBits = .{};
+        var header = [_]u32{ 0x20080522, 0 };
+        try testing.expectEqual(.SUCCESS, linux.errno(linux.syscall2(.capget, @intFromPtr(&header), @intFromPtr(&bits.data))));
+        var kept = bits.data;
+        kept[0] &= ~@as(u32, passes);
+        try testing.expectEqual(.SUCCESS, linux.errno(linux.syscall2(.capset, @intFromPtr(&header), @intFromPtr(&kept))));
+        return bits;
+    }
+
+    fn restore(bits: *const PermissionBits) void {
+        var header = [_]u32{ 0x20080522, 0 };
+        _ = linux.syscall2(.capset, @intFromPtr(&header), @intFromPtr(&bits.data));
+    }
+};
+
+test "a root may be a directory that can be entered but not listed" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    try tmp.dir.createDir(testing.io, "search", .default_dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "search/file", .data = "data" });
+    try tmp.dir.setFilePermissions(testing.io, "search", .fromMode(0o111), .{});
+    defer tmp.dir.setFilePermissions(testing.io, "search", .default_dir, .{}) catch |err| std.debug.panic("{t}", .{err});
+    const bits: PermissionBits = try .enforce();
+    defer bits.restore();
+    const ran = try runCounted(arena, try std.mem.replaceOwned(u8, arena,
+        \\proc show(root: FsRoot) [fs, io, error] {
+        \\  let listing = root.children(p".")?
+        \\  print ${root.read_text(p"file")?} ${root.stat(p"file")?.size} $listing.state ${listing.children.len()}
+        \\}
+        \\let anchor = fs.open_root(p"DIR/search")?
+        \\show(anchor)
+        \\print ${anchor.syncfs() is Err(_)}
+        \\let base = fs.open_root(p"DIR")?
+        \\show(base.open_root(p"search")?)
+        \\print ${base.read_chunks(p"search/file")?.collect().len()} ${base.children(p"search")?.state}
+        \\
+    , "DIR", base), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings(
+        \\data 4 permission_denied 0
+        \\true
+        \\data 4 permission_denied 0
+        \\1 permission_denied
+        \\
+    , ran.stdout);
+}
+
 test "a rooted atomic write leaves the type of its data to the calls of the function" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

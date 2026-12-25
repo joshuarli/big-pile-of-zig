@@ -8705,7 +8705,7 @@ const Machine = struct {
         defer scratch.deinit();
         const allocator = scratch.allocator();
         const absolute = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(allocator, &.{ self.cwd, path });
-        const root = Root.open(absolute) catch |err| {
+        const root = Root.openSearchable(absolute) catch |err| {
             const detail = try fileErrorDetail(allocator, err);
             const failure = try self.failureValue(detail.message, "fs-root", span);
             self.setHostFailureErrno(failure.result_fail, detail.errno);
@@ -9206,14 +9206,18 @@ const Machine = struct {
             return self.successValue(try self.ownPath(try self.heap.dupe(u8, buffer[0..len])));
         }
         if (call == .root_syncfs) {
-            const code: std.posix.E = if (builtin.os.tag == .linux) std.posix.errno(syncfs(root.fd)) else .OPNOTSUPP;
+            const code: std.posix.E = if (builtin.os.tag != .linux) .OPNOTSUPP else switch (std.posix.errno(syncfs(root.fd))) {
+                // The root is held for lookups only, as its directory can't be read.
+                .BADF => .ACCES,
+                else => |code| code,
+            };
             return self.hostUnit(code, "fs-root-syncfs", null, span);
         }
         if (call == .root_tempdir) return self.rootedTempdir(root, args, span);
         const path = args.path(1);
         switch (call) {
             .root_open_root => {
-                const fd = rootfs.confine.open(root.fd, path, .dir, 0, false) catch |err| return self.rootFileFailure("fs-root", err, span);
+                const fd = rootfs.confine.openSearchable(root.fd, path) catch |err| return self.rootFileFailure("fs-root", err, span);
                 return self.ownFsRoot(.{ .fd = fd }, null);
             },
             .root_exists => {
