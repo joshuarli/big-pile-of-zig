@@ -60,6 +60,9 @@ pub const SpawnOptions = struct {
     umask: ?c.mode_t = null,
     default_signals: []const Signal = &.{},
     ignored_signals: []const Signal = &.{},
+    /// Starts the child with no signal blocked instead of with those that the
+    /// calling thread blocks.
+    clear_signal_mask: bool = false,
     sigpipe_ignored: bool = false,
     cpu_scope: ?*CpuScope = null,
     own_cpu_scope: bool = true,
@@ -283,7 +286,7 @@ pub const Child = struct {
             .ignored_signals = options.ignored_signals,
             .sigpipe_ignored = options.sigpipe_ignored,
             .cpu_scope = if (options.cpu_scope) |scope| .{ .directory = scope.directory, .fixture = scope.fixture } else null,
-            .previous_mask = previous_mask,
+            .signal_mask = if (options.clear_signal_mask) posix.sigemptyset() else previous_mask,
         };
 
         const status = try gpa.create(Status);

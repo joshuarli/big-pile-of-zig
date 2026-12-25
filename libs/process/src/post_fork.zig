@@ -57,7 +57,7 @@ pub const Setup = struct {
     ignored_signals: []const u8,
     sigpipe_ignored: bool,
     cpu_scope: ?struct { directory: fd_t, fixture: bool } = null,
-    previous_mask: posix.sigset_t,
+    signal_mask: posix.sigset_t,
 };
 
 pub fn run(setup: *const Setup) noreturn {
@@ -129,7 +129,7 @@ fn perform(setup: *const Setup, exec: bool) ?Failure {
         if (c.chdir(directory) != 0) return failure(.chdir);
     }
 
-    posix.sigprocmask(posix.SIG.SETMASK, &setup.previous_mask, null);
+    posix.sigprocmask(posix.SIG.SETMASK, &setup.signal_mask, null);
     if (!exec) return null;
 
     var best: posix.E = .NOENT;

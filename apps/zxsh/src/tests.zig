@@ -32444,3 +32444,90 @@ test "files that report no size are read whole, and a directory named for a cach
         \\
     , ran.stdout);
 }
+
+test "the commands of a script start with default signals when the script starts with ignored ones" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const S = std.posix.SIG;
+    // In the masks HUP is 1, USR2 800 and WINCH 8000000. A command keeps an
+    // ignored WINCH. It keeps the blocked signals too, unless one of those
+    // that it starts with at their default action is ignored.
+    for ([_]struct { ignored: []const u8, plain: [2][]const u8, hup: [2][]const u8, set: [2][]const u8 }{
+        .{ .ignored = &.{}, .plain = .{ "800", "" }, .hup = .{ "800", "1" }, .set = .{ "", "" } },
+        .{ .ignored = &.{@intFromEnum(S.WINCH)}, .plain = .{ "800", "8000000" }, .hup = .{ "800", "8000001" }, .set = .{ "", "8000000" } },
+        .{ .ignored = &.{ @intFromEnum(S.HUP), @intFromEnum(S.WINCH) }, .plain = .{ "", "8000000" }, .hup = .{ "800", "8000001" }, .set = .{ "", "8000000" } },
+        .{ .ignored = &.{ @intFromEnum(S.INT), @intFromEnum(S.QUIT), @intFromEnum(S.TERM), @intFromEnum(S.TSTP), @intFromEnum(S.ALRM), @intFromEnum(S.XCPU) }, .plain = .{ "", "" }, .hup = .{ "800", "1" }, .set = .{ "", "" } },
+    }) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "case.xsh", .data =
+            \\let show = ["sed", "-n", "s/^Sig\\(Blk\\|Ign\\):.0*/\\1=/p", "/proc/self/status"]
+            \\proc written(name: Str) -> Result[Unit, Error] {
+            \\  for _ in range(500) {
+            \\    if fp"{name}".exists()? and fp"{name}".read_text()?.lines().len() == 2 { break }
+            \\    time.sleep(10ms)?
+            \\  }
+            \\  print ${fp"{name}".read_text()?.trim()}
+            \\}
+            \\print "run"
+            \\run @show
+            \\print "text"
+            \\let captured = run.text @show
+            \\print ${captured.trim()}
+            \\print "pipeline"
+            \\run true | run @show
+            \\print "stream"
+            \\for line in run.stream --text sed -n "s/^Sig\\(Blk\\|Ign\\):.0*/\\1=/p" /proc/self/status { print $line }
+            \\print "par-map"
+            \\for text in [1, 2] |> par-map { |i| run.text @show } |> collect() { print ${text.trim()} }
+            \\print "process.run"
+            \\let _ = process.run(process.command_argv("sed", show))?
+            \\print "spawn"
+            \\let a = spawn process.command_argv("sed", show, stdout: p"a")
+            \\written("a")?
+            \\print "spawn run"
+            \\let r = spawn run sed -n "s/^Sig\\(Blk\\|Ign\\):.0*/\\1=/p" /proc/self/status ?
+            \\let _ = wait r?
+            \\print "detached"
+            \\let b = spawn process.command_argv("sed", show, stdout: p"b", detach: true)
+            \\written("b")?
+            \\print "ignore_hup"
+            \\let _ = process.spawn(process.command_argv("sed", show, stdout: p"c", ignore_hup: true))?
+            \\written("c")?
+            \\print "set"
+            \\process.set_signal_action("USR1", "ignore")?
+            \\run @show
+            \\
+        });
+        var child = child: {
+            var blocked = std.posix.sigemptyset();
+            std.posix.sigaddset(&blocked, .USR2);
+            var previous: std.posix.sigset_t = undefined;
+            std.posix.sigprocmask(S.BLOCK, &blocked, &previous);
+            defer std.posix.sigprocmask(S.SETMASK, &previous, null);
+            break :child try process.Child.spawn(testing.allocator, testing.io, .{
+                .argv = &.{ tool, "case.xsh" },
+                .cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena),
+                .stdin = .ignore,
+                // The suite itself may run under `nohup`.
+                .default_signals = &zxsh.eval.command_signals,
+                .ignored_signals = case.ignored,
+            });
+        };
+        defer child.deinit(testing.io);
+        var output = try child.output(testing.allocator, testing.io, .{});
+        defer output.deinit(testing.allocator);
+        try testing.expectEqualStrings("", output.stderr);
+        var expected: std.ArrayList(u8) = .empty;
+        for ([_][]const u8{ "run", "text", "pipeline", "stream", "par-map", "", "process.run", "spawn", "spawn run", "detached", "ignore_hup", "set" }) |way| {
+            const masks = if (std.mem.eql(u8, way, "ignore_hup")) case.hup else if (std.mem.eql(u8, way, "set")) case.set else case.plain;
+            if (way.len != 0) try expected.print(arena, "{s}\n", .{way});
+            try expected.print(arena, "Blk={s}\nIgn={s}\n", .{ masks[0], masks[1] });
+        }
+        try testing.expectEqualStrings(expected.items, output.stdout);
+        try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
+    }
+}

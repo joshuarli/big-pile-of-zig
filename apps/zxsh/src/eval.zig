@@ -15377,6 +15377,7 @@ const Machine = struct {
             .stderr_fd = if (error_fd) |fd| fd else if (shared_err) output_fd else null,
             .inherited_fd = if (observation) |file| file.handle else null,
             .sigpipe_ignored = sigpipeIgnored(),
+            .default_signals = &command_signals,
             .unshare_flags = unshare_flags,
             .join = join_paths.items,
             .map_root_user = map_root_user,
@@ -29398,6 +29399,9 @@ const Machine = struct {
             .executable = resolution.path,
             .environ_map = env,
             .inherited_file = observation,
+            .sigpipe_ignored = sigpipeIgnored(),
+            .default_signals = &command_signals,
+            .clear_signal_mask = ignoresCommandSignal(),
             .cwd = self.childCwd(),
             .stdin = if (files.get(.stdin)) |file| .{ .file = file } else if (flags.stdin == .bytes) .pipe else .inherit,
             .stdout = if (files.get(.stdout) orelse shared) |file| .{ .file = file } else .inherit,
@@ -30382,12 +30386,8 @@ const Machine = struct {
             .sigpipe_ignored = sigpipeIgnored(),
             .process_group = if (same_group or (background != null and !detach and !new_session)) .inherited else .new,
             .new_session = new_session,
-            .default_signals = if (spawning) &.{
-                @intFromEnum(std.posix.SIG.HUP), @intFromEnum(std.posix.SIG.INT), @intFromEnum(std.posix.SIG.QUIT),
-                @intFromEnum(std.posix.SIG.TERM), @intFromEnum(std.posix.SIG.TSTP), @intFromEnum(std.posix.SIG.TTIN),
-                @intFromEnum(std.posix.SIG.TTOU), @intFromEnum(std.posix.SIG.USR1), @intFromEnum(std.posix.SIG.USR2),
-                @intFromEnum(std.posix.SIG.ALRM), @intFromEnum(std.posix.SIG.XCPU), @intFromEnum(std.posix.SIG.XFSZ),
-            } else &.{},
+            .default_signals = &command_signals,
+            .clear_signal_mask = !new_session and !ignore_hup and ignoresCommandSignal(),
             .ignored_signals = if (ignore_hup) &.{@intFromEnum(std.posix.SIG.HUP)} else &.{},
             .cwd = cwd,
             .environ_map = &environment,
@@ -31161,6 +31161,8 @@ const Machine = struct {
                 .cwd = self.childCwd(),
                 .environ_map = env,
                 .sigpipe_ignored = sigpipeIgnored(),
+                .default_signals = &command_signals,
+                .clear_signal_mask = ignoresCommandSignal(),
                 .stdin = if (stdin_file orelse previous) |file| .{ .file = file } else if (i != 0) .ignore else if (input != null) .pipe else .inherit,
                 .stdout = if (stdout_file) |file| .{ .file = file } else if ((statement or kind == .status) and i + 1 == stages.len) .inherit else .pipe,
                 .stderr = if ((if (shared) stdout_file else stderr_file) orelse stderr_write) |file| .{ .file = file } else .inherit,
@@ -31475,6 +31477,8 @@ const Machine = struct {
             .executable = executable.path,
             .argv = argv,
             .sigpipe_ignored = sigpipeIgnored(),
+            .default_signals = &command_signals,
+            .clear_signal_mask = ignoresCommandSignal(),
             .cwd = self.childCwd(),
             .environ_map = env,
             .stdin = if (stdin_file) |file| .{ .file = file } else if (stdin_bytes != null) .pipe else .inherit,
@@ -31985,6 +31989,8 @@ const Machine = struct {
             .executable = executable.path,
             .argv = argv,
             .sigpipe_ignored = sigpipeIgnored(),
+            .default_signals = &command_signals,
+            .clear_signal_mask = ignoresCommandSignal(),
             .cwd = self.childCwd(),
             .environ_map = env,
             .stdin = if (stdin_file) |file| .{ .file = file } else if (flags.stdin == .bytes) .pipe else .inherit,
@@ -34116,9 +34122,31 @@ extern "c" fn tmpfile() ?*std.c.FILE;
 extern "c" fn fileno(file: *std.c.FILE) std.posix.fd_t;
 
 fn sigpipeIgnored() bool {
+    return signalIgnored(.PIPE);
+}
+
+fn signalIgnored(signal: std.posix.SIG) bool {
     var current: std.posix.Sigaction = undefined;
-    if (std.c.errno(std.c.sigaction(.PIPE, null, &current)) != .SUCCESS) return false;
+    if (std.c.errno(std.c.sigaction(signal, null, &current)) != .SUCCESS) return false;
     return current.handler.handler == std.posix.SIG.IGN;
+}
+
+/// The signals that a command of a script starts with at their default action,
+/// also when this process ignores them, as under `nohup`: `CHILD_RESET_SIGNALS`
+/// in XSH.
+pub const command_signals = [_]process.Signal{
+    @intFromEnum(std.posix.SIG.HUP),  @intFromEnum(std.posix.SIG.INT),  @intFromEnum(std.posix.SIG.QUIT),
+    @intFromEnum(std.posix.SIG.TERM), @intFromEnum(std.posix.SIG.TSTP), @intFromEnum(std.posix.SIG.TTIN),
+    @intFromEnum(std.posix.SIG.TTOU), @intFromEnum(std.posix.SIG.USR1), @intFromEnum(std.posix.SIG.USR2),
+    @intFromEnum(std.posix.SIG.ALRM), @intFromEnum(std.posix.SIG.XCPU), @intFromEnum(std.posix.SIG.XFSZ),
+};
+
+/// Whether this process ignores one of the signals that a command starts with
+/// at their default action, or a closed pipe. XSH then also starts the command
+/// with no signal blocked.
+fn ignoresCommandSignal() bool {
+    for (command_signals) |signal| if (signalIgnored(@enumFromInt(signal))) return true;
+    return sigpipeIgnored();
 }
 
 fn osErrorMessage(allocator: std.mem.Allocator, errno: std.posix.E) std.mem.Allocator.Error![]const u8 {
