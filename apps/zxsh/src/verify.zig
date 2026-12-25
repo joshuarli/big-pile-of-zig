@@ -239,7 +239,7 @@ fn refusalFrom(gpa: std.mem.Allocator, p: ir.Program, root: u32, seen: *std.Dyna
             .process_call => if (std.enums.fromInt(ir.ProcessCall, inst.c) == null) return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
             .io_stdin_bytes, .process_script_path, .path_stream, .path_lines_open,
             .test_stop, .test_timeout, .test_temp,
-            .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .exit, .halt,
+            .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .main_arity,
             .pure_call, .run_stream => return .{ .function = p.functions[index].name, .operation = @tagName(inst.op) },
             else => {},

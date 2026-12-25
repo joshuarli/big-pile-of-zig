@@ -984,7 +984,7 @@ pub const Program = struct {
 
 pub fn escapesWorker(inst: Inst) bool {
     return switch (inst.op) {
-        .observer_propagate, .stream_propagate, .exit, .halt => true,
+        .observer_propagate, .stream_propagate, .halt => true,
         else => false,
     };
 }

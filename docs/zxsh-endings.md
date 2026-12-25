@@ -71,7 +71,7 @@ skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/
   status and the words that it prints.
 - `effects.py` has 160 scripts for what a stop does outside the script. `effects.txt` has XSH's results (section 10).
 - `small.txt` is chosen by `plant.py --choose`, in 40 minutes. It makes wrong models, by leaving out or turning round
-  one condition at a time, and takes scripts that notice. The four lists together have 2,303 scripts, and these notice
+  one condition at a time, and takes scripts that notice. The four lists together have 2,307 scripts, and these notice
   689 of 788 wrong models. Of the others, 98 give the right result for every script of the sets "leftovers" and
   "module" and for 40,000 random ones: most of them drop a check that another one repeats.
 
