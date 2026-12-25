@@ -21478,6 +21478,112 @@ test "directory lint fixes a shared module without applying root-only alias edit
     }
 }
 
+test "a lint fix leaves alone what XSH leaves alone, and makes the edits that XSH makes" {
+    const File = struct { path: []const u8, before: []const u8, after: ?[]const u8 = null };
+    const cases = [_]struct { args: []const []const u8, files: []const File, status: u8, found: []const []const u8 = &.{} }{
+        // Old spellings are changed in the whole program or not at all, a
+        // module's together with the script that imports it.
+        .{ .args = &.{"."}, .status = 2, .found = &.{"check.type-mismatch"}, .files = &.{
+            .{ .path = "helper.xsh", .before = "##! Choices.\n\n## One of two.\nexport type Choice = A | B\n" },
+            .{ .path = "main.xsh", .before = "use helper\nlet x: Int = \"no\"\nprint \"${x}\"\n" },
+        } },
+        .{ .args = &.{"."}, .status = 0, .files = &.{
+            .{ .path = "helper.xsh", .before = "##! Choices.\n\n## One of two.\nexport type Choice = A | B\n", .after = "##! Choices.\n\n## One of two.\nexport enum Choice { A , B }\n" },
+            .{ .path = "main.xsh", .before = "use helper\nlet x: helper.Choice = helper.A\nif x is helper.A { print \"a\" }\n" },
+        } },
+        // A module's `.contains` is changed on its own, whether or not the script checks.
+        .{ .args = &.{"main.xsh"}, .status = 0, .files = &.{
+            .{ .path = "words.xsh", .before = "##! Membership.\n## Check a word.\nexport pure present(s: Str) -> Bool { return s.contains(\"café\") }\n", .after = "##! Membership.\n## Check a word.\nexport pure present(s: Str) -> Bool { \"café\" in s }\n" },
+            .{ .path = "main.xsh", .before = "use words\nassert words.present(\"café\")\n" },
+        } },
+        .{ .args = &.{"main.xsh"}, .status = 2, .found = &.{"check.type-mismatch"}, .files = &.{
+            .{ .path = "words.xsh", .before = "##! Membership.\n## Check a word.\nexport pure present(s: Str) -> Bool { return s.contains(\"café\") }\n", .after = "##! Membership.\n## Check a word.\nexport pure present(s: Str) -> Bool { \"café\" in s }\n" },
+            .{ .path = "main.xsh", .before = "use words\nassert words.present(\"café\")\nprint ${1 + \"bad\"}\n" },
+        } },
+        // Without the formatter's pass the parentheses go too, but for those that mean something.
+        .{ .args = &.{ "--only", "lint.prefer-as-conversion", "a.xsh" }, .status = 0, .files = &.{.{
+            .path = "a.xsh",
+            .before = "pure pick(flag: Bool, left: Bytes, right: Bytes) -> Result[Path] {\n  Ok(Path.parse_bytes(if flag { left } else { right })?)\n}\npure one(raw: Bytes) -> Result[Path] {\n  Ok(Path.parse_bytes(raw)?)\n}\nprint ${pick(true, b\"l\", b\"r\")?} ${one(b\"o\")?}\n",
+            .after = "pure pick(flag: Bool, left: Bytes, right: Bytes) -> Result[Path] {\n  Ok((if flag { left } else { right }) as Path)\n}\npure one(raw: Bytes) -> Result[Path] {\n  Ok(raw as Path)\n}\nprint ${pick(true, b\"l\", b\"r\")?} ${one(b\"o\")?}\n",
+        }} },
+        .{ .args = &.{"a.xsh"}, .status = 0, .files = &.{.{
+            .path = "a.xsh",
+            .before = "proc old(root: FsRoot) [fs, error] {\n  fs.root_mkdir(root, p\"nested\", parents: true)?\n}\n",
+            .after = "proc old(root: FsRoot) [fs, error] {\n  root.mkdir(p\"nested\", parents: true)\n}\n",
+        }} },
+        // A module's error is shown once for two scripts, and stops none of its fixes.
+        .{ .args = &.{ "first.xsh", "second.xsh" }, .status = 2, .found = &.{"check.orphan-doc-comment"}, .files = &.{
+            .{ .path = "helper.xsh", .before = "##! Helper.\n## Exports a value.\nexport const exported = 1\n\n## This is attached to nothing.\n" },
+            .{ .path = "first.xsh", .before = "use helper\nprint $helper.exported\n" },
+            .{ .path = "second.xsh", .before = "use helper\nprint $helper.exported\n" },
+        } },
+    };
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    for (cases) |case| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        for (case.files) |file| try tmp.dir.writeFile(testing.io, .{ .sub_path = file.path, .data = file.before });
+        const result = try std.process.run(arena, testing.io, .{
+            .argv = try std.mem.concat(arena, []const u8, &.{ &.{ tool, "lint", "--fix" }, case.args }),
+            .cwd = .{ .dir = tmp.dir },
+        });
+        for (case.files) |file| {
+            try testing.expectEqualStrings(file.after orelse file.before, try tmp.dir.readFileAlloc(testing.io, file.path, arena, .limited(4096)));
+        }
+        try expectCodes(case.found, result.stderr);
+        try testing.expectEqual(std.process.Child.Term{ .exited = case.status }, result.term);
+    }
+}
+
+test "lint findings stand in the order in which a file is read" {
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "a.xsh",
+        .data =
+        \\let a = 1
+        \\if true {
+        \\  let a = 2
+        \\  let unread = 3
+        \\  print "${a}"
+        \\  if a == 1 or a == 2 { print "x" }
+        \\}
+        \\let c = 1
+        \\if a == 1 or a == 2 { print "y" }
+        \\proc pause(s: Bool) [process, error] {
+        \\  let _ = process.command_argv("true", ["true"], timeout: if s { return } else { return })
+        \\  print "never"
+        \\}
+        \\pause(true)
+        \\
+        ,
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "lint", "a.xsh" }, .cwd = .{ .dir = tmp.dir } });
+    try expectCodes(&.{ "lint.prefer-const", "lint.prefer-const", "lint.lexical-block", "lint.shadowing", "lint.unused-local", "lint.dead-code" }, result.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+}
+
+/// The codes of the findings in `text`, in their order.
+fn expectCodes(codes: []const []const u8, text: []const u8) !void {
+    var found: std.ArrayList([]const u8) = .empty;
+    defer found.deinit(testing.allocator);
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        const open = if (std.mem.startsWith(u8, line, "err[")) @as(usize, 4) else if (std.mem.startsWith(u8, line, "warn[")) 5 else continue;
+        try found.append(testing.allocator, line[open..std.mem.indexOfScalar(u8, line, ']').?]);
+    }
+    errdefer std.debug.print("{s}\n", .{text});
+    try testing.expectEqual(codes.len, found.items.len);
+    for (codes, found.items) |code, actual| try testing.expectEqualStrings(code, actual);
+}
+
 test "error lint separates declarations and shorthand calls across imports" {
     var state = std.heap.ArenaAllocator.init(testing.allocator);
     defer state.deinit();

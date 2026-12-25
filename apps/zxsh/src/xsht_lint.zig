@@ -369,10 +369,11 @@ pub const Findings = struct {
         if (!prefer_conversion) try self.builtLists();
         if (!prefer_conversion) try self.repeatedTimeouts(analysis.entry.stmts);
         if (!prefer_conversion) try self.emptyFallbacks(analysis.entry.stmts);
+        const visited = self.diagnostics.items.len;
         try self.visit(analysis.entry.stmts);
+        if (!prefer_conversion) try self.boundNames(visited);
         if (!prefer_conversion) try self.identicalArms();
         if (!prefer_conversion) try self.conditionals();
-        if (!prefer_conversion) try self.boundNames();
         for (self.any_lists.items) |candidate| try candidate.report(self);
         if (self.dynamic_annotations.items.len != 0) try self.demandInitializers();
         for (self.dynamic_annotations.items) |annotation| {
@@ -7539,24 +7540,36 @@ pub const Findings = struct {
         return self.comparable_closure.?;
     }
 
-    fn boundNames(self: *Findings) !void {
+    /// Adds what the names of the file give among the findings from `first` on,
+    /// which stand in the order in which the file was gone through.
+    fn boundNames(self: *Findings, first: usize) !void {
         const file = self.source.files[self.file_index];
-        const found = try scopes.collect(self.arena, self.source.text[file.start..file.end]);
-        for (found.unused) |local| {
-            if (local.statement and self.owners.contains(@intCast(file.start + local.span.start))) continue;
-            const span: Span = .{ .start = @intCast(file.start + local.span.start), .end = @intCast(file.start + local.span.end) };
-            try self.add("lint.unused-local", try std.fmt.allocPrint(self.arena, "unused local variable `{s}`", .{local.name}), "binding is never read", span, null);
+        const visited = try self.arena.dupe(zxsh.diag.Diagnostic, self.diagnostics.items[first..]);
+        self.diagnostics.shrinkRetainingCapacity(first);
+        var next: usize = 0;
+        for (try scopes.collect(self.arena, self.source.text[file.start..file.end])) |finding| {
+            const span = switch (finding.what) {
+                .shadowing => |span| span,
+                .unused => |local| local.span,
+            };
+            const at: Span = .{ .start = @intCast(file.start + span.start), .end = @intCast(file.start + span.end) };
+            while (next < visited.len and visited[next].span.start < file.start + finding.at) : (next += 1) try self.diagnostics.append(self.arena, visited[next]);
+            switch (finding.what) {
+                .unused => |local| {
+                    if (local.statement and self.owners.contains(at.start)) continue;
+                    try self.add("lint.unused-local", try std.fmt.allocPrint(self.arena, "unused local variable `{s}`", .{local.name}), "binding is never read", at, null);
+                },
+                .shadowing => try self.diagnostics.append(self.arena, .{
+                    .severity = .err,
+                    .code = "lint.shadowing",
+                    .message = "binding shadows an outer name",
+                    .label = "shadowed binding starts here",
+                    .span = at,
+                    .primary_marker = '-',
+                }),
+            }
         }
-        for (found.shadowing) |span| {
-            try self.diagnostics.append(self.arena, .{
-                .severity = .err,
-                .code = "lint.shadowing",
-                .message = "binding shadows an outer name",
-                .label = "shadowed binding starts here",
-                .span = .{ .start = @intCast(file.start + span.start), .end = @intCast(file.start + span.end) },
-                .primary_marker = '-',
-            });
-        }
+        try self.diagnostics.appendSlice(self.arena, visited[next..]);
     }
 
     fn defaultParameterAnnotations(self: *Findings, f: *const ast.Func) !void {

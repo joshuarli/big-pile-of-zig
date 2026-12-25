@@ -15,14 +15,16 @@ pub const Local = struct {
     used: bool = false,
 };
 
-pub const Findings = struct { shadowing: []const Span = &.{}, unused: []const Local = &.{} };
+/// One finding, in the order of the walk. `at` is where the walk stood: the end
+/// of the last statement or expression that it went through.
+pub const Finding = struct { at: usize, what: union(enum) { shadowing: Span, unused: Local } };
 
 /// What the bindings of `source` give. A text that the reader refuses gives
 /// nothing.
-pub fn collect(arena: std.mem.Allocator, source: []const u8) error{OutOfMemory}!Findings {
+pub fn collect(arena: std.mem.Allocator, source: []const u8) error{OutOfMemory}![]const Finding {
     const tree = syntax.parse(arena, source) catch |failure| switch (failure) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.Unsupported => return .{},
+        error.Unsupported => return &.{},
     };
     var walk: Walk = .{ .arena = arena, .source = source };
     try walk.scopes.append(arena, 0);
@@ -45,7 +47,7 @@ pub fn collect(arena: std.mem.Allocator, source: []const u8) error{OutOfMemory}!
     for (tree.statements) |stmt| {
         if (stmt.kind == .@"export") try walk.statement(stmt.kind.@"export", stmt.span, true) else try walk.statement(stmt, stmt.span, false);
     }
-    return .{ .shadowing = walk.found.items, .unused = walk.unused.items };
+    return walk.found.items;
 }
 
 const Walk = struct {
@@ -57,8 +59,8 @@ const Walk = struct {
     /// The variants without a payload, which a pattern names and doesn't bind.
     variants: std.StringHashMapUnmanaged(void) = .empty,
     callables: std.StringHashMapUnmanaged(void) = .empty,
-    found: std.ArrayList(Span) = .empty,
-    unused: std.ArrayList(Local) = .empty,
+    found: std.ArrayList(Finding) = .empty,
+    at: usize = 0,
 
     const Error = error{OutOfMemory};
 
@@ -69,7 +71,7 @@ const Walk = struct {
     fn leave(self: *Walk) void {
         const open = self.scopes.pop().?;
         for (self.names.items[open..]) |local| {
-            if (local.report and !local.used) self.unused.appendAssumeCapacity(local);
+            if (local.report and !local.used) self.found.appendAssumeCapacity(.{ .at = self.at, .what = .{ .unused = local } });
         }
         self.names.shrinkRetainingCapacity(open);
     }
@@ -86,7 +88,7 @@ const Walk = struct {
         const open = self.scopes.items[self.scopes.items.len - 1];
         if (!std.mem.eql(u8, added.name, "_") and !std.mem.eql(u8, added.name, "args")) for (self.names.items[0..open]) |known| {
             if (std.mem.eql(u8, known.name, added.name)) {
-                try self.found.append(self.arena, added.span);
+                try self.found.append(self.arena, .{ .at = self.at, .what = .{ .shadowing = added.span } });
                 break;
             }
         };
@@ -98,7 +100,7 @@ const Walk = struct {
         };
         try self.names.append(self.arena, local);
         // Every open name can become a finding when its scope ends.
-        try self.unused.ensureTotalCapacity(self.arena, self.unused.items.len + self.names.items.len);
+        try self.found.ensureTotalCapacity(self.arena, self.found.items.len + self.names.items.len);
     }
 
     /// Something names the innermost binding of `name`.
@@ -152,6 +154,7 @@ const Walk = struct {
     }
 
     fn statement(self: *Walk, stmt: *const syntax.Stmt, span: Span, exported: bool) Error!void {
+        defer self.at = span.end;
         switch (stmt.kind) {
             .type_def => {},
             .binding => |binding| {
@@ -253,6 +256,7 @@ const Walk = struct {
     }
 
     fn expression(self: *Walk, expr: *const syntax.Expr) Error!void {
+        defer self.at = expr.span.end;
         switch (expr.kind) {
             .ident => |name| self.use(name),
             .tempdir_scope => |scope| if (scope.path) |path| {

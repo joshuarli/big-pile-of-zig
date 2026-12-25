@@ -5,6 +5,7 @@
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const diag = zxsh.diag;
+const Span = @import("source.zig").Span;
 const handler_tools = @import("handler_tools.zig");
 const lexer = @import("lexer.zig");
 const xsht_format = @import("xsht_format.zig");
@@ -31,6 +32,8 @@ pub const Report = struct {
     migrating: std.StringHashMapUnmanaged(void) = .empty,
     /// Those of them that had the old spelling themselves.
     rewritten: std.StringHashMapUnmanaged(void) = .empty,
+    /// What the check of a script found in its modules, by their canonical path.
+    modules: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
 
     pub fn note(self: *Report, files: *std.StringHashMapUnmanaged(void), path: []const u8) !void {
         const entry = try files.getOrPut(self.arena, path);
@@ -38,16 +41,19 @@ pub const Report = struct {
     }
 
     fn show(self: *Report, err: *std.Io.Writer, source: zxsh.Source, diagnostics: []const diag.Diagnostic) !void {
-        var first = true;
         for (diagnostics) |finding| {
             var rendered: std.Io.Writer.Allocating = .init(self.arena);
             try diag.render(&rendered.writer, source, finding);
-            if ((try self.printed.getOrPut(self.arena, rendered.written())).found_existing) continue;
+            if (!try self.once(err, rendered.written())) continue;
             if (finding.severity == .note) self.notes += 1 else if (finding.severity == .warn) self.findings += 1;
-            if (!first) try err.writeByte('\n');
-            first = false;
-            try err.writeAll(rendered.written());
         }
+    }
+
+    /// Prints a finding, unless the command did before.
+    fn once(self: *Report, err: *std.Io.Writer, rendered: []const u8) !bool {
+        if ((try self.printed.getOrPut(self.arena, rendered)).found_existing) return false;
+        try err.writeAll(rendered);
+        return true;
     }
 };
 
@@ -126,8 +132,9 @@ const Fixer = struct {
 
     /// `text` with `edits`, or null where none of them can be made without
     /// losing a comment. Of two that overlap, the one that starts first is made
-    /// and the other waits for the next round.
-    fn edited(_: *Fixer, work: std.mem.Allocator, text: []const u8, edits: []diag.SourceEdit) !?[]const u8 {
+    /// and the other waits for the next round. `written` gets the places of the
+    /// replacements in the new text.
+    fn edited(work: std.mem.Allocator, text: []const u8, edits: []diag.SourceEdit, written: *std.ArrayList(Span)) !?[]const u8 {
         std.mem.sort(diag.SourceEdit, edits, {}, struct {
             fn before(_: void, a: diag.SourceEdit, b: diag.SourceEdit) bool {
                 if (a.span.start != b.span.start) return a.span.start < b.span.start;
@@ -144,7 +151,9 @@ const Fixer = struct {
             kept_end = @max(edit.span.end, edit.span.start + 1);
             if (!try keepsComments(work, text[edit.span.start..edit.span.end], edit.replacement)) continue;
             try rewritten.appendSlice(work, text[copied..edit.span.start]);
+            const start: u32 = @intCast(rewritten.items.len);
             try rewritten.appendSlice(work, edit.replacement);
+            try written.append(work, .{ .start = start, .end = @intCast(rewritten.items.len) });
             copied = edit.span.end;
             applied = true;
         }
@@ -153,9 +162,55 @@ const Fixer = struct {
         return rewritten.items;
     }
 
+    /// `text` without the needless parentheses inside `places`, which a rule
+    /// writes around what it puts together. A formatted text has none.
+    fn ungrouped(self: *Fixer, work: std.mem.Allocator, text: []const u8, places: []Span) ![]const u8 {
+        for (places) |place| {
+            if (std.mem.indexOfScalar(u8, text[place.start..place.end], '(') != null) break;
+        } else return text;
+        var candidate = text;
+        while (true) {
+            const diagnostics = switch (try zxsh.prepareScript(work, self.io, self.env, self.path, candidate, .lint)) {
+                .prepared => |prepared| switch (prepared) {
+                    .program => return candidate,
+                    .rejected => |rejected| rejected.diagnostics,
+                },
+                .project_error => return candidate,
+            };
+            var removals: std.ArrayList(diag.SourceEdit) = .empty;
+            for (diagnostics) |finding| {
+                if (!std.mem.eql(u8, finding.code, "check.redundant-parens")) continue;
+                for (places) |place| {
+                    if (finding.span.start >= place.start and finding.span.end <= place.end) break;
+                } else continue;
+                try appendEdits(work, &removals, finding, candidate);
+            }
+            var removed: std.ArrayList(Span) = .empty;
+            const shorter = (try edited(work, candidate, removals.items, &removed)) orelse return candidate;
+            for (places) |*place| {
+                // What went before the place, and what went inside it.
+                var before: u32 = 0;
+                var inside: u32 = 0;
+                var kept_end: u32 = 0;
+                for (removals.items) |removal| {
+                    if (removal.span.start < kept_end) continue;
+                    kept_end = removal.span.end;
+                    const less = removal.span.end - removal.span.start - @as(u32, @intCast(removal.replacement.len));
+                    if (removal.span.end <= place.start) before += less else if (removal.span.start >= place.start and removal.span.end <= place.end) inside += less;
+                }
+                place.* = .{ .start = place.start - before, .end = place.end - before - inside };
+            }
+            candidate = shorter;
+        }
+    }
+
     fn apply(self: *Fixer, work: std.mem.Allocator, text: []const u8, edits: []diag.SourceEdit) !?[]const u8 {
-        const rewritten = (try self.edited(work, text, edits)) orelse return null;
-        if (self.options.only.len != 0) return rewritten;
+        var written: std.ArrayList(Span) = .empty;
+        const rewritten = (try edited(work, text, edits, &written)) orelse return null;
+        if (self.options.only.len != 0) {
+            const shorter = try self.ungrouped(work, rewritten, written.items);
+            return shorter;
+        }
         const source = try zxsh.Source.init(work, self.path, rewritten);
         return (try xsht_format.format(work, source, try self.discovery.lineWidth(self.path))) orelse rewritten;
     }
@@ -165,17 +220,20 @@ const Fixer = struct {
             try self.report.show(self.err, prepared.rejected.source, prepared.rejected.diagnostics);
             return .{ .status = 2 };
         };
-        const own_end = first.source.files[0].end;
-        for (first.checks) |finding| {
-            // A module's errors are reported for each script that imports it.
-            if (finding.severity != .err or spelling(finding) or finding.span.start < own_end) continue;
-            for (first.checks, 0..) |shown, i| {
-                if (i != 0) try self.err.writeByte('\n');
-                try diag.render(self.err, first.source, shown);
-            }
-            return .{ .status = 2 };
-        }
-        const allowed = try signatures(self.arena, first.checks);
+        if (!self.options.imported) try self.leaveModuleErrors(first);
+        return self.converge(original, first);
+    }
+
+    fn converge(self: *Fixer, original: []const u8, first: Checked) !Outcome {
+        // A module's errors are its own to report. They stop a fix of this script
+        // only where the script had no such finding itself.
+        const own = try self.arena.dupe(diag.Diagnostic, first.checks);
+        var own_count: usize = 0;
+        for (own) |finding| if (finding.span.start < first.source.files[0].end) {
+            own[own_count] = finding;
+            own_count += 1;
+        };
+        const allowed = try signatures(self.arena, own[0..own_count]);
         var seen: std.StringHashMapUnmanaged(void) = .empty;
         try seen.put(self.arena, original, {});
         var candidate = original;
@@ -185,7 +243,7 @@ const Fixer = struct {
         for (0..64) |round| {
             const work = if (round == 0) self.arena else state.allocator();
             const findings = try self.lint(work, script, round);
-            const checks = try self.selectedChecks(work, script.checks);
+            const checks = try self.selectedChecks(work, if (round == 0) own[0..own_count] else script.checks);
             var edits: std.ArrayList(diag.SourceEdit) = .empty;
             for (findings) |finding| try appendEdits(work, &edits, finding, candidate);
             for (checks) |finding| try appendEdits(work, &edits, finding, candidate);
@@ -210,16 +268,44 @@ const Fixer = struct {
                     return .{ .status = 2 };
                 },
             };
-            script = (try checkedBy(state.allocator(), again, fresh)) orelse {
-                try self.report.show(self.err, again.rejected.source, again.rejected.diagnostics);
-                return .{ .status = 2 };
-            };
-            if (!try preserved(state.allocator(), allowed, script.checks)) {
-                try self.report.show(self.err, script.source, script.checks);
-                return .{ .status = 2 };
-            }
+            script = (try checkedBy(state.allocator(), again, fresh)) orelse return self.refused(again.rejected.source, again.rejected.diagnostics);
+            if (!try preserved(state.allocator(), allowed, script.checks)) return self.refused(script.source, script.checks);
         }
         try self.err.print("xsht: safe fixes for {s} exceeded the convergence limit\n", .{self.path});
+        return .{ .status = 2 };
+    }
+
+    /// Keeps the errors that the check of this script finds in its modules, for
+    /// the module to report: some of them only show in a script that imports it.
+    fn leaveModuleErrors(self: *Fixer, script: Checked) !void {
+        const kept = self.report.arena;
+        for (try self.selectedChecks(self.arena, script.checks)) |finding| {
+            if (finding.severity != .err or finding.hasFix() or spelling(finding) or lintCode(finding.code) != null) continue;
+            const file = for (script.source.files[1..]) |file| {
+                if (finding.span.start >= file.start and finding.span.start < file.end) break file;
+            } else continue;
+            var rendered: std.Io.Writer.Allocating = .init(kept);
+            try diag.render(&rendered.writer, script.source, finding);
+            const entry = try self.report.modules.getOrPutValue(kept, try self.canonical(kept, file.path), .empty);
+            try entry.value_ptr.append(kept, rendered.written());
+        }
+    }
+
+    /// Reports what a script that imports this module left for it.
+    fn showLeft(self: *Fixer) !u8 {
+        const left = self.report.modules.get(try self.canonical(self.arena, self.path)) orelse return 0;
+        for (left.items) |rendered| _ = try self.report.once(self.err, rendered);
+        return 2;
+    }
+
+    fn canonical(self: *Fixer, arena: std.mem.Allocator, path: []const u8) ![]const u8 {
+        return std.Io.Dir.cwd().realPathFileAlloc(self.io, path, arena) catch try arena.dupe(u8, path);
+    }
+
+    /// A fixed text that has an error the script did not have: the reason is
+    /// shown for each script that it stops.
+    fn refused(self: *Fixer, source: zxsh.Source, diagnostics: []const diag.Diagnostic) !Outcome {
+        try diag.renderAll(self.err, source, diagnostics);
         return .{ .status = 2 };
     }
 
@@ -231,7 +317,7 @@ const Fixer = struct {
     /// The script has findings and no edit for any of them.
     fn unfixed(self: *Fixer, script: Checked, checks: []const diag.Diagnostic, findings: []const diag.Diagnostic) !Outcome {
         var shown: std.ArrayList(diag.Diagnostic) = .empty;
-        var status: u8 = 0;
+        var status: u8 = if (self.options.imported) try self.showLeft() else 0;
         for (checks) |finding| {
             if (spelling(finding)) continue;
             try shown.append(self.arena, finding);
@@ -276,7 +362,7 @@ pub fn lintCode(code: []const u8) ?[]const u8 {
 }
 
 /// Findings about how the script is spelled, which are fixed and not counted.
-fn spelling(finding: diag.Diagnostic) bool {
+pub fn spelling(finding: diag.Diagnostic) bool {
     return std.mem.eql(u8, finding.code, "check.redundant-parens") or std.mem.eql(u8, finding.code, "check.removed-membership");
 }
 

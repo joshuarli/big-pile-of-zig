@@ -33904,6 +33904,12 @@ const Flow = struct {
         return flow;
     }
 
+    fn ofNamed(items: []const ast.NamedArg) Flow {
+        var flow = on;
+        for (items) |item| flow = flow.then(ofExpr(item.value));
+        return flow;
+    }
+
     fn ofStmt(stmt: *const ast.Stmt) Flow {
         return switch (stmt.kind) {
             .let => |binding| ofExpr(binding.value),
@@ -33953,8 +33959,8 @@ const Flow = struct {
             .unary => |unary| ofExpr(unary.operand),
             .@"try", .wait => |operand| ofExpr(operand),
             .binary => |binary| if (binary.op == .fallback) ofExpr(binary.lhs).then(on.either(ofExpr(binary.rhs))) else ofExpr(binary.lhs).then(ofExpr(binary.rhs)),
-            .call => |call| ofExprs(call.args),
-            .method => |method| ofExpr(method.receiver).then(ofExprs(method.args)),
+            .call => |call| ofExprs(call.args).then(ofNamed(call.named)),
+            .method => |method| ofExpr(method.receiver).then(ofExprs(method.args)).then(ofNamed(method.named)),
             .list => |items| ofExprs(items),
             .record => |fields| blk: {
                 var flow = on;

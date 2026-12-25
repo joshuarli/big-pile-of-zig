@@ -52,21 +52,6 @@ fn selected(only: []const []const u8, rule: []const u8) bool {
     return only.len == 0;
 }
 
-fn membershipEdits(arena: std.mem.Allocator, graph: zxsh.loader.Loaded, rejected: @FieldType(zxsh.Prepared, "rejected"), edits: *std.ArrayList(diag.SourceEdit)) !void {
-    const analysis = rejected.analysis orelse return;
-    const bundle = try xsht_lint.Findings.Bundle.init(arena, graph.source, &analysis);
-    for (graph.source.files, 0..) |range, i| {
-        for (rejected.diagnostics) |finding| {
-            if (finding.span.start >= range.start and finding.span.start < range.end) break;
-        } else continue;
-        const findings = try bundle.collectFile(i, false, .{ .imported = i != 0 }, true);
-        for (findings) |finding| {
-            if (!std.mem.eql(u8, finding.code, "lint.prefer-in")) continue;
-            _ = try appendFixEdits(arena, edits, finding, range.end);
-        }
-    }
-}
-
 fn rewriteModules(arena: std.mem.Allocator, graph: zxsh.loader.Loaded, edits: []diag.SourceEdit) !?zxsh.loader.Loaded {
     const texts = try arena.alloc([]const u8, graph.files.len);
     sortEdits(edits);
@@ -91,23 +76,26 @@ pub fn migrate(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer, input:
     var graph = input.loaded;
     var checked = input.prepared;
     var requested = false;
-    var membership = selected(only, "lint.prefer-in");
-    var imported = false;
+    var spelled = false;
     var record = false;
     for (checked.rejected.diagnostics) |finding| {
-        if (finding.span.start > graph.source.files[0].end) imported = true;
-        if (!std.mem.eql(u8, finding.code, "check.removed-membership")) membership = false;
         const rule = migrationRule(finding.code) orelse continue;
+        if (std.mem.startsWith(u8, finding.code, "parse.")) spelled = true;
         if (std.mem.eql(u8, finding.code, "check.removed-record-require")) record = true;
         if (selected(only, rule) or (std.mem.eql(u8, finding.code, "parse.enum-migration") and selected(only, "lint.removed-record-require"))) requested = true;
     }
-    if (!requested and !(membership and imported)) return null;
+    if (!requested) return null;
     for (0..2) |stage| {
         const diagnostics = checked.rejected.diagnostics;
+        // XSH keeps what the parser reads as an old spelling where the program
+        // has other errors, even those that the edits would take away.
+        if (spelled) for (diagnostics) |finding| {
+            if (finding.severity != .err or migrationRule(finding.code) != null or xsht_fix.spelling(finding) or std.mem.eql(u8, finding.code, "parse.module-load")) continue;
+            try diag.renderAll(err, graph.source, diagnostics);
+            return .{ .status = .rejected };
+        };
         var edits: std.ArrayList(diag.SourceEdit) = .empty;
-        if (membership) {
-            try membershipEdits(arena, graph, checked.rejected, &edits);
-        } else for (diagnostics) |finding| {
+        for (diagnostics) |finding| {
             if (std.mem.eql(u8, finding.code, "parse.module-load")) continue;
             if (stage == 0 and record and std.mem.eql(u8, finding.code, "check.field-access")) continue;
             if (migrationRule(finding.code) == null and std.mem.startsWith(u8, finding.code, "check.")) continue;
@@ -138,7 +126,6 @@ pub fn migrate(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer, input:
             }
             return .{ .status = .ok };
         }
-        if (membership) break;
     }
     try diag.renderAll(err, graph.source, checked.rejected.diagnostics);
     return .{ .status = .rejected };
@@ -199,8 +186,9 @@ pub fn fixScript(kept: std.mem.Allocator, work: std.mem.Allocator, io: std.Io, e
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
-    // A program with an old spelling gets the edits for that and no others.
-    const migration = try migrate(work, io, err, input, options.only);
+    // A program with an old spelling gets the edits for that and no others, all
+    // of them or none: a module's are made with the script that imports it.
+    const migration = if (options.imported) null else try migrate(work, io, err, input, options.only);
     if (migration != null) for (input.prepared.rejected.diagnostics) |finding| {
         if (migrationRule(finding.code) == null) continue;
         for (input.loaded.files, input.loaded.source.files) |file, range| {
@@ -224,11 +212,6 @@ pub fn fixScript(kept: std.mem.Allocator, work: std.mem.Allocator, io: std.Io, e
 
 fn unsupportedMigration(diagnostics: []const diag.Diagnostic) ?[]const u8 {
     for (diagnostics) |finding| {
-        if (std.mem.eql(u8, finding.code, "check.unsupported-api") and
-            (std.mem.startsWith(u8, finding.message, "`fs.root_mkdir`") or std.mem.startsWith(u8, finding.message, "`fs.root_write`")))
-        {
-            return "lint fixes for removed FsRoot module calls are not supported by zxsh yet";
-        }
         const help = finding.help orelse continue;
         if (std.mem.eql(u8, finding.code, "check.compatibility-vocabulary") and std.mem.indexOf(u8, help, " -> ") != null and finding.migration_edit == null)
             return "lint fixes beyond guard error-handler headers are not supported by zxsh yet";
@@ -441,33 +424,4 @@ test "lint carries the input through a chain of single-use call arguments" {
     const repeated = try run(arena, testing.io, &env, &err.writer, path);
     try testing.expectEqual(Exit.ok, repeated.status);
     try testing.expectEqualStrings(fixed, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));
-}
-
-test "imported membership fixes recheck the consumer before writing the module" {
-    const testing = std.testing;
-    var state = std.heap.ArenaAllocator.init(testing.allocator);
-    defer state.deinit();
-    const arena = state.allocator();
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
-    const header = "##! Membership.\n## Check a word.\nexport pure present(s: Str) -> Bool { return ";
-    const module = header ++ "s.contains(\"café\") }\n";
-    const entry = "use words\nassert words.present(\"café\")\n";
-    const env: std.process.Environ.Map = .init(arena);
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "words.xsh", .data = module });
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = entry ++ "let broken: Int = \"bad\"\n" });
-    var errors: std.Io.Writer.Allocating = .init(arena);
-    const rejected = try run(arena, testing.io, &env, &errors.writer, path);
-    try testing.expectEqual(Exit.rejected, rejected.status);
-    try testing.expectEqualStrings(module, try tmp.dir.readFileAlloc(testing.io, "words.xsh", arena, .limited(4096)));
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.xsh", .data = entry });
-    for (0..2) |_| {
-        var err: std.Io.Writer.Allocating = .init(arena);
-        const result = try run(arena, testing.io, &env, &err.writer, path);
-        try testing.expectEqualStrings("", err.written());
-        try testing.expectEqual(Exit.ok, result.status);
-        try testing.expectEqualStrings(header ++ "\"café\" in s }\n", try tmp.dir.readFileAlloc(testing.io, "words.xsh", arena, .limited(4096)));
-    }
 }
