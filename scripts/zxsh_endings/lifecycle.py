@@ -28,6 +28,7 @@ FAIL = "fail"      # an `Err` on its way out: the next `try` catches it
 RAISED = "raised"  # the same from a cleanup or a stream; it differs only as the end of a hook
 SWAPPED = "swapped"  # the same in place of an `exit`: a call that it leaves doesn't fail anew
 ERRORS = (FAIL, RAISED, SWAPPED)
+FOUND = "found"    # an `Err` that the `?` after the `try` finds
 FAULT = "fault"    # a failure that no `try` catches: a runtime error, or a hook whose body failed
 
 COMMANDS = ("run", "piped", "status", "drop", "text", "pipe", "wait", "ask", "look", "if_err")
@@ -94,7 +95,7 @@ class Scope:
         self.spawned = False     # it owns a running command
         self.again = False       # a `retry` on its second attempt, or a producer that has yielded
         self.deadline, self.delivered = deadline, False  # a `within`'s
-        self.bare = False        # a `within` as a statement: its timeout is an error there, not a value
+        self.bare = False        # its `Err` is an error there, not a value: a `within` as a statement, or any with a `?`
         self.value = False       # its block is an expression
         self.then = then         # a hook's: the step that the signal interrupted
         self.loaded = False      # a function of the module that the script loads
@@ -324,15 +325,15 @@ class Machine:
                 self.printed.append(name)
         elif op == "signal":
             self.record(args[0] if args else self.signal)
-        elif op == "retry" and len(args) > 1:  # its first attempt starts a command that sends the signal, and fails
+        elif op == "retry" and len(args) > 1 and args[0] != "again":  # its first attempt starts a command that sends the signal, and fails
             return self.checkpoint(Step("pausing", (self.world.now + args[0], [(self.world.now + args[1], self.signal)]),
                                         name, body))
         elif op in OPENS:
             scope.again = scope.again or op == "body"
             self.stack.append(Scope(op, body, deadline=self.world.now + args[0] if op == "within" else None))
             self.stack[-1].loaded = op == "proc" and "module" in args
-            self.stack[-1].name = name if op in ("try", "within") and args[-1:] not in (("bare",), ("value",)) else None
-            self.stack[-1].bare = "bare" in args
+            self.stack[-1].name = name if op in ("try", "within") and args[-1:] not in (("bare",), ("raise",), ("value",)) else None
+            self.stack[-1].bare = "bare" in args or "raise" in args
             self.stack[-1].value = bool(args) and args[-1] in VALUES
             if op == "retry":
                 self.stack[-1].again = "again" in args
@@ -612,7 +613,7 @@ class Machine:
         if kind == "producer" and cause in (*ERRORS, FAULT) and not scope.abandoned:
             return self.raised(scope, FAULT if cause == FAULT else RAISED)
         if kind == "try" and cause in ERRORS:
-            return None
+            return FOUND if scope.bare else None
         if kind == "within" and cause == ("timeout", len(self.stack)):
             return cause if scope.bare else None
         return cause
@@ -642,10 +643,11 @@ class Machine:
                 self.leave(None)
         elif kind == "retry" and cause in ERRORS:
             if scope.again:
-                return self.next_statement()
-            if not self.service(Step("retry", ("again",), body=scope.lines)):
-                self.proceed(Step("retry", ("again",), body=scope.lines))
-        elif cause == ("timeout", len(self.stack)):  # the `within` was a statement, so its `Err` is a failure there
+                return self.fail(FAIL, tried=True) if scope.bare else self.next_statement()
+            again = Step("retry", ("again", "raise") if scope.bare else ("again",), body=scope.lines)
+            if not self.service(again):
+                self.proceed(again)
+        elif cause == FOUND or cause == ("timeout", len(self.stack)):  # its `Err` is a failure there
             self.fail(FAIL, tried=True)
         elif cause is None:
             if scope.name:
@@ -698,7 +700,7 @@ class Machine:
         delay = {"sleep": args[1:], "lock": [100 * n for n in args]}.get("sleep" if op in SLEEPS else op, ())
         late = f"(sleep {delay[0] / 1000}; kill -{self.signal} $PPID) >/dev/null 2>&1 & " if any(delay) else ""
         later = [f'run sh -c r"{late}"'] if late else []
-        if op == "retry" and len(args) > 1:
+        if op == "retry" and len(args) > 1 and args[0] != "again":
             body[0] = [[f'run sh -c r"(sleep {args[1] / 1000}; kill -{self.signal} $PPID) >/dev/null 2>&1 &"',
                         'let _ = p"/nope/x".read_text()?']]
         if op == "hold":
@@ -785,21 +787,25 @@ class Machine:
                 here.append((f"stream {name}() {effects} -> Stream[Int] {{", body, "if false { yield 1 }"))
                 body = next((line[3] for line in body if isinstance(line, tuple) and line[0] == "body"), [])
             if op == "retry":
-                return [f"var {name} = 0", f"let {name}r: Result[Unit] = retry [{[*args, 1][0]}ms] {{", f"  {name} += 1",
+                raises, delay = "raise" in args, args[0] if len(args) > 1 else 1
+                return [f"var {name} = 0", f"let {name}r: {'Unit' if raises else 'Result[Unit]'} = retry [{delay}ms] {{", f"  {name} += 1",
                         f"  if {name} == 1 {{", *spelled_out(render(body[0], 2, in_job)), "    let _ = 0", "  } else {",
-                        *spelled_out(render(body[1], 2, in_job)), "    let _ = 0", "  }", "}"]
+                        *spelled_out(render(body[1], 2, in_job)), "    let _ = 0", "  }", "} ?" if raises else "}"]
             if args and (other := SCOPES.get(op, {}).get(args[-1])):
                 return [other[0].format(name=name), *render(body, 1, in_job or op == "job"),
                         *(line.format(name=name) for line in other[1])]
             items = "[1]" if args and args[0] == 1 else "[1, 2]"
+            value = "" if "bare" in args else f"let {name} = " if "raise" in args else f"let {name}: Result[Unit] = "
             head = {"block": "if true {", "look": f"if ({args and args[0]} | run cat) is Ok(_) or true {{",
                     "if_err": f"if ({args and args[0]} | run cat) is Err(_) {{",
                     "try": f"let {name}: Result[Unit] = try {{", "for": "for _ in [1] {",
-                    "within": f"let {name}: Result[Unit] = " * ("bare" not in args) + f"within {args and args[0]}ms {{",
+                    "within": f"{value}within {args and args[0]}ms {{",
                     "lines": 'for _ in run.stream --text sh -c r"echo a; exec sleep 5" {',
                     "job": f"let {name} = {items} |> par-map(jobs: 2) {{ |n| if n == 1 {{",
                     "producer": f"for _ in {name}() {{"}.get(op, op + " {")
-            last = ["  break", "}"] if op in ("loop", "lines") else ["}; n } |> collect()" if op == "job" else "}"]
+            last = ["  break", "}"] if op in ("loop", "lines") else ["}; n } |> collect()" if op == "job" else "} ?" if "raise" in args else "}"]
+            if op == "try" and "raise" in args:  # zxsh can't tell the type of a `try` with a `?` that a jump always leaves
+                last = ["}", f"{name}?"]
             return [head, *render(body, 1, in_job or op == "job"), *last]
 
         text = [*render(self.top, 0)]

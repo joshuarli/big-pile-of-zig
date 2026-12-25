@@ -45,7 +45,7 @@ def allowed(m, event, scopes, actions):
         if "bare" in event and kinds[function] in ("main", "proc", "producer") and {"try", "retry"} & set(kinds[function:]):
             return False  # XSH at the target can't compile it
         return kinds.count("within") < 2
-    if op == "retry" and len(event) > 1 and m.recorded == 2:
+    if op == "retry" and len(event) > 2 and m.recorded == 2:
         return False
     if event == ("proc", "module") and any(s.loaded for s in m.stack):
         return False  # one module is enough

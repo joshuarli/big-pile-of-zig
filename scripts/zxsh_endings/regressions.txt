@@ -383,6 +383,68 @@ top; hook; TERM; within 300; signal; signal; defer; exit 5; sleep 400 0; fail
 top; hook; TERM; within 300; signal; sleep 400 0; defer; exit 5; sleep 400 0; fail
 top; hook; TERM; within 300; signal; within 300; defer; exit 5; sleep 400 0; fail
 
+# zxsh, which tried an attempt again that a `return` left out of a `within`
+top guarded; no hook; TERM; proc; retry; within 1000 raise; defer; return; fail run
+top guarded; no hook; TERM; proc; retry; defer; within 1000 raise; return; fail run
+top guarded; no hook; TERM; proc; retry raise; within 1000 raise; defer; return; fail run
+top guarded; no hook; TERM; proc; retry raise; defer; within 1000 raise; return; fail run
+top guarded; no hook; TERM; proc; for; retry; within 1000 raise; defer; return; fail run
+top guarded; no hook; TERM; proc; for; retry; defer; within 1000 raise; return; fail run
+top guarded; no hook; TERM; proc; for; retry raise; within 1000 raise; defer; return; fail run
+top guarded; no hook; TERM; proc; for; retry raise; defer; within 1000 raise; return; fail run
+
+# Each way out of a `within`, a `try` and a `retry` in one another, with a `defer` that fails on it
+top guarded; no hook; TERM; proc; within 1000 raise; defer; retry raise; return; fail run
+main guarded; hook; TERM; proc; within 1000; defer; try raise; return; fail run
+main guarded; no hook; TERM; proc; defer; retry raise; return; fail run
+top guarded; hook; TERM; proc; within 1000 raise; defer; return; fail run
+top guarded; no hook; TERM; proc; defer; try raise; return; fail run
+main guarded; hook; TERM; proc; retry; within 1000 raise; defer; return_err; fail run
+main guarded; no hook; TERM; proc; within 1000 raise; defer; retry raise; return_err; fail run
+top guarded; hook; TERM; proc; within 1000; defer; try raise; return_err; fail run
+top guarded; no hook; TERM; proc; defer; retry raise; return_err; fail run
+main guarded; hook; TERM; proc; within 1000 raise; defer; return_err; fail run
+main guarded; no hook; TERM; proc; defer; try raise; return_err; fail run
+top guarded; hook; TERM; for; retry; within 1000 raise; defer; break; fail run
+top guarded; no hook; TERM; for; within 1000 raise; defer; retry raise; break; fail run
+main guarded; hook; TERM; for; try raise; retry; defer; break; fail run
+main guarded; no hook; TERM; for; within 1000; defer; try raise; break; fail run
+top guarded; hook; TERM; for; retry raise; try; defer; break; fail run
+top guarded; no hook; TERM; for; defer; retry raise; break; fail run
+main guarded; hook; TERM; for; within 1000 raise; defer; break; fail run
+main guarded; no hook; TERM; for; defer; try raise; break; fail run
+top guarded; hook; TERM; for; retry; within 1000 raise; defer; continue; fail run
+top guarded; no hook; TERM; for; within 1000 raise; defer; retry raise; continue; fail run
+main guarded; hook; TERM; for; try raise; retry; defer; continue; fail run
+main guarded; no hook; TERM; for; within 1000; defer; try raise; continue; fail run
+top guarded; hook; TERM; for; retry raise; try; defer; continue; fail run
+top guarded; no hook; TERM; for; defer; retry raise; continue; fail run
+main guarded; hook; TERM; for; within 1000 raise; defer; continue; fail run
+main guarded; no hook; TERM; for; defer; try raise; continue; fail run
+top guarded; no hook; TERM; block; within 1000 raise; defer; retry raise; exit 0; fail run
+main guarded; hook; TERM; block; try raise; retry; defer; exit 0; fail run
+main guarded; no hook; TERM; block; within 1000; defer; try raise; exit 0; fail run
+top guarded; hook; TERM; block; retry raise; try; defer; exit 0; fail run
+top guarded; no hook; TERM; block; defer; retry raise; exit 0; fail run
+main guarded; hook; TERM; block; within 1000 raise; defer; exit 0; fail run
+main guarded; no hook; TERM; block; defer; try raise; exit 0; fail run
+top guarded; no hook; TERM; block; within 1000 raise; defer; retry raise; exit 5; fail run
+main guarded; hook; TERM; block; try raise; retry; defer; exit 5; fail run
+main guarded; no hook; TERM; block; within 1000; defer; try raise; exit 5; fail run
+top guarded; hook; TERM; block; retry raise; try; defer; exit 5; fail run
+top guarded; no hook; TERM; block; defer; retry raise; exit 5; fail run
+main guarded; hook; TERM; block; within 1000 raise; defer; exit 5; fail run
+main guarded; no hook; TERM; block; defer; try raise; exit 5; fail run
+
+# The `Err` of a `try`, a `retry` or a `within` that a `?` passes on
+top guarded; no hook; TERM; proc; try raise; fail
+main guarded; hook; TERM; proc; retry raise; fail; fail
+top guarded; hook; TERM; retry raise; fail run; fail run
+main guarded; no hook; TERM; within 300 raise; sleep 400 0
+top guarded; no hook; TERM; proc; try; within 300 raise; sleep 400 0
+top guarded; no hook; TERM; proc; try; try raise; fail; end; end
+main guarded; no hook; TERM; proc; retry; within 300 raise; sleep 400 0; end; end
+
 # A time limit that cuts the hook, and waits in a hook's own scopes (zxsh at e1ff90b6, main and the model)
 top; hook; TERM; defer; within 200; run 1; sleep 400 0; exit 0
 top; hook; TERM; defer; within 200 bare; run 1; sleep 400 0; exit 0
@@ -493,3 +555,8 @@ top; hook exit 0; TERM; producer; errdefer; body; defer; break; run 1
 top guarded; hook; TERM; ask 1; defer; signal INT
 top guarded; hook; TERM; defer; exit 0; within 200; job 1; pipe 1; sleep 400 0
 top guarded; hook; TERM; within 200; job 1; pipe 1; sleep 400 0
+
+# zxsh, whose `retry` gave up in cleanup or after an attempt that failed only in its own cleanup
+main; hook; TERM; defer; end; proc; retry 300 100
+main; no hook; TERM; defer; end; proc; retry; fail
+top guarded; no hook; TERM; within 1000; block; retry; defer silent; block; exit 0; fail

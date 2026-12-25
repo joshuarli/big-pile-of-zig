@@ -48,9 +48,12 @@ shows if zxsh goes on. With `--exit` it is an `exit 0`, which would make that a 
 skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/zxsh_endings`:
 
 - `sets.py` walks the model breadth first: every state it reaches within a set's limits, crossed with every event.
-  Those are 699,793 scripts, 517,511 of them with a signal. XSH agreed with the model on each of them on 24 December
-  2026, and on 5,000 random ones for each of the seeds 11, 12 and 13, but for 4 of these that it can't compile. All sets
-  take over an hour on four processors, and `--set "late hook"` runs one of them.
+  Those are 720,068 scripts, 520,590 of them with a signal. XSH agreed with the model on each of them on 24 December
+  2026, or on the 25th for the set "shapes", and on 5,000 random ones for each of the seeds 11, 12 and 13, but for 4 of
+  these that it can't compile. All sets take over an hour on four processors, and `--set "late hook"` runs one of them.
+- The set "shapes" isn't a walk. It writes out every way to leave one or two of `block`, `try`, `retry` and `within`,
+  by `return`, `break`, `continue`, `exit` or a failure, with a `defer` on the way that fails, exits or sends a signal.
+  `raise` in a name, as in `within 1000 raise`, is a `?` after it: `let w = within 1000ms { ... } ?`.
 - `regressions.txt` has the shortest script for each way in which zxsh, or the model itself, once had an ending wrong.
   When you fix an ending, add its line here.
 - `leftovers.txt` has 385 scripts, all but two of the set "leftovers". Each has a statement that leaves the model's
@@ -67,9 +70,9 @@ skipped shows, and a stop or a failure that gets lost is a wrong 0. In `scripts/
   wrong ending in zxsh, showed a gap in the model, or stands for a wait that nothing else runs. The first line has XSH's
   status and the words that it prints.
 - `effects.py` has 160 scripts for what a stop does outside the script. `effects.txt` has XSH's results (section 10).
-- `small.txt` is chosen by `plant.py --choose`, in 40 minutes. It makes wrong models, by leaving out or turning
-  round one condition at a time, and takes scripts that notice. The four lists together have 2,244 scripts, and these
-  notice 676 of 774 wrong models. The other 98 give the right result for every script of the sets "leftovers" and
+- `small.txt` is chosen by `plant.py --choose`, in 40 minutes. It makes wrong models, by leaving out or turning round
+  one condition at a time, and takes scripts that notice. The four lists together have 2,303 scripts, and these notice
+  689 of 788 wrong models. Of the others, 98 give the right result for every script of the sets "leftovers" and
   "module" and for 40,000 random ones: most of them drop a check that another one repeats.
 
 After a change to the model, run it against XSH with `--full` and with a few seeds, then choose again.
@@ -155,7 +158,7 @@ as soon as it starts.
 | the same as the condition of an `if` or `while`, in a `match` or an `assert`, or `run.status a \| run b` as a statement | the `Err` value or the status. Then the end of the statement, or its block, looks at the signal: at the top level a stop is an exit there |
 | `run a \| run b` as a statement, with a `?` or without | an error, also if the hook chose a status |
 | `let r = run.status a`, `let r = run a`, `run.text`, `run.bytes`, `run.capture` | as `run` if the signal is handled by then. If not, the first two give a value and the captures an error. A capture always takes 150 ms to end, so a time limit may run out meanwhile |
-| the pause of a `retry` | ends the `retry`, with its last error as an `Err` value |
+| the pause of a `retry` | ends the `retry` if the script is stopping, with its last error as an `Err` value. In cleanup the pause goes on after the hook, and then the next attempt |
 | parallel map | on two or more jobs the script itself looks at the signal first, so it is a stop at once; else as `run` |
 | `time.sleep`, `unix.poll_fds` | each looks at the signals itself: the hook runs in it, and then it is an exit or it sleeps on. A second signal in the hook is seen as it starts, and its status replaces the hook's |
 | a network wait (`accept`, `recv`, a job's `wait`) | as `time.sleep`. Without a hook a signal cancels it, which is a fault at the wait, also in cleanup, unless success is decided |
@@ -326,7 +329,8 @@ What no handshake reaches, so that nothing checks it:
 - A command that waits for a FIFO to open: XSH itself waits there for good, in cleanup and with `run.status`.
 - Reading standard input in a map on two threads, or when there is input. A signal while a module loads.
 - A hook's own `pre_cancel` time.
-- A `within` as a statement in a `try` or `retry` of a function: XSH at the target can't compile it.
+- A `within` as a statement in a `try` or `retry` of a function, and an `exit` out of a `within ... ?` in one: XSH at
+  the target can't compile either.
 - `main` calling itself. Top-level statements beside a `main` other than the leading `defer` and `errdefer`.
 - HUP without a hook, in the model: XSH and zxsh don't catch it, so the scripts of the sets send it only with a hook.
 - Two things within 80 ms of each other, such as a signal and the end of a time limit: which comes first is chance. The

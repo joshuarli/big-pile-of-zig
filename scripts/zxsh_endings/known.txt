@@ -2,15 +2,6 @@
 # They pass only with exactly this result, or with the right one where the line ends in "or right". A wrong 0 can't be
 # listed. Take a line out once zxsh does what is right.
 
-# A `retry` in a deferred action is refused.
-main guarded; no hook; TERM; defer; end; retry 300 100; status 1 | right 3 [d1 ge g] | zxsh refuses
-top guarded; no hook; TERM; defer; end; retry 300 100; print | right 0 [d1 p4 p5 p7 g] | zxsh refuses
-main guarded; hook exit 0; TERM; defer; status 1; defer; retry 300 100; fail | right 0 [hook d1 p6 d3 p8 ge g] | zxsh refuses
-main guarded; no hook; TERM; defer; exit 0; defer; retry; ask 1 | right 0 [d1 p6 p8 d3 p10 ge g] | zxsh refuses
-top guarded; hook exit 7; TERM; defer; fail; defer; retry 300 100; defer | right 3 [d1 hook p6 d5 p8 p10 d3 p12 ge g] | zxsh refuses
-top guarded; hook; TERM; defer; exit 5; defer; retry; fail; defer; fail | right 5 [d1 d6 p8 p10 d3 p12 ge g] | zxsh refuses
-top guarded; hook; TERM; defer; fail; retry; fail; signal; defer; exit 5 | right 3 [d1 hook p8 d6 p10 p12 ge g] | zxsh refuses
-
 # An `exit`, `return` or `?` out of a job of a parallel map on threads is refused.
 main guarded; hook exit 7; TERM; defer; job 2; defer; exit 0 | right 0 [d1 p7 g] | zxsh refuses
 top guarded; no hook; TERM; job 1; defer; exit 0; run 1 | right 0 [d2 ge g] | zxsh refuses
@@ -57,9 +48,6 @@ main guarded; no hook; TERM; proc comprehension | right 0 [p2 p4 g] | zxsh -6 []
 top guarded; hook; TERM; proc comprehension | right 0 [p2 p4 g] | zxsh -6 []
 top guarded; no hook; TERM; proc comprehension | right 0 [p2 p4 g] | zxsh -6 []
 top; no hook; TERM; defer; pipe 1 join; proc comprehension; if_err 1 attempt; try value; fail missing | right 3 [d1] | zxsh 2 []
-
-# A `retry` whose attempt failed only in its cleanup isn't tried again.
-main; no hook; TERM; retry; defer; end; fail | right 0 [d2 p5 p7] | zxsh 3 [d2]
 
 # Reading standard input: in XSH a stop or a failed hook is the `Err` value of the read, in zxsh the script fails.
 top guarded; hook; TERM; stdin 9000 100; fault | right 0 [hook g] | zxsh 3 [hook ge g]
