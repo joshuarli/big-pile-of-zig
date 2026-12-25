@@ -71,6 +71,18 @@ def shapes():
                 yield f"{scope}; errdefer; {inner}; defer; {jump}; {end}"
                 yield f"{scope}; {inner}; block; defer; {jump}; {end}"
                 yield f"try; {scope}; {inner}; errdefer; block; defer; {jump}; {end}"
+    # The same out of two of them, whose own `Err` a `?` may pass on. An `Err` that a `?` finds and a failed command
+    # take different ways through an interpreter.
+    inside = ("block", "try", "try raise", "retry", "retry raise", "within 1000", "within 1000 raise")
+    for jump, scope in (("exit 0", "block"), ("exit 5", "block"), ("break", "for"), ("break", "loop"), ("continue", "for"),
+                        ("return", "proc"), ("return_err", "proc"), ("return", "proc; for")):
+        for outer, inner in itertools.product(("", *inside), inside):
+            if inner == "within 1000 raise" and jump.startswith("exit") and outer.startswith(("try", "retry")):
+                continue  # XSH at the target can't compile it
+            for end in ("end", "fail", "fail run", "fault", "exit 0", "signal"):
+                around = f"{scope}; {outer}" if outer else scope
+                yield f"{around}; {inner}; defer; {jump}; {end}"
+                yield f"{around}; defer; {inner}; {jump}; {end}"
     for way in ("break", "return", "return_err", "fail", "fault", "exit 0", "exit 5", "signal"):
         for end in ("end", "fail", "fault", "exit 0", "exit 5", "signal"):
             for action in ("defer", "errdefer", "errdefer; defer"):

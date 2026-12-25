@@ -6,7 +6,7 @@ with the model's. `docs/zxsh-endings.md` has the rules, and how the model was ch
     python3 -I scripts/zxsh-endings.py ZXSH                 the small set, what was wrong before, `cases` and effects
     python3 -I scripts/zxsh-endings.py ZXSH --set effects   what stopped scripts leave behind, see `effects.py`
     python3 -I scripts/zxsh-endings.py ZXSH --random 7      5,000 random scripts, the same for the same seed
-    python3 -I scripts/zxsh-endings.py ZXSH --full          every set, about 588,000 scripts
+    python3 -I scripts/zxsh-endings.py ZXSH --full          every set, about 720,000 scripts
     python3 -I scripts/zxsh-endings.py XSH --xsh --full     the model itself, against XSH at the compatibility target
     python3 -I scripts/zxsh-endings.py ZXSH --path 'top; hook; TERM; signal; defer; end; fail'     one script, shown
 
