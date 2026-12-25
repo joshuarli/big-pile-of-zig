@@ -61,8 +61,8 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-26.04
-            shard: isolation-m0-tests-network
-            profiles: isolation,M0,tests-network
+            shard: isolation-m0
+            profiles: isolation,M0
           - arch: amd64
             runner: ubuntu-26.04
             shard: m1
@@ -73,8 +73,8 @@ jobs:
             profiles: M2
           - arch: amd64
             runner: ubuntu-26.04
-            shard: m3
-            profiles: M3
+            shard: m3-tests-network
+            profiles: M3,tests-network
           - arch: amd64
             runner: ubuntu-26.04
             shard: m4
@@ -203,6 +203,12 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      # Compiled only, so that a change made on Linux that breaks it shows. It runs last because the
+      # qualification copies the checkout, compiler cache included.
+      - name: ZXSH for macOS
+        if: matrix.arch == 'arm64' && matrix.shard == 'm2'
+        run: ./zig build zxsh-build -Dtarget=aarch64-macos --summary all
+
   # The shards build ZXSH and run its scripts, but not its own test suite.
   zxsh-suite:
     name: zxsh-suite
@@ -223,10 +229,6 @@ jobs:
       # docs/zxsh-endings.md: exit statuses and cleanup, against the model of XSH
       - name: ZXSH's script endings
         run: ./zig build zxsh-endings -Dtarget=x86_64-linux-musl --summary all
-
-      # Compiled only, so that a change made on Linux that breaks it shows.
-      - name: ZXSH for macOS
-        run: ./zig build zxsh-build -Dtarget=aarch64-macos --summary all
 
   # The one result of the workflow: it always runs, passes when the shards and the ZXSH suite passed
   # or the filter skipped them, and fails when one of them or the filter failed or was cancelled. Its
