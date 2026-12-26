@@ -11,6 +11,7 @@ const archive_codec = @import("archive_codec.zig");
 const infer = @import("infer.zig");
 const ir = @import("ir.zig");
 const host = @import("host.zig");
+const json_schema = @import("json_schema.zig");
 const host_net = @import("host_net.zig");
 const host_ssh = @import("host_ssh.zig");
 const sqlite_adapter = @import("sqlite_adapter.zig");
@@ -307,6 +308,7 @@ pub const Builtin = enum {
     record_get,
     json_get,
     json_decode,
+    json_schema,
     json_edit,
     error_fail,
     str_parse_int,
@@ -1022,6 +1024,8 @@ pub const Facts = struct {
     tested: []Type,
     tested_error_variants: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     schema_type_tests: std.AutoHashMapUnmanaged(u32, Type) = .empty,
+    /// The JSON text of each `json.schema` call and the type of its decoding.
+    json_schemas: std.AutoHashMapUnmanaged(u32, struct { text: []const u8, decoded: Type }) = .empty,
     tested_error_facets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     tested_failure_facets: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
     /// Contract parameters when they differ from the static export's signature.
@@ -19266,6 +19270,8 @@ const Checker = struct {
             _ = try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
             return self.facts.table.result(self.arena, .any);
         }
+        if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and
+            std.mem.eql(u8, m.name, "schema") and m.args.len == 1 and m.args[0].kind == .schema_type) return self.checkJsonSchema(e, m.args[0]);
         if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and self.lookup("json") == null) {
             if (std.mem.eql(u8, m.name, "set")) return self.checkJsonEdit(e, m, 3);
             if (std.mem.eql(u8, m.name, "remove")) return self.checkJsonEdit(e, m, 2);
@@ -28607,6 +28613,28 @@ const Checker = struct {
             else => unreachable,
         };
         return self.facts.table.result(self.arena, result);
+    }
+
+    fn checkJsonSchema(self: *Checker, e: *const ast.Expr, argument: *const ast.Expr) error{OutOfMemory}!Type {
+        const ty = try self.resolveType(argument.kind.schema_type);
+        if (self.lookup("json") != null) {
+            const message = "`json` names a local binding here, so `json.schema` does not reach the standard module; rename the binding";
+            try self.err("check.require-target", message, e.span, message);
+        } else if (ty != .poison) switch (try json_schema.render(self.arena, self.facts.table.view(), ty)) {
+            .text => |text| {
+                try self.facts.json_schemas.put(self.arena, e.id, .{ .text = text, .decoded = try self.facts.table.result(self.arena, .any) });
+                self.facts.builtins[e.id] = .json_schema;
+            },
+            .refusal => |refusal| {
+                const name = try self.typeName(refusal.ty);
+                const message = if (refusal.path.len == 0)
+                    try self.diags.fmt("`{s}` has no JSON form, so the type has no JSON Schema", .{name})
+                else
+                    try self.diags.fmt("`{s}` at `${s}` has no JSON form, so the type has no JSON Schema", .{ name, refusal.path });
+                try self.err("check.json-compatible", message, argument.span, message);
+            },
+        };
+        return self.facts.table.map(self.arena, .str, .any);
     }
 
     fn checkJsonEdit(self: *Checker, e: *const ast.Expr, m: @FieldType(ast.Expr.Kind, "method"), count: usize) error{OutOfMemory}!Type {

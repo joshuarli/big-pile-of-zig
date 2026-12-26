@@ -79,7 +79,7 @@ const Renderer = struct {
                 var required: std.json.Array = .init(self.arena);
                 for (fields) |field| {
                     try properties.put(self.arena, field.name, try self.step(field.ty, ".{s}", .{field.name}));
-                    if (self.view.desc(field.ty) != .optional) try required.append(.{ .string = field.name });
+                    if (field.ty != .null and self.view.desc(field.ty) != .optional) try required.append(.{ .string = field.name });
                 }
                 try keywords.put(self.arena, "properties", .{ .object = properties });
                 if (required.items.len != 0) try keywords.put(self.arena, "required", .{ .array = required });
