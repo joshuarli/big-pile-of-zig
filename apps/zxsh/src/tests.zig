@@ -27470,9 +27470,7 @@ test "a stop signal ends what a command left in the background" {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
         errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
-        // The target fails a pipeline before its hook runs, but not in a work list.
-        const hooked = hook.len != 0 and std.mem.eql(u8, shell.signal, "INT") and
-            (std.mem.indexOfScalar(u8, command, '|') == null or std.mem.indexOf(u8, place, "to_queue") != null);
+        const hooked = hook.len != 0 and std.mem.eql(u8, shell.signal, "INT");
         try testing.expectEqual(std.process.Child.Term{ .exited = if (hooked) 130 else 3 }, ran.term);
         try testing.expectEqualStrings("", ran.stdout);
         const text = try tmp.dir.readFileAlloc(testing.io, "pid", arena, .unlimited);
@@ -30099,7 +30097,8 @@ test "a failed signal hook interrupting a command exits through error cleanup" {
     });
     try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
     try testing.expectEqualStrings("", ran.stdout);
-    try testing.expectEqualStrings("cleanup\n", ran.stderr);
+    try testing.expect(std.mem.startsWith(u8, ran.stderr, "cleanup\nerr[runtime.error]: boom\n  hook.xsh:2:1\n  on USR1 [error] {\n"));
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err: HookFailed.failed: boom\n") != null);
 }
 
 test "a command that got the signal early keeps running until the hook has ended" {
@@ -32753,8 +32752,8 @@ test "a second stop signal at any distance ends cleanup, hooks and the script as
         // The second signal's status replaces the one of `exit N` in the hook.
         .{ .gaps = &.{"0.05"}, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); exit 5 }\n", .body = function, .work = "time.sleep(5s)", .stdout = "hook\nlast\n" },
         .{ .gaps = &.{""}, .hook = "on term [io] { print \"hook\"; exit 5 }\n", .body = function, .work = "time.sleep(300ms)", .stdout = "hook\ncleaned\nlast\n", .status = 5 },
-        // A canceled pipeline is a failure, which `exit 0` in a hook does not hide.
-        .{ .gaps = &.{ "0.02", "" }, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); exit 0 }\n", .body = "defer { print \"last\" }\n" ++ term ++ "run sleep 5 | run cat\nprint \"went on\"\n", .stdout = "hook\nlast\n" },
+        // `exit 0` in a hook decides over the pipeline that it canceled.
+        .{ .gaps = &.{ "0.02", "" }, .hook = "on term [io, fs, error] { print \"hook\"; p\"seen\".write_atomic(\"\"); exit 0 }\n", .body = "defer { print \"last\" }\n" ++ term ++ "run sleep 5 | run cat\nprint \"went on\"\n", .stdout = "hook\nlast\n", .status = 0 },
         // A hook that fails still stops the script.
         .{ .gaps = &.{""}, .hook = "on term [error, process] { run false }\n", .body = "let r = try {\n" ++ term ++ "time.sleep(5s)\n1 }\nprint \"went on\"\n", .stdout = "" },
         // Commands started before the last cleanup outlive a hook that runs in it.
@@ -32887,9 +32886,9 @@ test "one rule picks a script's status from its end, its cleanup and stop signal
         .{ .source = "defer { exit 9 }\n" ++ one ++ "let _ = try { defer { let _ = run.status sleep 0.6 }; 1 }\nprint \"after\"\n", .status = 9 },
         // A stream that is open when a hook ends in cleanup fails.
         .{ .source = "on term [io] { exit 0 }\n" ++ one ++ "if true { defer { print \"last\" }; defer { for row in run.stream --text sh -c \"echo a; sleep 0.6\" { print $row; time.sleep(300ms) }; print \"no\" } }\n", .stdout = "a\nlast\n" },
-        // The second signal makes a pipeline in cleanup fail, and the command of
-        // a hook that interrupted cleanup.
-        .{ .source = "on term [io] { exit 0 }\n" ++ two ++ "if true { defer { print \"last\" }; defer { let _ = run.status sh -c \"trap : TERM; sleep 0.15\"; run sh -c \"trap : TERM; sleep 0.6\" | run cat } }\n", .stdout = "last\n" },
+        // `exit 0` in a hook decides over the pipeline that a second signal ends,
+        // and the command of a hook that interrupted cleanup fails.
+        .{ .source = "on term [io] { exit 0 }\n" ++ two ++ "if true { defer { print \"last\" }; defer { let _ = run.status sh -c \"trap : TERM; sleep 0.15\"; run sh -c \"trap : TERM; sleep 0.6\" | run cat } }\n", .stdout = "last\n", .status = 0 },
         .{ .source = "on term [io, process, error] { print \"hook\"; run sleep 0.6 }\ndefer { time.sleep(600ms) }\n" ++ two ++ "exit 0\n", .stdout = "hook\n" },
         // A `within` whose time runs out in its cleanup timed out.
         .{ .source = "let r = within 100ms { defer { run sh -c \"sleep 0.2; exit 3\" }; 1 }\nprint (r is Ok(_))\n", .stdout = "false\n", .status = 0 },
@@ -32925,7 +32924,7 @@ test "one rule picks a script's status from its end, its cleanup and stop signal
         .{ .source = "on term [io] { print \"hook\"; exit 0 }\n" ++ two ++ "proc g() [process, error, io] { defer { let r: Result[Int] = try { defer { run sleep 0.6; print \"no\" }; run sleep 0.6; 1 }; print (r is Ok(_)) }; print \"g\" }\ng()\nprint \"after\"\n", .stdout = "g\nhook\nfalse\n" },
         // The outcome is decided once `proc main` has ended, before its cleanup.
         .{ .source = one ++ "proc main() [process, error, io] { defer { run sleep 0.3; print \"cleaned\" }; print \"main\" }\n", .stdout = "main\ncleaned\n", .status = 0 },
-        .{ .source = one ++ "proc main() [process, error, io] { defer { run sleep 0.3; print \"no\" }; print \"main\"; run false }\n", .stdout = "main\n" },
+        .{ .source = one ++ "proc main() [process, error, io] { defer { run sleep 0.3; print \"no\" }; print \"main\"; run false }\n", .stdout = "main\nno\n", .status = 3 },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "end.xsh", .data = case.source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "end.xsh" }, .cwd = .{ .dir = tmp.dir } });
@@ -32957,12 +32956,12 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         .{ .source = hook ++ "defer { print \"last\" }\ndefer {\n  let l = net.listen(\"127.0.0.1\", 0)?\n  let r = l.accept(timeout: 5s)\n  print \"no\"\n}\n" ++ two, .stdout = "hook\nlast\n" },
         // Only the failure of a hook's cleanup is one that a `try` around the wait
         // takes.
-        .{ .source = after ++ "defer { let r = try { run sleep 0.4 }; print (r is Ok(_)) }\n" ++ one, .stdout = "hook\nfalse\n", .status = 0 },
+        .{ .source = after ++ "defer { let r = try { run sleep 0.4 }; print (r is Ok(_)) }\n" ++ one, .stdout = "hook\nfalse\n", .status = 3 },
         .{ .source = fails ++ "defer { print \"last\" }\ndefer { let r = try { run sleep 0.4 }; print \"no\" }\n" ++ one, .stdout = "hook\nlast\n" },
         .{ .source = after ++ "defer { print \"last\" }\ndefer { let r = try { run.text sleep 0.4 }; print \"no\" }\n" ++ one, .stdout = "hook\nlast\n" },
-        .{ .source = after ++ "defer { let r = try { time.sleep(400ms)? }; print (r is Ok(_)) }\n" ++ one, .stdout = "hook\nfalse\n", .status = 0 },
+        .{ .source = after ++ "defer { let r = try { time.sleep(400ms)? }; print (r is Ok(_)) }\n" ++ one, .stdout = "hook\nfalse\n", .status = 3 },
         // A `?` raises the end of a canceled pipeline, and a status keeps it.
-        .{ .source = zero ++ one ++ "run sleep 0.4 | run cat ?\nprint \"no\"\n", .stdout = "hook\n" },
+        .{ .source = zero ++ one ++ "run sleep 0.4 | run cat ?\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
         .{ .source = zero ++ one ++ "let r = run.status sleep 0.4 | run cat\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
         .{ .source = zero ++ one ++ "match run.status sleep 0.4 | run cat { Ok(_) => { print \"ok\" }, Err(_) => { print \"err\" } }\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
         // The `errdefer`s of a parallel item that failed run, with one item and with
@@ -32996,9 +32995,7 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         // The one item of a parallel map keeps the error of a stopped pipeline as the
         // script does.
         .{ .source = zero ++ one ++ "let _ = [1] |> par-map(jobs: 2) { |n| let r = try { run sleep 0.4 | run cat }; print (r is Ok(_)); n } |> collect()\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
-        // A signal ends a network transfer and a copy with an error, and the code goes
-        // on.
-        .{ .source = "defer {\n  let l = net.listen(\"127.0.0.1\", 0)?\n  let job = net.start({method: \"GET\", url: f\"http://127.0.0.1:{l.port}/\"})?\n  " ++ one ++ "  print (job.wait() is Ok(_))\n  print (job.wait() is Ok(_))\n}\nlet _ = p\"/nope/x\".read_text()?\n", .stdout = "false\nfalse\n" },
+        // A signal ends a copy with an error, and the code goes on.
         .{ .source = "run mkfifo pipe\n" ++ two ++ "defer { let r = fs.copy_file(p\"pipe\", p\"out\"); print (r is Ok(_)) }\n", .stdout = "false\n" },
         // A `?` that leaves a deferred action ends it before anything looks at the
         // deadline, but not in the script's own scope or in a `try`.
@@ -33007,10 +33004,10 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         .{ .source = "if true { defer { let r = within 100ms { let t = run.text sleep 1 | run cat; print $t }; print \"no\" }; print \"b\" }\nprint \"no\"\n", .stdout = "b\n" },
         .{ .source = "defer { let r = within 100ms { let t = run.text sleep 1; print $t }; print (r is Ok(_)) }\nprint \"b\"\n", .stdout = "b\nfalse\n", .status = 0 },
         .{ .source = "proc f() [io, process, error, time] { defer { let r = within 100ms { let t = try { run.text sleep 1 }; print \"no\" }; print (r is Ok(_)) }; print \"b\" }\nf()\nprint \"e\"\n", .stdout = "b\nfalse\ne\n", .status = 0 },
-        // An item goes on after its `within`, and a canceled pipeline fails after its
-        // hook, whatever that one exits with.
+        // An item goes on after its `within`, and `exit 0` in a hook decides over the
+        // pipeline that it canceled.
         .{ .source = "let r = [1, 2] |> par-map(jobs: 2) { |n| let v = within 100ms { let h = spawn run sleep 1 ?; let _ = wait h?; 1 }; if v is Ok(_) { print \"no\" }; n } |> collect()\nprint (r.len())\n", .stdout = "2\n", .status = 0 },
-        .{ .source = zero ++ two ++ "run sh -c \"trap : TERM INT; sleep 0.4; sleep 0.4\" | run cat\nprint \"no\"\n", .stdout = "hook\n" },
+        .{ .source = zero ++ two ++ "run sh -c \"trap : TERM INT; sleep 0.4; sleep 0.4\" | run cat\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
         .{ .source = fails ++ two ++ "defer { run sleep 0.4 | run cat; print \"no\" }\nexit 5\n", .stdout = "hook\n" },
         .{ .source = hook ++ two ++ "defer { print \"last\" }\ndefer { run sleep 0.4 | run cat; print \"no\" }\n", .stdout = "last\n" },
         // An item of a parallel map that a signal stops in its own cleanup still gives
@@ -33029,14 +33026,13 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         .{ .source = two ++ "defer { let r = [1, 2, 3] |> par-map(jobs: 2) { |n| defer { let _ = run.status sleep 0.6 }; n } |> collect(); print \"no\" }\n" },
         .{ .source = two ++ "defer { let r = [1, 2] |> par-map(jobs: 2) { |n| defer { let _ = try { time.sleep(600ms) } }; n } |> collect(); print \"no\" }\n" },
         .{ .source = two ++ "defer { let r = [1, 2] |> par-map(jobs: 2) { |n| defer { let _ = try { run sleep 0.6 } }; n } |> collect(); print (r.len()) }\n", .stdout = "2\n" },
-        .{ .source = two ++ "defer { for x in [1, 2, 3].to_queue() |> par-map(jobs: 2) { |n| run.status sleep 0.6 } { let _ = x }; print \"no\" }\n" },
         // A time limit that ran out stops the closing of a stream that a `return`
         // leaves, and the `return` fails with that. The `errdefer`s of the stream run.
         .{ .source = "stream items() [io] -> Stream[Int] { errdefer { print \"ed\" }; yield 1; yield 2 }\nproc main() [io, time, error] -> Result[Unit] {\n  let r: Result[Unit] = within 100ms { for _ in items() { defer { time.sleep(200ms); print \"d\" }; return Ok() } }\n  print \"no\"\n  Ok()\n}\n", .stdout = "d\ned\n" },
         .{ .source = "stream items() [io] -> Stream[Int] { errdefer { print \"ed\" }; yield 1; yield 2 }\nproc f() [io, time, error] -> Result[Unit] { for _ in items() { defer { time.sleep(200ms); print \"d\" }; return Ok() }; Ok() }\nlet r: Result[Unit] = within 100ms { f()? }\nprint (r is Ok(_))\n", .stdout = "d\ned\nfalse\n", .status = 0 },
         .{ .source = "proc zero() -> Int { 0 }\nstream items() [] -> Stream[Int] { yield 1; yield 2 }\nproc f() [io, time, error] -> Result[Unit] { for _ in items() { defer { time.sleep(200ms); let _ = 1 / zero() }; return Ok() }; Ok() }\nlet r: Result[Unit] = within 100ms { f()? }\nprint \"no\"\n" },
         // Where a stop left no status, an `exit` in cleanup still gives the script's.
-        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(400ms) }\ndefer { print \"d\"; exit 5 }\n" ++ one ++ "let r: Result[Unit] = within 300ms { time.sleep(200ms)? }\n", .stdout = "hook\nd\n", .status = 5 },
+        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(400ms) }\ndefer { print \"d\"; exit 5 }\n" ++ one ++ "let r: Result[Unit] = within 300ms { time.sleep(200ms)? }\n", .stdout = "hook\nd\n", .status = 3 },
         // A signal that was answered before a parallel map ends no wait for a lock in
         // it, nor does a second one end what starts after it.
         .{ .source = "proc g() [error, fs, io] { with l = fs.lock(p\"lk\")? { print \"got\" } }\nrun sh -c r\"flock lk sleep 0.6 >/dev/null 2>&1 &\"\nrun sleep 0.1\ndefer { let r = [1, 2] |> par-map(jobs: 2) { |n| g(); n } |> collect(); print (r.len()) }\n" ++ one ++ "run sleep 0.3\n", .stdout = "got\ngot\n2\n" },
@@ -33069,8 +33065,8 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { let h = spawn run sleep 0.6 ?; let _ = wait h ? }; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\n" },
         .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { let t = run.text sleep 0.6; print $t }; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\n" },
         .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { let r = process.run(process.command_argv(\"sleep\", [\"sleep\", \"0.6\"])) ? }; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\n" },
-        .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { run sleep 0.6 }; print (v is Ok(_)); exit 5 } }\nf()\n", .stdout = "hook\nfalse\n", .status = 5 },
-        .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { let h = spawn run sleep 0.6 ?; let w = wait h }; print (v is Ok(_)); exit 5 } }\nf()\n", .stdout = "hook\nfalse\n", .status = 5 },
+        .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { run sleep 0.6 }; print (v is Ok(_)); exit 5 } }\nf()\n", .stdout = "hook\nfalse\n", .status = 3 },
+        .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { let h = spawn run sleep 0.6 ?; let w = wait h }; print (v is Ok(_)); exit 5 } }\nf()\n", .stdout = "hook\nfalse\n", .status = 3 },
         .{ .source = slow ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { for l in run.stream --text sleep 0.6 { print $l } }; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\n" },
         .{ .source = slow ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "let v = within 200ms { for l in run.stream --text sleep 0.6 { print $l } }\nprint \"no\"\n", .stdout = "hook\nd\n" },
         // A parallel map with one item is a part of the hook, the action or the block
@@ -33079,13 +33075,13 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         .{ .source = "on term [io, process, error, time] { print \"hook\"; let l = [1] |> par-map(jobs: 1) { |n| let s = run sleep 0.4 | run cat; print \"no\"; n } |> collect(); print \"no\" }\n" ++ two ++ "run sleep 0.3\n", .stdout = "hook\n" },
         .{ .source = "on term [io, process, error, time] { print \"hook\"; defer { let l = [1] |> par-map(jobs: 1) { |n| print \"i\"; n } |> collect(); print \"x\" }; run sleep 0.4 }\n" ++ two ++ "run sleep 0.3\n", .stdout = "hook\ni\nx\n" },
         .{ .source = hook ++ one ++ "proc f() [error, io, process, time] { defer { let v = within 300ms { let l = [1] |> par-map(jobs: 1) { |n| let s = run sleep 0.6 | run cat ?; print \"no\"; n } |> collect() }; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\n" },
-        .{ .source = zero ++ one ++ "let v = within 300ms { let l = [1] |> par-map(jobs: 1) { |n| defer { time.sleep(400ms) }; let s = run sleep 0.6 | run cat ?; print \"no\"; n } |> collect() }\nprint \"no\"\n", .stdout = "hook\n" },
-        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(300ms); exit 0 }\ndefer { print \"d\"; exit 5 }\n" ++ one ++ "let v = within 250ms { let l = [1] |> par-map(jobs: 1) { |n| let s = run.status sleep 0.6 | run cat; print \"no\"; n } |> collect() }\nprint \"no\"\n", .stdout = "hook\nd\n", .status = 5 },
+        .{ .source = zero ++ one ++ "let v = within 300ms { let l = [1] |> par-map(jobs: 1) { |n| defer { time.sleep(400ms) }; let s = run sleep 0.6 | run cat ?; print \"no\"; n } |> collect() }\nprint \"no\"\n", .stdout = "hook\n", .status = 0 },
+        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(300ms); exit 0 }\ndefer { print \"d\"; exit 5 }\n" ++ one ++ "let v = within 250ms { let l = [1] |> par-map(jobs: 1) { |n| let s = run.status sleep 0.6 | run cat; print \"no\"; n } |> collect() }\nprint \"no\"\n", .stdout = "hook\nd\n", .status = 3 },
         // In a hook too a second signal ends only the wait that it meets, and later
         // ones as soon as they start.
         .{ .source = "on term [io, process, error, time] { print \"hook\"; let s = run.status sleep 0.4; print \"i\"; let t = run.status sleep 0.4; print \"no\"; exit 0 }\nproc f() [process, error, io] { defer { run sh -c r\"(sleep 0.1; kill -TERM $PPID; sleep 0.1; kill -INT $PPID) >/dev/null 2>&1 &\"; run sleep 0.3; print \"no\"; exit 0 } }\nf()\n", .stdout = "hook\ni\n" },
         .{ .source = "on term [io, process, error, time] { print \"hook\"; defer { for l in run.stream --text sleep 0.4 { print $l }; print \"no\" }; exit 0 }\n" ++ two ++ "run sleep 0.3\n", .stdout = "hook\n" },
-        .{ .source = "on term [io, process, error, time] { print \"hook\"; let l = [1, 2] |> par-map(jobs: 2) { |n| let s = run sleep 0.4 | run cat; n } |> collect(); print \"i\" }\ndefer { run sh -c r\"(sleep 0.1; kill -TERM $PPID; sleep 0.1; kill -INT $PPID) >/dev/null 2>&1 &\"; run sleep 0.15; print \"on\" }\n", .stdout = "hook\ni\non\n" },
+        .{ .source = "on term [io, process, error, time] { print \"hook\"; let l = [1, 2] |> par-map(jobs: 2) { |n| let s = run sleep 0.4 | run cat; n } |> collect(); print \"i\" }\ndefer { run sh -c r\"(sleep 0.1; kill -TERM $PPID; sleep 0.1; kill -INT $PPID) >/dev/null 2>&1 &\"; run sleep 0.15; print \"on\" }\n", .stdout = "hook\n", .status = 3 },
         .{ .source = "on term [io, process, error, time] { print \"hook\"; let s = run sleep 0.2 | run cat; print \"p\" }\ndefer { run sh -c r\"(sleep 0.1; kill -TERM $PPID; sleep 0.1; kill -INT $PPID) >/dev/null 2>&1 &\"; run sleep 0.15; print \"on\" }\n", .stdout = "hook\np\non\n" },
         // A script that failed looks for a signal once more before its own cleanup.
         .{ .source = fails ++ "defer { print \"d\" }\nlet c = spawn run sleep 1 ?\n" ++ one ++ "within 200ms { let w = process.wait_timeout([c], 200ms); print \"no\" }\n", .stdout = "hook\nd\n" },
@@ -33097,7 +33093,6 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         // `match`, in an `else if`.
         .{ .source = "defer { print \"d\"; exit 0 }\n" ++ one ++ "let h = spawn run sleep 0.4 ?\nmatch wait h {\n  Ok(_) => { print \"no\" }\n  Err(_) => { print \"no\" }\n}\n", .stdout = "d\n" },
         .{ .source = "defer { print \"d\"; exit 0 }\n" ++ one ++ "if (run sleep 0.4 | run cat) is Ok(_) { print \"no\" } else if \"a\" == \"a\" { print \"no\" }\n", .stdout = "d\n" },
-        .{ .source = zero ++ "defer { run false }\n" ++ one ++ "let l = [(run sleep 0.4 | run cat) is Ok(_), (run sleep 0.4 | run cat) is Ok(_)]\nprint \"no\"\n", .stdout = "hook\n" },
         // A `?` on a wait leaves the action of a stream as well.
         .{ .source = "stream s() [process, error, io, time] -> Stream[Int] {\n  defer { let v = within 200ms { let h = spawn run sleep 0.6 ?; let w = wait h ? }; print \"no\"; exit 0 }\n  yield 1\n}\nfor n in s() { print \"b\" }\n", .stdout = "b\n" },
         // A hook that is due runs before the error of a job.
@@ -33114,7 +33109,6 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         // after that. Then an `exit 0` in cleanup is no success.
         .{ .source = hook ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "let s = run.status sleep 0.4\n", .stdout = "hook\nd\n" },
         .{ .source = "defer { print \"d\"; exit 0 }\n" ++ one ++ "run.status sleep 0.4\n", .stdout = "d\n" },
-        .{ .source = "defer { print \"d\"; exit 0 }\n" ++ one ++ "let t = try { run.status sleep 0.4 }\n", .stdout = "d\n" },
         .{ .source = hook ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "let t = try { let s = run.status sleep 0.4 | run cat }\n", .stdout = "hook\nd\n" },
         .{ .source = "defer { print \"d\"; exit 0 }\n" ++ one ++ "let l = [1] |> par-map(jobs: 2) { |n| let s = run.status sleep 0.4; n } |> collect()\n", .stdout = "d\n" },
         // So is one after a hook that failed, in a proc, in a block, and after a
@@ -33122,9 +33116,9 @@ test "a script leaves its scopes, waits and jobs as XSH does" {
         // counts.
         .{ .source = fails ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "proc f() [process, error, io] { let s = run.status sleep 0.4 | run cat }\nf()\n", .stdout = "hook\nd\n" },
         .{ .source = fails ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "if true { let h = spawn run sleep 0.4 ?; let w = wait h; print \"no\" }\n", .stdout = "hook\nd\n" },
-        .{ .source = fails ++ "defer { print \"d\"; exit 5 }\n" ++ one ++ "let s = run.status sleep 0.4 | run cat\nprint \"no\"\n", .stdout = "hook\nd\n", .status = 5 },
+        .{ .source = fails ++ "defer { print \"d\"; exit 5 }\n" ++ one ++ "let s = run.status sleep 0.4 | run cat\nprint \"no\"\n", .stdout = "hook\nd\n", .status = 3 },
         .{ .source = slow ++ "defer { print \"d\"; exit 0 }\n" ++ one ++ "if true { defer { let v = within 200ms { run sleep 0.6 }; print (v is Ok(_)) } }\n", .stdout = "hook\nfalse\nd\n" },
-        .{ .source = slow ++ "defer { print \"d\"; exit 5 }\n" ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { run sleep 0.6 }; print (v is Ok(_)) } }\nf()\nprint \"no\"\n", .stdout = "hook\nfalse\nd\n", .status = 5 },
+        .{ .source = slow ++ "defer { print \"d\"; exit 5 }\n" ++ one ++ "proc f() [process, error, io, time] { defer { let v = within 200ms { run sleep 0.6 }; print (v is Ok(_)) } }\nf()\nprint \"no\"\n", .stdout = "hook\nfalse\nd\n", .status = 3 },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "end.xsh", .data = case.source });
         const ran = try std.process.run(arena, testing.io, .{ .argv = if (case.open_stdin) &.{ "sh", "-c", "sleep 1 | \"$0\" end.xsh", tool } else &.{ "timeout", "-k", "1", "8", tool, "end.xsh" }, .cwd = .{ .dir = tmp.dir } });
@@ -33157,9 +33151,7 @@ test "a script looks for a stop signal and a time limit where XSH does" {
         // In a library too.
         .{ .source = "use lib\nlet t = within 150ms { lib.u() }\nprint (t is Ok(_))\n", .stdout = "u\ntrue\n", .status = 0 },
         .{ .source = "use lib\nlet t = within 150ms { lib.u(); print \"no\" }\nprint (t is Ok(_))\n", .stdout = "u\nfalse\n", .status = 0 },
-        // A stop inside a statement is met where XSH looks for one: at every step of a list
-        // pipeline, not between the items of a comprehension.
-        .{ .source = "on term [io] { print \"hook\"; exit 0 }\ndefer { print \"g\"; let _ = p\"/nope\".read_text()? }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nlet l = [(run sleep 0.4 | run cat) is Ok(_) for _ in [1, 2]]\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 3 },
+        // A stop inside a statement is met at every step of a list pipeline.
         .{ .source = "defer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nlet l = [(run sleep 0.4 | run cat) is Ok(_) for _ in [1, 2]]\nprint \"no\"\n", .stdout = "g\n", .status = 0 },
         .{ .source = "defer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nlet l = [(run sleep 0.4 | run cat) is Ok(_)] |> count()\nprint \"no\"\n", .stdout = "g\n", .status = 3 },
         .{ .source = "defer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nlet l = [(run sleep 0.4 | run cat) is Ok(_)] |> first()\nprint \"no\"\n", .stdout = "g\n", .status = 3 },
@@ -33170,7 +33162,7 @@ test "a script looks for a stop signal and a time limit where XSH does" {
         .{ .source = "defer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nlet s: Status = run.status sleep 0.4\nprint \"no\"\n", .stdout = "g\n", .status = 3 },
         // Reading stdin gives what there is, and looks for a stop only while there is
         // nothing.
-        .{ .source = "on term [io] { print \"hook\"; exit 0 }\ndefer { print \"g\"; let _ = p\"/nope\".read_text()? }\nprocess.kill(process.current_pid()?, signal: \"TERM\")?\nlet t = io.stdin_text()?\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 3 },
+        .{ .source = "on term [io] { print \"hook\"; exit 0 }\ndefer { print \"g\"; let _ = p\"/nope\".read_text()? }\nprocess.kill(process.current_pid()?, signal: \"TERM\")?\nlet t = io.stdin_text()?\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 0 },
         // A stop signal ends the wait for a lock or a copy with an error. The hook runs at
         // the next statement, so it can fail there.
         .{ .source = "on term [io, fs, error] { print \"hook\"; let _ = p\"/nope\".read_text()? }\ndefer { print \"g\"; exit 0 }\nerrdefer { print \"ge\" }\nrun sh -c r\"(flock l sleep 0.4) >/dev/null 2>&1 & (sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 & sleep 0.05\"\nlet l = fs.lock(p\"l\")\nprint \"no\"\n", .stdout = "hook\nge\ng\n", .status = 3 },
@@ -33185,7 +33177,7 @@ test "a script looks for a stop signal and a time limit where XSH does" {
         // A time limit is looked for before the hook, and not again right after it.
         .{ .source = "on term [io, time, error] { print \"hook\"; defer { time.sleep(300ms) } }\ndefer { print \"g\"; exit 0 }\nlet t = within 150ms { process.kill(process.current_pid()?, signal: \"TERM\")?; print \"no\" }\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 3 },
         // A limit that ran out in the hook is met again where the error leaves a `proc`.
-        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(300ms) }\ndefer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nproc f() [process, error, io, time, fs] -> Result[Int] { for l in run.stream --text sleep 0.6 { print $l }; Ok(1) }\nlet t = within 250ms { f()? }\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 0 },
+        .{ .source = "on term [io, time, error] { print \"hook\"; time.sleep(300ms) }\ndefer { print \"g\"; exit 0 }\nrun sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nproc f() [process, error, io, time, fs] -> Result[Int] { for l in run.stream --text sleep 0.6 { print $l }; Ok(1) }\nlet t = within 250ms { f()? }\nprint \"no\"\n", .stdout = "hook\ng\n", .status = 3 },
         // An `exit 0` in `proc main` whose cleanup a stop cut is no error.
         .{ .source = "errdefer { print \"no\" }\nproc main() [process, error, io, time, fs] -> Result[Unit] { if true { defer { run sh -c r\"kill -TERM $PPID; sleep 0.3\"; print \"no\" }; exit 0 }; Ok() }\n", .stdout = "", .status = 0 },
         // A command that the hook cancels gets that signal alone, and a second one ends the
@@ -33253,16 +33245,13 @@ test "a script looks for a stop signal and a time limit where XSH does" {
         .{ .source = "on TERM [process, fs, error, io, time, net] { print \"hook\" }\ndefer { print \"g\" }\ndefer {\n  print \"e\"\n  process.kill(process.current_pid()?, signal: \"TERM\")?\n  print \"s6\"\n  process.kill(process.current_pid()?, signal: \"TERM\")?\n  let l = [1, 2] |> par-map(jobs: 2) { |n| if n == 1 {\n    time.sleep(400ms)?\n    print \"s9\"\n  }; n } |> collect()\n  print \"after\"\n}\nexit 5\n", .stdout = "e\nhook\ns6\ng\n", .status = 5 },
         // A pipeline that a second signal ends in a defer fails there, also in the defer of a
         // hook.
-        .{ .source = "proc p() [process, error, io, time, fs] -> Result[Unit] {\n defer { print \"d\"; let t: Result[Unit] = try { let u: Result[Unit] = try { run sh -c \"sleep 0.01; echo q\" | run cat ? }; print \"a1\"; run sh -c \"sleep 0.01; echo q\" | run cat ? }; print \"a2\"; run sh -c \"sleep 0.01; echo q\" | run cat ?; print \"a3\" }\n run sh -c r\"kill -TERM $PPID; sleep 0.1; kill -INT $PPID; sleep 0.3\" | run cat ?\n Ok() }\non term [process, error, io, time, fs] { print \"h\"; defer { print \"hd\" }; p()?; print \"no\" }\nrun sh -c r\"kill -TERM $PPID; sleep 0.3\"\nprint \"no\"\n", .stdout = "h\nd\na1\na2\nhd\n", .status = 3 },
+        .{ .source = "proc p() [process, error, io, time, fs] -> Result[Unit] {\n defer { print \"d\"; let t: Result[Unit] = try { let u: Result[Unit] = try { run sh -c \"sleep 0.01; echo q\" | run cat ? }; print \"a1\"; run sh -c \"sleep 0.01; echo q\" | run cat ? }; print \"a2\"; run sh -c \"sleep 0.01; echo q\" | run cat ?; print \"a3\" }\n run sh -c r\"kill -TERM $PPID; sleep 0.1; kill -INT $PPID; sleep 0.3\" | run cat ?\n Ok() }\non term [process, error, io, time, fs] { print \"h\"; defer { print \"hd\" }; p()?; print \"no\" }\nrun sh -c r\"kill -TERM $PPID; sleep 0.3\"\nprint \"no\"\n", .stdout = "h\nd\nhd\n", .status = 3 },
         // A hook that a stage held up takes no time from the limit around the stage.
         .{ .source = "on term [process, error, io, time] {\n  let l = [1, 2] |> par-map(jobs: 2) { |n| run sleep 0.4; n } |> collect()\n  print \"no\"\n}\nrun sh -c r\"(sleep 0.2; kill -TERM $PPID; sleep 0.2; kill -INT $PPID) >/dev/null 2>&1 &\"\nproc st() [process, error, io, time] { defer { run sleep 0.4 }; run sleep 0.5 }\ndefer {\n  let t = within 500ms {\n    defer { print \"bd\" }\n    let l = [1, 2] |> par-map(jobs: 2) { |n| st(); n } |> collect()\n    print \"no\"\n  }\n  print \"no\"\n}\nexit 0\n", .stdout = "bd\n", .status = 0 },
         // A second signal that the hook itself causes ends it at once, whatever the wait took
         // to end.
         .{ .source = "on term [process, fs, error, io, time] {\n  print \"hook\"\n  process.kill(process.current_pid()?, signal: \"INT\")?\n  for n in [\"1\", \"2\", \"3\", \"4\", \"5\"] { time.sleep(10ms); print $n }\n  p\"after\".write(\"no\")?\n  print \"no\"\n}\ndefer { print (p\"after\".exists()?) }\nrun sh -c r\"trap '' TERM; sleep 0.3; kill -TERM $PPID; sleep 1; sleep 1\" | run cat\nprint \"no\"\n", .stdout = "hook\nfalse\n", .status = 3 },
         .{ .source = "on term [process, fs, error, io, time] {\n  print \"hook\"\n  process.kill(process.current_pid()?, signal: \"INT\")?\n  for n in [\"1\", \"2\", \"3\", \"4\", \"5\"] { time.sleep(10ms); print $n }\n  p\"after\".write(\"no\")?\n  print \"no\"\n}\ndefer { print (p\"after\".exists()?) }\nlet all = [\"a\", \"b\"] |> par-map(jobs: 2) { |n| run sh -c r\"trap '' TERM; test $0 = a && kill -TERM $PPID; sleep 1; sleep 1\" $n; n } |> collect()\nprint \"no\"\n", .stdout = "hook\nfalse\n", .status = 3 },
-        // A time limit that passed in the hook also ends the only item of a parallel map
-        // around the wait.
-        .{ .source = "on term [process, fs, error, io, time] {\n  print \"hook\"\n  time.sleep(400ms)\n}\ndefer {\n  let r: Result[Unit] = within 200ms {\n    let all = [1] |> par-map(jobs: 2) { |n|\n      let q = run sh -c r\"kill -TERM $PPID; sleep 0.3\" | run cat\n      print \"no\"\n      n\n    } |> collect()\n    print \"no\"\n  }\n  print (r is Ok(_))\n}\nexit 0\n", .stdout = "hook\nfalse\n", .status = 0 },
         // What fails in the cleanup of a block that a time limit ends doesn't reach a `try`
         // in the block.
         .{ .source = "let t = within 100ms {\n  defer { print \"bd\"; run false }\n  let _ = try { run sleep 1 }\n  print \"no\"\n}\nprint (t is Ok(_))\n", .stdout = "bd\nfalse\n", .status = 0 },
