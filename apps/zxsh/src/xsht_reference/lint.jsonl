@@ -100,6 +100,7 @@
 {"code":"lint.redundant-ok-return","summary":"Remove `return Ok()` in a `Result[Unit]` function, using bare `return` or none"}
 {"code":"lint.redundant-ok-tail","summary":"Remove `return Ok(...)` at a function tail since plain values are wrapped"}
 {"code":"lint.redundant-optional-fallback","summary":"Drop a `??` fallback on an Optional receiver proved present"}
+{"code":"lint.redundant-parens","summary":"Remove parentheses that do not change the parse"}
 {"code":"lint.redundant-path-display","summary":"Drop `.display()` from an interpolated Path; interpolation already renders it"}
 {"code":"lint.redundant-path-interpolation","summary":"Remove a single-value path interpolation that wraps one value"}
 {"code":"lint.redundant-path-parse","summary":"Remove a Path display then parse round trip on a value already a Path"}
@@ -150,7 +151,6 @@
 {"code":"check.dynamic-boundary","summary":"Validate an `Any` value with `.require(T)?` where the context names its concrete type"}
 {"code":"check.ignored-result","summary":"Discard a value a statement would otherwise drop silently with `let _ =`"}
 {"code":"check.mixed-logical","summary":"Group `and` mixed with `or`, or `??` mixed with either, around the tighter operand"}
-{"code":"check.redundant-parens","summary":"Remove parentheses that do not change the parse"}
 {"code":"check.removed-abort","summary":"Rewrite a call of the removed `abort(STATUS)` as the statement `exit STATUS`"}
 {"code":"check.removed-fs-function","summary":"Rewrite a call of a removed `fs` function as the `Path` method of the same name"}
 {"code":"check.removed-set-function","summary":"Rewrite a call of the removed `set.add(set, item)` or `set.remove(set, item)` as the `Set[T]` method `set.add(item)` or `set.remove(item)`"}

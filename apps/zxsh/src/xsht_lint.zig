@@ -392,6 +392,12 @@ pub const Findings = struct {
         if (!prefer_conversion and self.keyed.check_failures == 0) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
         if (!prefer_conversion) try self.preferFail();
         try self.tempdirScope(analysis.entry.stmts, true);
+        if (!prefer_conversion) {
+            const held = self.source.files[self.file_index];
+            for (analysis.facts.redundant_parens.items) |finding| {
+                if (finding.span.start >= held.start and finding.span.start < held.end) try self.diagnostics.append(arena, finding);
+            }
+        }
         if (!prefer_conversion) try self.redundantMainCall(analysis.entry.stmts);
         if (!prefer_conversion) {
             for (analysis.entry.stmts) |stmt| {
@@ -7435,8 +7441,8 @@ pub const Findings = struct {
         return true;
     }
 
-    /// Whether a changed text can be judged. Parentheses that could go don't
-    /// keep it from that, and then `analysis` is the one of the refused text.
+    /// Whether a changed text can be judged. `analysis` is the one of a text
+    /// that is refused for something allowed here.
     ///
     /// `unsettled` is for a text without the annotation of a local. Rust lets
     /// a use of the local wait until a later one gives its type; ZXSH calls the
@@ -7449,7 +7455,7 @@ pub const Findings = struct {
                 analysis.* = rejected.analysis orelse return false;
                 var left = failures;
                 for (rejected.diagnostics) |finding| {
-                    if (finding.severity != .err or std.mem.eql(u8, finding.code, "check.redundant-parens")) continue;
+                    if (finding.severity != .err) continue;
                     if (left != 0) {
                         left -= 1;
                         continue;

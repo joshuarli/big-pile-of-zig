@@ -992,7 +992,8 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             status = 2;
             continue;
         };
-        const preparation = try zxsh.prepareScript(file, io, env, path, original, .check);
+        var analysis: zxsh.Analysis = undefined;
+        const preparation = try zxsh.prepareScriptAnalyzed(file, io, env, path, original, .check, &analysis);
         const prepared = switch (preparation) {
             .project_error => |message| {
                 try err.print("xsht: {s}\n", .{message});
@@ -1006,17 +1007,9 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             .rejected => |rejected| .{ rejected.source, rejected.diagnostics },
         };
         if (prepared == .rejected and prepared.rejected.hasUnsupported()) notePreparationRefusal(io, env, "child xsht format preparation is not supported by zxsh yet");
-        var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
         var blocked = false;
         for (diagnostics) |diagnostic| {
             if (formatIgnores(source, diagnostic)) continue;
-            if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens")) {
-                const span = diagnostic.span;
-                if (span.end <= original.len) {
-                    try handler_tools.removeParens(file, &removals, original, span);
-                }
-                continue;
-            }
             blocked = true;
             var rendered: std.Io.Writer.Allocating = .init(file);
             try zxsh.diag.render(&rendered.writer, source, diagnostic);
@@ -1028,6 +1021,15 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             status = 2;
             continue;
         }
+        // Notes that formatting ignores can refuse a script that has facts too.
+        const facts: ?*const zxsh.Analysis = switch (prepared) {
+            .program => &analysis,
+            .rejected => |*rejected| if (rejected.analysis) |*kept| kept else null,
+        };
+        var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+        if (facts) |checked| for (checked.facts.redundant_parens.items) |finding| {
+            if (finding.span.end <= original.len) try handler_tools.removeParens(file, &removals, original, finding.span);
+        };
         const format_source = if (removals.items.len == 0) source else rewritten: {
             const stripped = (try handler_tools.applyEdits(file, original, removals.items)) orelse
                 return refuse(io, env, err, "formatting overlapping redundant parentheses is not supported by zxsh yet");
@@ -1323,12 +1325,10 @@ const CheckStage = enum { discover, load, check, lower, lint };
 
 const SummaryEntry = struct { count: usize, first: []const u8 };
 
-/// What the findings make of the exit status: 2 for needless parentheses,
-/// which are an error of the check, and 1 for another that blocks.
+/// What the findings make of the exit status: 1 for one that blocks.
 fn findingsStatus(findings: []const zxsh.diag.Diagnostic, only: []const []const u8) u8 {
     var status: u8 = 0;
     for (findings) |finding| {
-        if (std.mem.eql(u8, finding.code, "check.redundant-parens")) return 2;
         if (xsht_lint.blocksLint(finding) and (only.len == 0 or namesRule(only, finding.code))) status = 1;
     }
     return status;
@@ -1353,17 +1353,13 @@ fn lintBundle(arena: std.mem.Allocator, kept: std.mem.Allocator, discovery: *Dis
         keyed.module = index != 0;
         const inside = try analysis.loaded.?.closure(arena, index);
         keyed.check_noted = for (notes) |note| {
-            if (!std.mem.startsWith(u8, note.code, "check.") or std.mem.eql(u8, note.code, "check.redundant-parens")) continue;
+            if (!std.mem.startsWith(u8, note.code, "check.")) continue;
             const at = for (source.files, 0..) |held, number| {
                 if (note.span.start >= held.start and note.span.start < held.end) break number;
             } else 0;
             if (inside[at]) break true;
         } else false;
         try collected.appendSlice(arena, try bundle.collectFile(index, infer_returns, keyed, false));
-        if (index != 0 and (only.len == 0 or namesRule(only, "check.redundant-parens"))) for (analysis.facts.module_parens.items) |finding| {
-            const held = source.files[index];
-            if (finding.span.start >= held.start and finding.span.start < held.end) try collected.append(arena, finding);
-        };
     }
     try collected.appendSlice(arena, try xsht_lint.Findings.collectReachability(arena, source, analysis));
     for (notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try collected.append(arena, note);
@@ -1587,7 +1583,6 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 if (tool == .lint) {
                     if (!hasLintCheckErrors(r.diagnostics)) {
                         var lint_diagnostics_list: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
-                        var parens: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
                         for (r.diagnostics) |finding| {
                             if (xsht_fix.lintCode(finding.code)) |mapped| {
                                 var mapped_finding = finding;
@@ -1597,9 +1592,6 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                                 try lint_diagnostics_list.append(work, mapped_finding);
                             } else if (!lintHidesCheckDiagnostic(finding.code)) {
                                 try lint_diagnostics_list.append(work, finding);
-                            } else if ((only.len == 0 or namesRule(only, finding.code)) and std.mem.eql(u8, finding.code, "check.redundant-parens")) {
-                                try parens.append(work, finding);
-                                status = 2;
                             }
                         }
                         const lint_diagnostics = lint_diagnostics_list.items;
@@ -1622,10 +1614,10 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                             };
                             stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
                             status = @max(status, findingsStatus(findings, only));
-                            const shown = try std.mem.concat(work, zxsh.diag.Diagnostic, &.{ lint_diagnostics, findings, parens.items });
+                            const shown = try std.mem.concat(work, zxsh.diag.Diagnostic, &.{ lint_diagnostics, findings });
                             break :blk .{ .lint, r.source, shown };
                         }
-                        break :blk .{ .lint, r.source, try std.mem.concat(work, zxsh.diag.Diagnostic, &.{ lint_diagnostics, parens.items }) };
+                        break :blk .{ .lint, r.source, lint_diagnostics };
                     }
                 }
                 status = 2;
@@ -1797,7 +1789,7 @@ fn namesRule(only: []const []const u8, code: []const u8) bool {
 }
 
 fn lintHidesCheckDiagnostic(code: []const u8) bool {
-    return std.mem.eql(u8, code, "check.removed-membership") or std.mem.eql(u8, code, "check.redundant-parens");
+    return std.mem.eql(u8, code, "check.removed-membership");
 }
 
 fn hasLintCheckErrors(diagnostics: []const zxsh.diag.Diagnostic) bool {

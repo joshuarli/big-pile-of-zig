@@ -963,8 +963,9 @@ pub const Facts = struct {
     /// Imported modules that would be refused by themselves for an `if` or
     /// `match` without parentheses beside an operator.
     ambiguous_modules: std.AutoHashMapUnmanaged(u32, void) = .empty,
-    /// The parentheses of imported modules that change nothing.
-    module_parens: std.ArrayList(diag.Diagnostic) = .empty,
+    /// The parentheses that change nothing, of the entry script and its
+    /// modules. Only `xsht lint` and `xsht fmt` read them.
+    redundant_parens: std.ArrayList(diag.Diagnostic) = .empty,
     /// The producers whose streams a function, or the entry, reads.
     named_streams: std.ArrayListUnmanaged(struct { owner: ?u32, target: u32 }) = .empty,
     top_level_expressions: []const u32 = &.{},
@@ -7674,6 +7675,37 @@ const Checker = struct {
         try self.err("check.infer-return", message, span, message);
         self.ctx.inferred_conflict = true;
         return .poison;
+    }
+
+    /// `x ?? null` where `x` is no Result: the fallback adds nothing.
+    fn rejectNullFallback(self: *Checker, left_expr: *const ast.Expr, right_expr: *const ast.Expr) error{OutOfMemory}!void {
+        const left = unparen(left_expr).span;
+        const right = unparen(right_expr).span;
+        var finding: diag.Diagnostic = .{
+            .code = "check.type-mismatch",
+            .message = "`??` cannot fall back to `null`",
+            .span = right,
+            .label = "the value on the left is not a Result",
+            .help = "drop the `?? null`; the value is already null when it is missing",
+        };
+        const fallback: Span = .{ .start = left.end, .end = right.end };
+        var words = std.mem.tokenizeAny(u8, self.source.slice(fallback), " \t\r\n");
+        if (std.mem.eql(u8, words.next() orelse "", "??") and std.mem.eql(u8, words.next() orelse "", "null") and words.next() == null) {
+            finding.fix_edit = .{ .span = fallback, .replacement = "" };
+            finding.additional_help = try self.lineAfterDeletion(fallback);
+        }
+        try self.diags.add(finding);
+    }
+
+    /// The help that shows a line without `removed`, which must be within it.
+    fn lineAfterDeletion(self: *Checker, removed: Span) error{OutOfMemory}![]const []const u8 {
+        const line_index = self.source.lineIndex(removed.start);
+        const line = self.source.lineText(line_index);
+        const start = self.source.line_starts[line_index];
+        if (removed.end > start + line.len) return &.{};
+        const edited = std.mem.trim(u8, try self.diags.fmt("{s}{s}", .{ line[0 .. removed.start - start], line[removed.end - start ..] }), " \t\r\n");
+        if (edited.len == 0) return &.{};
+        return self.arena.dupe([]const u8, &.{try self.diags.fmt("the line becomes: `{s}`", .{edited})});
     }
 
     fn rejectPlainFallback(self: *Checker, ty: Type, left_expr: *const ast.Expr, right_expr: *const ast.Expr) error{OutOfMemory}!void {
@@ -26387,6 +26419,16 @@ const Checker = struct {
             },
             .fallback => {
                 if (lhs == .poison) return .poison;
+                if (unparen(b.rhs).kind == .null) {
+                    if (self.nullFallbackItem(lhs)) |item| return self.facts.table.optional(self.arena, item);
+                    const value = fallback_payload orelse lhs;
+                    if (self.resultItem(lhs) == null and value != .poison and value != .null and value != .any and
+                        !self.facts.table.isOpen(value) and !view.isOptional(value))
+                    {
+                        try self.rejectNullFallback(b.lhs, b.rhs);
+                        return self.facts.table.optional(self.arena, value);
+                    }
+                }
                 if (proven_fallback) {
                     if (lhs != .uint or rhs != .int) try self.mismatch(rhs_span, lhs, rhs);
                     try self.facts.proven_optional_receivers.put(self.arena, b.lhs.id, {});
@@ -26457,6 +26499,14 @@ const Checker = struct {
         };
     }
 
+    /// The value of a Result that `?? null` makes optional: null then stands in
+    /// for the error, so the value itself must not be able to be null.
+    fn nullFallbackItem(self: *Checker, ty: Type) ?Type {
+        const item = self.resultItem(ty) orelse return null;
+        if (item == .poison or item == .null or item == .any or self.facts.table.isOpen(item) or self.facts.table.view().isOptional(item)) return null;
+        return item;
+    }
+
     fn reportResultOperand(self: *Checker, result: Type, other: Type, span: Span) error{OutOfMemory}!bool {
         const item = self.resultItem(result) orelse return false;
         const table = self.facts.table;
@@ -26474,7 +26524,12 @@ const Checker = struct {
             .span = span,
             .label = if (other == .null) "a Result is never null; it holds a value or an error" else "this is a Result, not its value",
         };
-        if (!try self.attachNestedResultTail(&finding, span)) finding.help = try self.resultUnwrapHelp(subject, item);
+        if (!try self.attachNestedResultTail(&finding, span)) {
+            finding.help = try self.resultUnwrapHelp(subject, item);
+            if (other == .null and self.nullFallbackItem(result) != null) finding.additional_help = try self.arena.dupe([]const u8, &.{
+                try self.diags.fmt("for a value that is null in place of the error, bind `{s} ?? null`", .{subject}),
+            });
+        }
         try self.diags.add(finding);
         return true;
     }
@@ -32712,30 +32767,30 @@ const Checker = struct {
     /// How parentheses group is judged in the entry script alone; an imported
     /// module is held to it when it is checked itself, or by `xsht lint`.
     fn addGrouping(self: *Checker, diagnostic: diag.Diagnostic) error{OutOfMemory}!void {
-        const parens = std.mem.eql(u8, diagnostic.code, "check.redundant-parens");
-        if (self.module != 0 and !parens) {
+        if (self.module != 0) {
             if (std.mem.eql(u8, diagnostic.code, "check.ambiguous-grouping")) try self.facts.ambiguous_modules.put(self.arena, self.module, {});
             return;
         }
         var added = diagnostic;
         added.phase = phase_grouping;
-        const found = if (self.module == 0) &self.diags.items else &self.facts.module_parens;
-        // An inner pair is judged again once the outer one is gone.
-        if (parens) {
-            var i: usize = 0;
-            while (i < found.items.len) {
-                const other = found.items[i];
-                if (std.mem.eql(u8, other.code, added.code)) {
-                    if (other.span.start <= added.span.start and other.span.end >= added.span.end) return;
-                    if (added.span.start <= other.span.start and added.span.end >= other.span.end) {
-                        _ = found.orderedRemove(i);
-                        continue;
-                    }
-                }
-                i += 1;
+        try self.diags.add(added);
+    }
+
+    /// Keeps the outermost of nested pairs: an inner one is judged again once
+    /// that is gone.
+    fn addRedundantParens(self: *Checker, added: diag.Diagnostic) error{OutOfMemory}!void {
+        const found = &self.facts.redundant_parens;
+        var i: usize = 0;
+        while (i < found.items.len) {
+            const other = found.items[i].span;
+            if (other.start <= added.span.start and other.end >= added.span.end) return;
+            if (added.span.start <= other.start and added.span.end >= other.end) {
+                _ = found.orderedRemove(i);
+                continue;
             }
+            i += 1;
         }
-        if (self.module == 0) try self.diags.add(added) else try found.append(self.arena, added);
+        try found.append(self.arena, added);
     }
 
     fn ambiguousGrouping(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
@@ -32756,8 +32811,6 @@ const Checker = struct {
         });
     }
 
-    /// Parentheses are an error unless removing them would change the parse
-    /// or break a grouping rule.
     fn followsOperator(self: *Checker, start: u32) bool {
         const text = self.source.text[0..start];
         const trimmed = std.mem.trimEnd(u8, text, " \t");
@@ -32816,6 +32869,17 @@ const Checker = struct {
         };
     }
 
+    /// One edit for the pair, so that it waits when what it holds is changed too.
+    fn parensRemoval(self: *const Checker, at: Span) diag.SourceEdit {
+        const text = self.source.text;
+        const kept = std.mem.trim(u8, text[at.start + 1 .. at.end - 1], " \t\r\n");
+        const after = text[at.end..];
+        const item = std.mem.eql(u8, kept, ".") and std.mem.startsWith(u8, after, ".") and !std.mem.startsWith(u8, after, ".require(");
+        return .{ .span = .{ .start = at.start, .end = at.end + @intFromBool(item) }, .replacement = kept };
+    }
+
+    /// Notes parentheses for `lint.redundant-parens` unless removing them would
+    /// change the parse or break a grouping rule.
     fn redundantParens(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
         const direct = switch (e.kind) {
             .paren => |inner| inner,
@@ -32853,12 +32917,15 @@ const Checker = struct {
             if (std.mem.endsWith(u8, written, " ?") or std.mem.endsWith(u8, written, "\t?")) return;
         }
         if (e.span.start != 0 and self.source.text[e.span.start - 1] == '{' and self.source.text[inner.span.start] == '{') return;
-        try self.addGrouping(.{
-            .code = "check.redundant-parens",
+        try self.addRedundantParens(.{
+            .severity = .warn,
+            .primary_marker = '^',
+            .code = "lint.redundant-parens",
             .message = "parentheses do not change how this expression parses",
             .span = e.span,
             .label = "remove these parentheses",
             .help = try self.diags.fmt("remove the parentheses -> {s}", .{self.source.slice(direct.span)}),
+            .fix_edit = self.parensRemoval(e.span),
         });
     }
 };

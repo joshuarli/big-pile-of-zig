@@ -105,7 +105,7 @@ const Fixer = struct {
         keyed.module = self.options.imported;
         keyed.check_noted = !script.clean();
         for (script.checks) |finding| {
-            if (finding.severity == .err and !std.mem.eql(u8, finding.code, "check.redundant-parens")) keyed.check_failures += 1;
+            if (finding.severity == .err) keyed.check_failures += 1;
         }
         const all = try self.discovery.filterLintFindings(script.source, try std.mem.concat(work, diag.Diagnostic, &.{
             try xsht_lint.Findings.collectGatedState(work, script.source, script.analysis, infer_returns, keyed, false),
@@ -170,16 +170,16 @@ const Fixer = struct {
         } else return text;
         var candidate = text;
         while (true) {
-            const diagnostics = switch (try zxsh.prepareScript(work, self.io, self.env, self.path, candidate, .lint)) {
+            var analysis: zxsh.Analysis = undefined;
+            const facts = switch (try zxsh.prepareScriptAnalyzed(work, self.io, self.env, self.path, candidate, .lint, &analysis)) {
                 .prepared => |prepared| switch (prepared) {
-                    .program => return candidate,
-                    .rejected => |rejected| rejected.diagnostics,
+                    .program => analysis.facts,
+                    .rejected => |rejected| (rejected.analysis orelse return candidate).facts,
                 },
                 .project_error => return candidate,
             };
             var removals: std.ArrayList(diag.SourceEdit) = .empty;
-            for (diagnostics) |finding| {
-                if (!std.mem.eql(u8, finding.code, "check.redundant-parens")) continue;
+            for (facts.redundant_parens.items) |finding| {
                 for (places) |place| {
                     if (finding.span.start >= place.start and finding.span.end <= place.end) break;
                 } else continue;
@@ -363,19 +363,11 @@ pub fn lintCode(code: []const u8) ?[]const u8 {
 
 /// Findings about how the script is spelled, which are fixed and not counted.
 pub fn spelling(finding: diag.Diagnostic) bool {
-    return std.mem.eql(u8, finding.code, "check.redundant-parens") or std.mem.eql(u8, finding.code, "check.removed-membership");
+    return std.mem.eql(u8, finding.code, "check.removed-membership");
 }
 
 /// The edits of `finding` in the script itself, not in a module of it.
 fn appendEdits(work: std.mem.Allocator, edits: *std.ArrayList(diag.SourceEdit), finding: diag.Diagnostic, text: []const u8) !void {
-    if (std.mem.eql(u8, finding.code, "check.redundant-parens")) {
-        // One edit for the pair, which waits when what it holds is changed too.
-        if (finding.span.end > text.len) return;
-        const kept = std.mem.trim(u8, text[finding.span.start + 1 .. finding.span.end - 1], " \t\r\n");
-        const item = std.mem.eql(u8, kept, ".") and std.mem.startsWith(u8, text[finding.span.end..], ".") and !std.mem.startsWith(u8, text[finding.span.end..], ".require(");
-        try edits.append(work, .{ .span = .{ .start = finding.span.start, .end = finding.span.end + @intFromBool(item) }, .replacement = kept });
-        return;
-    }
     if (finding.migration_edit) |edit| if (edit.span.end <= text.len) try edits.append(work, edit);
     if (finding.fix_edit) |edit| if (edit.span.end <= text.len) try edits.append(work, edit);
     for (finding.fix_edits) |edit| if (edit.span.end <= text.len) try edits.append(work, edit);
@@ -420,12 +412,10 @@ fn signatures(arena: std.mem.Allocator, checks: []const diag.Diagnostic) !Signat
     return counts;
 }
 
-/// Whether `checks` holds nothing that the script did not have. Taking a pair
-/// of parentheses away lets the pairs inside it be judged, so these may grow.
+/// Whether `checks` holds nothing that the script did not have.
 fn preserved(work: std.mem.Allocator, allowed: Signatures, checks: []const diag.Diagnostic) !bool {
     var counts = try signatures(work, &.{});
     for (checks) |finding| {
-        if (std.mem.eql(u8, finding.code, "check.redundant-parens")) continue;
         const entry = try counts.getOrPutValue(work, try signature(work, finding), 0);
         entry.value_ptr.* += 1;
         if (entry.value_ptr.* > (allowed.get(entry.key_ptr.*) orelse 0)) return false;
