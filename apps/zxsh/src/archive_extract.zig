@@ -646,21 +646,17 @@ const Run = struct {
         var pending: std.ArrayList([]const u8) = .empty;
         try self.pushParts(&pending, link);
         var reached: std.ArrayList([]const u8) = .empty;
-        var in_directory = true;
         var followed: usize = 0;
         while (pending.pop()) |part| {
             if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
             if (std.mem.eql(u8, part, "..")) {
-                // In a destination that others extract into as well, a link could
-                // later stand where nothing is now. A new one is judged as XSH does.
-                if (!in_directory and self.target == .existing) return self.fail(.Unsafe, entry, "symbolic link target has \x60..\x60 after a name that is not a directory", .{});
+                // After a name that is not there, or not a directory, this counts against the text, as in XSH.
                 if (reached.pop() == null) return self.escapesThroughLink(entry);
                 continue;
             }
             try reached.append(self.state(), part);
             switch (try self.publishedNode(try joinPath(self.state(), reached.items), entry)) {
-                .directory => {},
-                .other => in_directory = false,
+                .other => {},
                 .link => |target| {
                     // Only a link that was in the destination can be absolute.
                     if (target.len != 0 and target[0] == '/') return self.escapesThroughLink(entry);
@@ -683,7 +679,7 @@ const Run = struct {
         return self.fail(.Unsafe, entry, "symbolic link target escapes the extraction root through another link", .{});
     }
 
-    const Node = union(enum) { directory, link: []const u8, other };
+    const Node = union(enum) { link: []const u8, other };
 
     /// What path will be once the stage is merged into the destination.
     fn publishedNode(self: *Run, path: []const u8, entry: []const u8) Error!Node {
@@ -691,7 +687,6 @@ const Run = struct {
         for (roots[0..if (self.target == .existing) 2 else 1]) |root| {
             switch (try self.metadataPath(root, path)) {
                 .stat => |stat| return switch (stat.mode & posix.S.IFMT) {
-                    posix.S.IFDIR => .directory,
                     posix.S.IFLNK => .{ .link = try self.readLink(root, path, entry) },
                     else => .other,
                 },

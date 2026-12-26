@@ -722,7 +722,7 @@ test "native parity reports a namespace child's refused Linux primitive as unsup
     const source =
         \\test refused_in_namespace { |ctx|
         \\  test.timeout(ctx, 10s)
-        \\  let script = test.temp_file(ctx, contents: b"let dump = linux.network_dump()?\n")?
+        \\  let script = test.temp_file(ctx, contents: b"let lines = linux.dmesg()?\n")?
         \\  let log = fp"{ctx.temp_root}/err"
         \\  let status = linux.run_in_namespaces(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {}, b"", log, log), unshare: [])?
         \\  p"continued-after-refusal".write("unexpected")
@@ -732,7 +732,7 @@ test "native parity reports a namespace child's refused Linux primitive as unsup
     _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true });
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
     try expectOutcomes(arena, tmp.dir, &.{
-        .{ .case_id = "fixture.xsh::refused_in_namespace", .outcome = "failed", .detail = "err[zxsh.unsupported]: `linux.network_dump` on Linux is not supported by zxsh yet\n" },
+        .{ .case_id = "fixture.xsh::refused_in_namespace", .outcome = "failed", .detail = "err[zxsh.unsupported]: `linux.dmesg` on Linux is not supported by zxsh yet\n" },
     });
 }
 
