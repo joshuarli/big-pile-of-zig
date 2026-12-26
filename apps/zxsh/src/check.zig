@@ -1832,7 +1832,7 @@ const Checker = struct {
     /// Each module's declared types by name, indexing `type_decls`.
     module_types: []std.StringHashMapUnmanaged(u32) = &.{},
     module_names: []const []const u8 = &.{},
-    template_module: ?u32 = null,
+    embedded_modules: std.EnumArray(loader.Embedded, ?u32) = .initFill(null),
     /// Each module's identity path, which qualifies its type names in
     /// diagnostics as Rust XSH prints them.
     module_paths: []const []const u8 = &.{},
@@ -1990,7 +1990,7 @@ const Checker = struct {
         const names = try self.arena.alloc([]const u8, modules.len);
         const paths = try self.arena.alloc([]const u8, modules.len);
         for (modules, names, paths, 0..) |module, *name, *path, index| {
-            if (module.file.embedded_template) self.template_module = @intCast(index);
+            if (module.file.embedded) |embedded| self.embedded_modules.set(embedded, @intCast(index));
             name.* = std.fs.path.stem(module.file.absolute);
             path.* = module.file.absolute;
         }
@@ -10224,8 +10224,7 @@ const Checker = struct {
         if ((a.op == .add and self.facts.table.desc(binding.ty) == .map) or (a.op != .set and self.facts.table.view().isOptional(binding.ty)))
             return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
         if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
-            if (self.facts.table.desc(binding.ty) == .bounded or binding.ty == .path or binding.ty == .rel_path) return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
-            return self.unsupported(stmt.span, "this compound assignment");
+            return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
         }
         const found = try self.pathLiteralAs(a.value, value_ty, binding.ty);
         const view = self.facts.table.view();
@@ -14478,7 +14477,7 @@ const Checker = struct {
             };
             try self.mismatch(value.span, expected, value_ty);
         } else {
-            if (op != .set and !(target_ty == .int or target_ty == .uint or target_ty == .float or (op == .add and (target_ty == .str or self.isList(target_ty))))) return self.unsupported(stmt.span, "this compound assignment");
+            if (op != .set and !(target_ty == .int or target_ty == .uint or target_ty == .float or (op == .add and (target_ty == .str or self.isList(target_ty))))) return self.rejectCompoundAssignment(assignment_span, op, target_ty);
             if (target_ty == .uint and (value_ty == .int or value_ty == .uint)) {} else if (!self.facts.table.view().recordUintConvertible(value_ty, target_ty)) try self.mismatch(value.span, target_ty, value_ty);
         }
         if (try self.projection(target)) |place| self.invalidateProjection(place) else self.invalidate(binding.ref);
@@ -22670,9 +22669,10 @@ const Checker = struct {
             try self.removedVocabulary(m.name_span, m.name_span, "ls", "children", "children", null);
             return self.checkHostCall(e, .fs_children, m.args, m.named);
         }
-        if (std.mem.eql(u8, module, "template") and std.mem.eql(u8, m.name, "render")) {
-            if (self.template_module) |index| {
+        if (loader.Embedded.defining(module, m.name)) |embedded| {
+            if (self.embedded_modules.get(embedded)) |index| {
                 const target = self.exportedFunc(index, m.name).?;
+                if (embedded == .sqlite) return self.embeddedProcCall(e, target, m);
                 const result = try self.checkCall(e, target, m.args, m.named, null, if (propagated) null else result_expected);
                 self.facts.builtins[e.id] = .module_call;
                 return result;
@@ -24471,11 +24471,6 @@ const Checker = struct {
                 if (ty == .poison) return .poison;
                 if (self.facts.builtins[inner.id] == .any_require and try self.rejectErrorPropagation(e.span)) return .poison;
             }
-            if (method.receiver.kind == .name and self.lookup(method.receiver.kind.name) != null and self.lookup(method.receiver.kind.name).?.ty == .sqlite_db) {
-                const ty = try self.methodType(inner, method, true, expected);
-                self.facts.types[inner.id] = ty;
-                if (sqlite_adapter.resultItem(self.facts.table.view(), ty) != null) return self.checkPropagationType(ty, e.span);
-            }
             if (std.mem.eql(u8, method.name, "get") and method.args.len == 1 and method.named.len == 0) {
                 const receiver = try self.checkOperand(method.receiver);
                 if (self.facts.table.desc(receiver) == .map) {
@@ -24489,6 +24484,10 @@ const Checker = struct {
                     }
                 }
             }
+            const ty = try self.methodType(inner, method, true, expected);
+            self.facts.types[inner.id] = ty;
+            if (ty == .poison) return .poison;
+            if (self.facts.table.desc(ty) == .typed_result) return self.checkPropagationType(ty, e.span);
             try self.unsupported(e.span, "propagating this method error into a typed Result");
             return .poison;
         }
@@ -32524,6 +32523,21 @@ const Checker = struct {
                 diagnostic.span = argument.span;
             }
         }
+    }
+
+    /// A call of an embedded procedure reads as one of a native `sqlite` function: it needs `fs`,
+    /// and its argument diagnostics are those of a module function.
+    fn embeddedProcCall(self: *Checker, e: *const ast.Expr, target: u32, m: anytype) error{OutOfMemory}!Type {
+        const info = self.facts.funcs[target];
+        const before = self.diags.items.items.len;
+        _ = try self.bindNamedArguments(e, info.decl.params, info.params, .{ .caller = .{ .params = info.decl.params } }, m.args, m.named);
+        self.finishTextArguments(before, m.args, m.named, info.decl.params);
+        if (self.diags.items.items.len != before) return .poison;
+        if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+        try self.requireEffect(.fs, e.span, try self.diags.fmt("`sqlite.{s}` requires the `fs` effect", .{m.name}));
+        self.facts.calls[e.id] = target;
+        self.facts.builtins[e.id] = .module_call;
+        return info.ret;
     }
 
     fn finishTextArguments(self: *Checker, start: usize, args: []const *ast.Expr, named: []const ast.NamedArg, params: []const ast.Param) void {
