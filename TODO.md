@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 335
+Next: 336
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -39,15 +39,15 @@ Next: 335
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-334 · P1 · 19 packages that read or write a format have no fuzz target
+### BPOZ-334 · P1 · `extract`, `ssh` and `regex` have no fuzz target in the lane
 
 - **Area:** Fuzzing
-- **Where:** build/catalog.zig (the `fuzz` field); libs/{archive,cpio,csv,datetime,digest,extract,grpc,html,ini,json,json5,patch,posix-regex,protobuf,sigv4,sqlite,ssh,trust,websocket}
-- **Problem:** The `fuzz` step covers 13 packages. These 19 read untrusted input or write a format that they also read, and no target covers them. `regex` has targets that the step does not run. Rough targets for four of them found two faults in minutes: `csv.xsh.encode` lost the empty rows of a one-column table, and `json` wrote a large whole float in a form it refuses to read. Both are fixed, with a regression test each.
+- **Where:** build/catalog.zig (the `fuzz` field); libs/{extract,ssh,regex}
+- **Problem:** The `fuzz` step covers 30 packages. `extract` and `ssh` read untrusted input and no target covers them. `regex` has targets that the step does not run. The targets for the other 17 packages of this ticket found 15 faults, each fixed with a regression test.
 - **Recommendation:** Give each package a coverage-guided target in the `fuzz` step that checks a property: write then read gives the same value, the whole input against pieces of it, two implementations against each other, or a stated limit. Leave a package out only with a reason. Fix what the targets find, with the reduced input as a regression test.
-- **Acceptance:** Each listed package has a target that the `fuzz` step runs, or a stated reason for none. The targets for the CSV and JSON faults fail on 39a90681 and pass after the fixes. Two other targets find a fault put in on purpose. Each target runs 100,000 inputs in ReleaseSafe, or as many as fit in 5 minutes, without a finding.
+- **Acceptance:** Each listed package has a target that the `fuzz` step runs, or a stated reason for none. Each target runs 100,000 inputs in ReleaseSafe, or as many as fit in 5 minutes, without a finding.
 - **Fix with:** test-audit
-- **Effort:** L
+- **Effort:** M
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -164,6 +164,16 @@ Next: 335
 - **Problem:** The qualification image cache key covers owned Dockerfile and script inputs. The base and tool images and the downloaded archives are pinned by digest, but `apk add` still resolves packages from a mutable Alpine repository. A cache miss can therefore build a different tool environment at the same key inputs.
 - **Recommendation:** Pin the package repository snapshot or package versions in a lock-owned input, include that input in the cache key, and prove a clean rebuild produces the expected package set.
 - **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-335 · P2 · posix-regex can miss the leftmost match of a pattern with alternations
+
+- **Area:** Correctness
+- **Where:** libs/posix-regex (the TRE engine that musl also uses); libs/posix-regex/test/fuzz.zig
+- **Problem:** POSIX asks for the match that starts first. With an alternation the engine can return a later one: `(b|a+)(ab|.)` on `baab` gives `aab` instead of `ba`, and `.(b|a)[^a]+(.|a?)` on `abcacb` gives `cacb` instead of `abca`. It also finds no match for `x(^)*` in `x` and for `($|.*)^` in `ba`. glibc gives the right answer each time. Rust XSH has the same engine, and its `grep -oE` prints the same wrong matches.
+- **Recommendation:** Find the cause in the engine's parallel matcher, or answer such patterns with `regex`'s backtracking matcher when it agrees on the syntax. Then remove the exceptions for alternations and anchors from the fuzz target. ZXSH's `grep` changes with it, so decide first whether it may differ from Rust XSH.
+- **Acceptance:** The four patterns give glibc's matches in regression tests. The fuzz target requires the leftmost match for every pattern it makes and passes 100,000 inputs in ReleaseSafe.
+- **Fix with:** root-cause
 - **Effort:** M
 
 ### BPOZ-17 · P3 · Curated lint-rule backlog for imported sources is unfinished
