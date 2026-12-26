@@ -6592,7 +6592,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (method_builtin == .list_extend) {
-                    const other = try self.expr(m.args[0]);
+                    const other = try self.expr(if (m.args.len == 1) m.args[0] else m.named[0].value);
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .list_concat, .a = dst, .b = try self.listMethodReceiver(receiver, e.span), .c = other });
                     return dst;

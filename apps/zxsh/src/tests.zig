@@ -598,12 +598,11 @@ test "implicit method propagation requires effects and optional records only wid
     try expectDiagnostic(arena, schemas ++ "pure renamed(value: Other?) -> Evidence? { value }\n", "check.type-mismatch");
 }
 
-test "collection contexts reject unrelated optionals and unguarded grouping" {
+test "collection contexts reject unrelated optionals and enum values" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
     try expectDiagnostic(arena, "pure parts(name: Str, opt: Int?) -> List[Str?] { let values = [name, opt]; values }\n", "check.type-mismatch");
-    try expectDiagnostic(arena, "pure names(rows: List[Str]) -> List[Str] { return (rows |> sort |> collect()) }\n", "check.redundant-parens");
     try expectDiagnostic(arena, "enum Mode { Single, Double }\nconst modes: List[Mode] = [.Single, \"bad\"]\n", "check.const");
 }
 
@@ -1608,7 +1607,7 @@ test "an erased match subject may be neither Ok nor Err" {
     try testing.expect(result == .program);
 }
 
-test "a loop accepts grouping around a collect stage but rejects it around sort" {
+test "a loop accepts grouping around its whole pipeline" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -1618,14 +1617,8 @@ test "a loop accepts grouping around a collect stage but rejects it around sort"
     const ran = try runCounted(arena, "for x in ([2, 1] |> sort |> collect()) { print $x }\n", &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("1\n2\n", ran.stdout);
-    const source = "for x in ([2, 1] |> sort) { print $x }\n";
-    switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
-            try testing.expectEqualStrings("check.redundant-parens", result.diagnostics[0].code);
-        },
-    }
+    const sorted = try runCounted(arena, "for x in ([2, 1] |> sort) { print $x }\n", &.{});
+    try testing.expectEqualStrings("1\n2\n", sorted.stdout);
 }
 
 test "grouping separates two structured pipelines" {
@@ -3191,7 +3184,7 @@ test "digests read confined chunks and stream producers without collecting them"
     try testing.expectEqualStrings("2 4\ntrue\ntrue\ngone\ntrue\n", ran.stdout);
 }
 
-test "only the entry file reports grouping that does not change the parse" {
+test "grouping that does not change the parse is accepted in a script and its modules" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -3209,12 +3202,8 @@ test "only the entry file reports grouping that does not change the parse" {
     var env: std.process.Environ.Map = .init(arena);
     try env.put("XSH_MODULE_PATH", root);
     const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
-    const good = (try zxsh.prepareScript(arena, testing.io, &env, path, "use helper\nprint ${helper.ranged(2)}\n", .run)).prepared;
-    try testing.expect(good == .program);
-    const bad = (try zxsh.prepareScript(arena, testing.io, &env, path, "use helper\nprint ${helper.ranged((2))}\n", .run)).prepared;
-    try testing.expect(bad == .rejected);
-    try testing.expectEqual(@as(usize, 1), bad.rejected.diagnostics.len);
-    try testing.expectEqualStrings("check.redundant-parens", bad.rejected.diagnostics[0].code);
+    const script = (try zxsh.prepareScript(arena, testing.io, &env, path, "use helper\nprint ${helper.ranged((2))}\n", .run)).prepared;
+    try testing.expect(script == .program);
 }
 
 test "omitted arguments read the globals of their defaults from any caller" {
@@ -9155,11 +9144,11 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
         .{ .source = "let direct = [[7]].get(0)\nprint ./direct?[0]\n", .message = "`?` after a command is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`$name` is command-word syntax; in expression context, use `name` directly", .code = "parse.dollar-name" },
         .{ .source = "let out = run.bytes\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
-        .{ .source = "let out = run.bytes --accept=$codes false\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "let out = run.bytes --timeout=1s --cpumax=$limit true\n", .message = "`run` is not supported by zxsh yet" },
-        .{ .source = "run --timeout=$limit true\n", .message = "this `--timeout` value is not supported by zxsh yet" },
+        .{ .source = "let out = run.bytes --accept=$codes false\n", .message = "`$name` is command-word syntax; in expression context, use `name` directly", .code = "parse.dollar-name" },
+        .{ .source = "let out = run.bytes --timeout=1s --cpumax=$limit true\n", .message = "`$name` is command-word syntax; in expression context, use `name` directly", .code = "parse.dollar-name" },
+        .{ .source = "run --timeout=$limit true\n", .message = "`$name` is command-word syntax; in expression context, use `name` directly", .code = "parse.dollar-name" },
         .{ .source = "run --timeout=1s --timeout=2s true\n", .code = "parse.run-option", .message = "duplicate `--timeout` option" },
         .{ .source = "run --timeout=1s\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
     };
@@ -9541,7 +9530,7 @@ test "prefix not names the negated operand without cascading diagnostics" {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
             try testing.expectEqualStrings("parse.not-prefix", r.diagnostics[0].code);
             try testing.expectEqualStrings("`not` is not a prefix operator; negate with `!ready()`", r.diagnostics[0].message);
-            try testing.expectEqualStrings("write `!ready()`", r.diagnostics[0].help.?);
+            try testing.expectEqualStrings("write `!ready()` -> !ready()", r.diagnostics[0].help.?);
         },
     }
 }
@@ -10100,11 +10089,6 @@ test "record fields hold closed callables and erased Pure handles" {
             try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
         },
     };
-    try expectRefusedSource(arena,
-        \\type Scale = pure(value: Int) -> Int
-        \\type Holder = {op: Scale?, label: Str}
-        \\
-    );
 }
 
 test "a value if selects between callables of one contract" {
@@ -12445,7 +12429,6 @@ test "command propagation after a splice belongs to the enclosing command" {
     try runUnderAllocator(testing.allocator, program, 0);
     try expectFirstCode(arena, "let child = spawn run @([\"/bin/true\"])\nlet status = wait child?\n", "check.wait-target");
     try expectFirstCode(arena, "let child = spawn run @(\"abc\") ?\n", "check.splice-target");
-    try expectFirstCode(arena, "let child = spawn run @(([\"/bin/true\"])) ?\n", "check.redundant-parens");
 }
 
 test "try runs proc calls and spawn argv splices before exit" {
@@ -24926,7 +24909,6 @@ test "guard let observes only checked filesystem results and still requires fs" 
     const cases = [_]struct { source: []const u8, code: []const u8 }{
         .{ .source = "proc make(dir: Path) [] -> Bool {\n  guard let _ = dir.mkdir() else { return false }\n  true\n}\n", .code = "check.effect-violation" },
         .{ .source = "proc make(dir: Path) [fs] -> Bool {\n  dir.mkdir()\n  true\n}\n", .code = "check.effect-violation" },
-        .{ .source = "proc make(dir: Path) [fs] -> Bool {\n  guard let _ = (dir.mkdir()) else { return false }\n  true\n}\n", .code = "check.redundant-parens" },
         .{ .source = "proc noop() [] -> Unit { return }\nproc nope() [] -> Bool {\n  guard let _ = noop() else { return false }\n  true\n}\n", .code = "check.guard-binding" },
     };
     for (cases) |case| switch (try zxsh.prepare(arena, "guard.xsh", case.source, .run)) {

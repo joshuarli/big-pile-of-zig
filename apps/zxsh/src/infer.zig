@@ -24,6 +24,8 @@ const Variable = struct {
     binding: ?Type = null,
     established: ?Span = null,
     early_fixed: bool = false,
+    /// Whether the variable stays open whatever it meets.
+    fixed: bool = false,
 };
 
 pub const Scheme = struct {
@@ -62,6 +64,16 @@ pub const Solver = struct {
     pub fn markEarlyFix(self: *Solver, ty: Type) void {
         const variable = self.table.desc(self.resolve(ty)).variable;
         self.variables.items[variable].early_fixed = true;
+    }
+
+    /// Gives an unresolved variable its type, a kept one too.
+    pub fn settle(self: *Solver, ty: Type, to: Type) void {
+        self.variables.items[self.table.desc(self.resolve(ty)).variable].binding = to;
+    }
+
+    /// Keeps an unresolved variable open from here on.
+    pub fn fix(self: *Solver, ty: Type) void {
+        self.variables.items[self.table.desc(self.resolve(ty)).variable].fixed = true;
     }
 
     fn isEarlyFixed(self: *const Solver, ty: Type) bool {
@@ -184,8 +196,9 @@ pub const Solver = struct {
         if (a == b or a == .poison or b == .poison) return .ok;
         const ad = self.table.desc(a);
         const bd = self.table.desc(b);
-        if (ad == .variable) return self.bind(a, b, span);
-        if (bd == .variable) return self.bind(b, a, span);
+        if (ad == .variable and !self.variables.items[ad.variable].fixed) return self.bind(a, b, span);
+        if (bd == .variable and !self.variables.items[bd.variable].fixed) return self.bind(b, a, span);
+        if (ad == .variable or bd == .variable) return .ok;
         const view = self.table.view();
         if (ad == .optional and bd != .optional and b != .null) {
             if (self.collections != 0 and !self.widens_items) {

@@ -9,6 +9,7 @@ const ast = @import("ast.zig");
 const types = @import("types.zig");
 const archive_codec = @import("archive_codec.zig");
 const infer = @import("infer.zig");
+const script_lists = @import("script_lists.zig");
 const ir = @import("ir.zig");
 const host = @import("host.zig");
 const host_net = @import("host_net.zig");
@@ -1357,6 +1358,20 @@ pub const Purpose = union(enum) { run, check, lint, lint_dead_code, tests, modul
 /// Checks the program's modules, visiting them in `order` (imports first,
 /// the entry last). `expr_count` is the size of their shared id space.
 pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose) error{ OutOfMemory, VerificationFailed }!Facts {
+    const reported = diags.items.items.len;
+    var lists: script_lists.Lists = .{};
+    const facts = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, null);
+    if (lists.literals.items.len == 0) return facts;
+    diags.items.shrinkRetainingCapacity(reported);
+    lists.pass = .probe;
+    const probed = try checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, facts.table);
+    diags.items.shrinkRetainingCapacity(reported);
+    lists.pass = .report;
+    return checkOnce(arena, source, modules, order, expr_count, diags, purpose, &lists, probed.table);
+}
+
+fn checkOnce(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: Purpose, lists: *script_lists.Lists, table: ?types.Table) error{ OutOfMemory, VerificationFailed }!Facts {
+    const reported = diags.items.items.len;
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
         .arena = arena,
@@ -1365,10 +1380,11 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         .dead_code = if (purpose == .module) null else .empty,
         .module_arguments = if (purpose == .module) purpose.module else null,
         .check_entry_docs = purpose == .check,
+        .script_lists = lists,
         .warn_unreachable_arms = purpose == .check or purpose == .lint,
         .facts = .{
             .types = try arena.alloc(Type, program.expr_count),
-            .table = try .init(arena),
+            .table = table orelse try .init(arena),
             .refs = try arena.alloc(Ref, program.expr_count),
             .calls = try arena.alloc(u32, program.expr_count),
             .builtins = try arena.alloc(Builtin, program.expr_count),
@@ -1384,6 +1400,15 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
     @memset(c.facts.error_variants, std.math.maxInt(u32));
     c.solver = .{ .arena = arena, .table = &c.facts.table };
     try c.run(modules, order);
+    if (lists.pass == .find and lists.literals.items.len != 0) return c.facts;
+    if (lists.pass == .probe) {
+        for (lists.literals.items) |literal| {
+            const ty = try c.solver.substitute(c.facts.types[literal], &.{}, &.{});
+            if (lists.bound.contains(literal) and c.isList(ty) and !c.facts.table.isOpen(ty)) try lists.types.put(arena, literal, ty);
+        }
+        return c.facts;
+    }
+    if (c.untyped_script_lists.items.len != 0) try c.finishUntypedLists(modules[0].program.stmts, reported);
     // `xsht lint` reads the types that the expressions and locals of a refused
     // script got.
     if (diags.has() and purpose == .lint) {
@@ -1800,8 +1825,14 @@ const StatementIndex = struct {
 const SumContext = struct { id: u32, list: Type };
 
 const Checker = struct {
+    script_lists: *script_lists.Lists,
+    /// The element type of each empty list outside functions that no use fixed.
+    untyped_script_lists: std.ArrayList(Type) = .empty,
     warn_unreachable_arms: bool,
     dead_code: ?std.AutoArrayHashMapUnmanaged(Span, void),
+    /// The callable that stands for the script's own statements while they are
+    /// probed for the element types of their empty lists.
+    script_body: ?u32 = null,
     /// The statement checked last.
     finished_stmt: ?*const ast.Stmt = null,
     module_arguments: ?ir.ScriptArguments = null,
@@ -2150,7 +2181,10 @@ const Checker = struct {
                 try funcs.append(self.arena, .{ .decl = func, .module = @intCast(mi), .name = name, .params = params, .ret = ret, .declared = declared });
             }
         }
+        const script_body = funcs.items.len;
+        if (self.script_lists.pass == .probe) try funcs.append(self.arena, .{ .decl = try self.scriptBody(), .module = 0, .name = "", .params = &.{}, .ret = .unit, .declared = null });
         self.facts.funcs = funcs.items;
+        if (script_body != funcs.items.len) self.script_body = @intCast(script_body);
 
         // A cycle is a load error: XSH reports it alone.
         var cycles = false;
@@ -2654,6 +2688,7 @@ const Checker = struct {
         self.narrowings = .empty;
         self.narrowing_marks = .empty;
         try self.pushScope();
+        self.ctx.func = null;
         try self.scopes.items[0].append(self.arena, .{ .name = "args", .ref = .{ .global = args_global }, .ty = list_str, .mutable = false });
         try self.declareImports(module);
         for (self.facts.funcs) |*info| {
@@ -2701,6 +2736,8 @@ const Checker = struct {
         try self.hoistConstants(stmts);
 
         const implicit_main = if (module.entry) self.implicitMain(stmts) else null;
+        if (module.entry) self.ctx.func = self.script_body;
+        defer self.ctx.func = null;
         for (stmts, 0..) |stmt, i| {
             self.statement_index = i;
             const diagnostic_start = self.diags.items.items.len;
@@ -9202,6 +9239,7 @@ const Checker = struct {
                     break :blk inferred;
                 } else try self.forItemType(stmt, null, f.iterable);
                 const missing_contract = self.missingCollectionContract(f.iterable);
+                if (self.script_lists.pass == .report and self.ctx.func == null and self.holdsUntypedList(item)) try self.fixScriptLists(item);
                 try self.pushScope();
                 defer self.popScope();
                 var binding_ref: ?Ref = null;
@@ -9883,7 +9921,12 @@ const Checker = struct {
             try self.declareBindingFields(fields, l.mutable, self.missingCollectionContract(l.value));
             return;
         }
-        if (l.exported and self.facts.table.isOpen(ty)) {
+        if (l.ty == null and l.name != null and self.ctx.kind == .entry) {
+            if (self.script_lists.pass != .report) {
+                if (!l.exported) try self.noteScriptLists(l.value);
+            } else if (self.facts.table.isOpen(ty)) try self.fixScriptLists(ty);
+        }
+        if (l.exported and self.facts.table.isOpen(ty) and !(self.script_lists.pass == .report and self.holdsUntypedList(ty))) {
             try self.requireClosedExport(stmt, l.value, ty);
             ty = .poison;
         }
@@ -10188,7 +10231,9 @@ const Checker = struct {
                 }
             }
             if (a.op == .set and try self.checkCopiedStore(stmt, binding, value_ty)) return;
-            const list_append = a.op == .add and binding.ref == .local and self.isList(value_ty) and
+            // For the types of a script's empty lists, its own bindings are inferred as locals are.
+            const inferred_place = binding.ref == .local or (binding.ref == .global and self.script_lists.pass != .find);
+            const list_append = a.op == .add and inferred_place and self.isList(value_ty) and
                 (self.facts.table.desc(binding.ty) == .variable or self.isList(binding.ty));
             if (a.op != .set and a.op != .rem and binding.ref == .local and
                 self.facts.table.desc(self.solver.resolve(binding.ty)) == .variable and
@@ -10220,11 +10265,12 @@ const Checker = struct {
                 break :item info.signature == .active and self.sameIndexedLoopItem(info, binding.ty, value_ty);
             } else false;
             const set_replacement = a.op == .set and binding.ref == .local and self.facts.table.desc(binding.ty) == .set and self.facts.table.desc(value_ty) == .set;
-            const list_replacement = a.op == .set and binding.ref == .local and self.isList(binding.ty) and self.isList(value_ty);
+            const list_replacement = a.op == .set and inferred_place and self.isList(binding.ty) and self.isList(value_ty);
+            const record_replacement = a.op == .set and inferred_place and (self.script_lists.pass == .probe or self.holdsUntypedList(binding.ty)) and self.facts.table.desc(binding.ty) == .record and self.facts.table.desc(value_ty) == .record;
             const closed_target = a.op == .set and binding.ref == .local and !self.facts.table.isOpen(binding.ty) and
                 !self.facts.table.view().isOptional(binding.ty) and self.facts.table.desc(self.solver.resolve(value_ty)) == .variable and
                 self.declaredSignature();
-            if (!list_append and !same_item and !set_replacement and !list_replacement and !closed_target) {
+            if (!list_append and !same_item and !set_replacement and !list_replacement and !record_replacement and !closed_target) {
                 self.invalidate(binding.ref);
                 return self.unsupported(stmt.span, "a var store involving an inferred type");
             }
@@ -14798,7 +14844,7 @@ const Checker = struct {
             }
         }
         if (e.kind == .is_type or e.kind == .is_result or self.facts.builtins[e.id] == .result_ok) self.producer_contracts_required = true;
-        if (ty != .poison and self.lacksCollectionContract(e, inference != null, list_annotated)) {
+        if (ty != .poison and self.lacksCollectionContract(e, list_annotated)) {
             try self.missing_collection_contracts.put(self.arena, e.id, {});
         }
         if (result_expected) |expected| try self.rejectExtraRecordFields(e, expected);
@@ -16420,7 +16466,10 @@ const Checker = struct {
                 if (self.facts.table.isOpen(target)) {
                     const key = try self.checkExpr(x.index);
                     if (key == .int) {
-                        if (self.isList(target)) return self.itemOf(target);
+                        if (self.isList(target)) {
+                            try self.checkLiteralIndex(x.target, x.index);
+                            return self.itemOf(target);
+                        }
                         if (self.facts.table.desc(target) == .variable) {
                             if (try self.inferProjection(target, e.span, .list_index)) |item| return item;
                         }
@@ -16870,6 +16919,7 @@ const Checker = struct {
         return if (propagates or plain_field) selected else self.facts.table.optional(self.arena, selected);
     }
 
+    /// Refuses an index from the end that passes the start of a list literal.
     fn checkLiteralIndex(self: *Checker, target: *const ast.Expr, index: *const ast.Expr) error{OutOfMemory}!void {
         const base = unparen(target);
         if (base.kind != .list) return;
@@ -16955,6 +17005,7 @@ const Checker = struct {
     /// The type a method receiver has once a Result is opened. One layer is
     /// opened; `context` is the one method of a Result itself.
     fn openReceiver(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, ty: Type) error{OutOfMemory}!Type {
+        if (self.script_lists.pass == .report and self.ctx.func == null and self.isList(ty) and unparen(m.receiver).kind != .list and self.holdsUntypedList(ty)) try self.fixScriptLists(ty);
         const item = self.resultItem(ty) orelse return ty;
         const guarded = m.receiver.kind == .@"try" and m.receiver.guarded_method_span != null;
         if (self.facts.table.isOpen(ty) or guarded or m.receiver.kind == .paren or std.mem.eql(u8, m.name, "context")) return ty;
@@ -18129,7 +18180,7 @@ const Checker = struct {
         return self.missing_collection_contracts.contains(e.id);
     }
 
-    fn lacksCollectionContract(self: *Checker, e: *const ast.Expr, infer_empty: bool, list_annotated: bool) bool {
+    fn lacksCollectionContract(self: *Checker, e: *const ast.Expr, list_annotated: bool) bool {
         return switch (e.kind) {
             .paren => |inner| self.missingCollectionContract(inner),
             .result_match => |m| self.missingCollectionContract(m.failure) or self.missingCollectionContract(m.otherwise),
@@ -18148,7 +18199,7 @@ const Checker = struct {
             .record_spread, .record_update => |entries| for (entries) |entry| {
                 if (self.missingCollectionContract(entry.expression())) break true;
             } else false,
-            .list => |items| if (list_annotated) false else if (items.len == 0) infer_empty else for (items) |item| {
+            .list => |items| if (list_annotated) false else for (items) |item| {
                 if (item.kind == .spread) {
                     const operand = item.kind.spread;
                     if (operand.kind == .list and operand.kind.list.len == 0) continue;
@@ -18732,6 +18783,79 @@ const Checker = struct {
         return self.declarationSignature(target);
     }
 
+    /// A callable that owns what the script's own statements leave to infer.
+    fn scriptBody(self: *Checker) error{OutOfMemory}!*ast.Func {
+        const at: Span = .{ .start = 0, .end = 0 };
+        const body = try self.arena.create(ast.Block);
+        body.* = .{ .span = at, .stmts = &.{} };
+        const func = try self.arena.create(ast.Func);
+        func.* = .{ .kind = .proc, .name = "", .name_span = at, .params = &.{}, .ret = null, .effects = null, .body = body, .span = at };
+        return func;
+    }
+
+    /// The type of an empty list outside functions that nothing beside it types.
+    fn scriptListType(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
+        if (self.script_lists.pass == .find) {
+            try self.script_lists.literals.append(self.arena, e.id);
+            return .poison;
+        }
+        if (self.script_lists.types.get(e.id)) |ty| return ty;
+        const item = try self.solver.fresh(e.span);
+        try self.untyped_script_lists.append(self.arena, item);
+        return self.facts.table.list(self.arena, item);
+    }
+
+    /// Notes the empty lists that a binding's initializer holds: the whole script
+    /// may give those their types.
+    fn noteScriptLists(self: *Checker, value: *const ast.Expr) error{OutOfMemory}!void {
+        switch (value.kind) {
+            .list => |items| if (items.len == 0) {
+                try self.script_lists.bound.put(self.arena, value.id, {});
+            } else for (items) |item| try self.noteScriptLists(item),
+            .paren => |inner| try self.noteScriptLists(inner),
+            .record => |fields| for (fields) |field| try self.noteScriptLists(field.value),
+            .record_spread => |entries| for (entries) |entry| try self.noteScriptLists(entry.expression()),
+            else => {},
+        }
+    }
+
+    /// No use after the binding gives a list its element type.
+    fn fixScriptLists(self: *Checker, ty: Type) error{OutOfMemory}!void {
+        var open: std.ArrayList(Type) = .empty;
+        try self.solver.collect(ty, &open);
+        for (open.items) |variable| self.solver.fix(variable);
+    }
+
+    fn holdsUntypedList(self: *Checker, ty: Type) bool {
+        for (self.untyped_script_lists.items) |item| {
+            if (self.solver.occurs(self.solver.resolve(item), ty)) return true;
+        }
+        return false;
+    }
+
+    /// Refuses each list without an element type at a use that needs one. An
+    /// operation on such a list is refused for that reason alone.
+    fn finishUntypedLists(self: *Checker, stmts: []const *ast.Stmt, reported: usize) error{OutOfMemory}!void {
+        const findings = &self.diags.items;
+        const refused = for (findings.items[reported..]) |finding| {
+            if (!std.mem.eql(u8, finding.code, "zxsh.unsupported")) break true;
+        } else false;
+        if (refused) return;
+        for (self.facts.types) |*ty| {
+            if (self.facts.table.isOpen(ty.*)) ty.* = try self.solver.substitute(ty.*, &.{}, &.{});
+        }
+        const unsupported_end = findings.items.len;
+        var uses: script_lists.Uses = .{ .arena = self.arena, .facts = &self.facts, .diags = self.diags };
+        try uses.visit(stmts);
+        if (findings.items.len != unsupported_end) return findings.replaceRange(self.arena, reported, unsupported_end - reported, &.{});
+        for (self.untyped_script_lists.items) |item| {
+            if (self.facts.table.desc(self.solver.resolve(item)) == .variable) self.solver.settle(item, .any);
+        }
+        for ([_][]Type{ self.facts.types, self.facts.globals.items, self.facts.entry_locals.items }) |slots| for (slots) |*ty| {
+            if (self.facts.table.isOpen(ty.*)) ty.* = try self.solver.substitute(ty.*, &.{}, &.{});
+        };
+    }
+
     fn inferClosedPureList(self: *Checker, items: []const *ast.Expr) error{OutOfMemory}!?Type {
         var signature: ?Type = null;
         for (items) |item| {
@@ -18810,6 +18934,7 @@ const Checker = struct {
             if (expected) |t| if (self.isList(t)) return t;
             if (expected == .poison) return .poison;
             if (expected == .any) return (try self.listOf(.any)).?;
+            if (self.ctx.func == null and self.script_lists.pass == .report) return self.scriptListType(e);
             if (surrounding) |scope| {
                 try scope.noteEmpty(self.arena, e);
                 return self.facts.table.list(self.arena, try self.solver.fresh(e.span));
@@ -18824,8 +18949,7 @@ const Checker = struct {
                     return self.facts.table.list(self.arena, item);
                 }
             }
-            try self.unsupported(e.span, "an empty list without a declared type");
-            return .poison;
+            return self.scriptListType(e);
         }
         if (expected) |t| if (self.isList(t)) {
             const want = self.itemOf(t);
@@ -18952,7 +19076,7 @@ const Checker = struct {
                         continue;
                     }
                 }
-                if (self.facts.table.isOpen(item)) try self.unsupported(part.span, "an empty list without a declared type");
+                if (self.facts.table.isOpen(item)) self.facts.types[part.id] = try self.scriptListType(part);
             }
             for (inference.open.items) |part| {
                 self.facts.types[part.id] = try self.solver.substitute(self.facts.types[part.id], &.{}, &.{});
@@ -20011,6 +20135,11 @@ const Checker = struct {
             {
                 return self.listPushType(e, m.named[0].value, receiver);
             }
+            if (self.isList(receiver) and !self.facts.table.isOpen(receiver) and !propagated and std.mem.eql(u8, m.name, "extend") and
+                m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "other"))
+            {
+                return self.listExtendType(e, m.named[0].value, receiver);
+            }
             if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m, .str);
             if (receiver == .bytes and !propagated and std.mem.eql(u8, m.name, "slice")) return self.byteSliceType(e, m, .bytes);
             if (receiver == .bytes and !propagated and std.mem.eql(u8, m.name, "base64")) {
@@ -20059,6 +20188,16 @@ const Checker = struct {
                     return .poison;
                 }
                 return .poison;
+            }
+            if (self.isList(receiver) and std.mem.eql(u8, m.name, "join") and !propagated and
+                self.facts.table.desc(self.itemOf(receiver)) == .variable) return self.openJoinType(e, m, receiver);
+            if (self.script_lists.pass == .probe and self.isList(receiver) and self.facts.table.isOpen(receiver) and !propagated and m.args.len == 0 and m.named.len == 1) {
+                const push = std.mem.eql(u8, m.name, "push") and std.mem.eql(u8, m.named[0].name, "item");
+                if (push or (std.mem.eql(u8, m.name, "extend") and std.mem.eql(u8, m.named[0].name, "other"))) {
+                    const added = m.named[0].value;
+                    try self.unifyTypes(if (push) self.itemOf(receiver) else receiver, try self.checkExpr(added), added.span);
+                    return receiver;
+                }
             }
             if (self.facts.table.isOpen(receiver)) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -20507,12 +20646,8 @@ const Checker = struct {
                 return receiver;
             }
         }
-        if (!propagated and self.isList(receiver) and std.mem.eql(u8, m.name, "join") and m.args.len == 1 and m.named.len == 0 and
-            self.facts.table.desc(self.itemOf(receiver)) == .variable)
-        {
-            try self.unifyTypes(self.itemOf(receiver), .str, m.receiver.span);
-            receiver = try self.solver.substitute(receiver, &.{}, &.{});
-        }
+        if (!propagated and self.isList(receiver) and std.mem.eql(u8, m.name, "join") and
+            self.facts.table.desc(self.itemOf(receiver)) == .variable) return self.openJoinType(e, m, receiver);
         if (!propagated and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "count_chars") and self.facts.table.desc(receiver) == .variable) {
             try self.unifyTypes(.str, receiver, m.receiver.span);
             self.facts.types[m.receiver.id] = .str;
@@ -20520,6 +20655,8 @@ const Checker = struct {
         }
         const open_list_query = self.isList(receiver) and (std.mem.eql(u8, m.name, "is_empty") or std.mem.eql(u8, m.name, "len"));
         const open_map_query = self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "len");
+        if (open_list_query and try self.refuseUntypedLiteral(e, m)) return .poison;
+        if (open_list_query and m.args.len != 0 and m.named.len == 0) return self.refuseListQueryArguments(m);
         if (self.facts.table.isOpen(receiver) and !((open_list_query or open_map_query) and m.args.len == 0 and m.named.len == 0 and !propagated)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
@@ -20895,10 +21032,7 @@ const Checker = struct {
                 return self.listPushType(e, m.args[0], receiver);
             }
             if (std.mem.eql(u8, m.name, "extend") and !propagated and m.args.len == 1) {
-                const suffix = try self.facts.table.list(self.arena, self.itemOf(receiver));
-                try self.checkConvertedArgument(m.args[0], suffix, .expression);
-                self.facts.builtins[e.id] = .list_extend;
-                return receiver;
+                return self.listExtendType(e, m.args[0], receiver);
             }
             if (std.mem.eql(u8, m.name, "to_set") and !propagated) {
                 if (m.args.len != 0) {
@@ -21435,6 +21569,36 @@ const Checker = struct {
             .label = "compound assignment requires Int or Float operands",
             .note = if (path) "compound assignment never joins paths; write `target = target / name`" else if (self.facts.table.desc(ty) == .bounded) "assign the validated result" else null,
         });
+    }
+
+    /// Refuses a query of an empty list written in a function as its receiver.
+    fn refuseUntypedLiteral(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!bool {
+        const receiver = unparen(m.receiver);
+        if (self.ctx.func == null or receiver.kind != .list or receiver.kind.list.len != 0) return false;
+        try self.diags.add(script_lists.untypedAt(receiver.span, try self.arena.dupe(diag.Secondary, &.{.{ .span = e.span, .label = script_lists.concrete_receiver }})));
+        return true;
+    }
+
+    fn listExtendType(self: *Checker, e: *const ast.Expr, added: *const ast.Expr, receiver: Type) error{OutOfMemory}!Type {
+        const suffix = try self.facts.table.list(self.arena, self.itemOf(receiver));
+        try self.checkConvertedArgument(added, suffix, .expression);
+        self.facts.builtins[e.id] = .list_extend;
+        return receiver;
+    }
+
+    /// `join` gives an empty list that nothing else types the item type Str.
+    fn openJoinType(self: *Checker, e: *const ast.Expr, m: anytype, receiver: Type) error{OutOfMemory}!Type {
+        if (try self.refuseUntypedLiteral(e, m)) return .poison;
+        try self.unifyTypes(self.itemOf(receiver), .str, m.receiver.span);
+        return self.listJoinType(e, m, (try self.listOf(.str)).?);
+    }
+
+    /// `len` and `is_empty` take no argument.
+    fn refuseListQueryArguments(self: *Checker, m: anytype) error{OutOfMemory}!Type {
+        for (m.args) |arg| _ = try self.checkExpr(arg);
+        const message = "too many positional arguments";
+        try self.err("check.arity", message, m.args[0].span, message);
+        return .poison;
     }
 
     fn listJoinType(self: *Checker, e: *const ast.Expr, m: anytype, receiver: Type) error{OutOfMemory}!Type {
