@@ -385,11 +385,16 @@ fn quoted(alloc: Allocator, value: []const u8) ![]const u8 {
     return out.toOwnedSlice(alloc);
 }
 
+/// A line of a value that spans lines can't be quoted.
+fn plainLine(line: []const u8) bool {
+    return !needsQuotes(line) and line[0] != '#' and line[0] != ';';
+}
+
 fn continuation(alloc: Allocator, value: []const u8) Error![]const u8 {
     if (std.mem.indexOfScalar(u8, value, '\r') != null) return error.UnsupportedValue;
     var lines = std.mem.splitScalar(u8, value, '\n');
     const first = lines.next().?;
-    if (first.len == 0) return error.UnsupportedValue;
+    if (first.len == 0 or !plainLine(first)) return error.UnsupportedValue;
     var out: std.ArrayListUnmanaged(u8) = .empty;
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, first);
@@ -400,7 +405,7 @@ fn continuation(alloc: Allocator, value: []const u8) Error![]const u8 {
             try out.append(alloc, '\n');
             continue;
         }
-        if (needsQuotes(line) or line[0] == '#' or line[0] == ';') return error.UnsupportedValue;
+        if (!plainLine(line)) return error.UnsupportedValue;
         try out.appendSlice(alloc, "\n    ");
         try out.appendSlice(alloc, line);
     }
