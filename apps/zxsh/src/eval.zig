@@ -15336,6 +15336,20 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         const fields = view.desc(view.desc(result_type).result).record;
         const control_fields = view.desc(view.desc(fields[1].ty).list).record;
+                const rights: []const Slot = if (args.get(4)) |list| list.list.items.items else &.{};
+                if (rights.len > LinuxSocket.max_rights) return self.failureValue(std.fmt.comptimePrint("rights must carry at most {d} descriptors", .{LinuxSocket.max_rights}), "invalid-argument", span);
+                const credentials = args.flag(5, false);
+                if (rights.len != 0 or credentials) {
+                    const descriptors = try scratch.alloc(i32, rights.len);
+                    for (rights, descriptors) |right, *descriptor| {
+                        if (right.int < 0 or right.int > std.math.maxInt(i32)) return self.failureValue("rights must contain non-negative descriptor numbers", "invalid-argument", span);
+                        descriptor.* = @intCast(right.int);
+                    }
+                    return switch (LinuxSocket.sendControl(fd, data, if (address) |*entry| entry else null, flags, descriptors, credentials)) {
+                        .sent => |count| self.successValue(.{ .int = @intCast(count) }),
+                        .errno => |code| self.hostFailure(kind, null, code, span),
+                    };
+                }
         var values: [6]Slot = @splat(.none);
         defer for (values) |entry| self.release(entry);
         values[0] = try self.socketAddressValue(scratch, &message.address, view.desc(fields[0].ty).record);
