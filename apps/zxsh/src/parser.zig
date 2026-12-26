@@ -1396,15 +1396,13 @@ const Parser = struct {
             var angle = close;
             if (paired) angle.end += 1;
             if (self.tok.tag == .ge or (context == .expression and self.tok.tag == .gt)) {
-                try self.diags.add(.{
+                try self.diags.add(try self.diags.withEdit(self.source, .{
                     .code = "parse.expected-token",
                     .message = "type arguments close with `]`, not `>`",
                     .span = angle,
                     .label = "write `]` here",
                     .note = "the rule: type arguments are written in square brackets, as in `List[Int]` and `Map[Str, Int]`",
-                    .help = "close the type arguments with `]`",
-                    .fix_edit = .{ .span = angle, .replacement = if (paired) "]]" else if (self.tok.tag == .ge) "] =" else "]" },
-                });
+                }, "close the type arguments with `]`", .{ .span = angle, .replacement = if (paired) "]]" else if (self.tok.tag == .ge) "] =" else "]" }));
                 return error.Reported;
             }
             end = if (self.tok.tag == .gt) blk: {
@@ -4971,7 +4969,8 @@ const Parser = struct {
                     if (words.items.len == 0) return self.fail("parse.expected-command-arg", "expected command argument", at_value.span, "expected command argument");
                     return error.Reported;
                 }
-                if (missing_value or (text_all[value_at] == '$' and !plain_accept) or
+                const named = !missing_value and value_at + 1 < text_all.len and (std.ascii.isAlphabetic(text_all[value_at + 1]) or text_all[value_at + 1] == '_');
+                if (missing_value or (text_all[value_at] == '$' and !plain_accept and !named) or
                     (mode != .spawn and text_all[value_at] == '('))
                 {
                     return self.unsupported(option, what);

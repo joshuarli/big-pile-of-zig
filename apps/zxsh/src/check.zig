@@ -4340,6 +4340,10 @@ const Checker = struct {
             "a List is invariant in its element type; build the list with the union element type, for example `[item for item in items]` where the union list is expected"
         else if (view.isList(expected) and view.isList(found) and !self.isResultType(view.item(expected)) and self.resultItem(view.item(found)) != null and self.facts.table.assignable(self.resultItem(view.item(found)).?, view.item(expected)))
             "each item is still a Result: handle it where the list is built, with `?` or a `match` on the item"
+        else if (expected == .duration and found == .int)
+            "a Duration is written `30s` or `250ms`; an Int of milliseconds becomes one as `1ms * count`"
+        else if (expected == .duration and found == .str)
+            "a Duration is written `30s` or `250ms`, without quotes"
         else if (view.desc(expected) == .error_family and view.desc(found) == .failure)
             try self.diags.fmt("a general `Error`, such as the `e` of an `Err(e)` arm, may come from any family; take an `Error` here and match its variants with an `else =>` arm, or match `Err({s}.Variant {{..}})` on the Result itself", .{try self.typeName(expected)})
         else null;
@@ -6561,7 +6565,7 @@ const Checker = struct {
             if (binding == null and t.args.len == 0 and std.mem.eql(u8, alias, "ssh") and std.mem.eql(u8, t.name, "Certainty")) return host_ssh.certaintyType(&self.facts.table, self.arena);
             const module = if (binding != null and binding.?.ref == .module) binding.?.ref.module else {
                 if (binding == null and t.args.len == 0) if (host.namedEnumeration(alias, t.name)) |found| return self.hostEnumeration(found);
-                try self.unknownNamespace(alias, t.span);
+                try self.errInModule(alias, t.span, "unknown type namespace", "check.unknown-type");
                 return .poison;
             };
             const index = self.module_types[module].get(t.name) orelse {
@@ -8865,7 +8869,7 @@ const Checker = struct {
                     if (binding.ty == .bool) return self.boolStatement(span, .expression);
                 }
             }
-            if (self.ctx.kind == .pure) try self.err("check.pure-command", "commands are not allowed in pure functions", span, "commands are not allowed in pure functions");
+            if (self.ctx.kind == .pure) try self.pureCommand(span);
             if (function) |index| {
                 const kind = self.facts.funcs[index].decl.kind;
                 const message = if (kind == .pure) "pure functions cannot be called with command syntax" else "procs must be called with expression-call syntax";
@@ -8906,7 +8910,7 @@ const Checker = struct {
 
     fn unitBindingCommand(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!bool {
         if (ty != .unit or e.kind != .name or self.lookup(e.kind.name) == null) return false;
-        if (self.ctx.kind == .pure) try self.err("check.pure-command", "commands are not allowed in pure functions", e.span, "commands are not allowed in pure functions");
+        if (self.ctx.kind == .pure) try self.pureCommand(e.span);
         try self.diags.add(.{
             .code = "check.unresolved-proc-command",
             .message = try self.diags.fmt("unresolved proc command `{s}`", .{e.kind.name}),
@@ -10588,6 +10592,11 @@ const Checker = struct {
         try self.facts.default_locals.put(self.arena, default.id, .{ .func = index, .start = @intCast(start), .count = @intCast(count), .items = items });
     }
 
+    fn patternTestBinding(self: *Checker, span: Span) error{OutOfMemory}!void {
+        const message = "pattern tests cannot bind names; use `_` or a non-binding pattern";
+        try self.diags.add(.{ .code = "check.pattern-test-binding", .message = message, .span = span, .label = message, .note = "to use the value, bind it with `if let PATTERN = VALUE { ... }`" });
+    }
+
     fn rejectNonResultConstructor(self: *Checker, span: Span) error{OutOfMemory}!void {
         const message = "constructor patterns require a Result value";
         try self.diags.add(.{
@@ -10653,8 +10662,21 @@ const Checker = struct {
 
     fn nonExhaustiveValueMatch(self: *Checker, expression: *const ast.Expr, subject: Span) error{OutOfMemory}!Type {
         const message = "value-producing match must be exhaustive";
-        const span = self.valueMatchSpan(expression, subject);
-        try self.err("check.match-value-exhaustive", message, span, message);
+        const value = switch (expression.kind) {
+            .result_match_values => |match| match.value,
+            .scalar_match => |match| match.subject,
+            else => expression,
+        };
+        try self.diags.add(.{
+            .code = "check.match-value-exhaustive",
+            .message = message,
+            .span = self.valueMatchSpan(expression, subject),
+            .label = message,
+            .note = if (self.facts.table.desc(self.facts.types[value.id]) == .failure)
+                "an `Error` can hold an error of any family; end the match with `else => VALUE`"
+            else
+                "end the match with `else => VALUE` for the values its arms leave out",
+        });
         return .poison;
     }
 
@@ -11181,6 +11203,12 @@ const Checker = struct {
                     .message = "unreachable match arm",
                     .span = span,
                     .label = "earlier unguarded patterns cover every subject",
+                    .note = if (!arm.wildcard)
+                        "delete this arm, or move it before the arm that covers its values"
+                    else if (enum_desc == .error_family)
+                        "the arms before it cover every error of this family; delete this arm, or take the value as `Error` if it can hold any other error"
+                    else
+                        "the arms before it cover every value; delete this arm",
                 });
             };
             list_coverage.add(arm);
@@ -11270,8 +11298,7 @@ const Checker = struct {
                     if (arg.kind == .list) return self.unsupportedTypeExpr(arg, "a list inside a target-typed pattern test");
                 };
                 for (args) |arg| if (arg.kind == .name and !std.mem.eql(u8, arg.kind.name, "_")) {
-                    const message = "pattern tests cannot bind names; use `_` or a non-binding pattern";
-                    try self.err("check.pattern-test-binding", message, arg.span, message);
+                    try self.patternTestBinding(arg.span);
                 };
             };
             var guarded_patterns: [2]bool = @splat(false);
@@ -12293,6 +12320,11 @@ const Checker = struct {
                 return;
             }
             if (pattern.kind == .call) return self.unknownConstructorPattern(pattern);
+            const family = if (pattern.kind == .field) pattern.kind.field.target else pattern;
+            if (family.kind == .field and family.kind.field.target.kind == .name) {
+                const module = family.kind.field.target.kind.name;
+                if (self.lookup(module) == null and !self.knownQualifier(module)) return self.errInModule(module, pattern.span, "unknown error variant pattern", "check.pattern-constructor");
+            }
             return self.unsupported(pattern.span, "this match pattern");
         }
         const ty = try self.pathLiteralAs(pattern, try self.checkExpr(pattern), subject.*);
@@ -12497,11 +12529,12 @@ const Checker = struct {
         var unknown: std.ArrayList(ast.BindingField) = .empty;
         defer unknown.deinit(self.arena);
         for (fields, 0..) |*field, i| {
-            for (fields[0..i]) |previous| {
-                if (std.mem.eql(u8, previous.name, field.name)) try self.err("check.destructure-field", "duplicate destructured field", field.span, "duplicate destructured field");
-            }
+            const repeated = for (fields[0..i]) |previous| {
+                if (std.mem.eql(u8, previous.name, field.name)) break true;
+            } else false;
+            if (repeated) try self.err("check.destructure-field", "duplicate destructured field", field.span, "duplicate destructured field");
             const index = view.field(ty, field.name) orelse {
-                try unknown.append(self.arena, field.*);
+                if (!repeated) try unknown.append(self.arena, field.*);
                 try self.poisonBindingFields(field[0..1]);
                 continue;
             };
@@ -12596,6 +12629,20 @@ const Checker = struct {
         });
     }
 
+    const pure_command_note = "declare the function with `proc` to run commands in it, or return the failure as a `Result` and print it in the caller";
+
+    fn pureCommand(self: *Checker, span: Span) error{OutOfMemory}!void {
+        const message = "commands are not allowed in pure functions";
+        try self.diags.add(.{ .code = "check.pure-command", .message = message, .span = span, .label = message, .note = pure_command_note });
+    }
+
+    /// Whether `name` before a dot is an imported or standard module, or a type that
+    /// is built in or that this file declares.
+    fn knownQualifier(self: *Checker, name: []const u8) bool {
+        if (self.lookup(name)) |binding| if (binding.ref == .module) return true;
+        return self.module_types[self.module].contains(name) or builtinOrStandardRecordTypeName(name) or isStandardModule(name);
+    }
+
     fn builtinTypeConflict(self: *Checker, name: []const u8, message: []const u8, span: Span) error{OutOfMemory}!void {
         try self.diags.add(.{
             .code = "check.duplicate-name",
@@ -12606,12 +12653,15 @@ const Checker = struct {
         });
     }
 
-    fn unknownNamespace(self: *Checker, module: []const u8, span: Span) error{OutOfMemory}!void {
+    /// Reports a name qualified by `module` as `code`, or as an unknown namespace where
+    /// nothing in this file has that name.
+    fn errInModule(self: *Checker, module: []const u8, span: Span, message: []const u8, code: []const u8) error{OutOfMemory}!void {
+        if (self.knownQualifier(module)) return self.err(code, message, span, message);
         try self.diags.add(.{
             .code = "check.unknown-namespace",
-            .message = "unknown type namespace",
+            .message = message,
             .span = span,
-            .label = "unknown type namespace",
+            .label = message,
             .note = try self.diags.fmt("no module is loaded as `{s}`; add `use {s}` at the top of the file, or write the name that its `use` gives it", .{ module, module }),
         });
     }
@@ -13098,6 +13148,7 @@ const Checker = struct {
                 .message = "commands are not allowed in pure functions",
                 .span = span,
                 .label = "commands are not allowed in pure functions",
+                .note = pure_command_note,
             });
             if (cmd.kind == .run and (propagation == .statement or propagation == .pipeline_statement)) {
                 const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
@@ -15854,8 +15905,7 @@ const Checker = struct {
                     .err_facet => null,
                 };
                 if (binding) |name| {
-                    const message = "pattern tests cannot bind names; use `_` or a non-binding pattern";
-                    try self.err("check.pattern-test-binding", message, name, message);
+                    try self.patternTestBinding(name);
                     return .bool;
                 }
                 const name = if (x.payload == .ok) "Ok" else "Err";
@@ -20914,6 +20964,7 @@ const Checker = struct {
                 .message = message,
                 .span = e.span,
                 .label = message,
+                .note = try self.membershipNote(m),
                 .fix_edit = fix,
             });
             for (m.args, 0..) |arg, index| {
@@ -21007,6 +21058,21 @@ const Checker = struct {
             .help = if (replacement) |text| try self.diags.fmt("use the canonical spelling -> {s}", .{text}) else null,
             .migration_edit = if (replacement) |text| .{ .span = edit_span, .replacement = text } else null,
         });
+    }
+
+    /// The membership test that a removed method call stands for.
+    fn membershipNote(self: *Checker, m: anytype) error{OutOfMemory}![]const u8 {
+        const item = if (m.args.len != 0) try self.membershipOperand(m.args[0], .{ .lhs = .in }) else null;
+        const container = try self.membershipOperand(m.receiver, .{ .rhs = .in });
+        if (item == null or container == null) return "write `ITEM in CONTAINER`, or `ITEM not in CONTAINER` for the opposite test";
+        return self.diags.fmt("write `{s} in {s}`, or `{s} not in {s}` for the opposite test", .{ item.?, container.?, item.?, container.? });
+    }
+
+    fn membershipOperand(self: *Checker, operand: *const ast.Expr, position: Position) error{OutOfMemory}!?[]const u8 {
+        const value = unparen(operand);
+        const written = self.source.slice(value.span);
+        if (std.mem.indexOfScalar(u8, written, '\n') != null) return null;
+        return if (parensRequired(value, position)) try self.diags.fmt("({s})", .{written}) else written;
     }
 
     fn rejectUnknownStrMethod(self: *Checker, span: Span, name: []const u8) error{OutOfMemory}!bool {
@@ -24038,7 +24104,7 @@ const Checker = struct {
         if (reject) |rejected| {
             if (result == .poison) return .poison;
             switch (rejected.kind) {
-                .capture => try self.err("check.pattern-test-binding", "pattern tests cannot bind names; use `_` or a non-binding pattern", rejected.span, "pattern tests cannot bind names; use `_` or a non-binding pattern"),
+                .capture => try self.patternTestBinding(rejected.span),
                 .alias => try self.err("check.pattern-test-binding", "pattern tests cannot contain aliases", rejected.span, "pattern tests cannot contain aliases"),
             }
             return .poison;
