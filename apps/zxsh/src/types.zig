@@ -929,7 +929,7 @@ fn ViewFor(comptime Descriptor: type) type {
                 .list, .nonempty => |t| {
                     if (!earlier(t, i)) return "a list of an invalid item type";
                     switch (self.desc(t)) {
-                        .callable, .list, .nonempty => {},
+                        .callable, .list, .nonempty, .failure => {},
                         else => if (self.isOpaqueReference(t)) return "a list of an invalid item type",
                     }
                 },

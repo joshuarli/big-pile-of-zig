@@ -3201,6 +3201,28 @@ test "digests read confined chunks and stream producers without collecting them"
     try testing.expectEqualStrings("2 4\ntrue\ntrue\ngone\ntrue\n", ran.stdout);
 }
 
+test "a list holds errors of different kinds" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try zxsh.prepare(arena, "t.xsh",
+        \\error Lost = Gone(message: Str)
+        \\proc last(problems: List[Error]) [error] -> Result[Int, Error] {
+        \\  let _ = Err(problems[problems.len() - 1])?
+        \\  problems.len()
+        \\}
+        \\let problems = [error.failure("plain"), ProcessError.Spawn("spawned", null), Lost.Gone("gone")]
+        \\for problem in problems { print ${problem.message} ${problem is ProcessError.Spawn {..}} }
+        \\match last(problems) {
+        \\  Ok(count) => { print ${count} }
+        \\  Err(problem) => { print ${problem is Lost.Gone {..}} }
+        \\}
+        \\
+    , .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
 test "only the entry file reports grouping that does not change the parse" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
