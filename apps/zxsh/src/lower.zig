@@ -5796,20 +5796,14 @@ const Lowerer = struct {
                 return dst;
             },
             .field => |f| {
-                if (self.facts.builtins[e.id] == .host_call) {
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .host_call, .a = dst, .b = try self.list(&.{try self.expr(f.target)}), .c = @intFromEnum(self.facts.host_calls.get(e.id).?), .span = try self.spanPair(e.span, e.span) });
-                    return dst;
-                }
-                if (self.facts.builtins[e.id] == .path_name) {
-                    const dst = try self.temp(.str);
-                    try self.emit(.{ .op = .path_name, .a = dst, .b = try self.expr(f.target) });
-                    return dst;
-                }
-                if (self.facts.builtins[e.id] == .path_parent) {
-                    const dst = try self.temp(.path);
-                    try self.emit(.{ .op = .path_parent, .a = dst, .b = try self.expr(f.target) });
-                    return dst;
+                switch (self.facts.builtins[e.id]) {
+                    .host_call, .path_name, .path_parent => |field| {
+                        // `?.` on a plain Path is the same as `.`.
+                        if (f.access != .guarded or self.typeOf(f.target) == .path) return self.simpleField(e, field, self.typeOf(e), try self.expr(f.target));
+                        const guard = try self.beginGuardedSelection(try self.expr(f.target), self.typeOf(e), f.target.span);
+                        return self.finishGuardedSelection(guard, try self.simpleField(e, field, self.facts.table.view().present(self.typeOf(e)), guard.present));
+                    },
+                    else => {},
                 }
                 if (self.facts.builtins[e.id] == .status_ok) {
                     if (f.access == .guarded) {
@@ -7380,6 +7374,18 @@ const Lowerer = struct {
         present: u32,
         completion: union(enum) { optional: struct { dst: u32, skip: u32 }, propagated },
     };
+
+    /// Reads a field that one operation gives, such as `name` of a Path.
+    fn simpleField(self: *Lowerer, e: *const ast.Expr, field: check.Builtin, ty: ir.Type, receiver: u32) Error!u32 {
+        const dst = try self.temp(ty);
+        try self.emit(switch (field) {
+            .path_name => .{ .op = .path_name, .a = dst, .b = receiver },
+            .path_parent => .{ .op = .path_parent, .a = dst, .b = receiver },
+            .host_call => .{ .op = .host_call, .a = dst, .b = try self.list(&.{receiver}), .c = @intFromEnum(self.facts.host_calls.get(e.id).?), .span = try self.spanPair(e.span, e.span) },
+            else => unreachable,
+        });
+        return dst;
+    }
 
     fn guardedField(self: *Lowerer, target: u32, name: []const u8, returned: ir.Type, at: Span, selection: Span) Error!u32 {
         const view = self.facts.table.view();
