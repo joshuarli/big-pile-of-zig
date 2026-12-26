@@ -10486,7 +10486,12 @@ const Checker = struct {
                 return self.nonExhaustiveValueMatch(expression, match.value.span);
             },
         };
-        if (match.arms.len != 2 or match.arms[0].pattern == match.arms[1].pattern) return self.nonExhaustiveValueMatch(expression, match.value.span);
+        if (match.arms.len != 2 or match.arms[0].pattern == match.arms[1].pattern) {
+            var covered: [2]bool = @splat(false);
+            for (match.arms) |arm| covered[@intFromBool(arm.pattern == .err)] = true;
+            if (covered[0] and covered[1]) return self.nonExhaustiveValueMatch(expression, match.value.span);
+            return self.uncoveredResultMatch(expression, match.value.span, covered, @splat(false));
+        }
         const completion_item = self.matchCompletionItem(expression, expected);
         // A declared type reaches an arm as it reaches an argument, so `{}` is
         // an empty map.
@@ -11218,7 +11223,12 @@ const Checker = struct {
                     const validated = desc == .nonempty or ty == .rel_path;
                     const source_ok = arm_subject == .any or optional_any or failure_error_family or (validated and (view.desc(arm_subject) == .list or view.desc(arm_subject) == .nonempty or arm_subject == .path or arm_subject == .rel_path));
                     if ((constructed != null and !failure_error_family) or !source_ok or (!failure_error_family and !ty.isScalar() and ty != .null and !schema)) {
-                        return self.unsupportedTypeExpr(expression, "this match type pattern");
+                        const concrete = constructed == null and !source_ok and !self.facts.table.isOpen(arm_subject) and !containsAny(self.facts.table, arm_subject, 0) and arm_subject != .erased_record and
+                            view.desc(arm_subject) != .failure and view.desc(arm_subject) != .error_family;
+                        if (!concrete or failure_error_family or validated or desc == .error_family or desc == .failure or desc == .bounded or ty == .uint) return self.unsupportedTypeExpr(expression, "this match type pattern");
+                        const message = "type patterns require a dynamic value";
+                        try self.err("check.pattern-type", message, if (arm.binding) |binding| binding.span.join(pattern.span) else pattern.span, message);
+                        return .poison;
                     }
                     if (schema) try self.facts.scalar_type_schema_tests.put(self.arena, arm, try self.facts.table.result(self.arena, ty));
                 }
@@ -11298,10 +11308,10 @@ const Checker = struct {
                         const variants = self.facts.table.desc(family).enumeration.variants;
                         const dynamic_covered = try self.arena.alloc(bool, variants.len);
                         @memset(dynamic_covered, false);
-                        try self.checkScalarPattern(&pattern_type, arm, pattern, coverage, dynamic_covered, false, match.pattern_condition);
+                        try self.checkScalarPattern(&pattern_type, arm, pattern, coverage, dynamic_covered, false);
                         try self.facts.scalar_dynamic_enums.put(self.arena, arm, family);
                     } else {
-                        try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
+                        try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
                         if (match.pattern_test) if (try self.projectionProof(match.subject)) |fact| if (fact.state == .error_variant) {
                             if (self.facts.scalar_error_variants.get(pattern)) |ordinal| if (fact.state.error_variant.family == subject and fact.state.error_variant.ordinal != ordinal) {
                                 const message = "error variant pattern does not match value type";
@@ -11310,7 +11320,7 @@ const Checker = struct {
                         };
                     }
                 }
-                for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
+                for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null);
             }
             if (arm.facet) |facet_span| if (arm.constructor == null) {
                 const name = self.source.slice(facet_span);
@@ -11394,7 +11404,9 @@ const Checker = struct {
                 if (arm.constructor) |constructor| {
                     if (constructor.side == .ok) ok_covered = true else err_covered = true;
                 } else has_else = true;
-            } else if (arm.constructor) |constructor| partly_covered[@intFromBool(constructor.side == .err)] = true;
+            } else if (arm.guard == null) {
+                if (arm.constructor) |constructor| partly_covered[@intFromBool(constructor.side == .err)] = true;
+            }
             if (arm.guard) |guard| try self.checkArgAs(guard, .bool);
             if (arm.constructor) |constructor| if (constructor.side == .err) if (arm.binding) |binding| {
                 try self.warnFlattenedArm(arm.value, binding.name, constructed.?.err);
@@ -11677,15 +11689,15 @@ const Checker = struct {
                     return false;
                 };
                 var unused: [2]bool = @splat(false);
-                try self.checkScalarPattern(payload, arm, pattern, &unused, &.{}, false, false);
-                for (arm.alternatives) |alternative| try self.checkScalarPattern(payload, arm, alternative, &unused, &.{}, false, false);
+                try self.checkScalarPattern(payload, arm, pattern, &unused, &.{}, false);
+                for (arm.alternatives) |alternative| try self.checkScalarPattern(payload, arm, alternative, &unused, &.{}, false);
                 return true;
             }
             var bools: [2]bool = @splat(false);
             const covered = try self.arena.alloc(bool, self.facts.table.desc(family).error_family.variants.len);
             @memset(covered, false);
             try self.facts.constructor_arms.put(self.arena, arm, .{ .ty = family, .tested_variant = true });
-            try self.checkScalarPattern(&family, arm, pattern, &bools, covered, false, false);
+            try self.checkScalarPattern(&family, arm, pattern, &bools, covered, false);
             return true;
         }
         var bools: [2]bool = @splat(false);
@@ -11695,8 +11707,8 @@ const Checker = struct {
             else => 0,
         });
         @memset(covered, false);
-        try self.checkScalarPattern(payload, arm, pattern, &bools, covered, false, false);
-        for (arm.alternatives) |alternative| try self.checkScalarPattern(payload, arm, alternative, &bools, covered, false, false);
+        try self.checkScalarPattern(payload, arm, pattern, &bools, covered, false);
+        for (arm.alternatives) |alternative| try self.checkScalarPattern(payload, arm, alternative, &bools, covered, false);
         return true;
     }
 
@@ -12017,7 +12029,7 @@ const Checker = struct {
         return true;
     }
 
-    fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool, pattern_condition: bool) error{OutOfMemory}!void {
+    fn checkScalarPattern(self: *Checker, subject: *Type, arm: *const ast.ScalarMatchArm, original: *const ast.Expr, bool_patterns: *[2]bool, covered: []bool, unguarded: bool) error{OutOfMemory}!void {
         const pattern = unparen(original);
         const descriptor = self.facts.table.desc(subject.*);
         if (pattern.kind == .variant_payload and descriptor != .enumeration and descriptor != .error_family) {
@@ -12145,10 +12157,7 @@ const Checker = struct {
                     _ = try self.patternVariantMiss(name, subject.*, pattern.span);
                     return;
                 }
-                if (pattern_condition and pattern.kind == .call) {
-                    const message = "constructor patterns require a Result value";
-                    return self.err("check.pattern-type", message, pattern.span, message);
-                }
+                if (pattern.kind == .call) return self.unknownConstructorPattern(pattern);
                 if (pattern.kind == .name and try self.rejectNamedPattern(name, pattern.span, subject.*)) {
                     if (unguarded) self.rejected_pattern_catch_all = true;
                     return;
@@ -12283,6 +12292,7 @@ const Checker = struct {
                 if (unguarded) self.rejected_pattern_catch_all = true;
                 return;
             }
+            if (pattern.kind == .call) return self.unknownConstructorPattern(pattern);
             return self.unsupported(pattern.span, "this match pattern");
         }
         const ty = try self.pathLiteralAs(pattern, try self.checkExpr(pattern), subject.*);
@@ -26943,13 +26953,13 @@ const Checker = struct {
         const tail = body.stmts[body.stmts.len - 1];
         const at = if (scopeAtTail(tail)) |scope| blk: {
             if (scope.kind != .env_scope or scope.kind.env_scope.propagated) return false;
-            finding.help = try self.diags.fmt("the `{s}` scope is the tail of the `{s}` body, so its Result is the body's value; add `?` after its `}}`", .{ contextScopeWord(scope.kind.env_scope.kind), outer });
+            finding.help = try self.diags.fmt("the `{s}` scope is the tail of the `{s}` body, so its Result is the body's value; add `?` after its `}}` -> ?", .{ contextScopeWord(scope.kind.env_scope.kind), outer });
             break :blk scope.kind.env_scope.body.span.end;
         } else blk: {
             if (tail.kind != .expr) return false;
             const written = self.source.slice(tail.kind.expr.span);
             if (written.len == 0 or written.len > 40 or std.mem.indexOfScalar(u8, written, '\n') != null) return false;
-            finding.help = try self.diags.fmt("`{s}` is the tail of the `{s}` body, so its Result is the body's value; add `?` after it", .{ written, outer });
+            finding.help = try self.diags.fmt("`{s}` is the tail of the `{s}` body, so its Result is the body's value; add `?` after it -> ?", .{ written, outer });
             break :blk tail.kind.expr.span.end;
         };
         const secondary = try self.arena.alloc(diag.Secondary, 1);
@@ -27887,6 +27897,18 @@ const Checker = struct {
             return try self.resolveDecl(index, e.span);
         }
         return null;
+    }
+
+    /// The names of an unknown constructor's payload stay defined, so that they
+    /// report nothing further.
+    fn unknownConstructorPattern(self: *Checker, pattern: *const ast.Expr) error{OutOfMemory}!void {
+        const call = pattern.kind.call;
+        const result = std.mem.eql(u8, call.callee, "Ok") or std.mem.eql(u8, call.callee, "Err");
+        const message = if (result) "constructor patterns require a Result value" else "unknown constructor pattern";
+        try self.err(if (result) "check.pattern-type" else "check.pattern-constructor", message, pattern.span, message);
+        for (call.args) |argument| if (argument.kind == .name) {
+            _ = try self.declare(argument.kind.name, .poison, false, argument.span);
+        };
     }
 
     const EnumConstructor = struct { ty: Type, variant: u32, fields: []const Type };

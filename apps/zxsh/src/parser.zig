@@ -8239,7 +8239,14 @@ const Parser = struct {
                             const reason = (try @import("regex_literal.zig").refusal(self.arena, pattern)) orelse
                                 return self.unsupported(t.span, "this regex pattern");
                             const message = try std.fmt.allocPrint(self.arena, "invalid regex literal: {s}", .{reason});
-                            return self.fail("check.regex-literal", message, t.span, "invalid regular expression");
+                            try self.diags.add(.{
+                                .code = "check.regex-literal",
+                                .message = message,
+                                .span = t.span,
+                                .label = "invalid regular expression",
+                                .note = if (!triple and std.mem.endsWith(u8, pattern, "\\")) "a raw literal has no escapes, so it ends at its first `\"`; to put a quote inside it, use three quotes on each side, as in `rx\"\"\"a\"b\"\"\"`" else null,
+                            });
+                            return error.Reported;
                         },
                         .invalid_hex_scalar => return self.fail("check.regex-literal", "invalid regex literal: got invalid hexadecimal number in braces", t.span, "invalid regular expression"),
                     }
