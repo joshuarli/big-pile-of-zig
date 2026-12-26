@@ -31882,11 +31882,16 @@ const Checker = struct {
     }
 
     /// Gives a variable that began as `null` the item type of the optional it is
-    /// stored in. False where the two are not of that kind.
+    /// stored in. False where the two are not of that kind. The type of a parameter
+    /// is not settled here: it may itself have to take a null.
     fn settleNullable(self: *Checker, optional: Type, value: Type, span: Span) error{OutOfMemory}!bool {
         const view = self.facts.table.view();
-        if (!view.isOptional(optional) or self.facts.table.isOpen(optional) or !view.isOptional(value) or
-            self.facts.table.desc(self.solver.resolve(view.present(value))) != .variable) return false;
+        if (!view.isOptional(optional) or self.facts.table.isOpen(optional) or !view.isOptional(value)) return false;
+        const item = self.solver.resolve(view.present(value));
+        if (self.facts.table.desc(item) != .variable) return false;
+        if (self.ctx.func) |function| for (self.facts.funcs[function].params) |param| {
+            if (self.solver.resolve(view.present(param)) == item) return false;
+        };
         try self.unifyTypes(view.present(optional), view.present(value), span);
         return true;
     }
