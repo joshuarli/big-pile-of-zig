@@ -17360,7 +17360,7 @@ const Checker = struct {
         if (pipeline.stage.stopOn() != null) if (pipeline.named_callback) |callback| {
             const target = self.callableAliasTarget(callback) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
             const decl = self.facts.funcs[target].decl;
-            if (decl.kind != .pure or decl.params.len != 1 or try self.declarationSignature(target) == null)
+            if ((decl.kind != .pure and decl.kind != .proc) or decl.params.len != 1 or try self.declarationSignature(target) == null)
                 return self.unsupportedTypeExpr(expression, "the `|>` operator");
         };
         const statements = pipeline.body.stmts;
