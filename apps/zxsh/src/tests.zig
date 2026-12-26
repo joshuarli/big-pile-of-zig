@@ -3184,6 +3184,28 @@ test "digests read confined chunks and stream producers without collecting them"
     try testing.expectEqualStrings("2 4\ntrue\ntrue\ngone\ntrue\n", ran.stdout);
 }
 
+test "a list holds errors of different kinds" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try zxsh.prepare(arena, "t.xsh",
+        \\error Lost = Gone(message: Str)
+        \\proc last(problems: List[Error]) [error] -> Result[Int, Error] {
+        \\  let _ = Err(problems[problems.len() - 1])?
+        \\  problems.len()
+        \\}
+        \\let problems = [error.failure("plain"), ProcessError.Spawn("spawned", null), Lost.Gone("gone")]
+        \\for problem in problems { print ${problem.message} ${problem is ProcessError.Spawn {..}} }
+        \\match last(problems) {
+        \\  Ok(count) => { print ${count} }
+        \\  Err(problem) => { print ${problem is Lost.Gone {..}} }
+        \\}
+        \\
+    , .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
 test "grouping that does not change the parse is accepted in a script and its modules" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -29069,6 +29091,43 @@ test "reading a streamed command can fail with any Error" {
             try testing.expectEqualStrings("`?` requires the `error` effect", r.diagnostics[0].message);
         },
     }
+}
+
+test "a confined command reaches only its declared paths" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    switch (@import("sys").linux.landlock.probe()) {
+        .abi => |abi| if (abi < 6) return error.SkipZigTest,
+        .errno => return error.SkipZigTest,
+    }
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena, try std.mem.replaceOwned(u8, arena,
+        \\let system = [dir for dir in [p"/bin", p"/usr", p"/lib", p"/lib64"] if dir.exists()?]
+        \\p"DIR/in".mkdir()
+        \\p"DIR/out".mkdir()
+        \\p"DIR/in/file".write("declared\n")
+        \\p"DIR/secret".write("secret\n")
+        \\let held = fs.open_root(p"DIR/in")?
+        \\let read: List[Union[Path, FsRoot]] = [@system, held]
+        \\let script = "exec >out/log; cat in/file; cat secret 2>/dev/null || echo no secret; (echo x >in/new) 2>/dev/null || echo read only; echo made >out/new; exit 4"
+        \\let ran = linux.run_confined(process.command_argv("/bin/sh", ["sh", "-c", script], p"DIR"), read:, write: [p"DIR/out", p"/dev/null"])?
+        \\print ${ran.exit_code()?} ${p"DIR/out/new".read_text()?.trim()} ${p"DIR/out/log".read_text()?.lines().join(",")}
+        \\match linux.run_confined(process.command_argv("true", ["true"]), read: [p"DIR/missing"]) {
+        \\  Ok(_) => print "ran"
+        \\  Err(problem) => print ${problem is ProcessError.Spawn {..}} ${problem.errno ?? 0}
+        \\}
+        \\let alias: Any = held
+        \\alias.require(FsRoot)?.close()
+        \\print ${linux.run_confined(process.command_argv("true", ["true"]), read: [held]) is Err(ProcessError.Spawn {..})}
+        \\
+    , "DIR", root), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("4 made declared,no secret,read only\ntrue 2\ntrue\n", ran.stdout);
 }
 
 test "SIGCHLD cannot become ignored while a streamed command runs" {

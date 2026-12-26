@@ -134,7 +134,7 @@ const process_error_variants = [_]struct { name: []const u8, facets: []const []c
     .{ .name = "InvalidUtf8", .facets = &.{"InvalidData"}, .kinds = &.{"invalid-utf8"} },
     .{ .name = "PipelineFailure", .facets = &.{"ProcessFailure"}, .kinds = &.{"pipeline-failure"} },
     .{ .name = "ExecFailure", .facets = &.{"ProcessFailure"}, .kinds = &.{ "exec-failure", "exec-format" } },
-    .{ .name = "Spawn", .facets = &.{"ProcessFailure"}, .kinds = &.{ "spawn", "credentials" } },
+    .{ .name = "Spawn", .facets = &.{"ProcessFailure"}, .kinds = &.{ "spawn", "credentials" , "confinement"} },
     .{ .name = "Io", .facets = &.{"HostIo"}, .kinds = &.{"io"} },
     .{ .name = "Redirection", .facets = &.{"HostIo"}, .kinds = &.{"redirection"} },
     .{ .name = "InvalidTarget", .facets = &.{"InvalidData"}, .kinds = &.{ "nul-target", "empty-command" } },
@@ -932,7 +932,7 @@ fn ViewFor(comptime Descriptor: type) type {
                 .list, .nonempty => |t| {
                     if (!earlier(t, i)) return "a list of an invalid item type";
                     switch (self.desc(t)) {
-                        .callable, .list, .nonempty => {},
+                        .callable, .list, .nonempty, .failure => {},
                         else => if (self.isOpaqueReference(t)) return "a list of an invalid item type",
                     }
                 },

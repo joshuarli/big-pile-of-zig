@@ -16485,6 +16485,73 @@ const Machine = struct {
         return .{ .record = try self.newRecord(fields, values[0..texts.len]) };
     }
 
+    /// `linux.run_confined`: runs a command in a Landlock domain that allows the
+    /// listed paths. The rules are made here; the child enters them before exec.
+    fn runConfined(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const kind = "confinement";
+        for (1..3) |index| {
+            const list = args.get(index) orelse continue;
+            for (list.list.items.items) |item| {
+                if (item == .fs_root and item.fs_root.root == null) return self.processErrorValue("root handle is not active", kind, span);
+            }
+        }
+        if (comptime builtin.os.tag != .linux) return self.processErrorValue("confinement is only available on Linux", "unsupported-platform", span);
+        const landlock = @import("sys").linux.landlock;
+        const refusal: ?[]const u8 = switch (landlock.probe()) {
+            .abi => |abi| if (abi >= landlock.required_abi) null else try std.fmt.allocPrint(scratch, "confinement requires Landlock ABI {d}, the kernel provides ABI {d}", .{ landlock.required_abi, abi }),
+            .errno => |code| switch (code) {
+                .NOSYS => "confinement requires Landlock, which this kernel does not provide",
+                .OPNOTSUPP => "confinement requires Landlock, which is disabled on this kernel",
+                else => try std.fmt.allocPrint(scratch, "cannot probe Landlock: {s}", .{try osErrorMessage(scratch, code)}),
+            },
+        };
+        if (refusal) |message| return self.processErrorValue(message, kind, span);
+        var ruleset: std.Io.File = switch (landlock.createRuleset(landlock.ruleset(args.flag(3, false)))) {
+            .fd => |fd| .{ .handle = fd, .flags = .{ .nonblocking = false } },
+            .errno => |code| return self.confinementFailure(scratch, "cannot create a Landlock ruleset", code, span),
+        };
+        defer ruleset.close(self.host.io);
+        if (ruleset.handle < 3) {
+            // The child gives 0 to 2 their new files before it enters the ruleset.
+            const moved = std.c.fcntl(ruleset.handle, std.c.F.DUPFD_CLOEXEC, @as(c_int, 3));
+            if (moved < 0) return self.processErrorValue("cannot keep the Landlock ruleset open", kind, span);
+            ruleset.close(self.host.io);
+            ruleset.handle = moved;
+        }
+        for ([_]u64{ landlock.access_fs.read, landlock.access_fs.all }, 1..) |access, index| {
+            const list = args.get(index) orelse continue;
+            for (list.list.items.items) |item| {
+                if (item == .fs_root) {
+                    const code = landlock.allowBeneath(ruleset.handle, item.fs_root.root.?.fd, access);
+                    if (code == .SUCCESS) continue;
+                    return self.confinementFailure(scratch, "cannot confine to held FsRoot", code, span);
+                }
+                const path = try self.hostPath(scratch, item.path.bytes);
+                const linux = std.os.linux;
+                const opened = linux.open(try scratch.dupeSentinel(u8, path, 0), .{ .PATH = true, .CLOEXEC = true }, 0);
+                var code = linux.errno(opened);
+                if (code == .SUCCESS) {
+                    code = landlock.allowBeneath(ruleset.handle, @intCast(opened), access);
+                    _ = linux.close(@intCast(opened));
+                }
+                if (code != .SUCCESS) return self.confinementFailure(scratch, try std.fmt.allocPrint(scratch, "cannot confine to {s}", .{path}), code, span);
+            }
+        }
+        var local = [_]Slot{ .none, args.get(0).? };
+        try self.endCommandWait(self.commandPlan(&local, .{ .op = .process_run, .a = 0, .b = 1, .span = span }, 1, .{ .confinement = ruleset }));
+        if (local[0] != .result_fail or local[0].result_fail.typed != null) return local[0];
+        defer self.release(local[0]);
+        const failure = local[0].result_fail;
+        return self.processErrorValue((try failure.detail.display(scratch)).bytes, failure.kindName(), span);
+    }
+
+    fn confinementFailure(self: *Machine, scratch: std.mem.Allocator, what: []const u8, code: std.posix.E, span: u32) Error!Slot {
+        const failure = try self.processErrorValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ what, try osErrorMessage(scratch, code) }), "confinement", span);
+        self.setHostFailureErrno(failure.result_fail, @intFromEnum(code));
+        if (failure.result_fail.typed) |typed| typed.process_errno = @intFromEnum(code);
+        return failure;
+    }
+
     fn runInNamespaces(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
         const invalid = "invalid-argument";
         var unshare_mnt = false;
@@ -19324,17 +19391,7 @@ const Machine = struct {
                 return self.linuxSample(scratch, args, result_type, span);
             },
             .linux_run_in_namespaces => return self.runInNamespaces(scratch, args, span),
-            .linux_run_confined => {
-                for (1..3) |index| {
-                    const list = args.get(index) orelse continue;
-                    for (list.list.items.items) |item| {
-                        if (item == .fs_root and item.fs_root.root == null)
-                            return self.processErrorValue("root handle is not active", "confinement", span);
-                    }
-                }
-                if (comptime builtin.os.tag == .linux) return self.linuxUnavailable(call, "", "unsupported-platform", span);
-                return self.processErrorValue("confinement is only available on Linux", "unsupported-platform", span);
-            },
+            .linux_run_confined => return self.runConfined(scratch, args, span),
             .hash_md5, .hash_sha1, .hash_sha256, .hash_sha512, .bytes_md5, .bytes_sha1, .bytes_sha256, .bytes_sha512 => {
                 const algorithm: digest_lib.hash.Algorithm = switch (call) {
                     .hash_md5, .bytes_md5 => .md5,
@@ -32436,6 +32493,8 @@ const Machine = struct {
         quiet: bool = false,
         /// The lifetime of a `process.spawn_duplex` child.
         duplex: ?u64 = null,
+        /// The Landlock ruleset of `linux.run_confined`.
+        confinement: ?std.Io.File = null,
         capture: ?struct { limit: usize, address_space: ?u64, result_type: ir.Type } = null,
     };
 
@@ -32590,6 +32649,7 @@ const Machine = struct {
             .address_space = if (use.capture) |capture| capture.address_space else null,
             .credentials = try planCredentials(scratch.allocator(), values),
             .refusal = &refusal,
+            .landlock_ruleset = use.confinement,
         };
         if (background) |result_type| {
             const text = try self.ownStr(try lossyUtf8(self.heap, target));
@@ -32688,10 +32748,11 @@ const Machine = struct {
         defer relay.finishGroup(child.status);
         var result = child.exchange(self.host.gpa, self.host.io, if (values[4] == .bytes) values[4].bytes.bytes else "", .{
             .timeout = timeout,
+            // What the command leaves running may hold a test's pipes.
+            .end = if (capture_test_output or use.capture != null) .child_exit else .end_of_file,
             .checkpoint = relay.checkpoint(),
             .max_bytes = if (use.capture) |capture| capture.limit else (process.CollectOptions{}).max_bytes,
             .enforcement = if (use.capture != null) .kill_on_overflow else .report,
-            .end = if (use.capture != null) .child_exit else .end_of_file,
         }) catch |err| {
             if (err == error.Interrupted) {
                 try self.saveInterruptedCommand(child, &.{}, clock, inst.span);

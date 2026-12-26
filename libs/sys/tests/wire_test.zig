@@ -218,5 +218,8 @@ test "confinement plans admit only declared absolute paths" {
     try testing.expectError(error.RelativePath, sys.confinement.validate(.{ .read = &.{"bin"}, .write = &.{} }));
     try testing.expectError(error.DuplicatePath, sys.confinement.validate(.{ .read = &.{"/bin"}, .write = &.{"/bin"} }));
     const spec = sys.confinement.ruleset(.{ .read = &.{"/bin"}, .write = &.{"/tmp"}, .tcp = true });
-    try testing.expect(spec.handled_access_net != 0);
+    try testing.expectEqual(@as(u64, 0), spec.handled_access_net);
+    try testing.expectEqual(@as(u64, 3), sys.confinement.ruleset(.{ .read = &.{}, .write = &.{} }).handled_access_net);
+    try testing.expectEqual(@as(u64, 0xffff), spec.handled_access_fs);
+    try testing.expectEqual(@as(u64, 3), spec.scoped);
 }
