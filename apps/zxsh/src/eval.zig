@@ -1099,8 +1099,9 @@ const FsLock = struct {
     shared: bool,
 };
 
-/// How many waits for a lock a stop signal ends now.
-var lock_waits: std.atomic.Value(u32) = .init(0);
+/// An open regular file, which `Machine.files` holds the descriptor of.
+const FsFile = struct { owner: u64, id: u64 };
+
 var next_lock_owner: std.atomic.Value(u64) = .init(1);
 
 const Database = struct {
@@ -1965,6 +1966,7 @@ fn errorNesting(value: Slot) u8 {
     switch (value) {
         .typed_error => |typed| return typed.nesting + 1,
         .result_fail => |failure| {
+    fs_file: FsFile,
             const inner = if (failure.typed) |typed| typed.nesting else if (failure.typed_payload) |payload| errorNesting(payload) else 0;
             return inner + 1;
         },
@@ -2140,7 +2142,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .fs_root => "FsRoot", .fs_lock => "FsLock", .fs_file => "FsFile", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -3802,6 +3804,9 @@ const Machine = struct {
             .tag => |tag| if (tag.payload) |payload| { payload.refs += 1; },
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
+        var files = self.files.valueIterator();
+        while (files.next()) |fd| _ = std.c.close(fd.*);
+        self.files.deinit(self.heap);
             .ssh_session => |session| _ = session.refs.fetchAdd(1, .monotonic),
             .net_job => |job| job.refs += 1,
             .tcp_listener, .tcp_connection, .udp_socket => |socket| socket.refs += 1,
@@ -3814,7 +3819,7 @@ const Machine = struct {
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
-            .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
+            .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle, .fs_file => {},
             .process_status => |status| if (status.segments.record()) |record| { record.refs += 1; },
         }
         return v;
@@ -3873,7 +3878,7 @@ const Machine = struct {
                 },
                 .net_job => |job| self.dropNetJob(job),
                 // The block's `defer`s may still use these.
-                .fs_lock, .fs_root, .tcp_listener, .tcp_connection, .udp_socket => {
+                .fs_lock, .fs_file, .fs_root, .tcp_listener, .tcp_connection, .udp_socket => {
                     link = &node.next;
                     continue;
                 },
@@ -3926,6 +3931,7 @@ const Machine = struct {
 
     fn forgetResource(self: *Machine, value: Slot) void {
         var machine: ?*Machine = self;
+            .fs_file => |file| owned == .fs_file and std.meta.eql(file, owned.fs_file),
         while (machine) |owner| : (machine = owner.inline_caller)
             if (takeOwnedResource(owner.cleanups.items, value)) |node| return owner.discardHost(node);
     }
@@ -3944,7 +3950,7 @@ const Machine = struct {
         var current = value;
         while (true) {
             const children: []const Slot, const identity: usize = switch (current) {
-                .fs_lock, .fs_root, .process_handle, .stream, .net_job, .tcp_listener, .tcp_connection, .udp_socket => leaf: {
+                .fs_lock, .fs_file, .fs_root, .process_handle, .stream, .net_job, .tcp_listener, .tcp_connection, .udp_socket => leaf: {
                     if (current == .stream and current.stream.source == .producer) break :leaf .{ current.stream.source.producer.slots, @intFromPtr(current.stream) };
                     if (takeOwnedResource(sources, current)) |node| {
                         node.next = destination.hosts;
@@ -4068,6 +4074,9 @@ const Machine = struct {
             switch (stream.source) {
                 .producer => |*producer| {
                     for (producer.cleanups.items) |cleanup| switch (cleanup) {
+                        .fs_file => |file| if (self.evaluator().files.fetchRemove(file.id)) |entry| {
+                            _ = std.c.close(entry.value);
+                        },
                         .stream, .suspended_stream, .saved_producer => |child| enqueueReleasedStream(&pending, child),
                         .environment => |saved| {
                             if (saved.previous) |*map| map.deinit();
@@ -4281,7 +4290,7 @@ const Machine = struct {
                     self.heap.destroy(failure);
                 }
             },
-            .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => {},
+            .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle, .fs_file => {},
             .process_status => |status| if (status.segments.record()) |record| {
                 record.refs -= 1;
                 if (record.refs == 0) {
@@ -4892,7 +4901,7 @@ const Machine = struct {
 
     fn transferSlot(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
         return switch (value) {
-            .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle => value,
+            .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle, .fs_file => value,
             .process_status => |status| if (status.segments.record()) |record| blk: {
                 const segments = if (record.segments) |list| (try self.transferSlot(.{ .list = list }, span)).list else null;
                 errdefer if (segments) |list| self.release(.{ .list = list });
@@ -8376,6 +8385,7 @@ const Machine = struct {
         var temporary: std.heap.ArenaAllocator = .init(self.heap);
         defer temporary.deinit();
         const detail = (try failure.detail.display(temporary.allocator())).bytes;
+            .fs_file => |file| self.closeFile(file, true, span),
         const contextual = try self.contextMessageAlloc(temporary.allocator(), detail, base);
         if (contextual.ptr == detail.ptr) return;
         switch (failure.detail) {
@@ -9513,6 +9523,157 @@ const Machine = struct {
                     else => "other",
                 },
             };
+    const inactive_file = "file handle is not active";
+
+    /// `fs.open_file`: the handle keeps the file that the path named, whatever
+    /// happens to the path later.
+    fn openFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "fs-file";
+        const create = args.flag(2, false);
+        const exclusive = args.flag(3, false);
+        if (exclusive and !create) return self.failureValue("exclusive requires create", kind, span);
+        const path = try self.hostPath(scratch, args.path(0));
+        const not_regular = "open_file requires a regular file";
+        const fd = switch (hostOpen(path, .{
+            .ACCMODE = if (args.flag(1, true)) .RDWR else .RDONLY,
+            .CREAT = create,
+            .EXCL = exclusive,
+            .NOFOLLOW = true,
+            .NONBLOCK = true,
+            .CLOEXEC = true,
+        }, 0o666)) {
+            .fd => |fd| fd,
+            .errno => |code| {
+                if (code == .ISDIR) return self.failureValue(not_regular, kind, span);
+                if (code == .LOOP or code == .NOTDIR) {
+                    const leaf = hostStat(std.posix.AT.FDCWD, path, false);
+                    if (leaf == .stat and leaf.stat.mode & std.posix.S.IFMT == std.posix.S.IFLNK)
+                        return self.hostFailure(kind, "file path is a symlink", .LOOP, span);
+                }
+                return self.hostFailure(kind, null, code, span);
+            },
+        };
+        var owned = true;
+        defer if (owned) { _ = std.c.close(fd); };
+        switch (hostStat(fd, null, false)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return self.failureValue(not_regular, kind, span),
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        }
+        const owner = self.evaluator();
+        if (owner.lock_owner == 0) owner.lock_owner = next_lock_owner.fetchAdd(1, .monotonic);
+        owner.next_lock += 1;
+        const file: FsFile = .{ .owner = owner.lock_owner, .id = owner.next_lock };
+        const result = try self.successValue(.{ .fs_file = file });
+        errdefer self.release(result);
+        try owner.files.ensureUnusedCapacity(owner.heap, 1);
+        try self.ownHost(.{ .fs_file = file });
+        owner.files.putAssumeCapacity(file.id, fd);
+        owned = false;
+        return result;
+    }
+
+    fn closeFile(self: *Machine, file: FsFile, if_open: bool, span: u32) Error!Slot {
+        const owner = self.evaluator();
+        const entry = (if (file.owner == owner.lock_owner) owner.files.fetchRemove(file.id) else null) orelse return if (if_open and file.owner == owner.lock_owner)
+            .{ .result_ok = null }
+        else
+            self.failureValue(inactive_file, "fs-file", span);
+        self.forgetResource(.{ .fs_file = file });
+        return self.hostUnit(std.posix.errno(std.c.close(entry.value)), "fs-file", null, span);
+    }
+
+    /// The operations of an open `FsFile`. They use its descriptor alone.
+    fn fileCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "fs-file";
+        const file = args.get(0).?.fs_file;
+        if (call == .file_close) return self.closeFile(file, false, span);
+        const owner = self.evaluator();
+        const fd = (if (file.owner == owner.lock_owner) owner.files.get(file.id) else null) orelse
+            return self.failureValue(inactive_file, kind, span);
+        for (call.signature().params, @intFromBool(call.signature().owner != .module)..) |param, index| {
+            if (param.arg != .uint or args.int(index) >= 0) continue;
+            var buffer: [48]u8 = undefined;
+            return self.failureValue(std.fmt.bufPrint(&buffer, "{s} must not be negative", .{param.name}) catch unreachable, kind, span);
+        }
+        const beyond_range = "offset and length exceed the file offset range";
+        switch (call) {
+            .fs_set_range, .fs_range_blocked => {
+                const mode: host_api.RangeMode = @enumFromInt(args.get(3).?.tag.ordinal);
+                const query = call == .fs_range_blocked;
+                if (query and mode == .Unlocked) return self.successValue(.{ .boolean = false });
+                if (comptime builtin.os.tag != .linux and builtin.os.tag != .macos)
+                    return self.failureValue("range locks are not supported on this platform", kind, span);
+                var request = std.mem.zeroes(std.c.Flock);
+                request.type = switch (mode) {
+                    .Shared => std.c.F.RDLCK,
+                    .Exclusive => std.c.F.WRLCK,
+                    .Unlocked => std.c.F.UNLCK,
+                };
+                request.whence = std.c.SEEK.SET;
+                request.start = args.int(1);
+                request.len = args.int(2);
+                const code = std.posix.errno(std.c.fcntl(fd, if (query) ofd_getlk else ofd_setlk, &request));
+                if (code != .SUCCESS) {
+                    const failure = try self.hostFailure(kind, null, code, span);
+                    if (!query and (code == .AGAIN or code == .ACCES)) failure.result_fail.facets.insert(.would_block);
+                    return failure;
+                }
+                return self.successValue(if (query) .{ .boolean = request.type != std.c.F.UNLCK } else .unit);
+            },
+            .file_read_at => {
+                const offset = args.int(1);
+                const length: u64 = @intCast(args.int(2));
+                var output: std.ArrayList(u8) = .empty;
+                defer output.deinit(self.heap);
+                while (output.items.len < length) {
+                    const position = std.math.add(i64, offset, @intCast(output.items.len)) catch return self.failureValue(beyond_range, kind, span);
+                    const buffer = try output.addManyAsSlice(self.heap, @intCast(@min(length - output.items.len, 64 * 1024)));
+                    const count = std.c.pread(fd, buffer.ptr, buffer.len, position);
+                    output.items.len -= buffer.len;
+                    const code = std.posix.errno(count);
+                    if (code == .INTR) continue;
+                    if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                    if (count == 0) break;
+                    output.items.len += @intCast(count);
+                }
+                return self.successValue(.{ .bytes = (try self.ownStr(try output.toOwnedSlice(self.heap))).str });
+            },
+            .file_write_at => {
+                const data = switch (args.get(2).?) {
+                    .str => |text| text.bytes,
+                    .bytes => |bytes| bytes.bytes,
+                    else => unreachable,
+                };
+                _ = std.math.add(i64, args.int(1), @intCast(data.len)) catch return self.failureValue(beyond_range, kind, span);
+                return self.hostUnit(pwriteAll(fd, data, args.int(1)) orelse .SUCCESS, kind, null, span);
+            },
+            .file_size, .file_identity => return switch (hostStat(fd, null, false)) {
+                .errno => |code| self.hostFailure(kind, null, code, span),
+                .stat => |stat| if (call == .file_size)
+                    self.successValue(.{ .int = @intCast(stat.size) })
+                else
+                    self.rootObservationRecord(result_type, &.{ .{ .int = stat.dev }, .{ .int = stat.ino } }),
+            },
+            .file_sync => return self.hostUnit(syncDurable(fd, durabilityOf(args.get(1))), kind, null, span),
+            .file_resize, .file_sync_data => while (true) {
+                const code = std.posix.errno(if (call == .file_resize)
+                    std.c.ftruncate(fd, args.int(1))
+                else if (builtin.os.tag == .macos)
+                    std.c.fcntl(fd, std.c.F.BARRIERFSYNC)
+                else
+                    std.c.fdatasync(fd));
+                if (code == .INTR) continue;
+                return self.hostUnit(code, kind, null, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    /// Locks of an open file description, which closing another descriptor of
+    /// the same file does not drop.
+    const ofd_setlk = if (builtin.os.tag == .macos) 90 else 37;
+    const ofd_getlk = if (builtin.os.tag == .macos) 92 else 36;
+
         }
     };
 
@@ -17125,6 +17286,8 @@ const Machine = struct {
                 if (fd < 0) return self.hostFailure("fs-fsync", null, std.posix.errno(fd), span);
                 defer _ = std.c.close(fd);
                 return self.hostUnit(syncDurable(fd, durabilityOf(args.get(1))), "fs-fsync", null, span);
+            .fs_open_file => return self.openFile(scratch, args, span),
+            .fs_set_range, .fs_range_blocked, .file_close, .file_read_at, .file_write_at, .file_size, .file_identity, .file_resize, .file_sync, .file_sync_data => return self.fileCall(call, args, result_type, span),
             },
             .fs_sync => {
                 std.c.sync();
@@ -26756,7 +26919,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .fs_file, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                     if (self.host.trace != null and inst.span != ir.none) try self.traceReturned();
@@ -29055,6 +29218,7 @@ const Machine = struct {
         if (view.desc(wanted) == .bounded) return lexicalAtom(view, view.integerBase(wanted), text);
         if (view.desc(wanted) == .optional) {
             if (text.len == 0) return .none;
+            .fs_file => v == .fs_file,
             return lexicalAtom(view, view.desc(wanted).optional, text);
         }
         switch (wanted) {
@@ -33308,7 +33472,7 @@ const DebugStyle = enum { debug, assertion };
 fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize, style: DebugStyle) std.Io.Writer.Error!void {
     if (depth == debug_depth_limit) return w.writeAll(slotTypeName(v));
     switch (v) {
-        .typed_error, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
+        .typed_error, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .fs_file, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .digest => try w.writeAll("Digest"),
@@ -33921,6 +34085,7 @@ fn parseDecimalDigits(text: []const u8) std.fmt.ParseIntError!i64 {
     if (text.len == 0 or (text.len > 1 and text[0] == '0')) return error.InvalidCharacter;
     return parseUnsignedDecimal(text);
 }
+        .fs_file => |file| std.meta.eql(file, b.fs_file),
 
 fn allocNumberError(allocator: std.mem.Allocator, kind: ResultFailureKind, text: []const u8) error{OutOfMemory}![]u8 {
     return std.fmt.allocPrint(allocator, "invalid {s} `{s}`", .{ if (kind == .parse_int) "integer" else "unsigned integer", text });

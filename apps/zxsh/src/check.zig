@@ -5910,7 +5910,7 @@ const Checker = struct {
     /// one with other field defaults, as pinned XSH's `keeps_schemas_of`
     /// refuses although the record types are the same.
     fn simpleType(name: []const u8) ?Type {
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "UdpSocket", .udp_socket }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "FsFile", .fs_file }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "UdpSocket", .udp_socket }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
         for (simple) |entry| if (std.mem.eql(u8, name, entry[0])) return entry[1];
         return null;
     }
@@ -10696,13 +10696,13 @@ const Checker = struct {
         for (scope.bindings) |*binding| {
             const ty = try self.checkExpr(binding.value);
             switch (ty) {
-                .fs_root, .fs_lock => try self.requireEffect(.fs, stmt.span, "a `with` resource scope requires the `fs` effect"),
+                .fs_root, .fs_lock, .fs_file => try self.requireEffect(.fs, stmt.span, "a `with` resource scope requires the `fs` effect"),
                 .sqlite_db => {},
                 .ssh_session => try self.requireEffect(.fs, stmt.span, "`with` requires the `fs` effect"),
                 .tcp_listener, .tcp_connection, .udp_socket => try self.requireEffect(.net, stmt.span, "`with` requires the `net` effect"),
                 .poison => return .poison,
                 else => {
-                    const message = try self.diags.fmt("`with` without `else` binds a resource it releases when the block ends, and `{s}` is not one; the resource types are `FsRoot` and `FsLock` and `SshSession` and `SqliteDb`", .{try self.typeName(ty)});
+                    const message = try self.diags.fmt("`with` without `else` binds a resource it releases when the block ends, and `{s}` is not one; the resource types are `FsRoot` and `FsLock` and `FsFile` and `SshSession` and `SqliteDb` and `TcpListener` and `TcpConnection` and `UdpSocket` and `HttpStream` and `Http2Connection`", .{try self.typeName(ty)});
                     const item: Type = switch (self.facts.table.desc(ty)) {
                         .result => |success| success,
                         .typed_result => |result| result.item,
@@ -10714,7 +10714,7 @@ const Checker = struct {
                         .span = binding.value.span,
                         .label = message,
                         .note = switch (item) {
-                            .fs_root, .fs_lock, .sqlite_db, .ssh_session => "propagate the `Result` with `?` to bind its value",
+                            .fs_root, .fs_lock, .fs_file, .sqlite_db, .ssh_session, .tcp_listener, .tcp_connection, .udp_socket => "propagate the `Result` with `?` to bind its value",
                             else => "to group fallible bindings under one handler, write `with ... { ... } else { ... }`",
                         },
                     });
@@ -18004,6 +18004,7 @@ const Checker = struct {
     }
 
     fn opaqueRecordLiteralMessage(expected: Type) ?[]const u8 {
+            .fs_file => "`FsFile` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `fs.open_file`",
         return switch (expected) {
             .process_status => "`Status` is a runtime-only type and cannot be constructed with a record literal; obtain it from `process.run`, `run.status`, or similar",
             .fs_root => "`FsRoot` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from a filesystem root factory",
@@ -19715,6 +19716,7 @@ const Checker = struct {
             if (tcpMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
+            if (receiver == .fs_file) return self.fileMethod(e, m);
             if (pathHostMethod(receiver, m)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .digest) return self.digestMethod(e, m);
@@ -20308,6 +20310,7 @@ const Checker = struct {
                     self.facts.builtins[e.id] = builtin;
                     return if (propagated) .int else self.facts.table.result(self.arena, .int);
                 }
+        if (receiver == .fs_file) return self.fileMethod(e, m);
             }
         }
         if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
@@ -21933,6 +21936,12 @@ const Checker = struct {
 
     fn digestMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
         if (host.find(.digest_method, "Digest", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+    fn fileMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        if (host.find(.file_method, "FsFile", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on FsFile", .{m.name}), e.span, try self.diags.fmt("`{s}` is not defined for FsFile", .{m.name}));
+        return .poison;
+    }
+
         try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on Digest", .{m.name}), e.span, try self.diags.fmt("`{s}` is not defined for Digest", .{m.name}));
         return .poison;
     }
@@ -34475,7 +34484,7 @@ fn builtinOrStandardRecordTypeName(name: []const u8) bool {
         "Unit",                   "Any",                      "Null",                         "Bool",                  "Int",                   "UInt",                "Float",                "Duration",
         "Str",                    "Bytes",                    "Digest",                       "Regex",                 "Path",                  "Map",                 "Module",               "Record",
         "Status",                 "EnvPathList",              "ProcessError",                 "Pure",                  "Proc",                  "Command",             "ProcessHandle",        "NetJob",
-        "FsRoot",                 "FsLock",                   "SshSession",                   "RelPath",               "SqliteDb",              "ArchiveEntry",        "DiffResult",           "DnsHost",
+        "FsRoot",                 "FsLock",                   "FsFile",                   "SshSession",                   "RelPath",               "SqliteDb",              "ArchiveEntry",        "DiffResult",           "DnsHost",
         "DnsLookup",              "ElfDynamicTag",            "ElfInfo",                      "EnvEntry",              "EnvRawEntry",           "EnvPathEntry",        "FsCopyFileResult",     "FsCopyTreeResult",
         "FsDataRange",            "FsEntry",                  "FsFilesystemStats",            "FsRootFilesystemStats", "FsStat",                "FsStatvfs",           "FsMount",              "FsRemoveManifestResult",
         "FsRootChildrenResult",   "FsRootReadResult",         "FsRootRegularRead",            "FsRootReadlinkResult",  "Group",                 "LinuxBlockDevice",    "LinuxDiskUsage",       "LinuxFileAttrs",

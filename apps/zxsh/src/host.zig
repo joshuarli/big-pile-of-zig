@@ -17,6 +17,17 @@ pub const Call = enum(u32) {
     fs_stat,
     fs_lock,
     fs_unlock,
+    fs_open_file,
+    fs_set_range,
+    fs_range_blocked,
+    file_close,
+    file_read_at,
+    file_write_at,
+    file_size,
+    file_identity,
+    file_resize,
+    file_sync,
+    file_sync_data,
     fs_rewrite_locked,
     fs_tempdir,
     root_close,
@@ -647,6 +658,7 @@ pub const Arg = enum {
     fs_root,
     fs_lock,
     text_or_bytes,
+    fs_file,
     storage_data,
     confinement_list,
     duration,
@@ -659,6 +671,7 @@ pub const Arg = enum {
     byte_stream,
     fs_durability,
     net_shutdown,
+    fs_range_mode,
     archive_format,
     path_list,
     uint,
@@ -691,6 +704,7 @@ pub const Arg = enum {
         return switch (arg) {
             .fs_durability => fs_durability,
             .net_shutdown => net_shutdown,
+            .fs_range_mode => fs_range_mode,
             .archive_format => archive_format,
             .archive_compression => archive_compression,
             .archive_collision => archive_collision,
@@ -716,6 +730,7 @@ pub const Arg = enum {
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
             .process_status => .process_status,
+            .fs_file => .fs_file,
             .duration => .duration,
             .ssh_session => .ssh_session,
             .any => .any,
@@ -723,7 +738,7 @@ pub const Arg = enum {
             .tcp_listener => .tcp_listener,
             .tcp_connection => .tcp_connection,
             .udp_socket => .udp_socket,
-            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .byte_stream, .fs_durability, .net_shutdown, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
+            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .byte_stream, .fs_durability, .fs_range_mode, .net_shutdown, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
             .uint => .uint,
             .digest => .digest,
             .json_value => .any,
@@ -744,6 +759,7 @@ pub const Arg = enum {
             .archive_collision => archive_codec.collisionType(table, arena),
             .fs_durability => table.enumeration(arena, std.math.maxInt(u32), fs_durability.name, fs_durability.variants, null),
             .net_shutdown => table.enumeration(arena, std.math.maxInt(u32), net_shutdown.name, net_shutdown.variants, null),
+            .fs_range_mode => table.enumeration(arena, std.math.maxInt(u32), fs_range_mode.name, fs_range_mode.variants, null),
             .archive_format => archive_codec.formatType(table, arena),
             .archive_links => archive_extract.policyType(table, arena, archive_extract.Links),
             .archive_special => archive_extract.policyType(table, arena, archive_extract.Special),
@@ -795,7 +811,7 @@ pub const Arg = enum {
             .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
             .uint => ty == .uint or ty == .int,
             .int => ty == .int or ty == .uint,
-            .fs_durability, .net_shutdown, .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => {
+            .fs_durability, .fs_range_mode, .net_shutdown, .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => {
                 const expected = arg.enumeration().?;
                 return types.matchesHostEnum(desc, expected.name, expected.variants);
             },
@@ -838,6 +854,8 @@ pub const Enumeration = struct { name: []const u8, variants: []const []const u8 
 pub const Durability = enum { Barrier, Full };
 pub const fs_durability: Enumeration = .{ .name = "fs.Durability", .variants = std.meta.fieldNames(Durability) };
 pub const net_shutdown: Enumeration = .{ .name = "net.Shutdown", .variants = std.meta.fieldNames(host_net.Shutdown) };
+pub const RangeMode = enum { Shared, Exclusive, Unlocked };
+pub const fs_range_mode: Enumeration = .{ .name = "fs.RangeMode", .variants = std.meta.fieldNames(RangeMode) };
 pub const archive_format: Enumeration = .{ .name = archive_codec.format_name, .variants = &archive_codec.format_variants };
 pub const archive_compression: Enumeration = .{ .name = archive_codec.compression_name, .variants = std.meta.fieldNames(archive_codec.Compression) };
 pub const archive_collision: Enumeration = .{ .name = archive_codec.collision_name, .variants = std.meta.fieldNames(archive_codec.Collision) };
@@ -848,7 +866,7 @@ pub const archive_ownership: Enumeration = .{ .name = archive_extract.ownership_
 
 /// The enum a type annotation `module.Name` names.
 pub fn namedEnumeration(module: []const u8, name: []const u8) ?Enumeration {
-    for ([_]Enumeration{ fs_durability, net_shutdown, archive_format, archive_compression, archive_collision, archive_links, archive_special, archive_modes, archive_ownership }) |candidate| {
+    for ([_]Enumeration{ fs_durability, fs_range_mode, net_shutdown, archive_format, archive_compression, archive_collision, archive_links, archive_special, archive_modes, archive_ownership }) |candidate| {
         const dot = std.mem.indexOfScalar(u8, candidate.name, '.').?;
         if (std.mem.eql(u8, candidate.name[0..dot], module) and std.mem.eql(u8, candidate.name[dot + 1 ..], name)) return candidate;
     }
@@ -865,7 +883,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, byte_stream, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, udp_socket, udp_received, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_list, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, syntax_snapshot, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, command, measured_command, str_list, bytes_list, byte_stream, fs_root, fs_lock, fs_file, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, udp_socket, udp_received, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_list, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, syntax_snapshot, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -892,6 +910,7 @@ pub const Owner = enum {
             .root_method => .fs_root,
             .regex_method => .regex,
             .bytes_method => .bytes,
+            .file_method => .fs_file,
             .float_method => .float,
             .str_method => .str,
             .status_method => .process_status,
@@ -993,6 +1012,42 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .fs_lock_identity = .{ .owner = .module, .module = "fs", .name = "lock_identity", .output = .file_identity, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "lock", .arg = .fs_lock }} },
     .fs_rewrite_locked = .{ .owner = .module, .module = "fs", .name = "rewrite_locked", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "lock", .arg = .fs_lock },
+    .fs_open_file = .{ .owner = .module, .module = "fs", .name = "open_file", .output = .fs_file, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "writable", .arg = .bool, .optional = true },
+        .{ .name = "create", .arg = .bool, .optional = true },
+        .{ .name = "exclusive", .arg = .bool, .optional = true },
+    } },
+    .fs_set_range = .{ .owner = .module, .module = "fs", .name = "set_range", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "file", .arg = .fs_file },
+        .{ .name = "offset", .arg = .uint },
+        .{ .name = "length", .arg = .uint },
+        .{ .name = "mode", .arg = .fs_range_mode },
+    } },
+    .fs_range_blocked = .{ .owner = .module, .module = "fs", .name = "range_blocked", .output = .bool, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "file", .arg = .fs_file },
+        .{ .name = "offset", .arg = .uint },
+        .{ .name = "length", .arg = .uint },
+        .{ .name = "mode", .arg = .fs_range_mode },
+    } },
+    .file_close = .{ .owner = .file_method, .module = "FsFile", .name = "close", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
+    .file_read_at = .{ .owner = .file_method, .module = "FsFile", .name = "read_at", .output = .bytes, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "offset", .arg = .uint },
+        .{ .name = "length", .arg = .uint },
+    } },
+    .file_write_at = .{ .owner = .file_method, .module = "FsFile", .name = "write_at", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "offset", .arg = .uint },
+        .{ .name = "data", .arg = .text_or_bytes },
+    } },
+    .file_size = .{ .owner = .file_method, .module = "FsFile", .name = "size", .output = .int, .effects = fs, .worker_supported = true, .params = &.{} },
+    .file_identity = .{ .owner = .file_method, .module = "FsFile", .name = "identity", .output = .file_identity, .effects = fs, .worker_supported = true, .params = &.{} },
+    .file_resize = .{ .owner = .file_method, .module = "FsFile", .name = "resize", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "size", .arg = .uint },
+    } },
+    .file_sync = .{ .owner = .file_method, .module = "FsFile", .name = "sync", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "durability", .arg = .fs_durability, .optional = true },
+    } },
+    .file_sync_data = .{ .owner = .file_method, .module = "FsFile", .name = "sync_data", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
         .{ .name = "data", .arg = .bytes },
     } },
     .fs_tempdir = .{ .owner = .module, .module = "fs", .name = "tempdir", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{} },
@@ -4101,7 +4156,7 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
         .measured_command => shapeType(&measured_command_fields, table, arena),
         .ssh_sessions => table.list(arena, try table.typedResult(arena, .ssh_session, try host_ssh.family(table, arena))),
         .ssh_info => shapeType(&ssh_info_fields, table, arena),
@@ -4250,7 +4305,7 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .measured_command => matchesShape(&measured_command_fields, view, ty),
         .ssh_sessions => view.desc(ty) == .list and isSshResult(view, view.desc(ty).list),
         .ssh_info => matchesShape(&ssh_info_fields, view, ty),
