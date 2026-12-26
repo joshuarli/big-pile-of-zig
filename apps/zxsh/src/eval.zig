@@ -16341,6 +16341,12 @@ const Machine = struct {
         }
         return null;
     }
+        /// Whether a captured signal waits for `unix.take_signals`, which ends a
+        /// poll with only what is ready.
+        fn waits() bool {
+            return pending.load(.acquire) != 0;
+        }
+
 
     /// The descriptor is nonblocking and close-on-exec, and belongs to the
     /// script. A listener with a full backlog refuses with `EAGAIN` on Linux
@@ -16443,7 +16449,7 @@ const Machine = struct {
         while (true) {
             try self.hookInWait(.poll, span, end);
             try self.checkInputWait();
-            const elapsed = started.durationTo(.now(self.host.io, .awake)).raw.nanoseconds;
+            const elapsed = if (SignalCapture.waits()) duration else started.durationTo(.now(self.host.io, .awake)).raw.nanoseconds;
             const code = std.c.errno(std.c.poll(fds.ptr, @intCast(fds.len), pollSlice(duration - elapsed)));
             if (code == .INTR) continue;
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
@@ -16499,9 +16505,10 @@ const Machine = struct {
         } else false;
         while (true) {
             try self.checkInputWait();
-            const elapsed = started.durationTo(.now(io, .awake)).raw.nanoseconds;
+            const captured = SignalCapture.waits();
+            const elapsed = if (captured) duration else started.durationTo(.now(io, .awake)).raw.nanoseconds;
             const left = @max(0, duration - elapsed);
-            const slice: c_int = if (timeout < 0) 10 else @intCast(@min(10, @divTrunc(left + std.time.ns_per_ms - 1, std.time.ns_per_ms)));
+            const slice: c_int = if (timeout < 0) (if (captured) 0 else 10) else @intCast(@min(10, @divTrunc(left + std.time.ns_per_ms - 1, std.time.ns_per_ms)));
             const pipe_error = fifo and descriptor.events & poll.IN == 0 and std.c.errno(std.c.write(fd, "", 0)) == .PIPE;
             const count = std.c.poll(@ptrCast(&descriptor), 1, if (invalid or pipe_error) 0 else slice);
             const code = std.c.errno(count);
@@ -16510,7 +16517,7 @@ const Machine = struct {
             if (invalid) descriptor.revents |= poll.NVAL;
             if (pipe_error) descriptor.revents |= poll.ERR;
             if (fifo and descriptor.events & poll.IN != 0 and descriptor.revents == 0) descriptor.revents = host_process.darwinFifoReadiness(fd);
-            if (descriptor.revents != 0 or (timeout >= 0 and elapsed >= duration)) break;
+            if (descriptor.revents != 0 or ((timeout >= 0 or captured) and elapsed >= duration)) break;
         }
         const names = .{ .{ poll.IN, "readable" }, .{ poll.OUT, "writable" }, .{ poll.ERR, "error" }, .{ poll.HUP, "hangup" }, .{ poll.NVAL, "invalid" } };
         const list = try self.newList(&.{}, names.len);
