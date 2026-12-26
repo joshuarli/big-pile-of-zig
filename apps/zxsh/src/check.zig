@@ -8991,7 +8991,7 @@ const Checker = struct {
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
-            .@"return", .@"fail" => if (self.ctx.retry_attempt != null or self.ctx.parallel_worker or self.ctx.in_default)
+            .@"return", .@"fail" => if (self.ctx.retry_attempt != null or (self.ctx.parallel_worker and !self.ctx.recovery_in_worker) or self.ctx.in_default)
                 return self.unsupported(stmt.span, "this statement in a try block"),
             .let, .assign, .env_assign, .assert, .expr, .env_scope, .command => {},
             .@"if", .if_let, .@"while", .result_match, .@"break", .break_value, .@"continue", .exit => {},
@@ -24287,6 +24287,11 @@ const Checker = struct {
                     self.noteRecoveryFailure(failure);
                     if (self.ctx.worker_recovery) |worker| worker.* = true;
                     return descriptor.typed_result.item;
+                }
+                if (descriptor == .result) {
+                    self.ctx.recovery_broad = true;
+                    if (self.ctx.worker_recovery) |worker| worker.* = true;
+                    return descriptor.result;
                 }
             }
             return self.unsupportedTypeExpr(e, "Result propagation out of a multi-worker par-map callback");

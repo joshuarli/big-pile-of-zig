@@ -3607,6 +3607,8 @@ const Parser = struct {
         var name_span: Span = undefined;
         var binding_fields: ?[]const ast.BindingField = null;
         var annotation: ?*ast.TypeExpr = null;
+        // The Result pattern inside this one, as in `Ok(Err(failure))`.
+        var nested: ?ast.IfPattern = null;
         const pattern: ast.IfPattern = if (self.tok.tag == .lbracket) blk: {
             if (kind == .guard) return self.unsupported(self.tok.span, "this guard list pattern");
             name_span = self.tok.span;
@@ -3671,6 +3673,14 @@ const Parser = struct {
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `if let` binding");
             name_span = self.tok.span;
             self.advance();
+            if (kind != .guard and self.tok.tag == .lparen and eqlAny(self.text(name_span), &.{ "Ok", "Err" })) {
+                nested = if (self.text(name_span).len == 2) .ok else .err;
+                self.advance();
+                if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `if let` binding");
+                name_span = self.tok.span;
+                self.advance();
+                _ = try self.expect(.rparen, "`)`");
+            }
             _ = try self.expect(.rparen, "`)`");
             break :blk if (matches_failure) .err else .ok;
         } else if (self.tok.tag == .fstring) blk: {
@@ -3754,6 +3764,15 @@ const Parser = struct {
             otherwise = block;
         }
         if (kind == .guard and otherwise == null) return self.unsupported(self.tok.span, "this `guard` form");
+        if (nested) |inner| {
+            const held = "\x00nested-result";
+            const matched = try self.newStmt(start.join(end), .{ .if_let = .{
+                .pattern = inner, .name = name, .name_span = name_span, .value = try self.newExpr(name_span, .{ .name = held }), .then = then, .otherwise = otherwise,
+            } });
+            return self.newStmt(start.join(end), .{ .if_let = .{
+                .pattern = pattern, .name = held, .name_span = name_span, .value = value, .then = try self.singleStatementBlock(matched), .otherwise = otherwise,
+            } });
+        }
         return self.newStmt(start.join(end), .{ .if_let = .{
             .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then,
             .otherwise = otherwise, .continuation = kind == .guard, .fields = binding_fields, .record_match = binding_fields != null and kind != .guard, .ty = annotation,
