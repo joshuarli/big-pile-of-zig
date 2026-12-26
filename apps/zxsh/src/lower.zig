@@ -3975,12 +3975,21 @@ const Lowerer = struct {
                 const direct_stream = self.facts.for_streams.get(s) orelse if (taken) self.facts.collected_streams.get(pipeline.id) else null;
                 const taken_stream = if (taken and direct_stream == null) self.facts.bound_stream_collections.get(pipeline.id) else null;
                 const bound_stream = self.facts.bound_stream_loops.get(s) orelse taken_stream;
-                const expression_stream = self.facts.expression_stream_loops.get(s);
+                const instance_stream = if (self.instance) |instance| instance.stream_loops.get(s) else null;
+                const expression_stream = instance_stream orelse self.facts.expression_stream_loops.get(s);
                 if (direct_stream != null or bound_stream != null or expression_stream != null) {
                     try self.emit(.{ .op = .scope_enter, .span = iterable_span });
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
                     const work = expression_stream != null and pipeline.kind == .parallel_pipeline;
+                    if (work) {
+                        // A null item would read as the end of the work.
+                        const outcome = self.facts.table.desc(self.typeOf(pipeline)).stream;
+                        if (outcome == .null or outcome == .any or self.facts.table.desc(outcome) == .optional) {
+                            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "a nullable work list item is not supported by zxsh yet", .span = pipeline.span, .label = "unsupported" });
+                            return error.Reported;
+                        }
+                    }
                     const source_pc = self.here();
                     const cursor = if (direct_stream) |stream| blk: {
                         break :blk try self.openStream(stream, iterable_span);

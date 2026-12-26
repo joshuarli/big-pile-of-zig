@@ -599,6 +599,7 @@ const ProjectionRequirement = struct {
         loop_item,
         extrema_source,
         reduce_source,
+        parallel_source,
         shape_source,
         collect_source: enum { transport, list_only },
         integer_arithmetic: struct {
@@ -916,6 +917,7 @@ pub const Instance = struct {
     types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     scope_results: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
+    stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     calls: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     poly_targets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     stream_sources: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
@@ -1826,8 +1828,8 @@ const Checker = struct {
     module_funcs: []std.StringHashMapUnmanaged(u32) = &.{},
     /// The standard modules' functions as `module.function`, once `isModuleFunction` needs them.
     module_functions: std.StringHashMapUnmanaged(void) = .empty,
-    /// Of `value_ifs`, `with_results` and `result_env_scopes`.
-    statements_with: [3]StatementIndex = @splat(.{}),
+    /// Of `value_ifs`, `with_results`, `result_env_scopes` and `expression_stream_loops`.
+    statements_with: [4]StatementIndex = @splat(.{}),
     /// Each module's top-level bindings once it is checked: what an
     /// importer reaches through its namespace.
     module_top: [][]const Binding = &.{},
@@ -2386,12 +2388,14 @@ const Checker = struct {
             if (stmt.span.end > info.decl.span.end) continue;
             try instance.value_ifs.put(self.arena, stmt, try self.solver.substitute(self.facts.value_ifs.get(stmt).?, variables, arguments));
         }
-        for ([_]*const StatementTypes{ &self.facts.with_results, &self.facts.result_env_scopes }, self.statements_with[1..]) |results, *statements| {
+        const loops: *const StatementTypes = &self.facts.expression_stream_loops;
+        for ([_]*const StatementTypes{ &self.facts.with_results, &self.facts.result_env_scopes, loops }, self.statements_with[1..]) |results, *statements| {
             for (try statements.within(self.arena, results, info.decl.span)) |stmt| {
                 if (stmt.span.end > info.decl.span.end) continue;
                 const result = results.get(stmt).?;
                 if (!self.facts.table.isOpen(result)) continue;
-                try instance.scope_results.put(self.arena, stmt, try self.solver.substitute(result, variables, arguments));
+                const chosen = if (results == loops) &instance.stream_loops else &instance.scope_results;
+                try chosen.put(self.arena, stmt, try self.solver.substitute(result, variables, arguments));
             }
         }
         const index: u32 = @intCast(self.facts.instances.items.len);
@@ -15436,7 +15440,7 @@ const Checker = struct {
                 }
                 const descriptor = self.facts.table.desc(value);
                 const supported = switch (descriptor) {
-                    .scalar, .bounded, .list, .nonempty, .set, .result, .typed_result, .optional, .record, .nominal_record, .map, .callable, .function_ref, .enumeration => true,
+                    .scalar, .bounded, .list, .nonempty, .set, .result, .typed_result, .optional, .record, .nominal_record, .map, .callable, .function_ref, .enumeration, .variable => true,
                     else => false,
                 };
                 if (!supported) {
@@ -17753,7 +17757,8 @@ const Checker = struct {
             break :blk input;
         };
         if (list == .poison) return .poison;
-        if (!self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const inferred = if (self.facts.table.desc(list) == .variable) try self.inferProjection(list, stage.source.span, .parallel_source) else null;
+        if (inferred == null and !self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         if (stage.jobs) |value| try self.checkArgAs(value, .int);
         if (identity and queue == null) {
             try self.facts.parallel_stages.put(self.arena, expression.id, .identity);
@@ -17773,7 +17778,7 @@ const Checker = struct {
         if (workers) self.ctx.recovery_in_worker = false;
         defer self.ctx.recovery_in_worker = previous_inside;
         if (stage.settles()) self.settled_attempt = tail.kind.expr.id;
-        const mapped = try self.checkKeyCallback(callback, self.itemOf(list));
+        const mapped = try self.checkKeyCallback(callback, inferred orelse self.itemOf(list));
         if (mapped.ty == .poison) return .poison;
         if (mapped.ty == .unit) {
             const message = "par-map requires a tail value";
@@ -30307,7 +30312,7 @@ const Checker = struct {
             const same_slice = selection == .slice and requirement.selection == .text_slice;
             if (requirement.types.receiver != receiver or (std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection) and !same_slice)) continue;
             switch (selection) {
-                .present_payload, .guarded_optional, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .shape_source, .map_key_list => return requirement.types.field_type,
+                .present_payload, .guarded_optional, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .parallel_source, .shape_source, .map_key_list => return requirement.types.field_type,
                 .collect_source => |policy| if (requirement.selection.collect_source == policy) return requirement.types.field_type,
                 .guarded_field => |field| if (std.mem.eql(u8, field, requirement.selection.guarded_field)) return requirement.types.field_type,
                 .recovered_field => |field| if (std.mem.eql(u8, field, requirement.selection.recovered_field)) return requirement.types.field_type,
@@ -30688,6 +30693,7 @@ const Checker = struct {
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
                         .reduce_source => "a reduce-by stage with an unbound source",
+                        .parallel_source => "a par-map stage with an unbound source",
                         .shape_source => "a shape stage with an unbound source",
                         .collect_source => "a collect stage with an unbound source",
                         .integer_arithmetic => |arithmetic| switch (arithmetic.operation) {
@@ -30761,7 +30767,7 @@ const Checker = struct {
                     .{ .application = call.span },
                 .guarded_field, .guarded_result_field, .recovered_field => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
                 .collect_source => .{ .application = self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named) orelse call.span },
-                .guarded_optional, .fallback_value, .binary_arithmetic, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .indexed_storage, .map_key_list, .target_variant => .{ .application = call.span },
+                .guarded_optional, .fallback_value, .binary_arithmetic, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .reduce_source, .parallel_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .indexed_storage, .map_key_list, .target_variant => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -31602,7 +31608,7 @@ const Checker = struct {
             try self.unifyTypes(expected, .int, at);
             return true;
         }
-        if (requirement.selection == .reduce_source) {
+        if (requirement.selection == .reduce_source or requirement.selection == .parallel_source) {
             const descriptor = self.facts.table.desc(receiver);
             if (descriptor != .list) {
                 try self.unsupported(at, "the `|>` operator");
