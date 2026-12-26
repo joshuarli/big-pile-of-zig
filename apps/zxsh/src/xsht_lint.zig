@@ -3769,7 +3769,8 @@ pub const Findings = struct {
         try writer.writeAll("\"\"\"\n");
         lines.reset();
         while (lines.next()) |line| {
-            try writer.print("{s}  ", .{base});
+            // A line of spaces would be a trailing blank.
+            if (line.len != 0) try writer.print("{s}  ", .{base});
             for (line) |byte| switch (byte) {
                 '\\', '"', '$' => try writer.print("\\{c}", .{byte}),
                 0 => try writer.writeAll("\\0"),
