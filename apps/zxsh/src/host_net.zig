@@ -24,6 +24,8 @@ const variants = [_]Variant{
     .{ .name = "Unsupported" },
     .{ .name = "Write", .facets = &.{"HostIo"} },
     .{ .name = "Io" },
+    .{ .name = "MalformedHead" },
+    .{ .name = "HeadTooLarge" },
     .{ .name = "Other" },
 };
 
@@ -99,6 +101,9 @@ pub fn rootBundleRejection(gpa: std.mem.Allocator, pem: []const u8) error{OutOfM
 /// Which directions of a connection a shutdown ends, in the order XSH declares
 /// `net.Shutdown`.
 pub const Shutdown = enum { Read, Write, Both };
+
+/// The TLS protocol version a server is limited to, in the order XSH declares `net.TlsVersion`.
+pub const TlsVersion = enum { Tls12, Tls13 };
 
 pub const LinuxSocket = struct {
     const linux = std.os.linux;

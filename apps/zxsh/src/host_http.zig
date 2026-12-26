@@ -69,7 +69,111 @@ pub const Request = struct {
 /// connection per origin of their pool.
 pub const Protocol = enum { http1, auto };
 
+/// A response whose body its reader takes while the transport is open. The transport stops reading
+/// the connection while `max_buffered` unread bytes wait.
+pub const Flow = struct {
+    io: Io,
+    mutex: Io.Mutex = .init,
+    changed: Io.Condition = .init,
+    head: ?Response = null,
+    buffer: std.ArrayList(u8) = .empty,
+    taken: usize = 0,
+    end: ?union(enum) { done, failure: Failure } = null,
+
+    const max_buffered = 256 * 1024;
+    /// How long a waiter blocks before it looks at its deadline and signals again.
+    const slice_ns = 20 * std.time.ns_per_ms;
+
+    pub fn deinit(self: *Flow, gpa: Allocator) void {
+        self.buffer.deinit(gpa);
+    }
+
+    fn unread(self: *const Flow) usize {
+        return self.buffer.items.len - self.taken;
+    }
+
+    fn waitSlice(self: *Flow, limit_ns: u64) void {
+        self.changed.waitTimeout(self.io, &self.mutex, .{ .duration = .{ .raw = .fromNanoseconds(limit_ns), .clock = .awake } }) catch |err| switch (err) {
+            error.Timeout, error.Canceled => {},
+        };
+    }
+
+    /// Waits at most one slice for the head, which has no body, or the failure in its place.
+    pub fn waitHead(self: *Flow) ?Outcome {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        if (self.head == null and self.end == null) self.waitSlice(slice_ns);
+        if (self.head) |head| return .{ .response = head };
+        return switch (self.end orelse return null) {
+            .failure => |failure| .{ .failure = failure },
+            .done => unreachable,
+        };
+    }
+
+    pub const Read = union(enum) { bytes: []u8, end, failure: Failure };
+
+    /// Waits at most `limit_ns`, and no longer than a slice, for body bytes and takes those that
+    /// arrived, up to `max`. A failure comes after every byte that preceded it.
+    pub fn read(self: *Flow, gpa: Allocator, max: usize, limit_ns: u64) error{OutOfMemory}!?Read {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        if (self.unread() == 0 and self.end == null and limit_ns != 0) self.waitSlice(@min(limit_ns, slice_ns));
+        if (self.unread() == 0) return switch (self.end orelse return null) {
+            .done => .end,
+            .failure => |failure| .{ .failure = failure },
+        };
+        const count = @min(max, self.unread());
+        const bytes = try gpa.dupe(u8, self.buffer.items[self.taken..][0..count]);
+        self.taken += count;
+        if (self.taken == self.buffer.items.len) {
+            self.buffer.clearRetainingCapacity();
+            self.taken = 0;
+        }
+        self.changed.broadcast(self.io);
+        return .{ .bytes = bytes };
+    }
+
+    fn publish(self: *Flow, head: Response) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        self.head = head;
+        self.changed.broadcast(self.io);
+    }
+
+    /// Records how the transfer ended.
+    pub fn finish(self: *Flow, outcome: Outcome) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        self.end = switch (outcome) {
+            .response => .done,
+            .failure => |failure| .{ .failure = failure },
+        };
+        self.changed.broadcast(self.io);
+    }
+
+    /// Queues `bytes` once the reader has made room; false when the transfer ends first.
+    fn push(self: *Flow, gpa: Allocator, exchange: *const Exchange, bytes: []const u8) Error!bool {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        while (self.unread() >= max_buffered) {
+            if (timedOut(exchange)) return false;
+            if (exchange.progress) |progress| if (!progress.run(.transfer)) return false;
+            self.waitSlice(slice_ns);
+        }
+        if (self.taken != 0) {
+            std.mem.copyForwards(u8, self.buffer.items, self.buffer.items[self.taken..]);
+            self.buffer.shrinkRetainingCapacity(self.unread());
+            self.taken = 0;
+        }
+        try self.buffer.appendSlice(gpa, bytes);
+        self.changed.broadcast(self.io);
+        return true;
+    }
+};
+
 pub const Transfer = union(enum) {
+    /// The body goes to the reader of a flow as it arrives.
+    open: *Flow,
     /// The response body goes into the record.
     request,
     /// The response body goes to a file and the record has none.
@@ -132,6 +236,8 @@ pub fn variantName(kind: []const u8) []const u8 {
         .{ "Unsupported", &.{ "net-scheme", "net-method" } },
         .{ "Write", &.{ "net-write", "net-dest", "net-rename" } },
         .{ "Io", &.{ "net-io", "net-closed" } },
+        .{ "MalformedHead", &.{"net-malformed-head"} },
+        .{ "HeadTooLarge", &.{"net-head-too-large"} },
     };
     for (table) |entry| for (entry[1]) |name| if (std.mem.eql(u8, name, kind)) return entry[0];
     return "Other";
@@ -778,7 +884,32 @@ pub const Agent = struct {
     pub fn retain(self: *Agent) void {
         _ = self.refs.fetchAdd(1, .monotonic);
     }
+
+    /// Why its trust cannot be used now.
+    pub fn refusal(self: *Agent, arena: Allocator) Error!?Failure {
+        if (try self.policy.check()) |failure| return failure;
+        return trustStore(try arena.dupe(u8, self.trust_failure orelse return null));
+    }
 };
+
+/// Whether a TLS client can ask for the server `name`: an IP address, or a host name of labels
+/// with letters, digits, hyphens and underscores.
+pub fn isServerName(name: []const u8) bool {
+    if (Io.net.IpAddress.parse(name, 0)) |_| return true else |_| {}
+    const host = if (std.mem.endsWith(u8, name, ".")) name[0 .. name.len - 1] else name;
+    if (host.len == 0 or name.len > 253) return false;
+    var labels = std.mem.splitScalar(u8, host, '.');
+    var last: []const u8 = "";
+    while (labels.next()) |label| {
+        if (label.len == 0 or label.len > 63 or label[0] == '-' or label[label.len - 1] == '-') return false;
+        for (label) |byte| if (!std.ascii.isAlphanumeric(byte) and byte != '-' and byte != '_') return false;
+        last = label;
+    }
+    // A last label of digits is a malformed address.
+    return for (last) |byte| {
+        if (!std.ascii.isDigit(byte)) break true;
+    } else false;
+}
 
 /// The explicit bundle's bytes, or null when the call's trust check already
 /// reported it.
@@ -944,7 +1075,7 @@ fn bodyLimit(exchange: *const Exchange, limit: u64) Error!Failure {
 
 /// A handshake failure: `NetError.Certificate` when the peer's certificate
 /// did not authenticate, `NetError.Tls` otherwise, with XSH's one message.
-fn tlsFailure(err: anyerror) ?Failure {
+pub fn tlsFailure(err: anyerror) ?Failure {
     const message = "TLS negotiation or certificate validation failed";
     if (err == error.WrongAlpn) return refuse("net-tls", message);
     inline for (@typeInfo(tls.errors.HandshakeError).error_set.error_names.?) |name| {
@@ -1037,6 +1168,34 @@ fn collectBody(exchange: *const Exchange, response: *http.client.Response, limit
     return .{ .body = .{ .bytes = bytes.items } };
 }
 
+/// Hands the body to the reader of `flow` as it arrives.
+fn forwardBody(gpa: Allocator, exchange: *const Exchange, response: *http.client.Response, flow: *Flow, limit: u64) Error!?Failure {
+    var received: u64 = 0;
+    var buffer: [16 * 1024]u8 = undefined;
+    while (true) switch (try readChunk(exchange, response, &buffer)) {
+        .end => {
+            response.body.close();
+            return null;
+        },
+        .failure => |refused| {
+            response.body.abort();
+            return refused;
+        },
+        .bytes => |bytes| {
+            const kept = bytes[0..@intCast(@min(bytes.len, limit - received))];
+            received += kept.len;
+            if (!try flow.push(gpa, exchange, kept)) {
+                response.body.abort();
+                return request_timeout;
+            }
+            if (kept.len != bytes.len) {
+                response.body.abort();
+                return try bodyLimit(exchange, limit);
+            }
+        },
+    };
+}
+
 fn isRedirect(status: u16) bool {
     return switch (status) {
         301, 302, 303, 307, 308 => true,
@@ -1120,7 +1279,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
         .failure => |refused| return .{ .failure = refused },
     };
     switch (request.transfer) {
-        .request => {},
+        .request, .open => {},
         .download => |download| switch (try prepareDestination(client, arena, download, progress)) {
             .output => |prepared| output = prepared,
             .failure => |refused| return .{ .failure = refused },
@@ -1147,8 +1306,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
     var followed: u64 = 0;
     while (true) {
         if (url.https) {
-            if (try agent.policy.check()) |failure| return .{ .failure = failure };
-            if (agent.trust_failure) |message| return .{ .failure = trustStore(try arena.dupe(u8, message)) };
+            if (try agent.refusal(arena)) |failure| return .{ .failure = failure };
         }
         var response = switch (try send(pool, &exchange, method, url, headers, body)) {
             .response => |value| value,
@@ -1194,6 +1352,22 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
             return .{ .failure = try statusFailure(arena, status, reason) };
         }
         const reported = try responseHeaders(arena, response.head.headers);
+        if (request.transfer == .open) {
+            const head: Response = .{
+                .status = status,
+                .reason = reason,
+                .headers = reported,
+                .body = null,
+                .truncated = false,
+                .bytes = 0,
+                .url = request.url,
+                .effective_url = try url.absolute(arena),
+                .redirect_count = followed,
+            };
+            request.transfer.open.publish(head);
+            if (try forwardBody(client.gpa, &exchange, &response, request.transfer.open, request.max_body_bytes)) |refused| return .{ .failure = refused };
+            return .{ .response = head };
+        }
         var collected: CollectedBody = .{ .bytes = "" };
         var bytes: u64 = 0;
         if (output) |*staged| {

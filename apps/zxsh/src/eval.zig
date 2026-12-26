@@ -71,6 +71,7 @@ const host_ssh = @import("host_ssh.zig");
 const ssh_client = @import("ssh_client.zig");
 const ssh_exec = @import("ssh_exec.zig");
 const host_net = @import("host_net.zig");
+const request_head = @import("request_head.zig");
 const host_http = @import("host_http.zig");
 const net_job = @import("net_job.zig");
 const Tcp = @import("Tcp.zig");
@@ -1018,6 +1019,31 @@ const RootedTempdir = struct {
     name: []u8,
 };
 
+/// A response that `net.open` started. Its head stays readable once it is closed.
+const HttpStream = struct {
+    refs: usize = 1,
+    /// Null once it is closed, or in an evaluator that did not open it.
+    operation: ?*net_transport.Operation,
+    foreign: bool = false,
+    arena: std.heap.ArenaAllocator,
+    head: host_http.Response,
+
+    fn create(heap: std.mem.Allocator, head: host_http.Response) error{OutOfMemory}!*HttpStream {
+        const stream = try heap.create(HttpStream);
+        errdefer heap.destroy(stream);
+        stream.* = .{ .operation = null, .arena = .init(heap), .head = head };
+        errdefer stream.arena.deinit();
+        const arena = stream.arena.allocator();
+        const headers = try arena.alloc(host_http.Header, head.headers.len);
+        for (head.headers, headers) |header, *copy| copy.* = .{ .name = try arena.dupe(u8, header.name), .value = try arena.dupe(u8, header.value) };
+        stream.head.headers = headers;
+        stream.head.reason = try arena.dupe(u8, head.reason);
+        stream.head.url = try arena.dupe(u8, head.url);
+        stream.head.effective_url = try arena.dupe(u8, head.effective_url);
+        return stream;
+    }
+};
+
 const FsRoot = struct {
     refs: usize = 1,
     root: ?Root,
@@ -1927,6 +1953,7 @@ const Slot = union(enum) {
     tcp_listener: *Tcp,
     tcp_connection: *Tcp,
     udp_socket: *Tcp,
+    http_stream: *HttpStream,
     fs_root: *FsRoot,
     process_handle: *ProcessHandle,
     fs_lock: FsLock,
@@ -1987,7 +2014,7 @@ fn deepest(values: []const Slot) u8 {
 
 fn carriesResource(value: Slot) bool {
     const children = switch (value) {
-        .stream, .process_handle, .net_job, .tcp_listener, .tcp_connection, .udp_socket => return true,
+        .stream, .process_handle, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .http_stream => return true,
         .result_ok => |ok| return if (ok) |payload| carriesResource(payload.value) else false,
         .result_fail => |failure| {
             if (failure.typed_payload) |nested| if (carriesResource(nested)) return true;
@@ -2143,7 +2170,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .http_stream => "HttpStream", .fs_root => "FsRoot", .fs_lock => "FsLock", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -3808,6 +3835,7 @@ const Machine = struct {
             .ssh_session => |session| _ = session.refs.fetchAdd(1, .monotonic),
             .net_job => |job| job.refs += 1,
             .tcp_listener, .tcp_connection, .udp_socket => |socket| socket.refs += 1,
+            .http_stream => |stream| stream.refs += 1,
             .fs_root => |root| root.refs += 1,
             .process_handle => |handle| handle.refs += 1,
             .fs_lock => |lock| if (lock.path.obj) |path| { path.refs += 1; },
@@ -3876,7 +3904,7 @@ const Machine = struct {
                 },
                 .net_job => |job| self.dropNetJob(job),
                 // The block's `defer`s may still use these.
-                .fs_lock, .fs_root, .tcp_listener, .tcp_connection, .udp_socket => {
+                .fs_lock, .fs_root, .tcp_listener, .tcp_connection, .udp_socket, .http_stream => {
                     link = &node.next;
                     continue;
                 },
@@ -3896,6 +3924,7 @@ const Machine = struct {
             .tcp_listener => |socket| owned == .tcp_listener and socket == owned.tcp_listener,
             .tcp_connection => |socket| owned == .tcp_connection and socket == owned.tcp_connection,
             .udp_socket => |socket| owned == .udp_socket and socket == owned.udp_socket,
+            .http_stream => |stream| owned == .http_stream and stream == owned.http_stream,
             .fs_root => |root| owned == .fs_root and root == owned.fs_root,
             else => false,
         };
@@ -3947,7 +3976,7 @@ const Machine = struct {
         var current = value;
         while (true) {
             const children: []const Slot, const identity: usize = switch (current) {
-                .fs_lock, .fs_root, .process_handle, .stream, .net_job, .tcp_listener, .tcp_connection, .udp_socket => leaf: {
+                .fs_lock, .fs_root, .process_handle, .stream, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .http_stream => leaf: {
                     if (current == .stream and current.stream.source == .producer) break :leaf .{ current.stream.source.producer.slots, @intFromPtr(current.stream) };
                     if (takeOwnedResource(sources, current)) |node| {
                         node.next = destination.hosts;
@@ -4033,7 +4062,10 @@ const Machine = struct {
                             _ = std.c.close(entry.value);
                         },
                         .fs_root => |root| if (self.closeFsRoot(root, true, ir.none)) |closed| self.release(closed) else |_| {},
-                        .tcp_listener, .tcp_connection, .udp_socket => |socket| if (builtin.os.tag == .linux) socket.close(self.heap),
+                        .tcp_listener, .tcp_connection, .udp_socket => |socket| if (builtin.os.tag == .linux) {
+                            _ = socket.close(self.heap);
+                        },
+                        .http_stream => |stream| _ = self.closeHttpStream(stream),
                         else => unreachable,
                     }
                     self.discardHost(host);
@@ -4186,8 +4218,16 @@ const Machine = struct {
             .tcp_listener, .tcp_connection, .udp_socket => |socket| {
                 socket.refs -= 1;
                 if (socket.refs == 0) {
-                    if (builtin.os.tag == .linux) socket.close(self.heap);
+                    if (builtin.os.tag == .linux) socket.deinit(self.heap);
                     self.heap.destroy(socket);
+                }
+            },
+            .http_stream => |stream| {
+                stream.refs -= 1;
+                if (stream.refs == 0) {
+                    _ = self.closeHttpStream(stream);
+                    stream.arena.deinit();
+                    self.heap.destroy(stream);
                 }
             },
             .net_job => |job| {
@@ -5053,7 +5093,22 @@ const Machine = struct {
                 copy.* = .{ .root = null, .temporary_path = null };
                 break :blk .{ .fs_root = copy };
             },
-            .tcp_listener, .tcp_connection, .udp_socket => if (self.shares_resources) share(value) else self.unsupportedModuleData(span),
+            inline .tcp_listener, .tcp_connection, .udp_socket => |socket, tag| blk: {
+                if (self.shares_resources) break :blk share(value);
+                if (builtin.os.tag != .linux) break :blk self.unsupportedModuleData(span);
+                // What a worker opened ends with it.
+                if (self.exporting and !socket.foreign) _ = socket.close(self.heap);
+                const copy = try self.heap.create(Tcp);
+                copy.* = socket.share();
+                break :blk @unionInit(Slot, @tagName(tag), copy);
+            },
+            .http_stream => |stream| blk: {
+                if (self.shares_resources) break :blk share(value);
+                if (self.exporting) _ = self.closeHttpStream(stream);
+                const copy = try HttpStream.create(self.heap, stream.head);
+                copy.foreign = true;
+                break :blk .{ .http_stream = copy };
+            },
             .net_job => |job| blk: {
                 if (self.shares_resources) break :blk share(value);
                 if (self.exporting) return self.fail(.{ .dynamic_unsupported = .{
@@ -8327,7 +8382,12 @@ const Machine = struct {
                 break :blk .{ .result_ok = null };
             },
             .tcp_listener, .tcp_connection, .udp_socket => |socket| blk: {
-                if (builtin.os.tag == .linux) socket.close(self.heap);
+                if (builtin.os.tag == .linux) _ = socket.close(self.heap);
+                self.forgetResource(value);
+                break :blk .{ .result_ok = null };
+            },
+            .http_stream => |stream| blk: {
+                _ = self.closeHttpStream(stream);
                 self.forgetResource(value);
                 break :blk .{ .result_ok = null };
             },
@@ -11456,37 +11516,63 @@ const Machine = struct {
             try self.checkWithin();
             try self.checkTestDeadline();
         }
-        const failure: host_http.Failure = switch (err) {
+        const name = switch (call) {
+            .net_listen, .net_connect, .net_udp_bind, .net_wait_ready => try std.fmt.allocPrint(self.arena, "net.{s}", .{call.signature().name}),
+            else => call.signature().name,
+        };
+        const shakes = call == .tcp_tls_accept or call == .tcp_tls_connect;
+        const kind: []const u8, const message: []const u8 = switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = "this TCP address is not supported by zxsh yet", .span = span } }),
-            error.Timeout => .{ .kind = "net-timeout", .message = if (call == .tcp_send) try std.fmt.allocPrint(self.arena, "send: sent {d} of {d} bytes", .{ cause.sent, size }) else try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ call.signature().name, switch (call) {
+            error.Interrupted => {
+                try self.checkWorkerStop();
+                if (self.shutdownRequested() or self.endsWait()) return error.ShutdownPending;
+                return self.netFailure(.{ .kind = "net-io", .message = "TCP operation interrupted" }, span);
+            },
+            error.Timeout => .{ "net-timeout", switch (call) {
                 .tcp_accept => "no connection arrived in time",
                 .tcp_recv => "no bytes arrived in time",
-                .tcp_tls_accept => "the handshake did not finish in time",
+                .tcp_send => try std.fmt.allocPrint(self.arena, "sent {d} of {d} bytes", .{ cause.sent, size }),
+                .tcp_send_some => "no byte was taken in time",
+                .tcp_tls_accept, .tcp_tls_connect => "the handshake did not finish in time",
                 .udp_recv_from => "no datagram arrived in time",
                 else => "the connection was not shut down in time",
-            } }) },
-            error.Closed => .{ .kind = "net-closed", .message = try std.fmt.allocPrint(self.arena, "{s}: the socket is closed", .{call.signature().name}) },
-            error.Credentials => .{ .kind = "net-credentials", .message = if (cause.credential) |key_error| try std.fmt.allocPrint(self.arena, "tls_accept: invalid server credentials ({s})", .{@errorName(key_error)}) else "invalid TLS server credentials" },
-            error.PeerLeft => .{ .kind = "net-io", .message = if (call == .tcp_tls_accept)
-                "tls_accept: the client closed the connection during the handshake"
-            else
-                try std.fmt.allocPrint(self.arena, "{s}: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof", .{call.signature().name}) },
-            error.WriteClosed => .{ .kind = "net-io", .message = "send: the write side is shut down" },
-            error.Tls => .{ .kind = "net-tls", .message = "TLS operation failed" },
-            error.Interrupted => if (self.shutdownRequested() or self.endsWait()) return error.ShutdownPending else .{ .kind = "net-io", .message = "TCP operation interrupted" },
-            error.IoFailure => .{ .kind = "net-io", .message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{
-                if (call == .net_listen or call == .net_connect or call == .net_udp_bind) try std.fmt.allocPrint(self.arena, "net.{s}", .{call.signature().name}) else call.signature().name,
-                if (cause.errno) |code| try osErrorMessage(self.arena, code) else "invalid socket address",
-            }) },
+            } },
+            error.Closed => .{ "net-closed", "the socket is closed" },
+            error.Foreign => .{ "net-closed", "the socket belongs to the worker or script that opened it" },
+            error.Credentials => .{ "net-credentials", if (cause.credential) |key_error| try std.fmt.allocPrint(self.arena, "invalid server credentials ({s})", .{@errorName(key_error)}) else "invalid TLS server credentials" },
+            error.PeerLeft => .{ "net-io", switch (call) {
+                .tcp_tls_accept => "the client closed the connection during the handshake",
+                .tcp_tls_connect => "the server closed the connection during the handshake",
+                else => "peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof",
+            } },
+            error.WriteClosed => .{ "net-io", "the write side is shut down" },
+            error.SecureAlready => .{ "net-tls", "the connection already uses TLS" },
+            error.Tls => .{
+                if (!shakes) "net-io" else if (cause.handshake) |reason| (if (host_http.tlsFailure(reason)) |failure| failure.kind else "net-tls") else "net-tls",
+                if (cause.handshake) |reason| try std.fmt.allocPrint(self.arena, "TLS protocol error ({s})", .{@errorName(reason)}) else "TLS protocol error",
+            },
+            error.IoFailure => .{ "net-io", if (cause.errno) |code| try osErrorMessage(self.arena, code) else "invalid socket address" },
         };
-        return self.netFailure(failure, span);
+        return self.netFailure(.{ .kind = kind, .message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ name, message }) }, span);
     }
+
+    const SocketWait = struct {
+        machine: *Machine,
+        /// A stop signal had already come when the wait began.
+        answered: bool,
+
+        fn cancelled(context: *anyopaque) bool {
+            const self: *SocketWait = @ptrCast(@alignCast(context));
+            if (self.machine.stageWorker()) |worker| return worker.stopped() or self.machine.signalEndsJob();
+            return if (self.answered) shutdown.escalated() else shutdown.requested();
+        }
+    };
 
     fn tcpOwned(self: *Machine, opened: Tcp, comptime tag: std.meta.Tag(Slot)) Error!Slot {
         const socket = self.heap.create(Tcp) catch |err| {
             var lost = opened;
-            lost.close(self.heap);
+            lost.deinit(self.heap);
             return err;
         };
         socket.* = opened;
@@ -11547,23 +11633,28 @@ const Machine = struct {
                     .tcp_listener, .tcp_connection, .udp_socket => |socket| socket,
                     else => unreachable,
                 };
-                if (socket.fd == null) return self.tcpFailure(call, error.Closed, cause, 0, span);
-                socket.close(self.heap);
+                if (!socket.close(self.heap)) return self.tcpFailure(call, error.Closed, cause, 0, span);
                 return .{ .result_ok = null };
             },
             else => {},
         }
-        const timeout = if (call == .tcp_shutdown or call == .udp_send_to) null else args.get(args.indexes.len - 1);
+        const timeout = switch (call) {
+            .tcp_shutdown, .udp_send_to => null,
+            .tcp_tls_accept, .tcp_tls_connect, .net_wait_ready => args.get(3),
+            else => args.get(args.indexes.len - 1),
+        };
         const io = self.host.io;
         const limit = if (self.host.scripts) |host| if (host.clock) |clock| clock.deadline() else host.deadline else .none;
         const scoped = earlierDeadline(io, if (self.nearestWithin()) |scope| scope.when else null, limit);
         const own = self.waitEnd(if (timeout) |t| t.duration else null);
         const wake = earlierDeadline(io, own, scoped);
+        var wait: SocketWait = .{ .machine = self, .answered = shutdown.requested() };
         const deadline: Tcp.Deadline = .{
+            .context = &wait,
             .failure = &cause,
             .io = io,
             .end = if (wake == .deadline) wake.deadline else null,
-            .cancelled = if (shutdown.requested()) shutdown.escalated else shutdown.requested,
+            .cancelled = SocketWait.cancelled,
         };
         if (call == .net_connect) {
             const host = args.get(0).?.str.bytes;
@@ -11597,7 +11688,7 @@ const Machine = struct {
             const socket = args.get(0).?.udp_socket;
             const host = args.get(2).?.str.bytes;
             // XSH reads the port before it looks at the socket.
-            if (socket.fd == null and std.math.cast(u16, args.int(3)) != null) return self.tcpFailure(call, error.Closed, cause, 0, span);
+            if (socket.fd == null and std.math.cast(u16, args.int(3)) != null) return self.tcpFailure(call, if (socket.foreign) error.Foreign else error.Closed, cause, 0, span);
             const addresses = switch (try self.socketAddresses(scratch, "send_to", host, args.int(3), span)) {
                 .addresses => |found| found,
                 .answer => |answer| return answer,
@@ -11631,9 +11722,52 @@ const Machine = struct {
             };
             return self.successValue(.{ .record = try self.newRecord(view.desc(item).record, &.{ .{ .bytes = data }, text, .{ .int = from.port } }) });
         }
+        if (call == .net_wait_ready) return self.netWaitReady(scratch, args, result_type, deadline, span);
         const peer = args.get(0).?.tcp_connection;
         switch (call) {
+            .tcp_tls_connect => {
+                const name = args.get(1).?.str.bytes;
+                const alpn = try self.alpnNames(scratch, args.get(4), "tls_connect", span);
+                if (peer.fd == null) return self.tcpFailure(call, if (peer.foreign) error.Foreign else error.Closed, cause, 0, span);
+                if (peer.secure != null) return self.tcpFailure(call, error.SecureAlready, cause, 0, span);
+                if (!host_http.isServerName(name)) return self.netFailure(.{ .kind = "net-tls", .message = try std.fmt.allocPrint(scratch, "{s}: invalid dns name", .{name}) }, span);
+                const options: host_http.CallOptions = .{
+                    .pool = "",
+                    .ca_certificate = if (args.get(2)) |path| try self.hostPath(scratch, path.path.bytes) else null,
+                    .cert_file = self.activeEnv().get("SSL_CERT_FILE"),
+                };
+                const transport = try self.netTransport();
+                const agent = switch (try host_http.prepare(&transport.client, scratch, options, host_net.rootBundleRejection)) {
+                    .agent => |agent| agent,
+                    .failure => |refused| return self.netFailure(refused, span),
+                };
+                agent.retain();
+                defer transport.client.releaseAgent(agent);
+                if (try agent.refusal(scratch)) |refused| return self.netFailure(refused, span);
+                const config = &agent.connector.config;
+                peer.connectTls(self.heap, scratch, name, .{
+                    .roots = switch (config.trust) {
+                        .none => .{ .pem = "" },
+                        .pem => |pem| .{ .pem = pem },
+                        .bundle => |bundle| .{ .bundle = bundle },
+                    },
+                    .explicit_anchors = config.explicit_anchors,
+                    .admission = config.admission,
+                }, alpn, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
+            },
+            .tcp_alpn => {
+                const name = peer.alpnName() catch |err| return self.tcpFailure(call, err, cause, 0, span);
+                return self.successValue(if (name) |text| try self.ownStr(try self.heap.dupe(u8, text)) else .none);
+            },
+            .tcp_send_some => {
+                const count = peer.sendSome(self.heap, args.get(1).?.bytes.bytes, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
+                return self.successValue(.{ .int = @intCast(count) });
+            },
             .tcp_tls_accept => {
+                const alpn = try self.alpnNames(scratch, args.get(5), "tls_accept", span);
+                if (args.get(4)) |version| if (@as(host_net.TlsVersion, @enumFromInt(version.tag.ordinal)) == .Tls12)
+                    return self.fail(.{ .dynamic_unsupported = .{ .message = "the server side of TLS 1.2 is not supported by zxsh yet", .span = span } });
+                if (peer.fd == null) return self.tcpFailure(call, if (peer.foreign) error.Foreign else error.Closed, cause, 0, span);
                 var files: [2][]u8 = undefined;
                 for (&files, 1..) |*file, index| {
                     const path = try self.hostPath(scratch, args.path(index));
@@ -11646,26 +11780,68 @@ const Machine = struct {
                     };
                 }
                 defer std.crypto.secureZero(u8, files[1]);
-                peer.upgrade(self.heap, scratch, files[0], files[1], deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
+                peer.acceptTls(self.heap, scratch, files[0], files[1], alpn, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
             },
             .tcp_recv => {
                 if (args.int(1) <= 0) return self.raise("invalid-argument", "recv max_bytes must be positive", span);
                 const len: usize = @intCast(@min(args.int(1), 1 << 20));
                 const buffer = try scratch.alloc(u8, len);
-                const n = peer.recv(buffer, deadline) catch |err| {
+                const n = peer.recv(self.heap, buffer, deadline) catch |err| {
                     try self.answerInWait(err, span, own);
                     return self.tcpFailure(call, err, cause, 0, span);
                 };
                 return self.hostBytes(buffer[0..n]);
             },
-            .tcp_send => peer.send(args.get(1).?.bytes.bytes, deadline) catch |err| return self.tcpFailure(call, err, cause, args.get(1).?.bytes.bytes.len, span),
+            .tcp_send => peer.send(self.heap, args.get(1).?.bytes.bytes, deadline) catch |err| return self.tcpFailure(call, err, cause, args.get(1).?.bytes.bytes.len, span),
             .tcp_shutdown => {
                 const how: host_net.Shutdown = if (args.get(1)) |option| @enumFromInt(option.tag.ordinal) else .Write;
-                peer.shutdown(how, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
+                peer.shutdown(self.heap, how, deadline) catch |err| return self.tcpFailure(call, err, cause, 0, span);
             },
             else => unreachable,
         }
         return .{ .result_ok = null };
+    }
+
+    /// The protocols to offer in a handshake, most wanted first.
+    fn alpnNames(self: *Machine, scratch: std.mem.Allocator, value: ?Slot, operation: []const u8, span: u32) (Error || error{Failed})![]const []const u8 {
+        const items = if (value) |list| list.list.items.items else return &.{};
+        const names = try scratch.alloc([]const u8, items.len);
+        for (items, names) |item, *name| {
+            name.* = item.str.bytes;
+            if (name.len == 0 or name.len > 255) return self.raise("invalid-argument", try std.fmt.allocPrint(self.arena, "{s} alpn names must have 1 to 255 bytes", .{operation}), span);
+        }
+        return names;
+    }
+
+    fn netWaitReady(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, deadline: Tcp.Deadline, span: u32) (Error || error{Failed, ShutdownPending, WithinExpired})!Slot {
+        var watched: std.ArrayList(Tcp.Watch) = .empty;
+        for ([_]usize{ 0, 1 }) |position| if (args.get(position)) |sockets| for (sockets.list.items.items) |item|
+            try watched.append(scratch, .{ .socket = item.tcp_connection, .write = position == 1 });
+        var listeners: std.ArrayList(*Tcp) = .empty;
+        if (args.get(2)) |sockets| for (sockets.list.items.items) |item| try listeners.append(scratch, item.tcp_listener);
+        const ready = Tcp.waitReady(self.heap, scratch, watched.items, listeners.items, deadline) catch |err| switch (err) {
+            error.Timeout => idle: {
+                try self.checkWithin();
+                try self.checkTestDeadline();
+                const none = try scratch.alloc(bool, watched.items.len + listeners.items.len);
+                @memset(none, false);
+                break :idle none;
+            },
+            else => return self.tcpFailure(.net_wait_ready, err, deadline.failure.*, 0, span),
+        };
+        const readable = args.get(0).?.list.items.items.len;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).typed_result.item).record;
+        const values = try scratch.alloc(Slot, fields.len);
+        @memset(values, .none);
+        defer for (values) |value| self.release(value);
+        for (fields, values) |field, *value| {
+            const flags = if (std.mem.eql(u8, field.name, "readable")) ready[0..readable] else if (std.mem.eql(u8, field.name, "writable")) ready[readable..watched.items.len] else if (std.mem.eql(u8, field.name, "listeners")) ready[watched.items.len..] else &.{};
+            const list = try self.newList(&.{}, flags.len);
+            for (flags, 0..) |flag, index| if (flag) list.items.appendAssumeCapacity(.{ .int = @intCast(index) });
+            value.* = .{ .list = list };
+        }
+        return self.successValue(.{ .record = try self.newRecord(fields, values) });
     }
 
     fn netFailure(self: *Machine, failure: host_http.Failure, span: u32) Error!Slot {
@@ -11706,19 +11882,9 @@ const Machine = struct {
                 .{ .int = @intCast(response.bytes) }
             else if (std.mem.eql(u8, field.name, "effective_url"))
                 try self.ownStr(try self.heap.dupe(u8, response.effective_url))
-            else if (std.mem.eql(u8, field.name, "headers")) headers: {
-                const item = view.desc(view.desc(field.ty).list).record;
-                const list = try self.newList(&.{}, response.headers.len);
-                errdefer self.release(.{ .list = list });
-                for (response.headers) |header| {
-                    const name = try self.ownStr(try self.heap.dupe(u8, header.name));
-                    defer self.release(name);
-                    const text = try self.ownStr(try self.heap.dupe(u8, header.value));
-                    defer self.release(text);
-                    list.items.appendAssumeCapacity(.{ .record = try self.newRecord(item, &.{ name, text }) });
-                }
-                break :headers .{ .list = list };
-            } else if (std.mem.eql(u8, field.name, "reason"))
+            else if (std.mem.eql(u8, field.name, "headers"))
+                try self.netHeaderList(host_http.Header, response.headers, field.ty)
+            else if (std.mem.eql(u8, field.name, "reason"))
                 try self.ownStr(try self.heap.dupe(u8, response.reason))
             else if (std.mem.eql(u8, field.name, "redirect_count"))
                 .{ .int = @intCast(response.redirect_count) }
@@ -11759,6 +11925,123 @@ const Machine = struct {
         try self.netAwait(operation);
         defer transport.release(operation);
         return self.netOutcome(operation.outcome, result_type, span);
+    }
+
+    /// Whether `stream` was open in this evaluator.
+    fn closeHttpStream(self: *Machine, stream: *HttpStream) bool {
+        const operation = stream.operation orelse return false;
+        stream.operation = null;
+        self.evaluator().net_runtime.?.close(operation);
+        return true;
+    }
+
+    /// `net.open`: like `net.request`, but it answers once the head has arrived. Unless
+    /// `max_body_bytes` is given, the body has no limit.
+    fn netOpen(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const record = args.get(0).?.record;
+        const options = try self.netOptions(scratch, record, span);
+        const plan = try self.netRequest(scratch, .net_request, record, span);
+        if (try self.netBool(record, "truncate_body", false, span)) return self.netAbort("invalid-argument", "net.open does not take truncate_body", .{}, span);
+        var request = switch (plan) {
+            .request => |request| request,
+            .refused => |refused| return self.netFailure(refused, span),
+        };
+        if (netField(record, "max_body_bytes") == null) request.max_body_bytes = std.math.maxInt(u64);
+        const transport = try self.netTransport();
+        const agent = switch (try host_http.prepare(&transport.client, scratch, options, host_net.rootBundleRejection)) {
+            .agent => |agent| agent,
+            .failure => |refused| return self.netFailure(refused, span),
+        };
+        if (transport.open_responses >= net_transport.max_open)
+            return self.netFailure(.{ .kind = net_transport.overload_kind, .message = net_transport.open_message }, span);
+        const operation = try transport.open(agent, request, span) orelse
+            return self.netFailure(.{ .kind = net_transport.overload_kind, .message = net_transport.overload_message }, span);
+        var kept = false;
+        defer if (!kept) transport.close(operation);
+        const head = while (true) {
+            if (operation.request.transfer.open.waitHead()) |outcome| switch (outcome) {
+                .response => |head| break head,
+                .failure => |refused| return self.netFailure(refused, span),
+            };
+            try self.checkNetWait(span);
+        };
+        const stream = try HttpStream.create(self.heap, head);
+        stream.operation = operation;
+        kept = true;
+        const value: Slot = .{ .http_stream = stream };
+        errdefer self.release(value);
+        try self.ownHost(value);
+        return self.successValue(value);
+    }
+
+    /// The fields and methods of `HttpStream`.
+    fn httpStreamCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const stream = args.get(0).?.http_stream;
+        switch (call) {
+            .http_status => return .{ .int = stream.head.status },
+            .http_redirect_count => return .{ .int = @intCast(stream.head.redirect_count) },
+            .http_reason => return self.ownStr(try self.heap.dupe(u8, stream.head.reason)),
+            .http_url => return self.ownStr(try self.heap.dupe(u8, stream.head.url)),
+            .http_effective_url => return self.ownStr(try self.heap.dupe(u8, stream.head.effective_url)),
+            .http_headers => return self.netHeaderList(host_http.Header, stream.head.headers, result_type),
+            .http_read, .http_close => {},
+            else => unreachable,
+        }
+        const name = call.signature().name;
+        const refused: host_http.Failure = .{ .kind = "net-closed", .message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{
+            name, if (stream.foreign) "the socket belongs to the worker or script that opened it" else "the socket is closed",
+        }) };
+        if (call == .http_close) return if (self.closeHttpStream(stream)) .{ .result_ok = null } else self.netFailure(refused, span);
+        const max = args.int(1);
+        if (max <= 0) return self.raise("invalid-argument", "read max_bytes must be positive", span);
+        const operation = stream.operation orelse return self.netFailure(refused, span);
+        const io = self.host.io;
+        const end = self.waitEnd(if (args.get(2)) |limit| limit.duration else null);
+        while (true) {
+            const left: u64 = if (end) |when| @intCast(@max(0, std.Io.Clock.Timestamp.now(io, .awake).durationTo(when).raw.toNanoseconds())) else std.math.maxInt(u64);
+            if (try operation.request.transfer.open.read(self.heap, @intCast(@min(max, 1 << 20)), left)) |read| switch (read) {
+                .bytes => |bytes| return self.successValue(.{ .bytes = (try self.ownStr(bytes)).str }),
+                .end => return self.successValue(.none),
+                .failure => |failure| return self.netFailure(failure, span),
+            };
+            try self.checkNetWait(span);
+            if (left == 0) return self.netFailure(.{ .kind = "net-timeout", .message = "read: no body bytes arrived in time" }, span);
+        }
+    }
+
+    fn netHeaderList(self: *Machine, comptime Header: type, headers: []const Header, ty: ir.Type) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const item = view.desc(view.desc(ty).list).record;
+        const list = try self.newList(&.{}, headers.len);
+        errdefer self.release(.{ .list = list });
+        for (headers) |header| {
+            const name = try self.ownStr(try self.heap.dupe(u8, header.name));
+            defer self.release(name);
+            const text = try self.ownStr(try self.heap.dupe(u8, header.value));
+            defer self.release(text);
+            list.items.appendAssumeCapacity(.{ .record = try self.newRecord(item, &.{ name, text }) });
+        }
+        return .{ .list = list };
+    }
+
+    fn netRequestHead(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const head = switch (try request_head.parse(scratch, args.get(0).?.bytes.bytes)) {
+            .incomplete => return self.successValue(.none),
+            .failure => |refused| return self.netFailure(.{ .kind = refused.kind, .message = refused.message }, span),
+            .head => |head| head,
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.present(view.desc(result_type).typed_result.item)).record;
+        const values = try scratch.alloc(Slot, fields.len);
+        @memset(values, .none);
+        defer for (values) |value| self.release(value);
+        for (fields, values) |field, *value| value.* = if (std.mem.eql(u8, field.name, "consumed"))
+            .{ .int = @intCast(head.consumed) }
+        else if (std.mem.eql(u8, field.name, "headers"))
+            try self.netHeaderList(request_head.Header, head.headers, field.ty)
+        else
+            try self.ownStr(try self.heap.dupe(u8, if (std.mem.eql(u8, field.name, "method")) head.method else if (std.mem.eql(u8, field.name, "target")) head.target else head.version));
+        return self.successValue(.{ .record = try self.newRecord(fields, values) });
     }
 
     fn netTransport(self: *Machine) Error!*net_transport.Transport {
@@ -12012,7 +12295,7 @@ const Machine = struct {
                 download.atomic = try self.netBool(record, "atomic", true, span);
                 download.overwrite = try self.netBool(record, "overwrite", false, span);
             },
-            .request, .upload => {},
+            .request, .open, .upload => {},
         }
         const invalid = if (call == .net_download)
             host_http.validateDownload(request.url, request.headers)
@@ -18099,7 +18382,10 @@ const Machine = struct {
             .net_pool => return self.netPool(args, result_type, span),
             .net_close_pool => return self.netClosePool(args),
             .net_close_all_pools => return self.netCloseAllPools(),
-            .net_listen, .net_connect, .net_udp_bind, .tcp_host, .tcp_port, .tcp_local_host, .tcp_local_port, .tcp_peer_host, .tcp_peer_port, .udp_host, .udp_port, .udp_send_to, .udp_recv_from, .udp_close, .tcp_accept, .tcp_tls_accept, .tcp_recv, .tcp_send, .tcp_shutdown, .tcp_listener_close, .tcp_connection_close => return self.tcpCall(scratch, call, args, result_type, span),
+            .net_open => return self.netOpen(scratch, args, span),
+            .net_parse_request_head => return self.netRequestHead(scratch, args, result_type, span),
+            .http_status, .http_reason, .http_headers, .http_url, .http_effective_url, .http_redirect_count, .http_read, .http_close => return self.httpStreamCall(call, args, result_type, span),
+            .net_listen, .net_connect, .net_udp_bind, .tcp_host, .tcp_port, .tcp_local_host, .tcp_local_port, .tcp_peer_host, .tcp_peer_port, .udp_host, .udp_port, .udp_send_to, .udp_recv_from, .udp_close, .tcp_accept, .tcp_tls_accept, .tcp_tls_connect, .tcp_alpn, .tcp_recv, .tcp_send, .tcp_send_some, .net_wait_ready, .tcp_shutdown, .tcp_listener_close, .tcp_connection_close => return self.tcpCall(scratch, call, args, result_type, span),
             .net_job_wait, .net_job_cancel => return self.netJobFinish(call, args, span),
             .process_signal_action, .process_set_signal_action => {
                 const signal = host_process.parseSignal(args.get(0).?.str.bytes) catch |err|
@@ -25545,8 +25831,8 @@ const Machine = struct {
             .scope_leave => if (inst.b != ir.scope_value and inst.c == 0 and inst.d == ir.none) .inside else null,
             .stream_next => .inside,
             .host_call => switch (@as(host_api.Call, @enumFromInt(inst.c))) {
-                .tcp_accept, .tcp_recv, .tcp_send, .tcp_tls_accept, .udp_recv_from, .udp_send_to, .net_connect => .inside,
-                .net_listen, .net_udp_bind, .tcp_shutdown, .tcp_listener_close, .tcp_connection_close, .udp_close => .value,
+                .tcp_accept, .tcp_recv, .tcp_send, .tcp_send_some, .tcp_tls_accept, .tcp_tls_connect, .net_wait_ready, .udp_recv_from, .udp_send_to, .net_connect => .inside,
+                .net_listen, .net_udp_bind, .tcp_shutdown, .tcp_listener_close, .tcp_connection_close, .tcp_alpn, .udp_close => .value,
                 else => null,
             },
             .sqlite_open, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => .value,
@@ -26880,7 +27166,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .http_stream, .fs_root, .fs_lock, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                     if (self.host.trace != null and inst.span != ir.none) try self.traceReturned();
@@ -29040,6 +29326,7 @@ const Machine = struct {
             .tcp_listener => v == .tcp_listener,
             .tcp_connection => v == .tcp_connection,
             .udp_socket => v == .udp_socket,
+            .http_stream => v == .http_stream,
             .fs_root => v == .fs_root,
             .process_handle => v == .process_handle,
             .fs_lock => v == .fs_lock,
@@ -33432,7 +33719,7 @@ const DebugStyle = enum { debug, assertion };
 fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize, style: DebugStyle) std.Io.Writer.Error!void {
     if (depth == debug_depth_limit) return w.writeAll(slotTypeName(v));
     switch (v) {
-        .typed_error, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
+        .typed_error, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .http_stream, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .digest => try w.writeAll("Digest"),
@@ -33895,6 +34182,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .tcp_listener => |socket| socket == b.tcp_listener,
         .tcp_connection => |socket| socket == b.tcp_connection,
         .udp_socket => |socket| socket == b.udp_socket,
+        .http_stream => |stream| stream == b.http_stream,
         .fs_root => |root| root == b.fs_root,
         .process_handle => |handle| handle == b.process_handle,
         .fs_lock => |lock| lock.owner == b.fs_lock.owner and lock.id == b.fs_lock.id,

@@ -5910,7 +5910,7 @@ const Checker = struct {
     /// one with other field defaults, as pinned XSH's `keeps_schemas_of`
     /// refuses although the record types are the same.
     fn simpleType(name: []const u8) ?Type {
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "UdpSocket", .udp_socket }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "UdpSocket", .udp_socket }, .{ "HttpStream", .http_stream }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
         for (simple) |entry| if (std.mem.eql(u8, name, entry[0])) return entry[1];
         return null;
     }
@@ -10698,7 +10698,7 @@ const Checker = struct {
                 .fs_root, .fs_lock => try self.requireEffect(.fs, stmt.span, "a `with` resource scope requires the `fs` effect"),
                 .sqlite_db => {},
                 .ssh_session => try self.requireEffect(.fs, stmt.span, "`with` requires the `fs` effect"),
-                .tcp_listener, .tcp_connection, .udp_socket => try self.requireEffect(.net, stmt.span, "`with` requires the `net` effect"),
+                .tcp_listener, .tcp_connection, .udp_socket, .http_stream => try self.requireEffect(.net, stmt.span, "`with` requires the `net` effect"),
                 .poison => return .poison,
                 else => {
                     const message = try self.diags.fmt("`with` without `else` binds a resource it releases when the block ends, and `{s}` is not one; the resource types are `FsRoot` and `FsLock` and `SshSession` and `SqliteDb`", .{try self.typeName(ty)});
@@ -16076,7 +16076,7 @@ const Checker = struct {
                 if (socketMember(target, f.name)) |call| if (!call.signature().fallible) {
                     self.facts.builtins[e.id] = .host_call;
                     try self.facts.host_calls.put(self.arena, e.id, call);
-                    return if (call.signature().output == .str) .str else .int;
+                    return host.outputType(call.signature().output, &self.facts.table, self.arena);
                 };
                 if (target == .process_handle) {
                     if (try self.processHandleField(e.id, f.name)) |ty| return ty;
@@ -18009,6 +18009,7 @@ const Checker = struct {
             .sqlite_db => "`SqliteDb` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `sqlite.open` or `sqlite.memory`",
             .ssh_session => "`SshSession` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `ssh.connect`",
             .tcp_listener, .tcp_connection => "TCP handles cannot be constructed with a record literal",
+            .http_stream => "`HttpStream` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `net.open`",
             .udp_socket => "`UdpSocket` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `net.udp_bind`",
             .net_job => "`NetJob` is a runtime-only type and cannot be constructed with a record literal; obtain it from `net.start`",
             else => null,
@@ -22052,6 +22053,7 @@ const Checker = struct {
             .tcp_listener => host.find(.tcp_listener_method, "TcpListener", name),
             .tcp_connection => host.find(.tcp_connection_method, "TcpConnection", name),
             .udp_socket => host.find(.udp_socket_method, "UdpSocket", name),
+            .http_stream => host.find(.http_stream_method, "HttpStream", name),
             else => null,
         };
     }
@@ -22186,7 +22188,7 @@ const Checker = struct {
                         if (arg.kind == .named_spread) break true;
                     } else false) break .runtime;
                     switch (param.arg) {
-                        .path, .int, .optional_int, .bool, .str, .bytes, .duration => {},
+                        .path, .int, .optional_int, .bool, .str, .bytes, .duration, .str_list, .net_tls_version => {},
                         else => break .runtime,
                     }
                 } else .{ .host_scalars = signature.params },
@@ -32982,7 +32984,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
     const tail = stmts[stmts.len - 1];
     switch (tail.kind) {
         .expr => {},
-        .@"if" => if (!isValueIf(tail)) return false,
+        .@"if", .if_let => if (!isValueIf(tail)) return false,
         .result_match => |match| if (match.value_form == null) return false,
         .env_scope => |scope| if (scope.kind != .env or !scope.propagated or !endsInValue(scope.body)) return false,
         else => return false,
