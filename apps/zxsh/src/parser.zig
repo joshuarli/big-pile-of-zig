@@ -1701,13 +1701,12 @@ const Parser = struct {
     fn parseFunc(self: *Parser, word: []const u8) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
-        if (self.tok.tag != .ident) {
-            return self.fail("parse.expected-ident", "expected function name", self.tok.span, "expected function name");
-        }
-        if (isClauseKeyword(self.text(self.tok.span))) {
+        if (self.tok.tag != .ident or isClauseKeyword(self.text(self.tok.span))) {
             const message = if (std.mem.eql(u8, word, "proc")) "expected proc name"
                 else if (std.mem.eql(u8, word, "pure")) "expected pure function name"
+                else if (std.mem.eql(u8, word, "stream")) "expected stream producer name"
                 else try self.diags.fmt("expected {s} name", .{word});
+            if (self.tok.tag != .ident) return self.fail("parse.expected-ident", message, self.tok.span, message);
             return self.reservedName(message);
         }
         const name_span = self.tok.span;

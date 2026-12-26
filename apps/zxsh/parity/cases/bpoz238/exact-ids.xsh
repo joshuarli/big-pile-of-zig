@@ -3,7 +3,7 @@ test selected {
 }
 
 proc verified() [error] -> Bool {
-  let _ = syntax.inspect("", false)
+  let _ = {a: map.empty()}
   true
 }
 
