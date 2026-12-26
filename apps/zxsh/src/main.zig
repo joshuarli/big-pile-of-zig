@@ -11,6 +11,7 @@ const test_unix_fake = @import("test_unix_fake.zig");
 pub const std_options: std.Options = .{ .log_level = .err };
 
 const min_main_stack = 2 * 1024 * 1024;
+const stack_room = 1024 * 1024;
 
 const help = @embedFile("xsht_reference/xsh-help.txt");
 
@@ -75,6 +76,14 @@ const ScriptThread = struct {
     }
 };
 
+/// Has the kernel give the main stack its room now. It grows on demand, and
+/// under a memory limit that the heap has used up it can't: zxsh then died of
+/// SIGSEGV on its way to report the failed allocation. Only one page is written.
+fn reserveStack() void {
+    const page: *volatile u8 = @ptrFromInt(@frameAddress() - stack_room);
+    page.* = 0;
+}
+
 /// Runs a script as `zxsh` does. With `faked`, argv is
 /// `zxsht __test-fake-run [--fake linux | --fake linux.KEY=VALUE]... SCRIPT -- [ARG...]`
 /// and the script runs with the `linux` test fake installed.
@@ -88,6 +97,7 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
                 thread.join();
                 return script.result;
             }
+            reserveStack();
         } else |_| {}
     }
     return runScriptInner(argv_source, env, gpa, faked);
