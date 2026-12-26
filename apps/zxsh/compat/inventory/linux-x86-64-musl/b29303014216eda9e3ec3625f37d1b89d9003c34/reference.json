@@ -8,7 +8,7 @@
     "skipped": 354,
     "timed_out": 0
   },
-  "events_sha256": "d99fc7c1d9a836afa40afed03a8a0d11acaefd2c7d45de76f5e670ef4d68b1d7",
+  "events_sha256": "c1cbc5e7d90c113105311a1a7fbd2bf662657d167dcbcdf4dd0dedf30ee84aee",
   "platform": "linux-x86-64-musl",
   "provenance": {
     "build": {
@@ -36,9 +36,12 @@
         "cwd": "repository root",
         "home": "/home/compat",
         "script": "scripts/zxsh-reference.sh run",
+        "security_options": [
+          "apparmor=unconfined"
+        ],
         "tmpdir": "/srv/zxsh-reference/scratch",
         "umask": "0022",
-        "user": "compat (uid 1000, gid 1000)"
+        "user": "compat (uid 1000, gid 1000, groups 1000)"
       },
       "os": "Alpine Linux 3.24.2",
       "umask": "0022"
