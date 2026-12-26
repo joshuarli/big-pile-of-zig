@@ -2028,7 +2028,7 @@ const Checker = struct {
                         }
                     }
                     if (builtinOrStandardRecordTypeName(variant) or std.mem.eql(u8, variant, "Error") or std.mem.eql(u8, variant, "Result")) {
-                        try self.err("check.duplicate-name", "enum constructor conflicts with a built-in type", span, "enum constructor conflicts with a built-in type");
+                        try self.builtinTypeConflict(variant, "enum constructor conflicts with a built-in type", span);
                     }
                     for (module.program.stmts) |other| {
                         const name: ?[]const u8 = switch (other.kind) {
@@ -2053,12 +2053,11 @@ const Checker = struct {
                     const message = try self.diags.fmt("`{s}` is a builtin error family, so a declaration of that name could never be named; choose another name", .{decl.name});
                     try self.err("check.duplicate-name", message, at, message);
                 } else if (std.mem.eql(u8, decl.name, "Error") or std.mem.eql(u8, decl.name, "Result")) {
-                    const message = try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
-                    try self.err("check.duplicate-name", message, stmt.span, message);
+                    try self.builtinTypeConflict(decl.name, try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name}), stmt.span);
                     continue;
                 } else if (builtinOrStandardRecordTypeName(decl.name)) {
                     const message = if (decl.value.error_variants.len != 0) "error family name conflicts with a built-in type" else try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
-                    try self.err("check.duplicate-name", message, stmt.span, message);
+                    try self.builtinTypeConflict(decl.name, message, stmt.span);
                 }
                 if (self.module_types[mi].contains(decl.name)) {
                     try self.err("check.duplicate-name", "duplicate name in scope", decl.name_span, "duplicate name in scope");
@@ -4339,6 +4338,10 @@ const Checker = struct {
             break :blk try self.diags.fmt("a union value is a {s} only after `value is {s}` or a `name is {s}` match arm proves it", .{ member, member, member });
         } else if (view.isList(expected) and view.isList(found) and view.isUnion(view.item(expected)) and view.within(view.item(found), view.item(expected)))
             "a List is invariant in its element type; build the list with the union element type, for example `[item for item in items]` where the union list is expected"
+        else if (view.isList(expected) and view.isList(found) and !self.isResultType(view.item(expected)) and self.resultItem(view.item(found)) != null and self.facts.table.assignable(self.resultItem(view.item(found)).?, view.item(expected)))
+            "each item is still a Result: handle it where the list is built, with `?` or a `match` on the item"
+        else if (view.desc(expected) == .error_family and view.desc(found) == .failure)
+            try self.diags.fmt("a general `Error`, such as the `e` of an `Err(e)` arm, may come from any family; take an `Error` here and match its variants with an `else =>` arm, or match `Err({s}.Variant {{..}})` on the Result itself", .{try self.typeName(expected)})
         else null;
         const help: ?[]const u8 = if (self.isResultType(expected)) null else if (self.resultItem(found)) |item|
             if (!self.facts.table.isOpen(found) and self.facts.table.assignable(expected, item)) try self.resultUnwrapHelp("", item) else null
@@ -6558,7 +6561,7 @@ const Checker = struct {
             if (binding == null and t.args.len == 0 and std.mem.eql(u8, alias, "ssh") and std.mem.eql(u8, t.name, "Certainty")) return host_ssh.certaintyType(&self.facts.table, self.arena);
             const module = if (binding != null and binding.?.ref == .module) binding.?.ref.module else {
                 if (binding == null and t.args.len == 0) if (host.namedEnumeration(alias, t.name)) |found| return self.hostEnumeration(found);
-                try self.err("check.unknown-type", "unknown type namespace", t.span, "unknown type namespace");
+                try self.unknownNamespace(alias, t.span);
                 return .poison;
             };
             const index = self.module_types[module].get(t.name) orelse {
@@ -9399,8 +9402,15 @@ const Checker = struct {
                 if (self.ctx.in_test and self.facts.outward_unit_result == null) self.facts.outward_unit_result = try self.facts.table.result(self.arena, .unit);
                 if (!self.ctx.in_test and self.facts.table.desc(self.ctx.ret) != .result and self.ctx.ret != .poison) {
                     const keyword: Span = .{ .start = stmt.span.start, .end = stmt.span.start + 4 };
-                    const label = try self.diags.fmt("expected {s}, found Result[<unknown>, Error]", .{try self.typeName(self.ctx.ret)});
-                    try self.err("check.type-mismatch", "type mismatch", keyword, label);
+                    const expected = try self.typeName(self.ctx.ret);
+                    const label = try self.diags.fmt("expected {s}, found Result[<unknown>, Error]", .{expected});
+                    try self.diags.add(.{
+                        .code = "check.type-mismatch",
+                        .message = "type mismatch",
+                        .span = keyword,
+                        .label = label,
+                        .help = try self.diags.fmt("`fail` and `Err(...)` give a Result; a function that can fail this way returns `Result[{s}]`", .{expected}),
+                    });
                 }
             },
             .assert => |a| {
@@ -9437,7 +9447,21 @@ const Checker = struct {
                 } else if (self.facts.table.isOpen(condition_type)) {
                     try self.unsupported(a.cond.span, "an inferred assertion operand");
                 } else if (condition_type != .bool and condition_type != .poison) {
-                    try self.err("check.assert-condition", "assert condition requires Bool", a.cond.span, try self.diags.fmt("found {s}", .{try self.typeName(condition_type)}));
+                    const item = self.resultItem(condition_type);
+                    const testable = item == .bool or item == .process_status;
+                    try self.diags.add(.{
+                        .code = "check.assert-condition",
+                        .message = "assert condition requires Bool",
+                        .span = a.cond.span,
+                        .label = try self.diags.fmt("found {s}", .{try self.typeName(condition_type)}),
+                        .note = if (item != null and !testable)
+                            "unwrap the Result with `?` or `??`, then compare its value"
+                        else if (self.facts.table.view().isUnion(condition_type))
+                            "narrow the union with `value is Member` before using it as a condition"
+                        else
+                            null,
+                        .help = if (testable) "propagate the failure with `?`, or choose a fallback with `??` -> ?" else null,
+                    });
                 }
                 if (a.message) |m| {
                     const message_type = try self.checkExpr(m);
@@ -10629,6 +10653,28 @@ const Checker = struct {
         return .poison;
     }
 
+    /// A `match` on a Result whose arms leave `Ok` or `Err` uncovered. An arm with a
+    /// pattern inside the constructor (`partial`) covers only a part of it.
+    fn uncoveredResultMatch(self: *Checker, expression: *const ast.Expr, subject: Span, covered: [2]bool, partial: [2]bool) error{OutOfMemory}!Type {
+        var missing: std.ArrayList([]const u8) = .empty;
+        var arms: std.ArrayList([]const u8) = .empty;
+        var tested = false;
+        for ([_][]const u8{ "Ok", "Err" }, covered, partial) |name, whole, part| if (!whole) {
+            try missing.append(self.arena, name);
+            try arms.append(self.arena, try self.diags.fmt("`{s}(_) => ...`", .{name}));
+            tested = tested or part;
+        };
+        const message = try self.diags.fmt("value-producing match must be exhaustive: missing variant(s) `{s}`", .{try std.mem.join(self.arena, ", ", missing.items)});
+        try self.diags.add(.{
+            .code = "check.match-value-exhaustive",
+            .message = message,
+            .span = self.valueMatchSpan(expression, subject),
+            .label = message,
+            .note = if (tested) try self.diags.fmt("a pattern inside `Ok(...)` or `Err(...)` does not count as covering it; add {s} after these arms", .{try std.mem.join(self.arena, " and ", arms.items)}) else null,
+        });
+        return .poison;
+    }
+
     fn valueMatchSpan(self: *const Checker, expression: *const ast.Expr, subject: Span) Span {
         const statement = self.ctx.statement_root == expression.id or self.ctx.statement_expr == expression.id;
         return if (statement) subject else expression.span;
@@ -11106,6 +11152,7 @@ const Checker = struct {
             },
         } else null;
         var ok_covered = false;
+        var partly_covered: [2]bool = @splat(false);
         var err_covered = false;
         const statement = self.ctx.statement_expr == expression.id;
         const success = self.matchCompletionItem(expression, expected);
@@ -11347,7 +11394,7 @@ const Checker = struct {
                 if (arm.constructor) |constructor| {
                     if (constructor.side == .ok) ok_covered = true else err_covered = true;
                 } else has_else = true;
-            }
+            } else if (arm.constructor) |constructor| partly_covered[@intFromBool(constructor.side == .err)] = true;
             if (arm.guard) |guard| try self.checkArgAs(guard, .bool);
             if (arm.constructor) |constructor| if (constructor.side == .err) if (arm.binding) |binding| {
                 try self.warnFlattenedArm(arm.value, binding.name, constructed.?.err);
@@ -11459,7 +11506,8 @@ const Checker = struct {
         if (statement) return .unit;
         if (partial) return value_type;
         if (constructed != null) {
-            if (!has_else and (erased_result or !(ok_covered and err_covered))) return self.nonExhaustiveValueMatch(expression, match.subject.span);
+            if (!has_else and !(ok_covered and err_covered)) return self.uncoveredResultMatch(expression, match.subject.span, .{ ok_covered, err_covered }, partly_covered);
+            if (!has_else and erased_result) return self.nonExhaustiveValueMatch(expression, match.subject.span);
             return value_type;
         }
         if (mixed_error_families) return if (has_else) .poison else self.nonExhaustiveValueMatch(expression, match.subject.span);
@@ -12058,7 +12106,9 @@ const Checker = struct {
                     break :blk host_ssh.isCertainty(descriptor.enumeration.module, descriptor.enumeration.name);
                 break :blk try archive_codec.moduleType(&self.facts.table, self.arena, module, field.name) == subject.*;
             } else false;
-            if (qualified != null and !builtin) {
+            const rejected = if (qualified) |selection| try self.rejectEnumQualifier(selection.target, selection.name, .pattern) else null;
+            if (rejected == .poison) return;
+            if (qualified != null and !builtin and rejected == null) {
                 const selection = qualified.?;
                 if (selection.target.kind != .name) return self.unsupported(pattern.span, "this qualified enum match pattern");
                 const binding = self.lookup(selection.target.kind.name) orelse return self.unsupported(pattern.span, "this qualified enum match pattern");
@@ -12434,12 +12484,14 @@ const Checker = struct {
             try self.err("check.destructure-type", message, if (ty == .any) binding_span else span, message);
             return self.poisonBindingFields(fields);
         }
+        var unknown: std.ArrayList(ast.BindingField) = .empty;
+        defer unknown.deinit(self.arena);
         for (fields, 0..) |*field, i| {
             for (fields[0..i]) |previous| {
                 if (std.mem.eql(u8, previous.name, field.name)) try self.err("check.destructure-field", "duplicate destructured field", field.span, "duplicate destructured field");
             }
             const index = view.field(ty, field.name) orelse {
-                try self.err("check.destructure-field", "unknown destructured field", field.span, "unknown destructured field");
+                try unknown.append(self.arena, field.*);
                 try self.poisonBindingFields(field[0..1]);
                 continue;
             };
@@ -12452,6 +12504,7 @@ const Checker = struct {
             try self.facts.binding_fields.put(self.arena, field, .{ .index = index, .ty = field_ty });
             if (field.target == .record) try self.checkBindingFieldsAt(field.target.record, field_ty, field.span, binding_span, child);
         }
+        try self.unknownBindingFields(unknown.items, fields, ty);
     }
 
     fn poisonBindingFields(self: *Checker, fields: []const ast.BindingField) error{OutOfMemory}!void {
@@ -12533,6 +12586,76 @@ const Checker = struct {
         });
     }
 
+    fn builtinTypeConflict(self: *Checker, name: []const u8, message: []const u8, span: Span) error{OutOfMemory}!void {
+        try self.diags.add(.{
+            .code = "check.duplicate-name",
+            .message = message,
+            .span = span,
+            .label = message,
+            .note = try self.diags.fmt("XSH already defines a type `{s}` in every file; choose another name for this one", .{name}),
+        });
+    }
+
+    fn unknownNamespace(self: *Checker, module: []const u8, span: Span) error{OutOfMemory}!void {
+        try self.diags.add(.{
+            .code = "check.unknown-namespace",
+            .message = "unknown type namespace",
+            .span = span,
+            .label = "unknown type namespace",
+            .note = try self.diags.fmt("no module is loaded as `{s}`; add `use {s}` at the top of the file, or write the name that its `use` gives it", .{ module, module }),
+        });
+    }
+
+    /// Names the fields that a destructured record has. A `Map` gives
+    /// `{key, value}` records, so a pattern that names its own bindings instead gets
+    /// one diagnostic with the pattern to write. Which name stands for which field is
+    /// a guess from their order, so that help is no edit.
+    fn unknownBindingFields(self: *Checker, unknown: []const ast.BindingField, fields: []const ast.BindingField, ty: Type) error{OutOfMemory}!void {
+        if (unknown.len == 0) return;
+        const record = self.facts.table.view().desc(ty).record;
+        const names = try self.arena.alloc([]const u8, record.len);
+        for (record, names) |field, *name| name.* = try self.diags.fmt("`{s}`", .{field.name});
+        std.mem.sort([]const u8, names, {}, struct {
+            fn before(_: void, a: []const u8, b: []const u8) bool {
+                return std.mem.lessThan(u8, a, b);
+            }
+        }.before);
+        const note = try self.diags.fmt("the fields are {s}", .{try std.mem.join(self.arena, ", ", names)});
+        var pairs: std.ArrayList([]const u8) = .empty;
+        const entry = [_][]const u8{ "key", "value" };
+        for (entry) |name| {
+            for (record) |field| {
+                if (std.mem.eql(u8, field.name, name)) break;
+            } else break;
+            for (fields) |field| {
+                if (std.mem.eql(u8, field.name, name)) break;
+            } else if (pairs.items.len < unknown.len) {
+                try pairs.append(self.arena, try self.diags.fmt("{s}: {s}", .{ name, unknown[pairs.items.len].name }));
+            } else break;
+        } else if (record.len == entry.len and pairs.items.len == unknown.len) {
+            for (unknown) |field| {
+                if (field.target != .name or !std.mem.eql(u8, field.target.name orelse "", field.name)) break;
+            } else return self.unknownBindingField(unknown[0], note, null, try self.diags.fmt("name the field before the binding: `{s}`", .{try std.mem.join(self.arena, ", ", pairs.items)}));
+        }
+        for (unknown) |field| {
+            var nearest: NearestName = .{ .unknown = field.name };
+            for (record) |known| try nearest.consider(self.arena, known.name);
+            try self.unknownBindingField(field, note, nearest.name, null);
+        }
+    }
+
+    fn unknownBindingField(self: *Checker, field: ast.BindingField, note: []const u8, nearest: ?[]const u8, help: ?[]const u8) error{OutOfMemory}!void {
+        try self.diags.add(.{
+            .code = "check.destructure-field",
+            .message = try self.diags.fmt("unknown destructured field `{s}`", .{field.name}),
+            .span = field.span,
+            .label = "the record has no field of this name",
+            .note = note,
+            .additional_notes = if (nearest) |name| try self.arena.dupe([]const u8, &.{try self.diags.fmt("did you mean `{s}`?", .{name})}) else &.{},
+            .help = help,
+        });
+    }
+
     fn argvConversion(self: *Checker, span: Span, ty: Type, failure: []const u8) error{OutOfMemory}!void {
         if (self.facts.table.view().isUnion(ty)) return self.unionNarrow(span, ty, "this conversion");
         const shown = try self.valueTypeName(ty);
@@ -12541,20 +12664,31 @@ const Checker = struct {
             .message = try self.diags.fmt("value of type `{s}` {s}", .{ shown, failure }),
             .span = span,
             .label = try self.diags.fmt("this value is `{s}`", .{shown}),
-            .note = if (ty == .unit) "this expression produces no value; run it as its own statement" else null,
+            .note = conversionNote(ty),
         });
+    }
+
+    /// What to write for a value that converts to neither a word nor text.
+    fn conversionNote(ty: Type) ?[]const u8 {
+        return switch (ty) {
+            .unit => "this expression produces no value; run it as its own statement",
+            .digest => "write the digest as text with `.hex()` or `.base64()`",
+            .process_status => "show `.ok`, or the code a shell reports with `.shell_code()?`",
+            else => null,
+        };
     }
 
     fn displayConversion(self: *Checker, span: Span, ty: Type, place: []const u8) error{OutOfMemory}!void {
         if (self.dynamicDisplay(ty, place)) |use| return self.dynamicDisplayBoundary(span, use);
         if (self.facts.table.view().isUnion(ty)) return self.unionNarrow(span, ty, "this conversion");
         const shown = try self.valueTypeName(ty);
-        try self.err(
-            "check.display-conversion",
-            try self.diags.fmt("value of type `{s}` cannot be displayed {s} {s}", .{ shown, if (std.mem.eql(u8, place, "print")) "by" else "in", place }),
-            span,
-            try self.diags.fmt("this value is `{s}`", .{shown}),
-        );
+        try self.diags.add(.{
+            .code = "check.display-conversion",
+            .message = try self.diags.fmt("value of type `{s}` cannot be displayed {s} {s}", .{ shown, if (std.mem.eql(u8, place, "print")) "by" else "in", place }),
+            .span = span,
+            .label = try self.diags.fmt("this value is `{s}`", .{shown}),
+            .note = conversionNote(ty),
+        });
     }
 
     fn activateNullGuard(self: *Checker, condition_expr: *const ast.Expr, outcome: bool) void {
@@ -15521,7 +15655,13 @@ const Checker = struct {
                 if (run_form.pipeline_statement) return .unit;
                 if (run_form.captured and run_form.form == .status and !captures_status_failure) {
                     const message = "`try` captures a run form that can fail, and this one yields `Status`";
-                    try self.err("check.try-result", message, e.span, message);
+                    try self.diags.add(.{
+                        .code = "check.try-result",
+                        .message = message,
+                        .span = e.span,
+                        .label = message,
+                        .note = "remove `try` and test the status: `.ok` is false after a nonzero exit, a signal, or a failed start, whose `.kind` is `\"exec\"`",
+                    });
                     return .poison;
                 }
                 return switch (run_form.form) {
@@ -15927,6 +16067,10 @@ const Checker = struct {
                     return .poison;
                 }
                 if (self.envTypedNamespace(e)) |namespace| return self.checkEnvTypedRead(e, namespace);
+                if (f.access == .direct) {
+                    if (try self.rejectUncalledErrorVariant(e)) |ty| return ty;
+                    if (try self.rejectEnumQualifier(f.target, f.name, .value)) |ty| return ty;
+                }
                 if (f.target.kind == .name) {
                     if (f.access == .direct and std.mem.eql(u8, f.target.kind.name, "codec") and self.lookup("codec") == null and
                         (std.mem.eql(u8, f.name, "decode_as") or std.mem.eql(u8, f.name, "read_as")))
@@ -16270,7 +16414,17 @@ const Checker = struct {
                     try self.checkLiteralIndex(x.target, x.index);
                     return self.itemOf(target);
                 }
-                try self.err("check.index-type", "indexing requires List or Record", e.span, "indexing requires List or Record");
+                try self.diags.add(.{
+                    .code = "check.index-type",
+                    .message = "indexing requires List or Record",
+                    .span = e.span,
+                    .label = "indexing requires List or Record",
+                    .note = switch (target) {
+                        .str => "`text[start..end]` slices by character; `text.byte_at(offset)` reads one byte as `Int?`",
+                        .bytes => "`data.byte_at(offset)` reads one byte as `Int?`; `data[start..end]` slices",
+                        else => null,
+                    },
+                });
                 return .poison;
             },
             .error_context => |scope| {
@@ -20857,12 +21011,23 @@ const Checker = struct {
                 }
             }
         }
+        const written: ?[]const u8 = for ([_]struct { []const u8, []const u8 }{
+            .{ "slice", "`text[start..end]` slices by character" },
+            .{ "substring", "`text[start..end]` slices by character" },
+            .{ "substr", "`text[start..end]` slices by character" },
+            .{ "char_at", "`text[start..end]` slices by character" },
+            .{ "chars", "`for character in text` visits each character" },
+            .{ "index_of", "`text.find(needle)` returns the byte offset as `Int?`; cut at byte offsets with `text.byte_slice(offset, length)`" },
+            .{ "index", "`text.find(needle)` returns the byte offset as `Int?`; cut at byte offsets with `text.byte_slice(offset, length)`" },
+        }) |foreign| {
+            if (std.mem.eql(u8, foreign[0], name)) break foreign[1];
+        } else null;
         try self.diags.add(.{
             .code = "check.unknown-method",
             .message = try self.diags.fmt("unknown method `{s}` on Str", .{name}),
             .span = span,
             .label = try self.diags.fmt("`{s}` is not defined for Str", .{name}),
-            .note = if (length)
+            .note = if (written) |note| note else if (length)
                 "available methods include: `byte_len()`, `count_chars()`"
             else if (suggestions.items.len != 0)
                 try self.diags.fmt("available methods include: {s}", .{try std.mem.join(self.arena, ", ", suggestions.items)})
@@ -23170,6 +23335,7 @@ const Checker = struct {
                 missing.* = true;
                 return .poison;
             }
+            if (try self.rejectEnumQualifier(m.receiver, m.name, .value)) |ty| return ty;
             const message = try self.diags.fmt("unresolved name `{s}`", .{module});
             try self.err("check.unresolved-name", message, m.receiver.span, "unresolved name");
             return .poison;
@@ -26841,7 +27007,12 @@ const Checker = struct {
         const domain_note: ?[]const u8 = switch (desc) {
             .result, .typed_result => "unwrap the Result with `?` or `??` before using its value",
             .optional => "handle `null` with `??` or a null test before using the value",
-            else => if (left == .path or left == .rel_path) path_operator_note else null,
+            else => if (left == .path or left == .rel_path)
+                path_operator_note
+            else if (left == .str and op == .mul)
+                "`text.repeat(count)` repeats text and returns a Result; unwrap it with `?` or `??`"
+            else
+                null,
         };
         const invalid = domain_note != null or left == .bool or left == .bytes or left == .process_status or left == .erased_record or
             (left == .str and op != .add) or (self.isList(left) and op != .add) or
@@ -27623,6 +27794,99 @@ const Checker = struct {
             }
         }
         return result;
+    }
+
+    /// Reports `Shape.Dot` where `Shape` is an enum of this module, whose variants
+    /// are in scope by their own names, and gives the enum when it has the variant.
+    /// Null where `qualifier` names no enum. In an expression (`value`) a binding of
+    /// the variant's name would be read in its place, so there is no edit then.
+    fn rejectEnumQualifier(self: *Checker, qualifier: *const ast.Expr, variant: []const u8, site: enum { value, pattern }) error{OutOfMemory}!?Type {
+        if (qualifier.kind != .name or self.lookup(qualifier.kind.name) != null) return null;
+        const name = qualifier.kind.name;
+        const index = self.module_types[self.module].get(name) orelse return null;
+        const variants = self.type_decls.items[index].stmt.kind.type_decl.value.variants orelse return null;
+        const declared = for (variants) |known| {
+            if (std.mem.eql(u8, known, variant)) break true;
+        } else false;
+        const finding: diag.Diagnostic = .{ .code = "check.unresolved-name", .message = "", .span = qualifier.span, .label = "an enum is a type, not a value" };
+        if (!declared) {
+            const listed = try self.arena.alloc([]const u8, variants.len);
+            for (variants, listed) |known, *text| text.* = try self.diags.fmt("`{s}`", .{known});
+            std.mem.sort([]const u8, listed, {}, struct {
+                fn before(_: void, a: []const u8, b: []const u8) bool {
+                    return std.mem.lessThan(u8, a, b);
+                }
+            }.before);
+            var unknown = finding;
+            unknown.message = try self.diags.fmt("enum `{s}` has no variant `{s}`", .{ name, variant });
+            unknown.note = try self.diags.fmt("its variants, written bare, are {s}", .{try std.mem.join(self.arena, ", ", listed)});
+            try self.diags.add(unknown);
+            return .poison;
+        }
+        if (site == .value and self.lookup(variant) != null) {
+            var shadowed = finding;
+            shadowed.message = try self.diags.fmt("enum variant `{s}.{s}` cannot be qualified here", .{ name, variant });
+            shadowed.note = try self.diags.fmt("the bare name `{s}` is bound here; use `.{s}` with an expected `{s}` type, or rename the binding", .{ variant, variant, name });
+            try self.diags.add(shadowed);
+        } else {
+            var qualified = finding;
+            qualified.message = try self.diags.fmt("write the variant `{s}` without its enum `{s}`", .{ variant, name });
+            const written: Span = .{ .start = qualifier.span.start, .end = qualifier.span.end + 1 };
+            if (self.followedDirectlyBy(qualifier.span.end, '.')) {
+                qualified.note = "the rule: an enum's variants are in scope by their own names";
+                qualified = try self.diags.withEdit(self.source, qualified, try self.diags.fmt("write `{s}`", .{variant}), .{ .span = written, .replacement = "", .exact = true });
+            }
+            try self.diags.add(qualified);
+        }
+        return try self.resolveDecl(index, qualifier.span);
+    }
+
+    fn followedDirectlyBy(self: *const Checker, end: u32, byte: u8) bool {
+        return end < self.source.text.len and self.source.text[end] == byte;
+    }
+
+    /// Reports `Load.Missing` without the call that makes an error of the variant.
+    fn rejectUncalledErrorVariant(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!?Type {
+        const field = e.kind.field;
+        const module, const family = switch (field.target.kind) {
+            .name => |name| .{ if (self.lookup(name) == null) self.module else return null, name },
+            .field => |outer| blk: {
+                if (outer.target.kind != .name) return null;
+                const binding = self.lookup(outer.target.kind.name) orelse return null;
+                if (binding.ref != .module) return null;
+                break :blk .{ binding.ref.module, outer.name };
+            },
+            else => return null,
+        };
+        const index = self.module_types[module].get(family) orelse return null;
+        for (self.type_decls.items[index].stmt.kind.type_decl.value.error_variants) |variant| {
+            if (!std.mem.eql(u8, variant.name, field.name)) continue;
+            const written = self.source.slice(e.span);
+            var finding: diag.Diagnostic = .{
+                .code = "check.error-constructor",
+                .message = try self.diags.fmt("error variant `{s}` must be called", .{written}),
+                .span = e.span,
+                .label = "a variant is a constructor, not a value",
+            };
+            if (variant.fields.len == 0) {
+                const called = try self.diags.fmt("{s}()", .{written});
+                finding.help = try self.diags.fmt("call the variant -> {s}", .{called});
+                finding.fix_edit = .{ .span = e.span, .replacement = called };
+            } else {
+                const names = try self.arena.alloc([]const u8, variant.fields.len);
+                for (variant.fields, names) |known, *text| text.* = known.name;
+                std.mem.sort([]const u8, names, {}, struct {
+                    fn before(_: void, a: []const u8, b: []const u8) bool {
+                        return std.mem.lessThan(u8, a, b);
+                    }
+                }.before);
+                for (names) |*text| text.* = try self.diags.fmt("{s}: \u{2026}", .{text.*});
+                finding.note = try self.diags.fmt("write `{s}({s})`", .{ written, try std.mem.join(self.arena, ", ", names) });
+            }
+            try self.diags.add(finding);
+            return try self.resolveDecl(index, e.span);
+        }
+        return null;
     }
 
     const EnumConstructor = struct { ty: Type, variant: u32, fields: []const Type };

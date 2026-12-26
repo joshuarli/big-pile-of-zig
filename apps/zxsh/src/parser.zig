@@ -1331,10 +1331,39 @@ const Parser = struct {
         return self.parseTypeArguments(.declaration);
     }
 
+    /// Whether the `{` starts a record shape. A block can follow a missing type too,
+    /// and no statement starts with a label.
+    fn labelFollows(self: *const Parser) bool {
+        var probe = self.lex;
+        var label = probe.next();
+        while (label.tag == .newline) label = probe.next();
+        return label.tag == .ident and probe.next().tag == .colon;
+    }
+
+    /// A record shape where a type name belongs is read, so that the rest of the line
+    /// still parses.
+    fn rejectInlineRecordType(self: *Parser) Error!*ast.TypeExpr {
+        const shape = try self.parseSchema();
+        const written = self.text(shape.span);
+        const shown = if (std.mem.indexOfScalar(u8, written, '\n') != null or std.mem.indexOfScalar(u8, written[1..], '{') != null) "{...}" else written;
+        try self.diags.add(.{
+            .code = "parse.expected-ident",
+            .message = "a record type needs a name before it can be used here",
+            .span = shape.span,
+            .label = "expected type name",
+            .help = try self.diags.fmt("declare the record on its own line, `type Row = {s}`, then write `Row` here", .{shown}),
+        });
+        if (self.tok.tag == .question) self.advance();
+        return shape;
+    }
+
     const TypeContext = enum { expression, declaration, declared_argument };
 
     fn parseTypeArguments(self: *Parser, context: TypeContext) Error!*ast.TypeExpr {
-        if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected type name", self.tok.span, "expected type name");
+        if (self.tok.tag != .ident) {
+            if (self.tok.tag == .lbrace and self.labelFollows()) return self.rejectInlineRecordType();
+            return self.fail("parse.expected-ident", "expected type name", self.tok.span, "expected type name");
+        }
         const span = self.tok.span;
         if (eqlAny(self.text(span), &.{ "proc", "pure" })) return self.parseCallableType();
         if (self.isIdent("stream")) return self.unsupported(span, "stream callable types");
@@ -2453,7 +2482,9 @@ const Parser = struct {
         return self.newExpr(span, .{ .if_let_expr = matched });
     }
 
-    const RetrySelector = struct { expr: ?*ast.Expr = null, facet: ?[]const u8 = null, facet_span: ?Span = null, reject: ?ast.RetrySelectorReject = null };
+    const RetrySelector = struct {
+        /// Where it ends in the source.
+        end: u32 = 0, expr: ?*ast.Expr = null, facet: ?[]const u8 = null, facet_span: ?Span = null, reject: ?ast.RetrySelectorReject = null };
 
     /// The third dot of a spread; `....` spreads the item `.`.
     fn lastSpreadDot(self: *Parser) Error!void {
@@ -2496,11 +2527,52 @@ const Parser = struct {
         return value;
     }
 
+    /// The optional `on (PATTERN)` of a `retry` whose header so far ends at `after`.
+    fn parseRetrySelection(self: *Parser, after: u32) Error!RetrySelector {
+        try self.joinRetryPart(after, "on", "`on (...)` must be on the same line as `retry [...]`", "a newline before `on` ends the `retry` header", "join `on` to the `retry` header");
+        var end = after;
+        const selection = if (self.isIdent("on")) blk: {
+            const selected = try self.parseRetrySelector();
+            end = selected.end;
+            break :blk selected;
+        } else RetrySelector{};
+        try self.joinRetryPart(end, "{", "the block of `retry` must start on the same line as the end of `retry [...]` or `on (...)`", "a newline before `{` ends the `retry` header", "join `{` to the `retry` header");
+        return selection;
+    }
+
+    /// Reports the next part of a `retry` header that stands on a later line, and
+    /// goes on as if it were written on the line that ends at `after`.
+    fn joinRetryPart(self: *Parser, after: u32, part: []const u8, message: []const u8, label: []const u8, fix: []const u8) error{OutOfMemory}!void {
+        if (self.tok.tag != .newline) return;
+        var probe = self.lex;
+        var next = probe.next();
+        while (next.tag == .newline) next = probe.next();
+        if (next.tag == .eof or !std.mem.eql(u8, self.text(next.span), part)) return;
+        const gap: Span = .{ .start = after, .end = next.span.start };
+        const plain = std.mem.trim(u8, self.text(gap), " \t\r\n").len == 0;
+        try self.diags.add(.{
+            .code = "parse.expected-token",
+            .message = message,
+            .span = next.span,
+            .label = label,
+            .help = if (plain) try self.diags.fmt("{s} ->  ", .{fix}) else fix,
+            .fix_edit = if (plain) .{ .span = gap, .replacement = " " } else null,
+        });
+        self.skipNewlines();
+    }
+
     fn parseRetrySelector(self: *Parser) Error!RetrySelector {
         const on = self.tok.span;
         self.advance();
-        if (self.tok.tag != .lparen) return self.unsupported(on, "retry selection patterns");
-        self.advance();
+        try self.joinRetryPart(on.end, "(", "the `(` of `on (...)` must be on the same line as `on`", "a newline after `on` ends the `retry` header", "join `(` to `on`");
+        const grouped = self.tok.tag == .lparen;
+        if (!grouped) try self.diags.add(.{
+            .code = "parse.expected-token",
+            .message = "`retry ... on` takes its pattern in parentheses",
+            .span = self.tok.span,
+            .label = "expected `(` after retry `on`",
+            .help = "write `retry [...] on (A {..} | B {..}) { ... }`",
+        }) else self.advance();
         const depth = self.bracket_depth;
         self.bracket_depth += 1;
         defer self.bracket_depth = depth;
@@ -2512,18 +2584,24 @@ const Parser = struct {
             const facet = self.text(self.tok.span);
             const facet_end = self.tok.span;
             self.advance();
+            if (!grouped) return .{ .facet = facet, .facet_span = is_span.join(facet_end), .end = facet_end.end };
             self.skipNewlines();
             if (self.tok.tag != .rparen) return self.unsupported(on, "retry selection patterns");
+            const close = self.tok.span.end;
             self.bracket_depth = depth;
             self.advance();
-            return .{ .facet = facet, .facet_span = is_span.join(facet_end) };
+            return .{ .facet = facet, .facet_span = is_span.join(facet_end), .end = close };
         }
         var reject: ?ast.RetrySelectorReject = null;
         var selected: ?*ast.Expr = null;
         while (true) {
             self.skipNewlines();
             const atom = try self.parseRetrySelectorAtom();
-            if (self.tok.tag == .lbrace) {
+            const fields = self.tok.tag == .lbrace and (grouped or fields: {
+                var probe = self.lex;
+                break :fields probe.next().tag == .dotdot;
+            });
+            if (fields) {
                 var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
                 const pattern = try self.parseBindingFields(&literals);
                 if ((atom.kind != .field and atom.kind != .variant) or literals.items.len != 0) return self.unsupported(on, "retry selection patterns");
@@ -2541,15 +2619,17 @@ const Parser = struct {
                 }
             }
             selected = if (selected) |prior| try self.newExpr(prior.span.join(atom.span), .{ .binary = .{ .op = .set_union, .op_span = atom.span, .lhs = prior, .rhs = atom } }) else atom;
-            self.skipNewlines();
+            if (grouped) self.skipNewlines();
             if (self.tok.tag != .pipe) break;
             self.advance();
         }
+        if (!grouped) return .{ .expr = selected, .reject = reject, .end = selected.?.span.end };
         self.skipNewlines();
         if (self.tok.tag != .rparen) return self.unsupported(on, "retry selection patterns");
+        const close = self.tok.span.end;
         self.bracket_depth = depth;
         self.advance();
-        return .{ .expr = selected, .reject = reject };
+        return .{ .expr = selected, .reject = reject, .end = close };
     }
 
     fn parseBoundedResultValue(self: *Parser) Error!*ast.Expr {
@@ -8378,7 +8458,7 @@ const Parser = struct {
                         }
                         self.advance();
                         const limit = try self.parseHeadDuration("within");
-                        const selection = if (self.isIdent("on")) try self.parseRetrySelector() else RetrySelector{};
+                        const selection = try self.parseRetrySelection(limit.span.end);
                         const body = try self.parseBlock();
                         return self.newExpr(t.span.join(body.span), .{ .retry_backoff = .{ .first = first, .cap = cap, .limit = limit, .selector = selection.expr, .selector_facet = selection.facet, .selector_facet_span = selection.facet_span, .selector_reject = selection.reject, .body = body } });
                     }
@@ -8388,7 +8468,7 @@ const Parser = struct {
                     }
                     const delays = try self.parseList();
                     if (delays.kind != .list) return self.unsupported(delays.span, "this retry delay list");
-                    const selection = if (self.isIdent("on")) try self.parseRetrySelector() else RetrySelector{};
+                    const selection = try self.parseRetrySelection(delays.span.end);
                     const body = try self.parseBlock();
                     return self.newExpr(t.span.join(body.span), .{ .retry_delays = .{ .delays = delays, .selector = selection.expr, .selector_facet = selection.facet, .selector_facet_span = selection.facet_span, .selector_reject = selection.reject, .body = body } });
                 }
