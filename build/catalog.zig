@@ -42,6 +42,7 @@ pub const packages = [_]Package{
         .module = "grpc",
         .crypto_option = true,
         .bench = .portable,
+        .fuzz = "fuzz",
     },
     .{ .name = "html", .dependency = "html", .module = "html", .bench = .portable },
     .{ .name = "http", .dependency = "http", .module = "http", .crypto_option = true, .bench = .portable, .fuzz = "fuzz" },

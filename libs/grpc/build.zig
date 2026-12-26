@@ -387,6 +387,14 @@ pub fn build(b: *std.Build) !void {
     });
     b.step("bench-integration-loadgen", "Build the integration race's load generator")
         .dependOn(&b.addInstallArtifact(integration_loadgen, .{}).step);
+
+    const fuzz_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("test/fuzz.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "grpc", .module = mod }},
+    }) });
+    b.step("fuzz", "Run the fuzz targets over their seeds").dependOn(&b.addRunArtifact(fuzz_tests).step);
 }
 
 /// `b.args` (removed in Zig 0.17) and `Run.addPassthruArgs` are the same
