@@ -12,6 +12,9 @@ pub const std_options: std.Options = .{ .log_level = .err };
 
 const min_main_stack = 2 * 1024 * 1024;
 
+/// The version, then the source revision that the build was given, as in XSH.
+const version_line = "xsh 0.0.1" ++ (if (@import("zxsh_options").source_revision) |revision| " (" ++ revision ++ ")" else "") ++ "\n";
+
 const help = @embedFile("xsht_reference/xsh-help.txt");
 
 extern "c" fn strerror(c_int) [*:0]const u8;
@@ -168,7 +171,7 @@ noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Envi
             try err.interface.flush();
             return 2;
         }
-        if (version) return launcherOutput(&script_out, &err.interface, "xsh 0.0.1\n");
+        if (version) return launcherOutput(&script_out, &err.interface, version_line);
     }
     const leading_separator = rest.len != 0 and std.mem.eql(u8, rest[0], "--");
     if (leading_separator) rest = rest[1..];
