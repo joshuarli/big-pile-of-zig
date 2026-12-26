@@ -1119,8 +1119,13 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         while (names.next()) |rule_name| {
             for (rules.?) |rule| {
                 if (std.mem.eql(u8, rule.code, rule_name)) break;
-            } else {
-                try err.print("xsht: unknown lint rule '{s}' for `xsht lint --only`\n", .{rule_name});
+            } else if (!std.mem.eql(u8, rule_name, xsht_fix.exact_repairs)) {
+                var nearest: zxsh.NearestName = .{ .unknown = rule_name };
+                for (rules.?) |rule| try nearest.consider(arena, rule.code);
+                try err.print("xsht: unknown lint rule '{s}' for `xsht lint --only`", .{rule_name});
+                if (nearest.name) |nearby| {
+                    try err.print("; did you mean '{s}'?\n", .{nearby});
+                } else try err.print("; '{s}' selects every repair with one meaning\n", .{xsht_fix.exact_repairs});
                 return .{ .status = 2 };
             }
             try only.append(arena, rule_name);
@@ -1162,6 +1167,7 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
     };
     const files = try arena.dupe([]const u8, discovered);
     std.mem.sort([]const u8, files, {}, pathLessThan);
+    if (try repairRejectedFiles(arena, io, err, files, only)) |status| return status;
     var named: std.StringHashMapUnmanaged(void) = .empty;
     for (files) |path| try named.put(arena, std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path, {});
     // Each script of the command goes before the modules that it brings.
@@ -1198,6 +1204,29 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
     const elapsed = inSeconds(elapsedNanos(io, started));
     try err.print("xsht lint: {d} {s} in {d:.2}s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix {d:.2}s)\n", .{ named.count(), if (named.count() == 1) "file" else "files", elapsed, elapsed });
     return @intFromEnum(status);
+}
+
+/// Repairs the rejected spellings on disk before the scripts are loaded. A script with
+/// other errors keeps its repairs, and the run then reports the rest. One under an
+/// invalid config stays as it is, and the run reports that.
+fn repairRejectedFiles(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer, files: []const []const u8, only: []const []const u8) !?u8 {
+    var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer state.deinit();
+    for (files) |path| {
+        _ = state.reset(.retain_capacity);
+        const work = state.allocator();
+        var silent: std.Io.Writer.Discarding = .init(&.{});
+        var discovery = try Discovery.init(work, io, &silent.writer);
+        _ = discovery.keyedRules(path, only) catch |failure| switch (failure) {
+            error.DiscoveryFailed => continue,
+            else => return failure,
+        };
+        const text = std.Io.Dir.cwd().readFileAlloc(io, path, work, .limited(zxsh.max_source_bytes)) catch continue;
+        const repaired = (try xsht_fix.repairSpelling(work, path, text, only)) orelse continue;
+        const result = try handler_tools.install(arena, io, .cwd(), err, path, text, repaired);
+        if (result.status != .ok) return @intFromEnum(result.status);
+    }
+    return null;
 }
 
 fn readExactIds(arena: std.mem.Allocator, io: std.Io, path: []const u8) ![]const u8 {

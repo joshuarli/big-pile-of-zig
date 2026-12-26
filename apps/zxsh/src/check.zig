@@ -23131,7 +23131,7 @@ const Checker = struct {
                 .label = try self.diags.fmt("`set.{s}` is no longer a function", .{m.name}),
                 .note = try self.diags.fmt("a `Set[T]` has the method `.{s}(item)`, which returns the new set", .{m.name}),
                 .help = if (replacement) |text| try self.diags.fmt("call the `.{s}` method -> {s}", .{ m.name, text }) else null,
-                .fix_edit = if (replacement) |text| .{ .span = e.span, .replacement = text } else null,
+                .fix_edit = if (replacement) |text| .{ .span = e.span, .replacement = text, .exact = true } else null,
             });
             return receiver_type;
         }
@@ -23539,6 +23539,7 @@ const Checker = struct {
                 try self.diags.fmt("{s}.{s}(", .{ shown, function })
             else
                 try self.diags.fmt("{s}.{s}{s}{s}", .{ shown, function, open, labeled }),
+            .exact = true,
         };
     }
 
@@ -28384,7 +28385,7 @@ const Checker = struct {
                         &.{"`exit` is a statement: move the exit out of this expression, for example into a `guard ... else { exit STATUS }`"}
                     else
                         &.{},
-                    .fix_edit = if (replacement) |text| .{ .span = e.span, .replacement = text } else null,
+                    .fix_edit = if (replacement) |text| .{ .span = e.span, .replacement = text, .exact = true } else null,
                     .help = if (replacement) |text| try self.diags.fmt("use the `exit` statement -> {s}", .{text}) else null,
                 });
                 return .poison;
@@ -34580,12 +34581,12 @@ const ApiNames = struct {
     }
 };
 
-const NearestName = struct {
+pub const NearestName = struct {
     unknown: []const u8,
     name: ?[]const u8 = null,
     distance: usize = std.math.maxInt(usize),
 
-    fn consider(self: *NearestName, arena: std.mem.Allocator, candidate: []const u8) error{OutOfMemory}!void {
+    pub fn consider(self: *NearestName, arena: std.mem.Allocator, candidate: []const u8) error{OutOfMemory}!void {
         if (@import("source.zig").scalarCount(self.unknown) < 3) return;
         const distance = (try nearbyDistance(arena, self.unknown, candidate)) orelse return;
         if (distance < self.distance or (distance == self.distance and std.mem.lessThan(u8, candidate, self.name.?))) {
