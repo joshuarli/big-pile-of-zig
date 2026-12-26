@@ -179,17 +179,24 @@ pub const Field = union(enum) {
             return dest;
         }
 
-        /// Read raw bytes with allocation.
+        /// Read raw bytes with allocation. The memory grows with what
+        /// arrives, so a length alone claims little.
         pub fn bytesAlloc(self: Len, gpa: Allocator) ![]u8 {
-            const buf = try gpa.alloc(u8, self.length);
-            errdefer gpa.free(buf);
-            self.io.readSliceAll(buf) catch |err| switch (err) {
-                error.EndOfStream => return Error.Truncated,
-                error.ReadFailed => return Error.ReadFailed,
-            };
+            var buf: std.ArrayList(u8) = .empty;
+            errdefer buf.deinit(gpa);
+            while (buf.items.len < self.length) {
+                const size = @min(self.length - buf.items.len, @max(buf.items.len, first_read));
+                try buf.ensureTotalCapacityPrecise(gpa, buf.items.len + size);
+                self.io.readSliceAll(buf.addManyAsSliceAssumeCapacity(size)) catch |err| switch (err) {
+                    error.EndOfStream => return Error.Truncated,
+                    error.ReadFailed => return Error.ReadFailed,
+                };
+            }
             if (self.parent) |p| try p.advance(self.length);
-            return buf;
+            return buf.toOwnedSlice(gpa);
         }
+
+        const first_read = 16 * 1024;
 
         /// Read as embedded message (streaming, no copy).
         /// Returns a Reader that reads directly from the parent stream.
@@ -349,11 +356,12 @@ pub fn next(self: *Reader) !?Field {
         if (rem == 0) return null;
     }
 
-    // Try to read tag - EOF means end of message (unbounded) or error (bounded)
-    const tag, const tag_len = readVarintFromIo(self.io, u64) catch |err| switch (err) {
-        Error.Truncated => return if (self.remaining == null) null else err,
-        else => |e| return e,
+    // A message without a bound ends with the stream, but only before a tag.
+    if (self.remaining == null) _ = self.io.peekByte() catch |err| switch (err) {
+        error.EndOfStream => return null,
+        error.ReadFailed => return Error.ReadFailed,
     };
+    const tag, const tag_len = try readVarintFromIo(self.io, u64);
 
     self.advance(tag_len) catch return Error.Truncated;
 
@@ -369,10 +377,7 @@ pub fn next(self: *Reader) !?Field {
             } };
         },
         .fixed64 => {
-            const value = self.io.takeInt(u64, .little) catch |err| switch (err) {
-                error.EndOfStream => return Error.Truncated,
-                error.ReadFailed => return Error.ReadFailed,
-            };
+            const value = try self.fixedInt(u64);
             try self.advance(8);
             return .{ .fixed64 = .{
                 .field_number = parsed.field_number,
@@ -396,10 +401,7 @@ pub fn next(self: *Reader) !?Field {
             } };
         },
         .fixed32 => {
-            const value = self.io.takeInt(u32, .little) catch |err| switch (err) {
-                error.EndOfStream => return Error.Truncated,
-                error.ReadFailed => return Error.ReadFailed,
-            };
+            const value = try self.fixedInt(u32);
             try self.advance(4);
             return .{ .fixed32 = .{
                 .field_number = parsed.field_number,
@@ -407,6 +409,16 @@ pub fn next(self: *Reader) !?Field {
             } };
         },
     };
+}
+
+/// Read a fixed-width integer, whatever the size of the stream's buffer.
+fn fixedInt(self: *Reader, comptime T: type) !T {
+    var raw: [@sizeOf(T)]u8 = undefined;
+    self.io.readSliceAll(&raw) catch |err| switch (err) {
+        error.EndOfStream => return Error.Truncated,
+        error.ReadFailed => return Error.ReadFailed,
+    };
+    return std.mem.readInt(T, &raw, .little);
 }
 
 test Reader {
