@@ -22164,7 +22164,9 @@ const Machine = struct {
         var fresh_value: Slot = .none;
         defer self.release(fresh_value);
         const named: []const u8, const host: []u8 = if (inst.b == ir.none) fresh: {
+            const started = try self.traceTempdirCall("module.call", "module.fs.tempdir", inst.span);
             fresh_value = try self.makeTemporaryDirectory(inst.span, null);
+            try self.traceTempdirResult("module.result", "module.fs.tempdir", inst.span, started);
             if (fresh_value == .result_fail) {
                 const detail = try fresh_value.result_fail.detail.display(self.arena);
                 return self.propagateOrdinary(.fs_temp_dir, try self.arena.dupe(u8, detail.bytes), inst.span);
@@ -22201,7 +22203,27 @@ const Machine = struct {
         };
         scoped.* = .{ .path = host, .span = inst.span };
         self.cleanups.appendAssumeCapacity(.{ .tempdir = scoped });
+        const started = try self.traceTempdirCall("method.call", "method.FsRoot.host_path", inst.span);
         self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, named)));
+        try self.traceTempdirResult("method.result", "method.FsRoot.host_path", inst.span, started);
+    }
+
+    /// A `tempdir` scope makes, names and closes its directory as the calls of
+    /// `fs.tempdir` and the root it gives would.
+    fn traceTempdirCall(self: *Machine, comptime kind: []const u8, comptime api: []const u8, span: u32) Error!?RuntimeTrace.Start {
+        const trace = self.host.trace orelse return null;
+        return try trace.begin(kind, api[7..], api, self.host.source, self.scopeSpan(span), trace.script.id, .none);
+    }
+
+    /// The span of a scope statement up to its closing brace.
+    fn scopeSpan(self: *const Machine, index: u32) source_mod.Span {
+        const span = self.p.spans[index];
+        return .{ .start = span.start, .end = span.start + @as(u32, @intCast(std.mem.trimEnd(u8, self.host.source.slice(span), " \t\r\n").len)) };
+    }
+
+    fn traceTempdirResult(self: *Machine, comptime kind: []const u8, comptime api: []const u8, span: u32, started: ?RuntimeTrace.Start) Error!void {
+        const start = started orelse return;
+        try self.host.trace.?.finish(kind, api[7..], api, self.host.source, self.scopeSpan(span), start, .none, null);
     }
 
     fn captureScopeFailure(self: *Machine, err: (Error || error{Failed}), inst: ir.Inst) (Error || error{Failed})!void {
@@ -22233,6 +22255,14 @@ const Machine = struct {
     }
 
     fn removeTempdir(self: *Machine, scoped: *ScopedTempdir) Error!?Slot {
+        const span = scoped.span;
+        const started = try self.traceTempdirCall("method.call", "method.FsRoot.close", span);
+        const failure = try self.deleteTempdir(scoped);
+        try self.traceTempdirResult("method.result", "method.FsRoot.close", span, started);
+        return failure;
+    }
+
+    fn deleteTempdir(self: *Machine, scoped: *ScopedTempdir) Error!?Slot {
         defer {
             self.heap.free(scoped.path);
             self.heap.destroy(scoped);
