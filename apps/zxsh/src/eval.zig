@@ -1060,6 +1060,8 @@ const ProcessHandle = struct {
     detached: bool = false,
     /// Whether the child was started as the leader of its own process group.
     leads: bool = false,
+    /// What `process.spawn_duplex` adds: stdio pipes that the script uses.
+    duplex: ?Duplex = null,
     /// A copy that crossed a multi-worker par-map stage: it names the child
     /// but cannot act on it.
     foreign: bool = false,
@@ -1088,7 +1090,20 @@ const SpawnInput = struct {
     written: usize = 0,
 };
 
+/// Stdout that a line read took from the pipe and no read has returned yet.
+const Duplex = struct {
+    readahead: std.ArrayList(u8) = .empty,
+    /// The leading bytes known to hold no line end.
+    scanned: usize = 0,
+
+    fn take(self: *Duplex, count: usize) void {
+        self.readahead.replaceRangeAssumeCapacity(0, count, &.{});
+        self.scanned -|= count;
+    }
+};
+
 const SpawnPolicy = struct {
+    duplex: bool = false,
     timeout: ?u64 = null,
     accept: ?SpawnAccept = null,
     input: ?Str = null,
@@ -18627,6 +18642,12 @@ const Machine = struct {
             .process_signals, .process_group_id, .process_set_group_id, .process_session_id, .process_new_session, .process_priority, .process_set_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
             .process_capture => return self.captureCommand(args, result_type, span),
             .process_with_credentials => return self.withCredentials(args, span),
+            .process_spawn_duplex => return self.spawnDuplex(args, result_type, span),
+            .duplex_write_stdin, .duplex_close_stdin, .duplex_read_stdout, .duplex_read_stderr, .duplex_read_stdout_line => {
+                const result = try self.duplexCall(call, args, span);
+                if (result == .result_fail) try self.typeProcessFailure(result.result_fail, result_type);
+                return result;
+            },
             .process_spawn => {
                 var local = [_]Slot{ .none, args.get(0).? };
                 try self.commandPlan(&local, .{ .op = .host_call, .a = 0, .b = 1, .span = span }, 1, .{ .background = result_type, .umask = args.optionalInt(1) });
@@ -29968,6 +29989,7 @@ const Machine = struct {
             .accept = policy.accept, .observation = policy.observation,
             .command = description.command, .argv = description.argv, .detached = policy.detached,
             .leads = child.status.pgid == child.status.pid,
+            .duplex = if (policy.duplex) .{} else null,
         };
         keep_description = true;
         if (policy.accept) |accept| _ = share(.{ .str = accept.target });
@@ -30058,6 +30080,8 @@ const Machine = struct {
     fn clearSpawnInput(self: *Machine, handle: *ProcessHandle) void {
         if (handle.input) |input| self.release(.{ .bytes = input.bytes });
         handle.input = null;
+        if (handle.duplex) |*duplex| duplex.readahead.deinit(self.heap);
+        handle.duplex = null;
     }
 
     fn spawnInputFailure(self: *Machine, handle: *ProcessHandle, code: std.posix.E, span: u32) Error!Slot {
@@ -30288,6 +30312,7 @@ const Machine = struct {
         handle.waited = true;
         defer if (handle.child == null) self.forgetResource(.{ .process_handle = handle });
         errdefer self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
+        if (handle.duplex != null) child.closeStdin(io);
         const term = while (true) {
             const wake = shutdown.wakeOnNext();
             if (self.stageWorker() != null and self.endsWait()) return null;
@@ -30320,12 +30345,13 @@ const Machine = struct {
                 return failure;
             }
             if (child.status.tryWaitWoken(wake)) |term| break term;
+            const discarded = handle.duplex != null and self.discardDuplexOutput(handle);
             if (deadlineReached(io, handle.deadline)) {
                 self.stopHandle(handle, @intFromEnum(std.posix.SIG.KILL), 0);
                 const failure = try self.failureValue("process timed out", "timeout", span);
                 return failure;
             }
-            const poll = earlierDeadline(io, timeoutDeadline(io, 10), if (handle.deadline) |end| .{ .deadline = end } else .none);
+            const poll = earlierDeadline(io, timeoutDeadline(io, if (discarded) 0 else 10), if (handle.deadline) |end| .{ .deadline = end } else .none);
             if (child.status.waitWoken(io, poll, wake) catch |err| {
                 self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
                 const failure = try self.failureValue(@errorName(err), "wait", span);
@@ -30436,12 +30462,172 @@ const Machine = struct {
         return if (first_failure != .none) share(first_failure) else try self.successValue(share(.{ .list = values }));
     }
 
+    const duplex_wait = "duplex process handles require ordinary wait";
+    const duplex_chunk = 64 * 1024;
+    const DuplexStep = union(enum) { count: usize, pending: std.c.pollfd, end, failure: Slot };
+
+    fn spawnDuplex(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const plan = args.get(0).?.command.items.items;
+        for ([_]usize{ 10, 11, 12, 15 }) |index| if (plan[index] == .boolean and plan[index].boolean)
+            return self.processErrorValue("duplex child requires its own managed process group", "spawn-options", span);
+        const lifetime = args.get(1).?.duration;
+        if (lifetime == 0) return self.processErrorValue("duplex lifetime must be positive and representable", "spawn-options", span);
+        if (plan[4] == .path or plan[4] == .bytes or plan[5] == .path or plan[6] == .path or plan[9] == .duration)
+            return self.processErrorValue("duplex stdin and outputs cannot be redirected; use the duplex lifetime", "spawn-options", span);
+        var local = [_]Slot{ .none, args.get(0).? };
+        try self.commandPlan(&local, .{ .op = .spawn, .a = 0, .b = 1, .span = span }, 1, .{ .duplex = lifetime });
+        if (local[0] == .result_fail) {
+            try self.typeProcessFailure(local[0].result_fail, result_type);
+            return local[0];
+        }
+        const handle = local[0].result_ok.?.value.process_handle;
+        const child = &handle.child.?;
+        for ([_]std.Io.File{ child.stdin.?, child.stdout.?, child.stderr.? }) |file| if (prepareSpawnPipe(file)) |code| {
+            self.stopHandle(handle, @intFromEnum(std.posix.SIG.KILL), 0);
+            self.release(local[0]);
+            const failure = try self.hostFailure("io", null, code, span);
+            try self.typeProcessFailure(failure.result_fail, result_type);
+            return failure;
+        };
+        return local[0];
+    }
+
+    /// One operation on the pipes of a duplex child. The lifetime of the child
+    /// bounds each, and its end is noticed only here and in `wait`.
+    fn duplexCall(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const io = self.host.io;
+        const handle = args.get(0).?.process_handle;
+        if (handle.foreign) return self.failureValue("process handle is no longer live", "unknown", span);
+        const line = call == .duplex_read_stdout_line;
+        const max: usize = if (call == .duplex_write_stdin or call == .duplex_close_stdin) 0 else max: {
+            const wanted = args.get(1).?.int;
+            if (wanted > 0 and (line or wanted <= duplex_chunk)) break :max @intCast(wanted);
+            return self.failureValue(if (line) "duplex max_bytes must be positive" else "duplex max_bytes must be between 1 and 65536", "io", span);
+        };
+        const limit = if (call == .duplex_close_stdin) null else if (args.get(2)) |timeout| timeoutDeadline(io, timeout.duration) else null;
+        var buffer: []u8 = &.{};
+        defer self.heap.free(buffer);
+        if (max != 0 and !line) buffer = try self.heap.alloc(u8, max);
+        while (true) {
+            if (handle.owner != self.evaluator()) return self.failureValue("process handle is no longer live", "unknown", span);
+            const duplex = if (handle.duplex) |*duplex| duplex else return self.failureValue("operation requires a duplex process handle", "io", span);
+            try self.checkInputWait();
+            if (deadlineReached(io, handle.deadline)) {
+                self.stopHandle(handle, @intFromEnum(std.posix.SIG.KILL), 0);
+                return self.failureValue("duplex process lifetime expired", "timeout", span);
+            }
+            const child = &handle.child.?;
+            const outcome: DuplexStep = switch (call) {
+                .duplex_close_stdin => {
+                    child.closeStdin(io);
+                    return self.successValue(.unit);
+                },
+                .duplex_write_stdin => try self.writeDuplex(child, args.get(1).?.bytes.bytes, span),
+                .duplex_read_stderr => try self.readDuplexPipe(&child.stderr, buffer, span),
+                .duplex_read_stdout => read: {
+                    const kept = @min(buffer.len, duplex.readahead.items.len);
+                    if (kept == 0) break :read try self.readDuplexPipe(&child.stdout, buffer, span);
+                    @memcpy(buffer[0..kept], duplex.readahead.items[0..kept]);
+                    duplex.take(kept);
+                    break :read .{ .count = kept };
+                },
+                .duplex_read_stdout_line => read: {
+                    const end = std.mem.indexOfScalarPos(u8, duplex.readahead.items, duplex.scanned, '\n');
+                    if ((end orelse duplex.readahead.items.len) > max) {
+                        const message = try std.fmt.allocPrint(self.arena, "the stdout line exceeds {d} bytes", .{max});
+                        return self.failureValue(message, "capture-limit", span);
+                    }
+                    if (end) |at| {
+                        const result = try self.hostBytes(duplex.readahead.items[0..at]);
+                        duplex.take(at + 1);
+                        duplex.scanned = 0;
+                        return result;
+                    }
+                    duplex.scanned = duplex.readahead.items.len;
+                    var chunk: [16384]u8 = undefined;
+                    const taken = try self.readDuplexPipe(&child.stdout, &chunk, span);
+                    if (taken == .count) {
+                        try duplex.readahead.appendSlice(self.heap, chunk[0..taken.count]);
+                        continue;
+                    }
+                    if (taken == .end and duplex.readahead.items.len != 0) return self.failureValue("stdout ended inside a line", "io", span);
+                    break :read taken;
+                },
+                else => unreachable,
+            };
+            switch (outcome) {
+                .count => |count| return if (call == .duplex_write_stdin) self.successValue(.{ .int = @intCast(count) }) else self.hostBytes(buffer[0..count]),
+                .end => return self.successValue(.none),
+                .failure => |failure| return failure,
+                .pending => |waited| {
+                    if (limit != null and deadlineReached(io, limit) and limit.?.compare(.lt, handle.deadline.?)) return self.failureValue("duplex pipe operation timed out", "timeout", span);
+                    var descriptor = waited;
+                    var wait_ms: i64 = 10;
+                    for ([_]?std.Io.Clock.Timestamp{ limit, handle.deadline }) |end| if (end) |when| {
+                        const left = @divFloor(-std.Io.Clock.Timestamp.untilNow(when, io).raw.nanoseconds, std.time.ns_per_ms) + 1;
+                        wait_ms = @intCast(std.math.clamp(left, 0, wait_ms));
+                    };
+                    _ = std.c.poll(@ptrCast(&descriptor), 1, @intCast(wait_ms));
+                },
+            }
+        }
+    }
+
+    fn writeDuplex(self: *Machine, child: *process.Child, bytes: []const u8, span: u32) Error!DuplexStep {
+        const pipe = child.stdin orelse return .{ .failure = try self.failureValue("duplex stdin is closed", "io", span) };
+        if (bytes.len == 0) return .{ .count = 0 };
+        const count = std.c.write(pipe.handle, bytes.ptr, @min(bytes.len, duplex_chunk));
+        return switch (std.posix.errno(count)) {
+            .SUCCESS => if (count == 0) .{ .failure = try self.failureValue("duplex stdin write made no progress", "io", span) } else .{ .count = @intCast(count) },
+            .AGAIN, .INTR => .{ .pending = .{ .fd = pipe.handle, .events = std.c.POLL.OUT, .revents = 0 } },
+            .PIPE => broken: {
+                child.closeStdin(self.host.io);
+                break :broken .{ .failure = try self.failureValue("duplex stdin broken pipe", "io", span) };
+            },
+            else => |code| .{ .failure = try self.hostFailure("io", null, code, span) },
+        };
+    }
+
+    fn readDuplexPipe(self: *Machine, pipe: *?std.Io.File, buffer: []u8, span: u32) Error!DuplexStep {
+        const file = pipe.* orelse return .end;
+        const count = std.c.read(file.handle, buffer.ptr, buffer.len);
+        return switch (std.posix.errno(count)) {
+            .SUCCESS => if (count != 0) .{ .count = @intCast(count) } else {
+                file.close(self.host.io);
+                pipe.* = null;
+                return .end;
+            },
+            .AGAIN, .INTR => .{ .pending = .{ .fd = file.handle, .events = std.c.POLL.IN, .revents = 0 } },
+            else => |code| .{ .failure = try self.hostFailure("io", null, code, span) },
+        };
+    }
+
+    /// Whether the child wrote output that nobody will read.
+    fn discardDuplexOutput(self: *Machine, handle: *ProcessHandle) bool {
+        const child = &handle.child.?;
+        var scratch: [16384]u8 = undefined;
+        var advanced = false;
+        for ([_]*?std.Io.File{ &child.stdout, &child.stderr }) |pipe| {
+            const file = pipe.* orelse continue;
+            const count = std.c.read(file.handle, &scratch, scratch.len);
+            if (count > 0) advanced = true else switch (std.posix.errno(count)) {
+                .AGAIN, .INTR => {},
+                else => {
+                    file.close(self.host.io);
+                    pipe.* = null;
+                },
+            }
+        }
+        return advanced;
+    }
+
     fn waitSelected(self: *Machine, handles: []const Slot, ready: bool, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const io = self.host.io;
         const view: ir.types.View = .{ .descs = self.p.types };
         const success = view.desc(result_type).result;
         const fields = view.desc(if (ready) view.desc(success).list else success).record;
         for (handles) |value| if (value.process_handle.owner != self.evaluator()) return self.failureValue("process handle is no longer live", "unknown", span);
+        for (handles) |value| if (value.process_handle.duplex != null) return self.failureValue(duplex_wait, "wait", span);
         const rows = try self.newList(&.{}, handles.len);
         defer self.release(.{ .list = rows });
         var first_failure: Slot = .none;
@@ -30573,6 +30759,10 @@ const Machine = struct {
                 const handles = s[args[0]].list.items.items;
                 const fields = view.desc(view.desc(view.desc(self.slotType(inst.a)).result).optional).record;
                 const deadline = timeoutDeadline(io, s[args[1]].duration);
+                for (handles) |value| if (value.process_handle.duplex != null) {
+                    self.store(&s[inst.a], try self.failureValue(duplex_wait, "wait", inst.span));
+                    return;
+                };
                 while (true) {
                     for (handles, 0..) |value, index| {
                         const handle = value.process_handle;
@@ -30779,6 +30969,8 @@ const Machine = struct {
         background: ?ir.Type = null,
         umask: ?i64 = null,
         quiet: bool = false,
+        /// The lifetime of a `process.spawn_duplex` child.
+        duplex: ?u64 = null,
         capture: ?struct { limit: usize, address_space: ?u64, result_type: ir.Type } = null,
     };
 
@@ -30923,9 +31115,9 @@ const Machine = struct {
             .cwd = cwd,
             .environ_map = &environment,
             .inherited_file = observation orelse relayed,
-            .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else if (background != null) .ignore else .inherit,
-            .stdout = if (output) |file| .{ .file = file } else if (use.capture != null) .pipe else if (use.quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
-            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (use.capture != null) .pipe else if (use.quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
+            .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes or use.duplex != null) .pipe else if (background != null) .ignore else .inherit,
+            .stdout = if (output) |file| .{ .file = file } else if (use.capture != null or use.duplex != null) .pipe else if (use.quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
+            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (use.capture != null or use.duplex != null) .pipe else if (use.quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
             .cpu_scope = if (cpu_scope) |*quota| quota else null,
             .umask = if (use.umask) |mask| @intCast(mask) else null,
             .address_space = if (use.capture) |capture| capture.address_space else null,
@@ -30968,7 +31160,8 @@ const Machine = struct {
             const observed = observation;
             observation = null;
             return self.launchHandle(s, inst, options, .{
-                .timeout = if (values[9] == .duration) values[9].duration else null,
+                .timeout = use.duplex orelse if (values[9] == .duration) values[9].duration else null,
+                .duplex = use.duplex != null,
                 .accept = accept,
                 .input = if (values[4] == .bytes) values[4].bytes else null,
                 .observation = observed,

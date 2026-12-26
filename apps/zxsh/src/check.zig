@@ -19733,6 +19733,7 @@ const Checker = struct {
             if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .str) if (host.find(.str_method, "Str", m.name)) |call| return self.strHostCall(e, m, call);
             if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
+            if (receiver == .process_handle) if (host.find(.process_handle_method, "ProcessHandle", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
             if (receiver == .path and std.mem.eql(u8, m.name, "mkdir") and m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "parents")) return self.pathMkdirType(e, m);
             if (receiver == .path and (std.mem.eql(u8, m.name, "exists") or std.mem.eql(u8, m.name, "is_dir")) and m.args.len == 0) {
@@ -20323,6 +20324,7 @@ const Checker = struct {
             }
         }
         if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
+        if (receiver == .process_handle) if (host.find(.process_handle_method, "ProcessHandle", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .fs_file) return self.fileMethod(e, m);
         if (receiver == .process_status) if (host.find(.status_method, "ProcessStatus", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (tcpMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
