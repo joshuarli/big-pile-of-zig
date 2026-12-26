@@ -14408,7 +14408,7 @@ const Machine = struct {
                 try self.unixFakeLog(fake, "set_hostname", &.{.{ .name = "hostname", .value = .{ .text = args.get(0).?.str.bytes } }}, span);
                 return try self.successValue(.unit);
             },
-            .unix_uptime_seconds, .unix_daemon_start, .unix_connect_stream, .unix_poll_fds, .unix_signal_setup, .unix_take_signals, .unix_kill_all => {
+            .unix_uptime_seconds, .unix_daemon_start, .unix_connect_stream, .unix_listen_stream, .unix_accept_stream, .unix_poll_fds, .unix_signal_setup, .unix_take_signals, .unix_kill_all => {
                 if (fake.replay != null)
                     return try self.failureValue("this unix entry is not covered by the replay and would reach the host", "unix-fake-replay", span);
                 return null;
@@ -16436,9 +16436,16 @@ const Machine = struct {
     fn connectUnixStream(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const kind = "unix-connect-stream";
         const path = try self.hostPath(scratch, args.path(0));
-        var address: std.c.sockaddr.un = .{ .path = @splat(0) };
-        if (path.len > address.path.len) return self.hostFailure(kind, null, .NAMETOOLONG, span);
-        @memcpy(address.path[0..path.len], path);
+        // It keeps the address of a long path valid until the connection is made.
+        var held: ?std.posix.fd_t = null;
+        defer if (held) |fd| {
+            _ = std.c.close(fd);
+        };
+        const address = unixAddress(path) orelse switch (try unixShortName(scratch, path, &held)) {
+            .name => |name| unixAddress(name).?,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+            .unnamed => return self.failureValue(unix_path_limit, kind, span),
+        };
         const io = self.host.io;
         const started = std.Io.Clock.Timestamp.now(io, .awake);
         const duration: i96 = @as(i96, args.get(1).?.duration) * std.time.ns_per_ms;
@@ -16451,10 +16458,8 @@ const Machine = struct {
             defer if (!kept) {
                 _ = std.c.close(fd);
             };
-            const flags = std.c.fcntl(fd, std.c.F.GETFL);
-            const nonblocking: c_int = @bitCast(std.c.O{ .NONBLOCK = true });
-            if (flags < 0 or std.c.fcntl(fd, std.c.F.SETFL, flags | nonblocking) < 0)
-                return self.hostFailure(kind, null, std.c.errno(@as(c_int, -1)), span);
+            const prepared = setNonblocking(fd);
+            if (prepared != .SUCCESS) return self.hostFailure(kind, null, prepared, span);
             switch (std.c.errno(std.c.connect(fd, @ptrCast(&address), @sizeOf(std.c.sockaddr.un)))) {
                 .SUCCESS => {
                     kept = true;
@@ -16488,6 +16493,144 @@ const Machine = struct {
                 },
                 else => |code| return self.hostFailure(kind, null, code, span),
             }
+        }
+    }
+
+    const unix_path_limit = if (builtin.os.tag == .linux)
+        "path is longer than the 107 bytes a socket address holds, and /proc cannot name it"
+    else
+        "path is longer than the 103 bytes a socket address holds, and /.vol cannot name it";
+
+    fn setNonblocking(fd: std.posix.fd_t) std.posix.E {
+        const flags = std.c.fcntl(fd, std.c.F.GETFL);
+        if (flags < 0) return std.c.errno(flags);
+        const nonblocking: c_int = @bitCast(std.c.O{ .NONBLOCK = true });
+        return std.c.errno(std.c.fcntl(fd, std.c.F.SETFL, flags | nonblocking));
+    }
+
+    /// Null for a path that a socket address does not hold.
+    fn unixAddress(path: []const u8) ?std.c.sockaddr.un {
+        var address: std.c.sockaddr.un = .{ .path = @splat(0) };
+        if (path.len >= address.path.len) return null;
+        @memcpy(address.path[0..path.len], path);
+        return address;
+    }
+
+    /// The kernel's own short name for an existing file or directory. It does
+    /// not change the working directory, which other threads share. On Linux
+    /// `held` keeps it valid, which the caller closes.
+    fn unixShortName(scratch: std.mem.Allocator, path: [:0]const u8, held: *?std.posix.fd_t) Error!union(enum) { name: [:0]const u8, errno: std.posix.E, unnamed } {
+        const name = if (builtin.os.tag == .linux) name: {
+            const fd = std.c.open(path, .{ .PATH = true, .CLOEXEC = true });
+            if (fd < 0) return .{ .errno = std.c.errno(fd) };
+            held.* = fd;
+            break :name try std.fmt.allocPrintSentinel(scratch, "/proc/self/fd/{d}", .{fd}, 0);
+        } else switch (hostStat(-1, path, true)) {
+            .stat => |stat| try std.fmt.allocPrintSentinel(scratch, "/.vol/{d}/{d}", .{ stat.dev, stat.ino }, 0),
+            .errno => |code| return .{ .errno = code },
+        };
+        return if (hostStat(-1, name, true) == .stat) .{ .name = name } else .unnamed;
+    }
+
+    /// Creates the socket file with mode 0600 and listens on it. A file that
+    /// exists stays as it is. A path that is too long for an address is bound
+    /// under a temporary name in its directory and renamed into place.
+    fn listenUnixStream(self: *Machine, scratch: std.mem.Allocator, written: []const u8, span: u32) (Error || error{Failed})!Slot {
+        const kind = "unix-listen-stream";
+        const path = try self.hostPath(scratch, written);
+        var fd: std.posix.fd_t = undefined;
+        const created = process.descriptors.socket(std.c.AF.UNIX, std.c.SOCK.STREAM, 0, &fd);
+        if (created != .SUCCESS) return self.hostFailure(kind, null, created, span);
+        var kept = false;
+        defer if (!kept) {
+            _ = std.c.close(fd);
+        };
+        const prepared = setNonblocking(fd);
+        if (prepared != .SUCCESS) return self.hostFailure(kind, null, prepared, span);
+        if (unixAddress(path)) |address| {
+            const code = listenAt(fd, address, path);
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        } else {
+            const parent = std.fs.path.dirname(path) orelse return self.hostFailure(kind, null, .INVAL, span);
+            var held: ?std.posix.fd_t = null;
+            defer if (held) |directory| {
+                _ = std.c.close(directory);
+            };
+            const directory = switch (try unixShortName(scratch, try scratch.dupeSentinel(u8, parent, 0), &held)) {
+                .name => |name| name,
+                .errno => |code| return self.hostFailure(kind, null, code, span),
+                .unnamed => return self.failureValue(unix_path_limit, kind, span),
+            };
+            const nonce = std.Io.Timestamp.now(self.host.io, .real).toNanoseconds();
+            const staged = try std.fmt.allocPrintSentinel(scratch, "{s}/.xsh-{d}-{d}", .{ directory, std.c.getpid(), nonce }, 0);
+            const listening = listenAt(fd, unixAddress(staged) orelse return self.hostFailure(kind, null, .NAMETOOLONG, span), staged);
+            if (listening != .SUCCESS) return self.hostFailure(kind, null, listening, span);
+            const target = try std.fmt.allocPrintSentinel(scratch, "{s}/{s}", .{ directory, std.fs.path.basename(path) }, 0);
+            const renamed = renameWith(staged, target, .noreplace);
+            if (renamed != .SUCCESS) {
+                _ = std.c.unlink(staged);
+                return self.hostFailure(kind, null, if (renamed == .EXIST) .ADDRINUSE else renamed, span);
+            }
+        }
+        kept = true;
+        return self.successValue(.{ .int = fd });
+    }
+
+    /// No client can connect between the bind and the listen, so none sees the
+    /// mode that the bind gives the file on macOS.
+    fn listenAt(fd: std.posix.fd_t, address: std.c.sockaddr.un, path: [:0]const u8) std.posix.E {
+        const linux = builtin.os.tag == .linux;
+        if (linux) {
+            const code = std.c.errno(std.c.fchmod(fd, 0o600));
+            if (code != .SUCCESS) return code;
+        }
+        const bound = std.c.errno(std.c.bind(fd, @ptrCast(&address), @sizeOf(std.c.sockaddr.un)));
+        if (bound != .SUCCESS) return bound;
+        var code: std.posix.E = if (linux) .SUCCESS else std.c.errno(std.c.fchmodat(std.c.AT.FDCWD, path, 0o600, std.c.AT.SYMLINK_NOFOLLOW));
+        if (code == .SUCCESS) code = std.c.errno(std.c.listen(fd, 128));
+        if (code != .SUCCESS) _ = std.c.unlink(path);
+        return code;
+    }
+
+    /// Takes the next waiting connection. A client can have left before that,
+    /// or another process can have taken it, and then the wait goes on.
+    fn acceptUnixStream(self: *Machine, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const kind = "unix-accept-stream";
+        const listener = switch (try self.hostDescriptor(args.int(0), kind, "fd must be non-negative", kind, span)) {
+            .fd => |fd| fd,
+            .failure => |failure| return failure,
+        };
+        var socket_kind: c_int = 0;
+        var size: std.c.socklen_t = @sizeOf(c_int);
+        const checked = std.c.errno(std.c.getsockopt(listener, std.c.SOL.SOCKET, std.c.SO.TYPE, &socket_kind, &size));
+        if (checked != .SUCCESS) return self.hostFailure(kind, null, checked, span);
+        const io = self.host.io;
+        const started = std.Io.Clock.Timestamp.now(io, .awake);
+        const duration: i96 = @as(i96, args.get(1).?.duration) * std.time.ns_per_ms;
+        while (true) {
+            try self.checkInputWait();
+            const left = duration - started.durationTo(.now(io, .awake)).raw.nanoseconds;
+            var waiting: std.c.pollfd = .{ .fd = listener, .events = std.c.POLL.IN, .revents = 0 };
+            switch (std.c.errno(std.c.poll(@ptrCast(&waiting), 1, pollSlice(left)))) {
+                .SUCCESS => {},
+                .INTR => continue,
+                else => |code| return self.hostFailure(kind, null, code, span),
+            }
+            if (waiting.revents == 0) {
+                if (left <= 0) return self.failureValue("unix.accept_stream timed out", "timeout", span);
+                continue;
+            }
+            var fd: std.posix.fd_t = undefined;
+            const accepted = process.descriptors.accept(listener, &fd);
+            switch (accepted) {
+                .SUCCESS => {},
+                .AGAIN, .INTR, .CONNABORTED => continue,
+                else => return self.hostFailure(kind, null, accepted, span),
+            }
+            const prepared = setNonblocking(fd);
+            if (prepared == .SUCCESS) return self.successValue(.{ .int = fd });
+            _ = std.c.close(fd);
+            return self.hostFailure(kind, null, prepared, span);
         }
     }
 
@@ -18066,6 +18209,8 @@ const Machine = struct {
             },
             .unix_poll_fds => return self.pollDescriptors(scratch, args, result_type, span),
             .unix_connect_stream => return self.connectUnixStream(scratch, args, span),
+            .unix_listen_stream => return self.listenUnixStream(scratch, args.path(0), span),
+            .unix_accept_stream => return self.acceptUnixStream(args, span),
             .unix_poll_fd => return self.pollDescriptor(scratch, args, span),
             .unix_open_pty, .unix_window_size, .unix_set_window_size, .unix_ttyname, .unix_controlling_tty, .unix_foreground_group, .unix_set_foreground_group, .unix_tty_session, .unix_tty_table, .unix_tty_mode, .unix_set_tty_attrs => return self.unixTerminal(scratch, call, args, result_type, span),
             .unix_cpu_features, .unix_fadvise, .unix_load_average, .unix_uptime_seconds, .unix_read_utmp, .unix_set_hostname, .unix_set_uid, .unix_set_gid, .unix_set_groups, .unix_set_resuid, .unix_set_resgid, .unix_set_credentials, .unix_duplicate_fd, .unix_set_fd_flags => return self.unixHostState(scratch, call, args, result_type, span),
