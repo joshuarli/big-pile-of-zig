@@ -1802,7 +1802,12 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .unix_take_signals = .{ .owner = .module, .module = "unix", .name = "take_signals", .output = .str_list, .effects = process, .params = &.{} },
     .unix_notify_close = .{ .owner = .module, .module = "unix", .name = "notify_close", .output = .unit, .effects = process, .params = &.{.{ .name = "fd", .arg = .int }} },
     .unix_spawn_process_group = .{ .owner = .module, .module = "unix", .name = "spawn_process_group", .output = .unix_child, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "notify", .arg = .bool, .optional = true }, .{ .name = "new_session", .arg = .bool, .optional = true }} },
-    .unix_spawn_process_group_log = .{ .owner = .module, .module = "unix", .name = "spawn_process_group_log", .output = .unix_child, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "log", .arg = .path }, .{ .name = "notify", .arg = .bool, .optional = true }} },
+    .unix_spawn_process_group_log = .{ .owner = .module, .module = "unix", .name = "spawn_process_group_log", .output = .unix_child, .effects = process, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "log", .arg = .path },
+        .{ .name = "notify", .arg = .bool, .optional = true },
+        .{ .name = "stderr", .arg = .optional_path, .optional = true },
+    } },
     .unix_spawn_logged_process_group = .{ .owner = .module, .module = "unix", .name = "spawn_logged_process_group", .output = .unix_logged, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "logger", .arg = .command }} },
     .unix_kill_process_group = .{ .owner = .module, .module = "unix", .name = "kill_process_group", .output = .unit, .effects = process, .params = &.{.{ .name = "pid", .arg = .int }, .{ .name = "signal", .arg = .str }} },
     .unix_reap_child_events = .{ .owner = .module, .module = "unix", .name = "reap_child_events", .output = .unix_child_events, .effects = process, .params = &.{} },

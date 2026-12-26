@@ -14496,10 +14496,13 @@ const Machine = struct {
                 .{ .name = "logger_argv", .value = .{ .text = try joinedText(scratch, logger[1].list.items.items, " ") } },
             });
         }
-        if (call == .unix_spawn_process_group_log) try fields.appendSlice(scratch, &.{
-            .{ .name = "log", .value = .{ .text = "append" } },
-            .{ .name = "log_path", .value = .{ .text = try lossyUtf8(scratch, args.path(1)) } },
-        });
+        if (call == .unix_spawn_process_group_log) {
+            try fields.appendSlice(scratch, &.{
+                .{ .name = "log", .value = .{ .text = "append" } },
+                .{ .name = "log_path", .value = .{ .text = try lossyUtf8(scratch, args.path(1)) } },
+            });
+            if (args.get(3)) |path| if (path == .path) try fields.append(scratch, .{ .name = "stderr_path", .value = .{ .text = try lossyUtf8(scratch, path.path.bytes) } });
+        }
         try fields.appendSlice(scratch, &.{
             .{ .name = "detach", .value = .{ .text = "true" } },
             .{ .name = "new_session", .value = .{ .text = F.boolText(session) } },
@@ -16111,12 +16114,15 @@ const Machine = struct {
             _ = std.c.close(log_fd);
         };
         if (call == .unix_spawn_process_group_log) {
-            const path = try self.hostPath(scratch, args.path(1));
-            if (std.fs.path.dirname(path)) |parent| std.Io.Dir.cwd().createDirPath(io, parent) catch |err|
-                return self.propagate("unix-spawn-log", (try fileErrorDetail(self.arena, err)).message, span);
-            log_fd = switch (hostOpen(path, redirectionFlags(true), 0o600)) {
+            log_fd = switch (try self.openChildLog(scratch, args.path(1))) {
                 .fd => |fd| fd,
-                .errno => |code| return self.propagate("unix-spawn-log", try osErrorMessage(self.arena, code), span),
+                .errno => |code| return self.hostFailure("unix-spawn-log", null, code, span),
+            };
+            if (args.get(3)) |path| if (path == .path) {
+                error_fd = switch (try self.openChildLog(scratch, path.path.bytes)) {
+                    .fd => |fd| fd,
+                    .errno => |code| return self.hostFailure("unix-spawn-log", null, code, span),
+                };
             };
         }
         if ((logged or plan[13] != .none) and childStatusDiscarded()) return self.hostFailure("unix-spawn", null, .CHILD, span);
@@ -16165,7 +16171,7 @@ const Machine = struct {
         }
         if (logged or log_fd >= 0) {
             options.stdout = .{ .file = .{ .handle = if (logged) pipe.writer else log_fd, .flags = .{ .nonblocking = false } } };
-            options.stderr = options.stdout;
+            options.stderr = if (error_fd < 0) options.stdout else .{ .file = .{ .handle = error_fd, .flags = .{ .nonblocking = false } } };
         }
         const argv = try self.newList(&.{}, options.argv.len);
         defer self.release(.{ .list = argv });
@@ -16191,6 +16197,17 @@ const Machine = struct {
             .{ .list = argv }, command, .{ .boolean = true }, .{ .boolean = true },
             if (log_child) |worker| .{ .int = worker.status.pid } else .{ .boolean = session },
             if (logged) .{ .boolean = false } else .{ .int = pipe.reader }, .{ .int = child.status.pid },
+    /// Opens a file that a supervised child appends its output to, creating it
+    /// and its parent directories.
+    fn openChildLog(self: *Machine, scratch: std.mem.Allocator, name: []const u8) Error!HostOpened {
+        const path = try self.hostPath(scratch, name);
+        if (std.fs.path.dirname(path)) |parent| {
+            const made = try makeDirectory(self.heap, parent, true);
+            if (made != .SUCCESS) return .{ .errno = made };
+        }
+        return hostOpen(path, redirectionFlags(true), 0o600);
+    }
+
         });
         if (notify) pipe.reader = -1;
         if (log_child) |*worker| _ = worker.releasePid(io);
@@ -16201,6 +16218,10 @@ const Machine = struct {
     fn unixSpawnFailure(self: *Machine, err: process.SpawnError, kind: []const u8, span: u32) Error!Slot {
         return self.hostFailure(kind, null, switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
+        var error_fd: std.posix.fd_t = -1;
+        defer if (error_fd >= 0) {
+            _ = std.c.close(error_fd);
+        };
             error.FileNotFound, error.BadWorkingDirectory => .NOENT,
             error.AccessDenied => .ACCES,
             error.InvalidExe => .NOEXEC,
