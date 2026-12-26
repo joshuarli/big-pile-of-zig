@@ -2367,7 +2367,11 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         },
         .map_merge => {
             const ty = s.typeOf(inst.b) orelse return "bad map_merge";
-            if (s.table().desc(ty) != .map or !s.is(inst.a, ty) or !s.flows(inst.c, ty)) return "bad map_merge";
+            const spread = s.table().desc(s.typeOf(inst.c) orelse return "bad map_merge");
+            if (s.table().desc(ty) != .map or !s.is(inst.a, ty) or spread != .map) return "bad map_merge";
+            // Its entries are copied into a map that may hold more.
+            const map = s.table().desc(ty).map;
+            if (!s.table().assignable(spread.map.key, map.key) or !s.table().assignable(spread.map.value, map.value)) return "bad map_merge";
         },
         .process_command => {
             const args = operands(p, inst.b) orelse return "bad process plan operands";

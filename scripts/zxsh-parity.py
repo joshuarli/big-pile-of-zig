@@ -481,6 +481,7 @@ DEV_FIXTURES = {
     TEST_CHECK_FRESH: (
         'formal/scripts/check-fresh.xsh',
         'formal/scripts/check-sandbox.xsh',
+        'formal/coverage.json',
         'formal/lakefile.toml',
         'formal/lean-toolchain',
         'formal/Xsh.lean',
@@ -536,6 +537,8 @@ DEV_FIXTURES = {
     'dev/tests/test-performance-worker-dag.xsh': (
         'dev/performance/worker_dag/driver.xsh', 'dev/performance/worker_dag/worker.xsh'),
     'dev/tests/test-performance-pinned-launch.xsh': ('dev/performance/pinned_launch/launch.sh',),
+    'dev/tests/test-performance-par-map.xsh': (
+        'dev/performance/par_map/setup-one.xsh', 'dev/performance/par_map/setup-many.xsh'),
     'dev/tests/test-performance-profile-bench.xsh': ('bench/stdlib-port/cold_trivial.xsh',),
     'dev/tests/test-performance-fingerprint.xsh': (
         'dev/performance/cli/fingerprint.xsh', 'dev/performance/fingerprint/confined-read.xsh',
@@ -708,7 +711,7 @@ class TargetTree:
                           or (posixpath.dirname(path) == 'bench/codemode/harness_xsh' and path.endswith('.xsh')))
         if entry in (TEST_ORCHESTRATION, TEST_LUNA_QUEUE):
             staged.update((path, self.staged(path)) for path in self.paths
-                          if path.startswith('bench/codemode/tasks/dev/')
+                          if path.startswith(('bench/codemode/tasks/dev/', 'bench/codemode/tasks/pre/'))
                           or (posixpath.dirname(path) == 'bench/codemode/contexts' and path.endswith('.md')))
         if entry == TEST_FROZEN_WITNESSES:
             corpus = self.read('dev/performance/corpus/frozen_witness_corpus.xsh') or b''

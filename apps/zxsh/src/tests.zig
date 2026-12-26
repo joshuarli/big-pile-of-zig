@@ -5748,6 +5748,32 @@ test "cli descriptors reject malformed GNU configuration and path flags" {
     }
 }
 
+test "the form of a cli field decides over its use whether it is positional" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const rest = ", default: \"none\"}, dest: {form: \"DST\"}})?\nprint ${a.dest}\n";
+    const ran = try runCounted(arena, "let a = cli.parse([\"one\"], {source: {form: \"--source S\", use: \"SRC\"" ++ rest, &.{});
+    try testing.expectEqualStrings("one\n", ran.stdout);
+    switch (try zxsh.prepare(arena, "t.xsh", "let a = cli.parse([\"one\"], {source: {use: \"--source S\", form: \"SRC\"" ++ rest, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("check.cli-descriptor", result.diagnostics[0].code),
+    }
+}
+
+test "null does not stand in for the error of a Result without a value" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "proc clean(path: Path) [fs] -> Result[Unit] { path.remove() }\nclean(p\"/nonexistent\") ?? null\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqualStrings("check.type-mismatch", result.diagnostics[0].code);
+            try testing.expectEqualStrings("expected Unit, found Null", result.diagnostics[0].label);
+        },
+    }
+}
+
 test "grouped CLI help caps padding without truncating long commands" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -23900,6 +23926,15 @@ test "map literal spreads are checked by the verifier" {
         \\let source: Map[Int] = {one: 1}
         \\let values = {...source, ["two"]: 2}
         \\assert values.get("one")? == 1
+        \\
+    );
+    // A spread map may hold less than the map that it goes into.
+    _ = try prepared(arena,
+        \\pure filled(items: Map[Any]) -> Bool { !items.is_empty() }
+        \\let source: Map[Int] = {one: 1}
+        \\assert filled({...source, ["two"]: "2"})
+        \\var held: Map[Int?] = {z: 1}
+        \\held = {...{ assert true; {a: 0} }}
         \\
     );
     for (0..3) |operand| {

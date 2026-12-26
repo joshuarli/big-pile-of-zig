@@ -10834,6 +10834,13 @@ const Checker = struct {
         return if (statement) subject else expression.span;
     }
 
+    /// Whether the value is a brace literal, also as the end of a block.
+    fn endsInRecord(value: *const ast.Expr) bool {
+        if (value.kind != .block) return value.kind == .record;
+        const stmts = value.kind.block.stmts;
+        return stmts.len != 0 and stmts[stmts.len - 1].kind == .expr and endsInRecord(stmts[stmts.len - 1].kind.expr);
+    }
+
     fn armTail(value: *const ast.Expr) ?u32 {
         if (value.kind != .block) return unparen(value).id;
         const stmts = value.kind.block.stmts;
@@ -18338,7 +18345,7 @@ const Checker = struct {
                         try self.facts.table.map(self.arena, key, value)
                     else
                         null;
-                    const actual = if (spread_expected != null and spread.value.kind == .record)
+                    const actual = if (spread_expected != null and endsInRecord(spread.value))
                         try self.checkArgType(spread.value, spread_expected.?, .expression)
                     else
                         try self.checkExpr(spread.value);
@@ -22271,6 +22278,8 @@ const Checker = struct {
         };
         const saved_steps = self.const_steps;
         defer self.const_steps = saved_steps;
+        var form: ?bool = null;
+        var use = false;
         for (fields) |field| {
             const positional = std.mem.eql(u8, field.name, "positional");
             if (!positional and !std.mem.eql(u8, field.name, "form") and !std.mem.eql(u8, field.name, "use")) continue;
@@ -22283,10 +22292,11 @@ const Checker = struct {
             if (!positional and value == .str) {
                 var words = std.mem.tokenizeAny(u8, value.str, &std.ascii.whitespace);
                 const word = words.next() orelse continue;
-                if (word[0] != '-') return true;
+                if (std.mem.eql(u8, field.name, "form")) form = word[0] != '-' else use = word[0] != '-';
             }
         }
-        return false;
+        // `form` takes the place of `use`.
+        return form orelse use;
     }
 
     fn cliSchemaType(self: *Checker, argument: CliArgument, operation: cli_schema.Operation) error{OutOfMemory}!?Type {
@@ -27357,10 +27367,11 @@ const Checker = struct {
     }
 
     /// The value of a Result that `?? null` makes optional: null then stands in
-    /// for the error, so the value itself must not be able to be null.
+    /// for the error, so the value itself must not be able to be null, and a
+    /// Unit is no value to tell it from.
     fn nullFallbackItem(self: *Checker, ty: Type) ?Type {
         const item = self.resultItem(ty) orelse return null;
-        if (item == .poison or item == .null or item == .any or self.facts.table.isOpen(item) or self.facts.table.view().isOptional(item)) return null;
+        if (item == .poison or item == .null or item == .unit or item == .any or self.facts.table.isOpen(item) or self.facts.table.view().isOptional(item)) return null;
         return item;
     }
 
