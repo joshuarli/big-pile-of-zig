@@ -18,7 +18,8 @@ on:
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
-  cancel-in-progress: true
+  # A push that leaves the reference alone must not start its long run over.
+  cancel-in-progress: false
 
 defaults:
   run:
