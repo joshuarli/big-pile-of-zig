@@ -10171,6 +10171,65 @@ const Machine = struct {
         return .{ .sources = sources.items };
     }
 
+    fn linuxMount(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const kind = "linux-mount";
+        if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(.linux_mount, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+        const host_mount = @import("host_mount.zig");
+        var options: host_mount.Options = .{};
+        if (args.get(3)) |list| for (list.list.items.items) |item| try options.add(scratch, item.str.bytes);
+        const data = if (options.data.items.len == 0) null else try std.mem.joinZ(scratch, ",", options.data.items);
+        if (data) |text| if (std.mem.indexOfScalar(u8, text, 0) != null) return self.failureValue("mount data contains NUL", kind, span);
+        const source = args.get(0).?.bytes.bytes;
+        const fstype = if (args.get(2)) |value| value.str.bytes else "";
+        if (std.mem.indexOfScalar(u8, source, 0) != null or std.mem.indexOfScalar(u8, fstype, 0) != null) return self.hostFailure(kind, null, .INVAL, span);
+        const code = host_mount.mount(
+            try scratch.dupeSentinel(u8, source, 0),
+            try self.hostPath(scratch, args.path(1)),
+            try scratch.dupeSentinel(u8, fstype, 0),
+            options,
+            data,
+        );
+        return if (code == .SUCCESS) self.successValue(.unit) else self.hostFailure(kind, null, code, span);
+    }
+
+    fn linuxNamespaces(self: *Machine, scratch: std.mem.Allocator, pid: ?i64, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(.linux_namespaces, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+        const rows = switch (try host_namespace.held(scratch, pid)) {
+            .namespaces => |rows| rows,
+            .errno => |code| return self.hostFailure("linux-namespaces", null, code, span),
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const records = try self.newList(&.{}, rows.len);
+        defer self.release(.{ .list = records });
+        for (rows) |row| {
+            const command = try self.ownStr(try lossyUtf8(self.heap, row.command));
+            defer self.release(command);
+            const path = try self.ownPath(try self.heap.dupe(u8, row.path));
+            defer self.release(path);
+            const kind = try self.ownStr(try self.heap.dupe(u8, row.kind));
+            defer self.release(kind);
+            const mounted = try self.newList(&.{}, row.mounted_at.len);
+            defer self.release(.{ .list = mounted });
+            for (row.mounted_at) |target| mounted.items.appendAssumeCapacity(try self.ownPath(try self.heap.dupe(u8, try unescapeMount(scratch, target))));
+            records.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{
+                command,
+                if (row.netnsid) |id| .{ .int = id } else .none,
+                .{ .int = row.count },
+                .{ .int = @bitCast(row.inode) },
+                .{ .list = mounted },
+                .{ .int = @bitCast(row.owner) },
+                path,
+                .{ .int = row.pid },
+                .{ .int = @bitCast(row.parent) },
+                .{ .int = row.parent_pid },
+                kind,
+                .{ .int = row.uid },
+            }) });
+        }
+        return self.successValue(share(.{ .list = records }));
+    }
+
     fn unescapeMount(scratch: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}![]const u8 {
         var result: std.ArrayList(u8) = .empty;
         var index: usize = 0;
@@ -18295,7 +18354,7 @@ const Machine = struct {
             .linux_nvme_identify_controller, .linux_nvme_identify_namespace, .linux_nvme_log_page,
             .linux_nvme_get_feature, .linux_nvme_set_feature,
             => return self.linuxStorageCall(scratch, call, args, result_type, span),
-            .linux_network_dump, .linux_link_up, .linux_link_down, .linux_flush_ipv4_addresses, .linux_set_ipv4_address, .linux_add_default_ipv4_route, .linux_del_default_ipv4_route, .linux_namespaces => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_network_dump, .linux_link_up, .linux_link_down, .linux_flush_ipv4_addresses, .linux_set_ipv4_address, .linux_add_default_ipv4_route, .linux_del_default_ipv4_route => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
             .linux_privileges => return self.linuxPrivileges(result_type, span),
             .linux_drop_bounding_capability => {
                 if (comptime builtin.os.tag != .linux) return self.hostFailure("linux-privileges", null, .NOSYS, span);
@@ -18310,9 +18369,19 @@ const Machine = struct {
                 if (comptime builtin.os.tag == .linux) return self.linuxUnavailable(call, "", "linux-privileges", span);
                 return self.hostFailure("linux-privileges", null, .NOSYS, span);
             },
-            .linux_umount, .linux_blockdev_info, .linux_blockdev_set_read_only, .linux_blockdev_flush,
+            .linux_namespaces => return self.linuxNamespaces(scratch, args.optionalInt(0), result_type, span),
+            .linux_mount => return self.linuxMount(scratch, args, span),
+            .linux_umount => {
+                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                const detach = 2;
+                const force = 1;
+                const flags = @as(u32, if (args.flag(1, false)) detach else 0) | @as(u32, if (args.flag(2, false)) force else 0);
+                const code = std.os.linux.errno(std.os.linux.umount2(try self.hostPath(scratch, args.path(0)), flags));
+                return if (code == .SUCCESS) self.successValue(.unit) else self.hostFailure("linux-umount", null, code, span);
+            },
+            .linux_blockdev_info, .linux_blockdev_set_read_only, .linux_blockdev_flush,
             .linux_blockdev_reread_partition_table, .linux_fstrim, .linux_fsfreeze, .linux_block_signatures, .linux_wipe_block_signatures,
-            .linux_mount, .linux_mount_all, .linux_umount_all, .linux_swapon_all, .linux_swapoff_all,
+            .linux_mount_all, .linux_umount_all, .linux_swapon_all, .linux_swapoff_all,
             .linux_write_device, .linux_read_device, .linux_sysctl_load_dirs, .linux_rfkill_block, .linux_rfkill_unblock,
             .linux_loop_attach, .linux_loop_detach, .linux_mkswap, .linux_swapon, .linux_swapoff, .linux_blkid, .linux_fsck,
             .linux_block_devices, .linux_rfkill_list, .linux_loop_list, .linux_uevent_stream,

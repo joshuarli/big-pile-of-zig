@@ -460,3 +460,228 @@ fn childApplyAndExec(
     _ = std.c.execve(exec_z, argv, envp);
     sendChildError(pipe_fd, .exec, std.c._errno().*);
 }
+
+const kind_names = [_][]const u8{ "mnt", "uts", "ipc", "net", "pid", "user", "cgroup", "time" };
+
+/// One namespace that a process holds, with the process of the lowest number
+/// that the caller may look at.
+pub const Held = struct {
+    inode: u64,
+    kind: []const u8,
+    path: [:0]const u8,
+    count: i64,
+    pid: i64,
+    parent_pid: i64,
+    uid: i64,
+    command: []const u8,
+    /// The parent pid or user namespace, and the user namespace that owns this
+    /// one. Zero stands for none and for one that the caller may not see.
+    parent: u64 = 0,
+    owner: u64 = 0,
+    netnsid: ?i64 = null,
+    mounted_at: []const []const u8 = &.{},
+
+    fn before(_: void, a: Held, b: Held) bool {
+        return if (a.inode != b.inode) a.inode < b.inode else std.mem.order(u8, a.kind, b.kind) == .lt;
+    }
+};
+
+const Link = struct { kind: []const u8, inode: u64 };
+const Bound = struct { kind: []const u8, inode: u64, target: []const u8 };
+
+/// The namespaces of all processes, or those of `only` with the count of every
+/// process. Processes that end meanwhile, or that the caller may not look at,
+/// are left out.
+pub fn held(arena: std.mem.Allocator, only: ?i64) error{OutOfMemory}!union(enum) { namespaces: []Held, errno: std.posix.E } {
+    const proc = std.c.opendir("/proc") orelse return .{ .errno = std.posix.errno(@as(c_int, -1)) };
+    defer _ = std.c.closedir(proc);
+    var pids: std.ArrayList(i64) = .empty;
+    while (std.c.readdir(proc)) |entry| {
+        const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&entry.name)), 0);
+        try pids.append(arena, std.fmt.parseInt(i64, name, 10) catch continue);
+    }
+    std.mem.sort(i64, pids.items, {}, std.sort.asc(i64));
+    var found: std.ArrayList(Held) = .empty;
+    var wanted: [kind_names.len]Link = undefined;
+    const filter: ?[]const Link = if (only) |pid| links(pid, &wanted) else null;
+    for (pids.items) |pid| {
+        var storage: [kind_names.len]Link = undefined;
+        var holder: ?Holder = null;
+        for (links(pid, &storage)) |link| {
+            const known = for (found.items) |*namespace| {
+                if (namespace.inode == link.inode and std.mem.eql(u8, namespace.kind, link.kind)) break namespace;
+            } else null;
+            if (known) |namespace| {
+                namespace.count += 1;
+                continue;
+            }
+            if (holder == null) holder = try Holder.read(arena, pid);
+            const process_facts = holder orelse break;
+            try found.append(arena, .{
+                .inode = link.inode, .kind = link.kind, .count = 1, .pid = pid,
+                .path = try std.fmt.allocPrintSentinel(arena, "/proc/{d}/ns/{s}", .{ pid, link.kind }, 0),
+                .parent_pid = process_facts.parent, .uid = process_facts.uid, .command = process_facts.command,
+            });
+        }
+    }
+    const bound = try boundFiles(arena);
+    var kept: usize = 0;
+    for (found.items) |namespace| {
+        if (filter) |allowed| if (for (allowed) |link| {
+            if (link.inode == namespace.inode and std.mem.eql(u8, link.kind, namespace.kind)) break false;
+        } else true) continue;
+        found.items[kept] = namespace;
+        try describe(arena, &found.items[kept], bound);
+        kept += 1;
+    }
+    std.mem.sort(Held, found.items[0..kept], {}, Held.before);
+    return .{ .namespaces = found.items[0..kept] };
+}
+
+fn describe(arena: std.mem.Allocator, namespace: *Held, bound: []const Bound) error{OutOfMemory}!void {
+    var targets: std.ArrayList([]const u8) = .empty;
+    for (bound) |file| if (file.inode == namespace.inode and std.mem.eql(u8, file.kind, namespace.kind)) try targets.append(arena, file.target);
+    namespace.mounted_at = targets.items;
+    const fd = std.c.open(namespace.path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+    if (fd < 0) return;
+    defer _ = std.c.close(fd);
+    const get_owner = 0xb701;
+    const get_parent = 0xb702;
+    if (std.mem.eql(u8, namespace.kind, "pid") or std.mem.eql(u8, namespace.kind, "user")) namespace.parent = relatedInode(fd, get_parent);
+    namespace.owner = relatedInode(fd, get_owner);
+    if (std.mem.eql(u8, namespace.kind, "net")) namespace.netnsid = networkId(fd);
+}
+
+/// What `/proc/PID/ns` names, as in `net:[4026531840]`.
+fn links(pid: i64, storage: *[kind_names.len]Link) []const Link {
+    var count: usize = 0;
+    for (kind_names) |kind| {
+        var path_buffer: [48]u8 = undefined;
+        const path = std.fmt.bufPrintSentinel(&path_buffer, "/proc/{d}/ns/{s}", .{ pid, kind }, 0) catch unreachable;
+        var target: [64]u8 = undefined;
+        const size = std.c.readlink(path, &target, target.len);
+        if (size <= 0) continue;
+        const file = parseName(target[0..@intCast(size)]) orelse continue;
+        storage[count] = .{ .kind = kind, .inode = file.inode };
+        count += 1;
+    }
+    return storage[0..count];
+}
+
+fn parseName(text: []const u8) ?Link {
+    const open = std.mem.indexOf(u8, text, ":[") orelse return null;
+    if (!std.mem.endsWith(u8, text, "]") or text.len < open + 3) return null;
+    return .{ .kind = text[0..open], .inode = std.fmt.parseInt(u64, text[open + 2 .. text.len - 1], 10) catch return null };
+}
+
+const Holder = struct {
+    parent: i64,
+    uid: i64,
+    command: []const u8,
+
+    fn read(arena: std.mem.Allocator, pid: i64) error{OutOfMemory}!?Holder {
+        const stat = try procFile(arena, pid, "stat") orelse return null;
+        // The name before it can hold spaces and parentheses.
+        const name_end = std.mem.lastIndexOfScalar(u8, stat, ')') orelse return null;
+        var fields = std.mem.tokenizeAny(u8, stat[name_end + 1 ..], " \n");
+        _ = fields.next();
+        const parent = std.fmt.parseInt(i64, fields.next() orelse return null, 10) catch return null;
+        var path_buffer: [32]u8 = undefined;
+        const path = std.fmt.bufPrintSentinel(&path_buffer, "/proc/{d}", .{pid}, 0) catch unreachable;
+        var facts: std.os.linux.Statx = undefined;
+        if (std.os.linux.errno(std.os.linux.statx(std.os.linux.AT.FDCWD, path, 0, .{ .UID = true }, &facts)) != .SUCCESS) return null;
+        const words = try arena.dupe(u8, try procFile(arena, pid, "cmdline") orelse "");
+        std.mem.replaceScalar(u8, words, 0, ' ');
+        const command = std.mem.trimEnd(u8, words, " ");
+        return .{ .parent = parent, .uid = facts.uid, .command = if (command.len != 0) command else name: {
+            const comm = try procFile(arena, pid, "comm") orelse return null;
+            break :name try std.fmt.allocPrint(arena, "[{s}]", .{std.mem.trimEnd(u8, comm, " \t\r\n")});
+        } };
+    }
+};
+
+fn procFile(arena: std.mem.Allocator, pid: i64, name: []const u8) error{OutOfMemory}!?[]u8 {
+    var path_buffer: [48]u8 = undefined;
+    return readFile(arena, std.fmt.bufPrintSentinel(&path_buffer, "/proc/{d}/{s}", .{ pid, name }, 0) catch unreachable);
+}
+
+fn readFile(arena: std.mem.Allocator, path: [:0]const u8) error{OutOfMemory}!?[]u8 {
+    const fd = std.c.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+    if (fd < 0) return null;
+    defer _ = std.c.close(fd);
+    var text: std.ArrayList(u8) = .empty;
+    while (true) {
+        try text.ensureUnusedCapacity(arena, 4096);
+        const space = text.unusedCapacitySlice();
+        const count = std.c.read(fd, space.ptr, space.len);
+        switch (std.posix.errno(count)) {
+            .SUCCESS => if (count == 0) return text.items else {
+                text.items.len += @intCast(count);
+            },
+            .INTR => {},
+            else => return null,
+        }
+    }
+}
+
+/// The inode of the namespace that `request` gives for `fd`.
+fn relatedInode(fd: std.posix.fd_t, request: u32) u64 {
+    const linux = std.os.linux;
+    const rc = linux.ioctl(fd, request, 0);
+    if (linux.errno(rc) != .SUCCESS) return 0;
+    const related: std.posix.fd_t = @intCast(rc);
+    defer _ = std.c.close(related);
+    var facts: linux.Statx = undefined;
+    return if (linux.errno(linux.statx(related, "", linux.AT.EMPTY_PATH, .{ .INO = true }, &facts)) == .SUCCESS) facts.ino else 0;
+}
+
+/// The number that this network namespace has for the one behind `fd`.
+fn networkId(fd: std.posix.fd_t) ?i64 {
+    const new_id = 88;
+    const get_id = 90;
+    const attribute_id = 1;
+    const attribute_fd = 3;
+    var socket: std.posix.fd_t = undefined;
+    if (process.descriptors.socket(std.c.AF.NETLINK, std.c.SOCK.RAW, 0, &socket) != .SUCCESS) return null;
+    defer _ = std.c.close(socket);
+    const Header = extern struct { length: u32, kind: u16, flags: u16, sequence: u32, port: u32 };
+    const Attribute = extern struct { length: u16, kind: u16, value: i32 };
+    const Request = extern struct { header: Header, family: u32 = 0, attribute: Attribute };
+    const request: Request = .{
+        .header = .{ .length = @sizeOf(Request), .kind = get_id, .flags = 1, .sequence = 1, .port = 0 },
+        .attribute = .{ .length = 8, .kind = attribute_fd, .value = fd },
+    };
+    if (std.c.send(socket, &request, @sizeOf(Request), 0) < 0) return null;
+    var buffer: [256]u8 align(4) = undefined;
+    const received = std.c.recv(socket, &buffer, buffer.len, 0);
+    if (received < @sizeOf(Header) + 4) return null;
+    const reply = buffer[0..@intCast(received)];
+    if (std.mem.bytesToValue(Header, reply[0..@sizeOf(Header)]).kind != new_id) return null;
+    var at: usize = @sizeOf(Header) + 4;
+    while (at + 4 <= reply.len) {
+        const length = std.mem.bytesToValue(u16, reply[at..][0..2]);
+        if (length < 4) return null;
+        if (std.mem.bytesToValue(u16, reply[at + 2 ..][0..2]) == attribute_id and at + 8 <= reply.len) {
+            const id = std.mem.bytesToValue(i32, reply[at + 4 ..][0..4]);
+            return if (id == -1) null else id;
+        }
+        at += std.mem.alignForward(usize, length, 4);
+    }
+    return null;
+}
+
+/// Where namespace files are bound, in the order of the mount table.
+fn boundFiles(arena: std.mem.Allocator) error{OutOfMemory}![]const Bound {
+    const table = try readFile(arena, "/proc/self/mountinfo") orelse return &.{};
+    var bound: std.ArrayList(Bound) = .empty;
+    var lines = std.mem.splitScalar(u8, table, '\n');
+    while (lines.next()) |line| {
+        const separator = std.mem.indexOf(u8, line, " - ") orelse continue;
+        if (!std.mem.startsWith(u8, line[separator + 3 ..], "nsfs ")) continue;
+        var fields = std.mem.splitScalar(u8, line[0..separator], ' ');
+        for (0..3) |_| _ = fields.next();
+        const file = parseName(fields.next() orelse continue) orelse continue;
+        try bound.append(arena, .{ .kind = file.kind, .inode = file.inode, .target = fields.next() orelse continue });
+    }
+    return bound.items;
+}
