@@ -433,6 +433,7 @@ local/bpoz121-regex-classes	local:cases/bpoz121-regex-classes.xsh	[]
 local/bpoz121-regex-repetition	local:cases/bpoz121-regex-repetition.xsh	[]
 local/bpoz121-regex-alternation	local:cases/bpoz121-regex-alternation.xsh	[]
 local/bpoz121-regex-group	local:cases/bpoz121-regex-group.xsh	[]
+local/test-process-run-leftover	local:cases/test-process-run-leftover.xsh	["tests/test-process-run-leftover.xsh"]	{}	xsht-test
 local/regex-captures-text	local:cases/regex-captures-text.xsh	[]
 local/bpoz121-size-uint-list	local:cases/bpoz121-size-uint-list.xsh	[]
 local/bpoz121-size-uint-list-negative	local:cases/bpoz121-size-uint-list-negative.xsh	[]

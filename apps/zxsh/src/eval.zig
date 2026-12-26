@@ -30676,6 +30676,8 @@ const Machine = struct {
         defer relay.finishGroup(child.status);
         var result = child.exchange(self.host.gpa, self.host.io, if (values[4] == .bytes) values[4].bytes.bytes else "", .{
             .timeout = timeout,
+            // What the command leaves running may hold a test's pipes.
+            .end = if (capture_test_output) .child_exit else .end_of_file,
             .checkpoint = relay.checkpoint(),
         }) catch |err| {
             if (err == error.Interrupted) {
