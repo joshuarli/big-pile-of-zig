@@ -2226,6 +2226,10 @@ const BlockScope = struct {
     hosts: ?*OwnedResource = null,
 };
 
+/// `reported` once cleanup has printed the failure, which then only sets the
+/// status of the script.
+const HookFailure = struct { rendered: []const u8, reported: bool = false };
+
 const Cleanup = union(enum) {
     within,
     context: u32,
@@ -3653,7 +3657,9 @@ const Machine = struct {
     ///    status, so it does where the signal ended the last wait of all.
     /// 6. A hook that fails leaves no stop status. Its failure is raised where
     ///    the signal was answered and no `try` catches it, except that a command
-    ///    it interrupted fails as canceled instead.
+    ///    it interrupted fails as canceled instead. The code around may keep
+    ///    either as a value: the failure then ends the script after its cleanup,
+    ///    whose `errdefer` actions run, and any other ending gives way to it.
     ///
     /// `shutdown_handled` is the answer to the first signal, `stop_escalated`
     /// the one to the second.
@@ -3690,6 +3696,9 @@ const Machine = struct {
     hook_error: ?struct { frame: usize, pc: u32, failure: *ResultFailure } = null,
     /// The failure that ends this machine is that of a hook.
     hook_failed: bool = false,
+    /// What the failed hook of the script reports, unless its failure ends the
+    /// script by itself.
+    hook_failure: ?HookFailure = null,
     /// The failure that is raised now came in the cleanup of a module's `exit`.
     exit_failed: bool = false,
     /// What a parallel stage printed that a late hook comes before.
@@ -3739,7 +3748,7 @@ const Machine = struct {
     const stop_state = .{
         "shutdown_handled", "stop_escalated",  "escalation_reported", "shutdown_exit",  "stop_raised",
         "outcome",          "hook_stop_at",    "hook_in_cleanup",     "signal_hooks",   "running_hook",
-        "hook_deadline",    "hook_trace_span",
+        "hook_deadline",    "hook_trace_span", "hook_failure",
     };
 
     fn moveStopState(to: *Machine, from: *Machine) void {
@@ -20523,9 +20532,12 @@ const Machine = struct {
     fn execute(self: *Machine) (Error || error{Failed})!u8 {
         try self.setUp();
         try self.newFrame(0, ir.none, ir.none);
-        const status = self.drive();
+        const status = try self.drive();
         try self.flushLate();
-        return status;
+        const failure = self.owedHookFailure() orelse return status;
+        try self.host.out.flush();
+        if (!failure.reported) try self.host.err.writeAll(failure.rendered);
+        return 3;
     }
 
     fn fsCwdValue(self: *Machine, span: u32) Error!Slot {
@@ -24061,7 +24073,7 @@ const Machine = struct {
                 if (job.phase == .blocks and !self.inBlock(job)) {
                     try self.endBlocks(&self.unwinds.items[index]);
                     if (self.keepsFailure(job)) if (job.failure()) |failure| {
-                        try self.host.err.writeAll(failure.secondary);
+                        try self.writeSecondary(failure);
                         self.releaseCapturedPayload(failure);
                         self.unwinds.items[index].first = null;
                     };
@@ -24154,7 +24166,7 @@ const Machine = struct {
                             self.releaseCleanup(item);
                             if (job.mode == .scope) done = true;
                         },
-                        .action, .error_action => |pc| if ((item == .action or job.with_error or self.cleanups.items.len >= job.error_base) and !(self.parallel_worker != null and self.parallel_worker.?.dropped())) {
+                        .action, .error_action => |pc| if ((item == .action or job.with_error or self.owedHookFailure() != null or self.cleanups.items.len >= job.error_base) and !(self.parallel_worker != null and self.parallel_worker.?.dropped())) {
                             const function = self.p.functions[self.frames.items[job.owner].func];
                             const code = function.code.start;
                             const registration = self.p.code[code + pc];
@@ -24230,7 +24242,7 @@ const Machine = struct {
                     .scope => |leave| {
                         if (leave.failing) {
                             if (job.failure()) |secondary| {
-                                try self.host.err.writeAll(secondary.secondary);
+                                try self.writeSecondary(secondary);
                                 self.releaseCapturedPayload(secondary);
                             }
                             continue;
@@ -24330,7 +24342,7 @@ const Machine = struct {
                                 continue;
                             }
                             if (value == .result_fail and (self.returnsResult(frame) or self.p.functions[frame.func].worker_slots != null)) {
-                                try self.host.err.writeAll(failure.secondary);
+                                try self.writeSecondary(failure);
                                 self.releaseCapturedPayload(failure);
                                 try self.returnResult(frame, value);
                                 owned = false;
@@ -24353,7 +24365,7 @@ const Machine = struct {
                     .convert => |conversion| {
                         errdefer self.releaseCapturedPayload(conversion.failure);
                         if (job.failure()) |secondary| {
-                            try self.host.err.writeAll(secondary.secondary);
+                            try self.writeSecondary(secondary);
                             self.releaseCapturedPayload(secondary);
                         }
                         const failure = conversion.failure;
@@ -24384,7 +24396,7 @@ const Machine = struct {
                     },
                     .fatal => |failure| {
                         if (job.failure()) |secondary| {
-                            try self.host.err.writeAll(secondary.secondary);
+                            try self.writeSecondary(secondary);
                             self.releaseCapturedPayload(secondary);
                         }
                         if (self.hook_frame == self.frames.items.len) {
@@ -24417,7 +24429,7 @@ const Machine = struct {
                     .recovered => |failure| {
                         errdefer self.releaseCapturedPayload(failure);
                         if (job.failure()) |secondary| {
-                            try self.host.err.writeAll(secondary.secondary);
+                            try self.writeSecondary(secondary);
                             self.releaseCapturedPayload(secondary);
                         }
                         const result = try self.capturedResult(failure.recoverable.?);
@@ -24434,7 +24446,7 @@ const Machine = struct {
                     },
                     .timed_out => |scope| {
                         if (job.failure()) |secondary| {
-                            try self.host.err.writeAll(secondary.secondary);
+                            try self.writeSecondary(secondary);
                             self.releaseCapturedPayload(secondary);
                         }
                         if (scope == null or job.owner != scope.?.owner) {
@@ -24463,7 +24475,7 @@ const Machine = struct {
                     },
                     .captured_result => {
                         if (job.failure()) |secondary| {
-                            try self.host.err.writeAll(secondary.secondary);
+                            try self.writeSecondary(secondary);
                             self.releaseCapturedPayload(secondary);
                         }
                         const frame = &self.frames.items[job.owner];
@@ -24471,7 +24483,7 @@ const Machine = struct {
                     },
                     .action_failure => |context| {
                         if (job.failure()) |secondary| {
-                            try self.host.err.writeAll(secondary.secondary);
+                            try self.writeSecondary(secondary);
                             self.releaseCapturedPayload(secondary);
                         }
                         const action = self.unwinds.items[context.target];
@@ -24499,7 +24511,7 @@ const Machine = struct {
                             if (leave.exit == null) {
                                 try self.addCleanupFailure(target, failure);
                             } else {
-                                try self.host.err.writeAll(failure.secondary);
+                                try self.writeSecondary(failure);
                                 self.releaseCapturedPayload(failure);
                             }
                         }
@@ -24531,7 +24543,7 @@ const Machine = struct {
                                 try self.beginFailure(ending);
                                 continue;
                             }
-                            try self.host.err.writeAll(secondary.secondary);
+                            try self.writeSecondary(secondary);
                             self.releaseCapturedPayload(secondary);
                         }
                         if (self.hook_frame == self.frames.items.len) {
@@ -25114,20 +25126,20 @@ const Machine = struct {
         self.interrupted_command = null;
     }
 
+    /// The error value of a failed hook, or null for one that only a runtime error has.
+    fn hookResult(self: *Machine, failure: CleanupFailure) Error!?*ResultFailure {
+        if (failure.failure == .result_failure) return share(.{ .result_fail = failure.failure.result_failure }).result_fail;
+        if (failure.result) |result| return share(.{ .result_fail = result }).result_fail;
+        return if (failure.recoverable orelse failure.observed_error) |observed| try self.capturedResult(observed) else null;
+    }
+
     fn foreignHookEnd(self: *Machine, end: HookEnd) Error!ForeignHookEnd {
         switch (end) {
             .ended, .timed_out => return .{ .kind = end },
             .exited => |status| return .{ .kind = end, .status = status },
             .failed, .cleanup_failed => |failure| {
                 defer self.releaseCapturedPayload(failure);
-                const own: ?*ResultFailure = if (failure.failure == .result_failure)
-                    share(.{ .result_fail = failure.failure.result_failure }).result_fail
-                else if (failure.result) |result|
-                    share(.{ .result_fail = result }).result_fail
-                else if (failure.recoverable orelse failure.observed_error) |observed|
-                    try self.capturedResult(observed)
-                else
-                    null;
+                const own = try self.hookResult(failure);
                 defer if (own) |result| self.release(.{ .result_fail = result });
                 return .{
                     .kind = end,
@@ -25146,8 +25158,48 @@ const Machine = struct {
     /// The hook has ended, and what it ended with picks the stop status. Then the
     /// wait that it interrupted ends, or else the script stops at the next
     /// checkpoint.
+    /// The failure of the script's hook, if nothing chose a status since.
+    fn owedHookFailure(self: *const Machine) ?HookFailure {
+        return if (self.shutdown_exit == null) self.hook_failure else null;
+    }
+
+    fn writeSecondary(self: *Machine, failure: CleanupFailure) Error!void {
+        try self.host.err.writeAll(failure.secondary);
+        if (failure.from_hook) if (self.hook_failure) |*hook| {
+            hook.reported = true;
+        };
+    }
+
+    /// What a hook that ends in a failure reports, or null.
+    fn hookFailureText(self: *Machine, end: HookEnd) Error!?[]const u8 {
+        switch (end) {
+            .ended, .exited => return null,
+            .failed, .cleanup_failed => |failure| {
+                if (failure.rendered) |text| return try self.arena.dupe(u8, text);
+                self.failure = failure.failure;
+            },
+            .timed_out => |scope| {
+                const limit = scope orelse return null;
+                const frame = self.frames.items[self.frames.items.len - 1];
+                const code = self.p.functions[frame.func].code;
+                var buffer: [80]u8 = undefined;
+                self.failure = .{ .runtime_error = .{
+                    .kind = "within-deadline", .message = try self.arena.dupe(u8, limit.message(&buffer)), .span = self.p.code[code.start + frame.pc -| 1].span,
+                } };
+            },
+        }
+        defer self.failure = null;
+        return try self.renderFailure();
+    }
+
     fn closeHook(self: *Machine, end: HookEnd) Error!void {
-        try self.traceHookEnd();
+        try self.traceHookEnd(end);
+        if (try self.hookFailureText(end)) |text| {
+            // The script outlives the machine of an item or a module.
+            var script = self;
+            while (script.script) |machine| script = machine;
+            self.hook_failure = .{ .rendered = try script.arena.dupe(u8, text) };
+        }
         if (self.hook_for == null) return self.endHook(end);
         self.hook_end = try self.foreignHookEnd(end);
         try self.popTracedFrame();
@@ -25188,14 +25240,7 @@ const Machine = struct {
             },
             .failed, .cleanup_failed => |failure| {
                 if (work != null and (work.?.kind == .host or work.?.kind == .input)) {
-                    const own: ?*ResultFailure = if (failure.failure == .result_failure)
-                        share(.{ .result_fail = failure.failure.result_failure }).result_fail
-                    else if (failure.result) |result|
-                        share(.{ .result_fail = result }).result_fail
-                    else if (failure.recoverable orelse failure.observed_error) |observed|
-                        try self.capturedResult(observed)
-                    else
-                        null;
+                    const own = try self.hookResult(failure);
                     if (own) |result| {
                         const at = self.frames.items.len;
                         self.hook_error = .{ .frame = at, .pc = self.frames.items[at - 1].pc, .failure = result };
@@ -25413,7 +25458,7 @@ const Machine = struct {
         const primary = ir.hookSignalFromNumber(shutdown.primary.load(.acquire)) orelse return;
         const second = ir.hookSignalFromNumber(shutdown.escalation.load(.acquire)) orelse return;
         try self.host.err.print("signal {s} escalated cleanup after {s}\n", .{ ir.hookSignalName(second), ir.hookSignalName(primary) });
-        if (self.inHook()) try self.traceSignal(.escalate, self.running_hook, self.shutdownSpan());
+        if (self.inHook()) try self.traceSignal(.escalate, self.running_hook, self.shutdownSpan(), null);
     }
 
     /// Answers stop signals between two instructions.
@@ -25579,7 +25624,7 @@ const Machine = struct {
         return .{ .exit = .{ .status = self.shutdown_exit orelse 3, .span = self.shutdownSpan(), .signal = true } };
     }
 
-    fn traceSignal(self: *Machine, event: SignalEvent, signal: ir.HookSignal, at: u32) Error!void {
+    fn traceSignal(self: *Machine, event: SignalEvent, signal: ir.HookSignal, at: u32, failure: ?RuntimeTrace.Failure) Error!void {
         const trace = self.host.trace orelse return;
         if (!trace.raw or trace.format == .flamegraph or at == ir.none) return;
         const hook = self.signal_hooks[@intFromEnum(signal)].?;
@@ -25604,15 +25649,23 @@ const Machine = struct {
             .matching_hook = true,
             .forwarded = event == .forward,
             .pre_cancel_ms = hook.pre_cancel_ms,
+            .hook_error = failure,
             .escalation_signal_name = if (other) |second| ir.hookSignalName(second) else null,
             .escalation_signal_number = if (other) |second| ir.hookSignalNumber(second) else null,
         } });
     }
 
-    fn traceHookEnd(self: *Machine) Error!void {
+    fn traceHookEnd(self: *Machine, end: HookEnd) Error!void {
         const signal = self.running_hook;
-        try self.traceSignal(.exit, signal, self.signal_hooks[@intFromEnum(signal)].?.span);
-        try self.traceSignal(.forward, signal, self.hook_trace_span);
+        const own = switch (end) {
+            .failed, .cleanup_failed => |failure| if (self.host.trace != null) try self.hookResult(failure) else null,
+            else => null,
+        };
+        defer if (own) |result| self.release(.{ .result_fail = result });
+        try self.traceSignal(.exit, signal, self.signal_hooks[@intFromEnum(signal)].?.span, if (own) |result| .{
+            .kind = result.kindName(), .message = (try result.detail.display(self.arena)).bytes,
+        } else null);
+        try self.traceSignal(.forward, signal, self.hook_trace_span, null);
         if (self.interrupted_trace) |pending| {
             self.interrupted_trace = null;
             try self.traceCancellation(pending.start, pending.target, pending.span, ir.hookSignalNumber(signal));
@@ -25630,8 +25683,8 @@ const Machine = struct {
         const hook = self.signal_hooks[@intFromEnum(signal)].?;
         if (self.host.trace != null) {
             self.hook_trace_span = self.shutdownSpan();
-            try self.traceSignal(.received, signal, self.hook_trace_span);
-            try self.traceSignal(.enter, signal, hook.span);
+            try self.traceSignal(.received, signal, self.hook_trace_span, null);
+            try self.traceSignal(.enter, signal, hook.span, null);
         }
         // Hook scopes already have signal.hook events, not proc calls.
         try self.pushFrame(hook.target, ir.none, hook.span);
