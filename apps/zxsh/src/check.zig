@@ -15933,19 +15933,7 @@ const Checker = struct {
                 if (self.resultItem(target)) |item| {
                     if (self.facts.table.view().isRecord(item)) return self.guardedSelectionType(e, f.target, target);
                 }
-                if (target == .path and std.mem.eql(u8, f.name, "name")) {
-                    self.facts.builtins[e.id] = .path_name;
-                    return .str;
-                }
-                if (target == .path and std.mem.eql(u8, f.name, "parent")) {
-                    self.facts.builtins[e.id] = .path_parent;
-                    return .path;
-                }
-                if (target == .path and std.mem.eql(u8, f.name, "ext")) {
-                    self.facts.builtins[e.id] = .host_call;
-                    try self.facts.host_calls.put(self.arena, e.id, .path_ext);
-                    return .str;
-                }
+                if (target == .path) if (try self.pathField(e.id, f.name)) |ty| return ty;
                 if (target == .fs_lock) {
                     if (std.mem.eql(u8, f.name, "path")) return .path;
                     if (std.mem.eql(u8, f.name, "shared")) return .bool;
@@ -16517,7 +16505,7 @@ const Checker = struct {
         }
         const propagates = view.desc(target) == .result or view.desc(target) == .typed_result;
         if (target == .any) return self.rejectAnyUse(target_expr.span, if (expression.kind == .field) "a field receiver" else "a guarded receiver");
-        const plain_field = expression.kind == .field and self.plainPostfixOperand(target) and view.isRecord(target);
+        const plain_field = expression.kind == .field and self.plainPostfixOperand(target) and (view.isRecord(target) or target == .path);
         if (!propagates and !plain_field and !view.isOptional(target)) {
             if (expression.kind == .field) {
                 const message = "`?.` requires an Optional or Result value";
@@ -16571,6 +16559,8 @@ const Checker = struct {
                         break :blk try self.facts.table.list(self.arena, .erased_record);
                     }
                 }
+                if (present == .path) break :blk (try self.pathField(expression.id, field.name)) orelse
+                    return self.unknownFixedField(expression.span, "Path", field.name);
                 if (present == .process_handle) {
                     if (try self.processHandleField(expression.id, field.name)) |ty| break :blk ty;
                     return self.unknownFixedField(expression.span, "ProcessHandle", field.name);
@@ -21832,6 +21822,22 @@ const Checker = struct {
         try self.requireEffect(.process, e.span, "`cancel` requires the `process` effect");
         self.facts.builtins[e.id] = .process_handle_cancel;
         return self.facts.table.result(self.arena, .unit);
+    }
+
+    /// The type of a field of `Path`, or null when it has none of that name.
+    fn pathField(self: *Checker, id: u32, name: []const u8) error{OutOfMemory}!?Type {
+        if (std.mem.eql(u8, name, "name")) {
+            self.facts.builtins[id] = .path_name;
+            return .str;
+        }
+        if (std.mem.eql(u8, name, "parent")) {
+            self.facts.builtins[id] = .path_parent;
+            return .path;
+        }
+        if (!std.mem.eql(u8, name, "ext")) return null;
+        self.facts.builtins[id] = .host_call;
+        try self.facts.host_calls.put(self.arena, id, .path_ext);
+        return .str;
     }
 
     fn processHandleField(self: *Checker, id: u32, name: []const u8) error{OutOfMemory}!?Type {
