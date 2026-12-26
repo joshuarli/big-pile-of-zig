@@ -73,6 +73,7 @@ pub const Setup = struct {
     gid: ?c.gid_t,
     uid: ?c.uid_t,
     umask: ?c.mode_t,
+    address_space: ?u64 = null,
     credentials: ?Credentials = null,
     default_signals: []const u8,
     ignored_signals: []const u8,
@@ -131,6 +132,13 @@ fn perform(setup: *const Setup, exec: bool) ?Failure {
     if (setup.gid) |gid| if (c.setgid(gid) != 0) return failure(.credentials);
     if (setup.uid) |uid| if (c.setuid(uid) != 0) return failure(.credentials);
     if (setup.umask) |mask| _ = c.umask(mask);
+    if (builtin.os.tag == .linux) if (setup.address_space) |bytes| {
+        var bound: c.rlimit = undefined;
+        if (c.getrlimit(.AS, &bound) != 0) return failure(.credentials);
+        bound.max = @min(bound.max, bytes);
+        bound.cur = bound.max;
+        if (c.setrlimit(.AS, &bound) != 0) return failure(.credentials);
+    };
 
     for (setup.child_fds, 0..) |source, target| {
         if (source < 0) continue;

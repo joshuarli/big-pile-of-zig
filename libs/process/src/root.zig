@@ -59,6 +59,8 @@ pub const SpawnOptions = struct {
     gid: ?c.gid_t = null,
     uid: ?c.uid_t = null,
     umask: ?c.mode_t = null,
+    /// Lowers both `RLIMIT_AS` bounds of the child, on Linux.
+    address_space: ?u64 = null,
     credentials: ?Credentials = null,
     /// Receives the errno of a launch that failed after the fork.
     refusal: ?*posix.E = null,
@@ -286,6 +288,7 @@ pub const Child = struct {
             .gid = options.gid,
             .uid = options.uid,
             .umask = options.umask,
+            .address_space = options.address_space,
             .credentials = options.credentials,
             .default_signals = options.default_signals,
             .ignored_signals = options.ignored_signals,

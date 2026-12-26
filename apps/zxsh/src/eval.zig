@@ -18614,10 +18614,11 @@ const Machine = struct {
             .system_locale_numeric_info, .system_locale_time_info, .system_parse_long_double, .system_format_long_double => return self.localeNumericCall(scratch, call, args, result_type, span),
             .process_parent_pid => return self.successValue(.{ .int = std.c.getppid() }),
             .process_signals, .process_group_id, .process_set_group_id, .process_session_id, .process_new_session, .process_priority, .process_set_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
+            .process_capture => return self.captureCommand(args, result_type, span),
             .process_with_credentials => return self.withCredentials(args, span),
             .process_spawn => {
                 var local = [_]Slot{ .none, args.get(0).? };
-                try self.commandPlan(&local, .{ .op = .host_call, .a = 0, .b = 1, .span = span }, 1, result_type, args.optionalInt(1));
+                try self.commandPlan(&local, .{ .op = .host_call, .a = 0, .b = 1, .span = span }, 1, .{ .background = result_type, .umask = args.optionalInt(1) });
                 return local[0];
             },
             .process_list => return self.processList(scratch, result_type, span),
@@ -28408,7 +28409,7 @@ const Machine = struct {
                         .spawn => try self.spawnChild(s, inst),
                         .process_run => {
                             if (self.host.trace != null and inst.span != ir.none) try self.traceApi("module.process.run", inst.span);
-                            self.endCommandWait(self.commandPlan(s, inst, inst.b, null, if (inst.c == ir.none) null else s[inst.c].int)) catch |err| {
+                            self.endCommandWait(self.commandPlan(s, inst, inst.b, .{ .umask = if (inst.c == ir.none) null else s[inst.c].int })) catch |err| {
                                 try self.traceReturned();
                                 return err;
                             };
@@ -28423,18 +28424,8 @@ const Machine = struct {
                         },
                         else => unreachable,
                     }
-                    if ((inst.op != .process_call or inst.c == @intFromEnum(ir.ProcessCall.wait)) and s[inst.a] == .result_fail) {
-                        const failure = s[inst.a].result_fail;
-                        const result_type = self.p.slot_types[f.slots.start + inst.a];
-                        const family = self.p.types[@intFromEnum(result_type)].typed_result.failure;
-                        const variant = @import("types.zig").processErrorVariant(failure.kindName());
-                        if (failure.typed == null) {
-                            const payload = try self.messageErrorPayload(family, variant, (try failure.detail.display(self.arena)).bytes);
-                            payload.process_kind = failure.kindName();
-                            payload.process_span = failure.payload_span;
-                            payload.process_errno = failure.errno;
-                            failure.typed = payload;
-                        }
+                    if ((inst.op != .process_call or inst.c == @backingInt(ir.ProcessCall.wait)) and s[inst.a] == .result_fail) {
+                        try self.typeProcessFailure(s[inst.a].result_fail, self.p.slot_types[f.slots.start + inst.a]);
                     }
                 },
                 .process_exit_code => {
@@ -29787,7 +29778,7 @@ const Machine = struct {
 
     fn spawnChild(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
         const items = self.operands(inst.b);
-        if (inst.c == ir.none) return self.commandPlan(s, inst, items[0], null, null);
+        if (inst.c == ir.none) return self.commandPlan(s, inst, items[0], .{});
         const flags: ir.RunFlags = @bitCast(inst.c);
         const args = items[0 .. items.len - flags.trailing()];
         var trailing = items[args.len..];
@@ -30760,9 +30751,31 @@ const Machine = struct {
         }) };
     }
 
-    fn commandPlan(self: *Machine, s: []Slot, inst: ir.Inst, plan: u32, background: ?ir.Type, umask: ?i64) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
+    /// What a command plan is launched for.
+    const PlanUse = struct {
+        /// The type of `process.spawn`'s record.
+        background: ?ir.Type = null,
+        umask: ?i64 = null,
+        quiet: bool = false,
+        capture: ?struct { limit: usize, address_space: ?u64, result_type: ir.Type } = null,
+    };
+
+    /// Gives a failed process operation the `ProcessError` that its type names.
+    fn typeProcessFailure(self: *Machine, failure: *ResultFailure, result_type: ir.Type) Error!void {
+        if (failure.typed != null) return;
+        const family = self.p.types[@backingInt(result_type)].typed_result.failure;
+        const variant = @import("types.zig").processErrorVariant(failure.kindName());
+        const payload = try self.messageErrorPayload(family, variant, (try failure.detail.display(self.arena)).bytes);
+        payload.process_kind = failure.kindName();
+        payload.process_span = failure.payload_span;
+        payload.process_errno = failure.errno;
+        failure.typed = payload;
+    }
+
+    fn commandPlan(self: *Machine, s: []Slot, inst: ir.Inst, plan: u32, use: PlanUse) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
         const values = s[plan].command.items.items;
-        if (umask) |mask| if (mask < 0 or mask > 0o777) {
+        const background = use.background;
+        if (use.umask) |mask| if (mask < 0 or mask > 0o777) {
             self.store(&s[inst.a], try self.failureValue("umask must be in 0..=0o777", "spawn", inst.span));
             return;
         };
@@ -30831,7 +30844,7 @@ const Machine = struct {
         const executable = if (inst.op == .process_run or inst.op == .spawn or background != null) resolved: {
             const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
             if (resolution != .path) {
-                self.store(&s[inst.a], if (background != null or inst.op == .spawn)
+                self.store(&s[inst.a], if (background != null or inst.op == .spawn or use.capture != null)
                     try self.execResolutionFailure(scratch.allocator(), resolution, target, inst.span)
                 else
                     try self.successValue(try self.execStatus(scratch.allocator(), resolution, target)));
@@ -30850,7 +30863,6 @@ const Machine = struct {
         var input: ?std.Io.File = null;
         defer if (input) |file| file.close(self.host.io);
         if (values[4] == .path) input = try self.openCommandPlanFile(s, inst, values[4].path.bytes, .{ .ACCMODE = .RDONLY }) orelse return;
-        const quiet = inst.op == .process_run and inst.d == 1;
         const stdout_append = values[7] == .boolean and values[7].boolean;
         const stderr_append = values[8] == .boolean and values[8].boolean;
         var output: ?std.Io.File = null;
@@ -30890,10 +30902,11 @@ const Machine = struct {
             .environ_map = &environment,
             .inherited_file = observation orelse relayed,
             .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else if (background != null) .ignore else .inherit,
-            .stdout = if (output) |file| .{ .file = file } else if (quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
-            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
+            .stdout = if (output) |file| .{ .file = file } else if (use.capture != null) .pipe else if (use.quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
+            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (use.capture != null) .pipe else if (use.quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
             .cpu_scope = if (cpu_scope) |*quota| quota else null,
-            .umask = if (umask) |mask| @intCast(mask) else null,
+            .umask = if (use.umask) |mask| @intCast(mask) else null,
+            .address_space = if (use.capture) |capture| capture.address_space else null,
             .credentials = try planCredentials(scratch.allocator(), values),
             .refusal = &refusal,
         };
@@ -30963,8 +30976,10 @@ const Machine = struct {
             switch (err) {
                 error.CgroupJoinFailed => self.store(&s[inst.a], try self.failureValue(try cpu_scope.?.joinMessage(self.arena), "cgroup", inst.span)),
                 error.CredentialsFailed => self.store(&s[inst.a], try self.hostFailure("credentials", credentials_refused, refusal, inst.span)),
-                error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .{ .segments = .launch, .term = .exec } })),
-                else => self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-spawn", inst.span)),
+                else => if (use.capture != null) self.store(&s[inst.a], try self.spawnFailure(err, target, inst.span)) else switch (err) {
+                    error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .{ .segments = .launch, .term = .exec } })),
+                    else => self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-spawn", inst.span)),
+                },
             }
             return;
         };
@@ -30992,6 +31007,9 @@ const Machine = struct {
         var result = child.exchange(self.host.gpa, self.host.io, if (values[4] == .bytes) values[4].bytes.bytes else "", .{
             .timeout = timeout,
             .checkpoint = relay.checkpoint(),
+            .max_bytes = if (use.capture) |capture| capture.limit else (process.CollectOptions{}).max_bytes,
+            .enforcement = if (use.capture != null) .kill_on_overflow else .report,
+            .end = if (use.capture != null) .child_exit else .end_of_file,
         }) catch |err| {
             if (err == error.Interrupted) {
                 try self.saveInterruptedCommand(child, &.{}, clock, inst.span);
@@ -31009,7 +31027,13 @@ const Machine = struct {
         };
         defer result.deinit(self.host.gpa);
         if (relay.abandoned) return self.abandonItem(self.parallel_worker.?, inst.span);
-        if (capture_test_output) {
+        if (use.capture) |capture| {
+            if (result.stdout_truncated or result.stderr_truncated) {
+                const message = try std.fmt.allocPrint(self.arena, "captured output exceeded the capture limit of {d} bytes", .{capture.limit});
+                self.store(&s[inst.a], try self.failureValue(message, "capture-limit", inst.span));
+                return;
+            }
+        } else if (capture_test_output) {
             try self.host.out.writeAll(result.stdout);
             try self.host.err.writeAll(result.stderr);
         }
@@ -31052,15 +31076,43 @@ const Machine = struct {
             self.store(&s[inst.a], failure);
             return;
         }
-        self.store(&s[inst.a], try self.successValue(try self.singleStatus(target, status, null, child.status.usage)));
+        const shown = try self.singleStatus(target, status, null, child.status.usage);
+        const capture = use.capture orelse return self.store(&s[inst.a], try self.successValue(shown));
+        defer self.release(shown);
+        const errors_text: Slot = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, result.stderr))).str };
+        defer self.release(errors_text);
+        const output_text: Slot = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, result.stdout))).str };
+        defer self.release(output_text);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(capture.result_type).typed_result.item).record;
+        self.store(&s[inst.a], try self.successValue(.{ .record = try self.newRecord(fields, &.{ shown, errors_text, output_text }) }));
+    }
+
+    /// `process.capture`: like `process.run`, with the output as bytes and a
+    /// launch that failed as an error.
+    fn captureCommand(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const limit = args.optionalInt(1) orelse capture_limit;
+        if (limit < 0) return self.processErrorValue("max_output must not be negative", "spawn", span);
+        const address_space = args.optionalInt(2);
+        if (address_space) |bytes| {
+            if (builtin.os.tag != .linux) return self.processErrorValue("address_space requires Linux", "spawn", span);
+            if (bytes <= 0) return self.processErrorValue("address_space must be positive", "spawn", span);
+        }
+        var local = [_]Slot{ .none, args.get(0).? };
+        try self.endCommandWait(self.commandPlan(&local, .{ .op = .process_run, .a = 0, .b = 1, .span = span }, 1, .{ .capture = .{
+            .limit = @intCast(limit),
+            .address_space = if (address_space) |bytes| @intCast(bytes) else null,
+            .result_type = result_type,
+        } }));
+        if (local[0] == .result_fail) try self.typeProcessFailure(local[0].result_fail, result_type);
+        return local[0];
     }
 
     fn measureCommand(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         var local = [_]Slot{ .none, args.get(0).? };
-        const quiet = args.flag(1, false);
         const before = childCpuNs();
         const started = std.Io.Clock.Timestamp.now(self.host.io, .awake);
-        try self.commandPlan(&local, .{ .op = .process_run, .a = 0, .b = 1, .d = @intFromBool(quiet), .span = span }, 1, null, null);
+        try self.commandPlan(&local, .{ .op = .process_run, .a = 0, .b = 1, .span = span }, 1, .{ .quiet = args.flag(1, false) });
         const elapsed = started.durationTo(std.Io.Clock.Timestamp.now(self.host.io, .awake)).raw.nanoseconds;
         if (local[0] != .result_ok) return local[0];
         defer self.release(local[0]);
@@ -31129,8 +31181,8 @@ const Machine = struct {
         };
     }
 
-    /// A blocking open would ignore signals and deadlines until a reader
-    /// arrives, so poll for one. Neither create nor truncate a file that
+    /// A blocking open would ignore signals and deadlines until the other end
+    /// arrives, so poll for it. Neither create nor truncate a file that
     /// replaces the FIFO meanwhile.
     fn openFifo(self: *Machine, path: [:0]const u8, flags: std.c.O, first: HostStat) (Error || error{ Failed, WithinExpired, ShutdownPending })!Redirect {
         const same = struct {
@@ -31138,27 +31190,31 @@ const Machine = struct {
                 return a.mode & std.posix.S.IFMT == std.posix.S.IFIFO and a.dev == b.dev and a.ino == b.ino;
             }
         }.fifo;
+        const reads = flags.ACCMODE == .RDONLY;
         while (true) {
             try self.checkInputWait();
             switch (hostStat(-1, path, true)) {
                 .stat => |stat| if (!same(stat, first)) return .changed,
                 .errno => |code| return .{ .errno = code },
             }
-            switch (hostOpen(path, .{ .ACCMODE = .WRONLY, .APPEND = flags.APPEND, .NONBLOCK = true, .NOCTTY = true, .CLOEXEC = true }, 0)) {
+            switch (hostOpen(path, .{ .ACCMODE = flags.ACCMODE, .APPEND = flags.APPEND, .NONBLOCK = true, .NOCTTY = true, .CLOEXEC = true }, 0)) {
                 .fd => |fd| {
-                    errdefer _ = std.c.close(fd);
-                    const code: std.posix.E = switch (hostStat(fd, null, true)) {
-                        .stat => |stat| if (same(stat, first)) setBlocking(fd) else {
-                            _ = std.c.close(fd);
-                            return .changed;
-                        },
-                        .errno => |failed| failed,
-                    };
-                    if (code != .SUCCESS) {
+                    var kept = false;
+                    defer if (!kept) {
                         _ = std.c.close(fd);
-                        return .{ .errno = code };
+                    };
+                    switch (hostStat(fd, null, true)) {
+                        .stat => |stat| if (!same(stat, first)) return .changed,
+                        .errno => |code| return .{ .errno = code },
                     }
+                    if (reads) {
+                        const waited = try self.awaitFifoWriter(fd);
+                        if (waited != .SUCCESS) return .{ .errno = waited };
+                    }
+                    const code = setBlocking(fd);
+                    if (code != .SUCCESS) return .{ .errno = code };
                     try self.checkInputWait();
+                    kept = true;
                     return .{ .fd = fd };
                 },
                 .errno => |code| if (reads or code != .NXIO) return .{ .errno = code },
@@ -31187,6 +31243,9 @@ const Machine = struct {
                 .INTR => {},
                 else => |code| return code,
             }
+            var descriptor: std.c.pollfd = .{ .fd = fd, .events = std.c.POLL.IN, .revents = 0 };
+            if (std.c.poll(@ptrCast(&descriptor), 1, 0) > 0 and descriptor.revents != 0) return .SUCCESS;
+            try self.checkInputWait();
             try self.host.io.sleep(.fromMilliseconds(2), .awake);
         }
     }
@@ -31214,7 +31273,6 @@ const Machine = struct {
         const record_arena = self.recordArena();
         var overrides: std.ArrayList(InvocationEnvironment) = .empty;
         var environment: ?std.process.Environ.Map = if ((inst.op == .test_script_io and ops[7] != ir.none) or host.module_path != null) try self.activeEnv().clone(self.heap) else null;
-        const reads = flags.ACCMODE == .RDONLY;
         defer if (environment) |*env| env.deinit();
         if (host.module_path) |module_path| try environment.?.put("XSH_MODULE_PATH", module_path);
         if (inst.op == .test_script_io and ops[7] != ir.none) {
@@ -31231,12 +31289,6 @@ const Machine = struct {
                             if (std.mem.indexOfScalar(u8, item.path.bytes, ':') != null) return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{i}), .span = inst.span } });
                             try entries.append(self.heap, item.path.bytes);
                         }
-                    if (reads) {
-                        const waited = try self.awaitFifoWriter(fd);
-                        if (waited != .SUCCESS) return .{ .errno = waited };
-                    }
-                    const code = setBlocking(fd);
-                    if (code != .SUCCESS) return .{ .errno = code };
                         break :blk try std.mem.join(self.arena, ":", entries.items);
                     },
                     else => return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ @tagName(kind), field.name, slotTypeName(value) }), .span = inst.span } }),
