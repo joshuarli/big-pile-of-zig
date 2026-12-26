@@ -10396,17 +10396,29 @@ const Machine = struct {
                 try clean.appendSlice(scratch, name);
             }
             if (clean.items.len == 0) return self.failureValue("manifest path cannot be empty", kind, span);
-            const target = try std.fs.path.joinZ(scratch, &.{ root, clean.items });
-            const stat = switch (hostStat(-1, target, false)) {
-                .stat => |stat| stat,
-                .errno => |code| {
-                    if (code != .NOENT or !missing_ok) return self.hostFailure(kind, null, code, span);
-                    counts.missing += 1;
-                    continue;
-                },
+            const code: std.posix.E = removed: {
+                const scoped = root.parent(self.host.io, clean.items, true) catch |err| {
+                    if (err == error.FileNotFound) break :removed .NOENT;
+                    return self.rootFileFailure(kind, err, span);
+                };
+                defer scoped.close(self.host.io);
+                const name = try scratch.dupeSentinel(u8, scoped.name, 0);
+                const stat = switch (hostStat(scoped.dir.handle, name, false)) {
+                    .stat => |stat| stat,
+                    .errno => |code| break :removed code,
+                };
+                const flags: c_uint = if (stat.mode & std.posix.S.IFMT == std.posix.S.IFDIR) std.posix.AT.REMOVEDIR else 0;
+                const code = std.posix.errno(std.c.unlinkat(scoped.dir.handle, name, flags));
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                break :removed .SUCCESS;
             };
-            const directory = stat.mode & std.posix.S.IFMT == std.posix.S.IFDIR;
-            const code = std.posix.errno(if (directory) std.c.rmdir(target) else std.c.unlink(target));
+            if (code == .NOENT and missing_ok) {
+                counts.missing += 1;
+                continue;
+            }
+        // Below it no parent may be a symlink, so nothing outside can go.
+        const root = Root.open(directory) catch |err| return self.rootFileFailure(kind, err, span);
+        defer root.close();
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
             counts.removed += 1;
             var parent: []const u8 = clean.items;
@@ -10423,11 +10435,18 @@ const Machine = struct {
                     return std.mem.lessThan(u8, context.map.keys()[a], context.map.keys()[b]);
                 }
             }{ .map = &parents });
-            for (parents.keys()) |parent| switch (std.posix.errno(std.c.rmdir(try std.fs.path.joinZ(scratch, &.{ root, parent })))) {
-                .SUCCESS => counts.pruned += 1,
-                .NOENT, .NOTEMPTY => {},
-                else => |code| return self.hostFailure(kind, null, code, span),
-            };
+            for (parents.keys()) |parent| {
+                const scoped = root.parent(self.host.io, parent, true) catch |err| {
+                    if (err == error.FileNotFound) continue;
+                    return self.rootFileFailure(kind, err, span);
+                };
+                defer scoped.close(self.host.io);
+                switch (std.posix.errno(std.c.unlinkat(scoped.dir.handle, try scratch.dupeSentinel(u8, scoped.name, 0), std.posix.AT.REMOVEDIR))) {
+                    .SUCCESS => counts.pruned += 1,
+                    .NOENT, .NOTEMPTY => {},
+                    else => |code| return self.hostFailure(kind, null, code, span),
+                }
+            }
         }
         return self.rootObservationRecord(result_type, &.{ .{ .int = counts.missing }, .{ .int = counts.pruned }, .{ .int = counts.removed } });
     }
