@@ -54,5 +54,5 @@ pub fn checkLandlockAbi(probe: anyerror!u8) Error!void {
 }
 
 pub fn ruleset(plan: Plan) linux.Ruleset {
-    return linux.ruleset(plan.read.len != 0, plan.write.len != 0, plan.tcp);
+    return linux.ruleset(plan.tcp);
 }

@@ -28,6 +28,7 @@ pub const Stage = enum(u32) {
     exec,
     signal_disposition,
     cgroup,
+    confinement,
 };
 
 pub const Failure = extern struct {
@@ -57,6 +58,7 @@ pub const Setup = struct {
     ignored_signals: []const u8,
     sigpipe_ignored: bool,
     cpu_scope: ?struct { directory: fd_t, fixture: bool } = null,
+    landlock_fd: ?fd_t = null,
     signal_mask: posix.sigset_t,
 };
 
@@ -132,6 +134,11 @@ fn perform(setup: *const Setup, exec: bool) ?Failure {
     posix.sigprocmask(posix.SIG.SETMASK, &setup.signal_mask, null);
     if (!exec) return null;
 
+    if (comptime builtin.os.tag == .linux) if (setup.landlock_fd) |ruleset| {
+        const code = confine(ruleset);
+        if (code != .SUCCESS) return .{ .stage = .confinement, .errno = @intFromEnum(code) };
+    };
+
     var best: posix.E = .NOENT;
     for (setup.candidates) |candidate| {
         _ = c.execve(candidate, setup.argv, setup.envp);
@@ -150,6 +157,22 @@ fn setDisposition(number: u8, handler: ?posix.Sigaction.handler_fn) void {
         .flags = 0,
     };
     posix.sigaction(signal, &action, null);
+}
+
+/// Enters the ruleset's domain without new privileges, and leaves the command
+/// no descriptor above standard error.
+fn confine(ruleset: fd_t) std.os.linux.E {
+    const linux = std.os.linux;
+    const calls = [_]usize{
+        linux.prctl(@intFromEnum(linux.PR.SET_NO_NEW_PRIVS), 1, 0, 0, 0),
+        linux.syscall2(.landlock_restrict_self, @as(u32, @bitCast(ruleset)), 0),
+        linux.syscall3(.close_range, 3, std.math.maxInt(u32), 1 << 2),
+    };
+    for (calls) |rc| {
+        const code = linux.errno(rc);
+        if (code != .SUCCESS) return code;
+    }
+    return .SUCCESS;
 }
 
 fn failure(stage: Stage) Failure {

@@ -38,7 +38,8 @@ test reference; no source from it is imported.
   `unix.sessions` decodes the 384-byte utmp record.
 - `user`, `group`, `rlimit` and `sched` provide account-record parsing, Linux
   prlimit calls, policy/ioprio/affinity names and packing. `confinement`
-  validates the paths a Landlock plan declares before the ruleset is built.
+  validates the paths a Landlock plan declares, and `linux.landlock` builds the
+  ruleset that denies everything else.
   Namespace listing skips processes that vanish between the scan and reading
   their namespace links; other I/O errors are reported.
 

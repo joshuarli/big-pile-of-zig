@@ -6046,5 +6046,6 @@ local/syntax-inspect	local:cases/syntax-inspect.xsh	[]
 local/process-outcome	local:cases/process-outcome.xsh	[]
 local/process-segments	local:cases/process-segments.xsh	[]
 local/tcp-listen	local:cases/tcp-listen.xsh	[]
+local/linux-run-confined	local:cases/linux-run-confined.xsh	[]
 local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.xsh::test_curl_tls_verification","--exact-id","core/tests/test-curl.xsh::test_curl_https_with_an_empty_trust_store_fails_unless_told_otherwise"]	{}	xsht-test
 local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test
