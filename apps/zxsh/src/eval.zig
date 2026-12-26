@@ -2341,7 +2341,7 @@ const BlockScope = struct {
 
 /// `reported` once cleanup has printed the failure, which then only sets the
 /// status of the script.
-const HookFailure = struct { rendered: []const u8, reported: bool = false };
+const HookFailure = struct { rendered: []const u8, reported: bool = false, in_main: bool = false };
 
 const Cleanup = union(enum) {
     within,
@@ -3796,6 +3796,8 @@ const Machine = struct {
     outcome: enum { open, decided } = .open,
     /// A wait ended for a signal, which is answered at the next step.
     signal_due: bool = false,
+    /// The script just sent itself one, which is answered before its next step.
+    signal_sent: bool = false,
     /// A signal came while the items that a `return` leaves behind ended, so
     /// the function gives no value.
     return_cut: bool = false,
@@ -23144,6 +23146,12 @@ const Machine = struct {
         return last.span == ir.none or self.p.spans[last.span].end != 0;
     }
 
+    /// Whether `job` leaves the script's own statements or the `proc main` that it runs.
+    fn leavesScript(self: *const Machine, job: Unwind) bool {
+        if (job.mode == .recovered or job.mode == .captured_result or job.mode == .scope) return false;
+        return (self.isScript(job.owner) or (job.owner == 1 and self.runsMain())) and job.base == self.frames.items[job.owner].cleanup_base;
+    }
+
     /// Whether the frame at `owner` runs the script's own statements.
     fn isScript(self: *const Machine, owner: usize) bool {
         return owner == 0 and self.module_parent == null and self.p.functions[self.frames.items[0].func].kind == .entry;
@@ -25827,7 +25835,7 @@ const Machine = struct {
                             self.releaseCleanup(item);
                             if (job.mode == .scope) done = true;
                         },
-                        .action, .error_action => |pc| if ((item == .action or job.with_error or self.owedHookFailure() != null or self.cleanups.items.len >= job.error_base) and !(self.parallel_worker != null and self.parallel_worker.?.dropped())) {
+                        .action, .error_action => |pc| if ((item == .action or job.with_error or (self.owedHookFailure() != null and self.leavesScript(job)) or self.cleanups.items.len >= job.error_base) and !(self.parallel_worker != null and self.parallel_worker.?.dropped())) {
                             const function = self.p.functions[self.frames.items[job.owner].func];
                             const code = function.code.start;
                             const registration = self.p.code[code + pc];
@@ -26842,7 +26850,15 @@ const Machine = struct {
                 self.failure = failure.failure;
             },
             .timed_out => |scope| {
-                const limit = scope orelse return null;
+                // The limit may be that of the code around an item run here.
+                const limit = scope orelse outer: {
+                    var machine = self;
+                    while (machine.script) |owner| {
+                        machine = owner;
+                        if (owner.nearestWithin()) |open| if (open.scope) |found| break :outer found;
+                    }
+                    return null;
+                };
                 const frame = self.frames.items[self.frames.items.len - 1];
                 const code = self.p.functions[frame.func].code;
                 var buffer: [80]u8 = undefined;
@@ -26861,7 +26877,7 @@ const Machine = struct {
             // The script outlives the machine of an item or a module.
             var script = self;
             while (script.script) |machine| script = machine;
-            self.hook_failure = .{ .rendered = try script.arena.dupe(u8, text) };
+            self.hook_failure = .{ .rendered = try script.arena.dupe(u8, text), .in_main = self.frames.items.len > 1 and self.runsMain() };
         }
         if (self.hook_for == null) return self.endHook(end);
         self.hook_end = try self.foreignHookEnd(end);
@@ -26987,12 +27003,12 @@ const Machine = struct {
         // An item that stopped between two statements ends the action.
         if (work.kind == .map) return self.raiseExit(if (work.status) |status| try self.reportedExit(status, work.span) else .{ .status = stopStatus() });
         const stops = switch (work.kind) {
-            .command, .poll, .input, .status => self.stopping(),
+            .command, .poll, .input, .status, .pipeline => self.stopping(),
             else => false,
         };
         if (stops or (work.pull == .no and self.signalHandled() and shutdown.escalated())) return self.raiseExit(.{ .status = self.shutdown_exit orelse 3 });
         // In cleanup the wait goes on.
-        if (work.kind == .poll or work.kind == .host or work.kind == .input) return;
+        if (work.kind == .poll or work.kind == .host or work.kind == .input or work.kind == .pipeline) return;
         if (work.kind == .status) return if (self.expiredWithin()) |scope| self.unwindWithin(scope.scope);
         const failure = try self.interruptedFailure(work);
         // The limit was met once, in the hook. An error that leaves its function
@@ -27054,7 +27070,9 @@ const Machine = struct {
         // A hook that is still owed comes first.
         if (!shutdown.escalated() or (self.stageWorker() == null and self.pendingHook() != null)) return;
         self.shutdown_handled = true;
-        if (self.stageWorker() == null) self.shutdown_exit = stopStatus();
+        // The failure of a hook ends `proc main` over a second signal too.
+        const failed_main = if (self.hook_failure) |hook| hook.in_main else false;
+        if (self.stageWorker() == null and !failed_main) self.shutdown_exit = stopStatus();
         if (self.stop_escalated) return;
         self.stop_escalated = true;
         if (self.stageWorker() == null) _ = self.cancelNetJobs();
@@ -27188,10 +27206,13 @@ const Machine = struct {
             if (self.statementPoint(frame, inst) != null) worker.signal_seen = true;
             return null;
         }
+        const sent = self.signal_sent;
         const due = self.signal_due or self.cut != null;
         self.signal_due = false;
+        self.signal_sent = false;
         if (inst.op == .round_goes_on) return .value;
-        if ((due or (startsWait(inst.op) and !givesItsEnd(inst))) and self.stopsBody()) return if ((inst.checkpoint or inst.op == .halt) and self.betweenStatements()) .statement else .inside;
+        if (sent and !self.shutdown_handled) return .inside;
+        if ((sent or due or (startsWait(inst.op) and !givesItsEnd(inst))) and self.stopsBody()) return if ((inst.checkpoint or inst.op == .halt) and self.betweenStatements()) .statement else .inside;
         if (due and !self.shutdown_handled) return .wait;
         // `print` looks again once it has its arguments.
         if (self.shutdown_handled and frame.pc != 0 and self.p.code[function.code.start + frame.pc - 1].op == .print) return .inside;
@@ -32145,6 +32166,16 @@ const Machine = struct {
         return advanced;
     }
 
+    /// In cleanup a stop signal ends every child, and so a wait for some of them,
+    /// before its hook runs.
+    fn cutHandleWait(self: *Machine, span: u32) Error!?Slot {
+        if (self.stageWorker() != null or self.pendingHook() == null or !self.inCleanup()) return null;
+        self.stopLiveHandles();
+        self.signal_due = true;
+        self.cut = .{ .span = span, .kind = .result };
+        return try self.failureValue("process handle is no longer live", "unknown", span);
+    }
+
     fn waitSelected(self: *Machine, handles: []const Slot, ready: bool, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const io = self.host.io;
         const view: ir.types.View = .{ .descs = self.p.types };
@@ -32185,7 +32216,10 @@ const Machine = struct {
             }
             if (draining) break;
             if (rows.items.items.len != 0 or first_failure != .none) draining = true;
-            if (!draining) try self.checkInputWait();
+            if (!draining) {
+                if (try self.cutHandleWait(span)) |failure| return failure;
+                try self.checkInputWait();
+            }
             try io.sleep(.fromMilliseconds(if (draining) 1 else 2), .awake);
         }
         if (first_failure != .none) return share(first_failure);
@@ -32266,7 +32300,7 @@ const Machine = struct {
                     // The script sent its own hook the signal, which is answered
                     // before the rest of the expression goes on.
                     shutdown.record(signal);
-                    self.signal_due = true;
+                    self.signal_sent = true;
                     self.store(&s[inst.a], try self.successValue(.unit));
                     return;
                 };
@@ -32324,6 +32358,10 @@ const Machine = struct {
                         return;
                     }
                     if (deadlineReached(io, deadline)) break;
+                    if (try self.cutHandleWait(inst.span)) |failure| {
+                        self.store(&s[inst.a], failure);
+                        return;
+                    }
                     try self.checkInputWait();
                     io.sleep(.fromMilliseconds(2), .awake) catch break;
                 }
@@ -33353,7 +33391,7 @@ const Machine = struct {
     /// `wait` does.
     fn cutPipeline(self: *Machine, s: []Slot, inst: ir.Inst, statement: bool, gives_status: bool, raises: bool) Error!void {
         if (gives_status and !raises) {
-            self.cut.?.kind = .result;
+            self.cut.?.kind = .pipeline;
             return self.store(&s[inst.a], try self.canceledWork(shutdown.primary.load(.acquire), inst.span));
         }
         self.pipeline_cut = raises or (statement and self.ownAction() != null);
@@ -34690,7 +34728,7 @@ const Machine = struct {
         /// one in cleanup that a failed hook gives its error to as a value.
         /// `input`: reading stdin, which does that in the body too.
         /// `pause`: that before the next attempt of a `retry`.
-        kind: enum { command, stream, map, stage, poll, pause, host, input, status, result },
+        kind: enum { command, stream, map, stage, poll, pause, host, input, status, result, pipeline },
         /// What a parallel stage failed with by itself before the hook could run.
         failure: ?CleanupFailure = null,
         /// The status of the `exit` that ended such a stage.
