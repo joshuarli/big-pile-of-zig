@@ -148,6 +148,18 @@ pub const Op = enum(u16) {
     digest_update,
     /// a = dst (`Digest`), b = cursor
     digest_end,
+    /// a = dst (Bool), b = stream: whether a producer of the script makes it.
+    stream_scripted,
+    /// Starts a host call that reads a producer of the script, and runs it until
+    /// it needs a chunk or has ended: a = the slot that `feed_end` gives the
+    /// result, b = operands, c = host.Call. The stream among them carries the call.
+    feed_begin,
+    /// a = dst (Bool), b = cursor: whether the call needs a chunk.
+    feed_wants,
+    /// a = cursor, b = chunk, or none at the end of the stream
+    feed_push,
+    /// a = dst, b = cursor
+    feed_end,
     stream_next,
     list_to_queue,
     stream_push,
