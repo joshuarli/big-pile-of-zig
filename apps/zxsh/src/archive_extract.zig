@@ -94,6 +94,9 @@ const Error = error{ OutOfMemory, Failed };
 
 const no_fd: posix.fd_t = -1;
 
+/// Linux resolves at most 40 symbolic links in one path and macOS 32.
+const max_followed_links = 40;
+
 /// Directory nesting the publication walks follow; deeper trees fail.
 const max_depth = 4096;
 
@@ -126,6 +129,8 @@ const Run = struct {
     implicit_dirs: std.StringArrayHashMapUnmanaged(void) = .empty,
     seen: std.StringHashMapUnmanaged(void) = .empty,
     files: std.StringHashMapUnmanaged(void) = .empty,
+    /// The staged symbolic links, each with the member that made it.
+    links: std.StringHashMapUnmanaged([]const u8) = .empty,
     buffer: ?[]u8 = null,
 
     fn deinit(self: *Run) void {
@@ -209,6 +214,7 @@ const Run = struct {
         self.buffer = try self.gpa.alloc(u8, 64 * 1024);
         while (self.listing.next() catch |err| return self.fromListing(err, null)) |meta| try self.apply(meta);
         try self.checkpoint();
+        try self.checkLinks();
         try self.finishDirectories();
         try self.publish();
     }
@@ -494,6 +500,7 @@ const Run = struct {
                         const removed = posix.errno(c.unlinkat(at.dir, at.leaf, 0));
                         if (removed != .SUCCESS) return self.failOs(.Io, removed, meta.name, null);
                         _ = self.files.remove(key);
+                        _ = self.links.remove(key);
                         const made = posix.errno(c.mkdirat(at.dir, at.leaf, 0o700));
                         if (made != .SUCCESS) return self.failOs(.Io, made, meta.name, null);
                     }
@@ -536,7 +543,10 @@ const Run = struct {
             defer at.close();
             const code = posix.errno(c.unlinkat(at.dir, at.leaf, 0));
             switch (code) {
-                .SUCCESS => _ = self.files.remove(key),
+                .SUCCESS => {
+                    _ = self.files.remove(key);
+                    _ = self.links.remove(key);
+                },
                 .NOENT => {},
                 else => return self.failOs(.Io, code, meta.name, null),
             }
@@ -591,7 +601,78 @@ const Run = struct {
         const code = posix.errno(c.symlinkat(try self.arena.dupeSentinel(u8, target, 0), at.dir, at.leaf));
         if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
         try self.applyOwner(meta, components);
-        try self.files.put(self.state(), try joinPath(self.state(), components), {});
+        const key = try joinPath(self.state(), components);
+        try self.files.put(self.state(), key, {});
+        try self.links.put(self.state(), key, try self.state().dupe(u8, meta.name));
+    }
+
+    /// Follows every staged link through the others. A target is checked on its
+    /// text when it is read, but "s -> ." makes "s/.." the parent of the root.
+    /// The finished stage has the last word on both, in whatever order they came.
+    fn checkLinks(self: *Run) Error!void {
+        if (self.request.links != .Contained) return;
+        const paths = try self.state().alloc([]const u8, self.links.count());
+        var keys = self.links.keyIterator();
+        for (paths) |*path| path.* = keys.next().?.*;
+        std.mem.sort([]const u8, paths, {}, struct {
+            fn before(_: void, left: []const u8, right: []const u8) bool {
+                return componentOrder(left, right);
+            }
+        }.before);
+        var scratch: std.heap.ArenaAllocator = .init(self.gpa);
+        defer scratch.deinit();
+        for (paths) |path| {
+            try self.checkpoint();
+            _ = scratch.reset(.retain_capacity);
+            try self.checkLink(scratch.allocator(), path, self.links.get(path).?);
+        }
+    }
+
+    fn checkLink(self: *Run, scratch: Allocator, link: []const u8, entry: []const u8) Error!void {
+        // What is still to be walked, the next part last.
+        var pending: std.ArrayList([]const u8) = .empty;
+        var reached: std.ArrayList([]const u8) = .empty;
+        try pushParts(scratch, &pending, link);
+        var followed: usize = 0;
+        while (pending.pop()) |part| {
+            if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
+            if (std.mem.eql(u8, part, "..")) {
+                if (reached.pop() == null) return self.fail(.Unsafe, entry, "symbolic link target escapes the extraction root through another link", .{});
+                continue;
+            }
+            try reached.append(scratch, part);
+            const target = switch (try self.stagedLink(scratch, reached.items)) {
+                .target => |target| target,
+                .errno => |code| switch (code) {
+                    .INVAL, .NOENT, .NOTDIR, .NAMETOOLONG => continue,
+                    else => return self.failOs(.Io, code, entry, null),
+                },
+            };
+            followed += 1;
+            if (followed > max_followed_links) return;
+            _ = reached.pop();
+            try pushParts(scratch, &pending, target);
+        }
+    }
+
+    const StagedLink = union(enum) { target: []const u8, errno: posix.E };
+
+    fn stagedLink(self: *Run, scratch: Allocator, components: []const []const u8) Error!StagedLink {
+        const found = self.locate(self.stage, components, .Io) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Failed => return .{ .errno = self.failure.errno orelse .IO },
+        };
+        defer found.close();
+        const buffer = try scratch.alloc(u8, posix.PATH_MAX);
+        const length = c.readlinkat(found.dir, found.leaf, buffer.ptr, buffer.len);
+        const code = posix.errno(length);
+        if (code != .SUCCESS) return .{ .errno = code };
+        return .{ .target = buffer[0..@intCast(length)] };
+    }
+
+    fn pushParts(scratch: Allocator, pending: *std.ArrayList([]const u8), path: []const u8) error{OutOfMemory}!void {
+        var it = std.mem.splitBackwardsScalar(u8, path, '/');
+        while (it.next()) |part| try pending.append(scratch, part);
     }
 
     fn contained(self: *Run, entry: []const u8, link: []const []const u8, target: []const u8) Error!void {
@@ -998,7 +1079,10 @@ fn osMessage(arena: Allocator, code: posix.E) error{OutOfMemory}![]const u8 {
     return std.fmt.allocPrint(arena, "{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
 }
 
-fn testTar(gpa: Allocator, members: []const struct { []const u8, u8, []const u8, []const u8 }) ![]u8 {
+/// Name, tar type flag, link target and contents.
+const TestMember = struct { []const u8, u8, []const u8, []const u8 };
+
+fn testTar(gpa: Allocator, members: []const TestMember) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
     for (members) |member| {
@@ -1152,6 +1236,41 @@ test "archive extract publishes a tree with its hard link and refuses an escape"
     const parent = try std.fmt.allocPrintSentinel(gpa, "{s}/missing", .{base}, 0);
     defer gpa.free(parent);
     try std.testing.expectEqual(posix.E.NOENT, lstat(c.AT.FDCWD, parent).errno);
+}
+
+test "archive extract resolves a link through the other links" {
+    const gpa = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dot: TestMember = .{ "s", '2', ".", "" };
+    const up: TestMember = .{ "t", '2', "s/..", "" };
+    const cases = [_]struct { members: []const TestMember, collision: archive_codec.Collision = .Refuse, refused: bool = true }{
+        .{ .members = &.{ dot, up } },
+        .{ .members = &.{ up, dot } },
+        .{ .members = &.{ dot, .{ "t", '2', "s/../outside", "" } } },
+        .{ .members = &.{ .{ "d/up", '2', "..", "" }, .{ "t", '2', "d/up/..", "" } } },
+        .{ .members = &.{ .{ "d/up", '2', "../d/../d/t/..", "" }, .{ "d/t", '2', "..", "" } } },
+        .{ .members = &.{ .{ "s", '0', "", "1" }, up, dot }, .collision = .Replace },
+        .{ .members = &.{ dot, up, .{ "s", '5', "", "" } }, .collision = .Replace, .refused = false },
+        .{ .members = &.{
+            .{ "d/up", '2', "..", "" },        .{ "d/file", '2', "up/d/data", "" },
+            .{ "d/data", '0', "", "1" },       .{ "dangling", '2', "no/such/entry", "" },
+            .{ "loop-a", '2', "loop-b", "" }, .{ "loop-b", '2', "loop-a", "" },
+        }, .refused = false },
+    };
+    for (cases, 0..) |case, index| {
+        errdefer std.debug.print("case {d}\n", .{index});
+        const tar = try testTar(gpa, case.members);
+        defer gpa.free(tar);
+        const out = try std.fmt.allocPrintSentinel(gpa, ".zig-cache/tmp/{s}/{d}", .{ tmp.sub_path, index }, 0);
+        defer gpa.free(out);
+        const failure = try testExtract(tar, out, .{ .source = undefined, .dest = undefined, .format = .tar, .collision = case.collision });
+        try std.testing.expectEqual(case.refused, failure != null);
+        if (failure) |found| {
+            try std.testing.expectEqual(archive_codec.ErrorKind.Unsafe, found.kind);
+            try std.testing.expectEqual(posix.E.NOENT, lstat(c.AT.FDCWD, out).errno);
+        }
+    }
 }
 
 test "archive extract reads host paths as Rust's Path does" {
