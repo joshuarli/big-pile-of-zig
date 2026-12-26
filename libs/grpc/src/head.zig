@@ -74,9 +74,10 @@ pub fn path(out: []u8, request: Request) Error![]const u8 {
 }
 
 /// A metadata key whose value is raw bytes on the wire. gRPC marks those with a
-/// `-bin` suffix and base64-encodes the value.
+/// `-bin` suffix and base64-encodes the value. The case is the caller's, since
+/// `fields` lowers it.
 pub fn isBinary(name: []const u8) bool {
-    return mem.endsWith(u8, name, "-bin");
+    return std.ascii.endsWithIgnoreCase(name, "-bin");
 }
 
 /// The base64 length of `raw`, padding included.
@@ -186,7 +187,7 @@ pub fn fields(
 /// is legal input and goes on the wire lower-cased, which `fields` does.
 pub fn validateName(name: []const u8) Error!void {
     if (name.len == 0) return error.InvalidName;
-    if (mem.startsWith(u8, name, "grpc-") or mem.startsWith(u8, name, "GRPC-")) {
+    if (std.ascii.startsWithIgnoreCase(name, "grpc-")) {
         return error.ReservedName;
     }
     for (name) |byte| {
@@ -314,6 +315,19 @@ test "a binary metadata value is base64 on the wire" {
     try testing.expectEqualSlices(u8, "\x00\x01", try decodeBinary(&decoded, "AAE"));
 }
 
+test "a binary key in any case has its value in base64" {
+    var out: [4]Header = undefined;
+    var scratch: [16]u8 = undefined;
+    var digits: [timeout.max_digits + 1]u8 = undefined;
+    const written = try fields(&out, &scratch, &digits, .{
+        .service = "a.B",
+        .method = "C",
+        .metadata = &.{.{ .name = "Key-Bin", .value = "\x00\xff" }},
+    });
+    try testing.expectEqualStrings("key-bin", written[3].name);
+    try testing.expectEqualStrings("AP8=", written[3].value);
+}
+
 test "a plain metadata value with control bytes is still refused" {
     var buffer: [8]Header = undefined;
     var scratch: [32]u8 = undefined;
@@ -332,6 +346,7 @@ test "a plain metadata value with control bytes is still refused" {
 
 test "a reserved or malformed metadata key is refused" {
     try testing.expectError(error.ReservedName, validateName("grpc-trace-bin"));
+    try testing.expectError(error.ReservedName, validateName("Grpc-Status"));
     try testing.expectError(error.InvalidName, validateName(""));
     try validateName("X-Request-Id");
     try testing.expectError(error.InvalidName, validateName("x request"));
