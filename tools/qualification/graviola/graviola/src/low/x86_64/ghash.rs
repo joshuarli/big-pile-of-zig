@@ -15,7 +15,6 @@ use core::mem;
 use super::cpu::HaveAvx512ForAesGcm;
 use crate::low;
 
-#[expect(clippy::large_enum_variant)]
 pub(crate) enum GhashTable {
     Avx(GhashTableAvx),
     Avx512(GhashTableAvx512),
