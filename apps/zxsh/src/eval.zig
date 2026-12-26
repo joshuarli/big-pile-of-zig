@@ -72,6 +72,7 @@ const ssh_client = @import("ssh_client.zig");
 const ssh_exec = @import("ssh_exec.zig");
 const host_net = @import("host_net.zig");
 const linux_net = @import("host_linux_net.zig");
+const linux_dump = @import("host_linux_dump.zig");
 const request_head = @import("request_head.zig");
 const host_http = @import("host_http.zig");
 const net_job = @import("net_job.zig");
@@ -9631,6 +9632,32 @@ const Machine = struct {
         return .{ .str = .{ .bytes = text, .obj = null } };
     }
 
+    /// The value of type `ty` that a host structure describes. Its fields are those of the
+    /// record, in the same order; a list holds structures.
+    fn observedValue(self: *Machine, ty: ir.Type, value: anytype) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        switch (@typeInfo(@TypeOf(value))) {
+            .int => return .{ .int = @intCast(value) },
+            .bool => return .{ .boolean = value },
+            .optional => return if (value) |present| self.observedValue(view.present(ty), present) else .none,
+            .pointer => |pointer| {
+                if (pointer.child == u8) return if (ty == .bytes) self.storageBytes(value) else self.ownStr(try self.heap.dupe(u8, value));
+                const list = try self.newList(&.{}, value.len);
+                errdefer self.release(.{ .list = list });
+                for (value) |item| list.items.appendAssumeCapacity(try self.observedValue(view.item(ty), item));
+                return .{ .list = list };
+            },
+            .@"struct" => |structure| {
+                const fields = view.desc(ty).record;
+                var values: [structure.field_names.len]Slot = @splat(.none);
+                defer for (values) |slot| self.release(slot);
+                inline for (structure.field_names, &values, 0..) |name, *slot, index| slot.* = try self.observedValue(fields[index].ty, @field(value, name));
+                return .{ .record = try self.newRecord(fields, &values) };
+            },
+            else => comptime unreachable,
+        }
+    }
+
     fn rootObservationRecord(self: *Machine, result_type: ir.Type, values: []const Slot) Error!Slot {
         const view: ir.types.View = .{ .descs = self.p.types };
         const fields = view.desc(view.desc(result_type).result).record;
@@ -18215,7 +18242,13 @@ const Machine = struct {
             .linux_nvme_identify_controller, .linux_nvme_identify_namespace, .linux_nvme_log_page,
             .linux_nvme_get_feature, .linux_nvme_set_feature,
             => return self.linuxStorageCall(scratch, call, args, result_type, span),
-            .linux_network_dump, .linux_link_up, .linux_link_down, .linux_flush_ipv4_addresses, .linux_set_ipv4_address, .linux_add_default_ipv4_route, .linux_del_default_ipv4_route, .linux_namespaces => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_network_dump => {
+                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                if (self.linuxFake() != null) return self.linuxUnavailable(call, "", "linux-unsupported", span);
+                const view: ir.types.View = .{ .descs = self.p.types };
+                return self.successValue(try self.observedValue(view.desc(result_type).result, try linux_dump.collect(scratch, self.host.io)));
+            },
+            .linux_link_up, .linux_link_down, .linux_flush_ipv4_addresses, .linux_set_ipv4_address, .linux_add_default_ipv4_route, .linux_del_default_ipv4_route, .linux_namespaces => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
             .linux_privileges => return self.linuxPrivileges(result_type, span),
             .linux_drop_bounding_capability => {
                 if (comptime builtin.os.tag != .linux) return self.hostFailure("linux-privileges", null, .NOSYS, span);
