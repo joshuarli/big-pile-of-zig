@@ -169,7 +169,9 @@ pub const Ring = struct {
     pub inline fn copy(w: *Ring, dist: u32, len: usize) void {
         var from = if (w.pos > dist) w.pos - dist - 1 else w.pos + w.buf.len - dist - 1;
         if (dist + 1 >= len and from + len <= w.buf.len and w.pos + len <= w.buf.len) {
-            @memcpy(w.buf[w.pos..][0..len], w.buf[from..][0..len]);
+            // A distance past `pos` finds its source ahead, in the oldest
+            // bytes, which the target can overlap.
+            @memmove(w.buf[w.pos..][0..len], w.buf[from..][0..len]);
             w.pos += len;
             if (w.pos == w.buf.len) w.pos = 0;
         } else for (0..len) |_| {
@@ -437,4 +439,34 @@ inline fn taken(left: u64, n: u32) u64 {
 
 test {
     _ = aegis;
+}
+
+test "a ring copies what plain history holds, at every distance and length" {
+    var history: [4096]u8 = undefined;
+    var buffer: [64]u8 = undefined;
+    var ring: Ring = .{ .buf = &buffer, .dict_size = buffer.len, .limit = history.len };
+    var random: std.Random.DefaultPrng = .init(0);
+    var filled: usize = 0;
+    while (filled < buffer.len + 1) : (filled += 1) {
+        history[filled] = random.random().int(u8);
+        ring.put(history[filled]);
+    }
+    for (0..buffer.len) |dist| for ([_]usize{ 1, 2, 17, 40, 63 }) |len| {
+        if (filled + len + 1 > history.len) {
+            @memmove(history[0..buffer.len], history[filled - buffer.len ..][0..buffer.len]);
+            filled = buffer.len;
+            ring.limit = history.len;
+        }
+        for (0..len) |i| history[filled + i] = history[filled + i - dist - 1];
+        ring.copy(@intCast(dist), len);
+        filled += len;
+        const parts = ring.last(buffer.len);
+        errdefer std.debug.print("distance {d}, length {d}\n", .{ dist + 1, len });
+        try std.testing.expectEqualSlices(u8, history[filled - buffer.len ..][0..parts[0].len], parts[0]);
+        try std.testing.expectEqualSlices(u8, history[filled - parts[1].len ..][0..parts[1].len], parts[1]);
+        // The next copy starts one place further on.
+        history[filled] = random.random().int(u8);
+        ring.put(history[filled]);
+        filled += 1;
+    };
 }
