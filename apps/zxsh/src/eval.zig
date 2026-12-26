@@ -71,6 +71,7 @@ const host_ssh = @import("host_ssh.zig");
 const ssh_client = @import("ssh_client.zig");
 const ssh_exec = @import("ssh_exec.zig");
 const host_net = @import("host_net.zig");
+const linux_net = @import("host_linux_net.zig");
 const request_head = @import("request_head.zig");
 const host_http = @import("host_http.zig");
 const net_job = @import("net_job.zig");
@@ -15401,8 +15402,35 @@ const Machine = struct {
             const proto = std.math.cast(u32, protocol) orelse return self.socketInvalid(scratch, "protocol {d} is out of range", .{protocol}, span);
             return self.socketStatus(LinuxSocket.open(family, socket_type, proto), kind, span);
         }
+        if (call == .linux_genl_family_id) {
+            const name = args.get(0).?.str.bytes;
+            if (name.len == 0 or name.len >= 16 or std.mem.indexOfScalar(u8, name, 0) != null)
+                return self.failureValue("family name must be 1 to 15 bytes without NUL", "invalid-argument", span);
+            return switch (try linux_net.familyId(scratch, self.host.io, name)) {
+                .id => |id| self.successValue(.{ .int = id }),
+                .errno => |code| self.hostFailure(kind, null, code, span),
+            };
+        }
+        if (call == .linux_netlink_route_request) {
+            const message_type = std.math.cast(u16, args.int(0)) orelse return self.socketInvalid(scratch, "message_type {d} is out of range", .{args.int(0)}, span);
+            const flags = std.math.cast(u16, args.int(1)) orelse return self.socketInvalid(scratch, "flags {d} is out of range", .{args.int(1)}, span);
+            const timeout = args.int(3);
+            if (timeout < 1 or timeout > 60_000) return self.failureValue("timeout_ms must be between 1 and 60000", "invalid-argument", span);
+            const request: linux_net.RouteRequest = .{ .kind = message_type, .flags = flags, .payload = args.get(2).?.bytes.bytes };
+            if (try request.refusal(scratch)) |message| return self.failureValue(message, "invalid-argument", span);
+            return switch (try request.send(scratch, self.host.io, @intCast(timeout))) {
+                .acknowledged => |answer| self.rootObservationRecord(result_type, &.{ .{ .int = answer.errno }, .{ .int = answer.port }, .{ .int = message_type }, .{ .int = answer.sequence } }),
+                .errno => |code| self.hostFailure(kind, null, code, span),
+                .refused => |refused| self.failureValue(refused.message, refused.kind, span),
+            };
+        }
         const fd = std.math.cast(i32, args.int(0)) orelse -1;
         if (fd < 0) return self.failureValue("fd must be a non-negative descriptor number", "invalid-argument", span);
+        if (call == .linux_ioctl) return switch (try linux_net.ioctl(scratch, fd, args.int(1), args.get(2).?.bytes.bytes, args.int(3))) {
+            .bytes => |bytes| self.successValue(.{ .bytes = (try self.ownStr(try self.heap.dupe(u8, bytes))).str }),
+            .invalid => |message| self.failureValue(message, "invalid-argument", span),
+            .errno => |code| self.hostFailure(kind, null, code, span),
+        };
         switch (call) {
             .linux_netlink_request => {
                 const message_type = std.math.cast(u16, args.int(1)) orelse return self.socketInvalid(scratch, "message_type {d} is out of range", .{args.int(1)}, span);
@@ -18303,8 +18331,7 @@ const Machine = struct {
                     else => unreachable,
                 };
                 const available = switch (call) {
-                    .linux_netlink_open, .linux_netlink_request => self.linuxFake() == null,
-                    .linux_netlink_route_request, .linux_genl_family_id, .linux_ioctl => false,
+                    .linux_netlink_open, .linux_netlink_request, .linux_netlink_route_request, .linux_genl_family_id => self.linuxFake() == null,
                     else => true,
                 };
                 if (builtin.os.tag == .linux and available) return self.linuxSocketCall(scratch, call, args, result_type, kind, span);
