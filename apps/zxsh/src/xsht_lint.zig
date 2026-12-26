@@ -10179,8 +10179,12 @@ pub const Findings = struct {
         }
     }
 
-    /// The items that a list comprehension or a `collect` block yields.
+    /// The items that a list comprehension or a `collect` block yields. Rust
+    /// takes no target of a `require` from them.
     fn expectedItems(self: *Findings, block: *const ast.Block, expected: Type) error{ OutOfMemory, WriteFailed }!void {
+        const assigning = self.assigning;
+        self.assigning = true;
+        defer self.assigning = assigning;
         for (block.stmts) |stmt| switch (stmt.kind) {
             .@"for" => |loop| try self.expectedItems(loop.body, expected),
             .@"while" => |loop| try self.expectedItems(loop.body, expected),
@@ -10195,6 +10199,9 @@ pub const Findings = struct {
 
     /// The value of the entry that a map comprehension yields.
     fn expectedEntries(self: *Findings, block: *const ast.Block, expected: Type) !void {
+        const assigning = self.assigning;
+        self.assigning = true;
+        defer self.assigning = assigning;
         var body = block;
         while (body.stmts.len == 1) switch (body.stmts[0].kind) {
             .@"for" => |loop| body = loop.body,
