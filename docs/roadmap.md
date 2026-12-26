@@ -16,6 +16,7 @@ Two results are tracked separately. Neither implies the other.
 1. Use `d319a678` on real fleet work, in isolated copies. Buildlib is the first steady user: its pull requests compare ZXSH with the pinned Rust XSH, which stays the default there.
 2. Choose the next performance target from a fresh profile. In the [comparison at `803c911d`](zxsh-fleet.md#cache-modes-on-main-with-the-shipped-rust-binary-2026-12-22), type checking is the largest uncached stage. A warm verified run takes 0.28 times the CPU of warm Rust over the four operations, and 1.01 times at `a181c6c5`.
 3. Continue semantic closure on the check-blocked files, highest fan-out first.
+4. Prepare the next reference. [The proposal](zxsh-reference-refresh.md) measures the drift to XSH `b2930301` and lists the steps. The target above stays canonical until the owner approves the move.
 
 **Hosts.** `Dockerfile.test` needs `adx`. On overlayfs roots where `stat(dir).st_dev != stat(new_file).st_dev`, the `Linux mountpoint observation` app test fails and pinned Rust gives the same answer. Without IPv6 the native gate reports the [listed cases](commands.md) as not measured (#94).
 
