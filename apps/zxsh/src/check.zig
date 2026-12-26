@@ -1931,6 +1931,8 @@ const Checker = struct {
     callback_effects: std.AutoArrayHashMapUnmanaged(u32, CallbackEffectApplication) = .empty,
     inferred_callable_bounds: std.ArrayList(struct { target: u32, allowed: u8, span: Span }) = .empty,
     variant_expected: ?Type = null,
+    /// The optional that an `else if` gives its value to.
+    nullable_join: ?Type = null,
     equality_variant: ?struct { id: u32, side: TargetVariant.Side } = null,
     module_statements: []const *const ast.Stmt = &.{},
     module_uint_keys: std.ArrayList(Span) = .empty,
@@ -9770,7 +9772,7 @@ const Checker = struct {
             }
             if (self.facts.table.isOpen(ty)) {
                 if (self.facts.table.view().isOptional(declared)) {
-                    if (!try self.recordNullableStore(.{ .destination = declared, .value = ty, .span = l.value.span, .kind = .nullable_local })) {
+                    if (!try self.settleNullable(declared, ty, l.value.span) and !try self.recordNullableStore(.{ .destination = declared, .value = ty, .span = l.value.span, .kind = .nullable_local })) {
                         try self.unsupported(l.value.span, "an inferred value in nullable storage");
                     }
                 } else if (!try self.refineGuardedField(l.value, ty, declared) and (declared != .uint or !try self.recordUnsignedStore(ty, l.value.span))) {
@@ -10009,6 +10011,8 @@ const Checker = struct {
         defer self.assignment_target = previous_target;
         self.assignment_target = binding.ref;
         var expected: ?Type = null;
+        if (a.op == .set and a.value.kind == .if_expr and self.facts.table.view().isOptional(binding.ty)) self.nullable_join = binding.ty;
+        defer self.nullable_join = null;
         if (target_type) |ty| {
             if (a.value.kind == .list or unparen(a.value).kind == .collect) {
                 const operand = if (a.op == .add and self.facts.table.desc(ty) == .nonempty)
@@ -10090,6 +10094,9 @@ const Checker = struct {
             try self.capture(binding.ref);
             try self.facts.bindings.put(self.arena, stmt, binding.ref);
             return;
+        }
+        if (a.op == .set and self.facts.table.isOpen(value_ty) and try self.settleNullable(binding.ty, value_ty, a.value.span)) {
+            value_ty = try self.solver.substitute(value_ty, &.{}, &.{});
         }
         if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
             if (a.op == .set and binding.ref == .local and self.facts.table.view().isOptional(binding.ty) and
@@ -16389,6 +16396,9 @@ const Checker = struct {
             .if_expr => |i| {
                 const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
                 if (expected != null) self.list_expected = null;
+                const nullable = self.nullable_join orelse result_expected;
+                self.nullable_join = null;
+                defer self.nullable_join = null;
                 try self.condition(i.cond, "check.if-condition");
                 const outer_branch = self.branch_reads_target;
                 defer self.branch_reads_target = outer_branch;
@@ -16418,6 +16428,7 @@ const Checker = struct {
                         break :matched try self.blockValueAssuming(i.then, i.cond, true, .expression, want);
                     };
                     try self.expectEmptyMapTail(i.otherwise, expected orelse matched);
+                    if (i.otherwise.stmts.len == 1 and i.otherwise.stmts[0].kind == .expr and i.otherwise.stmts[0].kind.expr.kind == .if_expr) self.nullable_join = nullable;
                     const alternative = try self.checkResultAlternative(i.otherwise, i.cond, .expression, want, matched, e.span);
                     break :blk .{ matched, alternative };
                 };
@@ -16434,6 +16445,14 @@ const Checker = struct {
                 if (then == .poison) return otherwise;
                 if (otherwise == .poison) return then;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
+                if (nullable) |ty| {
+                    const settled = try self.settleNullable(ty, then, blockValueSpan(i.then));
+                    if (try self.settleNullable(ty, otherwise, blockValueSpan(i.otherwise)) or settled) {
+                        const matched = try self.solver.substitute(then, &.{}, &.{});
+                        const alternative = try self.solver.substitute(otherwise, &.{}, &.{});
+                        if (self.facts.table.assignable(matched, ty) and self.facts.table.assignable(alternative, ty)) return ty;
+                    }
+                }
                 if (try self.joinOptionalRecord(then, otherwise, e.span)) |ty| return ty;
                 if (then == .null and otherwise != .any and !self.facts.table.isOpen(otherwise)) return self.facts.table.optional(self.arena, otherwise);
                 if (otherwise == .null and then != .any and !self.facts.table.isOpen(then)) return self.facts.table.optional(self.arena, then);
@@ -31875,6 +31894,21 @@ const Checker = struct {
         return false;
     }
 
+    /// Gives a variable that began as `null` the item type of the optional it is
+    /// stored in. False where the two are not of that kind. The type of a parameter
+    /// is not settled here: it may itself have to take a null.
+    fn settleNullable(self: *Checker, optional: Type, value: Type, span: Span) error{OutOfMemory}!bool {
+        const view = self.facts.table.view();
+        if (!view.isOptional(optional) or self.facts.table.isOpen(optional) or !view.isOptional(value)) return false;
+        const item = self.solver.resolve(view.present(value));
+        if (self.facts.table.desc(item) != .variable) return false;
+        if (self.ctx.func) |function| for (self.facts.funcs[function].params) |param| {
+            if (self.solver.resolve(view.present(param)) == item) return false;
+        };
+        try self.unifyTypes(view.present(optional), view.present(value), span);
+        return true;
+    }
+
     fn recordNullableStore(self: *Checker, store: StoreRequirement) error{OutOfMemory}!bool {
         const function = self.ctx.func orelse return false;
         const info = &self.facts.funcs[function];
@@ -33195,6 +33229,10 @@ fn sameFieldNames(view: types.View, a: Type, b: Type) bool {
 
 // A block with a value gets its type from the tail; a statement-only
 // block has its own Unit type.
+fn blockValueSpan(block: *const ast.Block) Span {
+    return if (block.stmts.len == 0) block.span else block.stmts[block.stmts.len - 1].span;
+}
+
 fn valueBlockMismatchSpan(value: *const ast.Expr) Span {
     var expression = value;
     while (true) {
