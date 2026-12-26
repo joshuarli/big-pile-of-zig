@@ -742,6 +742,8 @@ const Relay = struct {
     /// once the stage has stopped, unless the wait itself looks for that.
     worker: ?*const ParallelWorker = null,
     follows_stage: bool = true,
+    /// One command whose output or input goes through the script. See `groupExists`.
+    captured: bool = false,
     /// The script stops already, so the wait ends as it begins.
     ends_now: bool = false,
     abandoned: bool = false,
@@ -833,7 +835,7 @@ const Relay = struct {
     /// Ends what a canceled command left in its group.
     fn finishGroup(self: *Relay, status: *process.Status) void {
         if (self.killed or (self.signal == 0 and !self.abandoned)) return;
-        endGroup(self.io, status, self.kill_at);
+        endGroup(self.io, status, self.kill_at, self.captured);
     }
 
     /// Stops a command whose stage has stopped, with everything in its group.
@@ -841,19 +843,55 @@ const Relay = struct {
         const time: std.Io.Duration = if (shutdown.escalated()) .zero else grace;
         const kill_at = std.Io.Clock.Timestamp.now(io, .awake).addDuration(.{ .raw = time, .clock = .awake });
         _ = try child.cancelGroup(io, time);
-        endGroup(io, child.status, kill_at);
+        endGroup(io, child.status, kill_at, false);
     }
 
     /// The leader can exit on the signal while a process that it started ignores
     /// it: a shell starts its background commands with SIGINT ignored. What is
     /// left has until `kill_at`. This is XSH 63ed0d193; the target 6aa5a740 does it
     /// only for a capture and for a job of a work list.
-    fn endGroup(io: std.Io, status: *process.Status, kill_at: std.Io.Clock.Timestamp) void {
+    fn endGroup(io: std.Io, status: *process.Status, kill_at: std.Io.Clock.Timestamp, captured: bool) void {
         const pgid = status.pgid orelse return;
-        while (std.posix.system.kill(-pgid, @enumFromInt(0)) == 0) {
+        while (if (captured) groupExists(pgid) else groupLives(io, pgid)) {
             if (shutdown.escalated() or std.Io.Clock.Timestamp.untilNow(kill_at, io).raw.nanoseconds >= 0) return status.sendGroupKill();
             std.Io.sleep(io, .fromMilliseconds(5), .awake) catch return status.sendGroupKill();
         }
+    }
+
+    /// XSH asks this for a captured command, so there an orphan that has ended
+    /// counts until init reaps it, and a `within` around the command can expire.
+    fn groupExists(pgid: std.posix.pid_t) bool {
+        return std.posix.system.kill(-pgid, @enumFromInt(0)) == 0;
+    }
+
+    /// Whether a process of the group still runs, without the ones that have
+    /// ended and that init has not reaped yet.
+    fn groupLives(io: std.Io, pgid: std.posix.pid_t) bool {
+        if (!groupExists(pgid)) return false;
+        if (builtin.os.tag != .linux) return true;
+        var proc = std.Io.Dir.openDirAbsolute(io, "/proc", .{ .iterate = true }) catch return true;
+        defer proc.close(io);
+        var entries = proc.iterate();
+        while (entries.next(io) catch return true) |entry| {
+            const pid = std.fmt.parseInt(std.posix.pid_t, entry.name, 10) catch continue;
+            var path: [32]u8 = undefined;
+            const name = std.fmt.bufPrintSentinel(&path, "/proc/{d}/stat", .{pid}, 0) catch unreachable;
+            const fd = std.c.open(name, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+            if (fd < 0) continue;
+            defer _ = std.c.close(fd);
+            var buffer: [512]u8 = undefined;
+            const count = std.c.read(fd, &buffer, buffer.len);
+            if (count <= 0) continue;
+            const text = buffer[0..@intCast(count)];
+            // The name before it can hold anything, a parenthesis too.
+            const name_end = std.mem.lastIndexOfScalar(u8, text, ')') orelse return true;
+            var fields = std.mem.tokenizeScalar(u8, text[name_end + 1 ..], ' ');
+            const state = fields.next() orelse return true;
+            _ = fields.next();
+            const group = std.fmt.parseInt(std.posix.pid_t, fields.next() orelse return true, 10) catch return true;
+            if (group == pgid and state[0] != 'Z' and state[0] != 'X') return true;
+        }
+        return false;
     }
 };
 
@@ -31644,7 +31682,7 @@ const Machine = struct {
         const scope_first = if (scope) |active| prior == .none or active.when.compare(.lte, prior.deadline) else false;
         // Uncaptured, the loop below sees the stage stop. A child that failed by
         // itself just before keeps its own failure there.
-        var relay: Relay = .{ .io = io, .hook_owner = self, .worker = self.stageWorker(), .follows_stage = capturing or stdin_bytes != null };
+        var relay: Relay = .{ .io = io, .hook_owner = self, .worker = self.stageWorker(), .follows_stage = capturing or stdin_bytes != null, .captured = capturing or stdin_bytes != null };
         defer relay.finishGroup(child.status);
         var captured: ?process.Output = null;
         defer if (captured) |*output| output.deinit(self.heap);
