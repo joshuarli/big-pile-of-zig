@@ -29292,10 +29292,34 @@ const Machine = struct {
         }
     }
 
+    /// Whether a value of a union is of its member `ty`. A record may hold more fields than its
+    /// member names; no member of a union has every field of another.
     fn matchesMember(self: *Machine, value: Slot, ty: ir.Type) bool {
         const view: ir.types.View = .{ .descs = self.p.types };
-        if (view.desc(ty) == .record) return value == .record and @import("types.zig").sameFieldNames(view.desc(ty).record, value.record.names);
+        if (view.desc(ty) == .record) {
+            if (value != .record) return false;
+            for (view.desc(ty).record) |field| {
+                for (value.record.names) |actual| {
+                    if (std.mem.eql(u8, field.name, actual.name)) break;
+                } else return false;
+            }
+            return true;
+        }
         return self.holds(value, ty);
+    }
+
+    /// Whether `record` lacks some of `fields`, all of which may be null.
+    fn missingFieldsMayBeNull(view: ir.types.View, record: *const RecordObj, fields: []const ir.types.Field) bool {
+        var missing = false;
+        for (fields) |field| {
+            const present = for (record.names) |actual| {
+                if (std.mem.eql(u8, field.name, actual.name)) break true;
+            } else false;
+            if (present) continue;
+            if (field.ty != .null and view.desc(field.ty) != .optional) return false;
+            missing = true;
+        }
+        return missing;
     }
 
     fn holds(self: *Machine, v: Slot, t: ir.Type) bool {
@@ -29549,6 +29573,28 @@ const Machine = struct {
                     return null;
                 }
                 if (value != .record) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+                if ((mode == .require or mode == .require_exact) and replacement != null and !value.record.without_metadata and missingFieldsMayBeNull(view, value.record, fields)) {
+                    const entries = try self.heap.alloc(JsonEntry, value.record.names.len + fields.len);
+                    defer self.heap.free(entries);
+                    var count: usize = 0;
+                    for (value.record.names, value.record.values) |actual, item| {
+                        entries[count] = .{ .name = actual.name, .value = item, .ty = actual.ty };
+                        count += 1;
+                    }
+                    for (fields) |field| {
+                        for (value.record.names) |actual| {
+                            if (std.mem.eql(u8, field.name, actual.name)) break;
+                        } else {
+                            entries[count] = .{ .name = field.name, .value = .none, .ty = field.ty };
+                            count += 1;
+                        }
+                    }
+                    const record: Slot = .{ .record = try self.newJsonRecord(entries[0..count]) };
+                    defer self.release(record);
+                    if (try self.checkSchema(record, wanted, path, depth, mode, replacement)) |failure| return failure;
+                    if (replacement.?.* == null) replacement.?.* = share(record);
+                    return null;
+                }
                 for (fields) |field| {
                     const index = for (value.record.names, 0..) |actual, i| {
                         if (std.mem.eql(u8, field.name, actual.name)) break i;
@@ -29710,7 +29756,6 @@ const Machine = struct {
             .@"union" => |members| {
                 if (mode != .lexical or value != .str or schemaAdmitsText(view, wanted)) {
                     for (members) |member| {
-                        if (mode != .lexical and path.policy == .preserve and view.isRecord(member) and !self.matchesMember(value, member)) continue;
                         var candidate: ?Slot = null;
                         defer if (candidate) |slot| self.release(slot);
                         if (try self.checkSchema(value, member, path, depth + 1, if (mode == .lexical and value == .str) .require else mode, if (replacement != null) &candidate else null) != null) continue;
