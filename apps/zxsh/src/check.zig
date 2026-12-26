@@ -1694,6 +1694,8 @@ const Context = struct {
     within_scope: ?usize = null,
     parallel_worker: bool = false,
     worker_recovery: ?*bool = null,
+    /// Whether the `try` around this code belongs to the item of the worker.
+    recovery_in_worker: bool = false,
     statement_expr: ?u32 = null,
     /// The expression whose value the callable returns when its body ends.
     returned: ?u32 = null,
@@ -1896,6 +1898,8 @@ const Checker = struct {
     grouped_command_target: ?u32 = null,
     run_try: ?u32 = null,
     literal_inference: ?*LiteralInference = null,
+    /// The `try` around the callback of the settled stage being checked.
+    settled_attempt: ?u32 = null,
     erased_record_literal_depth: u32 = 0,
     constant_initializer: bool = false,
     mock_result: bool = false,
@@ -15320,14 +15324,18 @@ const Checker = struct {
                 const prior_in_recovery = self.ctx.in_recovery;
                 const prior_direct_recovery = self.ctx.direct_recovery;
                 const recovery_calls_start = self.recovery_calls.items.len;
+                const prior_in_worker = self.ctx.recovery_in_worker;
+                // A settled item fails with any error, so its Result names none.
+                const settled = self.settled_attempt == e.id;
                 self.ctx.in_recovery = true;
-                self.ctx.direct_recovery = directRecoveryPropagation(body);
+                self.ctx.recovery_in_worker = self.ctx.parallel_worker;
+                self.ctx.direct_recovery = if (settled) null else directRecoveryPropagation(body);
                 const prior_recovery_failure = self.ctx.recovery_failure;
                 const prior_recovery_broad = self.ctx.recovery_broad;
                 const prior_expected_failure = self.ctx.recovery_expected_failure;
                 const prior_invalid_failure = self.ctx.recovery_invalid_failure;
                 self.ctx.recovery_failure = null;
-                self.ctx.recovery_broad = false;
+                self.ctx.recovery_broad = settled;
                 self.ctx.recovery_expected_failure = if (expected) |ty| switch (self.facts.table.desc(ty)) {
                     .typed_result => |result| result.failure,
                     else => null,
@@ -15338,6 +15346,7 @@ const Checker = struct {
                 defer {
                     self.ctx.recovery_expects_any_failure = prior_expects_any;
                     self.ctx.in_recovery = prior_in_recovery;
+                    self.ctx.recovery_in_worker = prior_in_worker;
                     self.ctx.direct_recovery = prior_direct_recovery;
                     self.recovery_calls.shrinkRetainingCapacity(recovery_calls_start);
                     self.ctx.recovery_failure = prior_recovery_failure;
@@ -15449,6 +15458,10 @@ const Checker = struct {
                     const fields = (try self.stageSpreadFields(e)) orelse return .poison;
                     for (fields) |field| {
                         if (std.mem.eql(u8, @tagName(parameter), field.name)) continue;
+                        if (parameter == .jobs and field.ty == .bool and std.mem.eql(u8, field.name, "settle")) {
+                            try self.stageSettleLiteral(e.span);
+                            return .poison;
+                        }
                         try self.unknownStageSpreadField(e.span, field.name);
                         return .poison;
                     }
@@ -17693,6 +17706,13 @@ const Checker = struct {
         const tail = statements[statements.len - 1];
         const identity = statements.len == 1 and tail.kind == .expr and tail.kind.expr.kind == .name and std.mem.eql(u8, tail.kind.expr.kind.name, callback.binding);
         const jobs = if (stage.jobs) |value| unparen(value) else null;
+        if (stage.settle) |argument| {
+            try self.checkArgAs(argument.value, .bool);
+            if (argument.value.kind != .boolean) {
+                if (self.facts.types[argument.value.id] == .bool) try self.stageSettleLiteral(argument.span);
+                return .poison;
+            }
+        }
         const queue = if (self.stream_result_iterator == expression.id) source: {
             if (stage.source.kind == .method and std.mem.eql(u8, stage.source.kind.method.name, "to_queue")) {
                 const ty = try self.checkPipelineSource(stage.source);
@@ -17706,7 +17726,7 @@ const Checker = struct {
             const stream = (try self.boundStream(binding)) orelse break :source null;
             break :source try self.checkExprExpected(stage.source, stream.cursor);
         } else null;
-        const workers = queue != null or (!identity and (jobs == null or jobs.?.kind != .int or jobs.?.kind.int != 1));
+        const workers = queue != null or stage.settles() or (!identity and (jobs == null or jobs.?.kind != .int or jobs.?.kind.int != 1));
         const list = if (queue) |stream| blk: {
             break :blk try self.facts.table.list(self.arena, self.facts.table.desc(stream).stream);
         } else if (stage.source.kind == .call and self.builtinRange(stage.source.kind.call.callee)) blk: {
@@ -17749,6 +17769,10 @@ const Checker = struct {
         const previous_recovery = self.ctx.worker_recovery;
         if (workers) self.ctx.worker_recovery = &worker_recovery;
         defer self.ctx.worker_recovery = previous_recovery;
+        const previous_inside = self.ctx.recovery_in_worker;
+        if (workers) self.ctx.recovery_in_worker = false;
+        defer self.ctx.recovery_in_worker = previous_inside;
+        if (stage.settles()) self.settled_attempt = tail.kind.expr.id;
         const mapped = try self.checkKeyCallback(callback, self.itemOf(list));
         if (mapped.ty == .poison) return .poison;
         if (mapped.ty == .unit) {
@@ -17765,6 +17789,11 @@ const Checker = struct {
             return self.facts.table.stream(self.arena, mapped.ty);
         }
         return (try self.listOf(mapped.ty)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+    }
+
+    fn stageSettleLiteral(self: *Checker, at: Span) error{OutOfMemory}!void {
+        const message = "write `settle: true` or `settle: false`; `settle` decides the item type, so it must be a literal";
+        try self.err("check.stream-settle", message, at, message);
     }
 
     fn runnableNamedStageCallback(self: *Checker, callback: ?*const ast.Expr) bool {
@@ -24221,7 +24250,7 @@ const Checker = struct {
             const context = if (item) |want| try self.facts.table.result(self.arena, want) else null;
             const ty = try self.checkExprExpected(inner, context);
             if (self.ctx.in_recovery) self.ctx.recovery_broad = true;
-            if (self.ctx.in_recovery and self.ctx.parallel_worker) return self.unsupportedTypeExpr(e, "Result propagation out of a multi-worker par-map callback");
+            if (self.ctx.in_recovery and self.ctx.parallel_worker and !self.ctx.recovery_in_worker) return self.unsupportedTypeExpr(e, "Result propagation out of a multi-worker par-map callback");
             return self.checkPropagationType(ty, e.span);
         }
         if (operand.kind == .run_capture) {
@@ -24240,7 +24269,7 @@ const Checker = struct {
             else => {},
         };
         if (operand.kind == .method and self.unsettledPlainMethod(operand.kind.method)) return self.unsupportedTypeExpr(e, "`?` after this method on an inferred type");
-        if (self.ctx.in_recovery and self.ctx.parallel_worker) {
+        if (self.ctx.in_recovery and self.ctx.parallel_worker and !self.ctx.recovery_in_worker) {
             if (!self.ctx.in_defer and self.ctx.in_pipeline and (inner.kind == .call or inner.kind == .name)) {
                 const ty = try self.checkExpr(inner);
                 const descriptor = self.facts.table.desc(ty);

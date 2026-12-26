@@ -2674,6 +2674,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
                 if (!s.list(inst.a) or !s.list(inst.b)) return "bad par-map";
                 if (item != s.item(inst.b) or worker.ret != s.item(inst.a)) return "bad par-map item";
             }
+            if (worker.worker_settles and s.table().desc(worker.ret) != .result) return "settled par-map item is not a Result";
             for (slots[1..]) |slot| {
                 if (!s.is(slot, p.slot_types[worker.slots.start + slot])) return "bad par-map capture";
             }

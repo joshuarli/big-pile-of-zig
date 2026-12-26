@@ -6267,20 +6267,32 @@ const Parser = struct {
         self.advance();
         self.advance();
         var jobs: ?*ast.Expr = null;
+        var settle: ?ast.NamedArg = null;
         if (self.tok.tag == .lparen) {
             const args = try self.parseArgs(start);
-            jobs = if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread)
-                markStageSpread(args.positional[0], .jobs)
-            else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "jobs"))
-                args.named[0].value
-            else
-                return self.unsupported(pipe, "the `|>` operator");
+            if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread) {
+                jobs = markStageSpread(args.positional[0], .jobs);
+            } else {
+                if (args.positional.len != 0) return self.unsupported(pipe, "the `|>` operator");
+                for (args.named) |argument| {
+                    if (std.mem.eql(u8, argument.name, "jobs") and jobs == null) {
+                        jobs = argument.value;
+                    } else if (std.mem.eql(u8, argument.name, "settle") and settle == null) {
+                        settle = argument;
+                    } else return self.unsupported(pipe, "the `|>` operator");
+                }
+            }
         }
         var end = start;
-        const callback = try self.parseKeyCallback(null, start, pipe, &end);
+        var callback = try self.parseKeyCallback(null, start, pipe, &end);
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+        const stage = start.join(end);
+        if (settle) |argument| if (argument.value.kind == .boolean and argument.value.kind.boolean) {
+            const attempt = try self.newExpr(stage, .{ .recovery = callback.body });
+            callback.body = try self.singleStatementBlock(try self.newStmt(stage, .{ .expr = attempt }));
+        };
         const mapped = try self.newExpr(source.span.join(end), .{ .parallel_pipeline = .{
-            .source = source, .stage = start.join(end), .jobs = jobs, .callback = callback,
+            .source = source, .stage = stage, .jobs = jobs, .callback = callback, .settle = settle,
         } });
         return if (self.tok.tag == .lbracket) self.parsePostfixOn(mapped, .all) else mapped;
     }

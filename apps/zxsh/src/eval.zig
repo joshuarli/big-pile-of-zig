@@ -3271,6 +3271,8 @@ const ParallelWorker = struct {
     exited: ?u8 = null,
 
     environment: Environment,
+    /// Where every item starts.
+    cwd: []const u8 = ".",
     threaded: std.Io.Threaded = .init_single_threaded,
 
     fn runCounted(worker: *ParallelWorker, ended: *std.atomic.Value(usize)) void {
@@ -3284,6 +3286,7 @@ const ParallelWorker = struct {
         machine.arena = worker.arena.allocator();
         machine.parallel_worker = worker;
         machine.host.environment = &worker.environment;
+        worker.cwd = machine.cwd;
         worker.diagnostics = .init(machine.arena);
         worker.output = .init(machine.arena);
         // What a map that runs in its caller starts can outlive the worker, and
@@ -3305,16 +3308,49 @@ const ParallelWorker = struct {
             worker.runTracedItem(slots) catch |err| {
                 if (worker.canceled) return;
                 worker.failure = err;
+                if (f.worker_settles and err == error.Failed) if (worker.settle() catch |failed| failed: {
+                    worker.failure = failed;
+                    break :failed false;
+                }) continue;
                 stage.stop.report(worker.index, .failure);
                 return;
             };
             if (worker.canceled) return;
+            if (f.worker_settles and worker.transferred and worker.control.? == .result_fail) {
+                stage.output[worker.index] = worker.control.?;
+                worker.control = null;
+                worker.transferred = false;
+                worker.propagated = false;
+                continue;
+            }
             if (worker.exited != null) return stage.stop.report(worker.index, .failure);
             if (worker.transferred) {
                 stage.stop.report(worker.index, if (worker.propagated or worker.control.? == .result_fail) .failure else .control_transfer);
                 return;
             }
         }
+    }
+
+    /// Gives a settled item the `Err` it failed with, and tells whether the worker
+    /// goes on to the next item. What the failure interrupted is released first.
+    fn settle(worker: *ParallelWorker) (Error || error{Failed})!bool {
+        const machine = &worker.machine;
+        if (worker.stopped() or worker.signalEndsCommand()) return false;
+        const value = try machine.settledFailure() orelse return false;
+        worker.stage.output[worker.index] = value;
+        const next: Machine = .{
+            .arena = machine.arena, .heap = machine.heap, .host = machine.host, .p = machine.p, .capture_return = true,
+            .cwd = worker.cwd, .process_cwd = machine.process_cwd, .inherited_deadline = machine.inherited_deadline,
+            .parallel_depth = machine.parallel_depth, .linux_fake = machine.linux_fake, .unix_fake = machine.unix_fake,
+            .shared_temp_paths = machine.shared_temp_paths, .parallel_worker = worker, .shutdown_handled = machine.shutdown_handled,
+        };
+        machine.deinit();
+        machine.* = next;
+        const environment: Environment = .{ .base = worker.environment.base, .parallel_depth = worker.environment.parallel_depth };
+        worker.environment.deinit();
+        worker.environment = environment;
+        worker.failure = null;
+        return true;
     }
 
     fn runTracedItem(worker: *ParallelWorker, slots: []const u32) (Error || error{Failed})!void {
@@ -5373,19 +5409,22 @@ const Machine = struct {
         const result = try self.newList(&.{}, input.len);
         errdefer self.release(.{ .list = result });
         if (count == 0) return .{ .list = result };
+        // The only worker runs in the script itself, except where it may have to
+        // start again after an item that failed.
+        const alone = count == 1 and !self.p.functions[inst.d].worker_settles;
 
         var synchronized: ParallelAllocator = .{ .child = self.heap };
         var copies: std.heap.ArenaAllocator = .init(std.heap.smp_allocator);
         defer copies.deinit();
         var snapshot: Machine = .{ .arena = copies.allocator(), .heap = copies.allocator(), .host = self.host, .p = self.p, .copied_from = self };
         defer snapshot.deinit();
-        const saved: ?[]const Slot = if (count > 1 and (self.mayRunHookBeside() or self.owesSignal())) snapshot.captureState(self, inst.d, slots, inst.span) catch |err| switch (err) {
+        const saved: ?[]const Slot = if (!alone and (self.mayRunHookBeside() or self.owesSignal())) snapshot.captureState(self, inst.d, slots, inst.span) catch |err| switch (err) {
             // What can't be copied keeps the hook waiting for the jobs.
             error.Failed => null,
             else => |other| return other,
         } else null;
         const beside = saved != null;
-        const heap = if (beside) std.heap.smp_allocator else if (count == 1) self.heap else synchronized.allocator();
+        const heap = if (beside) std.heap.smp_allocator else if (alone) self.heap else synchronized.allocator();
         const output = try self.heap.alloc(Slot, input.len);
         defer self.heap.free(output);
         @memset(output, .none);
@@ -5409,7 +5448,7 @@ const Machine = struct {
         for (workers) |*worker| worker.* = .{
             .stage = &stage,
             .arena = .init(heap),
-            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = if (beside) try copies.allocator().dupe(u8, self.cwd) else self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1, .linux_fake = self.linux_fake, .unix_fake = self.unix_fake, .shares_resources = count == 1, .inline_caller = if (count == 1) self else null },
+            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = if (beside) try copies.allocator().dupe(u8, self.cwd) else self.cwd, .process_cwd = self.process_cwd, .inherited_deadline = if (self.nearestWithin()) |scope| scope.when else null, .parallel_depth = self.parallel_depth + 1, .linux_fake = self.linux_fake, .unix_fake = self.unix_fake, .shares_resources = alone, .inline_caller = if (alone) self else null },
             .environment = .{ .base = environ, .parallel_depth = if (self.host.environment) |env| env.parallel_depth else 0 },
         };
         defer {
@@ -5425,12 +5464,12 @@ const Machine = struct {
             worker.machine.host.trace = null;
             worker.machine.shared_temp_paths = self.tempPathCounter();
         }
-        const single = count == 1 and self.stageWorker() == null;
+        const single = alone and self.stageWorker() == null;
         if (single) {
             workers[0].machine.script = self;
             workers[0].machine.moveStopState(self);
         }
-        const holds_hook = count > 1 and self.parallel_worker == null;
+        const holds_hook = !alone and self.parallel_worker == null;
         if (holds_hook) shutdown.holdHook();
         defer if (holds_hook) {
             _ = shutdown.stages.fetchSub(1, .acq_rel);
@@ -5480,7 +5519,7 @@ const Machine = struct {
         if (!single) try self.checkStageWithin(inst.span) else if (!workers[0].propagated and workers[0].failure == null) try self.checkWithin();
         try self.checkWorkerStop();
         const shared_resources = self.shares_resources;
-        self.shares_resources = count == 1;
+        self.shares_resources = alone;
         defer self.shares_resources = shared_resources;
         self.exporting = true;
         defer self.exporting = false;
@@ -8656,17 +8695,6 @@ const Machine = struct {
     fn renderCleanupFailureFor(self: *Machine, primary: Failure, worker: ?*const WorkerFault) Error![]const u8 {
         return switch (primary) {
             .worker_fault => |fault| self.renderCleanupFailureFor(fault.failure, fault),
-            .arithmetic => |failure| blk: {
-                const message, const kind = arithmeticDescription(failure.kind);
-                break :blk self.cleanupDiagnostic(worker, kind, message, failure.span);
-            },
-            .stream_stage => |at| self.cleanupDiagnostic(worker, stream_stage_kind, stream_stage_message, at),
-            .stream_jobs => |at| self.cleanupDiagnostic(worker, "stream-jobs", stream_jobs_message, at),
-            .reduce_mode => |at| self.cleanupDiagnostic(worker, "stream-reduce-mode", reduce_mode_message, at),
-            .reduce_jobs => |at| self.cleanupDiagnostic(worker, "stream-jobs", reduce_jobs_message, at),
-            .map_index => |missing| self.cleanupDiagnostic(worker, "map-missing", missing.message, missing.span),
-            .reduce_type => |invalid| self.cleanupDiagnostic(worker, "type-error", invalid.message, invalid.span),
-            .adapter_error => |failure| self.cleanupDiagnostic(worker, failure.kind, failure.message, failure.span),
             .assertion => |assertion| blk: {
                 const body = if (worker) |fault| fault.assertion_body else try self.assertionBody(self.arena, assertion.info);
                 const context = if (worker) |fault| if (fault.namesItem()) fault else null else null;
@@ -8676,15 +8704,6 @@ const Machine = struct {
                 const summary = try self.commandSummary(failure.argv, failure.kind);
                 break :blk self.cleanupDiagnostic(worker, summary.label.?, summary.detail.text.bytes, failure.span);
             },
-            .process => |failure| self.cleanupDiagnostic(worker, failure.kind, failure.message, failure.span),
-            .stream_exit => |failure| self.cleanupDiagnostic(worker, "nonzero-exit", try std.fmt.allocPrint(self.arena, "`{s}` exited with status {d}", .{ failure.name, failure.code }), failure.span),
-            .list_index => |failure| self.cleanupDiagnostic(worker, "index-out-of-range", "list index", failure.span),
-            .index => |failure| self.cleanupDiagnostic(worker, "index-out-of-bounds", try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{failure.index}), failure.span),
-            .uint_conversion => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.mode == 0) "expected UInt, found Int" else if (failure.mode == 1) "assignment violates UInt constraint in UInt" else if (failure.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[failure.mode - 2], failure.span),
-            .uint_schema, .membership_key => |span| self.cleanupDiagnostic(worker, "schema", "schema check failed: expected UInt, found Int", span),
-            .uint_list => |failure| self.cleanupDiagnostic(worker, "type-error", uintListMessage(failure.optional), failure.span),
-            .uint_record => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], failure.span),
-            .nul_path => |failure| self.cleanupDiagnostic(worker, "nul-path", "paths cannot contain NUL bytes", failure.span),
             .propagated => |failure| self.cleanupDiagnostic(worker, failure.kindName(), failure.message, if (worker != null) failure.span else failure.span + 1),
             .runtime_error => |failure| if (std.mem.eql(u8, failure.kind, "canceled"))
                 self.cleanupDiagnostic(null, failure.kind, failure.message, failure.span)
@@ -8699,8 +8718,73 @@ const Machine = struct {
                 }
                 break :blk self.renderFailure();
             },
-            else => if (worker) |fault| self.renderCapturedWorkerFault(fault) else try self.renderFailure(),
+            else => if (try self.describeRuntimeFailure(primary)) |described|
+                self.cleanupDiagnostic(worker, described.kind, described.message, described.span)
+            else if (worker) |fault| self.renderCapturedWorkerFault(fault) else try self.renderFailure(),
         };
+    }
+
+    const DescribedFailure = struct { kind: []const u8, message: []const u8, span: u32 };
+
+    /// The kind and the message of a failure that only a runtime error has.
+    fn describeRuntimeFailure(self: *Machine, primary: Failure) Error!?DescribedFailure {
+        return switch (primary) {
+            .arithmetic => |failure| arithmetic: {
+                const message, const kind = arithmeticDescription(failure.kind);
+                break :arithmetic .{ .kind = kind, .message = message, .span = failure.span };
+            },
+            .stream_stage => |at| .{ .kind = stream_stage_kind, .message = stream_stage_message, .span = at },
+            .stream_jobs => |at| .{ .kind = "stream-jobs", .message = stream_jobs_message, .span = at },
+            .reduce_mode => |at| .{ .kind = "stream-reduce-mode", .message = reduce_mode_message, .span = at },
+            .reduce_jobs => |at| .{ .kind = "stream-jobs", .message = reduce_jobs_message, .span = at },
+            .map_index => |missing| .{ .kind = "map-missing", .message = missing.message, .span = missing.span },
+            .reduce_type => |invalid| .{ .kind = "type-error", .message = invalid.message, .span = invalid.span },
+            .adapter_error => |failure| .{ .kind = failure.kind, .message = failure.message, .span = failure.span },
+            .process => |failure| .{ .kind = failure.kind, .message = failure.message, .span = failure.span },
+            .stream_exit => |failure| .{ .kind = "nonzero-exit", .message = try std.fmt.allocPrint(self.arena, "`{s}` exited with status {d}", .{ failure.name, failure.code }), .span = failure.span },
+            .list_index => |failure| .{ .kind = "index-out-of-range", .message = "list index", .span = failure.span },
+            .index => |failure| .{ .kind = "index-out-of-bounds", .message = try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{failure.index}), .span = failure.span },
+            .uint_conversion => |failure| .{ .kind = "type-error", .message = if (failure.mode == 0) "expected UInt, found Int" else if (failure.mode == 1) "assignment violates UInt constraint in UInt" else if (failure.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[failure.mode - 2], .span = failure.span },
+            .uint_schema, .membership_key => |span| .{ .kind = "schema", .message = "schema check failed: expected UInt, found Int", .span = span },
+            .uint_list => |failure| .{ .kind = "type-error", .message = uintListMessage(failure.optional), .span = failure.span },
+            .uint_record => |failure| .{ .kind = "type-error", .message = if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], .span = failure.span },
+            .nul_path => |failure| .{ .kind = "nul-path", .message = "paths cannot contain NUL bytes", .span = failure.span },
+            else => null,
+        };
+    }
+
+    /// The `Err` that a settled item gives for the failure that ended it, or null
+    /// for one that ends the stage. The failure is named as in the item itself.
+    fn settledFailure(self: *Machine) Error!?Slot {
+        const failure = self.failure orelse return null;
+        if (failure != .worker_fault or failure.stopsWithWorker()) return null;
+        var fault = failure.worker_fault.*;
+        fault.crossed_call = false;
+        fault.in_action = false;
+        if (try self.recoverWorkerFailure(&fault, 0)) |captured| return .{ .result_fail = try self.capturedResult(captured) };
+        const described: DescribedFailure = try self.describeRuntimeFailure(fault.failure) orelse switch (fault.failure) {
+            .runtime_error => |raised| .{ .kind = raised.kind, .message = raised.message, .span = raised.span },
+            .missing_field => |missing| .{ .kind = "missing-field", .message = missing.name, .span = missing.span },
+            .stack_overflow => |overflow| .{ .kind = "stack-overflow", .message = try self.overflowMessage(overflow.callee, &fault), .span = overflow.span },
+            .uninitialized => |unset| .{ .kind = "unknown-name", .message = try std.fmt.allocPrint(self.arena, "unknown captured name `{s}`", .{self.p.global_names[unset.global]}), .span = unset.span },
+            else => return null,
+        };
+        return try self.failureValue(described.message, described.kind, described.span);
+    }
+
+    fn overflowMessage(self: *Machine, callee: u32, worker: ?*const WorkerFault) Error![]const u8 {
+        var text: std.Io.Writer.Allocating = .init(self.arena);
+        try text.writer.print("more than {d} calls are open; the innermost are ", .{max_call_depth});
+        if (worker) |fault| {
+            for (fault.overflow_calls) |func| try text.writer.print("{s} -> ", .{self.p.functions[func].name});
+        } else {
+            const open = self.frames.items[1..];
+            for (open[open.len - @min(open.len, overflow_path_calls) ..]) |frame| {
+                try text.writer.print("{s} -> ", .{self.p.functions[frame.func].name});
+            }
+        }
+        try text.writer.writeAll(self.p.functions[callee].name);
+        return text.written();
     }
 
     fn databaseFailure(self: *Machine, operation: []const u8, kind: ResultFailureKind, detail: []const u8) Error!Slot {
@@ -32863,18 +32947,7 @@ const Machine = struct {
                 span = p.span;
             },
             .stack_overflow => |o| {
-                var text: std.Io.Writer.Allocating = .init(self.arena);
-                try text.writer.print("more than {d} calls are open; the innermost are ", .{max_call_depth});
-                if (worker) |fault| {
-                    for (fault.overflow_calls) |func| try text.writer.print("{s} -> ", .{self.p.functions[func].name});
-                } else {
-                    const open = self.frames.items[1..];
-                    for (open[open.len - @min(open.len, overflow_path_calls) ..]) |frame| {
-                        try text.writer.print("{s} -> ", .{self.p.functions[frame.func].name});
-                    }
-                }
-                try text.writer.writeAll(self.p.functions[o.callee].name);
-                const message = text.written();
+                const message = try self.overflowMessage(o.callee, worker);
                 try self.reportRuntimeError(w, worker, "stack-overflow", message, o.span);
                 span = o.span;
             },

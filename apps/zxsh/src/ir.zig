@@ -771,6 +771,8 @@ pub const Function = struct {
     worker_return: ?Type = null,
     worker_recovery: ?Type = null,
     worker_fatal: WorkerFatal = .none,
+    /// Whether an item that fails gives its `Err`, and the others go on.
+    worker_settles: bool = false,
 
     /// The captures that must be initialized when the function is called.
     pub fn requiredCaptures(self: Function, captures: []const u32) []const u32 {
