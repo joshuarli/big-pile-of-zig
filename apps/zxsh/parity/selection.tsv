@@ -142,6 +142,7 @@ xsh/tests/fixtures/runtime/list-append-scaling@padded	xsh:tests/fixtures/runtime
 xsh/tests/fixtures/syntax/valid/named-argument-forwarding	xsh:tests/fixtures/syntax/valid/named-argument-forwarding.xsh	[]
 local/list-values	local:cases/list-values.xsh	[]
 local/list-global	local:cases/list-global.xsh	[]
+local/record-spread-cleared-field	local:cases/record-spread-cleared-field.xsh	[]
 local/effects-violations	local:cases/effects-violations.xsh	[]
 local/propagate-statement-call	local:cases/propagate-statement-call.xsh	[]
 local/env-name	local:cases/env-name.xsh	[]
