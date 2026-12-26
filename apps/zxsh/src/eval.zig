@@ -11057,8 +11057,9 @@ const Machine = struct {
                     if (code != .SUCCESS) return tree.fail(.{ .errno = code });
                     tree.stats.dirs += 1;
                 }
-                const mode_code = std.posix.errno(std.c.chmod(dest, @intCast(stat.mode)));
-                if (mode_code != .SUCCESS) return tree.fail(.{ .errno = mode_code });
+                // Its owner must be able to write to it until it has its entries.
+                const open_code = std.posix.errno(std.c.chmod(dest, @intCast(stat.mode | 0o700)));
+                if (open_code != .SUCCESS) return tree.fail(.{ .errno = open_code });
                 var names: std.ArrayList([]const u8) = .empty;
                 const handle = std.c.opendir(source) orelse return tree.fail(.{ .errno = std.posix.errno(-1) });
                 defer _ = std.c.closedir(handle);
@@ -21747,38 +21748,6 @@ const Machine = struct {
         return .{ .message = message, .errno = errno };
     }
 
-    fn escapePathForMessage(allocator: std.mem.Allocator, text: []const u8) Error![]const u8 {
-        const digits = "0123456789ABCDEF";
-        var out: std.ArrayList(u8) = .empty;
-        errdefer out.deinit(allocator);
-        var index: usize = 0;
-        while (index < text.len) {
-            const byte = text[index];
-            switch (byte) {
-                '\n' => try out.appendSlice(allocator, "\\n"),
-                '\r' => try out.appendSlice(allocator, "\\r"),
-                '\t' => try out.appendSlice(allocator, "\\t"),
-                0x20...0x7e => {
-                    if (byte == '"' or byte == '\\') try out.append(allocator, '\\');
-                    try out.append(allocator, byte);
-                },
-                else => {
-                    const sequence_length = std.unicode.utf8ByteSequenceLength(byte) catch 0;
-                    if (sequence_length > 1 and index + sequence_length <= text.len and std.unicode.utf8ValidateSlice(text[index..index + sequence_length])) {
-                        try out.appendSlice(allocator, text[index..index + sequence_length]);
-                        index += sequence_length;
-                        continue;
-                    }
-                    try out.appendSlice(allocator, "\\x");
-                    try out.append(allocator, digits[byte >> 4]);
-                    try out.append(allocator, digits[byte & 0xf]);
-                },
-            }
-            index += 1;
-        }
-        return out.toOwnedSlice(allocator);
-    }
-
     fn stdinFailure(self: *Machine, err: anyerror, span: u32) Error!Slot {
         return self.stdinFailureAs(err, "io.stdin_bytes", span);
     }
@@ -22135,7 +22104,6 @@ const Machine = struct {
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const parent = if (directory) |within| try self.hostPath(scratch.allocator(), within) else self.host.env.get("TMPDIR") orelse try systemTempDir(scratch.allocator());
-        const mode: std.posix.mode_t = if (directory == null) 0o777 else 0o700;
         const io = self.host.io;
         for (0..32) |_| {
             var name: [10]u8 = undefined;
@@ -22145,16 +22113,15 @@ const Machine = struct {
             const path = try joinCwd(self.heap, parent, &name);
             const value = try self.ownPath(path);
             errdefer self.release(value);
-            std.Io.Dir.cwd().createDir(io, path, .fromMode(mode)) catch |err| {
+            std.Io.Dir.cwd().createDir(io, path, .fromMode(0o700)) catch |err| {
                 if (err == error.Canceled) return error.Canceled;
                 if (err == error.PathAlreadyExists) {
                     self.release(value);
                     continue;
                 }
                 const detail = try fileErrorDetail(self.arena, err);
-                const message = try std.fmt.allocPrint(self.arena, "{s} at path \"{s}\"", .{ detail.message, path });
-                const failure = try self.failureValue(message, "fs-temp-dir", span);
-                if (detail.errno) |errno| failure.result_fail.facets.insert(@import("types.zig").hostErrorFacetFromErrno(errno));
+                const failure = try self.failureValue(detail.message, "fs-temp-dir", span);
+                self.setHostFailureErrno(failure.result_fail, detail.errno);
                 self.release(value);
                 return failure;
             };
@@ -22567,7 +22534,7 @@ const Machine = struct {
             .errno => |code| if (code == .NOENT) null else return self.pathCodeFailure(code, path, span),
         };
         const leaf = std.fs.path.basename(host.bytes);
-        const kept = leaf[0..@min(leaf.len, 255 - 12)];
+        const kept = cutName(leaf, 255 - 12);
         const parent = std.fs.path.dirname(host.bytes) orelse ".";
         var temp_z: [*:0]const u8 = undefined;
         var temp_fd: std.posix.fd_t = -1;
@@ -22585,17 +22552,7 @@ const Machine = struct {
             temp_fd = std.c.open(temp_z, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true }, @as(std.posix.mode_t, 0o666));
             create_code = std.posix.errno(temp_fd);
         }
-        if (create_code != .SUCCESS) {
-            var buffer = std.heap.ArenaAllocator.init(self.heap);
-            defer buffer.deinit();
-            const scratch = buffer.allocator();
-            const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
-            const shown_parent = std.fs.path.dirname(shown) orelse ".";
-            const temp_shown = try std.fs.path.join(scratch, &.{ shown_parent, std.fs.path.basename(std.mem.span(temp_z)) });
-            const detail = try osErrorMessage(scratch, create_code);
-            const message = try std.fmt.allocPrint(scratch, "{s}: {s} at path \"{s}\"", .{ try lossyUtf8(scratch, shown), detail, try escapePathForMessage(scratch, temp_shown) });
-            return self.failureValue(message, "fs-write", span);
-        }
+        if (create_code != .SUCCESS) return self.pathCodeFailure(create_code, path, span);
         var renamed = false;
         defer {
             _ = std.c.close(temp_fd);
@@ -22694,6 +22651,18 @@ const Machine = struct {
             errdefer self.heap.destroy(cursor);
             const lines = try self.heap.create(FileLines);
             errdefer self.heap.destroy(lines);
+    /// The start of `name` that fits `limit` bytes. A UTF-8 character that the
+    /// cut would split goes as a whole.
+    fn cutName(name: []const u8, limit: usize) []const u8 {
+        if (name.len <= limit) return name;
+        for (limit - 3..limit) |start| {
+            const length = std.unicode.utf8ByteSequenceLength(name[start]) catch continue;
+            const end = start + length;
+            if (end > limit and end <= name.len and std.unicode.utf8ValidateSlice(name[start..end])) return name[0..start];
+        }
+        return name[0..limit];
+    }
+
             lines.binary = binary;
             lines.reader = std.Io.File.Reader.initStreaming(file, self.host.io, &lines.buffer);
             cursor.* = .{ .refs = 1, .origin = span, .source = .{ .file_lines = lines } };
