@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 334
+Next: 335
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -37,6 +37,16 @@ Next: 334
 - **Problem:** Coverage validation parses human-readable Zig build summaries with regular expressions. Output meant for people is not a stable execution contract, so formatting changes can weaken or break the evidence gate without any test lane changing behavior.
 - **Recommendation:** Emit machine-readable qualification execution records from the build/test runner boundary, validate their schema and exact lane coverage, and keep human-readable summaries as presentation rather than evidence.
 - **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-334 · P1 · 19 packages that read or write a format have no fuzz target
+
+- **Area:** Fuzzing
+- **Where:** build/catalog.zig (the `fuzz` field); libs/{archive,cpio,csv,datetime,digest,extract,grpc,html,ini,json,json5,patch,posix-regex,protobuf,sigv4,sqlite,ssh,trust,websocket}
+- **Problem:** The `fuzz` step covers 13 packages. These 19 read untrusted input or write a format that they also read, and no target covers them. `regex` has targets that the step does not run. Rough targets for four of them found two faults in minutes: `csv.xsh.encode` lost the empty rows of a one-column table, and `json` wrote a large whole float in a form it refuses to read. Both are fixed, with a regression test each.
+- **Recommendation:** Give each package a coverage-guided target in the `fuzz` step that checks a property: write then read gives the same value, the whole input against pieces of it, two implementations against each other, or a stated limit. Leave a package out only with a reason. Fix what the targets find, with the reduced input as a regression test.
+- **Acceptance:** Each listed package has a target that the `fuzz` step runs, or a stated reason for none. The targets for the CSV and JSON faults fail on 39a90681 and pass after the fixes. Two other targets find a fault put in on purpose. Each target runs 100,000 inputs in ReleaseSafe, or as many as fit in 5 minutes, without a finding.
+- **Fix with:** test-audit
 - **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending

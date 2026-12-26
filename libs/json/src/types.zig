@@ -122,6 +122,22 @@ fn writeEscaped(writer: *std.Io.Writer, text: []const u8) Error!void {
     try writer.writeByte('"');
 }
 
+/// Writes the shortest digits that read back as the same float, in XSH's form.
+/// A whole float keeps a fraction or an exponent: without one it would read back
+/// as an integer, or as an overflow outside `i64`.
+fn writeFloat(writer: *std.Io.Writer, value: f64) Error!void {
+    if (!std.math.isFinite(value)) return error.Overflow;
+    var buffer: [std.fmt.float.min_buffer_size]u8 = undefined;
+    const scientific = std.fmt.bufPrint(&buffer, "{e}", .{value}) catch unreachable;
+    const split = std.mem.indexOfScalar(u8, scientific, 'e').?;
+    const exponent = std.fmt.parseInt(i32, scientific[split + 1 ..], 10) catch unreachable;
+    if (exponent < -5 or exponent > 15) {
+        return writer.print("{s}e{s}{d}", .{ scientific[0..split], if (exponent > 0) "+" else "", exponent });
+    }
+    try writer.print("{d}", .{value});
+    if (@trunc(value) == value) try writer.writeAll(".0");
+}
+
 const Frame = struct {
     is_object: bool,
     first: bool = true,
@@ -198,7 +214,7 @@ pub const EventWriter = struct {
                     .null => try self.writer.writeAll("null"),
                     .boolean => |value| try self.writer.writeAll(if (value) "true" else "false"),
                     .integer => |value| try self.writer.print("{d}", .{value}),
-                    .float => |value| try self.writer.print("{d}", .{value}),
+                    .float => |value| try writeFloat(self.writer, value),
                     .string => |text| try writeEscaped(self.writer, text),
                     else => unreachable,
                 }

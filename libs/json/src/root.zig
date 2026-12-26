@@ -256,6 +256,36 @@ test "events render as compact and indented JSON" {
     , pretty.written());
 }
 
+test "a rendered float reads back as the same float" {
+    const cases = [_]struct { value: f64, text: []const u8 }{
+        .{ .value = 7.7e77, .text = "7.7e+77" },
+        .{ .value = -9.3e18, .text = "-9.3e+18" },
+        .{ .value = 1e16, .text = "1e+16" },
+        .{ .value = 8e5, .text = "800000.0" },
+        .{ .value = 1e15, .text = "1000000000000000.0" },
+        .{ .value = -0.0, .text = "-0.0" },
+        .{ .value = 0.1, .text = "0.1" },
+        .{ .value = 0.00001, .text = "0.00001" },
+        .{ .value = 0.000001, .text = "1e-6" },
+        .{ .value = 5e-324, .text = "5e-324" },
+        .{ .value = std.math.floatMax(f64), .text = "1.7976931348623157e+308" },
+    };
+    for (cases) |case| {
+        var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+        defer output.deinit();
+        try renderEvents(std.testing.allocator, &.{.{ .float = case.value }}, false, &output);
+        try std.testing.expectEqualStrings(case.text, output.written());
+        var events = try eventsFor(output.written(), .{ .preserve_floats = true });
+        defer events.deinit();
+        try std.testing.expectEqual(@as(u64, @bitCast(case.value)), @as(u64, @bitCast(events.items.items[0].float)));
+    }
+    for ([_]f64{ std.math.inf(f64), -std.math.inf(f64), std.math.nan(f64) }) |value| {
+        var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+        defer output.deinit();
+        try std.testing.expectError(error.Overflow, renderEvents(std.testing.allocator, &.{.{ .float = value }}, false, &output));
+    }
+}
+
 test "a malformed later JSON Lines record fails after earlier records arrive" {
     const source = "\n1\nbad\n2\n";
     var lines = Lines.init(std.testing.allocator, source, .{});
