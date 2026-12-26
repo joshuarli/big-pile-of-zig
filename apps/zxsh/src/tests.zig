@@ -27399,13 +27399,20 @@ test "a stop signal ends what a command left in the background" {
     };
 }
 
-/// Whether the process is gone, or waits only for init to reap it, within two seconds.
+/// Whether the process is gone within two seconds, or is a zombie, which a container
+/// without a reaper keeps.
 fn endsSoon(arena: std.mem.Allocator, pid: std.posix.pid_t) !bool {
-    const path = try std.fmt.allocPrint(arena, "/proc/{d}/stat", .{pid});
+    const path = try std.fmt.allocPrintSentinel(arena, "/proc/{d}/stat", .{pid}, 0);
     for (0..200) |_| {
-        const text = std.Io.Dir.cwd().readFileAlloc(testing.io, path, arena, .limited(4096)) catch return true;
-        // Nothing is read of a process that ends meanwhile.
-        const after_name = std.mem.lastIndexOfScalar(u8, text, ')') orelse return true;
+        // `readFileAlloc` goes by the file's size, which is 0 here.
+        const fd = std.c.open(path, .{ .ACCMODE = .RDONLY });
+        if (fd < 0) return true;
+        defer _ = std.c.close(fd);
+        var buffer: [1024]u8 = undefined;
+        const count = std.c.read(fd, &buffer, buffer.len);
+        if (count < 0) return true;
+        const text = buffer[0..@intCast(count)];
+        const after_name = std.mem.lastIndexOfScalar(u8, text, ')') orelse return error.TestUnexpectedResult;
         if (text[after_name + 2] == 'Z') return true;
         try testing.io.sleep(.fromMilliseconds(10), .awake);
     }
@@ -28599,9 +28606,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
         errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
         try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
         const pid = try std.fmt.parseInt(std.posix.pid_t, std.mem.trim(u8, try tmp.dir.readFileAlloc(testing.io, "pid", arena, .limited(32)), "\n"), 10);
-        const stat = std.Io.Dir.cwd().readFileAlloc(testing.io, try std.fmt.allocPrint(arena, "/proc/{d}/stat", .{pid}), arena, .limited(4096)) catch "";
-        // A container without a reaper keeps the killed process as a zombie.
-        try testing.expect(stat.len == 0 or std.mem.indexOf(u8, stat, ") Z ") != null);
+        try testing.expect(try endsSoon(arena, pid));
         try tmp.dir.deleteFile(testing.io, "pid");
     }
     try expectFirstCode(arena, "let r = try { [1, 2] |> par-map(jobs: 2) { |n| within 50ms { time.sleep(1s) }?; n } |> collect() }\n", "zxsh.unsupported");
