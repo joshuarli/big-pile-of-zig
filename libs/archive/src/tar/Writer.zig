@@ -180,7 +180,10 @@ const Draft = struct {
                     d.record(num.key, d.digits[i][0..std.fmt.printInt(&d.digits[i], num.value, 10, .lower, .{})]);
                     header.putOctal(num.field.slot(&d.b), 0);
                 },
-                .gnu => header.putBase256(num.field.slot(&d.b), std.math.cast(i64, num.value) orelse return error.Unrepresentable),
+                .gnu => {
+                    if (!header.fitsBase256(num.field.len, num.value)) return error.Unrepresentable;
+                    header.putBase256(num.field.slot(&d.b), @intCast(num.value));
+                },
             }
         }
         header.putOctal(header.mode.slot(&d.b), (e.mode orelse defaultMode(e.kind)) & 0o7777);
