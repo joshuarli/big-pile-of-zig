@@ -10145,6 +10145,7 @@ const Checker = struct {
                     ty;
                 self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(operand)) try self.solver.substitute(operand, &.{}, &.{}) else operand;
             }
+            if (a.op == .set and self.facts.table.desc(ty) == .map and (unparen(a.value).kind == .map or unparen(a.value).kind == .map_collect)) self.list_expected = ty;
             if (a.op == .set or a.op == .add) self.expectSum(a.value, ty);
             const kind = unparen(a.value).kind;
             if (a.op == .set and self.setContext(ty) != null and (setFromEmptyList(a.value) or setConstructor(a.value) == .empty)) expected = ty;
@@ -27099,7 +27100,9 @@ const Checker = struct {
                 if (view.isList(rhs) or collection == .set) {
                     const item = if (collection == .set) collection.set else view.item(rhs);
                     if (lhs == .any and view.isList(rhs)) return .bool;
-                    const fits = view.setMembershipFits(try self.pathLiteralAs(b.lhs, lhs, item), item);
+                    // A path that cannot be relative is only not in there, as with `==`.
+                    const sought = try self.pathLiteralAs(b.lhs, lhs, if (item == .rel_path and view.isList(rhs)) .path else item);
+                    const fits = view.setMembershipFits(sought, item) or (item == .rel_path and sought == .path and view.isList(rhs));
                     if (!fits) try self.mismatch(lhs_span, item, lhs);
                     return .bool;
                 }
