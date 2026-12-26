@@ -1003,7 +1003,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         .recovery_end => {},
         .resource_enter => {
             const ty = s.typeOf(inst.a) orelse return "bad resource entry";
-            if (pure or inst.span == ir.none or (ty != .sqlite_db and ty != .ssh_session and ty != .fs_root and ty != .fs_lock and ty != .tcp_listener and ty != .tcp_connection and ty != .udp_socket)) return "bad resource entry";
+            if (pure or inst.span == ir.none or (ty != .sqlite_db and ty != .ssh_session and ty != .fs_root and ty != .fs_lock and ty != .fs_file and ty != .tcp_listener and ty != .tcp_connection and ty != .udp_socket)) return "bad resource entry";
         },
         .env_enter, .env_set => {
             const value = s.typeOf(inst.a) orelse return "bad environment scope";
@@ -2043,8 +2043,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
                 (flags.propagates and (inst.op == .run or inst.d != @intFromEnum(ir.RunForm.status))) or
                 (flags.tried and inst.op == .run_capture and inst.d != @intFromEnum(ir.RunForm.status))) return "bad run flags";
-            if (flags.duplication == .invalid or (flags.duplication != .none and
-                (flags.stdin != .none or flags.stdout != .none or flags.stderr != .none))) return "bad run descriptor duplication";
+            if (flags.duplication == .invalid or (flags.duplication == .stdin_from_stdin and flags.stdin != .none) or
+                (flags.duplication == .stdout_from_stderr and flags.stdout != .none)) return "bad run descriptor duplication";
             if (inst.op == .run_capture) {
                 const form = std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad run_capture form";
                 const result = s.table().desc(s.typeOf(inst.a) orelse return "bad run_capture result");
@@ -2369,7 +2369,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         .process_command => {
             const args = operands(p, inst.b) orelse return "bad process plan operands";
             if (!s.is(inst.a, .command) or args.len != ir.process_command_operands or inst.span == ir.none) return "bad process plan";
-            if (!s.table().isArgvWord(s.typeOf(args[0]) orelse return "bad process plan arguments")) return "bad process plan arguments";
+            const target = s.typeOf(args[0]) orelse return "bad process plan arguments";
+            if (target != .rel_path and !s.table().isArgvWord(target)) return "bad process plan arguments";
             if (args[4] != ir.none and !s.is(args[4], .bytes) and !s.is(args[4], .path)) return "bad process plan arguments";
             const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool }, .{ 16, .bool } };
             for (optional) |entry| if (args[entry[0]] != ir.none and !s.is(args[entry[0]], entry[1])) return "bad process plan arguments";
@@ -2439,13 +2440,14 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             if (pure) return "a pure function calls a process operation";
             const args = operands(p, inst.b) orelse return "process operands out of bounds";
             const call = std.enums.fromInt(ir.ProcessCall, inst.c) orelse return "bad process call";
-            if (call == .pid or call == .command or call == .argv or call == .detached) {
+            if (call == .pid or call == .command or call == .argv or call == .detached or call == .group_id) {
                 if (args.len != 1 or !s.is(args[0], .process_handle)) return "bad process handle field";
                 const valid = switch (call) {
                     .pid => s.is(inst.a, .int),
                     .command => s.is(inst.a, .str),
                     .argv => s.list(inst.a) and s.item(inst.a) == .str,
                     .detached => s.is(inst.a, .bool),
+                    .group_id => if (s.typeOf(inst.a)) |ty| s.table().isOptional(ty) and s.table().present(ty) == .int else false,
                     else => unreachable,
                 };
                 if (!valid) return "bad process handle field result";
@@ -2463,7 +2465,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const signal_given = inst.d != ir.none and inst.d & ir.process_signal_given != 0;
             const grace_given = inst.d != ir.none and inst.d & ir.process_grace_given != 0;
             const valid = switch (call) {
-                .pid, .command, .argv, .detached => unreachable,
+                .pid, .command, .argv, .detached, .group_id => unreachable,
                 .cancel => args.len == 1 + @as(usize, @intFromBool(signal_given)) + @intFromBool(grace_given) and s.is(args[0], .process_handle) and
                     (!signal_given or s.is(args[1], .str)) and (!grace_given or s.is(args[args.len - 1], .duration)) and item == .unit,
                 .kill, .kill_group => args.len == 1 + @as(usize, @intFromBool(signal_given)) and s.is(args[0], .int) and (!signal_given or s.is(args[1], .str)) and item == .unit,
@@ -2488,7 +2490,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const result = s.typeOf(inst.a) orelse return "bad process result";
             if (pure or !s.is(inst.b, .command) or !s.table().isProcessResult(result) or
                 s.table().desc(result).typed_result.item != .process_status or inst.span == ir.none or
-                inst.c != 0 or inst.d != ir.none) return "bad process operation";
+                (inst.c != ir.none and !s.is(inst.c, .int)) or inst.d != ir.none) return "bad process operation";
         },
         .process_exit_code => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad process result");
@@ -3036,7 +3038,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .path_mkdir => blk: {
+        .process_run, .path_mkdir => blk: {
             buffer[0] = inst.b;
             if (inst.c == ir.none) break :blk buffer[0..1];
             buffer[1] = inst.c;
@@ -3060,7 +3062,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .enum_field, .enum_is, .map_collect, .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .failure_kind, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .random_bytes, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_run, .process_exit_code, .time_millis, .retry_pause, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_pad, .str_upper, .str_lower, .path_parent, .path_dirname, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_stream, .path_exists, .path_is_dir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .field_get_result, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
+        .enum_field, .enum_is, .map_collect, .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .failure_kind, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .random_bytes, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_exit_code, .time_millis, .retry_pause, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_pad, .str_upper, .str_lower, .path_parent, .path_dirname, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_stream, .path_exists, .path_is_dir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .field_get_result, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },

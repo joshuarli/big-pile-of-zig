@@ -35,6 +35,11 @@ pub const fatal_propagation: u32 = 3;
 /// Operand order follows process.command_argv, including trailing same_group
 /// and env_clear. An omitted option is encoded as none.
 pub const process_command_operands = 17;
+/// The item after them in a plan from `process.with_credentials`: a list of
+/// the uid, the gid and the supplementary groups.
+pub const process_command_credentials = process_command_operands;
+/// The item after that in a plan from `FsRoot.command`: the open executable.
+pub const process_command_executable = process_command_credentials + 1;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 
@@ -670,7 +675,7 @@ pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes
 /// comprehension also one whose pull failed, a pipeline stage any.
 pub const StreamReader = enum(u32) { loop, delegate, collect, comprehension, stage };
 
-pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, wait, wait_any, wait_ready, command, argv, detached };
+pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, wait, wait_any, wait_ready, command, argv, detached, group_id };
 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;

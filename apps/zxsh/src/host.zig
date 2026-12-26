@@ -17,6 +17,17 @@ pub const Call = enum(u32) {
     fs_stat,
     fs_lock,
     fs_unlock,
+    fs_open_file,
+    fs_set_range,
+    fs_range_blocked,
+    file_close,
+    file_read_at,
+    file_write_at,
+    file_size,
+    file_identity,
+    file_resize,
+    file_sync,
+    file_sync_data,
     fs_rewrite_locked,
     fs_tempdir,
     root_close,
@@ -134,6 +145,8 @@ pub const Call = enum(u32) {
     unix_exec,
     unix_poll_fds,
     unix_connect_stream,
+    unix_listen_stream,
+    unix_accept_stream,
     unix_signal_setup,
     unix_take_signals,
     unix_notify_close,
@@ -190,6 +203,15 @@ pub const Call = enum(u32) {
     path_with_ext,
     fs_files,
     fs_walk,
+    fs_discover,
+    fs_scan,
+    fs_remove_scanned,
+    tree_nodes,
+    tree_children,
+    tree_ancestors,
+    tree_removal,
+    tree_summary,
+    fs_tree_is_stale,
     fs_dirs,
     fs_lock_identity,
     fs_install_as,
@@ -471,6 +493,15 @@ pub const Call = enum(u32) {
     process_set_group_id,
     process_session_id,
     process_new_session,
+    process_with_credentials,
+    fs_root_command,
+    process_spawn_duplex,
+    duplex_write_stdin,
+    duplex_close_stdin,
+    duplex_read_stdout,
+    duplex_read_stderr,
+    duplex_read_stdout_line,
+    process_capture,
     process_spawn,
     process_priority,
     process_set_priority,
@@ -646,6 +677,9 @@ pub const Arg = enum {
     process_status,
     fs_root,
     fs_lock,
+    fs_file,
+    process_handle,
+    fs_tree,
     text_or_bytes,
     storage_data,
     confinement_list,
@@ -658,6 +692,7 @@ pub const Arg = enum {
     archive_source,
     byte_stream,
     fs_durability,
+    fs_range_mode,
     net_shutdown,
     archive_format,
     path_list,
@@ -690,6 +725,7 @@ pub const Arg = enum {
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
             .fs_durability => fs_durability,
+            .fs_range_mode => fs_range_mode,
             .net_shutdown => net_shutdown,
             .archive_format => archive_format,
             .archive_compression => archive_compression,
@@ -715,6 +751,9 @@ pub const Arg = enum {
             .command => .command,
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
+            .fs_file => .fs_file,
+            .process_handle => .process_handle,
+            .fs_tree => .fs_tree,
             .process_status => .process_status,
             .duration => .duration,
             .ssh_session => .ssh_session,
@@ -723,7 +762,7 @@ pub const Arg = enum {
             .tcp_listener => .tcp_listener,
             .tcp_connection => .tcp_connection,
             .udp_socket => .udp_socket,
-            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .byte_stream, .fs_durability, .net_shutdown, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
+            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .byte_stream, .fs_durability, .fs_range_mode, .net_shutdown, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
             .uint => .uint,
             .digest => .digest,
             .json_value => .any,
@@ -743,6 +782,7 @@ pub const Arg = enum {
             .archive_compression => archive_codec.compressionType(table, arena),
             .archive_collision => archive_codec.collisionType(table, arena),
             .fs_durability => table.enumeration(arena, std.math.maxInt(u32), fs_durability.name, fs_durability.variants, null),
+            .fs_range_mode => table.enumeration(arena, std.math.maxInt(u32), fs_range_mode.name, fs_range_mode.variants, null),
             .net_shutdown => table.enumeration(arena, std.math.maxInt(u32), net_shutdown.name, net_shutdown.variants, null),
             .archive_format => archive_codec.formatType(table, arena),
             .archive_links => archive_extract.policyType(table, arena, archive_extract.Links),
@@ -791,11 +831,11 @@ pub const Arg = enum {
             },
             .poll_entries => desc == .list and matchesShape(&poll_fields, view, desc.list),
             .optional_duration => ty == .null or view.present(ty) == .duration,
-            .optional_int => ty == .null or view.present(ty) == .int,
+            .optional_int => ty == .null or view.present(ty) == .int or view.present(ty) == .uint,
             .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
             .uint => ty == .uint or ty == .int,
             .int => ty == .int or ty == .uint,
-            .fs_durability, .net_shutdown, .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => {
+            .fs_durability, .fs_range_mode, .net_shutdown, .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => {
                 const expected = arg.enumeration().?;
                 return types.matchesHostEnum(desc, expected.name, expected.variants);
             },
@@ -837,6 +877,8 @@ pub const Enumeration = struct { name: []const u8, variants: []const []const u8 
 
 pub const Durability = enum { Barrier, Full };
 pub const fs_durability: Enumeration = .{ .name = "fs.Durability", .variants = std.meta.fieldNames(Durability) };
+pub const RangeMode = enum { Shared, Exclusive, Unlocked };
+pub const fs_range_mode: Enumeration = .{ .name = "fs.RangeMode", .variants = std.meta.fieldNames(RangeMode) };
 pub const net_shutdown: Enumeration = .{ .name = "net.Shutdown", .variants = std.meta.fieldNames(host_net.Shutdown) };
 pub const archive_format: Enumeration = .{ .name = archive_codec.format_name, .variants = &archive_codec.format_variants };
 pub const archive_compression: Enumeration = .{ .name = archive_codec.compression_name, .variants = std.meta.fieldNames(archive_codec.Compression) };
@@ -848,7 +890,7 @@ pub const archive_ownership: Enumeration = .{ .name = archive_extract.ownership_
 
 /// The enum a type annotation `module.Name` names.
 pub fn namedEnumeration(module: []const u8, name: []const u8) ?Enumeration {
-    for ([_]Enumeration{ fs_durability, net_shutdown, archive_format, archive_compression, archive_collision, archive_links, archive_special, archive_modes, archive_ownership }) |candidate| {
+    for ([_]Enumeration{ fs_durability, fs_range_mode, net_shutdown, archive_format, archive_compression, archive_collision, archive_links, archive_special, archive_modes, archive_ownership }) |candidate| {
         const dot = std.mem.indexOfScalar(u8, candidate.name, '.').?;
         if (std.mem.eql(u8, candidate.name[0..dot], module) and std.mem.eql(u8, candidate.name[dot + 1 ..], name)) return candidate;
     }
@@ -865,7 +907,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, byte_stream, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, udp_socket, udp_received, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_list, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, syntax_snapshot, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, command, measured_command, process_captured, process_handle, optional_bytes, str_list, bytes_list, byte_stream, fs_root, fs_lock, fs_file, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, found_entries, fs_tree, tree_nodes, tree_removal, tree_summary, tree_removed, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, udp_socket, udp_received, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_list, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, syntax_snapshot, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -874,6 +916,9 @@ pub const Owner = enum {
     path_type,
     path_method,
     root_method,
+    file_method,
+    tree_method,
+    process_handle_method,
     regex_method,
     bytes_method,
     float_method,
@@ -890,6 +935,9 @@ pub const Owner = enum {
             .module, .path_type => null,
             .path_method => .path,
             .root_method => .fs_root,
+            .file_method => .fs_file,
+            .tree_method => .fs_tree,
+            .process_handle_method => .process_handle,
             .regex_method => .regex,
             .bytes_method => .bytes,
             .float_method => .float,
@@ -995,10 +1043,47 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "path", .arg = .path },
         .{ .name = "shared", .arg = .bool, .optional = true },
         .{ .name = "nonblocking", .arg = .bool, .optional = true },
+        .{ .name = "mode", .arg = .int, .optional = true },
     } },
     .fs_unlock = .{ .owner = .module, .module = "fs", .name = "unlock", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "lock", .arg = .fs_lock },
     } },
+    .fs_open_file = .{ .owner = .module, .module = "fs", .name = "open_file", .output = .fs_file, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "writable", .arg = .bool, .optional = true },
+        .{ .name = "create", .arg = .bool, .optional = true },
+        .{ .name = "exclusive", .arg = .bool, .optional = true },
+    } },
+    .fs_set_range = .{ .owner = .module, .module = "fs", .name = "set_range", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "file", .arg = .fs_file },
+        .{ .name = "offset", .arg = .uint },
+        .{ .name = "length", .arg = .uint },
+        .{ .name = "mode", .arg = .fs_range_mode },
+    } },
+    .fs_range_blocked = .{ .owner = .module, .module = "fs", .name = "range_blocked", .output = .bool, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "file", .arg = .fs_file },
+        .{ .name = "offset", .arg = .uint },
+        .{ .name = "length", .arg = .uint },
+        .{ .name = "mode", .arg = .fs_range_mode },
+    } },
+    .file_close = .{ .owner = .file_method, .module = "FsFile", .name = "close", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
+    .file_read_at = .{ .owner = .file_method, .module = "FsFile", .name = "read_at", .output = .bytes, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "offset", .arg = .uint },
+        .{ .name = "length", .arg = .uint },
+    } },
+    .file_write_at = .{ .owner = .file_method, .module = "FsFile", .name = "write_at", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "offset", .arg = .uint },
+        .{ .name = "data", .arg = .text_or_bytes },
+    } },
+    .file_size = .{ .owner = .file_method, .module = "FsFile", .name = "size", .output = .int, .effects = fs, .worker_supported = true, .params = &.{} },
+    .file_identity = .{ .owner = .file_method, .module = "FsFile", .name = "identity", .output = .file_identity, .effects = fs, .worker_supported = true, .params = &.{} },
+    .file_resize = .{ .owner = .file_method, .module = "FsFile", .name = "resize", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "size", .arg = .uint },
+    } },
+    .file_sync = .{ .owner = .file_method, .module = "FsFile", .name = "sync", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "durability", .arg = .fs_durability, .optional = true },
+    } },
+    .file_sync_data = .{ .owner = .file_method, .module = "FsFile", .name = "sync_data", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
     .fs_lock_identity = .{ .owner = .module, .module = "fs", .name = "lock_identity", .output = .file_identity, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "lock", .arg = .fs_lock }} },
     .fs_rewrite_locked = .{ .owner = .module, .module = "fs", .name = "rewrite_locked", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "lock", .arg = .fs_lock },
@@ -1342,28 +1427,28 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .float_sin = .{ .owner = .float_method, .module = "Float", .name = "sin", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .float_cos = .{ .owner = .float_method, .module = "Float", .name = "cos", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .float_tan = .{ .owner = .float_method, .module = "Float", .name = "tan", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
-    .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .params = &.{
+    .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "write", .arg = .bool, .optional = true },
         .{ .name = "nonblock", .arg = .bool, .optional = true },
         .{ .name = "flags", .arg = .str_list, .optional = true },
     } },
-    .unix_close_fd = .{ .owner = .module, .module = "unix", .name = "close_fd", .output = .unit, .effects = process, .params = &.{
+    .unix_close_fd = .{ .owner = .module, .module = "unix", .name = "close_fd", .output = .unit, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
     } },
-    .unix_read_fd = .{ .owner = .module, .module = "unix", .name = "read_fd", .output = .bytes, .effects = descriptor_io, .params = &.{
+    .unix_read_fd = .{ .owner = .module, .module = "unix", .name = "read_fd", .output = .bytes, .effects = descriptor_io, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "max_bytes", .arg = .int },
     } },
-    .unix_write_fd = .{ .owner = .module, .module = "unix", .name = "write_fd", .output = .int, .effects = descriptor_io, .params = &.{
+    .unix_write_fd = .{ .owner = .module, .module = "unix", .name = "write_fd", .output = .int, .effects = descriptor_io, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "data", .arg = .bytes },
     } },
-    .unix_write_all_fd = .{ .owner = .module, .module = "unix", .name = "write_all_fd", .output = .unit, .effects = descriptor_io, .params = &.{
+    .unix_write_all_fd = .{ .owner = .module, .module = "unix", .name = "write_all_fd", .output = .unit, .effects = descriptor_io, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "data", .arg = .bytes },
     } },
-    .unix_seek_fd = .{ .owner = .module, .module = "unix", .name = "seek_fd", .output = .int, .effects = process, .params = &.{
+    .unix_seek_fd = .{ .owner = .module, .module = "unix", .name = "seek_fd", .output = .int, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "offset", .arg = .int },
         .{ .name = "whence", .arg = .str, .optional = true },
@@ -1723,6 +1808,8 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "data", .arg = .bytes },
         .{ .name = "address", .arg = .optional_socket_address, .optional = true },
         .{ .name = "flags", .arg = .int, .optional = true },
+        .{ .name = "rights", .arg = .int_list, .optional = true },
+        .{ .name = "credentials", .arg = .bool, .optional = true },
     } },
     .linux_shutdown = .{ .owner = .module, .module = "linux", .name = "shutdown", .output = .unit, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "how", .arg = .int } } },
     .linux_getsockname = .{ .owner = .module, .module = "linux", .name = "getsockname", .output = .linux_socket_address, .effects = process, .params = &.{.{ .name = "fd", .arg = .int }} },
@@ -1748,13 +1835,20 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "drop_groups", .arg = .bool, .optional = true },
     } },
     .unix_exec = .{ .owner = .module, .module = "unix", .name = "exec", .output = .unit, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },
-    .unix_poll_fds = .{ .owner = .module, .module = "unix", .name = "poll_fds", .output = .poll_entries, .effects = descriptor_io, .params = &.{.{ .name = "entries", .arg = .poll_entries }, .{ .name = "timeout", .arg = .optional_duration, .optional = true }} },
+    .unix_poll_fds = .{ .owner = .module, .module = "unix", .name = "poll_fds", .output = .poll_entries, .effects = descriptor_io, .worker_supported = true, .params = &.{.{ .name = "entries", .arg = .poll_entries }, .{ .name = "timeout", .arg = .optional_duration, .optional = true }} },
+    .unix_listen_stream = .{ .owner = .module, .module = "unix", .name = "listen_stream", .output = .int, .effects = descriptor_io, .params = &.{.{ .name = "path", .arg = .path }} },
+    .unix_accept_stream = .{ .owner = .module, .module = "unix", .name = "accept_stream", .output = .int, .effects = descriptor_io, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "timeout", .arg = .duration } } },
     .unix_connect_stream = .{ .owner = .module, .module = "unix", .name = "connect_stream", .output = .int, .effects = descriptor_io, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "timeout", .arg = .duration } } },
     .unix_signal_setup = .{ .owner = .module, .module = "unix", .name = "signal_setup", .output = .unit, .effects = process, .params = &.{.{ .name = "signals", .arg = .str_list }} },
     .unix_take_signals = .{ .owner = .module, .module = "unix", .name = "take_signals", .output = .str_list, .effects = process, .params = &.{} },
     .unix_notify_close = .{ .owner = .module, .module = "unix", .name = "notify_close", .output = .unit, .effects = process, .params = &.{.{ .name = "fd", .arg = .int }} },
     .unix_spawn_process_group = .{ .owner = .module, .module = "unix", .name = "spawn_process_group", .output = .unix_child, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "notify", .arg = .bool, .optional = true }, .{ .name = "new_session", .arg = .bool, .optional = true }} },
-    .unix_spawn_process_group_log = .{ .owner = .module, .module = "unix", .name = "spawn_process_group_log", .output = .unix_child, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "log", .arg = .path }, .{ .name = "notify", .arg = .bool, .optional = true }} },
+    .unix_spawn_process_group_log = .{ .owner = .module, .module = "unix", .name = "spawn_process_group_log", .output = .unix_child, .effects = process, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "log", .arg = .path },
+        .{ .name = "notify", .arg = .bool, .optional = true },
+        .{ .name = "stderr", .arg = .optional_path, .optional = true },
+    } },
     .unix_spawn_logged_process_group = .{ .owner = .module, .module = "unix", .name = "spawn_logged_process_group", .output = .unix_logged, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "logger", .arg = .command }} },
     .unix_kill_process_group = .{ .owner = .module, .module = "unix", .name = "kill_process_group", .output = .unit, .effects = process, .params = &.{.{ .name = "pid", .arg = .int }, .{ .name = "signal", .arg = .str }} },
     .unix_reap_child_events = .{ .owner = .module, .module = "unix", .name = "reap_child_events", .output = .unix_child_events, .effects = process, .params = &.{} },
@@ -1786,7 +1880,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "source", .arg = .int },
         .{ .name = "target", .arg = .int },
     } },
-    .unix_poll_fd = .{ .owner = .module, .module = "unix", .name = "poll_fd", .output = .str_list, .effects = process, .params = &.{
+    .unix_poll_fd = .{ .owner = .module, .module = "unix", .name = "poll_fd", .output = .str_list, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "events", .arg = .str_list },
         .{ .name = "timeout_ms", .arg = .int, .optional = true },
@@ -1992,7 +2086,44 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .process_session_id = .{ .owner = .module, .module = "process", .name = "session_id", .output = .int, .effects = process, .worker_supported = true, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_new_session = .{ .owner = .module, .module = "process", .name = "new_session", .output = .int, .effects = process, .params = &.{} },
-    .process_spawn = .{ .owner = .module, .module = "process", .name = "spawn", .output = .process_spawned, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },
+    .process_capture = .{ .owner = .module, .module = "process", .name = "capture", .output = .process_captured, .failure = .process, .effects = process, .worker_supported = true, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "max_output", .arg = .int, .optional = true },
+        .{ .name = "address_space", .arg = .optional_int, .optional = true },
+    } },
+    .process_spawn_duplex = .{ .owner = .module, .module = "process", .name = "spawn_duplex", .output = .process_handle, .failure = .process, .effects = process, .worker_supported = true, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "lifetime", .arg = .duration },
+    } },
+    .duplex_write_stdin = .{ .owner = .process_handle_method, .module = "ProcessHandle", .name = "write_stdin", .output = .int, .failure = .process, .effects = process, .worker_supported = true, .params = &.{
+        .{ .name = "bytes", .arg = .bytes },
+        .{ .name = "timeout", .arg = .duration, .optional = true },
+    } },
+    .duplex_close_stdin = .{ .owner = .process_handle_method, .module = "ProcessHandle", .name = "close_stdin", .output = .unit, .failure = .process, .effects = process, .worker_supported = true, .params = &.{} },
+    .duplex_read_stdout = .{ .owner = .process_handle_method, .module = "ProcessHandle", .name = "read_stdout", .output = .optional_bytes, .failure = .process, .effects = process, .worker_supported = true, .params = &.{
+        .{ .name = "max_bytes", .arg = .int },
+        .{ .name = "timeout", .arg = .duration, .optional = true },
+    } },
+    .duplex_read_stderr = .{ .owner = .process_handle_method, .module = "ProcessHandle", .name = "read_stderr", .output = .optional_bytes, .failure = .process, .effects = process, .worker_supported = true, .params = &.{
+        .{ .name = "max_bytes", .arg = .int },
+        .{ .name = "timeout", .arg = .duration, .optional = true },
+    } },
+    .duplex_read_stdout_line = .{ .owner = .process_handle_method, .module = "ProcessHandle", .name = "read_stdout_line", .output = .optional_bytes, .failure = .process, .effects = process, .worker_supported = true, .params = &.{
+        .{ .name = "max_bytes", .arg = .int },
+        .{ .name = "timeout", .arg = .duration, .optional = true },
+    } },
+    // The plan is built first, as `process.command_argv` does it.
+    .fs_root_command = .{ .owner = .root_method, .module = "FsRoot", .name = "command", .output = .command, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "command", .arg = .command }} },
+    .process_with_credentials = .{ .owner = .module, .module = "process", .name = "with_credentials", .output = .command, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "uid", .arg = .int, .labeled = true },
+        .{ .name = "gid", .arg = .int, .labeled = true },
+        .{ .name = "groups", .arg = .int_list, .labeled = true },
+    } },
+    .process_spawn = .{ .owner = .module, .module = "process", .name = "spawn", .output = .process_spawned, .effects = process, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "umask", .arg = .int, .optional = true },
+    } },
     .process_set_priority = .{ .owner = .module, .module = "process", .name = "set_priority", .output = .unit, .effects = process, .params = &.{
         .{ .name = "pid", .arg = .int },
         .{ .name = "value", .arg = .int },
@@ -2094,6 +2225,36 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "qualifier", .arg = .str },
         .{ .name = "organization", .arg = .str },
         .{ .name = "application", .arg = .str },
+    } },
+    .fs_scan = .{ .owner = .module, .module = "fs", .name = "scan", .output = .fs_tree, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "exclude", .arg = .path_list, .optional = true },
+    } },
+    .fs_remove_scanned = .{ .owner = .module, .module = "fs", .name = "remove_scanned", .output = .tree_removed, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "tree", .arg = .fs_tree },
+        .{ .name = "nodes", .arg = .int_list },
+    } },
+    .tree_nodes = .{ .owner = .tree_method, .module = "FsTree", .name = "nodes", .output = .tree_nodes, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "ids", .arg = .int_list }} },
+    .tree_children = .{ .owner = .tree_method, .module = "FsTree", .name = "children", .output = .int_list, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "id", .arg = .int },
+        .{ .name = "by", .arg = .str },
+        .{ .name = "filter", .arg = .str, .optional = true },
+    } },
+    .tree_ancestors = .{ .owner = .tree_method, .module = "FsTree", .name = "ancestors", .output = .int_list, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "id", .arg = .int }} },
+    .tree_removal = .{ .owner = .tree_method, .module = "FsTree", .name = "removal", .output = .tree_removal, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "ids", .arg = .int_list }} },
+    .tree_summary = .{ .owner = .tree_method, .module = "FsTree", .name = "summary", .output = .tree_summary, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .fs_discover = .{ .owner = .module, .module = "fs", .name = "discover", .output = .found_entries, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "names", .arg = .str_list },
+        .{ .name = "skip", .arg = .str_list, .optional = true },
+        .{ .name = "keep", .arg = .str_list, .optional = true },
+        .{ .name = "one_file_system", .arg = .bool, .optional = true },
+    } },
+    .fs_tree_is_stale = .{ .owner = .module, .module = "fs", .name = "tree_is_stale", .output = .bool, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "before_ns", .arg = .int },
+        .{ .name = "uid", .arg = .int },
+        .{ .name = "without", .arg = .str_list, .optional = true },
     } },
     .fs_walk = .{ .owner = .module, .module = "fs", .name = "walk", .output = .directory_entries, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -3669,6 +3830,57 @@ pub const dns_host_fields = [_]ShapeField{
     .{ .name = "name", .item = .str },
 };
 
+/// An entry of an `FsTree`, with its fields in record order.
+const tree_node_fields = [_]ShapeField{
+    .{ .name = "allocated", .item = .int },
+    .{ .name = "apparent", .item = .int },
+    .{ .name = "descendants", .item = .int },
+    .{ .name = "error", .item = .str, .wrap = .optional },
+    .{ .name = "id", .item = .int },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "modified", .item = .int, .wrap = .optional },
+    .{ .name = "name", .item = .bytes },
+    .{ .name = "nlink", .item = .int },
+    .{ .name = "parent", .item = .int, .wrap = .optional },
+    .{ .name = "state", .item = .str },
+};
+
+const tree_removal_fields = [_]ShapeField{
+    .{ .name = "allocated", .item = .int },
+    .{ .name = "apparent", .item = .int },
+    .{ .name = "entries", .item = .int },
+    .{ .name = "skipped", .item = .int, .wrap = .list },
+};
+
+const tree_summary_fields = [_]ShapeField{
+    .{ .name = "aliases", .item = .int },
+    .{ .name = "entries", .item = .int },
+    .{ .name = "mounts", .item = .int },
+    .{ .name = "unread", .item = .int },
+};
+
+const tree_removed_fields = [_]ShapeField{
+    .{ .name = "failed", .item = .int },
+    .{ .name = "failure", .item = .str, .wrap = .optional },
+    .{ .name = "removed", .item = .int },
+    .{ .name = "skipped", .item = .int },
+    .{ .name = "tree", .item = .fs_tree },
+};
+
+/// An entry that `fs.discover` found, with its fields in record order.
+const found_entry_fields = [_]ShapeField{
+    .{ .name = "error", .item = .str, .wrap = .optional },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "path", .item = .path },
+};
+
+/// `process.capture`'s record, with its fields in record order.
+pub const process_captured_fields = [_]ShapeField{
+    .{ .name = "status", .item = .process_status },
+    .{ .name = "stderr", .item = .bytes },
+    .{ .name = "stdout", .item = .bytes },
+};
+
 /// `MeasuredCommand`, with its fields in record order.
 pub const measured_command_fields = [_]ShapeField{
     .{ .name = "duration_ms", .item = .int },
@@ -4110,7 +4322,13 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .fs_tree, .process_handle, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
+        .tree_nodes => table.list(arena, try shapeType(&tree_node_fields, table, arena)),
+        .tree_removal => shapeType(&tree_removal_fields, table, arena),
+        .tree_summary => shapeType(&tree_summary_fields, table, arena),
+        .tree_removed => shapeType(&tree_removed_fields, table, arena),
+        .found_entries => table.list(arena, try shapeType(&found_entry_fields, table, arena)),
+        .process_captured => shapeType(&process_captured_fields, table, arena),
         .measured_command => shapeType(&measured_command_fields, table, arena),
         .ssh_sessions => table.list(arena, try table.typedResult(arena, .ssh_session, try host_ssh.family(table, arena))),
         .ssh_info => shapeType(&ssh_info_fields, table, arena),
@@ -4155,6 +4373,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .optional_path => table.optional(arena, .path),
         .optional_str => table.optional(arena, .str),
         .optional_int => table.optional(arena, .int),
+        .optional_bytes => table.optional(arena, .bytes),
         .archive_entries => table.stream(arena, try archive_list.entryType(table, arena)),
         .net_response => host_http.responseType(table, arena, true),
         .net_transfer => host_http.responseType(table, arena, false),
@@ -4259,7 +4478,13 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .fs_root, .fs_lock, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .fs_tree, .process_handle, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        .tree_nodes => view.desc(ty) == .list and matchesShape(&tree_node_fields, view, view.desc(ty).list),
+        .tree_removal => matchesShape(&tree_removal_fields, view, ty),
+        .tree_summary => matchesShape(&tree_summary_fields, view, ty),
+        .tree_removed => matchesShape(&tree_removed_fields, view, ty),
+        .found_entries => view.desc(ty) == .list and matchesShape(&found_entry_fields, view, view.desc(ty).list),
+        .process_captured => matchesShape(&process_captured_fields, view, ty),
         .measured_command => matchesShape(&measured_command_fields, view, ty),
         .ssh_sessions => view.desc(ty) == .list and isSshResult(view, view.desc(ty).list),
         .ssh_info => matchesShape(&ssh_info_fields, view, ty),
@@ -4304,6 +4529,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .optional_path => view.isOptional(ty) and view.present(ty) == .path,
         .optional_str => view.isOptional(ty) and view.present(ty) == .str,
         .optional_int => view.isOptional(ty) and view.present(ty) == .int,
+        .optional_bytes => view.isOptional(ty) and view.present(ty) == .bytes,
         .archive_entries => view.desc(ty) == .stream and archive_list.matchesEntry(view, view.desc(ty).stream),
         .net_response => host_http.matchesResponse(view, ty, true),
         .net_transfer => host_http.matchesResponse(view, ty, false),

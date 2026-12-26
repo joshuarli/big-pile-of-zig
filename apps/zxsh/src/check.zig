@@ -278,6 +278,7 @@ pub const Builtin = enum {
     process_handle_command,
     process_handle_argv,
     process_handle_detached,
+    process_handle_group_id,
     process_handle_cancel,
     process_kill,
     process_kill_group,
@@ -371,6 +372,7 @@ pub const Builtin = enum {
     fs_root_read,
     fs_root_metadata,
     fs_root_readlink,
+    fs_root_command,
     sqlite_memory,
     sqlite_open,
     sqlite_close,
@@ -5910,7 +5912,7 @@ const Checker = struct {
     /// one with other field defaults, as pinned XSH's `keeps_schemas_of`
     /// refuses although the record types are the same.
     fn simpleType(name: []const u8) ?Type {
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "UdpSocket", .udp_socket }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "FsTree", .fs_tree }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "FsFile", .fs_file }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "UdpSocket", .udp_socket }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
         for (simple) |entry| if (std.mem.eql(u8, name, entry[0])) return entry[1];
         return null;
     }
@@ -7972,7 +7974,7 @@ const Checker = struct {
             const branch = tail.kind.@"if";
             const other = branch.otherwise orelse return false;
             if (other != .block) return false;
-            return (literalBlockTail(branch.then) and literalBlockTail(other.block)) or
+            return ((literalBlockTail(branch.then) or nameTail(branch.then)) and (literalBlockTail(other.block) or nameTail(other.block))) or
                 (endsInValue(branch.then) and endsInValue(other.block) and
                     (try self.hasNominalErrorTail(branch.then) or try self.hasNominalErrorTail(other.block) or
                         self.blockTailCompletes(info, branch.then) or self.blockTailCompletes(info, other.block)));
@@ -10696,13 +10698,13 @@ const Checker = struct {
         for (scope.bindings) |*binding| {
             const ty = try self.checkExpr(binding.value);
             switch (ty) {
-                .fs_root, .fs_lock => try self.requireEffect(.fs, stmt.span, "a `with` resource scope requires the `fs` effect"),
+                .fs_root, .fs_lock, .fs_file => try self.requireEffect(.fs, stmt.span, "a `with` resource scope requires the `fs` effect"),
                 .sqlite_db => {},
                 .ssh_session => try self.requireEffect(.fs, stmt.span, "`with` requires the `fs` effect"),
                 .tcp_listener, .tcp_connection, .udp_socket => try self.requireEffect(.net, stmt.span, "`with` requires the `net` effect"),
                 .poison => return .poison,
                 else => {
-                    const message = try self.diags.fmt("`with` without `else` binds a resource it releases when the block ends, and `{s}` is not one; the resource types are `FsRoot` and `FsLock` and `SshSession` and `SqliteDb`", .{try self.typeName(ty)});
+                    const message = try self.diags.fmt("`with` without `else` binds a resource it releases when the block ends, and `{s}` is not one; the resource types are `FsRoot` and `FsLock` and `FsFile` and `SshSession` and `SqliteDb` and `TcpListener` and `TcpConnection` and `UdpSocket` and `HttpStream` and `Http2Connection`", .{try self.typeName(ty)});
                     const item: Type = switch (self.facts.table.desc(ty)) {
                         .result => |success| success,
                         .typed_result => |result| result.item,
@@ -10714,7 +10716,7 @@ const Checker = struct {
                         .span = binding.value.span,
                         .label = message,
                         .note = switch (item) {
-                            .fs_root, .fs_lock, .sqlite_db, .ssh_session => "propagate the `Result` with `?` to bind its value",
+                            .fs_root, .fs_lock, .fs_file, .sqlite_db, .ssh_session, .tcp_listener, .tcp_connection, .udp_socket => "propagate the `Result` with `?` to bind its value",
                             else => "to group fallible bindings under one handler, write `with ... { ... } else { ... }`",
                         },
                     });
@@ -12993,6 +12995,18 @@ const Checker = struct {
                     if (!denied) try self.unsupported(dup.span, "this descriptor source");
                 }
             }
+            if (stdinRedirects(cmd.redirects) > 1) {
+                for (cmd.redirects) |redirect| if (redirect.stream == .stdin) try self.checkRunWord(redirect.target, .input);
+                for (cmd.redirects) |redirect| {
+                    if (redirect.stream != .stdin or redirect.target.parts.len != 1 or redirect.target.parts[0] != .value or
+                        self.facts.types[redirect.target.parts[0].value.id] != .bytes) continue;
+                    const message = "Bytes input cannot compete with another stdin source";
+                    try self.err("check.stdin-source", message, span, message);
+                    return;
+                }
+                try self.unsupported(span, "redirections and pipelines");
+                return;
+            }
             for (cmd.redirects) |redirect| {
                 if (propagation == .status) try self.checkRunFailure(redirect.span, "a status form's redirection requires the `error` effect", null);
                 const kind: RunWord = if (propagation == .pipeline_statement)
@@ -14457,7 +14471,7 @@ const Checker = struct {
         } else if (op == .set and target.kind == .index and self.isList(root_type) and self.facts.table.isOpen(target_ty)) {
             if (value_ty == .unit or value_ty == .null) return self.unsupported(value.span, "this inferred list item");
             try self.unifyTypes(target_ty, value_ty, value.span);
-        } else if (op == .add and self.isList(target_ty) and self.isList(value_ty) and (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty))) {
+        } else if ((op == .add or op == .set) and self.isList(target_ty) and self.isList(value_ty) and (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty))) {
             try self.unifyTypes(target_ty, value_ty, value.span);
         } else if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) {
             if (op != .set and op != .add) return self.unsupported(stmt.span, "a var store involving an inferred type");
@@ -15978,11 +15992,7 @@ const Checker = struct {
                     try self.facts.host_calls.put(self.arena, e.id, .path_ext);
                     return .str;
                 }
-                if (target == .fs_lock) {
-                    if (std.mem.eql(u8, f.name, "path")) return .path;
-                    if (std.mem.eql(u8, f.name, "shared")) return .bool;
-                    return self.unknownFixedField(e.span, "FsLock", f.name);
-                }
+                if (target == .fs_lock) return fsLockField(f.name) orelse self.unknownFixedField(e.span, "FsLock", f.name);
                 if (self.facts.table.isOpen(target) and !self.facts.table.view().isRecord(target)) {
                     if (try self.inferredPresence(f.target)) {
                         const scope = self.scoped_null_guard orelse return self.unsupportedTypeExpr(e, "a field access under an inferred null guard");
@@ -16607,6 +16617,7 @@ const Checker = struct {
                     if (try self.processHandleField(expression.id, field.name)) |ty| break :blk ty;
                     return self.unknownFixedField(expression.span, "ProcessHandle", field.name);
                 }
+                if (present == .fs_lock) break :blk fsLockField(field.name) orelse return self.unknownFixedField(expression.span, "FsLock", field.name);
                 if (propagates and view.desc(present) == .module_handle) {
                     const contract = view.desc(present).module_handle;
                     for (self.facts.dynamic_contracts.items[contract].values) |value| {
@@ -17365,7 +17376,7 @@ const Checker = struct {
         if (pipeline.stage.stopOn() != null) if (pipeline.named_callback) |callback| {
             const target = self.callableAliasTarget(callback) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
             const decl = self.facts.funcs[target].decl;
-            if (decl.kind != .pure or decl.params.len != 1 or try self.declarationSignature(target) == null)
+            if ((decl.kind != .pure and decl.kind != .proc) or decl.params.len != 1 or try self.declarationSignature(target) == null)
                 return self.unsupportedTypeExpr(expression, "the `|>` operator");
         };
         const statements = pipeline.body.stmts;
@@ -18009,6 +18020,7 @@ const Checker = struct {
         return switch (expected) {
             .process_status => "`Status` is a runtime-only type and cannot be constructed with a record literal; obtain it from `process.run`, `run.status`, or similar",
             .fs_root => "`FsRoot` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from a filesystem root factory",
+            .fs_file => "`FsFile` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `fs.open_file`",
             .sqlite_db => "`SqliteDb` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `sqlite.open` or `sqlite.memory`",
             .ssh_session => "`SshSession` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `ssh.connect`",
             .tcp_listener, .tcp_connection => "TCP handles cannot be constructed with a record literal",
@@ -19720,9 +19732,12 @@ const Checker = struct {
             if (pathHostMethod(receiver, m)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .digest) return self.digestMethod(e, m);
+            if (receiver == .fs_file) return self.fileMethod(e, m);
+            if (receiver == .fs_tree) return self.treeMethod(e, m);
             if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .str) if (host.find(.str_method, "Str", m.name)) |call| return self.strHostCall(e, m, call);
             if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
+            if (receiver == .process_handle) if (host.find(.process_handle_method, "ProcessHandle", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
             if (receiver == .path and std.mem.eql(u8, m.name, "mkdir") and m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "parents")) return self.pathMkdirType(e, m);
             if (receiver == .path and (std.mem.eql(u8, m.name, "exists") or std.mem.eql(u8, m.name, "is_dir")) and m.args.len == 0) {
@@ -20313,6 +20328,9 @@ const Checker = struct {
             }
         }
         if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
+        if (receiver == .process_handle) if (host.find(.process_handle_method, "ProcessHandle", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        if (receiver == .fs_file) return self.fileMethod(e, m);
+        if (receiver == .fs_tree) return self.treeMethod(e, m);
         if (receiver == .process_status) if (host.find(.status_method, "ProcessStatus", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (tcpMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .net_job) {
@@ -21866,6 +21884,11 @@ const Checker = struct {
         return self.facts.table.result(self.arena, .unit);
     }
 
+    fn fsLockField(name: []const u8) ?Type {
+        if (std.mem.eql(u8, name, "path")) return .path;
+        return if (std.mem.eql(u8, name, "shared")) .bool else null;
+    }
+
     fn processHandleField(self: *Checker, id: u32, name: []const u8) error{OutOfMemory}!?Type {
         if (std.mem.eql(u8, name, "pid")) {
             self.facts.builtins[id] = .process_handle_pid;
@@ -21883,6 +21906,11 @@ const Checker = struct {
         if (std.mem.eql(u8, name, "detached")) {
             self.facts.builtins[id] = .process_handle_detached;
             return .bool;
+        }
+        if (std.mem.eql(u8, name, "group_id")) {
+            self.facts.builtins[id] = .process_handle_group_id;
+            const group = try self.facts.table.optional(self.arena, .int);
+            return group;
         }
         return null;
     }
@@ -21942,6 +21970,18 @@ const Checker = struct {
             try self.splice_checked.put(self.arena, source.id, try self.checkExprExpected(source, cursor));
         }
         return cursor;
+    }
+
+    fn treeMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        if (host.find(.tree_method, "FsTree", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on FsTree", .{m.name}), e.span, try self.diags.fmt("`{s}` is not defined for FsTree", .{m.name}));
+        return .poison;
+    }
+
+    fn fileMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        if (host.find(.file_method, "FsFile", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on FsFile", .{m.name}), e.span, try self.diags.fmt("`{s}` is not defined for FsFile", .{m.name}));
+        return .poison;
     }
 
     fn digestMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
@@ -22493,10 +22533,13 @@ const Checker = struct {
 
     /// Binds `process.command_argv` arguments to Rust XSH's slots: positional
     /// arguments fill slots in order and named ones fill their own.
-    fn checkCommandArgv(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+    /// `process.command_argv`, or `FsRoot.command` when `rooted`: that one takes a
+    /// path below the root as its target and has no `env_clear`.
+    fn checkCommandArgv(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg, rooted: bool) error{OutOfMemory}!Type {
         const Bound = struct { value: *const ast.Expr, span: Span, source: ArgSource };
         var slots: [command_argv_slots.len]?Bound = @splat(null);
-        const arity_reported = args.len + named.len < 2 or args.len + named.len > slots.len;
+        const available = slots.len - @intFromBool(rooted);
+        const arity_reported = args.len + named.len < 2 or args.len + named.len > available;
         if (arity_reported) try self.err("check.arity", "incorrect standard API arity", e.span, "incorrect standard API arity");
         var next: usize = 0;
         for (args, 0..) |arg, i| {
@@ -22504,7 +22547,7 @@ const Checker = struct {
                 try self.err("check.splice-target", "invalid argument splice", arg.span, "invalid argument splice");
                 continue;
             }
-            if (next == slots.len) {
+            if (next == available) {
                 try self.err("check.arity", "unexpected positional argument", arg.span, "unexpected positional argument");
                 continue;
             }
@@ -22512,8 +22555,8 @@ const Checker = struct {
             next += 1;
         }
         for (named, 0..) |arg, i| {
-            const index = for (command_argv_slots, 0..) |name, k| {
-                if (std.mem.eql(u8, name, arg.name)) break k;
+            const index = for (command_argv_slots[0..available], 0..) |name, k| {
+                if (std.mem.eql(u8, if (rooted and k == 0) "path" else name, arg.name)) break k;
             } else {
                 try self.err("check.named-arg", "unexpected named parameter", arg.span, "unexpected named parameter");
                 continue;
@@ -22522,7 +22565,9 @@ const Checker = struct {
             slots[index] = .{ .value = arg.value, .span = arg.span, .source = .{ .named = @intCast(i) } };
         }
         if (!arity_reported and (slots[0] == null or slots[1] == null)) try self.err("check.arity", "incorrect standard API arity", e.span, "incorrect standard API arity");
-        if (slots[0]) |target| {
+        if (rooted) {
+            if (slots[0]) |target| try self.checkArgAsAt(target.value, .rel_path, target.span);
+        } else if (slots[0]) |target| {
             const ty = try self.checkExpr(target.value);
             if (ty == .any) {
                 try self.dynamicDisplayBoundary(target.span, "a command target");
@@ -22723,15 +22768,16 @@ const Checker = struct {
             if (call.signature().output == .any and call != .utils_cache) try self.checkUncheckedJsonOutput(e.span, result_expected, if (propagated) .propagated else .result);
             return self.checkHostCall(e, call, m.args, m.named);
         }
-        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv")) return self.checkCommandArgv(e, m.args, m.named);
+        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv")) return self.checkCommandArgv(e, m.args, m.named, false);
         if (std.mem.eql(u8, module, "process")) if (processBuiltin(m.name)) |builtin| return self.processCall(e, m, builtin);
-        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "run") and m.args.len == 1 and m.named.len == 0) {
-            try self.checkArgAs(m.args[0], .command);
+        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "run")) if (processRunArguments(m)) |arguments| {
+            try self.checkArgAs(arguments.command, .command);
+            if (arguments.umask) |mask| try self.checkArgAs(mask, .int);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
             try self.requireEffect(.process, e.span, "`process.run` requires the `process` effect");
             self.facts.builtins[e.id] = .process_run;
             return self.facts.table.typedResult(self.arena, .process_status, try self.facts.table.processError(self.arena));
-        }
+        };
         if (std.mem.eql(u8, module, "module") and std.mem.eql(u8, m.name, "load")) {
             if (self.ctx.in_default) return self.unsupportedTypeExpr(e, "loading a module in a default expression");
             const path = if (m.args.len == 1 and m.named.len == 0) m.args[0]
@@ -28586,6 +28632,13 @@ const Checker = struct {
     }
 
     fn checkRootMethod(self: *Checker, e: *const ast.Expr, m: @FieldType(ast.Expr.Kind, "method")) error{OutOfMemory}!Type {
+        if (std.mem.eql(u8, m.name, "command")) {
+            const plan = try self.checkCommandArgv(e, m.args, m.named, true);
+            if (plan == .poison) return .poison;
+            try self.requireEffect(.fs, e.span, "`FsRoot.command` requires the `fs` effect");
+            self.facts.builtins[e.id] = .fs_root_command;
+            return self.facts.table.result(self.arena, .command);
+        }
         if (host.find(.root_method, "FsRoot", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         const contract = @import("fs_root_contract.zig");
         const op: Builtin = if (std.mem.eql(u8, m.name, "read_result")) .fs_root_read else if (std.mem.eql(u8, m.name, "metadata")) .fs_root_metadata else if (std.mem.eql(u8, m.name, "readlink_result")) .fs_root_readlink else return self.unsupportedTypeExpr(e, "this FsRoot method");
@@ -33614,6 +33667,12 @@ fn scopeAtTail(stmt: *const ast.Stmt) ?*const ast.Stmt {
     };
 }
 
+fn nameTail(block: *const ast.Block) bool {
+    if (block.stmts.len == 0) return false;
+    const tail = block.stmts[block.stmts.len - 1];
+    return tail.kind == .expr and unparen(tail.kind.expr).kind == .name;
+}
+
 pub fn endsInValue(block: *const ast.Block) bool {
     if (block.stmts.len == 0) return false;
     const tail = block.stmts[block.stmts.len - 1];
@@ -33698,6 +33757,12 @@ fn propagatingRunStatement(stmt: *const ast.Stmt) bool {
         .@"return" => |value| if (value) |expression| propagatingRunExpression(expression) else false,
         else => false,
     };
+}
+
+fn stdinRedirects(redirects: []const ast.Redirect) usize {
+    var count: usize = 0;
+    for (redirects) |redirect| count += @intFromBool(redirect.stream == .stdin);
+    return count;
 }
 
 fn statusRunCanFail(command: ast.Command) bool {
@@ -34482,13 +34547,26 @@ fn isBuiltinErrorFamilyName(name: []const u8) bool {
     return false;
 }
 
+/// The arguments of `process.run(command, umask:)`, or null for others.
+pub fn processRunArguments(m: anytype) ?struct { command: *const ast.Expr, umask: ?*const ast.Expr } {
+    if (m.args.len > 2) return null;
+    var command: ?*const ast.Expr = if (m.args.len > 0) m.args[0] else null;
+    var umask: ?*const ast.Expr = if (m.args.len > 1) m.args[1] else null;
+    for (m.named) |argument| {
+        const slot = if (std.mem.eql(u8, argument.name, "command")) &command else if (std.mem.eql(u8, argument.name, "umask")) &umask else return null;
+        if (slot.* != null) return null;
+        slot.* = argument.value;
+    }
+    return .{ .command = command orelse return null, .umask = umask };
+}
+
 /// XSH's built-in type names and standard record names, which a declared type cannot reuse.
 fn builtinOrStandardRecordTypeName(name: []const u8) bool {
     const names = [_][]const u8{
         "Unit",                   "Any",                      "Null",                         "Bool",                  "Int",                   "UInt",                "Float",                "Duration",
         "Str",                    "Bytes",                    "Digest",                       "Regex",                 "Path",                  "Map",                 "Module",               "Record",
         "Status",                 "EnvPathList",              "ProcessError",                 "Pure",                  "Proc",                  "Command",             "ProcessHandle",        "NetJob",
-        "FsRoot",                 "FsLock",                   "SshSession",                   "RelPath",               "SqliteDb",              "ArchiveEntry",        "DiffResult",           "DnsHost",
+        "FsRoot",                 "FsLock",                   "FsFile",                   "FsTree",                   "SshSession",                   "RelPath",               "SqliteDb",              "ArchiveEntry",        "DiffResult",           "DnsHost",
         "DnsLookup",              "ElfDynamicTag",            "ElfInfo",                      "EnvEntry",              "EnvRawEntry",           "EnvPathEntry",        "FsCopyFileResult",     "FsCopyTreeResult",
         "FsDataRange",            "FsEntry",                  "FsFilesystemStats",            "FsRootFilesystemStats", "FsStat",                "FsStatvfs",           "FsMount",              "FsRemoveManifestResult",
         "FsRootChildrenResult",   "FsRootReadResult",         "FsRootRegularRead",            "FsRootReadlinkResult",  "Group",                 "LinuxBlockDevice",    "LinuxDiskUsage",       "LinuxFileAttrs",

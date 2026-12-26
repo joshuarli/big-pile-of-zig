@@ -20,6 +20,7 @@ pub const Type = enum(u32) {
     sqlite_db,
     fs_root,
     fs_lock,
+    fs_file,
     command,
     process_status,
     float,
@@ -39,16 +40,17 @@ pub const Type = enum(u32) {
     tcp_connection,
     udp_socket,
     digest,
+    fs_tree,
     _,
 
     pub const builtin_count = @typeInfo(Type).@"enum".field_names.len;
 
     pub fn isScalar(t: Type) bool {
-        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .rel_path or t == .float or t == .regex or t == .digest;
+        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .rel_path or t == .float or t == .regex or t == .digest or t == .fs_tree;
     }
 
     pub fn isOwnedHandle(t: Type) bool {
-        return t == .process_handle or t == .fs_root or t == .fs_lock or t == .net_job or t == .tcp_listener or t == .tcp_connection or t == .udp_socket;
+        return t == .process_handle or t == .fs_root or t == .fs_lock or t == .fs_file or t == .net_job or t == .tcp_listener or t == .tcp_connection or t == .udp_socket;
     }
 
     pub fn isSetItem(t: Type) bool {
@@ -131,7 +133,7 @@ const process_error_variants = [_]struct { name: []const u8, facets: []const []c
     .{ .name = "InvalidUtf8", .facets = &.{"InvalidData"}, .kinds = &.{"invalid-utf8"} },
     .{ .name = "PipelineFailure", .facets = &.{"ProcessFailure"}, .kinds = &.{"pipeline-failure"} },
     .{ .name = "ExecFailure", .facets = &.{"ProcessFailure"}, .kinds = &.{ "exec-failure", "exec-format" } },
-    .{ .name = "Spawn", .facets = &.{"ProcessFailure"}, .kinds = &.{"spawn"} },
+    .{ .name = "Spawn", .facets = &.{"ProcessFailure"}, .kinds = &.{ "spawn", "credentials" } },
     .{ .name = "Io", .facets = &.{"HostIo"}, .kinds = &.{"io"} },
     .{ .name = "Redirection", .facets = &.{"HostIo"}, .kinds = &.{"redirection"} },
     .{ .name = "InvalidTarget", .facets = &.{"InvalidData"}, .kinds = &.{ "nul-target", "empty-command" } },
@@ -1755,7 +1757,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     const scalar: ?[]const u8 = switch (ty) {
                         .unit => "Unit", .int => "Int", .bool => "Bool", .str => "Str",
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
-                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .command => "Command", .process_status => "Status", .process_handle => "ProcessHandle", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .digest => "Digest", .float => "Float",
+                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .fs_file => "FsFile", .command => "Command", .process_status => "Status", .process_handle => "ProcessHandle", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .digest => "Digest", .fs_tree => "FsTree", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
                         .any => "Any", .erased_record => "Record", .pure_handle => "Pure", .proc_handle => "Proc", .env_path_list => "EnvPathList", _ => null,
                     };

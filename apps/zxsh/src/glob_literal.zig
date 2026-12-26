@@ -98,7 +98,7 @@ fn lessThan(_: void, left: []const u8, right: []const u8) bool {
     return std.mem.lessThan(u8, left, right);
 }
 
-fn matches(pattern: []const u8, name: []const u8) bool {
+pub fn matches(pattern: []const u8, name: []const u8) bool {
     var pattern_index: usize = 0;
     var name_index: usize = 0;
     var star_suffix: ?usize = null;

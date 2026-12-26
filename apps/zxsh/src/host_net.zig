@@ -340,6 +340,69 @@ pub const LinuxSocket = struct {
         }
     }
 
+    pub const max_rights = 253;
+    pub const ControlSend = union(enum) { sent: usize, errno: std.posix.E };
+
+    /// Sends over a Unix socket with a copy of each of `rights` and, on
+    /// request, the identity of the caller. The descriptors stay the caller's.
+    pub fn sendControl(fd: i32, data: []const u8, address: ?*const Address, flags: u32, rights: []const i32, credentials: bool) ControlSend {
+        var pinned: [max_rights + 1]i32 = undefined;
+        var held: usize = 0;
+        defer for (pinned[0..held]) |copy| {
+            _ = linux.close(copy);
+        };
+        // Copies keep a worker's close from changing what goes out. One that
+        // took a number of the list means that this number was closed.
+        for (0..rights.len + 1) |index| {
+            const source = if (index == 0) fd else rights[index - 1];
+            const copy = linux.fcntl(source, linux.F.DUPFD_CLOEXEC, 0);
+            if (linux.errno(copy) != .SUCCESS) return .{ .errno = linux.errno(copy) };
+            pinned[held] = @intCast(copy);
+            held += 1;
+            if (pinned[held - 1] == fd or std.mem.indexOfScalar(i32, rights, pinned[held - 1]) != null) return .{ .errno = .BADF };
+        }
+        var domain: i32 = undefined;
+        var size: linux.socklen_t = @sizeOf(i32);
+        const asked = linux.errno(linux.getsockopt(pinned[0], linux.SOL.SOCKET, linux.SO.DOMAIN, @ptrCast(&domain), &size));
+        if (asked != .SUCCESS) return .{ .errno = asked };
+        if (domain != linux.AF.UNIX) return .{ .errno = .AFNOSUPPORT };
+
+        const Header = extern struct { len: usize, level: i32, kind: i32 };
+        const Credentials = extern struct { pid: i32, uid: u32, gid: u32 };
+        var control: [1100]u8 align(@alignOf(Header)) = @splat(0);
+        var used: usize = 0;
+        if (rights.len != 0) {
+            const body = std.mem.sliceAsBytes(pinned[1..held]);
+            @as(*Header, @ptrCast(&control)).* = .{ .len = @sizeOf(Header) + body.len, .level = linux.SOL.SOCKET, .kind = 1 };
+            @memcpy(control[@sizeOf(Header)..][0..body.len], body);
+            used = std.mem.alignForward(usize, @sizeOf(Header) + body.len, @alignOf(Header));
+        }
+        if (credentials) {
+            const identity: Credentials = .{ .pid = linux.getpid(), .uid = linux.getuid(), .gid = linux.getgid() };
+            @as(*Header, @ptrCast(@alignCast(control[used..].ptr))).* = .{ .len = @sizeOf(Header) + @sizeOf(Credentials), .level = linux.SOL.SOCKET, .kind = 2 };
+            @memcpy(control[used + @sizeOf(Header) ..][0..@sizeOf(Credentials)], std.mem.asBytes(&identity));
+            used += std.mem.alignForward(usize, @sizeOf(Header) + @sizeOf(Credentials), @alignOf(Header));
+        }
+        const part = [1]std.posix.iovec_const{.{ .base = data.ptr, .len = data.len }};
+        const message: linux.msghdr_const = .{
+            .name = if (address) |entry| @ptrCast(&entry.storage) else null,
+            .namelen = if (address) |entry| entry.len else 0,
+            .iov = &part,
+            .iovlen = 1,
+            .control = &control,
+            .controllen = @intCast(used),
+            .flags = 0,
+        };
+        while (true) {
+            const sent = linux.sendmsg(pinned[0], &message, flags | linux.MSG.NOSIGNAL);
+            switch (linux.errno(sent)) {
+                .SUCCESS => return .{ .sent = sent },
+                .INTR => continue,
+                else => |code| return .{ .errno = code },
+            }
+        }
+    }
+
     pub fn send(fd: i32, data: []const u8, address: ?*const Address, flags: u32) usize {
         const buffer: [*]const u8 = if (data.len == 0) "" else data.ptr;
         while (true) {
