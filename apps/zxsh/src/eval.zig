@@ -854,10 +854,18 @@ const Relay = struct {
         endGroup(io, child.status, kill_at, false);
     }
 
+    /// Ends a command that ran out of time. Its leader has `time` to exit, what it leaves in its
+    /// group the usual grace period.
+    fn expire(io: std.Io, child: *process.Child, time: std.Io.Duration) !?process.Term {
+        const kill_at = std.Io.Clock.Timestamp.now(io, .awake).addDuration(.{ .raw = grace, .clock = .awake });
+        const term = try child.cancelGroup(io, time);
+        endGroup(io, child.status, kill_at, false);
+        return term;
+    }
+
     /// The leader can exit on the signal while a process that it started ignores
     /// it: a shell starts its background commands with SIGINT ignored. What is
-    /// left has until `kill_at`. This is XSH 63ed0d193; the target 6aa5a740 does it
-    /// only for a capture and for a job of a work list.
+    /// left has until `kill_at` (XSH 63ed0d193).
     fn endGroup(io: std.Io, status: *process.Status, kill_at: std.Io.Clock.Timestamp, captured: bool) void {
         const pgid = status.pgid orelse return;
         while (if (captured) groupExists(pgid) else groupLives(io, pgid)) {
@@ -6030,7 +6038,7 @@ const Machine = struct {
             error.OutOfMemory => return error.OutOfMemory,
             else => return self.failureValue(@errorName(err), patch_lib.errorKind(err), span),
         };
-        const text = try self.ownStr(try self.heap.dupe(u8, diff.text));
+        const text = try self.ownStr(try self.heap.dupe(u8, if (diff.hunks == 0) "" else diff.text));
         defer self.release(text);
         const view: ir.types.View = .{ .descs = self.p.types };
         const values = [_]Slot{ .{ .int = @intCast(diff.files) }, .{ .int = @intCast(diff.hunks) }, text };
@@ -29406,10 +29414,8 @@ const Machine = struct {
                         .condition, .ok => status == .exited and status.exited == 0,
                         .exited => status == .exited,
                         .signaled => status == .signal,
-                        .exited_with => switch (status) {
-                            .exited, .signal => |code| s[inst.d].int == code,
-                            .exec => false,
-                        },
+                        // A signal's number is no exit code.
+                        .exited_with => status == .exited and s[inst.d].int == status.exited,
                     };
                     s[inst.a] = .{ .boolean = matched };
                 },
@@ -30407,7 +30413,11 @@ const Machine = struct {
             .module_callable => |value| value.child.machine.p.exports[value.export_index].function.?,
             else => 0,
         };
-        if (target == 0) return self.fail(.{ .runtime_error = .{
+        if (target == 0) return self.fail(.{ .runtime_error = if (callback == .function_ref) .{
+            .kind = "indexed-ir",
+            .message = "generic callable has no checked invocation instance",
+            .span = inst.span,
+        } else .{
             .kind = "type-error",
             .message = try std.fmt.allocPrint(self.arena, "utils.cache expected a callable, found {s}", .{slotTypeName(callback)}),
             .span = inst.span,
@@ -32793,7 +32803,7 @@ const Machine = struct {
                 const waited = if (relay.signal != 0)
                     child.waitChecking(self.host.io, .none, relay.checkpoint())
                 else
-                    child.cancelGroup(self.host.io, Relay.grace);
+                    Relay.expire(self.host.io, &child, Relay.grace);
                 _ = waited catch |err| {
                     self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-wait", inst.span));
                     return;
@@ -33941,7 +33951,7 @@ const Machine = struct {
                 return self.commandTimedOut(inst.span);
             }
             if (clock) |active| active.expired.store(true, .release);
-            _ = child.cancelGroup(io, .fromSeconds(1)) catch {
+            _ = Relay.expire(io, &child, .fromSeconds(1)) catch {
                 if (clock) |active| return self.failTestDeadline(active);
                 return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
             };
@@ -34069,7 +34079,7 @@ const Machine = struct {
         const waited = if (relay.signal != 0)
             child.waitChecking(io, .none, relay.checkpoint())
         else
-            child.cancelGroup(io, Relay.grace);
+            Relay.expire(io, child, Relay.grace);
         _ = waited catch |err| return self.commandFailed(.{ .spawn = err }, argv, span);
         return self.expireCommand(span);
     }
@@ -35193,10 +35203,8 @@ const Machine = struct {
                         const typed_message = if (e.typed_null) "stream stage failed with Null" else stream_stage_message;
                         try w.print("err[runtime.error]: {s}\n", .{typed_message});
                         try diag.excerpt(w, source, self.p.spans[at], "");
-                        try w.writeAll("err: runtime-error: runtime error\n");
-                    } else {
-                        try w.writeAll("err: error: propagated error\n");
                     }
+                    try w.writeAll("err: error: propagated error\n");
                     try w.print("executable: {s}\nat ", .{self.host.executable});
                 } else if (caused) {
                     const annotations = e.annotations.?;

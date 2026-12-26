@@ -1612,7 +1612,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         },
         .const_function_ref => {
             const result = s.typeOf(inst.a) orelse return "bad function reference";
-            if (s.table().desc(result) != .function_ref) return "bad function reference";
+            // Only a function without an instance is erased as it is named.
+            if (s.table().desc(result) != .function_ref and (result != .any or inst.b != 0)) return "bad function reference";
             if (inst.b != 0 and (inst.b >= p.functions.len or p.functions[inst.b].call_entrypoints == null)) return "bad function reference";
         },
         .set_empty => {

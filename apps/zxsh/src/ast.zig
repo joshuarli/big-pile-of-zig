@@ -127,8 +127,10 @@ pub fn integerLiteral(expr: *const Expr) ?i64 {
 }
 
 pub fn negativeLiteralIndex(expr: *const Expr) ?u32 {
-    if (expr.kind != .unary or expr.kind.unary.op != .neg) return null;
-    const operand = expr.kind.unary.operand;
+    var value = expr;
+    while (value.kind == .paren) value = value.kind.paren;
+    if (value.kind != .unary or value.kind.unary.op != .neg) return null;
+    const operand = value.kind.unary.operand;
     if (operand.kind != .int or operand.kind.int <= 0) return null;
     return std.math.cast(u32, operand.kind.int);
 }
@@ -776,8 +778,8 @@ pub const Effect = enum {
     process,
     env,
     time,
-    io,
     @"error",
+    io,
 };
 
 pub const Func = struct {

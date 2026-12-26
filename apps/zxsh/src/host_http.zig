@@ -485,13 +485,30 @@ fn visibleAscii(value: []const u8) bool {
 
 /// Response fields as XSH reports them: grouped by name in first-seen order,
 /// names in title case, and a value that is not visible ASCII as empty.
+/// A server may send any byte above 0x7F. One that is not part of UTF-8 text is shown as `\xNN`.
+fn headerText(arena: Allocator, value: []const u8) Error![]const u8 {
+    var text: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < value.len) {
+        const length = std.unicode.utf8ByteSequenceLength(value[i]) catch 0;
+        if (length != 0 and i + length <= value.len and std.unicode.utf8ValidateSlice(value[i..][0..length])) {
+            try text.appendSlice(arena, value[i..][0..length]);
+            i += length;
+        } else {
+            try text.print(arena, "\\x{x:0>2}", .{value[i]});
+            i += 1;
+        }
+    }
+    return text.items;
+}
+
 fn responseHeaders(arena: Allocator, head: http.Headers) Error![]const Header {
     var list: std.ArrayList(Header) = .empty;
     for (head.items) |field| {
         const value = std.mem.trim(u8, field.value, " \t");
         try appendGrouped(arena, &list, .{
             .name = try titleCase(arena, field.name),
-            .value = if (visibleAscii(value)) try arena.dupe(u8, value) else "",
+            .value = try headerText(arena, value),
         });
     }
     return list.items;

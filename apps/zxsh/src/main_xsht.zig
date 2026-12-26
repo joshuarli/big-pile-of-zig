@@ -377,10 +377,16 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
             try err.interface.writeAll("xsht: `--exact-id` cannot combine with FILTER or `--exact`\n");
             return 2;
         }
+    }
+    var project = try Discovery.init(arena, io, &err.interface);
+    project.checkTestRoots() catch |failure| switch (failure) {
+        error.DiscoveryFailed => return 2,
+        else => return failure,
+    };
+    if (exact_ids.items.len != 0) {
         if (try selectExact(arena, io, env, &err.interface, exact_ids.items, &files)) |status| return status;
     } else if (project_filters != null) {
-        var discovery = try Discovery.init(arena, io, &err.interface);
-        const discovered = discovery.testFiles() catch |failure| switch (failure) {
+        const discovered = project.testFiles() catch |failure| switch (failure) {
             error.DiscoveryFailed => return 2,
             else => return failure,
         };
@@ -684,6 +690,11 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
         return 2;
     }
     var exact_paths: std.ArrayList([]const u8) = .empty;
+    var project = try Discovery.init(arena, io, err);
+    project.checkTestRoots() catch |failure| switch (failure) {
+        error.DiscoveryFailed => return 2,
+        else => return failure,
+    };
     if (progress) try findingTests(err);
     const paths = if (exact_ids.items.len != 0) selected: {
         if (filters.items.len != 0 or exact) {
@@ -693,8 +704,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
         if (try selectExact(arena, io, env, err, exact_ids.items, &exact_paths)) |status| return status;
         break :selected exact_paths.items;
     } else discovered: {
-        var discovery = try Discovery.init(arena, io, err);
-        break :discovered discovery.testFiles() catch |failure| switch (failure) {
+        break :discovered project.testFiles() catch |failure| switch (failure) {
             error.DiscoveryFailed => return 2,
             else => return failure,
         };

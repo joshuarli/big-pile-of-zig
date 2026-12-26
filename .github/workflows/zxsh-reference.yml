@@ -14,6 +14,7 @@ on:
     paths:
       - .github/workflows/zxsh-reference.yml
       - scripts/zxsh-reference.sh
+      - scripts/zxsh-inventory.py
       - apps/zxsh/compat/candidate.json
 
 concurrency:
@@ -108,4 +109,21 @@ jobs:
           find runs -type f
           first=$(find runs/zxsh-reference-first -name first.jsonl) second=$(find runs/zxsh-reference-second -name second.jsonl)
           cmp "$(find runs/zxsh-reference-first -name sha256)" "$(find runs/zxsh-reference-second -name sha256)" || echo "::warning::the two builds differ"
+          grep -E '^(FAIL|test .* FAILED|.* \.\.\. (FAILED|TIMEOUT))' "$(find runs/zxsh-reference-second -name second.log)" || true
           scripts/zxsh-reference.sh compare "$first" "$second"
+
+      # The committed inventory has to be the outcomes and the binaries of this pair.
+      - name: Check the inventory
+        if: always()
+        run: |
+          revision=$(jq -r .revision apps/zxsh/compat/candidate.json)
+          sudo install -d -o "$(id -u)" "$ROOT"
+          git clone --quiet https://github.com/laputa-systems/xsh "$ROOT/xsh"
+          git -C "$ROOT/xsh" checkout --quiet --detach "$revision"
+          binaries=$ROOT/xsh/target/x86_64-unknown-linux-musl/verification
+          mkdir -p "$binaries" "$ROOT/scratch"
+          for name in xsh xsht xsh-test-helper; do
+            install -m 755 "$(find runs/zxsh-reference-first -name "$name" -type f)" "$binaries/$name"
+          done
+          cp "$(find runs/zxsh-reference-first -name first.jsonl)" "$ROOT/first.jsonl"
+          scripts/zxsh-reference.sh inventory "$revision" "$ROOT" first

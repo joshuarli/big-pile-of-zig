@@ -8291,7 +8291,8 @@ test "typed direct stream collection reports only its producer contract" {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
-            try testing.expectEqualStrings("compact.indexed-build", r.diagnostics[0].code);
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code);
+            try testing.expectEqualStrings("expected Str, found Error", r.diagnostics[0].label);
         },
     }
 }
@@ -11285,13 +11286,9 @@ test "scalar comprehension retains its collection contract" {
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("c\na\nf\né\n0\n255\n2\n", ran.stdout);
     const explicit_collect = "let values = collect { yield 1 }\nprint ${values.len()}\n";
-    switch (try zxsh.prepare(state.allocator(), "collect.xsh", explicit_collect, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            try testing.expect(result.diagnostics.len != 0);
-            try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code);
-        },
-    }
+    const collected = try runCounted(state.allocator(), explicit_collect, &.{});
+    try testing.expectEqual(@as(u8, 0), collected.status);
+    try testing.expectEqualStrings("1\n", collected.stdout);
     const in_proc = "proc f() -> Int {\n  let values = collect { yield 1 }\n  values.len() + (values.get(0) ?? 0)\n}\nprint ${f()}\n";
     const proc_ran = try runCounted(state.allocator(), in_proc, &.{});
     try testing.expectEqual(@as(u8, 0), proc_ran.status);
@@ -33612,4 +33609,53 @@ fn caseFiles(arena: std.mem.Allocator, dir: std.Io.Dir, script: []const u8) ![]c
         try text.appendSlice(arena, try std.fmt.allocPrint(arena, "+++ {s}\n{s}", .{ name, try dir.readFileAlloc(testing.io, name, arena, .limited(64 * 1024)) }));
     }
     return text.items;
+}
+
+// XSH b2930301 accepts these programs and then stops with
+// `compact.indexed-build`, so no paired case can hold them.
+test "a unit branch completes a result constructor and a relayed stream keeps its error" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const programs = [_]struct { []const u8, []const u8 }{
+        .{
+            \\error Step = Bad(message: Str)
+            \\proc work(flag: Bool) -> Result[Unit, Step] {
+            \\  if flag { Ok() } else { print "done" }
+            \\}
+            \\work(false)
+            \\
+            ,
+            "done\n",
+        },
+        .{
+            \\error Step = Bad(message: Str)
+            \\proc step() -> Result[Unit, Step] { }
+            \\proc work(flag: Bool, again: Bool) -> Result[Unit, Step] {
+            \\  if flag { Err(Step.Bad("stopped")) } else if again { step() } else { step()? }
+            \\}
+            \\print ${work(false, false) is Ok(_)} ${work(true, false) is Err(_)}
+            \\
+            ,
+            "true true\n",
+        },
+        .{
+            \\error OtherFailure = Changed(message: Str)
+            \\stream failing(other: Result[Int, OtherFailure]) [error] -> Stream[Int] { yield 1; yield other? }
+            \\pure select(items, flag: Bool) { let _ = flag; items }
+            \\pure relay(items) { let arguments = {flag: true, items: items}; select(...arguments) }
+            \\proc captured(other: Result[Int, OtherFailure]) [error] -> Result[Int] {
+            \\  try { let copied = [item for item in relay(failing(other))]; copied.len() }
+            \\}
+            \\match captured(Ok(5)) { Ok(n) => print $n; Err(e) => print "err" }
+            \\match captured(Err(OtherFailure.Changed(message: "x"))) { Ok(n) => print $n; Err(e) => print "err" }
+            \\
+            ,
+            "2\nerr\n",
+        },
+    };
+    for (programs) |program| {
+        const ran = try runCounted(state.allocator(), program[0], &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(program[1], ran.stdout);
+    }
 }

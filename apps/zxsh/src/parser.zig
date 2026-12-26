@@ -1785,7 +1785,7 @@ const Parser = struct {
             var ty: ?*ast.TypeExpr = null;
             if (self.tok.tag == .colon) {
                 self.advance();
-                if (self.tok.tag == .lbrace) {
+                if (self.tok.tag == .lbrace and !self.labelFollows()) {
                     const open = self.tok.span;
                     try self.diags.add(.{ .code = "parse.expected-ident", .message = "expected type name", .span = open, .label = "expected type name" });
                     const message = "expected `)` after parameters";

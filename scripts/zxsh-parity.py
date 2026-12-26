@@ -671,9 +671,22 @@ class TargetTree:
                         break
         if staged and config is not None:
             staged[config] = self.read(config)
-        return staged
+        return self.with_test_roots(staged)
+
+    def with_test_roots(self, staged: dict[str, Staged]) -> dict[str, Staged]:
+        """xsht test refuses a project whose `test_roots` name a directory
+        that does not exist, so the ones of a staged tree config are staged
+        empty."""
+        config = staged.get('xsht-config.ini')
+        if not isinstance(config, bytes) or 'xsht-config.ini' not in self.paths:
+            return staged
+        roots = config_list(config.decode('utf-8'), 'test_roots')
+        return {**{root: Directory() for root in roots if f'{root}/' in self.directories}, **staged}
 
     def native_files(self, entry: str) -> dict[str, Staged]:
+        return self.with_test_roots(self.native_closure(entry))
+
+    def native_closure(self, entry: str) -> dict[str, Staged]:
         """The native test, its imports, and the fixtures their path literals
         name. TestContext paths resolve relative to the original test file."""
         if entry not in self.paths:
@@ -864,7 +877,11 @@ def local_tree() -> LocalTree:
 
 @cache
 def module_path(config: str) -> tuple[str, ...]:
-    """The `module_path` entries of a config's top section: one value, then
+    return config_list(config, 'module_path')
+
+
+def config_list(config: str, name: str) -> tuple[str, ...]:
+    """The entries of `name` in a config's top section: one value, then
     indented continuation lines."""
     entries: list[str] = []
     collecting = False
@@ -876,7 +893,7 @@ def module_path(config: str) -> tuple[str, ...]:
             continue
         collecting = False
         key, separator, value = line.partition('=')
-        if separator and key.strip() == 'module_path':
+        if separator and key.strip() == name:
             collecting = True
             if value.strip():
                 entries.append(value.strip())

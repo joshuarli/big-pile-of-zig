@@ -1074,7 +1074,7 @@ const process: []const ast.Effect = &.{.process};
 const descriptor_io: []const ast.Effect = &.{ .process, .net };
 const net: []const ast.Effect = &.{.net};
 const cancellable_lookup = @import("builtin").os.tag == .linux and @import("builtin").abi.isMusl();
-const ssh_io: []const ast.Effect = &.{};
+const ssh_io: []const ast.Effect = &.{ .fs, .net };
 
 const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .fs_lock = .{ .owner = .module, .module = "fs", .name = "lock", .output = .fs_lock, .effects = fs, .worker_supported = true, .params = &.{
@@ -1391,7 +1391,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .path_parse_bytes = .{ .owner = .path_type, .module = "Path", .name = "parse_bytes", .output = .path, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "bytes", .arg = .bytes },
     } },
-    .path_absolute = .{ .owner = .module, .module = "path", .name = "absolute", .output = .path, .effects = &.{}, .worker_supported = true, .params = &.{
+    .path_absolute = .{ .owner = .module, .module = "path", .name = "absolute", .output = .path, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
     .path_kind = .{ .owner = .path_method, .module = "Path", .name = "kind", .output = .optional_str, .effects = fs, .worker_supported = true, .params = &.{
@@ -1528,7 +1528,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .system_memory = .{ .owner = .module, .module = "system", .name = "memory", .output = .system_memory, .effects = &.{.env}, .worker_supported = true, .params = &.{} },
     .system_os_release = .{ .owner = .module, .module = "system", .name = "os_release", .output = .system_os_release, .effects = &.{.env}, .worker_supported = true, .params = &.{} },
     .system_execution_units = .{ .owner = .module, .module = "system", .name = "execution_units", .output = .system_execution_units, .effects = &.{.env}, .worker_supported = true, .params = &.{} },
-    .cpu_count = .{ .owner = .module, .module = "cpu", .name = "count", .output = .int, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .cpu_count = .{ .owner = .module, .module = "cpu", .name = "count", .output = .int, .fallible = false, .effects = &.{.env}, .worker_supported = true, .params = &.{} },
     .applet_current_exe = .{ .owner = .module, .module = "applet", .name = "current_exe", .output = .path, .effects = process, .params = &.{} },
     .applet_current_euid = .{ .owner = .module, .module = "applet", .name = "current_euid", .output = .int, .fallible = false, .effects = process, .params = &.{} },
     .applet_test_host = .{ .owner = .module, .module = "applet", .name = "test_host", .output = .bool, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
@@ -1941,7 +1941,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "advice", .arg = .str },
     } },
     .unix_load_average = .{ .owner = .module, .module = "unix", .name = "load_average", .output = .unix_load_average, .effects = process, .worker_supported = true, .params = &.{} },
-    .unix_uptime_seconds = .{ .owner = .module, .module = "unix", .name = "uptime_seconds", .output = .int, .effects = process, .worker_supported = true, .params = &.{} },
+    .unix_uptime_seconds = .{ .owner = .module, .module = "unix", .name = "uptime_seconds", .output = .int, .effects = fs, .worker_supported = true, .params = &.{} },
     .unix_read_utmp = .{ .owner = .module, .module = "unix", .name = "read_utmp", .output = .unix_utmp_records, .effects = process, .params = &.{
         .{ .name = "path", .arg = .path, .optional = true },
     } },
@@ -2463,8 +2463,8 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .ssh_connect = .{ .owner = .module, .module = "ssh", .name = "connect", .output = .ssh_session, .failure = .ssh, .impure = true, .effects = ssh_io, .worker_supported = true, .params = &.{.{ .name = "options", .arg = .record }} },
     .ssh_connect_all = .{ .owner = .module, .module = "ssh", .name = "connect_all", .output = .ssh_sessions, .failure = .ssh, .impure = true, .effects = ssh_io, .worker_supported = true, .params = &.{.{ .name = "options", .arg = .record }} },
-    .ssh_info = .{ .owner = .module, .module = "ssh", .name = "info", .output = .ssh_info, .failure = .ssh, .impure = true, .effects = ssh_io, .worker_supported = true, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
-    .ssh_close = .{ .owner = .module, .module = "ssh", .name = "close", .output = .unit, .failure = .ssh, .impure = true, .effects = ssh_io, .worker_supported = true, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
+    .ssh_info = .{ .owner = .module, .module = "ssh", .name = "info", .output = .ssh_info, .failure = .ssh, .impure = true, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
+    .ssh_close = .{ .owner = .module, .module = "ssh", .name = "close", .output = .unit, .failure = .ssh, .impure = true, .effects = net, .worker_supported = true, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
     .ssh_exec = .{ .owner = .module, .module = "ssh", .name = "exec", .output = .ssh_exec, .failure = .ssh, .impure = true, .effects = ssh_io, .worker_supported = true, .params = &.{ .{ .name = "session", .arg = .ssh_session }, .{ .name = "command", .arg = .str }, .{ .name = "options", .arg = .record } } },
     .ssh_certainty = .{ .owner = .module, .module = "ssh", .name = "certainty", .output = .ssh_certainty, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "error", .arg = .ssh_error }} },
     .net_request = .{ .owner = .module, .module = "net", .name = "request", .output = .net_response, .effects = net, .worker_supported = cancellable_lookup, .params = &.{.{ .name = "request", .arg = .record }} },
@@ -2693,16 +2693,16 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .hash_sha512 = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "data", .arg = .bytes },
     } },
-    .hash_md5_file = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .impure = true, .effects = &.{}, .worker_supported = true, .params = &.{
+    .hash_md5_file = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .impure = true, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .hash_sha1_file = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .impure = true, .effects = &.{}, .worker_supported = true, .params = &.{
+    .hash_sha1_file = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .impure = true, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .hash_sha256_file = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .impure = true, .effects = &.{}, .worker_supported = true, .params = &.{
+    .hash_sha256_file = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .impure = true, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .hash_sha512_file = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .impure = true, .effects = &.{}, .worker_supported = true, .params = &.{
+    .hash_sha512_file = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .impure = true, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
     .bytes_md5 = .{ .owner = .bytes_method, .module = "Bytes", .name = "md5", .output = .digest, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
@@ -2717,12 +2717,12 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .hash_crc32c = .{ .owner = .module, .module = "hash", .name = "crc32c", .output = .int, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "data", .arg = .bytes },
     } },
-    .hash_digest_file = .{ .owner = .module, .module = "hash", .name = "digest_file", .output = .digest, .impure = true, .effects = &.{}, .worker_supported = true, .params = &.{
+    .hash_digest_file = .{ .owner = .module, .module = "hash", .name = "digest_file", .output = .digest, .impure = true, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "algorithm", .arg = .str },
         .{ .name = "length", .arg = .int, .optional = true },
     } },
-    .hash_digest_stdin = .{ .owner = .module, .module = "hash", .name = "digest_stdin", .output = .digest, .impure = true, .effects = &.{}, .worker_supported = true, .params = &.{
+    .hash_digest_stdin = .{ .owner = .module, .module = "hash", .name = "digest_stdin", .output = .digest, .impure = true, .effects = &.{.io}, .worker_supported = true, .params = &.{
         .{ .name = "algorithm", .arg = .str },
         .{ .name = "length", .arg = .int, .optional = true },
     } },
@@ -2731,11 +2731,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "algorithm", .arg = .str },
         .{ .name = "length", .arg = .int, .optional = true },
     } },
-    .hash_checksum = .{ .owner = .module, .module = "hash", .name = "checksum", .output = .hash_checksum, .impure = true, .effects = &.{}, .worker_supported = true, .params = &.{
+    .hash_checksum = .{ .owner = .module, .module = "hash", .name = "checksum", .output = .hash_checksum, .impure = true, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "algorithm", .arg = .str },
     } },
-    .hash_checksum_stdin = .{ .owner = .module, .module = "hash", .name = "checksum_stdin", .output = .hash_checksum, .impure = true, .effects = &.{}, .worker_supported = true, .params = &.{
+    .hash_checksum_stdin = .{ .owner = .module, .module = "hash", .name = "checksum_stdin", .output = .hash_checksum, .impure = true, .effects = &.{.io}, .worker_supported = true, .params = &.{
         .{ .name = "algorithm", .arg = .str },
     } },
     .hash_parse_check_line = .{ .owner = .module, .module = "hash", .name = "parse_check_line", .output = .checksum_line, .effects = &.{}, .worker_supported = true, .params = &.{
@@ -2757,11 +2757,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "path", .arg = .path },
         .{ .name = "sha512", .arg = .str, .labeled = true },
     } },
-    .test_linux_fake = .{ .owner = .module, .module = "test", .name = "linux_fake", .output = .unit, .effects = &.{}, .params = &.{
+    .test_linux_fake = .{ .owner = .module, .module = "test", .name = "linux_fake", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "ctx", .arg = .test_context },
         .{ .name = "settings", .arg = .record, .optional = true },
     } },
-    .test_unix_fake = .{ .owner = .module, .module = "test", .name = "unix_fake", .output = .unit, .effects = &.{}, .params = &.{
+    .test_unix_fake = .{ .owner = .module, .module = "test", .name = "unix_fake", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "ctx", .arg = .test_context },
         .{ .name = "settings", .arg = .record, .optional = true },
     } },
