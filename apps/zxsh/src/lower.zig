@@ -179,7 +179,6 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .extra = l.extra.items,
         .captures = captures.items,
         .spans = l.spans.items,
-        .map_bodies = l.map_bodies.items,
         .trace_stages = l.trace_stages.items,
         .assertions = l.assertions.items,
         .cli = l.cli_params,
@@ -350,7 +349,6 @@ const Lowerer = struct {
     strings: std.ArrayList([]const u8) = .empty,
     extra: std.ArrayList(u32) = .empty,
     spans: std.ArrayList(Span) = .empty,
-    map_bodies: std.ArrayList(Span) = .empty,
     trace_stages: std.ArrayList(ir.TraceStage) = .empty,
     trace_terminal: ?struct { input: *const ast.Expr, span: Span, kind: enum { collect, count }, traced: bool = false } = null,
     assertions: std.ArrayList(ir.Assertion) = .empty,
@@ -1335,6 +1333,11 @@ const Lowerer = struct {
         const dropped = if (drop != ir.none) try self.constInt(0) else ir.none;
         const numbers = shaped != null and shaped.?.operator == .enumerate;
         const produced = if (take_count != null or numbers) try self.constInt(0) else ir.none;
+        const maps = for (stages.items) |node| {
+            if (node.kind.pipeline.stage == .map or node.kind.pipeline.stage == .flat_map) break true;
+        } else false;
+        const counted = maps and (streaming or range != null);
+        const reads = if (counted) try self.constInt(0) else if (maps) cursor else ir.none;
         const maximum = if (take_count) |count| blk: {
             const amount = try self.temp(.int);
             try self.copyInto(amount, try self.expr(count));
@@ -1397,8 +1400,6 @@ const Lowerer = struct {
             const item_pc = self.absolutePc();
             const binding = self.facts.map_pipelines.get(node.id).?.item;
             if (binding != value) try self.copyInto(binding, value);
-            if (node.kind.pipeline.stage == .map or node.kind.pipeline.stage == .flat_map)
-                try self.map_bodies.append(self.arena, node.kind.pipeline.body.span);
             const body = node.kind.pipeline.body;
             const mapped = mapped: {
                 if (node.kind.pipeline.stage == .flat_map and body.stmts.len == 1 and body.stmts[0].kind == .expr) {
@@ -1413,6 +1414,7 @@ const Lowerer = struct {
             if (self.absolutePc() != item_pc) {
                 self.trace_stages.items[trace_index].item = item_pc;
                 self.trace_stages.items[trace_index].item_end = self.absolutePc();
+                self.trace_stages.items[trace_index].index = reads;
             }
             switch (node.kind.pipeline.stage) {
                 .map => value = mapped,
@@ -1512,6 +1514,7 @@ const Lowerer = struct {
         for (skipped.items) |skip| if (skip.depth == 0) {
             self.body.items[skip.branch].c = self.here();
         };
+        if (counted) try self.emit(.{ .op = .inc, .a = reads, .b = reads, .span = where });
         if (range != null) {
             try self.emit(.{ .op = .add, .a = cursor, .b = cursor, .c = stride, .span = where });
         } else if (bounded) try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
@@ -1852,6 +1855,7 @@ const Lowerer = struct {
         try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
         const iteration = try self.beginKeyIteration(input, null, layout.single_worker, where);
         self.trace_stages.items[trace_index].item = self.absolutePc();
+        self.trace_stages.items[trace_index].index = iteration.index.?;
         {
             try self.emit(.{ .op = .scope_enter, .a = iteration.index.?, .b = 1, .span = stage_span });
             self.cleanup_depth += 1;

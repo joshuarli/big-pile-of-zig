@@ -2305,7 +2305,8 @@ const Failure = union(enum) {
     uint_list: struct { span: u32, optional: bool },
     uint_record: struct { span: u32, message: u32 },
     exit_status: struct { code: []const u8, span: u32 },
-    runtime_error: struct { kind: []const u8, message: []const u8, span: u32 },
+    /// `names_item`: the message names the item of the stage that it came from.
+    runtime_error: struct { kind: []const u8, message: []const u8, span: u32, names_item: bool = false },
     nul_path: struct { span: u32 },
     assertion: struct { info: u32, span: u32 },
     command: struct { kind: Command, argv: []const []const u8, span: u32, usage: ?process.Usage = null },
@@ -2696,10 +2697,6 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
     shutdown.openWake();
     const status = m.execute() catch |err| switch (err) {
         error.Failed => {
-            if (m.mapAttributionRefusal(m.failure.?)) |span| {
-                m.failure = .{ .dynamic_unsupported = .{ .message = "item failure attribution in a map or flat-map stage is not supported by zxsh yet", .span = span, .report_to_parent = true } };
-                m.failure_rendered = null;
-            }
             if (m.failure.? == .dynamic_unsupported and m.failure.?.dynamic_unsupported.report_to_parent) {
                 if (host.preparation_observation) |file| {
                     markPreparationRefusal(host.io, file, m.failure.?.dynamic_unsupported.message) catch |failure| {
@@ -8191,14 +8188,9 @@ const Machine = struct {
         else if (self.parallel_worker) |worker|
             worker.stage.first_index + worker.index
         else blk: {
-            var calls = std.mem.reverseIterator(self.trace_calls.items);
-            while (calls.next()) |call| {
-                const active = call.stage orelse continue;
-                if (!active.in_item) continue;
-                name = if (active.region.kind == .flat_map) "map" else call.name;
-                break :blk active.items - 1;
-            }
-            return null;
+            const item = self.runningItem() orelse return null;
+            name = item.stage;
+            break :blk item.index;
         };
         _ = try trace.child("stream.item.error", name, null, self.host.source, self.p.spans[detail.span], self.traceParent(),
             .{ .item = .{ .name = name, .index = index, .failure = detail.detail } });
@@ -8630,6 +8622,7 @@ const Machine = struct {
 
     fn workerMessage(self: *Machine, worker: ?*const WorkerFault, message: []const u8) Error![]const u8 {
         const fault = worker orelse return message;
+        if (fault.failure == .runtime_error and fault.failure.runtime_error.names_item) return message;
         return std.fmt.allocPrint(self.arena, "stream stage `par-map` item {d} failed: {s}", .{ fault.item, message });
     }
 
@@ -19949,20 +19942,47 @@ const Machine = struct {
         return (failure == .command or failure == .process) and view.isProcessResult(ty);
     }
 
-    fn mapAttributionRefusal(self: *const Machine, failure: Failure) ?u32 {
-        const at = switch (failure) {
-            .arithmetic => |fault| if (fault.kind == .division_by_zero) fault.span else return null,
-            .runtime_error => |fault| if (std.mem.eql(u8, fault.kind, "metadata-unavailable")) fault.span else return null,
-            // The error can name its origin; the input it failed is what counts.
-            .adapter_error => |fault| fault.input orelse return null,
-            else => return null,
-        };
-        if (at >= self.p.spans.len) return null;
-        const origin = self.p.spans[at];
-        for (self.p.map_bodies) |body| {
-            if (body.start <= origin.start and origin.end <= body.end) return at;
+    const RunningItem = struct { stage: []const u8, index: usize };
+
+    /// The item of the innermost `map`, `flat-map` or single-job `par-map` whose
+    /// callback is running.
+    fn runningItem(self: *const Machine) ?RunningItem {
+        var at = self.frames.items.len;
+        while (at > 0) {
+            at -= 1;
+            const frame = self.frames.items[at];
+            const pc = self.p.functions[frame.func].code.start + (std.math.sub(u32, frame.pc, 1) catch continue);
+            var i = self.p.trace_stages.len;
+            while (i > 0) {
+                i -= 1;
+                const stage = self.p.trace_stages[i];
+                if (stage.item == ir.none or pc < stage.item or pc >= stage.item_end) continue;
+                switch (stage.kind) {
+                    .map, .flat_map => return .{ .stage = "map", .index = @intCast(self.slotsOf(frame)[stage.index].int) },
+                    .par_map => return .{ .stage = "par-map", .index = @intCast(self.slotsOf(frame)[stage.index].int) },
+                    else => {},
+                }
+            }
         }
         return null;
+    }
+
+    /// A runtime error in the callback of such a stage names the item it came from.
+    fn nameItem(self: *Machine, failure: Failure) Error!Failure {
+        const described: DescribedFailure = switch (failure) {
+            .runtime_error => |raised| if (raised.names_item) return failure else .{ .kind = raised.kind, .message = raised.message, .span = raised.span },
+            .arithmetic, .list_index, .index, .map_index, .uint_conversion, .uint_list, .uint_record, .nul_path => (try self.describeRuntimeFailure(failure)).?,
+            .adapter_error => |raised| if (raised.pulled or raised.input == null) return failure else .{ .kind = raised.kind, .message = raised.message, .span = raised.span },
+            else => return failure,
+        };
+        const item = self.runningItem() orelse return failure;
+        const message = try std.fmt.allocPrint(self.arena, "stream stage `{s}` item {d} failed: {s}", .{ item.stage, item.index, described.message });
+        if (failure == .adapter_error) {
+            var named = failure;
+            named.adapter_error.message = message;
+            return named;
+        }
+        return .{ .runtime_error = .{ .kind = described.kind, .message = message, .span = described.span, .names_item = true } };
     }
 
     fn fail(self: *Machine, failure: Failure) error{Failed} {
@@ -21927,24 +21947,14 @@ const Machine = struct {
         return self.successValue(value);
     }
 
-    fn capturedWrite(self: *Machine, message: []const u8, span: u32) (Error || error{Failed}) {
-        const detail = if (self.parallel_worker == null) blk: {
-            for (self.cleanups.items) |item| if (item == .parallel_item) {
-                break :blk try std.fmt.allocPrint(self.arena, "stream stage `par-map` item {d} failed: {s}", .{ item.parallel_item, message });
-            };
-            break :blk message;
-        } else message;
-        return self.fail(.{ .runtime_error = .{ .kind = "par-map-captured-write", .message = detail, .span = span } });
-    }
-
     fn checkGlobalWrite(self: *Machine, global: u32, span: u32) (Error || error{Failed})!void {
         if (self.parallel_depth == 0) return;
         const message = try std.fmt.allocPrint(self.arena, "a par-map callback cannot assign to captured binding `{s}`", .{self.p.global_names[global]});
-        return self.capturedWrite(message, span);
+        return self.fail(.{ .runtime_error = .{ .kind = "par-map-captured-write", .message = message, .span = span } });
     }
 
     fn checkEnvironmentWrite(self: *Machine, span: u32) (Error || error{Failed})!void {
-        if (self.parallel_depth > self.host.environment.?.parallel_depth) return self.capturedWrite("a par-map callback cannot write its caller's environment", span);
+        if (self.parallel_depth > self.host.environment.?.parallel_depth) return self.fail(.{ .runtime_error = .{ .kind = "par-map-captured-write", .message = "a par-map callback cannot write its caller's environment", .span = span } });
     }
 
     fn environmentScalarBytes(joined: *std.ArrayList(u8), allocator: std.mem.Allocator, ty: ir.Type, value: Slot) error{OutOfMemory}![]const u8 {
@@ -24605,6 +24615,7 @@ const Machine = struct {
                         continue;
                     }
                     if (self.failure.? != .worker_fault) self.trace_item_message = try self.traceItemFailure(self.failure.?);
+                    self.failure = try self.nameItem(self.failure.?);
                     defer self.trace_item_message = null;
                     const captured = try self.captureFailure();
                     errdefer self.releaseCapturedPayload(captured);

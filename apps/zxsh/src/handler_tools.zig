@@ -341,7 +341,7 @@ test "checked lint preserves a declined pattern test after fixing another findin
         \\let selected = match result {
         \\  # Keep this rationale with the success arm.
         \\  Ok(_) => true,
-        \\  else => false,
+        \\  else => false
         \\}
         \\print $count
         \\

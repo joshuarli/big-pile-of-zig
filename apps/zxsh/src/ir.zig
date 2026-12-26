@@ -959,6 +959,9 @@ pub const TraceStage = struct {
     list: u32 = none,
     item: u32 = none,
     item_end: u32 = none,
+    /// The slot that counts the items the pipeline has read, for the stages that
+    /// name the item a runtime error came from.
+    index: u32 = none,
     producer: u32 = none,
     collect_after: bool = false,
 };
@@ -985,7 +988,6 @@ pub const Program = struct {
     extra: []const u32,
     captures: []const u32,
     spans: []const Span,
-    map_bodies: []const Span = &.{},
     assertions: []const Assertion,
 };
 

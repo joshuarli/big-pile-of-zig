@@ -115,6 +115,7 @@ fn invalidTraceStage(gpa: std.mem.Allocator, p: ir.Program, view: ir.types.View)
         if (stage.list != ir.none and (stage.list >= owner.slots.len or !view.isList(p.slot_types[owner.slots.start + stage.list]))) return stage.start;
         if ((stage.item == ir.none) != (stage.item_end == ir.none)) return stage.start;
         if (stage.item != ir.none and (stage.item < stage.start or stage.item >= stage.item_end or stage.item_end > stage.end)) return stage.start;
+        if (stage.index != ir.none and (stage.item == ir.none or stage.index >= owner.slots.len or p.slot_types[owner.slots.start + stage.index] != .int)) return stage.start;
         if (stage.producer != ir.none) {
             if (stage.producer < owner.code.start or stage.producer >= stage.start or p.code[stage.producer].op != .stream_open) return stage.start;
             const slot = p.code[stage.producer].a;

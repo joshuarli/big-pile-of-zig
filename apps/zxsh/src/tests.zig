@@ -1628,7 +1628,7 @@ test "a loop accepts grouping around a collect stage but rejects it around sort"
     }
 }
 
-test "one grouping pair separates two structured pipelines" {
+test "grouping separates two structured pipelines" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -1636,23 +1636,13 @@ test "one grouping pair separates two structured pipelines" {
         "let rows = ([1] |> map .) |> zip([2])\n",
         "let rows = ([1] |> sort()) |> map .\n",
         "let rows = ([1] |> enumerate()) |> map .\n",
+        "let rows = (([1] |> sort())) |> map .\n",
+        "let rows = ([1]) |> sort()\n",
+        "let rows = ([1] |> sort())\n",
+        "let count = ([1] |> sort()) |> len()\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
-    };
-    const rejected = [_]struct { source: []const u8, grouping: []const u8 }{
-        .{ .source = "let rows = (([1] |> sort())) |> map .\n", .grouping = "([1] |> sort())" },
-        .{ .source = "let rows = ([1]) |> sort()\n", .grouping = "([1])" },
-        .{ .source = "let rows = ([1] |> sort())\n", .grouping = "([1] |> sort())" },
-        .{ .source = "let count = ([1] |> sort()) |> len()\n", .grouping = "([1] |> sort())" },
-    };
-    for (rejected) |case| switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
-            try testing.expectEqualStrings("check.redundant-parens", result.diagnostics[0].code);
-            try testing.expectEqualStrings(case.grouping, result.source.slice(result.diagnostics[0].span));
-        },
     };
 }
 
@@ -5403,15 +5393,8 @@ test "empty parentheses are Unit in expressions, result payloads and match arms"
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("1\ntrue\n", ran.stdout);
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
-    try expectDiagnostic(arena, "let x: Unit = (())\n", "check.redundant-parens");
     try expectDiagnostic(arena, "let x: Int = ()\n", "check.type-mismatch");
     try expectDiagnostic(arena, "let x: Unit = (\n)\n", "parse.expected-expression");
-}
-
-test "a propagated scope without a postfix still rejects redundant grouping" {
-    var state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer state.deinit();
-    try expectDiagnostic(state.allocator(), "let overlay = {EXAMPLE: \"1\"}\nlet x = (env (overlay) { [1] }?)\n", "check.redundant-parens");
 }
 
 test "slash joins Path with Str or Path using literal interpolation semantics" {
@@ -22061,32 +22044,28 @@ test "line breaks stand where XSH takes them" {
     try expectDiagnostic(arena, "proc f() [env, # c\n error] {}\n", "parse.expected-ident");
 }
 
-test "parentheses that a block or an argument needs are not redundant" {
+test "parentheses may stand around a match subject, an arm and an argument" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    for ([_]struct { []const u8, bool }{
-        .{ "let xs = [1]\nlet y = match (xs |> count()) { 1 => 1, else => 2 }\n", true },
-        .{ "let xs = [1]\nlet y = match (xs |> collect()) { [1] => 1, else => 2 }\n", true },
-        .{ "let xs = [1]\nlet y = match (xs |> sort) { [1] => 1, else => 2 }\n", false },
-        .{ "let xs = [1]\nlet y = match (xs |> first()) { null => 1, else => 2 }\n", false },
-        .{ "match 4 { 4 => ({ print 1 }), else => {} }\n", true },
-        .{ "match 4 { 4 => ({ a: 1 }), else => {} }\n", false },
-        .{ "let y = match 4 { 4 => ({\n  print 1\n  2\n}), else => 3 }\n", false },
-        .{ "proc g(r: Result[Int, Str]) [io] {\n  match r {\n    Ok(_) => ({ print 1 })\n    Err(m) => ({ print $m })\n  }\n}\n", true },
-        .{ "let a = \"b\"\nlet h = (spawn run echo (a))?\nassert (wait h?).ok\n", true },
-        .{ "let a = \"b\"\nlet h = (spawn run echo fp\"{a}\")?\nassert (wait h?).ok\n", true },
-        .{ "let a = \"b\"\nlet h = (spawn run echo $a)?\nassert (wait h?).ok\n", false },
-        .{ "let a = \"b\"\nlet h = (spawn run echo (a))\n", false },
+    for ([_][]const u8{
+        "let xs = [1]\nlet y = match (xs |> count()) { 1 => 1, else => 2 }\n",
+        "let xs = [1]\nlet y = match (xs |> collect()) { [1] => 1, else => 2 }\n",
+        "let xs = [1]\nlet y = match (xs |> sort) { [1] => 1, else => 2 }\n",
+        "match 4 { 4 => ({ print 1 }), else => {} }\n",
+        "let y = match 4 { 4 => ({\n  print 1\n  2\n}), else => 3 }\n",
+        "proc g(r: Result[Int, Str]) [io] {\n  match r {\n    Ok(_) => ({ print 1 })\n    Err(m) => ({ print $m })\n  }\n}\n",
+        "let a = \"b\"\nlet h = (spawn run echo (a))?\nassert (wait h?).ok\n",
+        "let a = \"b\"\nlet h = (spawn run echo fp\"{a}\")?\nassert (wait h?).ok\n",
+        "let a = \"b\"\nlet h = (spawn run echo $a)?\nassert (wait h?).ok\n",
+        "let a = \"b\"\nlet h = (spawn run echo (a))\n",
     }) |case| {
-        errdefer std.debug.print("{s}\n", .{case[0]});
-        const checked = try zxsh.prepare(arena, "case.xsh", case[0], .check);
-        try testing.expectEqual(case[1], checked == .program);
-        if (checked == .rejected) try testing.expectEqualStrings("check.redundant-parens", checked.rejected.diagnostics[0].code);
+        errdefer std.debug.print("{s}\n", .{case});
+        try testing.expect(try zxsh.prepare(arena, "case.xsh", case, .check) == .program);
     }
 }
 
-test "lint and fmt keep only required conversion parentheses" {
+test "fmt keeps only required conversion parentheses" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -22124,12 +22103,6 @@ test "lint and fmt keep only required conversion parentheses" {
     ;
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "as.xsh", .data = original });
     const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
-    const result = try std.process.run(arena, testing.io, .{
-        .argv = &.{ tool, "lint", "--fix", "--only", "check.redundant-parens", "as.xsh" },
-        .cwd = .{ .dir = tmp.dir },
-    });
-    if (result.term != .exited or result.term.exited != 0) std.debug.print("{s}", .{result.stderr});
-    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     const formatted = try std.process.run(arena, testing.io, .{
         .argv = &.{ tool, "fmt", "as.xsh" },
         .cwd = .{ .dir = tmp.dir },
@@ -25410,7 +25383,11 @@ test "an error given to a pipeline as its input ends the program inside try" {
         try testing.expect(std.mem.indexOf(u8, ran.stderr, "boom") != null);
     }
     const nested = try runCounted(arena, failed ++ "let n = [1] |> map { |x| (rows() |> count()) + x } |> sum()\n", &.{});
-    try testing.expect(std.mem.indexOf(u8, nested.stderr, "item failure attribution in a map") != null);
+    try testing.expect(std.mem.indexOf(u8, nested.stderr, "stream stage `map` item 0 failed: boom") != null);
+    // A runtime error in a function that the callback calls names the item too, and a
+    // `try` does not catch it.
+    const divided = try runCounted(arena, "pure f(x: Int) -> Int { 8 / x }\nlet n = [2, 1, 0] |> where { |x| x != 1 } |> map { |x| try { f(x) } ?? 1 } |> sum()\n", &.{});
+    try testing.expect(std.mem.startsWith(u8, divided.stderr, "err[runtime.error]: stream stage `map` item 2 failed: division by zero\n"));
 }
 
 test "try catches a host stream that fails while it is read" {
