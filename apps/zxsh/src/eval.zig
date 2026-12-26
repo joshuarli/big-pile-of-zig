@@ -9384,11 +9384,13 @@ const Machine = struct {
         }
     }
 
-    fn lockFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+    fn lockFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const shown = args.get(0).?.path;
         const path = try self.hostPath(scratch, shown.bytes);
         var target = path;
-        var opened = hostOpen(path, .{ .ACCMODE = .RDWR, .CREAT = true, .NOFOLLOW = true, .CLOEXEC = true }, 0o666);
+        const create_mode = args.optionalInt(3) orelse 0o666;
+        if (create_mode < 0 or create_mode > 0o7777) return self.failureValue("mode is out of range", "fs-lock", span);
+        var opened = hostOpen(path, .{ .ACCMODE = .RDWR, .CREAT = true, .NOFOLLOW = true, .CLOEXEC = true }, @intCast(create_mode));
         if (opened == .errno and opened.errno == .ISDIR) {
             const trimmed = std.mem.trimEnd(u8, path, "/");
             if (trimmed.len > 0 and trimmed.len < path.len) target = try scratch.dupeSentinel(u8, trimmed, 0);
@@ -9410,13 +9412,11 @@ const Machine = struct {
         const shared = args.flag(1, false);
         const mode: c_int = if (shared) std.posix.LOCK.SH else std.posix.LOCK.EX;
         var status = std.posix.errno(std.c.flock(fd, mode | std.posix.LOCK.NB));
-        if (status == .AGAIN and !args.flag(2, false)) {
-            // As in XSH a stop signal ends this wait, with an error, and the
-            // hook runs at the next checkpoint.
-            if (lock_waits.fetchAdd(1, .acq_rel) == 0) self.interruptCalls(true);
-            defer if (lock_waits.fetchSub(1, .acq_rel) == 1) self.interruptCalls(false);
-            const answered = self.shutdown_handled or (if (self.stageWorker()) |worker| worker.stage.signal_answered and !worker.escalated() else false);
-            status = if (!answered and shutdown.requested()) .INTR else std.posix.errno(std.c.flock(fd, mode));
+        // It polls, so that a deadline or a stop signal ends the wait.
+        while (status == .AGAIN and !args.flag(2, false)) {
+            try self.checkInputWait();
+            self.host.io.sleep(.fromMilliseconds(10), .awake) catch {};
+            status = std.posix.errno(std.c.flock(fd, mode | std.posix.LOCK.NB));
         }
         if (status != .SUCCESS) {
             const failure = try self.hostFailure("fs-lock", null, status, span);
@@ -9435,19 +9435,6 @@ const Machine = struct {
         owner.locks.putAssumeCapacity(id, fd);
         owned = false;
         return result;
-    }
-
-    /// Whether a stop signal ends the system call that it interrupts.
-    fn interruptCalls(self: *const Machine, interrupts: bool) void {
-        for (std.enums.values(ir.HookSignal)) |signal| {
-            const number: std.posix.SIG = @enumFromInt(ir.hookSignalNumber(signal));
-            if (number != .INT and number != .TERM and self.signal_hooks[@intFromEnum(signal)] == null) continue;
-            var action: std.posix.Sigaction = undefined;
-            std.posix.sigaction(number, null, &action);
-            if (action.handler.handler == std.posix.SIG.IGN or action.handler.handler == std.posix.SIG.DFL) continue;
-            action.flags = if (interrupts) action.flags & ~@as(@TypeOf(action.flags), std.posix.SA.RESTART) else action.flags | std.posix.SA.RESTART;
-            std.posix.sigaction(number, &action, null);
-        }
     }
 
     fn unlockFile(self: *Machine, lock: FsLock, if_held: bool, span: u32) Error!Slot {

@@ -15976,11 +15976,7 @@ const Checker = struct {
                     try self.facts.host_calls.put(self.arena, e.id, .path_ext);
                     return .str;
                 }
-                if (target == .fs_lock) {
-                    if (std.mem.eql(u8, f.name, "path")) return .path;
-                    if (std.mem.eql(u8, f.name, "shared")) return .bool;
-                    return self.unknownFixedField(e.span, "FsLock", f.name);
-                }
+                if (target == .fs_lock) return fsLockField(f.name) orelse self.unknownFixedField(e.span, "FsLock", f.name);
                 if (self.facts.table.isOpen(target) and !self.facts.table.view().isRecord(target)) {
                     if (try self.inferredPresence(f.target)) {
                         const scope = self.scoped_null_guard orelse return self.unsupportedTypeExpr(e, "a field access under an inferred null guard");
@@ -16605,6 +16601,7 @@ const Checker = struct {
                     if (try self.processHandleField(expression.id, field.name)) |ty| break :blk ty;
                     return self.unknownFixedField(expression.span, "ProcessHandle", field.name);
                 }
+                if (present == .fs_lock) break :blk fsLockField(field.name) orelse return self.unknownFixedField(expression.span, "FsLock", field.name);
                 if (propagates and view.desc(present) == .module_handle) {
                     const contract = view.desc(present).module_handle;
                     for (self.facts.dynamic_contracts.items[contract].values) |value| {
@@ -21865,6 +21862,11 @@ const Checker = struct {
         try self.requireEffect(.process, e.span, "`cancel` requires the `process` effect");
         self.facts.builtins[e.id] = .process_handle_cancel;
         return self.facts.table.result(self.arena, .unit);
+    }
+
+    fn fsLockField(name: []const u8) ?Type {
+        if (std.mem.eql(u8, name, "path")) return .path;
+        return if (std.mem.eql(u8, name, "shared")) .bool else null;
     }
 
     fn processHandleField(self: *Checker, id: u32, name: []const u8) error{OutOfMemory}!?Type {

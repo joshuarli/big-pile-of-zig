@@ -7409,6 +7409,11 @@ const Lowerer = struct {
             const call: ir.ProcessCall = if (std.mem.eql(u8, name, "pid"))
                 .pid
             else if (std.mem.eql(u8, name, "command"))
+        if (record == .fs_lock) {
+            const selected = try self.temp(view.present(returned));
+            try self.emit(.{ .op = .fs_lock_field, .a = selected, .b = guard.present });
+            return self.finishGuardedSelection(guard, selected);
+        }
                 .command
             else if (std.mem.eql(u8, name, "argv"))
                 .argv

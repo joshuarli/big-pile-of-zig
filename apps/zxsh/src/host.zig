@@ -1009,9 +1009,6 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .fs_unlock = .{ .owner = .module, .module = "fs", .name = "unlock", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "lock", .arg = .fs_lock },
     } },
-    .fs_lock_identity = .{ .owner = .module, .module = "fs", .name = "lock_identity", .output = .file_identity, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "lock", .arg = .fs_lock }} },
-    .fs_rewrite_locked = .{ .owner = .module, .module = "fs", .name = "rewrite_locked", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
-        .{ .name = "lock", .arg = .fs_lock },
     .fs_open_file = .{ .owner = .module, .module = "fs", .name = "open_file", .output = .fs_file, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "writable", .arg = .bool, .optional = true },
@@ -1051,6 +1048,9 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "data", .arg = .bytes },
     } },
     .fs_tempdir = .{ .owner = .module, .module = "fs", .name = "tempdir", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{} },
+    .fs_lock_identity = .{ .owner = .module, .module = "fs", .name = "lock_identity", .output = .file_identity, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "lock", .arg = .fs_lock }} },
+    .fs_rewrite_locked = .{ .owner = .module, .module = "fs", .name = "rewrite_locked", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "lock", .arg = .fs_lock },
     .root_close = .{ .owner = .root_method, .module = "FsRoot", .name = "close", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
     .root_path = .{ .owner = .root_method, .module = "FsRoot", .name = "host_path", .output = .path, .effects = fs, .worker_supported = true, .params = &.{} },
     .root_exists = .{ .owner = .root_method, .module = "FsRoot", .name = "exists", .output = .bool, .effects = fs, .worker_supported = true, .params = &.{
