@@ -1994,6 +1994,7 @@ const Slot = union(enum) {
     process_handle: *ProcessHandle,
     fs_lock: FsLock,
     fs_file: FsFile,
+    fs_tree: *host_tree.Tree,
     module_handle: *ChildModule,
     module_callable: struct { child: *ChildModule, ty: ir.Type, export_index: u32 },
     function_ref: u32,
@@ -2207,7 +2208,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .digest => "Digest", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .fs_root => "FsRoot", .fs_lock => "FsLock", .fs_file => "FsFile", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .digest => "Digest", .fs_tree => "FsTree", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .fs_root => "FsRoot", .fs_lock => "FsLock", .fs_file => "FsFile", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -3885,6 +3886,7 @@ const Machine = struct {
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
+            .fs_tree => |tree| tree.share(),
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle, .fs_file => {},
             .process_status => |status| if (status.segments.record()) |record| { record.refs += 1; },
         }
@@ -4356,6 +4358,7 @@ const Machine = struct {
                     self.heap.destroy(failure);
                 }
             },
+            .fs_tree => |tree| tree.release(),
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle, .fs_file => {},
             .process_status => |status| if (status.segments.record()) |record| {
                 record.refs -= 1;
@@ -4969,6 +4972,7 @@ const Machine = struct {
     fn transferSlot(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
         return switch (value) {
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle, .fs_file => value,
+            .fs_tree => share(value),
             .process_status => |status| if (status.segments.record()) |record| blk: {
                 const segments = if (record.segments) |list| (try self.transferSlot(.{ .list = list }, span)).list else null;
                 errdefer if (segments) |list| self.release(.{ .list = list });
@@ -9707,6 +9711,180 @@ const Machine = struct {
             rows.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{ message, name, path }) });
         }
         return self.successValue(share(.{ .list = rows }));
+    }
+
+    fn scanTree(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const kind = "fs-scan";
+        var exclusions: host_tree.Exclusions = .{};
+        if (args.get(1)) |paths| for (paths.list.items.items) |path| {
+            if (try exclusions.add(scratch, path.path.bytes)) |message| return self.failureValue(message, kind, span);
+        };
+        var wait: TreeWait = .{ .machine = self };
+        return switch (try host_tree.scan(scratch, try self.hostPath(scratch, args.path(0)), &exclusions, wait.stop())) {
+            .tree => |tree| {
+                defer tree.release();
+                return self.successValue(share(.{ .fs_tree = tree }));
+            },
+            .errno => |code| self.hostFailure(kind, null, code, span),
+            .stopped => wait.result("fs.scan", span),
+        };
+    }
+
+    fn treeNode(self: *Machine, tree: *const host_tree.Tree, id: i64, span: u32) error{ OutOfMemory, Failed }!u32 {
+        if (id >= 0 and id < tree.nodes.items.len) return @intCast(id);
+        const message = try std.fmt.allocPrint(self.arena, "the tree has no node {d}", .{id});
+        return self.fail(.{ .runtime_error = .{ .kind = "index-out-of-range", .message = message, .span = span } });
+    }
+
+    fn treeNodeIds(self: *Machine, scratch: std.mem.Allocator, tree: *const host_tree.Tree, ids: Slot, span: u32) error{ OutOfMemory, Failed }![]const u32 {
+        const chosen = try scratch.alloc(u32, ids.list.items.items.len);
+        for (ids.list.items.items, chosen) |id, *node| node.* = try self.treeNode(tree, id.int, span);
+        return chosen;
+    }
+
+    fn removeScanned(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const tree = args.get(0).?.fs_tree;
+        const plan: host_tree.Plan = try .of(scratch, tree, try self.treeNodeIds(scratch, tree, args.get(1).?, span));
+        const skipped = plan.skipped.items.len;
+        var wait: TreeWait = .{ .machine = self };
+        const removal = try host_tree.Removal.run(scratch, tree, plan, wait.stop()) orelse return wait.result("fs.remove_scanned", span);
+        defer removal.tree.release();
+        const failure: Slot = if (removal.failure) |message| try self.ownStr(try lossyUtf8(self.heap, message)) else .none;
+        defer self.release(failure);
+        return self.rootObservationRecord(result_type, &.{
+            .{ .int = @intCast(removal.failed) }, failure, .{ .int = @intCast(removal.removed) }, .{ .int = @intCast(skipped) }, .{ .fs_tree = removal.tree },
+        });
+    }
+
+    fn countSlot(value: u64) Slot {
+        return .{ .int = std.math.cast(i64, value) orelse std.math.maxInt(i64) };
+    }
+
+    fn treeNodes(self: *Machine, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const tree = args.get(0).?.fs_tree;
+        const ids = args.get(1).?.list.items.items;
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).list).record;
+        const rows = try self.newList(&.{}, ids.len);
+        errdefer self.release(.{ .list = rows });
+        for (ids) |wanted| {
+            const id = try self.treeNode(tree, wanted.int, span);
+            const node = &tree.nodes.items[id];
+            const problem: Slot = if (tree.errors.get(id)) |message| try self.ownStr(try lossyUtf8(self.heap, message)) else .none;
+            defer self.release(problem);
+            const kind = try self.ownStr(try self.heap.dupe(u8, if (id == 0) "root" else treeKind(node.kind)));
+            defer self.release(kind);
+            const name: Slot = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, tree.name(id)))).str };
+            defer self.release(name);
+            const state = try self.ownStr(try self.heap.dupe(u8, @tagName(node.state)));
+            defer self.release(state);
+            rows.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{
+                countSlot(node.allocated),
+                countSlot(node.apparent),
+                countSlot(node.descendants),
+                problem,
+                countSlot(id),
+                kind,
+                if (node.modified) |seconds| .{ .int = seconds } else .none,
+                name,
+                countSlot(node.links),
+                if (node.parent == host_tree.no_node) .none else countSlot(node.parent),
+                state,
+            }) });
+        }
+        return .{ .list = rows };
+    }
+
+    /// The identifiers of the entries in a directory. Equal ones are in the
+    /// order of their names.
+    fn treeChildren(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const tree = args.get(0).?.fs_tree;
+        const id = try self.treeNode(tree, args.int(1), span);
+        const Order = enum { name, allocated, apparent, modified };
+        const by = args.get(2).?.str.bytes;
+        const wanted = if (args.get(3)) |filter| try unicodeLower(scratch, filter.str.bytes) else "";
+        var ids: std.ArrayList(u32) = .empty;
+        var children = tree.children(id);
+        while (children.next()) |child| {
+            if (wanted.len != 0 and std.mem.indexOf(u8, try unicodeLower(scratch, try lossyUtf8(scratch, tree.name(child))), wanted) == null) continue;
+            try ids.append(scratch, child);
+        }
+        const sorted_by = std.meta.stringToEnum(Order, by) orelse {
+            var message: std.Io.Writer.Allocating = .init(self.arena);
+            message.writer.writeAll("FsTree.children cannot order by ") catch return error.OutOfMemory;
+            writeDebugString(&message.writer, by) catch return error.OutOfMemory;
+            message.writer.writeAll("; use name, allocated, apparent or modified") catch return error.OutOfMemory;
+            return self.fail(.{ .runtime_error = .{ .kind = "invalid-argument", .message = message.written(), .span = span } });
+        };
+        const Sort = struct {
+            tree: *const host_tree.Tree,
+            order: Order,
+
+            fn before(context: @This(), left: u32, right: u32) bool {
+                const a = &context.tree.nodes.items[left];
+                const b = &context.tree.nodes.items[right];
+                switch (context.order) {
+                    .name => {},
+                    .allocated => if (a.allocated != b.allocated) return a.allocated > b.allocated,
+                    .apparent => if (a.apparent != b.apparent) return a.apparent > b.apparent,
+                    .modified => {
+                        const first = a.modified orelse std.math.minInt(i64);
+                        const second = b.modified orelse std.math.minInt(i64);
+                        if (first != second) return first > second;
+                    },
+                }
+                return std.mem.order(u8, context.tree.name(left), context.tree.name(right)) == .lt;
+            }
+        };
+        std.mem.sort(u32, ids.items, Sort{ .tree = tree, .order = sorted_by }, Sort.before);
+        return self.nodeList(ids.items);
+    }
+
+    fn unicodeLower(allocator: std.mem.Allocator, text: []const u8) error{OutOfMemory}![]const u8 {
+        return unicode_text.xsh.lower(allocator, text, .{}) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => unreachable,
+        };
+    }
+
+    fn nodeList(self: *Machine, ids: []const u32) Error!Slot {
+        const list = try self.newList(&.{}, ids.len);
+        for (ids) |id| list.items.appendAssumeCapacity(countSlot(id));
+        return .{ .list = list };
+    }
+
+    fn treeAncestors(self: *Machine, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const tree = args.get(0).?.fs_tree;
+        const nodes = tree.nodes.items;
+        var above: std.ArrayList(u32) = .empty;
+        defer above.deinit(self.heap);
+        var next = nodes[try self.treeNode(tree, args.int(1), span)].parent;
+        while (next != host_tree.no_node) : (next = nodes[next].parent) try above.append(self.heap, next);
+        return self.nodeList(above.items);
+    }
+
+    fn treeRemoval(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const tree = args.get(0).?.fs_tree;
+        const plan: host_tree.Plan = try .of(scratch, tree, try self.treeNodeIds(scratch, tree, args.get(1).?, span));
+        const skipped = try self.nodeList(plan.skipped.items);
+        defer self.release(skipped);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        return .{ .record = try self.newRecord(view.desc(result_type).record, &.{ countSlot(plan.allocated), countSlot(plan.apparent), countSlot(plan.entries), skipped }) };
+    }
+
+    fn treeSummary(self: *Machine, tree: *const host_tree.Tree, result_type: ir.Type) Error!Slot {
+        var counts: std.EnumArray(host_tree.State, u64) = .initFill(0);
+        for (tree.nodes.items) |node| counts.getPtr(node.state).* += 1;
+        var unread: u64 = 0;
+        var errors = tree.errors.keyIterator();
+        while (errors.next()) |id| switch (tree.nodes.items[id.*].state) {
+            .mount, .alias => {},
+            else => unread += 1,
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        return .{ .record = try self.newRecord(view.desc(result_type).record, &.{
+            countSlot(counts.get(.alias)), countSlot(tree.nodes.items.len - counts.get(.removed) - 1), countSlot(counts.get(.mount)), countSlot(unread),
+        }) };
     }
 
     fn treeKind(kind: host_tree.Kind) []const u8 {
@@ -18986,6 +19164,13 @@ const Machine = struct {
             .process_capture => return self.captureCommand(args, result_type, span),
             .process_with_credentials => return self.withCredentials(args, span),
             .process_spawn_duplex => return self.spawnDuplex(args, result_type, span),
+            .fs_scan => return self.scanTree(scratch, args, span),
+            .fs_remove_scanned => return self.removeScanned(scratch, args, result_type, span),
+            .tree_nodes => return self.treeNodes(args, result_type, span),
+            .tree_children => return self.treeChildren(scratch, args, span),
+            .tree_ancestors => return self.treeAncestors(args, span),
+            .tree_removal => return self.treeRemoval(scratch, args, result_type, span),
+            .tree_summary => return self.treeSummary(args.get(0).?.fs_tree, result_type),
             .fs_discover => return self.discoverEntries(scratch, args, result_type, span),
             .fs_tree_is_stale => return self.treeIsStale(scratch, args, span),
             .duplex_write_stdin, .duplex_close_stdin, .duplex_read_stdout, .duplex_read_stderr, .duplex_read_stdout_line => {
@@ -27436,7 +27621,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .fs_file, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .fs_file, .fs_tree, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                     if (self.host.trace != null and inst.span != ir.none) try self.traceReturned();
@@ -29571,6 +29756,7 @@ const Machine = struct {
             .bytes => v == .bytes,
             .regex => v == .regex,
             .digest => v == .digest,
+            .fs_tree => v == .fs_tree,
             .path => v == .path,
             .rel_path => v == .path and @import("types.zig").relativePathProblem(v.path.bytes) == null,
             .null => v == .none,
@@ -34270,6 +34456,7 @@ fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize, style: DebugStyle) std
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .digest => try w.writeAll("Digest"),
+        .fs_tree => |tree| try w.print("FsTree({s})", .{tree.location}),
         .set => try w.writeAll("Set"),
         .tag => try w.writeAll("Tag"),
         .none => try w.writeAll("null"),
@@ -34739,6 +34926,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
         .regex => |v| std.mem.eql(u8, v.bytes, b.regex.bytes),
         .digest => |v| std.mem.eql(u8, v.bytes, b.digest.bytes),
+        .fs_tree => |v| v == b.fs_tree,
         .list, .set => |l| blk: {
             const other = if (b == .list) b.list else b.set;
             if (l.items.items.len != other.items.items.len) break :blk false;

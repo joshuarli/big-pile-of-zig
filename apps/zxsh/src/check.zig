@@ -5911,7 +5911,7 @@ const Checker = struct {
     /// one with other field defaults, as pinned XSH's `keeps_schemas_of`
     /// refuses although the record types are the same.
     fn simpleType(name: []const u8) ?Type {
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "FsFile", .fs_file }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "UdpSocket", .udp_socket }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "FsTree", .fs_tree }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "FsFile", .fs_file }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "UdpSocket", .udp_socket }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
         for (simple) |entry| if (std.mem.eql(u8, name, entry[0])) return entry[1];
         return null;
     }
@@ -19730,6 +19730,7 @@ const Checker = struct {
             if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .digest) return self.digestMethod(e, m);
             if (receiver == .fs_file) return self.fileMethod(e, m);
+            if (receiver == .fs_tree) return self.treeMethod(e, m);
             if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .str) if (host.find(.str_method, "Str", m.name)) |call| return self.strHostCall(e, m, call);
             if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
@@ -20326,6 +20327,7 @@ const Checker = struct {
         if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
         if (receiver == .process_handle) if (host.find(.process_handle_method, "ProcessHandle", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .fs_file) return self.fileMethod(e, m);
+        if (receiver == .fs_tree) return self.treeMethod(e, m);
         if (receiver == .process_status) if (host.find(.status_method, "ProcessStatus", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (tcpMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .net_job) {
@@ -21954,6 +21956,12 @@ const Checker = struct {
             try self.splice_checked.put(self.arena, source.id, try self.checkExprExpected(source, cursor));
         }
         return cursor;
+    }
+
+    fn treeMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        if (host.find(.tree_method, "FsTree", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
+        try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on FsTree", .{m.name}), e.span, try self.diags.fmt("`{s}` is not defined for FsTree", .{m.name}));
+        return .poison;
     }
 
     fn fileMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
@@ -34532,7 +34540,7 @@ fn builtinOrStandardRecordTypeName(name: []const u8) bool {
         "Unit",                   "Any",                      "Null",                         "Bool",                  "Int",                   "UInt",                "Float",                "Duration",
         "Str",                    "Bytes",                    "Digest",                       "Regex",                 "Path",                  "Map",                 "Module",               "Record",
         "Status",                 "EnvPathList",              "ProcessError",                 "Pure",                  "Proc",                  "Command",             "ProcessHandle",        "NetJob",
-        "FsRoot",                 "FsLock",                   "FsFile",                   "SshSession",                   "RelPath",               "SqliteDb",              "ArchiveEntry",        "DiffResult",           "DnsHost",
+        "FsRoot",                 "FsLock",                   "FsFile",                   "FsTree",                   "SshSession",                   "RelPath",               "SqliteDb",              "ArchiveEntry",        "DiffResult",           "DnsHost",
         "DnsLookup",              "ElfDynamicTag",            "ElfInfo",                      "EnvEntry",              "EnvRawEntry",           "EnvPathEntry",        "FsCopyFileResult",     "FsCopyTreeResult",
         "FsDataRange",            "FsEntry",                  "FsFilesystemStats",            "FsRootFilesystemStats", "FsStat",                "FsStatvfs",           "FsMount",              "FsRemoveManifestResult",
         "FsRootChildrenResult",   "FsRootReadResult",         "FsRootRegularRead",            "FsRootReadlinkResult",  "Group",                 "LinuxBlockDevice",    "LinuxDiskUsage",       "LinuxFileAttrs",

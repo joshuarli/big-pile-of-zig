@@ -204,6 +204,13 @@ pub const Call = enum(u32) {
     fs_files,
     fs_walk,
     fs_discover,
+    fs_scan,
+    fs_remove_scanned,
+    tree_nodes,
+    tree_children,
+    tree_ancestors,
+    tree_removal,
+    tree_summary,
     fs_tree_is_stale,
     fs_dirs,
     fs_lock_identity,
@@ -671,6 +678,7 @@ pub const Arg = enum {
     fs_lock,
     fs_file,
     process_handle,
+    fs_tree,
     text_or_bytes,
     storage_data,
     confinement_list,
@@ -744,6 +752,7 @@ pub const Arg = enum {
             .fs_lock => .fs_lock,
             .fs_file => .fs_file,
             .process_handle => .process_handle,
+            .fs_tree => .fs_tree,
             .process_status => .process_status,
             .duration => .duration,
             .ssh_session => .ssh_session,
@@ -897,7 +906,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, command, measured_command, process_captured, process_handle, optional_bytes, str_list, bytes_list, byte_stream, fs_root, fs_lock, fs_file, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, found_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, udp_socket, udp_received, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_list, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, syntax_snapshot, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, command, measured_command, process_captured, process_handle, optional_bytes, str_list, bytes_list, byte_stream, fs_root, fs_lock, fs_file, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, found_entries, fs_tree, tree_nodes, tree_removal, tree_summary, tree_removed, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, udp_socket, udp_received, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_list, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, syntax_snapshot, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -907,6 +916,7 @@ pub const Owner = enum {
     path_method,
     root_method,
     file_method,
+    tree_method,
     process_handle_method,
     regex_method,
     bytes_method,
@@ -925,6 +935,7 @@ pub const Owner = enum {
             .path_method => .path,
             .root_method => .fs_root,
             .file_method => .fs_file,
+            .tree_method => .fs_tree,
             .process_handle_method => .process_handle,
             .regex_method => .regex,
             .bytes_method => .bytes,
@@ -2203,6 +2214,23 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "organization", .arg = .str },
         .{ .name = "application", .arg = .str },
     } },
+    .fs_scan = .{ .owner = .module, .module = "fs", .name = "scan", .output = .fs_tree, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "exclude", .arg = .path_list, .optional = true },
+    } },
+    .fs_remove_scanned = .{ .owner = .module, .module = "fs", .name = "remove_scanned", .output = .tree_removed, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "tree", .arg = .fs_tree },
+        .{ .name = "nodes", .arg = .int_list },
+    } },
+    .tree_nodes = .{ .owner = .tree_method, .module = "FsTree", .name = "nodes", .output = .tree_nodes, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "ids", .arg = .int_list }} },
+    .tree_children = .{ .owner = .tree_method, .module = "FsTree", .name = "children", .output = .int_list, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "id", .arg = .int },
+        .{ .name = "by", .arg = .str },
+        .{ .name = "filter", .arg = .str, .optional = true },
+    } },
+    .tree_ancestors = .{ .owner = .tree_method, .module = "FsTree", .name = "ancestors", .output = .int_list, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "id", .arg = .int }} },
+    .tree_removal = .{ .owner = .tree_method, .module = "FsTree", .name = "removal", .output = .tree_removal, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{.{ .name = "ids", .arg = .int_list }} },
+    .tree_summary = .{ .owner = .tree_method, .module = "FsTree", .name = "summary", .output = .tree_summary, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .fs_discover = .{ .owner = .module, .module = "fs", .name = "discover", .output = .found_entries, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "names", .arg = .str_list },
@@ -3790,6 +3818,43 @@ pub const dns_host_fields = [_]ShapeField{
     .{ .name = "name", .item = .str },
 };
 
+/// An entry of an `FsTree`, with its fields in record order.
+const tree_node_fields = [_]ShapeField{
+    .{ .name = "allocated", .item = .int },
+    .{ .name = "apparent", .item = .int },
+    .{ .name = "descendants", .item = .int },
+    .{ .name = "error", .item = .str, .wrap = .optional },
+    .{ .name = "id", .item = .int },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "modified", .item = .int, .wrap = .optional },
+    .{ .name = "name", .item = .bytes },
+    .{ .name = "nlink", .item = .int },
+    .{ .name = "parent", .item = .int, .wrap = .optional },
+    .{ .name = "state", .item = .str },
+};
+
+const tree_removal_fields = [_]ShapeField{
+    .{ .name = "allocated", .item = .int },
+    .{ .name = "apparent", .item = .int },
+    .{ .name = "entries", .item = .int },
+    .{ .name = "skipped", .item = .int, .wrap = .list },
+};
+
+const tree_summary_fields = [_]ShapeField{
+    .{ .name = "aliases", .item = .int },
+    .{ .name = "entries", .item = .int },
+    .{ .name = "mounts", .item = .int },
+    .{ .name = "unread", .item = .int },
+};
+
+const tree_removed_fields = [_]ShapeField{
+    .{ .name = "failed", .item = .int },
+    .{ .name = "failure", .item = .str, .wrap = .optional },
+    .{ .name = "removed", .item = .int },
+    .{ .name = "skipped", .item = .int },
+    .{ .name = "tree", .item = .fs_tree },
+};
+
 /// An entry that `fs.discover` found, with its fields in record order.
 const found_entry_fields = [_]ShapeField{
     .{ .name = "error", .item = .str, .wrap = .optional },
@@ -4245,7 +4310,11 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .process_handle, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .fs_tree, .process_handle, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
+        .tree_nodes => table.list(arena, try shapeType(&tree_node_fields, table, arena)),
+        .tree_removal => shapeType(&tree_removal_fields, table, arena),
+        .tree_summary => shapeType(&tree_summary_fields, table, arena),
+        .tree_removed => shapeType(&tree_removed_fields, table, arena),
         .found_entries => table.list(arena, try shapeType(&found_entry_fields, table, arena)),
         .process_captured => shapeType(&process_captured_fields, table, arena),
         .measured_command => shapeType(&measured_command_fields, table, arena),
@@ -4397,7 +4466,11 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .process_handle, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .fs_tree, .process_handle, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        .tree_nodes => view.desc(ty) == .list and matchesShape(&tree_node_fields, view, view.desc(ty).list),
+        .tree_removal => matchesShape(&tree_removal_fields, view, ty),
+        .tree_summary => matchesShape(&tree_summary_fields, view, ty),
+        .tree_removed => matchesShape(&tree_removed_fields, view, ty),
         .found_entries => view.desc(ty) == .list and matchesShape(&found_entry_fields, view, view.desc(ty).list),
         .process_captured => matchesShape(&process_captured_fields, view, ty),
         .measured_command => matchesShape(&measured_command_fields, view, ty),
