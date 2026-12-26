@@ -52,7 +52,7 @@ pub const packages = [_]Package{
     .{ .name = "json5", .dependency = "json5", .module = "json5", .fuzz = "fuzz" },
     .{ .name = "metrics", .dependency = "metrics", .module = "metrics", .bench = .portable },
     .{ .name = "net", .dependency = "net", .module = "net" },
-    .{ .name = "patch", .dependency = "patch", .module = "patch" },
+    .{ .name = "patch", .dependency = "patch", .module = "patch", .fuzz = "fuzz" },
     .{ .name = "pg", .dependency = "pg", .module = "pg", .bench = .portable, .fuzz = "fuzz" },
     .{ .name = "posix-regex", .dependency = "posix_regex", .module = "posix-regex", .fuzz = "fuzz" },
     .{ .name = "process", .dependency = "process", .module = "process", .bench = .portable },
