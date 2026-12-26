@@ -12601,7 +12601,9 @@ const Checker = struct {
         const operand = unparen(value);
         if (operand.kind != .@"try" or !self.facts.plain_propagations.contains(operand.id)) return false;
         const inner = operand.kind.@"try";
-        if (inner.kind != .method or (!infallibleMethod(inner.kind.method) and !std.mem.eql(u8, inner.kind.method.name, "collect"))) return false;
+        if (inner.kind != .method) return false;
+        const regex = self.facts.types[inner.kind.method.receiver.id] == .regex;
+        if (!regex and !infallibleMethod(inner.kind.method) and !std.mem.eql(u8, inner.kind.method.name, "collect")) return false;
         const context = if (self.isResultType(want)) want else try self.facts.table.result(self.arena, want);
         try self.mismatch(inner.span, context, self.facts.types[inner.id]);
         return true;
@@ -20444,7 +20446,7 @@ const Checker = struct {
                 return .bool;
             }
         }
-        if (receiver == .regex and !propagated) {
+        if (receiver == .regex) {
             if (std.mem.eql(u8, m.name, "find")) return self.checkHostCall(e, .regex_find, m.args, m.named);
             const captures = std.mem.eql(u8, m.name, "captures");
             if (!captures and !std.mem.eql(u8, m.name, "matches")) {
@@ -21877,12 +21879,23 @@ const Checker = struct {
             if (std.mem.eql(u8, arg.name, "source")) break arg.value;
         } else return null;
         const expression = unparen(source);
+        if (self.namedStreamProducer(source)) |index| {
+            if (self.ctx.kind == .pure) return null;
+            const stream = (try self.checkNamedStream(index, source, .value)) orelse return .poison;
+            if (self.facts.table.desc(stream.cursor) != .stream or self.facts.table.desc(stream.cursor).stream != .bytes) return null;
+            self.facts.types[source.id] = stream.cursor;
+            try self.facts.pipeline_stream_arguments.put(self.arena, source.id, stream);
+            try self.splice_checked.put(self.arena, source.id, stream.cursor);
+            try self.facts.aggregate_stream_next.put(self.arena, stream.cursor, try self.facts.table.optional(self.arena, .bytes));
+            return stream.cursor;
+        }
         if (expression.kind != .name) return null;
         const binding = self.lookup(expression.kind.name) orelse return null;
         if (binding.ref != .local or (binding.entry_stream and self.ctx.func != null)) return null;
         const descriptor = self.facts.table.desc(binding.ty);
         if (descriptor != .stream or descriptor.stream != .bytes) return null;
         try self.splice_checked.put(self.arena, source.id, try self.checkExprExpected(source, binding.ty));
+        try self.facts.aggregate_stream_next.put(self.arena, binding.ty, try self.facts.table.optional(self.arena, .bytes));
         return binding.ty;
     }
 
@@ -24162,7 +24175,7 @@ const Checker = struct {
             self.facts.range_collections.contains(inner.id) or infallibleMethod(inner.kind.method)) return true;
         if (self.facts.host_calls.get(inner.id)) |call| return !call.signature().fallible;
         return switch (self.facts.builtins[inner.id]) {
-            .status_exited, .status_signaled, .status_exited_with, .int_float, .time_millis => true,
+            .status_exited, .status_signaled, .status_exited_with, .int_float, .time_millis, .regex_matches, .regex_captures => true,
             else => false,
         };
     }
