@@ -34,6 +34,7 @@ const host_process = @import("host_process.zig");
 const host_partitions = @import("host_partitions.zig");
 const host_user_dirs = @import("host_user_dirs.zig");
 const host_namespace = @import("host_namespace.zig");
+const host_tree = @import("host_tree.zig");
 const host_identity = @import("host_identity.zig");
 const host_accounts = @import("host_accounts.zig");
 const host_system = @import("host_system.zig");
@@ -9608,6 +9609,134 @@ const Machine = struct {
         return self.hostUnit(std.posix.errno(std.c.close(entry.value)), "fs-file", null, span);
     }
 
+    /// Ends the work on a whole tree at a deadline or signal. A signal that the
+    /// script captures ends it too and stays pending.
+    const TreeWait = struct {
+        machine: *Machine,
+        failure: ?error{ Failed, WithinExpired, ShutdownPending } = null,
+
+        fn stop(self: *TreeWait) host_tree.Stop {
+            return .{ .context = self, .check = wanted };
+        }
+
+        fn wanted(context: *anyopaque) bool {
+            const self: *TreeWait = @ptrCast(@alignCast(context));
+            if (self.failure != null or SignalCapture.waits()) return true;
+            self.machine.checkInputWait() catch |err| {
+                self.failure = err;
+                return true;
+            };
+            return false;
+        }
+
+        fn result(self: TreeWait, comptime operation: []const u8, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+            return self.failure orelse self.machine.failureValue(operation ++ " interrupted by a signal", "canceled", span);
+        }
+    };
+
+    const NamePatterns = struct {
+        patterns: []const Slot = &.{},
+        /// Only the patterns with a leading slash, without it, or only the others.
+        anchored: bool = false,
+
+        pub fn matches(self: NamePatterns, name: []const u8) bool {
+            return for (self.patterns) |pattern| {
+                const text = pattern.str.bytes;
+                if (std.mem.startsWith(u8, text, "/") != self.anchored) continue;
+                if (@import("glob_literal.zig").matches(text[@intFromBool(self.anchored)..], name)) break true;
+            } else false;
+        }
+    };
+
+    fn namePatterns(self: *Machine, operand: ?Slot, anchors: bool, kind: []const u8, span: u32) Error!union(enum) { patterns: []const Slot, failure: Slot } {
+        const patterns = if (operand) |list| list.list.items.items else return .{ .patterns = &.{} };
+        for (patterns) |pattern| {
+            const written = pattern.str.bytes;
+            const text = if (anchors and std.mem.startsWith(u8, written, "/")) written[1..] else written;
+            if (text.len != 0 and std.mem.indexOfAny(u8, text, "/\x00") == null) continue;
+            var message: std.Io.Writer.Allocating = .init(self.heap);
+            defer message.deinit();
+            message.writer.writeAll("pattern ") catch return error.OutOfMemory;
+            writeDebugString(&message.writer, text) catch return error.OutOfMemory;
+            message.writer.writeAll(" must match one entry name") catch return error.OutOfMemory;
+            return .{ .failure = try self.failureValue(message.written(), kind, span) };
+        }
+        return .{ .patterns = patterns };
+    }
+
+    fn discoverEntries(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const kind = "fs-discover";
+        const Judge = struct {
+            names: NamePatterns = .{},
+            keep: NamePatterns = .{},
+            skip: NamePatterns = .{},
+            skip_in_root: NamePatterns = .{ .anchored = true },
+
+            pub fn verdict(self_: @This(), _: std.posix.fd_t, name: [:0]const u8, entry: host_tree.Kind, in_root: bool) host_tree.Verdict {
+                if (self_.names.matches(name)) return .report;
+                if (entry != .directory) return .skip;
+                if (self_.keep.matches(name)) return .enter;
+                return if (self_.skip.matches(name) or (in_root and self_.skip_in_root.matches(name))) .skip else .enter;
+            }
+        };
+        var judge: Judge = .{};
+        for ([_]struct { usize, *NamePatterns }{ .{ 1, &judge.names }, .{ 3, &judge.keep }, .{ 2, &judge.skip } }) |entry| switch (try self.namePatterns(args.get(entry[0]), entry[0] == 2, kind, span)) {
+            .patterns => |patterns| entry[1].patterns = patterns,
+            .failure => |failure| return failure,
+        };
+        judge.skip_in_root.patterns = judge.skip.patterns;
+        const root = try self.hostPath(scratch, args.path(0));
+        var wait: TreeWait = .{ .machine = self };
+        var search: host_tree.Search = .{};
+        switch (try host_tree.discover(scratch, root, args.flag(4, true), wait.stop(), judge, &search)) {
+            .done => {},
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+            .stopped => return wait.result("fs.discover", span),
+        }
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const rows = try self.newList(&.{}, search.rows.items.len);
+        defer self.release(.{ .list = rows });
+        for (search.rows.items) |row| {
+            const message: Slot = if (row.errno) |code| try self.ownStr(@constCast(try osErrorMessage(self.heap, code))) else .none;
+            defer self.release(message);
+            const name = try self.ownStr(try self.heap.dupe(u8, treeKind(row.kind)));
+            defer self.release(name);
+            const path = try self.ownPath(try std.mem.concat(self.heap, u8, &.{ root, if (std.mem.endsWith(u8, root, "/")) "" else "/", row.path }));
+            defer self.release(path);
+            rows.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{ message, name, path }) });
+        }
+        return self.successValue(share(.{ .list = rows }));
+    }
+
+    fn treeKind(kind: host_tree.Kind) []const u8 {
+        return switch (kind) {
+            .directory => "dir",
+            .file => "file",
+            .symlink => "symlink",
+            .other => "other",
+        };
+    }
+
+    fn treeIsStale(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const kind = "fs-tree-is-stale";
+        const without: NamePatterns = switch (try self.namePatterns(args.get(3), false, kind, span)) {
+            .patterns => |patterns| .{ .patterns = patterns },
+            .failure => |failure| return failure,
+        };
+        const owner = std.math.cast(u32, args.int(2)) orelse {
+            const message = try std.fmt.allocPrint(self.arena, "{d} is not a user ID", .{args.int(2)});
+            return self.failureValue(message, kind, span);
+        };
+        var wait: TreeWait = .{ .machine = self };
+        const root = try self.hostPath(scratch, args.path(0));
+        return switch (try host_tree.isStale(scratch, root, .{ .owner = owner, .before = args.int(1) }, wait.stop(), without)) {
+            .stale => |stale| self.successValue(.{ .boolean = stale }),
+            .errno => |code| self.hostFailure(kind, null, code, span),
+            .stopped => wait.result("fs.tree_is_stale", span),
+        };
+    }
+
     /// The operations of an open `FsFile`. They use its descriptor alone.
     fn fileCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
         const kind = "fs-file";
@@ -18857,6 +18986,8 @@ const Machine = struct {
             .process_capture => return self.captureCommand(args, result_type, span),
             .process_with_credentials => return self.withCredentials(args, span),
             .process_spawn_duplex => return self.spawnDuplex(args, result_type, span),
+            .fs_discover => return self.discoverEntries(scratch, args, result_type, span),
+            .fs_tree_is_stale => return self.treeIsStale(scratch, args, span),
             .duplex_write_stdin, .duplex_close_stdin, .duplex_read_stdout, .duplex_read_stderr, .duplex_read_stdout_line => {
                 const result = try self.duplexCall(call, args, span);
                 if (result == .result_fail) try self.typeProcessFailure(result.result_fail, result_type);
