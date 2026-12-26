@@ -1,10 +1,12 @@
+# The stage waits for its command, not for a process that left the command's
+# group. What is left in the group ends with it since #171, as in newer XSH.
 proc work() [process, fs, time, error] -> Result[Int] {
   [1, 2] |> par-map(jobs: 2) { |n|
     if n == 2 {
       run /bin/sh -c "until [ -e ready ]; do sleep 0.01; done"
       fail "stopped"
     }
-    run /bin/sh -c "trap '' TERM; (until [ -e go ]; do sleep 0.01; done; touch survived) >/dev/null 2>&1 & trap 'exit 0' TERM; touch ready; while :; do :; done"
+    run /bin/sh -c "trap 'exit 0' TERM; python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' sh -c 'touch ready; until [ -e go ]; do sleep 0.01; done; touch survived' >/dev/null 2>&1 & while :; do :; done"
     n
   } |> count()
 }

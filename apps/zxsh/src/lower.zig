@@ -7561,6 +7561,7 @@ const Lowerer = struct {
         const method = expression.kind.method;
         const receiver: ?u32 = if (call.signature().owner.receiver() != null) try self.lowerGivenArgument(method.receiver, .snapshot) else null;
         if (call == .hash_digest_stream) return self.digestStream(expression, result_type);
+        if (self.archiveStreamSource(expression, call)) return self.archiveStream(expression, call, receiver, result_type);
         const positional = if (@import("host.zig").codecSchemaCall(call)) method.args[0..2] else method.args;
         const args = try self.argumentsWithMode(positional, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
         const operands = try std.mem.concat(self.arena, u32, &.{ if (receiver) |*value| value[0..1] else &.{}, args });
@@ -7568,6 +7569,60 @@ const Lowerer = struct {
         const result = try self.temp(result_type);
         const schema = if (@import("host.zig").codecSchemaCall(call)) @intFromEnum(self.typeOf(method.args[2])) else ir.none;
         try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .d = schema, .span = try self.spanPair(expression.span, expression.span) });
+        return result;
+    }
+
+    /// Whether an archive is read from a stream, and not from a path or Bytes.
+    fn archiveStreamSource(self: *Lowerer, expression: *const ast.Expr, call: @import("host.zig").Call) bool {
+        if (@import("host.zig").archiveSource(call) == null) return false;
+        const method = expression.kind.method;
+        const source = if (method.args.len != 0) method.args[0] else for (method.named) |arg| {
+            if (std.mem.eql(u8, arg.name, "source")) break arg.value;
+        } else return false;
+        return self.facts.table.desc(self.typeOf(source)) == .stream;
+    }
+
+    /// An archive read from a stream. A producer of the script runs in this
+    /// machine, so a loop pulls each chunk that the archive reader asks for. A
+    /// failure of the producer ends the statement, as it does in a `for`.
+    fn archiveStream(self: *Lowerer, expression: *const ast.Expr, call: @import("host.zig").Call, receiver: ?u32, result_type: ir.Type) Error!u32 {
+        const method = expression.kind.method;
+        const where = try self.spanPair(expression.span, expression.span);
+        // A producer called in the argument opens in a scope around the call.
+        try self.emit(.{ .op = .scope_enter, .span = where });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        const args = try self.argumentsWithMode(method.args, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
+        const operands = try std.mem.concat(self.arena, u32, &.{ if (receiver) |*value| value[0..1] else &.{}, args });
+        try self.adaptHostOperands(call, operands);
+        const source = args[0];
+        const result = try self.temp(result_type);
+        const given = try self.list(operands);
+        const scripted = try self.temp(.bool);
+        try self.emit(.{ .op = .stream_scripted, .a = scripted, .b = source });
+        const choice = self.here();
+        try self.emit(.{ .op = .branch, .a = scripted, .b = choice + 1 });
+        const cursor = try self.ownStream(source, where, .loop);
+        try self.emit(.{ .op = .feed_begin, .a = result, .b = given, .c = @intFromEnum(call), .d = ir.none, .span = where });
+        const next = try self.temp(self.facts.aggregate_stream_next.get(self.slots.items[cursor]).?);
+        const wants = try self.temp(.bool);
+        const top = self.here();
+        try self.emit(.{ .op = .feed_wants, .a = wants, .b = cursor });
+        const more = self.here();
+        try self.emit(.{ .op = .branch, .a = wants, .b = more + 1 });
+        const step = try self.nextStreamValue(cursor, next, .bytes, where);
+        try self.emit(.{ .op = .feed_push, .a = cursor, .b = step.item });
+        try self.emit(.{ .op = .jump, .a = top });
+        self.body.items[step.end_branch].b = self.here();
+        try self.emit(.{ .op = .feed_push, .a = cursor, .b = ir.none });
+        self.body.items[more].c = self.here();
+        try self.emit(.{ .op = .feed_end, .a = result, .b = cursor, .span = where });
+        const done = self.here();
+        try self.emit(.{ .op = .jump });
+        self.body.items[choice].c = self.here();
+        try self.emit(.{ .op = .host_call, .a = result, .b = given, .c = @intFromEnum(call), .d = ir.none, .span = where });
+        self.body.items[done].a = self.here();
+        try self.leaveWithValue(result, where);
         return result;
     }
 

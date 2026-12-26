@@ -15657,6 +15657,44 @@ test "allocation failures during nested cleanup release retained values" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ propagated_cleanup, 3 });
 }
 
+test "an archive reads what a producer of the script yields, only as far as it needs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source = try std.mem.replaceOwned(u8, arena,
+        \\stream endless() [io, error] -> Stream[Bytes] {
+        \\  defer { print "closed" }
+        \\  var n = 0
+        \\  while true { yield bytes.from_text("not an archive "); n += 1 }
+        \\}
+        \\stream split(raw: Bytes) [io] -> Stream[Bytes] {
+        \\  for at in range(0, raw.len()) { yield raw.slice(at, 1) }
+        \\}
+        \\stream broken() [error] -> Stream[Bytes] {
+        \\  yield bytes.zero(100)?
+        \\  yield Err(error.failure("gone"))?
+        \\}
+        \\p"DIR/tree".mkdir()
+        \\p"DIR/tree/one".write("first")
+        \\archive.create(p"DIR/made.tar", p"DIR/tree", [p"one"], .Tar)
+        \\let raw = p"DIR/made.tar".read_bytes()?
+        \\print ${[f"{entry.path} {entry.size ?? 0}" for entry in archive.list(split(raw), .Tar)?].join(" ")}
+        \\archive.extract(split(raw), p"DIR/out", .Tar)
+        \\print ${p"DIR/out/one".read_text()?}
+        \\print ${archive.extract(endless(), p"DIR/never", .Tar) is Err(_)}
+        \\defer { print ${p"DIR/never".exists()?} }
+        \\archive.extract(broken(), p"DIR/never", .Tar)
+        \\
+    , "DIR", root);
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "gone") != null);
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("one 5\nfirst\nclosed\ntrue\nfalse\n", ran.stdout);
+}
+
 test "the verifier refuses a malformed type table" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

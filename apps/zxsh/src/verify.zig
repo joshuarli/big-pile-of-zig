@@ -1051,9 +1051,15 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
                 else => unreachable,
             }
         },
-        .host_call => {
+        .host_call, .feed_begin => {
             const call = std.enums.fromInt(host.Call, inst.c) orelse return "bad host call";
             if (call == .hash_digest_stream) return "bad host call";
+            if (inst.op == .feed_begin) {
+                const fed = operands(p, inst.b) orelse return "bad host call operands";
+                const source = host.archiveSource(call) orelse return "bad fed call";
+                if (fed.len <= source or fed[source] == ir.none) return "bad fed call";
+                if (s.table().desc(s.typeOf(fed[source]) orelse return "bad fed call") != .stream) return "bad fed call";
+            }
             const signature = call.signature();
             const view = s.table();
             const result = s.typeOf(inst.a) orelse return "bad host call result";
@@ -1975,6 +1981,18 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         .stream_own => {
             const cursor_type = s.typeOf(inst.a) orelse return "bad stream cursor";
             if (s.table().desc(cursor_type) != .stream or !s.is(inst.b, cursor_type) or std.enums.fromInt(ir.StreamReader, inst.c) == null) return "bad stream cursor";
+        },
+        .stream_scripted, .feed_wants => {
+            const cursor = s.typeOf(inst.b) orelse return "bad fed stream";
+            if (s.table().desc(cursor) != .stream or !s.is(inst.a, .bool)) return "bad fed stream";
+        },
+        .feed_push => {
+            const cursor = s.typeOf(inst.a) orelse return "bad fed stream";
+            if (s.table().desc(cursor) != .stream or (inst.b != ir.none and !s.is(inst.b, .bytes))) return "bad fed chunk";
+        },
+        .feed_end => {
+            const cursor = s.typeOf(inst.b) orelse return "bad fed stream";
+            if (s.table().desc(cursor) != .stream or s.typeOf(inst.a) == null or inst.span == ir.none) return "bad fed result";
         },
         .digest_begin => {
             const cursor = s.typeOf(inst.a) orelse return "bad digest stream";
@@ -2904,6 +2922,8 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
         .stream_own => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .digest_begin => blk: { buffer[0] = inst.a; buffer[1] = inst.b; buffer[2] = inst.c; break :blk buffer[0..if (inst.c == ir.none) 2 else 3]; },
         .digest_update => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
+        .stream_scripted, .feed_wants, .feed_end => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
+        .feed_push => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..if (inst.b == ir.none) 1 else 2]; },
         .digest_end => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .env_path_change => blk: { buffer[0] = inst.b; if (inst.c == ir.none) break :blk buffer[0..1]; buffer[1] = inst.c; break :blk buffer[0..2]; },
         .path_touch_from => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },
@@ -3141,7 +3161,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             break :blk buffer[0..2];
         },
         .list_new, .list_set, .map_set, .map_push, .map_remove, .field_set, .map_new, .record_new, .path_interpolate => operands(&p, inst.b).?,
-        .test_temp, .test_script, .test_script_io, .reduce_options, .batch_limits, .batch_push, .host_call, .process_command => blk: {
+        .test_temp, .test_script, .test_script_io, .reduce_options, .batch_limits, .batch_push, .host_call, .feed_begin, .process_command => blk: {
             var n: usize = 0;
             if (inst.op == .batch_push) {
                 buffer[0] = inst.a;
@@ -3232,7 +3252,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test, .status_kind, .status_segments, .spawn, .spawn_env_list, .process_call => inst.a,
         .run_pipeline_capture => if (inst.a == ir.none) null else inst.a,
         .assert_compare_detail, .assert_join_detail, .assert_skip_detail, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_decode, .json_edit, .list_repeat, .list_range, .stream_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => inst.a,
-        .list_to_queue, .stream_open, .stream_next, .digest_end, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
+        .list_to_queue, .stream_open, .stream_next, .digest_end, .stream_scripted, .feed_wants, .feed_end, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_lock_field, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .host_call, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .time_millis, .retry_pause, .round_goes_on, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
         .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_strip_prefix, .path_starts_with, .path_ends_with, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .failure_kind, .error_field, .is_error_variant => inst.a,

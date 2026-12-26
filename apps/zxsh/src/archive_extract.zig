@@ -94,13 +94,11 @@ const Error = error{ OutOfMemory, Failed };
 
 const no_fd: posix.fd_t = -1;
 
-/// Linux resolves at most 40 symbolic links in one path and macOS 32.
-const max_followed_links = 40;
-
 /// Directory nesting the publication walks follow; deeper trees fail.
 const max_depth = 4096;
 
-var stage_counter = std.atomic.Value(u64).init(0);
+/// Linux resolves at most 40 symbolic links in one path and macOS 32.
+const max_followed_links = 40;
 
 const Target = enum { fresh, existing };
 
@@ -129,8 +127,8 @@ const Run = struct {
     implicit_dirs: std.StringArrayHashMapUnmanaged(void) = .empty,
     seen: std.StringHashMapUnmanaged(void) = .empty,
     files: std.StringHashMapUnmanaged(void) = .empty,
-    /// The staged symbolic links, each with the member that made it.
-    links: std.StringHashMapUnmanaged([]const u8) = .empty,
+    /// The staged symbolic links, each with its member's name.
+    links: std.StringArrayHashMapUnmanaged([]const u8) = .empty,
     buffer: ?[]u8 = null,
 
     fn deinit(self: *Run) void {
@@ -354,7 +352,7 @@ const Run = struct {
     }
 
     fn probeDirectoryMode(self: *Run) Error!u32 {
-        const name = try std.fmt.allocPrintSentinel(self.state(), ".xsh-archive-mode-{d}-{d}", .{ c.getpid(), stage_counter.fetchAdd(1, .monotonic) }, 0);
+        const name = try self.temporaryName("mode-");
         const made = posix.errno(c.mkdirat(self.holder, name, 0o777));
         if (made != .SUCCESS) return self.failOs(.Io, made, null, null);
         const stat = lstat(self.holder, name);
@@ -367,9 +365,21 @@ const Run = struct {
         return @as(u32, mode) & 0o2777;
     }
 
+    /// A name for a directory that goes away again. An archive that could
+    /// guess it could hold a link through it, and a later extraction could
+    /// take the name.
+    fn temporaryName(self: *Run, kind: []const u8) Error![:0]const u8 {
+        var random: [8]u8 = undefined;
+        self.io.randomSecure(&random) catch |err| switch (err) {
+            error.EntropyUnavailable => return self.fail(.Io, null, "the system gave no random bytes for a temporary name", .{}),
+            error.Canceled => return self.fail(.Canceled, null, "operation canceled", .{}),
+        };
+        return std.fmt.allocPrintSentinel(self.state(), ".xsh-archive-{s}{x}", .{ kind, &random }, 0);
+    }
+
     fn openStage(self: *Run) Error!void {
         for (0..16) |_| {
-            const name = try std.fmt.allocPrintSentinel(self.state(), ".xsh-archive-{d}-{d}", .{ c.getpid(), stage_counter.fetchAdd(1, .monotonic) }, 0);
+            const name = try self.temporaryName("");
             const code = posix.errno(c.mkdirat(self.holder, name, 0o700));
             switch (code) {
                 .SUCCESS => {
@@ -500,7 +510,7 @@ const Run = struct {
                         const removed = posix.errno(c.unlinkat(at.dir, at.leaf, 0));
                         if (removed != .SUCCESS) return self.failOs(.Io, removed, meta.name, null);
                         _ = self.files.remove(key);
-                        _ = self.links.remove(key);
+                        _ = self.links.orderedRemove(key);
                         const made = posix.errno(c.mkdirat(at.dir, at.leaf, 0o700));
                         if (made != .SUCCESS) return self.failOs(.Io, made, meta.name, null);
                     }
@@ -545,7 +555,7 @@ const Run = struct {
             switch (code) {
                 .SUCCESS => {
                     _ = self.files.remove(key);
-                    _ = self.links.remove(key);
+                    _ = self.links.orderedRemove(key);
                 },
                 .NOENT => {},
                 else => return self.failOs(.Io, code, meta.name, null),
@@ -606,73 +616,86 @@ const Run = struct {
         try self.links.put(self.state(), key, try self.state().dupe(u8, meta.name));
     }
 
-    /// Follows every staged link through the others. A target is checked on its
-    /// text when it is read, but "s -> ." makes "s/.." the parent of the root.
-    /// The finished stage has the last word on both, in whatever order they came.
+    /// Follows each staged link through the other staged links and those the
+    /// destination already has, before anything is published.
     fn checkLinks(self: *Run) Error!void {
         if (self.request.links != .Contained) return;
-        const paths = try self.state().alloc([]const u8, self.links.count());
-        var keys = self.links.keyIterator();
-        for (paths) |*path| path.* = keys.next().?.*;
-        std.mem.sort([]const u8, paths, {}, struct {
-            fn before(_: void, left: []const u8, right: []const u8) bool {
-                return componentOrder(left, right);
-            }
-        }.before);
-        var scratch: std.heap.ArenaAllocator = .init(self.gpa);
-        defer scratch.deinit();
-        for (paths) |path| {
+        for (self.links.keys(), self.links.values()) |link, entry| {
             try self.checkpoint();
-            _ = scratch.reset(.retain_capacity);
-            try self.checkLink(scratch.allocator(), path, self.links.get(path).?);
+            try self.checkLink(link, entry);
         }
     }
 
-    fn checkLink(self: *Run, scratch: Allocator, link: []const u8, entry: []const u8) Error!void {
-        // What is still to be walked, the next part last.
+    fn checkLink(self: *Run, link: []const u8, entry: []const u8) Error!void {
         var pending: std.ArrayList([]const u8) = .empty;
+        try self.pushParts(&pending, link);
         var reached: std.ArrayList([]const u8) = .empty;
-        try pushParts(scratch, &pending, link);
+        var in_directory = true;
         var followed: usize = 0;
         while (pending.pop()) |part| {
             if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
             if (std.mem.eql(u8, part, "..")) {
-                if (reached.pop() == null) return self.fail(.Unsafe, entry, "symbolic link target escapes the extraction root through another link", .{});
+                // A later extraction could put a link where nothing is now.
+                if (!in_directory) return self.fail(.Unsafe, entry, "symbolic link target has \x60..\x60 after a name that is not a directory", .{});
+                if (reached.pop() == null) return self.escapesThroughLink(entry);
                 continue;
             }
-            try reached.append(scratch, part);
-            const target = switch (try self.stagedLink(scratch, reached.items)) {
-                .target => |target| target,
-                .errno => |code| switch (code) {
-                    .INVAL, .NOENT, .NOTDIR, .NAMETOOLONG => continue,
-                    else => return self.failOs(.Io, code, entry, null),
+            try reached.append(self.state(), part);
+            switch (try self.publishedNode(try joinPath(self.state(), reached.items), entry)) {
+                .directory => {},
+                .other => in_directory = false,
+                .link => |target| {
+                    // Only a link that was in the destination can be absolute.
+                    if (target.len != 0 and target[0] == '/') return self.escapesThroughLink(entry);
+                    followed += 1;
+                    if (followed > max_followed_links) return;
+                    _ = reached.pop();
+                    try self.pushParts(&pending, target);
                 },
-            };
-            followed += 1;
-            if (followed > max_followed_links) return;
-            _ = reached.pop();
-            try pushParts(scratch, &pending, target);
+            }
         }
     }
 
-    const StagedLink = union(enum) { target: []const u8, errno: posix.E };
-
-    fn stagedLink(self: *Run, scratch: Allocator, components: []const []const u8) Error!StagedLink {
-        const found = self.locate(self.stage, components, .Io) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.Failed => return .{ .errno = self.failure.errno orelse .IO },
-        };
-        defer found.close();
-        const buffer = try scratch.alloc(u8, posix.PATH_MAX);
-        const length = c.readlinkat(found.dir, found.leaf, buffer.ptr, buffer.len);
-        const code = posix.errno(length);
-        if (code != .SUCCESS) return .{ .errno = code };
-        return .{ .target = buffer[0..@intCast(length)] };
+    /// Pushes a path's parts so that the first one is popped first.
+    fn pushParts(self: *Run, pending: *std.ArrayList([]const u8), path: []const u8) Error!void {
+        var it = std.mem.splitBackwardsScalar(u8, path, '/');
+        while (it.next()) |part| try pending.append(self.state(), part);
     }
 
-    fn pushParts(scratch: Allocator, pending: *std.ArrayList([]const u8), path: []const u8) error{OutOfMemory}!void {
-        var it = std.mem.splitBackwardsScalar(u8, path, '/');
-        while (it.next()) |part| try pending.append(scratch, part);
+    fn escapesThroughLink(self: *Run, entry: []const u8) Error {
+        return self.fail(.Unsafe, entry, "symbolic link target escapes the extraction root through another link", .{});
+    }
+
+    const Node = union(enum) { directory, link: []const u8, other };
+
+    /// What path will be once the stage is merged into the destination.
+    fn publishedNode(self: *Run, path: []const u8, entry: []const u8) Error!Node {
+        const roots = [_]posix.fd_t{ self.stage, self.holder };
+        for (roots[0..if (self.target == .existing) 2 else 1]) |root| {
+            switch (try self.metadataPath(root, path)) {
+                .stat => |stat| return switch (stat.mode & posix.S.IFMT) {
+                    posix.S.IFDIR => .directory,
+                    posix.S.IFLNK => .{ .link = try self.readLink(root, path, entry) },
+                    else => .other,
+                },
+                .errno => |code| switch (code) {
+                    // The destination can have a link where the stage has a directory.
+                    .NOENT, .NOTDIR, .NAMETOOLONG, .LOOP => {},
+                    else => return self.failOs(.Io, code, entry, null),
+                },
+            }
+        }
+        return .other;
+    }
+
+    fn readLink(self: *Run, root: posix.fd_t, path: []const u8, entry: []const u8) Error![]const u8 {
+        const at = try self.atPath(root, path);
+        defer at.close();
+        var buffer: [std.fs.max_path_bytes]u8 = undefined;
+        const count = c.readlinkat(at.dir, at.leaf, &buffer, buffer.len);
+        const code = posix.errno(count);
+        if (code != .SUCCESS) return self.failOs(.Io, code, entry, null);
+        return self.state().dupe(u8, buffer[0..@intCast(count)]);
     }
 
     fn contained(self: *Run, entry: []const u8, link: []const []const u8, target: []const u8) Error!void {
@@ -1079,10 +1102,7 @@ fn osMessage(arena: Allocator, code: posix.E) error{OutOfMemory}![]const u8 {
     return std.fmt.allocPrint(arena, "{s} (os error {d})", .{ std.mem.span(strerror(@intCast(number))), number });
 }
 
-/// Name, tar type flag, link target and contents.
-const TestMember = struct { []const u8, u8, []const u8, []const u8 };
-
-fn testTar(gpa: Allocator, members: []const TestMember) ![]u8 {
+fn testTar(gpa: Allocator, members: []const struct { []const u8, u8, []const u8, []const u8 }) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
     for (members) |member| {
@@ -1238,38 +1258,112 @@ test "archive extract publishes a tree with its hard link and refuses an escape"
     try std.testing.expectEqual(posix.E.NOENT, lstat(c.AT.FDCWD, parent).errno);
 }
 
-test "archive extract resolves a link through the other links" {
+const Member = struct { []const u8, u8, []const u8, []const u8 };
+
+/// Extracts members into dest below tmp, and returns the failure's kind.
+fn testLinks(tmp: *std.testing.TmpDir, dest: []const u8, collision: archive_codec.Collision, members: []const Member) !?archive_codec.ErrorKind {
     const gpa = std.testing.allocator;
-    var tmp = std.testing.tmpDir(.{});
+    const tar = try testTar(gpa, @ptrCast(members));
+    defer gpa.free(tar);
+    const failure = try testExtract(tar, dest, .{ .source = undefined, .dest = undefined, .beneath = tmp.dir.handle, .format = .tar, .collision = collision });
+    return if (failure) |found| found.kind else null;
+}
+
+test "archive extract resolves a link target through the other links" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const dot: TestMember = .{ "s", '2', ".", "" };
-    const up: TestMember = .{ "t", '2', "s/..", "" };
-    const cases = [_]struct { members: []const TestMember, collision: archive_codec.Collision = .Refuse, refused: bool = true }{
-        .{ .members = &.{ dot, up } },
-        .{ .members = &.{ up, dot } },
-        .{ .members = &.{ dot, .{ "t", '2', "s/../outside", "" } } },
-        .{ .members = &.{ .{ "d/up", '2', "..", "" }, .{ "t", '2', "d/up/..", "" } } },
-        .{ .members = &.{ .{ "d/up", '2', "../d/../d/t/..", "" }, .{ "d/t", '2', "..", "" } } },
-        .{ .members = &.{ .{ "s", '0', "", "1" }, up, dot }, .collision = .Replace },
-        .{ .members = &.{ dot, up, .{ "s", '5', "", "" } }, .collision = .Replace, .refused = false },
-        .{ .members = &.{
-            .{ "d/up", '2', "..", "" },        .{ "d/file", '2', "up/d/data", "" },
-            .{ "d/data", '0', "", "1" },       .{ "dangling", '2', "no/such/entry", "" },
-            .{ "loop-a", '2', "loop-b", "" }, .{ "loop-b", '2', "loop-a", "" },
-        }, .refused = false },
+    const refused = [_][]const Member{
+        &.{ .{ "s", '2', ".", "" }, .{ "t", '2', "s/..", "" } },
+        &.{ .{ "t", '2', "s/../outside", "" }, .{ "s", '2', ".", "" } },
+        &.{ .{ "d/up", '2', "..", "" }, .{ "t", '2', "d/up/..", "" } },
+        &.{ .{ "d/up", '2', "../d/../d/t/..", "" }, .{ "d/t", '2', "..", "" } },
+        // Another archive could put the link s there later.
+        &.{.{ "t", '2', "s/..", "" }},
+        &.{ .{ "t", '2', "s/..", "" }, .{ "s", '0', "", "1" } },
     };
-    for (cases, 0..) |case, index| {
-        errdefer std.debug.print("case {d}\n", .{index});
-        const tar = try testTar(gpa, case.members);
-        defer gpa.free(tar);
-        const out = try std.fmt.allocPrintSentinel(gpa, ".zig-cache/tmp/{s}/{d}", .{ tmp.sub_path, index }, 0);
-        defer gpa.free(out);
-        const failure = try testExtract(tar, out, .{ .source = undefined, .dest = undefined, .format = .tar, .collision = case.collision });
-        try std.testing.expectEqual(case.refused, failure != null);
-        if (failure) |found| {
-            try std.testing.expectEqual(archive_codec.ErrorKind.Unsafe, found.kind);
-            try std.testing.expectEqual(posix.E.NOENT, lstat(c.AT.FDCWD, out).errno);
-        }
+    for (refused) |members| {
+        try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, "out", .Refuse, members)).?);
+        try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, "out").errno);
+    }
+    try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, "out", .Replace, &.{ .{ "s", '0', "", "1" }, .{ "t", '2', "s/..", "" }, .{ "s", '2', ".", "" } })).?);
+    try testing.expectEqual(null, try testLinks(&tmp, "withdrawn", .Replace, &.{ .{ "s", '2', ".", "" }, .{ "t", '2', "s/..", "" }, .{ "s", '5', "", "" } }));
+    try testing.expectEqual(null, try testLinks(&tmp, "ordinary", .Refuse, &.{
+        .{ "d/up", '2', "..", "" },
+        .{ "d/file", '2', "up/d/data", "" },
+        .{ "d/data", '0', "", "1" },
+        .{ "dangling", '2', "no/such/entry", "" },
+        .{ "loop-a", '2', "loop-b", "" },
+        .{ "loop-b", '2', "loop-a", "" },
+    }));
+    try testing.expectEqual(@as(u64, 1), host_stat.at(tmp.dir.handle, "ordinary/d/file", true).stat.size);
+}
+
+test "archive extract resolves a link target through links already in the destination" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "outside");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "outside/secret", .data = "outside" });
+    const cases = [_][3][]const u8{
+        .{ "s", ".", "s/../outside/secret" },
+        .{ "s", "../outside", "s/secret" },
+        .{ "s", "/etc", "s/passwd" },
+        .{ "d/up", "..", "d/up/../outside/secret" },
+        .{ "d/out", "../../outside", "d/out/secret" },
+    };
+    for (cases) |case| for ([_]archive_codec.Collision{ .Refuse, .Replace }) |collision| {
+        errdefer std.debug.print("{s} -> {s}, {s}\n", .{ case[0], case[1], case[2] });
+        try tmp.dir.createDirPath(testing.io, "out/d");
+        var out = try tmp.dir.openDir(testing.io, "out", .{});
+        defer out.close(testing.io);
+        try out.symLink(testing.io, case[1], case[0], .{});
+        try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, "out", collision, &.{ .{ "t", '2', case[2], "" }, .{ "new", '0', "", "1" } })).?);
+        try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, "out/t").errno);
+        try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, "out/new").errno);
+        try tmp.dir.deleteTree(testing.io, "out");
+    };
+
+    // Links that stay inside still work, also through a link that was there.
+    try testing.expectEqual(null, try testLinks(&tmp, "kept", .Refuse, &.{ .{ "lib/v1/data", '0', "", "1" }, .{ "lib/now", '2', "v1", "" }, .{ "lib/v1/up", '2', "..", "" } }));
+    try testing.expectEqual(null, try testLinks(&tmp, "kept", .Refuse, &.{
+        .{ "a", '2', "lib/now/data", "" },
+        .{ "b", '2', "lib/now/../v1/data", "" },
+        .{ "bin/c", '2', "../lib/now/up/now/data", "" },
+        .{ "d", '2', "lib/v1/../../lib/v1/data", "" },
+        .{ "e", '2', "not/there/yet", "" },
+    }));
+    for ([_][*:0]const u8{ "kept/a", "kept/b", "kept/bin/c", "kept/d" }) |path| try testing.expectEqual(@as(u64, 1), host_stat.at(tmp.dir.handle, path, true).stat.size);
+
+    // A staged directory takes the place of a link, so nothing goes through it.
+    try tmp.dir.createDirPath(testing.io, "own");
+    try tmp.dir.symLink(testing.io, "../outside", "own/s", .{});
+    try testing.expectEqual(null, try testLinks(&tmp, "own", .Replace, &.{ .{ "s/data", '0', "", "1" }, .{ "t", '2', "s/data", "" }, .{ "u", '2', "s/none", "" } }));
+    try testing.expectEqual(@as(u64, 1), host_stat.at(tmp.dir.handle, "own/t", true).stat.size);
+    try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, "outside/data").errno);
+}
+
+test "archive extract stages under a name that no archive can hold a link through" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for (0..8) |number| {
+        var storage: [5][96]u8 = undefined;
+        const name = try std.fmt.bufPrint(&storage[0], ".xsh-archive-{d}-{d}", .{ c.getpid(), number });
+        const climb = try std.fmt.bufPrint(&storage[1], "{s}/../data", .{name});
+        const inside = try std.fmt.bufPrint(&storage[2], "{s}/below", .{name});
+        const dest = try std.fmt.bufPrint(&storage[3], "{d}", .{number});
+        try tmp.dir.createDirPath(testing.io, dest);
+        try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, dest, .Refuse, &.{.{ "t", '2', climb, "" }})).?);
+
+        // A member of that name is an ordinary directory, and it stays.
+        try testing.expectEqual(null, try testLinks(&tmp, dest, .Refuse, &.{ .{ inside, '0', "", "1" }, .{ "t", '2', climb, "" } }));
+        try testing.expectEqual(null, try testLinks(&tmp, dest, .Refuse, &.{ .{ "data", '0', "", "22" }, .{ "u", '2', climb, "" } }));
+        var out = try tmp.dir.openDir(testing.io, dest, .{});
+        defer out.close(testing.io);
+        const kept = try std.fmt.bufPrintSentinel(&storage[4], "{s}", .{inside}, 0);
+        for ([_][*:0]const u8{ kept, "t", "u" }, [_]u64{ 1, 2, 2 }) |path, size| try testing.expectEqual(size, host_stat.at(out.handle, path, true).stat.size);
+        try testing.expectEqual(archive_codec.ErrorKind.Collision, (try testLinks(&tmp, dest, .Refuse, &.{.{ name, '2', ".", "" }})).?);
     }
 }
 

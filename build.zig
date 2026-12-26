@@ -21,6 +21,12 @@ const Context = struct {
     dependencies: std.StringHashMap(*std.Build.Dependency),
 };
 
+/// An absent revision is not passed on, so such builds stay one dependency.
+fn zxshDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, native_tests: bool, revision: ?[]const u8) *std.Build.Dependency {
+    const known = revision orelse return b.dependency("zxsh", .{ .target = target, .optimize = optimize, .@"native-tests" = native_tests });
+    return b.dependency("zxsh", .{ .target = target, .optimize = optimize, .@"native-tests" = native_tests, .@"source-revision" = known });
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -109,7 +115,8 @@ pub fn build(b: *std.Build) void {
     gate_z0_step.dependOn(&gate_z0_run.step);
 
     const zxsh_native_tests = b.option(bool, "zxsh-native-tests", "Build zxsh with native verification fixture support") orelse false;
-    const zxsh_dep = b.dependency("zxsh", .{ .target = target, .optimize = optimize, .@"native-tests" = zxsh_native_tests });
+    const zxsh_revision = b.option([]const u8, "zxsh-source-revision", "Source revision that `zxsh --version` names: 40 lowercase hex digits");
+    const zxsh_dep = zxshDependency(b, target, optimize, zxsh_native_tests, zxsh_revision);
     const zxsh_exe = zxsh_dep.artifact("zxsh");
     const zxsht_exe = zxsh_dep.artifact("zxsht");
     const test_helper_exe = zxsh_dep.artifact("xsh-test-helper");
@@ -127,7 +134,7 @@ pub fn build(b: *std.Build) void {
 
     const experimental = b.step("zxsh-experimental", "Package Linux x86-64 musl ZXSH for opt-in fleet trials");
     const linux = b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = "x86_64-linux-musl" }) catch unreachable);
-    const trial = b.dependency("zxsh", .{ .target = linux, .optimize = .ReleaseSafe, .@"native-tests" = false });
+    const trial = zxshDependency(b, linux, .ReleaseSafe, false, zxsh_revision);
     const package = b.addSystemCommand(&.{ "python3", "-I", "scripts/zxsh-experimental.py", "pack", builtin.zig_version_string });
     package.setCwd(b.path("."));
     package.addArg("zig-out/experimental");

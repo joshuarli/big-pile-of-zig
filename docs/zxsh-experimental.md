@@ -37,8 +37,12 @@ Buildlib and Repomod before sharing a digest. Keep both results with the
 source revision, qualification receipts and archive digest.
 
 ~~~sh
-./zig build zxsh-experimental
+./zig build zxsh-experimental -Dzxsh-source-revision="$(git rev-parse HEAD)"
 ~~~
+
+`zxsh --version` then names that commit, as in `xsh 0.0.1 (REVISION)`.
+Buildlib's packaging script reads it there. Without the option it prints
+`xsh 0.0.1`.
 
 The build prints the SHA-256 and archive path under
 `zig-out/experimental/`. The full source commit versions the archive.
