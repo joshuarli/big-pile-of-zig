@@ -2,13 +2,13 @@
   "command": "xsht test --events-jsonl EVENTS (verification profile, from the repository root)",
   "counts": {
     "cancelled": 0,
-    "failed": 23,
+    "failed": 1,
     "not_executed": 0,
-    "passed": 18553,
-    "skipped": 363,
+    "passed": 18584,
+    "skipped": 354,
     "timed_out": 0
   },
-  "events_sha256": "0abc666949b3a1f8d5695fe950741532e24d731fc36270097436151f8d231339",
+  "events_sha256": "d99fc7c1d9a836afa40afed03a8a0d11acaefd2c7d45de76f5e670ef4d68b1d7",
   "platform": "linux-x86-64-musl",
   "provenance": {
     "build": {
@@ -55,7 +55,7 @@
   },
   "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
   "selected": 18939,
-  "tests_sha256": "0c185abd998fbd5a0f83c2e1e58ee5d126ca58e952aa25bb83522c3ccae2dd66",
+  "tests_sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
   "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
   "xsh_test_helper_sha256": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
   "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"

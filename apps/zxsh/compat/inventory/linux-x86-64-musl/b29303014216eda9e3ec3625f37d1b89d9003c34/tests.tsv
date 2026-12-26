@@ -3539,15 +3539,15 @@ core/tests/test-mountpoint.xsh::test_mountpoint_invalid_utf8_long_option	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_loop_errno_text	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_multibyte_short_option_c_locale	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_non_utf8_mountinfo_does_not_break_other_queries	skipped: requires private util-linux IPC, mount and PID namespaces
-core/tests/test-mountpoint.xsh::test_mountpoint_option_prefixes_clusters_and_argument_errors	failed: AssertionError.Failed: assertion failed: reference.status == candidate.status: left: 1 right: 0
+core/tests/test-mountpoint.xsh::test_mountpoint_option_prefixes_clusters_and_argument_errors	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_path_arguments_preserve_non_utf8_names	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_pipe_descriptor_resolution	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_private_same_device_bind_mount	skipped: requires private util-linux IPC, mount and PID namespaces
 core/tests/test-mountpoint.xsh::test_mountpoint_quiet_for_files_directories_and_dangling_symlinks	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_rejects_bad_operand_counts_and_options	passed
-core/tests/test-mountpoint.xsh::test_mountpoint_show_deleted_working_directory	failed: AssertionError.Failed: assertion failed: result.exit_code()? == 0 left: 1 right: 0
+core/tests/test-mountpoint.xsh::test_mountpoint_show_deleted_working_directory	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_show_memfd	passed
-core/tests/test-mountpoint.xsh::test_mountpoint_show_on_a_real_mount_and_non_mount_path	failed: AssertionError.Failed: assertion failed: reference.status == candidate.status: left: 1 right: 0
+core/tests/test-mountpoint.xsh::test_mountpoint_show_on_a_real_mount_and_non_mount_path	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_show_pipe_descriptor	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_upstream_default_follows_mountpoint_symlink	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_upstream_mutually_exclusive_devno_nofollow	passed
@@ -3606,7 +3606,7 @@ core/tests/test-nc.xsh::test_nc_answers_telnet_negotiation	passed
 core/tests/test-nc.xsh::test_nc_binds_the_requested_source_port	passed
 core/tests/test-nc.xsh::test_nc_client_sends_stdin_and_prints_the_reply	passed
 core/tests/test-nc.xsh::test_nc_connect_timeout_is_reported_by_name	passed
-core/tests/test-nc.xsh::test_nc_connects_over_ipv6_loopback	skipped: IPv6 TCP socket family is unavailable
+core/tests/test-nc.xsh::test_nc_connects_over_ipv6_loopback	passed
 core/tests/test-nc.xsh::test_nc_crlf_adds_a_carriage_return_before_bare_newlines	passed
 core/tests/test-nc.xsh::test_nc_detached_stdin_is_not_sent	passed
 core/tests/test-nc.xsh::test_nc_diagnoses_bad_operands_and_values	passed
@@ -3837,17 +3837,17 @@ core/tests/test-ping.xsh::test_ping_refuses_options_it_cannot_honor	passed
 core/tests/test-ping.xsh::test_ping_rejects_bad_values_with_the_iputils_wording	passed
 core/tests/test-ping.xsh::test_ping_reports_a_rejected_unicast_ttl	passed
 core/tests/test-ping.xsh::test_ping_reports_replies_and_statistics_over_ipv4	passed
-core/tests/test-ping.xsh::test_ping_reports_replies_over_ipv6	skipped: ICMP datagram sockets are not permitted for this group
+core/tests/test-ping.xsh::test_ping_reports_replies_over_ipv6	passed
 core/tests/test-ping.xsh::test_ping_size_quiet_timestamps_and_pattern	passed
 core/tests/test-ping.xsh::test_ping_socket_options_are_applied_or_refused_by_the_kernel	passed
 core/tests/test-ping.xsh::test_ping_source_interface_and_address_in_the_header	passed
-core/tests/test-ping6.xsh::test_ping6_header_names_the_source_when_an_interface_is_given	skipped: ICMPv6 datagram sockets are not available
-core/tests/test-ping6.xsh::test_ping6_hop_limit_option_is_applied_to_the_socket	skipped: ICMPv6 datagram sockets are not available
+core/tests/test-ping6.xsh::test_ping6_header_names_the_source_when_an_interface_is_given	passed
+core/tests/test-ping6.xsh::test_ping6_hop_limit_option_is_applied_to_the_socket	passed
 core/tests/test-ping6.xsh::test_ping6_only_skips_known_echo_prerequisite_errors	passed
 core/tests/test-ping6.xsh::test_ping6_refuses_an_ipv4_destination_and_the_ipv4_flag	passed
-core/tests/test-ping6.xsh::test_ping6_reports_a_failed_send_once_and_does_not_wait_for_a_reply	skipped: ICMPv6 datagram sockets are not available
-core/tests/test-ping6.xsh::test_ping6_reports_replies_and_statistics_over_loopback	skipped: ICMPv6 datagram sockets are not available
-core/tests/test-ping6.xsh::test_ping6_size_and_limits_follow_the_ipv6_header	skipped: ICMPv6 datagram sockets are not available
+core/tests/test-ping6.xsh::test_ping6_reports_a_failed_send_once_and_does_not_wait_for_a_reply	passed
+core/tests/test-ping6.xsh::test_ping6_reports_replies_and_statistics_over_loopback	passed
+core/tests/test-ping6.xsh::test_ping6_size_and_limits_follow_the_ipv6_header	passed
 core/tests/test-pinky.xsh::test_pinky_column_options_drop_columns	passed
 core/tests/test-pinky.xsh::test_pinky_help_and_version_go_to_stdout	passed
 core/tests/test-pinky.xsh::test_pinky_invalid_option_uses_getopt_wording	passed
@@ -4418,21 +4418,21 @@ core/tests/test-ss.xsh::test_net_sockets_counter_text_follows_the_reference_tool
 core/tests/test-ss.xsh::test_net_sockets_ipv6_text_matches_inet_ntop	passed
 core/tests/test-ss.xsh::test_net_sockets_raw_dump_falls_back_to_procfs_only_without_a_handler	passed
 core/tests/test-ss.xsh::test_net_sockets_resolve_cgroup_ids_through_the_unified_hierarchy	passed
-core/tests/test-ss.xsh::test_net_sockets_summary_counts_the_scene	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_extended_and_timer_text	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_filter_expressions_combine_ports_and_prefixes	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_header_suppression_and_ipv6_alignment	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_lists_listeners_in_the_reference_layout	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_no_queues_and_oneline_layouts	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_process_column_names_the_owner	failed: linux-socket: Address family not supported by protocol (os error 97)
+core/tests/test-ss.xsh::test_net_sockets_summary_counts_the_scene	passed
+core/tests/test-ss.xsh::test_ss_extended_and_timer_text	passed
+core/tests/test-ss.xsh::test_ss_filter_expressions_combine_ports_and_prefixes	passed
+core/tests/test-ss.xsh::test_ss_header_suppression_and_ipv6_alignment	passed
+core/tests/test-ss.xsh::test_ss_lists_listeners_in_the_reference_layout	passed
+core/tests/test-ss.xsh::test_ss_no_queues_and_oneline_layouts	passed
+core/tests/test-ss.xsh::test_ss_process_column_names_the_owner	passed
 core/tests/test-ss.xsh::test_ss_refuses_what_it_cannot_do	passed
-core/tests/test-ss.xsh::test_ss_resolves_names_from_the_configured_databases	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_shows_established_connections_with_their_queues	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_single_state_filters_drop_the_state_column	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_summary_reports_the_kernel_counters	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_table_and_family_selection	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_tcp_info_text_follows_the_reference_order	failed: linux-socket: Address family not supported by protocol (os error 97)
-core/tests/test-ss.xsh::test_ss_udp_unconnected_and_connected	failed: linux-socket: Address family not supported by protocol (os error 97)
+core/tests/test-ss.xsh::test_ss_resolves_names_from_the_configured_databases	passed
+core/tests/test-ss.xsh::test_ss_shows_established_connections_with_their_queues	passed
+core/tests/test-ss.xsh::test_ss_single_state_filters_drop_the_state_column	passed
+core/tests/test-ss.xsh::test_ss_summary_reports_the_kernel_counters	passed
+core/tests/test-ss.xsh::test_ss_table_and_family_selection	passed
+core/tests/test-ss.xsh::test_ss_tcp_info_text_follows_the_reference_order	passed
+core/tests/test-ss.xsh::test_ss_udp_unconnected_and_connected	passed
 core/tests/test-ss.xsh::test_ss_unix_sockets_print_inodes_as_ports	passed
 core/tests/test-startup-descriptors.xsh::test_absent_stdin_does_not_alias_loaded_source_and_can_be_reopened	passed
 core/tests/test-startup-descriptors.xsh::test_absent_stdout_can_be_redirected_and_inherited_by_exec	passed
@@ -4846,7 +4846,7 @@ core/tests/test-tr.xsh::test_tr_squeezes_runs_across_stdin_reads	passed
 core/tests/test-tr.xsh::test_tr_translate_delete_squeeze_and_stdin	passed
 core/tests/test-tr.xsh::test_tr_unterminated_class_opener_is_an_ordinary_character	passed
 core/tests/test-tracepath.xsh::test_tracepath_clock_does_not_receive_its_own_probes	passed
-core/tests/test-tracepath.xsh::test_tracepath_discovers_the_ipv6_loopback_mtu	skipped: requires a UDP socket for the requested address family
+core/tests/test-tracepath.xsh::test_tracepath_discovers_the_ipv6_loopback_mtu	passed
 core/tests/test-tracepath.xsh::test_tracepath_names_the_hop_with_b_and_accepts_a_port	passed
 core/tests/test-tracepath.xsh::test_tracepath_only_skips_for_an_unavailable_udp_family_or_loopback_address	passed
 core/tests/test-tracepath.xsh::test_tracepath_packet_length_sets_the_path_mtu	passed
@@ -4864,7 +4864,7 @@ core/tests/test-traceroute.xsh::test_traceroute_hop_range_and_probe_count	passed
 core/tests/test-traceroute.xsh::test_traceroute_icmp_echo_reaches_loopback	passed
 core/tests/test-traceroute.xsh::test_traceroute_icmp_socket_choice_is_honored	passed
 core/tests/test-traceroute.xsh::test_traceroute_ipv6_icmp_accepts_only_known_socket_refusals	passed
-core/tests/test-traceroute.xsh::test_traceroute_ipv6_loopback	skipped: IPv6 loopback is unavailable
+core/tests/test-traceroute.xsh::test_traceroute_ipv6_loopback	passed
 core/tests/test-traceroute.xsh::test_traceroute_module_option_help	passed
 core/tests/test-traceroute.xsh::test_traceroute_only_skips_unavailable_ipv6_udp_or_loopback	passed
 core/tests/test-traceroute.xsh::test_traceroute_packet_length_sets_the_payload	passed
@@ -5404,9 +5404,9 @@ core/tests/test-uu-cksum-1.xsh::test_uu_cksum_cksum_check_mode_status_with_error
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_cksum_check_mode_tagged_invalid_length	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_cksum_check_mode_untagged_base64_matching_tag	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_cksum_check_mode_warn	passed
-core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_flag	failed: AssertionError.Failed: assertion failed: r.stderr == bytes.from_text(expected): cksum --debug lorem_ipsum.txt: stderr cksum: avx512 support not detected cksum: avx2 support not detected cksum: using p
+core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_flag	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_with_algorithms	passed
-core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_with_glibc_tunables	failed: AssertionError.Failed: assertion failed: r.stderr == bytes.from_text(expected): cksum --debug lorem_ipsum.txt: stderr cksum: avx512 support not detected cksum: avx2 support not detected cksum: using p
+core/tests/test-uu-cksum-1.xsh::test_uu_cksum_debug_flag_debug_with_glibc_tunables	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_format_mix_check_algo_non_algo	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_format_mix_check_cli_algo_non_algo	passed
 core/tests/test-uu-cksum-1.xsh::test_uu_cksum_format_mix_check_cli_non_algo_algo	passed
@@ -7320,10 +7320,10 @@ core/tests/test-uu-head.xsh::test_uu_head_non_terminated_input	passed
 core/tests/test-uu-head.xsh::test_uu_head_obsolete_extras	passed
 core/tests/test-uu-head.xsh::test_uu_head_presume_input_pipe_5_chars	passed
 core/tests/test-uu-head.xsh::test_uu_head_presume_input_pipe_default	passed
-core/tests/test-uu-head.xsh::test_uu_head_read_backwards_bytes_proc_fs_modules	failed: AssertionError.Failed: assertion failed: r.status == 0: head -c -1 /proc/modules: expected success, status 1, stderr head: cannot open '/proc/modules' for reading: No such file or directory left: 1 ri
+core/tests/test-uu-head.xsh::test_uu_head_read_backwards_bytes_proc_fs_modules	passed
 core/tests/test-uu-head.xsh::test_uu_head_read_backwards_bytes_proc_fs_version	passed
 core/tests/test-uu-head.xsh::test_uu_head_read_backwards_bytes_sys_kernel_profiling	passed
-core/tests/test-uu-head.xsh::test_uu_head_read_backwards_lines_proc_fs_modules	failed: AssertionError.Failed: assertion failed: r.status == 0: head --lines -1 /proc/modules: expected success, status 1, stderr head: cannot open '/proc/modules' for reading: No such file or directory left:
+core/tests/test-uu-head.xsh::test_uu_head_read_backwards_lines_proc_fs_modules	passed
 core/tests/test-uu-head.xsh::test_uu_head_sequence_fixture	passed
 core/tests/test-uu-head.xsh::test_uu_head_single_1_line	passed
 core/tests/test-uu-head.xsh::test_uu_head_single_1_line_obsolete	passed
@@ -11715,7 +11715,7 @@ dev/tests/test-source-metrics.xsh::test_path_external_ownership_reaches_nested_i
 dev/tests/test-source-metrics.xsh::test_pattern_schema_rejects_malformed_duplicate_and_unrecognized_rows	passed
 dev/tests/test-source-metrics.xsh::test_pattern_schema_table_and_legacy_enum_cannot_double_count_across_modules	passed
 dev/tests/test-ssh-crypto.xsh::test_a_second_crypto_provider_fails_the_ssh_check	passed
-dev/tests/test-ssh-crypto.xsh::test_the_ssh_client_has_one_crypto_provider	failed: AssertionError.Failed: assertion failed: out.status.exited_with(0): info: syncing channel updates for nightly-2026-11-09-x86_64-unknown-linux-musl error: could not download file from 'https://static.r
+dev/tests/test-ssh-crypto.xsh::test_the_ssh_client_has_one_crypto_provider	passed
 dev/tests/test-stage-runner.xsh::test_direct_harness_runtime_does_not_require_the_cargo_lock	passed
 dev/tests/test-stage-runner.xsh::test_static_runner_satisfies_the_stage_contract	passed
 dev/tests/test-stdlib-port.xsh::test_a_different_output_fails_only_the_stdout_match	passed

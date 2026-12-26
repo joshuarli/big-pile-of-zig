@@ -52,13 +52,16 @@ run)
     # A default container has IPv6 off. A host without it leaves the cases that need it as failures.
     ipv6=
     if [ -e /proc/net/if_inet6 ]; then ipv6="--sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0"; fi
+    # Docker's AppArmor profile, on a host that has AppArmor, refuses a path beyond PATH_MAX that the kernel
+    # takes, which four cases walk. The seccomp profile stays.
     # openssl is the one fixture tool that the image leaves out.
     # shellcheck disable=SC2086
-    docker run --rm --init --platform linux/amd64 -v "$root:$root" -w "$root/xsh" $ipv6 "$image" sh -ec "
+    docker run --rm --init --platform linux/amd64 -v "$root:$root" -w "$root/xsh" $ipv6 --security-opt apparmor=unconfined \
+        "$image" sh -ec "
         apk add --no-cache openssl=3.5.10-r0 >/dev/null
         mkdir -p '$root/scratch'
         chown -R 1000:1000 '$root'
-        exec setpriv --reuid 1000 --regid 1000 --clear-groups env HOME=/home/compat USER=compat LOGNAME=compat TMPDIR='$root/scratch' \
+        exec setpriv --reuid 1000 --regid 1000 --groups 1000 env HOME=/home/compat USER=compat LOGNAME=compat TMPDIR='$root/scratch' \
             sh -c 'umask 0022; ./target/$triple/verification/xsht test --events-jsonl $root/$name.jsonl >$root/$name.log 2>&1 || echo \"suite exit \$?\"'"
     tail -n 1 "$root/$name.log"
     ;;
@@ -92,7 +95,7 @@ print(json.dumps({
         "native_run": {
             "command": f"TMPDIR={root}/scratch ./target/{triple}/verification/xsht test --events-jsonl EVENTS",
             "cwd": "repository root", "home": "/home/compat", "script": "scripts/zxsh-reference.sh run", "tmpdir": f"{root}/scratch",
-            "umask": "0022", "user": "compat (uid 1000, gid 1000)"}},
+            "security_options": ["apparmor=unconfined"], "umask": "0022", "user": "compat (uid 1000, gid 1000, groups 1000)"}},
     "toolchain": {"cargo": cargo, "host": triple, "linker": "rust-lld", "llvm": llvm, "rustc": rustc, "rustc_commit": commit},
 }, indent=2, sort_keys=True))' "$revision" "$root" "$4" "$image" "$triple"
     ;;
