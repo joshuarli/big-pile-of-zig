@@ -1729,13 +1729,24 @@ const Parser = struct {
         _ = try self.expect(.lparen, "`(`");
         var params: std.ArrayList(ast.Param) = .empty;
         self.skipNewlines();
+        var closed = true;
         while (self.tok.tag != .rparen) {
             const rest = self.tok.tag == .dotdot;
             if (rest) {
                 self.advance();
                 try self.lastSpreadDot();
             }
-            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this parameter form");
+            if (self.tok.tag != .ident) {
+                // XSH reports the missing name, then reads on after the list.
+                const at = self.tok.span;
+                const name = "expected parameter name";
+                if (self.tok.tag != .eof) try self.diags.add(.{ .code = "parse.expected-ident", .message = name, .span = at, .label = name });
+                if (rest and self.tok.tag == .rparen) break;
+                const close = "expected `)` after parameters";
+                try self.diags.add(.{ .code = "parse.expected-token", .message = close, .span = at, .label = close });
+                closed = false;
+                break;
+            }
             const pspan = self.tok.span;
             if (isKeyword(self.text(pspan))) {
                 try self.reportReservedName(pspan, "expected parameter name");
@@ -1797,7 +1808,7 @@ const Parser = struct {
             }
             if (self.tok.tag != .rparen) return self.expectedExpression();
         }
-        self.advance();
+        if (closed) self.advance();
         var effects: ?[]const ast.Effect = null;
         // Only a proc declares effects; after a pure function's parameters
         // a `[` is where its body should start.
