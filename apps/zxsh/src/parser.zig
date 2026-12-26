@@ -4750,6 +4750,7 @@ const Parser = struct {
                 return self.unsupported(pipe.span, "redirections and pipelines");
             }
             if (mode == .spawn and (c == '|' or c == '?')) break;
+            if (mode == .byte_pipeline and !grouped and c == '|' and self.commandTokenAt(pos).tag == .pipe_gt) break;
             if (mode != .ordinary and c == '|') {
                 if (grouped or kind != .run or self.commandTokenAt(pos).tag != .pipe) return self.unsupported(.{ .start = pos, .end = pos + 1 }, "redirections and pipelines");
                 break;

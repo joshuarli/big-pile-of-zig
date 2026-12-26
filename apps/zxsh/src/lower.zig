@@ -9169,7 +9169,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .branch, .a = cond, .b = at + 1 });
                 break :blk at;
             } else null;
-            if (arm.value.kind == .block and (self.facts.types[arm.value.id] == .poison or blockReturns(arm.value.kind.block))) {
+            if (arm.value.kind == .block and (self.facts.types[arm.value.id] == .poison or blockReturns(arm.value.kind.block) or check.leaves(arm.value.kind.block))) {
                 try self.block(arm.value.kind.block);
             } else {
                 if (dst == ir.none) {

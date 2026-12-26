@@ -34105,6 +34105,11 @@ pub fn diverges(block: *const ast.Block) bool {
     return divergesWithTargets(block, .{});
 }
 
+/// `diverges`, also where the block leaves the loop around it.
+pub fn leaves(block: *const ast.Block) bool {
+    return divergesWithTargets(block, .{ .loop = true });
+}
+
 fn divergesWithTargets(block: *const ast.Block, targets: ControlTargets) bool {
     for (block.stmts) |stmt| {
         if (alwaysReturnsWithTargets(stmt, targets)) return true;
