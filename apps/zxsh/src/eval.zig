@@ -35204,7 +35204,9 @@ const Machine = struct {
                         try w.print("err[runtime.error]: {s}\n", .{typed_message});
                         try diag.excerpt(w, source, self.p.spans[at], "");
                     }
-                    try w.writeAll("err: error: propagated error\n");
+                    // A hook ends with the failure itself; nothing propagated it.
+                    const hook_tail = call_site == null and hook_span != null;
+                    try w.writeAll(if (hook_tail) "err: runtime-error: runtime error\n" else "err: error: propagated error\n");
                     try w.print("executable: {s}\nat ", .{self.host.executable});
                 } else if (caused) {
                     const annotations = e.annotations.?;

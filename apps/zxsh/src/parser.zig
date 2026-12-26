@@ -1272,6 +1272,14 @@ const Parser = struct {
 
     const BindingFields = struct { fields: []const ast.BindingField, close: Span };
 
+    /// The fields of a pattern whose arm has no place for a literal yet.
+    fn parsePatternFields(self: *Parser) Error![]const ast.BindingField {
+        var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+        const fields = (try self.parseBindingFields(&literals)).fields;
+        if (literals.items.len != 0) return self.unsupported(literals.items[0].span, "a literal field in this pattern");
+        return fields;
+    }
+
     fn parseBindingFields(self: *Parser, literals: ?*std.ArrayList(ast.ErrorFieldLiteral)) Error!BindingFields {
         try self.enter(self.tok.span);
         defer self.leave();
@@ -2369,7 +2377,7 @@ const Parser = struct {
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
             const variant = self.text(self.tok.span);
             self.advance();
-            const fields = if (self.tok.tag == .lbrace) (try self.parseBindingFields(null)).fields else &.{};
+            const fields = if (self.tok.tag == .lbrace) try self.parsePatternFields() else &.{};
             const close = try self.expect(.rparen, "`)`");
             _ = try self.expect(.fat_arrow, "`=>`");
             return .{ .span = pattern_start.join(close.span), .pattern = .{ .family = "", .variant = variant, .fields = fields }, .binding = null, .body = try self.parseResultArmStatement() };
@@ -2388,7 +2396,7 @@ const Parser = struct {
             const variant = self.tok.span;
             self.advance();
             if (self.tok.tag != .lbrace) return self.unsupported(self.tok.span, "this error match pattern");
-            pattern = .{ .family = self.text(family), .variant = self.text(variant), .fields = (try self.parseBindingFields(null)).fields };
+            pattern = .{ .family = self.text(family), .variant = self.text(variant), .fields = try self.parsePatternFields() };
         }
         const pattern_close = try self.expect(.rparen, "`)`");
         _ = try self.expect(.fat_arrow, "`=>`");
@@ -3852,7 +3860,7 @@ const Parser = struct {
                 }
             }
             self.restore(saved);
-            binding_fields = (try self.parseBindingFields(null)).fields;
+            binding_fields = try self.parsePatternFields();
             break :blk .{ .present = let_span };
         } else if (self.tok.tag == .ident and !isKeyword(self.text(self.tok.span))) blk: {
             name_span = self.tok.span;
@@ -3956,7 +3964,7 @@ const Parser = struct {
                 self.explicit_item = saved_explicit;
                 try patterns.append(self.arena, pattern);
                 if (self.tok.tag == .lbrace and (pattern.kind == .field or pattern.kind == .variant)) {
-                    try field_patterns.append(self.arena, (try self.parseBindingFields(null)).fields);
+                    try field_patterns.append(self.arena, try self.parsePatternFields());
                 } else try field_patterns.append(self.arena, null);
                 if (self.tok.tag != .pipe) break;
                 self.advance();
