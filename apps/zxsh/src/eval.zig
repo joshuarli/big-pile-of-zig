@@ -11146,6 +11146,8 @@ const Machine = struct {
             if (count == 0) break;
             var written: usize = 0;
             while (written < @as(usize, @intCast(count))) {
+                const mode_code = std.posix.errno(std.c.chmod(dest, @intCast(stat.mode)));
+                if (mode_code != .SUCCESS) return tree.fail(.{ .errno = mode_code });
                 const chunk = std.c.write(output, buffer[written..].ptr, @as(usize, @intCast(count)) - written);
                 if (chunk < 0) {
                     if (std.posix.errno(chunk) == .INTR) continue;
