@@ -989,6 +989,18 @@ pub const Program = struct {
     captures: []const u32,
     spans: []const Span,
     assertions: []const Assertion,
+
+    /// Whether the callback a parallel stage runs reports trace events of its own.
+    pub fn callbackHasEvents(self: Program, function: u32) bool {
+        const code = self.functions[function].code;
+        for (self.code[code.start..code.end()]) |inst| switch (inst.op) {
+            .call, .closed_call, .pure_call, .proc_call, .cli_call, .host_call, .run, .par_map, .result_propagate => return true,
+            else => {},
+        };
+        return for (self.trace_stages) |stage| {
+            if (stage.start >= code.start and stage.start < code.end()) break true;
+        } else false;
+    }
 };
 
 pub fn escapesWorker(inst: Inst) bool {

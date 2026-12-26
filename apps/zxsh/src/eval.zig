@@ -3172,6 +3172,9 @@ const ParallelStage = struct {
     // input has exactly one writer and is read only after every worker joins.
     const Job = struct { start: i96, end: i96 };
     trace_jobs: ?[]?Job = null,
+    /// The stage's own event, when the events of its callbacks are kept: the
+    /// workers then report as they run.
+    trace_root: ?RuntimeTrace.Start = null,
     first_index: usize = 0,
     parent: *const Machine,
     slots: []const Slot,
@@ -3355,6 +3358,12 @@ const ParallelWorker = struct {
     }
 
     fn runTracedItem(worker: *ParallelWorker, slots: []const u32) (Error || error{Failed})!void {
+        if (worker.stage.trace_root) |parent| {
+            const index = worker.stage.first_index + worker.index;
+            try worker.machine.traceJob(true, index, worker.stage.span, parent);
+            try worker.runItem(slots);
+            return worker.machine.traceJob(false, index, worker.stage.span, parent);
+        }
         const timestamps = worker.stage.trace_jobs orelse return worker.runItem(slots);
         if (worker.index >= timestamps.len) {
             worker.dropped_jobs += 1;
@@ -3718,6 +3727,8 @@ const Machine = struct {
     hook_deadline: ?std.Io.Clock.Timestamp = null,
     interrupted_trace: ?struct { start: RuntimeTrace.Start, target: []const u8, span: u32 } = null,
     trace_calls: std.ArrayList(TraceCall) = .empty,
+    /// The stage event a worker reports under, instead of the script's.
+    trace_root: ?RuntimeTrace.Start = null,
 
     trace_item_message: ?[]const u8 = null,
     hook_trace_span: u32 = ir.none,
@@ -5397,7 +5408,7 @@ const Machine = struct {
     fn adoptWorkerTrace(self: *Machine, stage: *const ParallelStage, workers: []const ParallelWorker) Error!void {
         const trace = self.host.trace orelse return;
         const parent = self.traceParent();
-        for (stage.trace_jobs.?, 0..) |job, index| {
+        for (stage.trace_jobs orelse return, 0..) |job, index| {
             const times = job orelse continue;
             try trace.workerJob(self.host.source, self.p.spans[stage.span], parent, index, times.start, times.end);
         }
@@ -5442,11 +5453,13 @@ const Machine = struct {
             environ = env;
         }
         var stage: ParallelStage = .{ .parent = if (beside) &snapshot else self, .slots = saved orelse slots, .input = items, .output = output, .function = inst.d, .span = inst.span, .outer = self.workerAroundStage(), .signal_answered = self.answeredSignal(), .second_answered = self.answeredSecond() };
-        if (self.host.trace) |trace| {
+        if (self.host.trace) |trace| if (self.p.callbackHasEvents(inst.d)) {
+            stage.trace_root = self.traceParent();
+        } else {
             const buffer = try self.heap.alloc(?ParallelStage.Job, @min(input.len, trace.limit));
             @memset(buffer, null);
             stage.trace_jobs = buffer;
-        }
+        };
         defer if (stage.trace_jobs) |buffer| self.heap.free(buffer);
         const workers = try self.heap.alloc(ParallelWorker, count);
         defer self.heap.free(workers);
@@ -5466,7 +5479,8 @@ const Machine = struct {
             }
         }
         for (workers) |*worker| {
-            worker.machine.host.trace = null;
+            if (stage.trace_root == null) worker.machine.host.trace = null;
+            worker.machine.trace_root = stage.trace_root;
             worker.machine.shared_temp_paths = self.tempPathCounter();
         }
         const single = alone and self.stageWorker() == null;
@@ -8152,6 +8166,8 @@ const Machine = struct {
     // worker reports its own item, while the owner closes the shared stage.
     fn traceItemFailure(self: *Machine, primary: Failure) Error!?[]const u8 {
         const trace = self.host.trace orelse return null;
+        // The stage's owner reports the item that failed.
+        if (self.trace_root != null) return null;
         // A producer failure belongs to the pull, not to a completed callback
         // item. Preserve its detail while the producer frame still owns it.
         if (self.frames.items.len != 0 and self.frames.items[self.frames.items.len - 1].stream != null) {
@@ -8203,12 +8219,16 @@ const Machine = struct {
         return message;
     }
 
+    fn traceRoot(self: *const Machine) RuntimeTrace.Start {
+        return self.trace_root orelse self.host.trace.?.script;
+    }
+
     fn traceParent(self: *Machine) RuntimeTrace.Start {
         if (self.interrupted_trace) |pending| if (self.hook_frame == self.frames.items.len) return pending.start;
         const parent = if (self.trace_calls.getLastOrNull()) |call| blk: {
             if (call.stage) |stage| if (stage.producer) |start| break :blk start;
             break :blk call.start;
-        } else self.host.trace.?.script;
+        } else self.traceRoot();
         var i = self.cleanups.items.len;
         while (i > 0) {
             i -= 1;
@@ -8561,7 +8581,7 @@ const Machine = struct {
         else
             @intCast(@max(0, s[ops[1]].int));
         const detail = if (inst.c != 0 and s[inst.a] == .result_fail) try self.traceErrorDetail(trace, s[inst.a]) else null;
-        _ = try trace.begin("retry.attempt", "retry", "retry.attempt", self.host.source, self.p.spans[inst.span], trace.script.id, .{
+        _ = try trace.child("retry.attempt", "retry", "retry.attempt", self.host.source, self.p.spans[inst.span], self.traceRoot(), .{
             .retry_attempt = .{
                 .attempt = @intCast(@max(0, s[ops[0]].int)),
                 .max_attempts = max_attempts,
@@ -19448,7 +19468,7 @@ const Machine = struct {
         const span = if (inst.span == ir.none) null else self.p.spans[inst.span];
         const module = inst.op == .sqlite_open;
         const started = if (trace) |events| if (span) |at|
-            try events.begin(if (module) "module.call" else "method.call", name, api, self.host.source, at, events.script.id, .none)
+            try events.child(if (module) "module.call" else "method.call", name, api, self.host.source, at, self.traceRoot(), .none)
         else
             null else null;
         switch (inst.op) {
@@ -22212,7 +22232,7 @@ const Machine = struct {
     /// `fs.tempdir` and the root it gives would.
     fn traceTempdirCall(self: *Machine, comptime kind: []const u8, comptime api: []const u8, span: u32) Error!?RuntimeTrace.Start {
         const trace = self.host.trace orelse return null;
-        return try trace.begin(kind, api[7..], api, self.host.source, self.scopeSpan(span), trace.script.id, .none);
+        return try trace.child(kind, api[7..], api, self.host.source, self.scopeSpan(span), self.traceRoot(), .none);
     }
 
     /// The span of a scope statement up to its closing brace.
@@ -32354,7 +32374,7 @@ const Machine = struct {
         try self.host.out.flush();
         try self.host.err.flush();
         const trace_start = if (self.host.trace) |trace|
-            try trace.begin("run.start", argv[0], "run", self.host.source, self.p.spans[inst.span], trace.script.id, .{
+            try trace.child("run.start", argv[0], "run", self.host.source, self.p.spans[inst.span], self.traceRoot(), .{
                 .run_start = .{ .target = argv[0], .args = argv[1..], .cwd = self.cwd, .env = trace_env.items },
             })
         else

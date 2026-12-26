@@ -1987,16 +1987,6 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
                     } else return refuse(io, env, err, "trace events for this stream producer are not supported by zxsh yet");
                 },
                 .par_map => {
-                    const callback = program.ir.functions[instruction.d].code;
-                    for (program.ir.code[callback.start..callback.end()]) |body| switch (body.op) {
-                        .call, .closed_call, .pure_call, .proc_call, .cli_call, .host_call, .run, .par_map, .result_propagate =>
-                            return refuse(io, env, err, "nested events in parallel callbacks are not supported by zxsh yet"),
-                        else => {},
-                    };
-                    for (program.ir.trace_stages) |stage| {
-                        if (stage.start >= callback.start and stage.start < callback.end())
-                            return refuse(io, env, err, "nested stages in parallel callbacks are not supported by zxsh yet");
-                    }
                     for (program.ir.trace_stages) |stage| {
                         if (stage.kind == .par_map and stage.start == pc and stage.end == pc + 1) break;
                     } else return refuse(io, env, err, "trace events for this parallel stage are not supported by zxsh yet");
