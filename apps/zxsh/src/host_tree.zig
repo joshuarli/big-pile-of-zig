@@ -1018,3 +1018,69 @@ pub const Removal = struct {
         return .{ .message = message };
     }
 };
+
+test "a deep and wide tree is found, scanned and removed with few open directories" {
+    const testing = std.testing;
+    const io = testing.io;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    // More levels than stay open on the way down, and more directories side by
+    // side than wait open for their scan.
+    const levels = 40;
+    const width = 90;
+    var dir = try tmp.dir.createDirPathOpen(io, "deep", .{});
+    for (0..levels) |_| {
+        try dir.writeFile(io, .{ .sub_path = "leaf", .data = "12" });
+        const below = try dir.createDirPathOpen(io, "d", .{});
+        dir.close(io);
+        dir = below;
+    }
+    dir.close(io);
+    for (0..width) |index| {
+        var name: [16]u8 = undefined;
+        const path = try std.fmt.bufPrint(&name, "wide/{d}/x", .{index});
+        try tmp.dir.createDirPath(io, path);
+    }
+    const Never = struct {
+        fn check(_: *anyopaque) bool {
+            return false;
+        }
+    };
+    var nothing: u8 = 0;
+    const stop: Stop = .{ .context = &nothing, .check = Never.check };
+
+    const Leaves = struct {
+        fn verdict(_: @This(), _: fd_t, name: [:0]const u8, _: Kind, _: bool) Verdict {
+            return if (std.mem.eql(u8, name, "leaf")) .report else .enter;
+        }
+    };
+    var search: Search = .{};
+    try testing.expect(try discover(arena, root, true, stop, Leaves{}, &search) == .done);
+    try testing.expectEqual(levels, search.rows.items.len);
+    try testing.expectEqual(0, search.vanished);
+    for (search.rows.items) |row| try testing.expectEqual(null, row.errno);
+
+    const tree = (try scan(arena, root, &.{}, stop)).tree;
+    defer tree.release();
+    const top = tree.nodes.items[0];
+    try testing.expectEqual(State.complete, top.state);
+    try testing.expectEqual(1 + 2 * levels + 1 + 2 * width, top.descendants);
+    try testing.expectEqual(2 * levels, top.apparent);
+
+    var chosen: [2]u32 = undefined;
+    var children = tree.children(0);
+    for (&chosen) |*id| id.* = children.next().?;
+    const plan: Plan = try .of(arena, tree, &.{ chosen[0], chosen[1], chosen[0] });
+    try testing.expectEqual(top.descendants, plan.entries);
+    const removal = (try Removal.run(arena, tree, plan, stop)).?;
+    defer removal.tree.release();
+    try testing.expectEqual(null, removal.failure);
+    try testing.expectEqual(top.descendants, removal.removed);
+    try testing.expectEqual(0, removal.tree.nodes.items[0].descendants);
+    try testing.expectEqual(top.descendants, tree.nodes.items[0].descendants);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(io, "deep", .{}));
+}

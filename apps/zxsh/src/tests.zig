@@ -532,7 +532,7 @@ test "unix exec_env reports ENOEXEC instead of shell-falling-back" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
-test "temporary directory host errors carry facets without raw errno" {
+test "temporary directory host errors carry facets and the raw errno" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const ran = try runCounted(state.allocator(),
@@ -543,7 +543,7 @@ test "temporary directory host errors carry facets without raw errno" {
         \\
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
-    try testing.expect(std.mem.startsWith(u8, ran.stdout, "errno -1 notfound true: No such file or directory"));
+    try testing.expect(std.mem.startsWith(u8, ran.stdout, "errno 2 notfound true: No such file or directory"));
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
@@ -9090,7 +9090,7 @@ test "descriptor duplication refuses unsupported sources, combinations and forge
         "let s = try run.status true >&9\n",
         "run true >&-\n",
         "spawn run true >&2\n",
-        "run cat <&0 > result\n",
+        "run cat <&0 < result\n",
         "run true >&2 | run true > result\n",
         "let status = run.status true | run cat >&2\n",
         "let s = run.stream --bytes cat <&0\n",
@@ -9099,10 +9099,10 @@ test "descriptor duplication refuses unsupported sources, combinations and forge
     const inst = &m.code[m.find(0, .run)];
     var flags: ir.RunFlags = @bitCast(inst.b);
     try testing.expectEqual(.stdout_from_stderr, flags.duplication);
-    flags.stdin = .file;
+    flags.stdout = .file;
     inst.b = @bitCast(flags);
     try expectRejected(arena, m.program(), "bad run descriptor duplication");
-    flags.stdin = .none;
+    flags.stdout = .none;
     flags.duplication = .invalid;
     inst.b = @bitCast(flags);
     try expectRejected(arena, m.program(), "bad run descriptor duplication");
@@ -19627,7 +19627,7 @@ test "named any and all stop at the decisive item and preserve empty identities"
     try testing.expectEqualStrings("ok\n", ran.stdout);
 }
 
-test "named any and all require a closed pure predicate with matching input" {
+test "named any and all require a closed predicate with matching input and effects" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -19635,7 +19635,8 @@ test "named any and all require a closed pure predicate with matching input" {
         const use = "\nlet x = [1] |> " ++ stage ++ "(keep)\n";
         try expectFirstCode(arena, "pure keep(n: Int) -> Result[Bool] { Ok(true) }" ++ use, "check.type-mismatch");
         try expectFirstCode(arena, "pure keep(s: Str) -> Bool { true }" ++ use, "check.type-mismatch");
-        try expectFirstCode(arena, "proc keep(n: Int) [io] -> Bool { print 1; true }" ++ use, "zxsh.unsupported");
+        _ = try prepared(arena, "proc keep(n: Int) [io] -> Bool { print 1; true }" ++ use);
+        try expectFirstCode(arena, "proc keep(n: Int) [io] -> Bool { print 1; true }\npure all_of(xs: List[Int]) -> Bool { xs |> " ++ stage ++ "(keep) }\n", "check.pure-effect");
         try expectFirstCode(arena, "pure keep(n) { true }" ++ use, "zxsh.unsupported");
         var m = try Mutable.init(arena, try prepared(arena, "pure keep(n: Int) -> Bool { true }" ++ use));
         const call = m.code[m.find(0, .call)];
@@ -24942,7 +24943,7 @@ test "guard let observes path failures with the same errno as explicit matches" 
     , &.{});
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
-    try testing.expectEqualStrings("-1 2 -1\n0 0\n0\n0\n0\n17\ndone\n", ran.stdout);
+    try testing.expectEqualStrings("2 2 2\n0 0\n0\n0\n0\n17\ndone\n", ran.stdout);
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
@@ -30351,7 +30352,7 @@ test "the error of a stop signal names the statement or the call that it ended" 
             \\  process.kill(process.current_pid()?, "TERM")?
             \\}
         },
-        .{ "2:1-3:1",
+        .{ "2:13-2:46",
             \\let child = spawn run sh -c r"sleep 0.1; kill -TERM $PPID; exec sleep 30" ?
             \\let ended = process.wait_timeout([child], 5s)?
             \\print "on"
@@ -32804,7 +32805,7 @@ test "a failure in a function that the script's last cleanup calls is the script
     }
 }
 
-test "a stop signal ends the wait for a file lock with an error" {
+test "a stop signal ends the wait for a file lock" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -32816,12 +32817,12 @@ test "a stop signal ends the wait for a file lock with an error" {
     try testing.expectEqual(@as(c_int, 0), std.c.flock(held.handle, std.posix.LOCK.EX));
     const source = "run sh -c r\"(sleep 0.1; kill -TERM $PPID) >/dev/null 2>&1 &\"\nif true { with l = fs.lock(p\"held\")? { print \"got\" }; print \"in\" }\nprint \"after\"\n";
     // Expected output is the pinned Rust XSH's.
-    for ([_][]const u8{ "", "on term [io] { print \"hook\"; exit 0 }\n" }, [_][]const u8{ "", "hook\n" }) |hook, stdout| {
+    for ([_][]const u8{ "", "on term [io] { print \"hook\"; exit 0 }\n" }, [_][]const u8{ "", "hook\n" }, [_]u8{ 3, 0 }) |hook, stdout, status| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "lock.xsh", .data = try std.mem.concat(arena, u8, &.{ hook, source }) });
         const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ "timeout", "-k", "1", "8", tool, "lock.xsh" }, .cwd = .{ .dir = tmp.dir } });
         try testing.expectEqualStrings(stdout, ran.stdout);
-        try testing.expect(std.mem.startsWith(u8, ran.stderr, "err: fs-lock: "));
-        try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqual(std.process.Child.Term{ .exited = status }, ran.term);
     }
 }
 
@@ -32917,8 +32918,8 @@ test "one rule picks a script's status from its end, its cleanup and stop signal
         // After the answer no wait goes on, also in the middle of an expression.
         .{ .source = one ++ "let r: Result[Int] = retry [12s] { defer { print \"at\" }; run sleep 0.6; 1 }\nprint \"after\"\n", .stdout = "at\n" },
         .{ .source = one ++ "let x = {a: try { defer { print \"at\" }; run sleep 0.6; 1 }, b: run.text sleep 12}\nprint \"after\"\n", .stdout = "at\n" },
-        // No signal ends `wait_any`, so the hook for the first of two never starts.
-        .{ .source = "on term [io] { print \"hook\"; exit 0 }\n" ++ two ++ "if true { let a = spawn run sleep 0.6 ?; let _ = process.wait_any([a])?; print \"in\" }\nprint \"after\"\n" },
+        // The first signal ends `wait_any`, and its hook ends the script.
+        .{ .source = "on term [io] { print \"hook\"; exit 0 }\n" ++ two ++ "if true { let a = spawn run sleep 0.6 ?; let _ = process.wait_any([a])?; print \"in\" }\nprint \"after\"\n", .stdout = "hook\n", .status = 0 },
         // The second signal ends the wait of a hook, whose own cleanup still runs.
         .{ .source = "on term [io, process, error] { defer { print \"hd\" }; run sleep 0.6; print \"hook\" }\n" ++ two ++ "run sleep 0.6\nprint \"after\"\n", .stdout = "hd\n" },
         // In cleanup it ends the innermost action. What that leaves goes on.
