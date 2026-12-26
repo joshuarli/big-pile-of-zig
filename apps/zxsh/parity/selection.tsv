@@ -3689,6 +3689,9 @@ local/par-map-captured-path	local:cases/par-map-captured-path.xsh	[]
 local/par-map-private-env	local:cases/par-map-private-env.xsh	[]
 local/par-map-nested-env	local:cases/par-map-nested-env.xsh	[]
 local/par-map-earlier-failure	local:cases/par-map-earlier-failure.xsh	[]
+local/member-after-comment	local:cases/member-after-comment.xsh	[]
+local/check-member-after-comment	local:cases/member-after-comment.xsh	[]	{}	xsht-check
+local/check-member-after-command	local:cases/member-after-command.xsh	[]	{}	xsht-check
 local/par-map-captured-erased	local:cases/par-map-captured-erased.xsh	[]
 local/erased-proc-result	local:cases/erased-proc-result.xsh	[]
 local/env-assignment-reject-bytes	local:cases/env-assignment-reject-bytes.xsh	[]
