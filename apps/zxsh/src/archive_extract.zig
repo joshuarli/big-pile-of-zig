@@ -127,8 +127,14 @@ const Run = struct {
     implicit_dirs: std.StringArrayHashMapUnmanaged(void) = .empty,
     seen: std.StringHashMapUnmanaged(void) = .empty,
     files: std.StringHashMapUnmanaged(void) = .empty,
-    /// The staged symbolic links, each with its member's name.
-    links: std.StringArrayHashMapUnmanaged([]const u8) = .empty,
+    /// The symbolic links to stage. They are created after their check, so a
+    /// killed extraction leaves none that leads out.
+    links: std.StringArrayHashMapUnmanaged(archive_list.Meta) = .empty,
+    /// Whether the links are created, so that the stage has them.
+    links_staged: bool = false,
+    /// What the merge has changed, so that it can put it back.
+    done: std.ArrayList(Step) = .empty,
+    can_exchange: bool = true,
     buffer: ?[]u8 = null,
 
     fn deinit(self: *Run) void {
@@ -212,7 +218,7 @@ const Run = struct {
         self.buffer = try self.gpa.alloc(u8, 64 * 1024);
         while (self.listing.next() catch |err| return self.fromListing(err, null)) |meta| try self.apply(meta);
         try self.checkpoint();
-        try self.checkLinks();
+        try self.stageLinks();
         try self.finishDirectories();
         try self.publish();
     }
@@ -471,6 +477,7 @@ const Run = struct {
             const prefix = components[0..depth];
             const key = try joinPath(self.state(), prefix);
             if (self.known_dirs.contains(key)) continue;
+            if (self.links.contains(key)) return self.fail(.Unsafe, meta.name, "a parent of the member is a symbolic link", .{});
             const at = try self.locate(self.stage, prefix, .Io);
             defer at.close();
             const code = posix.errno(c.mkdirat(at.dir, at.leaf, 0o700));
@@ -480,7 +487,6 @@ const Run = struct {
                     .errno => |failed| return self.failOs(.Io, failed, meta.name, null),
                     .stat => |stat| switch (stat.mode & posix.S.IFMT) {
                         posix.S.IFDIR => {},
-                        posix.S.IFLNK => return self.fail(.Unsafe, meta.name, "a parent of the member is a symbolic link", .{}),
                         else => return self.fail(.Collision, meta.name, "a parent of the member is not a directory", .{}),
                     },
                 },
@@ -495,6 +501,11 @@ const Run = struct {
         try self.ensureParents(meta, components);
         const key = try joinPath(self.state(), components);
         if (!self.known_dirs.contains(key)) {
+            if (self.links.contains(key)) {
+                if (self.request.collision != .Replace) return self.fail(.Collision, meta.name, "a directory member collides with a non-directory", .{});
+                _ = self.links.swapRemove(key);
+                _ = self.files.remove(key);
+            }
             const at = try self.locate(self.stage, components, .Io);
             defer at.close();
             const code = posix.errno(c.mkdirat(at.dir, at.leaf, 0o700));
@@ -510,7 +521,6 @@ const Run = struct {
                         const removed = posix.errno(c.unlinkat(at.dir, at.leaf, 0));
                         if (removed != .SUCCESS) return self.failOs(.Io, removed, meta.name, null);
                         _ = self.files.remove(key);
-                        _ = self.links.orderedRemove(key);
                         const made = posix.errno(c.mkdirat(at.dir, at.leaf, 0o700));
                         if (made != .SUCCESS) return self.failOs(.Io, made, meta.name, null);
                     }
@@ -549,15 +559,13 @@ const Run = struct {
         if (replacing and self.request.collision == .Refuse) return self.fail(.Collision, meta.name, "member name appears twice", .{});
         if (self.known_dirs.contains(key)) return self.fail(.Collision, meta.name, "a member collides with a directory of the same name", .{});
         if (replacing) {
+            _ = self.files.remove(key);
+            _ = self.links.swapRemove(key);
             const at = try self.locate(self.stage, components, .Io);
             defer at.close();
             const code = posix.errno(c.unlinkat(at.dir, at.leaf, 0));
             switch (code) {
-                .SUCCESS => {
-                    _ = self.files.remove(key);
-                    _ = self.links.orderedRemove(key);
-                },
-                .NOENT => {},
+                .SUCCESS, .NOENT => {},
                 else => return self.failOs(.Io, code, meta.name, null),
             }
         }
@@ -606,27 +614,123 @@ const Run = struct {
         }
         if (std.mem.indexOfScalar(u8, target, 0) != null) return self.fail(.Unsafe, meta.name, "link target contains a NUL byte", .{});
         _ = try self.prepareLeaf(meta, components);
-        const at = try self.locate(self.stage, components, .Io);
-        defer at.close();
-        const code = posix.errno(c.symlinkat(try self.arena.dupeSentinel(u8, target, 0), at.dir, at.leaf));
-        if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
-        try self.applyOwner(meta, components);
         const key = try joinPath(self.state(), components);
         try self.files.put(self.state(), key, {});
-        try self.links.put(self.state(), key, try self.state().dupe(u8, meta.name));
+        var link = meta;
+        link.name = try self.state().dupe(u8, meta.name);
+        link.link = try self.state().dupe(u8, target);
+        try self.links.put(self.state(), key, link);
+    }
+
+    /// Checks where the links lead, and then creates them.
+    fn stageLinks(self: *Run) Error!void {
+        if (self.request.links == .Verbatim) return self.createLinks();
+        const Order = struct {
+            keys: []const []const u8,
+
+            pub fn lessThan(order: @This(), left: usize, right: usize) bool {
+                return componentOrder(order.keys[left], order.keys[right]);
+            }
+        };
+        self.links.sort(Order{ .keys = self.links.keys() });
+        try self.checkLinks();
+        try self.createLinks();
+        // On a file system that ignores letter case, a created link can answer
+        // to another name too.
+        try self.checkLinks();
+        if (self.target == .existing and self.request.collision == .Replace and try self.replacesLink()) try self.checkKeptLinks();
+    }
+
+    fn createLinks(self: *Run) Error!void {
+        for (self.links.keys(), self.links.values()) |path, meta| {
+            try self.checkpoint();
+            const at = try self.atPath(self.stage, path);
+            defer at.close();
+            const code = posix.errno(c.symlinkat(try self.state().dupeSentinel(u8, meta.link.?, 0), at.dir, at.leaf));
+            if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
+            var parts: std.ArrayList([]const u8) = .empty;
+            var it = std.mem.splitScalar(u8, path, '/');
+            while (it.next()) |part| try parts.append(self.state(), part);
+            try self.applyOwner(meta, parts.items);
+        }
+        self.links_staged = true;
     }
 
     /// Follows each staged link through the other staged links and those the
     /// destination already has, before anything is published.
     fn checkLinks(self: *Run) Error!void {
-        if (self.request.links != .Contained) return;
-        for (self.links.keys(), self.links.values()) |link, entry| {
+        for (self.links.keys(), self.links.values()) |link, meta| {
             try self.checkpoint();
-            try self.checkLink(link, entry);
+            switch (try self.follow(.published, link, meta.name)) {
+                .inside => {},
+                .unknown => return self.fail(.Unsafe, meta.name, "symbolic link target has \x60..\x60 after a name that is not a directory", .{}),
+                .outside => return self.fail(.Unsafe, meta.name, "symbolic link target escapes the extraction root through another link", .{}),
+            }
         }
     }
 
-    fn checkLink(self: *Run, link: []const u8, entry: []const u8) Error!void {
+    /// Whether a link of the destination gives way to anything but the same
+    /// link.
+    fn replacesLink(self: *Run) Error!bool {
+        var pending: std.ArrayList([]const u8) = .empty;
+        try pending.append(self.state(), "");
+        while (pending.pop()) |directory_path| {
+            for (try self.children(self.holder, try joinTwo(self.state(), self.stage_name.?, directory_path))) |child| {
+                try self.checkpoint();
+                const path = try joinTwo(self.state(), directory_path, child.name);
+                switch (try self.metadataPath(self.holder, path)) {
+                    .errno => |code| if (code != .NOENT) return self.failOs(.Io, code, null, null),
+                    .stat => |stat| switch (stat.mode & posix.S.IFMT) {
+                        posix.S.IFLNK => {
+                            if (child.kind != .link) return true;
+                            const old = try self.readLink(self.holder, path, path);
+                            if (!std.mem.eql(u8, old, try self.readLink(self.stage, path, path))) return true;
+                        },
+                        posix.S.IFDIR => if (child.kind == .directory) try pending.append(self.state(), path),
+                        else => {},
+                    },
+                }
+            }
+        }
+        return false;
+    }
+
+    /// Refuses when a link that stays in the destination would lead further
+    /// out than it does now.
+    fn checkKeptLinks(self: *Run) Error!void {
+        var pending: std.ArrayList([]const u8) = .empty;
+        try pending.append(self.state(), "");
+        while (pending.pop()) |directory_path| {
+            for (try self.children(self.holder, directory_path)) |child| {
+                try self.checkpoint();
+                if (directory_path.len == 0 and std.mem.eql(u8, child.name, self.stage_name.?)) continue;
+                const path = try joinTwo(self.state(), directory_path, child.name);
+                switch (child.kind) {
+                    .directory => try pending.append(self.state(), path),
+                    .link => {
+                        const after = try self.follow(.published, path, path);
+                        if (after != .inside and @intFromEnum(after) > @intFromEnum(try self.follow(.current, path, path)))
+                            return self.fail(.Unsafe, path, "symbolic link in the destination would escape it through a replaced link", .{});
+                    },
+                    .other => {},
+                }
+            }
+        }
+    }
+
+    /// Where a link leads, from safe to unsafe.
+    const Lead = enum {
+        inside,
+        /// Its target has `..` after a name that is not a directory. A later
+        /// extraction could put a link there.
+        unknown,
+        outside,
+    };
+
+    /// The destination as it is, or as it will be after the extraction.
+    const Tree = enum { current, published };
+
+    fn follow(self: *Run, tree: Tree, link: []const u8, entry: []const u8) Error!Lead {
         var pending: std.ArrayList([]const u8) = .empty;
         try self.pushParts(&pending, link);
         var reached: std.ArrayList([]const u8) = .empty;
@@ -635,25 +739,25 @@ const Run = struct {
         while (pending.pop()) |part| {
             if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
             if (std.mem.eql(u8, part, "..")) {
-                // A later extraction could put a link where nothing is now.
-                if (!in_directory) return self.fail(.Unsafe, entry, "symbolic link target has \x60..\x60 after a name that is not a directory", .{});
-                if (reached.pop() == null) return self.escapesThroughLink(entry);
+                if (!in_directory) return .unknown;
+                if (reached.pop() == null) return .outside;
                 continue;
             }
             try reached.append(self.state(), part);
-            switch (try self.publishedNode(try joinPath(self.state(), reached.items), entry)) {
+            switch (try self.node(tree, try joinPath(self.state(), reached.items), entry)) {
                 .directory => {},
                 .other => in_directory = false,
                 .link => |target| {
                     // Only a link that was in the destination can be absolute.
-                    if (target.len != 0 and target[0] == '/') return self.escapesThroughLink(entry);
+                    if (target.len != 0 and target[0] == '/') return .outside;
                     followed += 1;
-                    if (followed > max_followed_links) return;
+                    if (followed > max_followed_links) return .inside;
                     _ = reached.pop();
                     try self.pushParts(&pending, target);
                 },
             }
         }
+        return .inside;
     }
 
     /// Pushes a path's parts so that the first one is popped first.
@@ -662,16 +766,15 @@ const Run = struct {
         while (it.next()) |part| try pending.append(self.state(), part);
     }
 
-    fn escapesThroughLink(self: *Run, entry: []const u8) Error {
-        return self.fail(.Unsafe, entry, "symbolic link target escapes the extraction root through another link", .{});
-    }
-
     const Node = union(enum) { directory, link: []const u8, other };
 
-    /// What path will be once the stage is merged into the destination.
-    fn publishedNode(self: *Run, path: []const u8, entry: []const u8) Error!Node {
+    /// What path is in tree. A staged member comes before what the
+    /// destination has.
+    fn node(self: *Run, tree: Tree, path: []const u8, entry: []const u8) Error!Node {
+        if (tree == .published and !self.links_staged) if (self.links.get(path)) |meta| return .{ .link = meta.link.? };
         const roots = [_]posix.fd_t{ self.stage, self.holder };
-        for (roots[0..if (self.target == .existing) 2 else 1]) |root| {
+        const first: usize = if (tree == .published) 0 else 1;
+        for (roots[first..if (self.target == .existing) 2 else 1]) |root| {
             switch (try self.metadataPath(root, path)) {
                 .stat => |stat| return switch (stat.mode & posix.S.IFMT) {
                     posix.S.IFDIR => .directory,
@@ -718,6 +821,7 @@ const Run = struct {
         if (target_full.len <= self.request.strip_components) return self.fail(.Unsafe, meta.name, "hard link target is stripped out of the extracted tree", .{});
         const target = target_full[@intCast(self.request.strip_components)..];
         if (!self.files.contains(try joinPath(self.state(), target))) return self.fail(.Unsafe, meta.name, "hard link target is not an earlier regular file of this extraction", .{});
+        if (self.links.contains(try joinPath(self.state(), target))) return self.fail(.Unsafe, meta.name, "hard link target is not a regular file", .{});
         const from = try self.locate(self.stage, target, .Io);
         defer from.close();
         switch (lstat(from.dir, from.leaf)) {
@@ -821,11 +925,10 @@ const Run = struct {
                 }
             },
             .existing => {
-                if (self.request.collision == .Refuse) try self.checkConflicts("", 0);
-                var published: u64 = 0;
-                self.merge("", &published, 0) catch |err| {
-                    if (err == error.Failed and published > 0)
-                        self.failure.message = try std.fmt.allocPrint(self.arena, "{d} entries were already published: {s}", .{ published, self.failure.message });
+                try self.checkConflicts("", 0);
+                self.merge("", 0) catch |err| {
+                    self.undo();
+                    if (self.done.items.len != 0) try self.keepReplaced();
                     return err;
                 };
                 _ = c.close(self.stage);
@@ -837,10 +940,10 @@ const Run = struct {
         }
     }
 
-    const Child = struct { name: []const u8, directory: bool };
+    const Child = struct { name: []const u8, kind: enum { directory, link, other } };
 
     fn children(self: *Run, base: posix.fd_t, path: []const u8) Error![]Child {
-        const at = try self.atPath(base, path);
+        const at: At = if (path.len == 0) .{ .dir = base, .owned = false, .leaf = "." } else try self.atPath(base, path);
         defer at.close();
         const fd = openRetry(at.dir, at.leaf, .{ .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true });
         if (fd < 0) return self.failOs(.Io, posix.errno(fd), null, null);
@@ -854,11 +957,20 @@ const Run = struct {
         while (c.readdir(dir)) |entry| {
             const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&entry.name)), 0);
             if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
-            const kind_directory = if (entry.type == c.DT.UNKNOWN) switch (lstat(fd, try self.state().dupeSentinel(u8, name, 0))) {
-                .stat => |stat| stat.mode & posix.S.IFMT == posix.S.IFDIR,
-                .errno => |code| return self.failOs(.Io, code, null, null),
-            } else entry.type == c.DT.DIR;
-            try list.append(self.state(), .{ .name = try self.state().dupe(u8, name), .directory = kind_directory });
+            const format: u32 = switch (entry.type) {
+                c.DT.DIR => posix.S.IFDIR,
+                c.DT.LNK => posix.S.IFLNK,
+                c.DT.UNKNOWN => switch (lstat(fd, try self.state().dupeSentinel(u8, name, 0))) {
+                    .stat => |stat| stat.mode & posix.S.IFMT,
+                    .errno => |code| return self.failOs(.Io, code, null, null),
+                },
+                else => 0,
+            };
+            try list.append(self.state(), .{ .name = try self.state().dupe(u8, name), .kind = switch (format) {
+                posix.S.IFDIR => .directory,
+                posix.S.IFLNK => .link,
+                else => .other,
+            } });
         }
         return list.items;
     }
@@ -872,58 +984,223 @@ const Run = struct {
             switch (try self.metadataPath(self.holder, path)) {
                 .errno => |code| if (code != .NOENT) return self.failOs(.Io, code, null, null),
                 .stat => |stat| {
-                    if (child.directory and stat.mode & posix.S.IFMT == posix.S.IFDIR) {
+                    const existing_directory = stat.mode & posix.S.IFMT == posix.S.IFDIR;
+                    if (child.kind == .directory and existing_directory) {
                         try self.checkConflicts(path, depth + 1);
-                    } else return self.fail(.Collision, path, "destination already has {s}", .{path});
+                    } else if (self.request.collision == .Refuse or existing_directory) return self.alreadyThere(path);
                 },
             }
         }
     }
 
-    fn merge(self: *Run, relative: []const u8, published: *u64, depth: usize) Error!void {
+    fn alreadyThere(self: *Run, path: []const u8) Error {
+        return self.fail(.Collision, path, "destination already has {s}", .{path});
+    }
+
+    /// One change of the destination, with what undoes it.
+    const Step = struct {
+        how: enum {
+            /// Moved from the stage to path.
+            added,
+            /// Swapped with what had the name, which is in the stage now.
+            exchanged,
+            /// What had the name is in the stage now, and nothing has it.
+            set_aside,
+        },
+        path: [:0]const u8,
+        staged: [:0]const u8,
+        /// The entry that path has since, unless the step only set one aside
+        /// or it could not be read.
+        entry: ?Identity = null,
+    };
+
+    /// Moves the stage into the destination. The links were checked for the
+    /// whole result, and a part of it can hold one that leads outside, so the
+    /// caller undoes a merge that stops.
+    fn merge(self: *Run, relative: []const u8, depth: usize) Error!void {
         if (depth > max_depth) return self.failOs(.Io, .NAMETOOLONG, relative, null);
         const stage_path = try joinTwo(self.state(), self.stage_name.?, relative);
         for (try self.children(self.holder, stage_path)) |child| {
             try self.checkpoint();
-            const path = try joinTwo(self.state(), relative, child.name);
-            const from = try joinTwo(self.state(), self.stage_name.?, path);
+            const path = try self.state().dupeSentinel(u8, try joinTwo(self.state(), relative, child.name), 0);
+            const staged = try std.mem.joinZ(self.state(), "/", &.{ self.stage_name.?, path });
             switch (try self.metadataPath(self.holder, path)) {
                 .errno => |code| {
                     if (code != .NOENT) return self.failOs(.Io, code, null, null);
-                    try self.renameIn(from, path, false);
-                    published.* += 1;
+                    try self.add(path, staged);
                 },
                 .stat => |stat| {
                     const existing_directory = stat.mode & posix.S.IFMT == posix.S.IFDIR;
-                    if (child.directory and existing_directory) {
-                        try self.merge(path, published, depth + 1);
-                    } else if (child.directory and self.request.collision == .Replace) {
-                        const at = try self.atPath(self.holder, path);
-                        defer at.close();
-                        const removed = posix.errno(c.unlinkat(at.dir, at.leaf, 0));
-                        if (removed != .SUCCESS) return self.failOs(.Io, removed, path, null);
-                        try self.renameIn(from, path, false);
-                        published.* += 1;
-                    } else {
-                        if (self.request.collision == .Refuse or existing_directory) return self.fail(.Collision, path, "destination already has {s}", .{path});
-                        try self.renameIn(from, path, true);
-                        published.* += 1;
-                    }
+                    if (child.kind == .directory and existing_directory) {
+                        try self.merge(path, depth + 1);
+                    } else if (self.request.collision == .Refuse or existing_directory) {
+                        return self.alreadyThere(path);
+                    } else try self.replace(path, staged);
                 },
             }
         }
     }
 
-    fn renameIn(self: *Run, from: []const u8, to: []const u8, replace: bool) Error!void {
-        const source = try self.atPath(self.holder, from);
+    fn add(self: *Run, path: [:0]const u8, staged: [:0]const u8) Error!void {
+        try self.done.ensureUnusedCapacity(self.state(), 1);
+        const code = self.renameHeld(staged, path, .no_replace);
+        if (code != .SUCCESS) return self.renameFailed(code, path);
+        const entry = self.identity(path);
+        self.done.appendAssumeCapacity(.{ .how = .added, .path = path, .staged = staged, .entry = entry.known() });
+        if (entry == .errno) return self.failOs(.Io, entry.errno, null, null);
+    }
+
+    fn replace(self: *Run, path: [:0]const u8, staged: [:0]const u8) Error!void {
+        try self.done.ensureUnusedCapacity(self.state(), 1);
+        if (self.can_exchange) switch (self.renameHeld(staged, path, .exchange)) {
+            .SUCCESS => {
+                self.done.appendAssumeCapacity(.{ .how = .exchanged, .path = path, .staged = staged, .entry = self.identity(path).known() });
+                return self.tookNoDirectory(staged, path);
+            },
+            .INVAL, .NOSYS, .OPNOTSUPP => self.can_exchange = false,
+            else => |code| return if (code == not_supported) {
+                self.can_exchange = false;
+                return self.replace(path, staged);
+            } else self.renameFailed(code, path),
+        };
+        const aside = try std.mem.joinZ(self.state(), "/", &.{ self.stage_name.?, try self.temporaryName("old-") });
+        const code = self.renameHeld(path, aside, .no_replace);
+        if (code != .SUCCESS) return self.renameFailed(code, path);
+        self.done.appendAssumeCapacity(.{ .how = .set_aside, .path = path, .staged = aside });
+        try self.tookNoDirectory(aside, path);
+        return self.add(path, staged);
+    }
+
+    /// The stage is removed in the end. A directory that came in the meantime
+    /// must not go with it.
+    fn tookNoDirectory(self: *Run, taken: []const u8, path: []const u8) Error!void {
+        switch (try self.metadataPath(self.holder, taken)) {
+            .errno => |code| return self.failOs(.Io, code, null, null),
+            .stat => |stat| if (stat.mode & posix.S.IFMT == posix.S.IFDIR) return self.alreadyThere(path),
+        }
+    }
+
+    fn renameFailed(self: *Run, code: posix.E, path: []const u8) Error {
+        if (code == .EXIST) return self.fail(.Collision, path, "{s} appeared in the destination during publication", .{path});
+        return self.failOs(.Io, code, path, null);
+    }
+
+    fn identity(self: *Run, path: [:0]const u8) Identity.Observation {
+        const at = switch (parentOf(self.holder, path)) {
+            .at => |at| at,
+            .errno => |code| return .{ .errno = code },
+        };
+        defer at.close();
+        return Identity.of(at.dir, at.leaf);
+    }
+
+    /// Puts back what the merge changed. The steps that it can't undo stay in
+    /// done. It allocates nothing, because the merge may have stopped for want
+    /// of memory.
+    fn undo(self: *Run) void {
+        const steps = self.done.items;
+        var left: usize = 0;
+        var index = steps.len;
+        while (index > 0) {
+            index -= 1;
+            if (self.undoStep(steps[index])) continue;
+            left += 1;
+            steps[steps.len - left] = steps[index];
+        }
+        std.mem.copyForwards(Step, steps, steps[steps.len - left ..]);
+        self.done.shrinkRetainingCapacity(left);
+    }
+
+    fn undoStep(self: *Run, step: Step) bool {
+        if (step.how != .set_aside) switch (self.identity(step.path)) {
+            // Another program has put its own entry there.
+            .entry => |found| if (!std.meta.eql(step.entry, found)) return false,
+            // Another program has removed the new entry.
+            .errno => |code| return code == .NOENT and (step.how == .added or self.renameHeld(step.staged, step.path, .no_replace) == .SUCCESS),
+        };
+        return .SUCCESS == switch (step.how) {
+            .added => self.renameHeld(step.path, step.staged, .no_replace),
+            .exchanged => self.renameHeld(step.path, step.staged, .exchange),
+            .set_aside => self.renameHeld(step.staged, step.path, .no_replace),
+        };
+    }
+
+    /// Says what undo left. When the stage has the only copy of an entry that
+    /// was replaced, the stage stays, with nothing else in it.
+    fn keepReplaced(self: *Run) Error!void {
+        var failed: usize = 0;
+        var kept: ?[:0]const u8 = null;
+        for (self.done.items, 0..) |step, index| {
+            if (index == 0 or !std.mem.eql(u8, step.path, self.done.items[index - 1].path)) failed += 1;
+            // Without a name the stage is not removed.
+            if (step.how != .added) if (self.stage_name) |name| {
+                kept = name;
+                self.stage_name = null;
+            };
+        }
+        const cause = self.failure.message;
+        const name = kept orelse {
+            self.failure.message = try std.fmt.allocPrint(self.arena, "entries that could not be put back: {d}: {s}", .{ failed, cause });
+            return;
+        };
+        const code = try self.keepOnlyReplaced(name);
+        const warning = if (code == .SUCCESS) "" else try std.fmt.allocPrint(self.arena, ", with new entries whose links can lead out of it ({s})", .{try osMessage(self.arena, code)});
+        self.failure.message = try std.fmt.allocPrint(self.arena, "entries that could not be put back: {d}; what they replaced is in {s} in the destination{s}: {s}", .{ failed, name, warning, cause });
+    }
+
+    /// Leaves only what was replaced in the stage, each at its old path. The
+    /// new links are only known to be safe in the destination. The old ones
+    /// lead no further out than before, since they are deeper down now, and
+    /// what they go through is a directory as it was or is not there.
+    fn keepOnlyReplaced(self: *Run, name: []const u8) Error!posix.E {
+        const primary = self.failure;
+        defer self.failure = primary;
+        const pruned = try self.prune(name, name);
+        if (pruned != .SUCCESS) return pruned;
+        for (self.done.items) |step| {
+            if (step.how != .set_aside) continue;
+            const code = self.renameHeld(step.staged, try std.mem.joinZ(self.state(), "/", &.{ name, step.path }), .no_replace);
+            if (code != .SUCCESS) return code;
+        }
+        return .SUCCESS;
+    }
+
+    fn prune(self: *Run, name: []const u8, path: []const u8) Error!posix.E {
+        const mode = try self.setMode(self.holder, path, 0o700);
+        if (mode != .SUCCESS) return mode;
+        const entries = self.children(self.holder, path) catch |err| return if (err == error.OutOfMemory) error.OutOfMemory else self.failure.errno orelse .IO;
+        for (entries) |child| {
+            const staged = try joinTwo(self.state(), path, child.name);
+            const relative = staged[name.len + 1 ..];
+            const what: enum { above, replaced, new } = for (self.done.items) |step| {
+                if (step.how == .added) continue;
+                if (std.mem.eql(u8, step.staged, staged)) break .replaced;
+                if (step.path.len > relative.len and step.path[relative.len] == '/' and std.mem.startsWith(u8, step.path, relative)) break .above;
+            } else .new;
+            const code: posix.E = switch (what) {
+                .above => try self.prune(name, staged),
+                .new => try self.removeTree(self.holder, staged, 0),
+                .replaced => .SUCCESS,
+            };
+            if (code != .SUCCESS) return code;
+        }
+        return .SUCCESS;
+    }
+
+    /// Renames one path in the destination to another, with no link followed
+    /// on the way to either.
+    fn renameHeld(self: *Run, from: [:0]const u8, to: [:0]const u8, how: RenameHow) posix.E {
+        const source = switch (parentOf(self.holder, from)) {
+            .at => |at| at,
+            .errno => |code| return code,
+        };
         defer source.close();
-        const dest = try self.atPath(self.holder, to);
+        const dest = switch (parentOf(self.holder, to)) {
+            .at => |at| at,
+            .errno => |code| return code,
+        };
         defer dest.close();
-        const rc = if (replace) c.renameat(source.dir, source.leaf, dest.dir, dest.leaf) else renameNoReplace(source.dir, source.leaf, dest.dir, dest.leaf);
-        const code = posix.errno(rc);
-        if (code == .SUCCESS) return;
-        if (code == .EXIST) return self.fail(.Collision, to, "{s} appeared in the destination during publication", .{to});
-        return self.failOs(.Io, code, to, null);
+        return posix.errno(renameHow(source.dir, source.leaf, dest.dir, dest.leaf, how));
     }
 
     /// Removes path below base and everything in it; the first host error.
@@ -945,14 +1222,22 @@ const Run = struct {
     }
 
     fn removeDirAt(base: posix.fd_t, path: [:0]const u8) posix.E {
-        const split = std.mem.lastIndexOfScalar(u8, path, '/') orelse return posix.errno(c.unlinkat(base, path, c.AT.REMOVEDIR));
-        const parent = switch (rootfs.confine.openObservation(base, path[0..split], .directory_no_symlinks)) {
-            .fd => |fd| fd,
+        const at = switch (parentOf(base, path)) {
+            .at => |at| at,
             .errno => |code| return code,
-            .invalid_path => return .INVAL,
         };
-        defer _ = c.close(parent);
-        return posix.errno(c.unlinkat(parent, path[split + 1 ..], c.AT.REMOVEDIR));
+        defer at.close();
+        return posix.errno(c.unlinkat(at.dir, at.leaf, c.AT.REMOVEDIR));
+    }
+
+    /// The opened parent of path and its last name, without an allocation.
+    fn parentOf(base: posix.fd_t, path: [:0]const u8) union(enum) { at: At, errno: posix.E } {
+        const split = std.mem.lastIndexOfScalar(u8, path, '/') orelse return .{ .at = .{ .dir = base, .owned = false, .leaf = path } };
+        return switch (rootfs.confine.openObservation(base, path[0..split], .directory_no_symlinks)) {
+            .fd => |fd| .{ .at = .{ .dir = fd, .owned = true, .leaf = path[split + 1 ..] } },
+            .errno => |code| .{ .errno = code },
+            .invalid_path => .{ .errno = .INVAL },
+        };
     }
 
     // Handle-relative lookups: every directory on the way is opened without
@@ -1007,6 +1292,49 @@ const Run = struct {
         };
         defer found.close();
         return lstat(found.dir, found.leaf);
+    }
+};
+
+/// Tells an entry from one that another program puts in its place, which can
+/// get the same inode.
+const Identity = struct {
+    device: [2]u32,
+    inode: u64,
+    size: u64,
+    links: u64,
+    /// The last change. It is not known for a file with more links, since a
+    /// rename of one of them changes it for all.
+    changed: ?[2]i64,
+
+    const Observation = union(enum) {
+        entry: Identity,
+        errno: posix.E,
+
+        fn known(found: Observation) ?Identity {
+            return if (found == .entry) found.entry else null;
+        }
+    };
+
+    fn of(dir: posix.fd_t, path: [*:0]const u8) Observation {
+        if (builtin.os.tag == .linux) {
+            var stat: std.os.linux.Statx = undefined;
+            const mask: std.os.linux.STATX = .{ .TYPE = true, .INO = true, .SIZE = true, .NLINK = true, .CTIME = true };
+            const code = posix.errno(c.statx(dir, path, c.AT.SYMLINK_NOFOLLOW, mask, &stat));
+            if (code != .SUCCESS) return .{ .errno = code };
+            const alone = stat.nlink == 1 or stat.mode & posix.S.IFMT == posix.S.IFDIR;
+            return .{ .entry = .{
+                .device = .{ stat.dev_major, stat.dev_minor }, .inode = stat.ino, .size = stat.size, .links = stat.nlink,
+                .changed = if (alone) .{ stat.ctime.sec, stat.ctime.nsec } else null,
+            } };
+        }
+        var stat: c.Stat = undefined;
+        const code = posix.errno(c.fstatat(dir, path, &stat, c.AT.SYMLINK_NOFOLLOW));
+        if (code != .SUCCESS) return .{ .errno = code };
+        const alone = stat.nlink == 1 or stat.mode & posix.S.IFMT == posix.S.IFDIR;
+        return .{ .entry = .{
+            .device = .{ @as(u32, @bitCast(stat.dev)), 0 }, .inode = stat.ino, .size = @intCast(stat.size), .links = stat.nlink,
+            .changed = if (alone) .{ stat.ctimespec.sec, stat.ctimespec.nsec } else null,
+        } };
     }
 };
 
@@ -1075,14 +1403,29 @@ fn componentOrder(left: []const u8, right: []const u8) bool {
     }
 }
 
+const RenameHow = enum { no_replace, exchange };
+
+/// What a rename answers when the file system can't swap two names.
+const not_supported: posix.E = if (@hasField(posix.E, "NOTSUP")) .NOTSUP else .OPNOTSUPP;
+
 fn renameNoReplace(from_dir: posix.fd_t, from: [*:0]const u8, to_dir: posix.fd_t, to: [*:0]const u8) c_int {
+    return renameHow(from_dir, from, to_dir, to, .no_replace);
+}
+
+fn renameHow(from_dir: posix.fd_t, from: [*:0]const u8, to_dir: posix.fd_t, to: [*:0]const u8, how: RenameHow) c_int {
     if (builtin.os.tag == .linux) {
-        const rc = std.os.linux.renameat2(from_dir, from, to_dir, to, .{ .NOREPLACE = true });
+        const rc = std.os.linux.renameat2(from_dir, from, to_dir, to, switch (how) {
+            .no_replace => .{ .NOREPLACE = true },
+            .exchange => .{ .EXCHANGE = true },
+        });
         if (std.os.linux.errno(rc) == .SUCCESS) return 0;
         c._errno().* = @intFromEnum(std.os.linux.errno(rc));
         return -1;
     }
-    return c.renameatx_np(from_dir, from, to_dir, to, .{ .EXCL = true });
+    return c.renameatx_np(from_dir, from, to_dir, to, switch (how) {
+        .no_replace => .{ .EXCL = true },
+        .exchange => .{ .SWAP = true },
+    });
 }
 
 fn makeDevice(major: u32, minor: u32) c.dev_t {
@@ -1269,6 +1612,35 @@ fn testLinks(tmp: *std.testing.TmpDir, dest: []const u8, collision: archive_code
     return if (failure) |found| found.kind else null;
 }
 
+/// Every path below dest, sorted, with a directory's `/`, a link's target or
+/// a file's text.
+fn testTree(tmp: *std.testing.TmpDir, dest: []const u8) ![]u8 {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var dir = try tmp.dir.openDir(io, dest, .{ .iterate = true });
+    defer dir.close(io);
+    var walker = try dir.walk(gpa);
+    defer walker.deinit();
+    var lines: std.ArrayList([]const u8) = .empty;
+    while (try walker.next(io)) |entry| {
+        var target: [256]u8 = undefined;
+        try lines.append(arena, switch (entry.kind) {
+            .directory => try std.fmt.allocPrint(arena, "{s}/\n", .{entry.path}),
+            .sym_link => try std.fmt.allocPrint(arena, "{s}->{s}\n", .{ entry.path, target[0..try dir.readLink(io, entry.path, &target)] }),
+            else => try std.fmt.allocPrint(arena, "{s}={s}\n", .{ entry.path, try dir.readFileAlloc(io, entry.path, arena, .limited(1 << 16)) }),
+        });
+    }
+    std.mem.sort([]const u8, lines.items, {}, struct {
+        fn lessThan(_: void, left: []const u8, right: []const u8) bool {
+            return std.mem.lessThan(u8, left, right);
+        }
+    }.lessThan);
+    return std.mem.concat(gpa, u8, lines.items);
+}
+
 test "archive extract resolves a link target through the other links" {
     const testing = std.testing;
     var tmp = testing.tmpDir(.{});
@@ -1364,6 +1736,409 @@ test "archive extract stages under a name that no archive can hold a link throug
         const kept = try std.fmt.bufPrintSentinel(&storage[4], "{s}", .{inside}, 0);
         for ([_][*:0]const u8{ kept, "t", "u" }, [_]u64{ 1, 2, 2 }) |path, size| try testing.expectEqual(size, host_stat.at(out.handle, path, true).stat.size);
         try testing.expectEqual(archive_codec.ErrorKind.Collision, (try testLinks(&tmp, dest, .Refuse, &.{.{ name, '2', ".", "" }})).?);
+    }
+}
+
+test "archive extract checks the links that stay when it replaces a link" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const through = [_]Member{ .{ "sub", '5', "", "" }, .{ "x", '2', "sub", "" }, .{ "t", '2', "x/..", "" } };
+    const twice = [_]Member{ .{ "sub/deep", '5', "", "" }, .{ "x", '2', "sub/deep", "" }, .{ "y", '2', "x/..", "" }, .{ "t", '2', "y/..", "" } };
+    const Case = struct { []const Member, Member, Links };
+    for ([_]Case{
+        .{ &through, .{ "x", '2', ".", "" }, .Contained },
+        .{ &through, .{ "x", '0', "", "1" }, .Contained },
+        .{ &through, .{ "x", '0', "", "1" }, .Refuse },
+        .{ &twice, .{ "x", '5', "", "" }, .Contained },
+        .{ &twice, .{ "x", '5', "", "" }, .Refuse },
+        .{ &twice, .{ "x/below", '0', "", "1" }, .Refuse },
+        .{ &twice, .{ "x", '2', "sub", "" }, .Contained },
+    }, 0..) |case, index| {
+        errdefer std.debug.print("case {d}\n", .{index});
+        try testing.expectEqual(null, try testLinks(&tmp, "kept", .Replace, case[0]));
+        const before = try testTree(&tmp, "kept");
+        defer gpa.free(before);
+        const tar = try testTar(gpa, &.{ .{ "new", '0', "", "1" }, case[1] });
+        defer gpa.free(tar);
+        const failure = try testExtract(tar, "kept", .{ .source = undefined, .dest = undefined, .beneath = tmp.dir.handle, .format = .tar, .collision = .Replace, .links = case[2] });
+        try testing.expectEqual(archive_codec.ErrorKind.Unsafe, failure.?.kind);
+        const after = try testTree(&tmp, "kept");
+        defer gpa.free(after);
+        try testing.expectEqualStrings(before, after);
+        try tmp.dir.deleteTree(testing.io, "kept");
+    }
+
+    // A link that led outside before is not this archive's doing.
+    try testing.expectEqual(null, try testLinks(&tmp, "out", .Replace, &.{ .{ "v1/data", '0', "", "1" }, .{ "current", '2', "v1", "" }, .{ "data", '2', "current/../current/data", "" } }));
+    try tmp.dir.symLink(testing.io, "../outside", "out/away", .{});
+    try tmp.dir.symLink(testing.io, "away/secret", "out/far", .{});
+    try testing.expectEqual(null, try testLinks(&tmp, "out", .Replace, &.{ .{ "v2/data", '0', "", "22" }, .{ "current", '2', "v2", "" } }));
+    try testing.expectEqual(@as(u64, 2), host_stat.at(tmp.dir.handle, "out/data", true).stat.size);
+    // The kept link through the replaced one goes in the same archive.
+    try testing.expectEqual(null, try testLinks(&tmp, "out", .Replace, &.{ .{ "current/data", '0', "", "333" }, .{ "data", '2', "current/data", "" } }));
+    try testing.expectEqual(@as(u64, 3), host_stat.at(tmp.dir.handle, "out/data", true).stat.size);
+}
+
+test "archive extract creates no link before all of them are checked" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const Watch = struct {
+        dir: std.Io.Dir,
+        polls: usize = 0,
+        links: usize = 0,
+
+        fn poll(context: *anyopaque) bool {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            self.polls += 1;
+            var walker = self.dir.walk(testing.allocator) catch @panic("no walk");
+            defer walker.deinit();
+            while (walker.next(testing.io) catch @panic("no entry")) |entry| {
+                if (entry.kind == .sym_link) self.links += 1;
+            }
+            return false;
+        }
+    };
+    try tmp.dir.createDirPath(testing.io, "out");
+    var out = try tmp.dir.openDir(testing.io, "out", .{ .iterate = true });
+    defer out.close(testing.io);
+    const tar = try testTar(gpa, &.{ .{ "a", '2', ".", "" }, .{ "b", '2', "a/..", "" }, .{ "data", '0', "", "1" }, .{ "more", '0', "", "1" } });
+    defer gpa.free(tar);
+    var watch: Watch = .{ .dir = out };
+    const failure = try testExtract(tar, "out", .{ .source = undefined, .dest = undefined, .beneath = tmp.dir.handle, .format = .tar, .limits = .{ .canceled = .{ .scoped = .{ .context = &watch, .check = Watch.poll } } } });
+    try testing.expectEqual(archive_codec.ErrorKind.Unsafe, failure.?.kind);
+    try testing.expect(watch.polls > 4);
+    try testing.expectEqual(@as(usize, 0), watch.links);
+
+    // Members can't use a link that is not created yet.
+    const below = [_]Member{ .{ "sub", '5', "", "" }, .{ "a", '2', "sub", "" }, .{ "a/data", '0', "", "1" } };
+    const hard = [_]Member{ .{ "data", '0', "", "1" }, .{ "a", '2', "data", "" }, .{ "b", '1', "a", "" } };
+    for ([_]archive_codec.Collision{ .Refuse, .Replace }) |collision| {
+        try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, "no", collision, &below)).?);
+        try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, "no", collision, &hard)).?);
+    }
+    try testing.expectEqual(archive_codec.ErrorKind.Collision, (try testLinks(&tmp, "no", .Refuse, &.{ .{ "a", '2', "sub", "" }, .{ "a", '5', "", "" } })).?);
+    try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, "no").errno);
+    try testing.expectEqual(null, try testLinks(&tmp, "turns", .Replace, &.{
+        .{ "a", '2', "x", "" }, .{ "a", '5', "", "" },  .{ "a/data", '0', "", "1" }, .{ "b", '2', "x", "" },
+        .{ "b", '0', "", "2" }, .{ "c", '0', "", "3" }, .{ "c", '2', "b", "" },
+    }));
+    const turns = try testTree(&tmp, "turns");
+    defer gpa.free(turns);
+    try testing.expectEqualStrings("a/\na/data=1\nb=2\nc->b\n", turns);
+}
+
+/// What an existing destination has, and an archive that replaces files and
+/// links in it and adds to it.
+const publish_first = [_]Member{
+    .{ "sub", '5', "", "" },         .{ "x", '2', "sub", "" },        .{ "t", '2', "x/..", "" },         .{ "u", '2', "x/..", "" },
+    .{ "data", '0', "", "1" },       .{ "both/file", '0', "", "1" },  .{ "both/kept", '0', "", "1" },    .{ "was-link", '2', "both", "" },
+};
+const publish_second = [_]Member{
+    .{ "t", '2', "sub", "" },        .{ "x", '2', ".", "" },          .{ "u", '2', "sub", "" },          .{ "data", '0', "", "2" },
+    .{ "both/file", '0', "", "2" },  .{ "both/new/deep", '0', "", "2" }, .{ "was-link/file", '0', "", "2" }, .{ "new", '0', "", "2" },
+    .{ "both/hard", '1', "data", "" }, .{ "hard", '1', "data", "" },
+};
+const publish_after = "both/\nboth/file=2\nboth/hard=2\nboth/kept=1\nboth/new/\nboth/new/deep=2\ndata=2\nhard=2\nnew=2\nsub/\nt->sub\nu->sub\nwas-link/\nwas-link/file=2\nx->.\n";
+
+/// Runs an extraction into out on a file system that can or can't swap names.
+fn testPublish(heap: Allocator, tmp: *std.testing.TmpDir, tar: []const u8, can_exchange: bool, limits: archive_list.Limits) !?archive_codec.ErrorKind {
+    var arena = std.heap.ArenaAllocator.init(heap);
+    defer arena.deinit();
+    var run: Run = .{
+        .gpa = heap, .arena = arena.allocator(), .io = std.testing.io, .names = .init(heap), .can_exchange = can_exchange,
+        .request = .{ .source = .{ .bytes = tar }, .format = .tar, .dest = "out", .beneath = tmp.dir.handle, .collision = .Replace, .limits = limits },
+    };
+    defer run.deinit();
+    run.execute() catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.Failed => run.failure.kind,
+    };
+    return null;
+}
+
+test "archive extraction that stops while it publishes leaves no part of it" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    const Stop = struct {
+        tmp: *testing.TmpDir,
+        before: []const u8,
+        at: usize,
+        polls: usize = 0,
+        partly: bool = false,
+
+        fn poll(context: *anyopaque) bool {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            defer self.polls += 1;
+            if (self.polls != self.at) return false;
+            const now = testTree(self.tmp, "out") catch @panic("no tree");
+            defer testing.allocator.free(now);
+            // The stage's own names come first, because they start with a dot.
+            self.partly = !std.mem.endsWith(u8, now, self.before);
+            return true;
+        }
+    };
+    const second = try testTar(gpa, @ptrCast(&publish_second));
+    defer gpa.free(second);
+    for ([_]bool{ true, false }) |can_exchange| {
+        var midway: usize = 0;
+        for (0..1000) |at| {
+            errdefer std.debug.print("exchange {}, stop {d}\n", .{ can_exchange, at });
+            var tmp = testing.tmpDir(.{});
+            defer tmp.cleanup();
+            try testing.expectEqual(null, try testLinks(&tmp, "out", .Replace, &publish_first));
+            const before = try testTree(&tmp, "out");
+            defer gpa.free(before);
+            var stop: Stop = .{ .tmp = &tmp, .before = before, .at = at };
+            const kind = try testPublish(gpa, &tmp, second, can_exchange, .{ .canceled = .{ .scoped = .{ .context = &stop, .check = Stop.poll } } });
+            const after = try testTree(&tmp, "out");
+            defer gpa.free(after);
+            if (kind) |found| {
+                try testing.expectEqual(archive_codec.ErrorKind.Canceled, found);
+                try testing.expectEqualStrings(before, after);
+                midway += @intFromBool(stop.partly);
+                continue;
+            }
+            try testing.expectEqualStrings(publish_after, after);
+            break;
+        } else return error.NeverFinished;
+        try testing.expect(midway >= publish_second.len);
+    }
+}
+
+test "archive extraction that runs out of memory while it publishes puts everything back" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    const second = try testTar(gpa, @ptrCast(&publish_second));
+    defer gpa.free(second);
+    for ([_]bool{ true, false }) |can_exchange| for (0..10_000) |at| {
+        errdefer std.debug.print("exchange {}, allocation {d}\n", .{ can_exchange, at });
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try testing.expectEqual(null, try testLinks(&tmp, "out", .Replace, &publish_first));
+        const before = try testTree(&tmp, "out");
+        defer gpa.free(before);
+        var failing = testing.FailingAllocator.init(gpa, .{ .fail_index = at });
+        const result = testPublish(failing.allocator(), &tmp, second, can_exchange, .{});
+        const after = try testTree(&tmp, "out");
+        defer gpa.free(after);
+        if (result) |kind| {
+            try testing.expectEqual(null, kind);
+            try testing.expectEqualStrings(publish_after, after);
+            break;
+        } else |err| {
+            try testing.expectEqual(error.OutOfMemory, err);
+            // Memory can also run out while the replaced entries are removed.
+            if (!std.mem.eql(u8, publish_after, after)) try testing.expectEqualStrings(before, after);
+        }
+    } else return error.NeverFinished;
+}
+
+test "archive extract finds a file over a directory before it publishes anything" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try testing.expectEqual(null, try testLinks(&tmp, "out", .Replace, &publish_first));
+    const before = try testTree(&tmp, "out");
+    defer gpa.free(before);
+    const Watch = struct {
+        dir: posix.fd_t,
+        inode: @FieldType(host_stat.Stat, "inode"),
+        changed: bool = false,
+
+        fn poll(context: *anyopaque) bool {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            if (lstat(self.dir, "out/data").stat.inode != self.inode) self.changed = true;
+            return false;
+        }
+    };
+    var watch: Watch = .{ .dir = tmp.dir.handle, .inode = lstat(tmp.dir.handle, "out/data").stat.inode };
+    const tar = try testTar(gpa, &.{ .{ "data", '0', "", "2" }, .{ "sub", '0', "", "2" }, .{ "both/file", '0', "", "2" } });
+    defer gpa.free(tar);
+    for ([_]Links{ .Contained, .Verbatim }) |links| {
+        const failure = try testExtract(tar, "out", .{ .source = undefined, .dest = undefined, .beneath = tmp.dir.handle, .format = .tar, .collision = .Replace, .links = links, .limits = .{ .canceled = .{ .scoped = .{ .context = &watch, .check = Watch.poll } } } });
+        try testing.expectEqual(archive_codec.ErrorKind.Collision, failure.?.kind);
+        const after = try testTree(&tmp, "out");
+        defer gpa.free(after);
+        try testing.expectEqualStrings(before, after);
+        try testing.expect(!watch.changed);
+    }
+}
+
+test "archive extract keeps a directory that comes to a name while it replaces it" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    for ([_]bool{ true, false }) |can_exchange| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.createDirPath(testing.io, "out/name/precious");
+        try tmp.dir.createDirPath(testing.io, "out/stage");
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "out/stage/name", .data = "new" });
+        const before = try testTree(&tmp, "out");
+        defer gpa.free(before);
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+        var run: Run = .{
+            .gpa = gpa, .arena = arena.allocator(), .io = testing.io, .names = .init(gpa), .can_exchange = can_exchange, .stage_name = "stage",
+            .request = .{ .source = .{ .bytes = "" }, .format = .tar, .dest = "out" },
+        };
+        defer run.deinit();
+        run.holder = openRetry(tmp.dir.handle, "out", .{ .DIRECTORY = true, .CLOEXEC = true });
+        try testing.expectError(error.Failed, run.replace("name", "stage/name"));
+        try testing.expectEqual(archive_codec.ErrorKind.Collision, run.failure.kind);
+        try testing.expectEqual(@as(usize, 1), run.done.items.len);
+        run.undo();
+        try testing.expectEqual(@as(usize, 0), run.done.items.len);
+        const after = try testTree(&tmp, "out");
+        defer gpa.free(after);
+        try testing.expectEqualStrings(before, after);
+    }
+}
+
+test "archive extraction keeps the old files when another program is in the way" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    const names = [_][:0]const u8{ "out/d/f0", "out/d/f1", "out/d/f2", "out/d/f3" };
+    // Another program removes the published files just before the stop, and
+    // may put its own there.
+    const Other = struct {
+        tmp: *testing.TmpDir,
+        at: usize,
+        leaves: ?[]const u8,
+        polls: usize = 0,
+        taken: usize = 0,
+
+        fn poll(context: *anyopaque) bool {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            defer self.polls += 1;
+            if (self.polls != self.at) return false;
+            for (names) |name| {
+                if (lstat(self.tmp.dir.handle, name).stat.size != "new".len + 1) continue;
+                self.tmp.dir.deleteFile(testing.io, name) catch @panic("not removed");
+                if (self.leaves) |data| self.tmp.dir.writeFile(testing.io, .{ .sub_path = name, .data = data }) catch @panic("not written");
+                self.taken += 1;
+            }
+            return true;
+        }
+    };
+    const old = [_]Member{ .{ "d/f0", '0', "", "old" }, .{ "d/f1", '0', "", "old" }, .{ "d/f2", '0', "", "old" }, .{ "d/f3", '0', "", "old" } };
+    const before = "d/\nd/f0=old\nd/f1=old\nd/f2=old\nd/f3=old\n";
+    const tar = try testTar(gpa, &.{
+        .{ "d/f0", '0', "", "new0" }, .{ "d/f1", '0', "", "new1" }, .{ "d/f2", '0', "", "new2" }, .{ "d/f3", '0', "", "new3" }, .{ "d/link", '2', "f0", "" },
+    });
+    defer gpa.free(tar);
+    for ([_]bool{ true, false }) |can_exchange| for ([_]?[]const u8{ null, "their" }) |leaves| {
+        var most: usize = 0;
+        for (0..1000) |at| {
+            errdefer std.debug.print("exchange {}, leaves {?s}, stop {d}\n", .{ can_exchange, leaves, at });
+            var tmp = testing.tmpDir(.{});
+            defer tmp.cleanup();
+            try testing.expectEqual(null, try testLinks(&tmp, "out", .Replace, &old));
+            var other: Other = .{ .tmp = &tmp, .at = at, .leaves = leaves };
+            var arena = std.heap.ArenaAllocator.init(gpa);
+            defer arena.deinit();
+            var run: Run = .{
+                .gpa = gpa, .arena = arena.allocator(), .io = testing.io, .names = .init(gpa), .can_exchange = can_exchange,
+                .request = .{
+                    .source = .{ .bytes = tar }, .format = .tar, .dest = "out", .beneath = tmp.dir.handle, .collision = .Replace,
+                    .limits = .{ .canceled = .{ .scoped = .{ .context = &other, .check = Other.poll } } },
+                },
+            };
+            defer run.deinit();
+            const result = run.execute();
+            if (result) |_| break else |err| try testing.expectEqual(error.Failed, err);
+            most = @max(most, other.taken);
+            const after = try testTree(&tmp, "out");
+            defer gpa.free(after);
+            if (leaves == null or other.taken == 0) {
+                try testing.expectEqualStrings(before, after);
+                try testing.expectEqualStrings("operation canceled", run.failure.message);
+                continue;
+            }
+            // Its files stay, and only the old ones are left in the stage.
+            const start = std.mem.indexOf(u8, run.failure.message, ".xsh-archive-").?;
+            const stage = run.failure.message[start..][0..".xsh-archive-0123456789abcdef".len];
+            const text = try std.fmt.allocPrint(arena.allocator(), "entries that could not be put back: {d}; what they replaced is in {s} in the destination: operation canceled", .{ other.taken, stage });
+            try testing.expectEqualStrings(text, run.failure.message);
+            var expected: std.ArrayList(u8) = .empty;
+            try expected.print(arena.allocator(), "{s}/\n{s}/d/\n", .{ stage, stage });
+            for (names) |name| {
+                if (lstat(tmp.dir.handle, name).stat.size == leaves.?.len) try expected.print(arena.allocator(), "{s}/{s}=old\n", .{ stage, name["out/".len..] });
+            }
+            try expected.appendSlice(arena.allocator(), "d/\n");
+            for (names) |name| try expected.print(arena.allocator(), "{s}={s}\n", .{ name["out/".len..], if (lstat(tmp.dir.handle, name).stat.size == leaves.?.len) leaves.? else "old" });
+            try testing.expectEqualStrings(expected.items, after);
+        } else return error.NeverFinished;
+        try testing.expect(most > 2);
+    };
+}
+
+test "archive extraction leaves no new link beside the old entries that it keeps" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    const io = testing.io;
+    const links = [_][2][]const u8{ .{ "d/x", "sub" }, .{ "d/t", "x/.." }, .{ "d/u", "../d/x/.." }, .{ "t", "d/t/.." } };
+    for ([_]bool{ true, false }) |can_exchange| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.createDirPath(io, "out/d/sub");
+        try tmp.dir.createDirPath(io, "out/stage/d");
+        var out = try tmp.dir.openDir(io, "out", .{});
+        defer out.close(io);
+        var stage = try tmp.dir.openDir(io, "out/stage", .{});
+        defer stage.close(io);
+        for (links) |link| {
+            try out.symLink(io, link[1], link[0], .{});
+            try stage.symLink(io, "new", link[0], .{});
+        }
+        try out.writeFile(io, .{ .sub_path = "d/file", .data = "old" });
+        try stage.writeFile(io, .{ .sub_path = "d/file", .data = "new" });
+        try stage.writeFile(io, .{ .sub_path = "d/added", .data = "new" });
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+        var run: Run = .{
+            .gpa = gpa, .arena = arena.allocator(), .io = io, .names = .init(gpa), .can_exchange = can_exchange, .stage_name = "stage",
+            .request = .{ .source = .{ .bytes = "" }, .format = .tar, .dest = "out", .collision = .Replace },
+        };
+        defer run.deinit();
+        run.holder = openRetry(tmp.dir.handle, "out", .{ .DIRECTORY = true, .CLOEXEC = true });
+        try run.merge("", 0);
+        // Another program moves the directory away and makes a new one.
+        try tmp.dir.rename("out/d", tmp.dir, "out/moved", io);
+        for ([_][]const u8{ "out/d/x", "out/d/t", "out/d/u", "out/d/file" }) |path| try tmp.dir.createDirPath(io, path);
+        run.undo();
+        run.failure.message = "stopped";
+        try run.keepReplaced();
+        try testing.expectEqualStrings("entries that could not be put back: 4; what they replaced is in stage in the destination: stopped", run.failure.message);
+        try testing.expectEqual(null, run.stage_name);
+        const after = try testTree(&tmp, "out");
+        defer gpa.free(after);
+        try testing.expectEqualStrings(
+            \\d/
+            \\d/file/
+            \\d/t/
+            \\d/u/
+            \\d/x/
+            \\moved/
+            \\moved/added=new
+            \\moved/file=new
+            \\moved/sub/
+            \\moved/t->new
+            \\moved/u->new
+            \\moved/x->new
+            \\stage/
+            \\stage/d/
+            \\stage/d/file=old
+            \\stage/d/t->x/..
+            \\stage/d/u->../d/x/..
+            \\stage/d/x->sub
+            \\t->d/t/..
+            \\
+        , after);
     }
 }
 
