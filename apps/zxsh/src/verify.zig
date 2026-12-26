@@ -2351,7 +2351,8 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         .process_command => {
             const args = operands(p, inst.b) orelse return "bad process plan operands";
             if (!s.is(inst.a, .command) or args.len != ir.process_command_operands or inst.span == ir.none) return "bad process plan";
-            if (!s.table().isArgvWord(s.typeOf(args[0]) orelse return "bad process plan arguments")) return "bad process plan arguments";
+            const target = s.typeOf(args[0]) orelse return "bad process plan arguments";
+            if (target != .rel_path and !s.table().isArgvWord(target)) return "bad process plan arguments";
             if (args[4] != ir.none and !s.is(args[4], .bytes) and !s.is(args[4], .path)) return "bad process plan arguments";
             const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool }, .{ 16, .bool } };
             for (optional) |entry| if (args[entry[0]] != ir.none and !s.is(args[entry[0]], entry[1])) return "bad process plan arguments";

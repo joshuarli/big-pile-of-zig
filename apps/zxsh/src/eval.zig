@@ -1127,6 +1127,7 @@ const FsLock = struct {
 };
 
 /// An open regular file, which `Machine.files` holds the descriptor of.
+const HeldFile = struct { refs: usize = 1, fd: std.posix.fd_t };
 const FsFile = struct { owner: u64, id: u64 };
 
 var next_lock_owner: std.atomic.Value(u64) = .init(1);
@@ -1995,6 +1996,8 @@ const Slot = union(enum) {
     fs_lock: FsLock,
     fs_file: FsFile,
     fs_tree: *host_tree.Tree,
+    /// The executable of a plan from `FsRoot.command`, inside that plan alone.
+    held_file: *HeldFile,
     module_handle: *ChildModule,
     module_callable: struct { child: *ChildModule, ty: ir.Type, export_index: u32 },
     function_ref: u32,
@@ -2208,7 +2211,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .digest => "Digest", .fs_tree => "FsTree", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .fs_root => "FsRoot", .fs_lock => "FsLock", .fs_file => "FsFile", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
+        .regex => "Regex", .digest => "Digest", .fs_tree => "FsTree", .held_file => "File", .database => "SqliteDb", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .fs_root => "FsRoot", .fs_lock => "FsLock", .fs_file => "FsFile", .process_handle => "ProcessHandle", .command => "Command", .process_status => "Status", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
@@ -3887,6 +3890,7 @@ const Machine = struct {
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
             .fs_tree => |tree| tree.share(),
+            .held_file => |file| file.refs += 1,
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle, .fs_file => {},
             .process_status => |status| if (status.segments.record()) |record| { record.refs += 1; },
         }
@@ -4359,6 +4363,13 @@ const Machine = struct {
                 }
             },
             .fs_tree => |tree| tree.release(),
+            .held_file => |file| {
+                file.refs -= 1;
+                if (file.refs == 0) {
+                    _ = std.c.close(file.fd);
+                    self.heap.destroy(file);
+                }
+            },
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle, .fs_file => {},
             .process_status => |status| if (status.segments.record()) |record| {
                 record.refs -= 1;
@@ -4973,6 +4984,7 @@ const Machine = struct {
         return switch (value) {
             .none, .unit, .int, .float, .duration, .boolean, .function_ref, .pure_handle, .proc_handle, .fs_file => value,
             .fs_tree => share(value),
+            .held_file => |file| .{ .held_file = try self.holdFile(std.c.fcntl(file.fd, std.c.F.DUPFD_CLOEXEC, @as(c_int, 3))) },
             .process_status => |status| if (status.segments.record()) |record| blk: {
                 const segments = if (record.segments) |list| (try self.transferSlot(.{ .list = list }, span)).list else null;
                 errdefer if (segments) |list| self.release(.{ .list = list });
@@ -14942,7 +14954,7 @@ const Machine = struct {
         });
         if (!logged) try fields.append(scratch, .{ .name = "notify_fd", .value = .{ .text = if (notify) pid_text else "-1" } });
         if (call == .unix_spawn_with_tty) try fields.append(scratch, .{ .name = "tty", .value = .{ .text = args.get(1).?.str.bytes } });
-        if (plan.len > ir.process_command_credentials) {
+        if (hasCredentials(plan)) {
             const ids = plan[ir.process_command_credentials].list.items.items;
             for ([_][]const u8{ "uid", "gid", "groups" }, 0..) |name, index| {
                 var text: std.ArrayList(u8) = .empty;
@@ -15974,7 +15986,8 @@ const Machine = struct {
         const command = args.get(0) orelse return self.processErrorValue("linux.run_in_namespaces expected a command", invalid, span);
         const values = command.command.items.items;
         const target = commandWordBytes(values[0]);
-        if (values.len > ir.process_command_credentials and (uid != null or gid != null or args.flag(11, false)))
+        if (rootedExecutable(values) != null) return self.processErrorValue(rooted_unsupported, "rooted-executable-unsupported", span);
+        if (hasCredentials(values) and (uid != null or gid != null or args.flag(11, false)))
             return self.processErrorValue("the command has credentials, so uid, gid and drop_groups cannot name another identity", invalid, span);
         const words = values[1].list.items.items;
         if (words.len == 0) return self.processErrorValue("argv must include argv[0]", "argv-empty", span);
@@ -16281,9 +16294,60 @@ const Machine = struct {
 
     const credentials_refused = "cannot apply the child credentials";
 
+    const rooted_unsupported = "a command from FsRoot.command starts only through spawn, process.run, or process.spawn";
+
+    fn hasCredentials(plan: []const Slot) bool {
+        return plan.len > ir.process_command_credentials and plan[ir.process_command_credentials] == .list;
+    }
+
+    fn rootedExecutable(plan: []const Slot) ?std.posix.fd_t {
+        return if (plan.len > ir.process_command_executable) plan[ir.process_command_executable].held_file.fd else null;
+    }
+
+    /// Takes `fd`, also when it fails.
+    fn holdFile(self: *Machine, fd: std.posix.fd_t) (Error || error{Failed})!*HeldFile {
+        if (fd < 0) return self.fail(.{ .runtime_error = .{ .kind = "io", .message = try osErrorMessage(self.arena, std.posix.errno(fd)), .span = 0 } });
+        errdefer _ = std.c.close(fd);
+        const file = try self.heap.create(HeldFile);
+        file.* = .{ .fd = fd };
+        return file;
+    }
+
+    /// Opens the executable of the plan below the root. The child runs that
+    /// file, whatever its path names by then, and has the path as `argv[0]`.
+    fn rootCommand(self: *Machine, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const kind = "fs-root-command";
+        const root = args.get(0).?.fs_root.root orelse return self.inactiveRoot(span);
+        const plan = args.get(1).?.command.items.items;
+        const path = commandWordBytes(plan[0]);
+        if (builtin.os.tag != .linux) return self.failureValue("FsRoot.command is only available on Linux", "unsupported-platform", span);
+        const opened = switch (rootfs.confine.openObservation(root.fd, path, .read)) {
+            .fd => |fd| fd,
+            .invalid_path => return self.failureValue("rooted path cannot escape the root", kind, span),
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(opened);
+        switch (host_stat.descriptor(opened)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG or stat.mode & 0o111 == 0)
+                return self.failureValue("FsRoot.command path must name an executable regular file", "not-executable", span),
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        }
+        var magic: [2]u8 = undefined;
+        const count = std.c.pread(opened, &magic, magic.len, 0);
+        if (count < 0) return self.hostFailure(kind, null, std.posix.errno(count), span);
+        if (count == 2 and std.mem.eql(u8, &magic, "#!"))
+            return self.failureValue("FsRoot.command refuses an interpreter script, whose interpreter the kernel would resolve by host path", "interpreted-executable", span);
+        const held: Slot = .{ .held_file = try self.holdFile(std.c.fcntl(opened, std.c.F.DUPFD_CLOEXEC, @as(c_int, 3))) };
+        defer self.release(held);
+        const words = plan[1].list.items.items;
+        const argv: Slot = if (words.len == 0) share(plan[1]) else .{ .list = try self.newList(&.{ plan[0..1], words[1..] }, 0) };
+        defer self.release(argv);
+        return self.successValue(.{ .command = try self.newList(&.{ plan[0..1], &.{argv}, plan[2..ir.process_command_operands], &.{ .none, held } }, 0) });
+    }
+
     /// The identity that `process.with_credentials` put on a plan.
     fn planCredentials(scratch: std.mem.Allocator, plan: []const Slot) error{OutOfMemory}!?process.Credentials {
-        if (plan.len <= ir.process_command_credentials) return null;
+        if (!hasCredentials(plan)) return null;
         const ids = plan[ir.process_command_credentials].list.items.items;
         const groups = try scratch.alloc(std.c.gid_t, ids.len - 2);
         for (ids[2..], groups) |id, *group| group.* = @intCast(id.int);
@@ -16296,8 +16360,9 @@ const Machine = struct {
         defer self.release(.{ .list = ids });
         for (ids.items.items) |id| if (id.int < 0 or id.int >= std.math.maxInt(u32))
             return self.failureValue("uid, gid and groups must be between 0 and 4294967294", "process-credentials", span);
-        const base = args.get(0).?.command.items.items[0..ir.process_command_operands];
-        return self.successValue(.{ .command = try self.newList(&.{ base, &.{.{ .list = ids }} }, 0) });
+        const plan = args.get(0).?.command.items.items;
+        const rest = if (plan.len > ir.process_command_executable) plan[ir.process_command_executable..] else &.{};
+        return self.successValue(.{ .command = try self.newList(&.{ plan[0..ir.process_command_operands], &.{.{ .list = ids }}, rest }, 0) });
     }
 
     fn unixOptions(self: *Machine, scratch: std.mem.Allocator, plan: []const Slot, span: u32) (Error || error{Failed})!union(enum) { options: process.SpawnOptions, failure: Slot } {
@@ -16305,6 +16370,7 @@ const Machine = struct {
         env.* = try self.commandEnvironment(scratch, plan, span);
         const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else self.cwd;
         const target = commandWord(plan[0]);
+        if (rootedExecutable(plan) != null) return .{ .failure = try self.failureValue(rooted_unsupported, "rooted-executable-unsupported", span) };
         const resolution = try self.resolveExec(scratch, cwd, target, env.get("PATH"));
         if (resolution != .path) return .{ .failure = try self.execResolutionFailure(scratch, resolution, target, span) };
         const words = plan[1].list.items.items;
@@ -19163,6 +19229,7 @@ const Machine = struct {
             .process_signals, .process_group_id, .process_set_group_id, .process_session_id, .process_new_session, .process_priority, .process_set_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
             .process_capture => return self.captureCommand(args, result_type, span),
             .process_with_credentials => return self.withCredentials(args, span),
+            .fs_root_command => return self.rootCommand(args, span),
             .process_spawn_duplex => return self.spawnDuplex(args, result_type, span),
             .fs_scan => return self.scanTree(scratch, args, span),
             .fs_remove_scanned => return self.removeScanned(scratch, args, result_type, span),
@@ -19891,6 +19958,7 @@ const Machine = struct {
             return self.successValue(.unit);
         }
         const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else try scratch.dupeSentinel(u8, self.cwd, 0);
+        if (rootedExecutable(plan) != null) return self.failureValue(rooted_unsupported, "rooted-executable-unsupported", span);
         const resolution = try self.resolveExec(scratch, cwd, target, path);
         const executable = if (resolution == .path) resolution.path else return self.execResolutionFailure(scratch, resolution, target, span);
 
@@ -27621,7 +27689,7 @@ const Machine = struct {
                             const wire = view.desc(tag.declaration).enumeration.wire_values.?;
                             break :blk .{ .str = .{ .bytes = wire[@intCast(tag.ordinal)], .obj = null } };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .fs_file, .fs_tree, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .digest, .database, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .fs_root, .fs_lock, .fs_file, .fs_tree, .held_file, .command, .process_status, .module_handle, .module_callable, .function_ref, .pure_handle, .proc_handle, .stream, .list, .set, .map, .record, .process_handle => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                     if (self.host.trace != null and inst.span != ir.none) try self.traceReturned();
@@ -31586,7 +31654,8 @@ const Machine = struct {
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
-        const executable = if (inst.op == .process_run or inst.op == .spawn or background != null) resolved: {
+        const rooted = rootedExecutable(values);
+        const executable = if (rooted == null and (inst.op == .process_run or inst.op == .spawn or background != null)) resolved: {
             const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
             if (resolution != .path) {
                 self.store(&s[inst.a], if (background != null or inst.op == .spawn or use.capture != null)
@@ -31637,6 +31706,7 @@ const Machine = struct {
         const options: process.SpawnOptions = .{
             .argv = argv.items,
             .executable = executable orelse target,
+            .executable_fd = rooted,
             .sigpipe_ignored = sigpipeIgnored(),
             .process_group = if (same_group or (background != null and !detach and !new_session)) .inherited else .new,
             .new_session = new_session,
@@ -34456,6 +34526,7 @@ fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize, style: DebugStyle) std
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .digest => try w.writeAll("Digest"),
+        .held_file => unreachable,
         .fs_tree => |tree| try w.print("FsTree({s})", .{tree.location}),
         .set => try w.writeAll("Set"),
         .tag => try w.writeAll("Tag"),
@@ -34927,6 +34998,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .regex => |v| std.mem.eql(u8, v.bytes, b.regex.bytes),
         .digest => |v| std.mem.eql(u8, v.bytes, b.digest.bytes),
         .fs_tree => |v| v == b.fs_tree,
+        .held_file => |v| v == b.held_file,
         .list, .set => |l| blk: {
             const other = if (b == .list) b.list else b.set;
             if (l.items.items.len != other.items.items.len) break :blk false;

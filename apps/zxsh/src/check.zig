@@ -372,6 +372,7 @@ pub const Builtin = enum {
     fs_root_read,
     fs_root_metadata,
     fs_root_readlink,
+    fs_root_command,
     sqlite_memory,
     sqlite_open,
     sqlite_close,
@@ -22519,10 +22520,13 @@ const Checker = struct {
 
     /// Binds `process.command_argv` arguments to Rust XSH's slots: positional
     /// arguments fill slots in order and named ones fill their own.
-    fn checkCommandArgv(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+    /// `process.command_argv`, or `FsRoot.command` when `rooted`: that one takes a
+    /// path below the root as its target and has no `env_clear`.
+    fn checkCommandArgv(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg, rooted: bool) error{OutOfMemory}!Type {
         const Bound = struct { value: *const ast.Expr, span: Span, source: ArgSource };
         var slots: [command_argv_slots.len]?Bound = @splat(null);
-        const arity_reported = args.len + named.len < 2 or args.len + named.len > slots.len;
+        const available = slots.len - @intFromBool(rooted);
+        const arity_reported = args.len + named.len < 2 or args.len + named.len > available;
         if (arity_reported) try self.err("check.arity", "incorrect standard API arity", e.span, "incorrect standard API arity");
         var next: usize = 0;
         for (args, 0..) |arg, i| {
@@ -22530,7 +22534,7 @@ const Checker = struct {
                 try self.err("check.splice-target", "invalid argument splice", arg.span, "invalid argument splice");
                 continue;
             }
-            if (next == slots.len) {
+            if (next == available) {
                 try self.err("check.arity", "unexpected positional argument", arg.span, "unexpected positional argument");
                 continue;
             }
@@ -22538,8 +22542,8 @@ const Checker = struct {
             next += 1;
         }
         for (named, 0..) |arg, i| {
-            const index = for (command_argv_slots, 0..) |name, k| {
-                if (std.mem.eql(u8, name, arg.name)) break k;
+            const index = for (command_argv_slots[0..available], 0..) |name, k| {
+                if (std.mem.eql(u8, if (rooted and k == 0) "path" else name, arg.name)) break k;
             } else {
                 try self.err("check.named-arg", "unexpected named parameter", arg.span, "unexpected named parameter");
                 continue;
@@ -22548,7 +22552,9 @@ const Checker = struct {
             slots[index] = .{ .value = arg.value, .span = arg.span, .source = .{ .named = @intCast(i) } };
         }
         if (!arity_reported and (slots[0] == null or slots[1] == null)) try self.err("check.arity", "incorrect standard API arity", e.span, "incorrect standard API arity");
-        if (slots[0]) |target| {
+        if (rooted) {
+            if (slots[0]) |target| try self.checkArgAsAt(target.value, .rel_path, target.span);
+        } else if (slots[0]) |target| {
             const ty = try self.checkExpr(target.value);
             if (ty == .any) {
                 try self.dynamicDisplayBoundary(target.span, "a command target");
@@ -22749,7 +22755,7 @@ const Checker = struct {
             if (call.signature().output == .any and call != .utils_cache) try self.checkUncheckedJsonOutput(e.span, result_expected, if (propagated) .propagated else .result);
             return self.checkHostCall(e, call, m.args, m.named);
         }
-        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv")) return self.checkCommandArgv(e, m.args, m.named);
+        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv")) return self.checkCommandArgv(e, m.args, m.named, false);
         if (std.mem.eql(u8, module, "process")) if (processBuiltin(m.name)) |builtin| return self.processCall(e, m, builtin);
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "run")) if (processRunArguments(m)) |arguments| {
             try self.checkArgAs(arguments.command, .command);
@@ -28613,6 +28619,13 @@ const Checker = struct {
     }
 
     fn checkRootMethod(self: *Checker, e: *const ast.Expr, m: @FieldType(ast.Expr.Kind, "method")) error{OutOfMemory}!Type {
+        if (std.mem.eql(u8, m.name, "command")) {
+            const plan = try self.checkCommandArgv(e, m.args, m.named, true);
+            if (plan == .poison) return .poison;
+            try self.requireEffect(.fs, e.span, "`FsRoot.command` requires the `fs` effect");
+            self.facts.builtins[e.id] = .fs_root_command;
+            return self.facts.table.result(self.arena, .command);
+        }
         if (host.find(.root_method, "FsRoot", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         const contract = @import("fs_root_contract.zig");
         const op: Builtin = if (std.mem.eql(u8, m.name, "read_result")) .fs_root_read else if (std.mem.eql(u8, m.name, "metadata")) .fs_root_metadata else if (std.mem.eql(u8, m.name, "readlink_result")) .fs_root_readlink else return self.unsupportedTypeExpr(e, "this FsRoot method");

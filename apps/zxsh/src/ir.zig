@@ -38,6 +38,8 @@ pub const process_command_operands = 17;
 /// The item after them in a plan from `process.with_credentials`: a list of
 /// the uid, the gid and the supplementary groups.
 pub const process_command_credentials = process_command_operands;
+/// The item after that in a plan from `FsRoot.command`: the open executable.
+pub const process_command_executable = process_command_credentials + 1;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 

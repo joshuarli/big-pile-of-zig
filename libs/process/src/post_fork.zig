@@ -59,6 +59,7 @@ pub const Setup = struct {
     argv: [*:null]const ?[*:0]const u8,
     envp: [*:null]const ?[*:0]const u8,
     candidates: []const [*:0]const u8,
+    executable_fd: ?fd_t = null,
     cwd: ?[*:0]const u8,
     report_fd: fd_t,
     child_fds: [3]fd_t,
@@ -164,6 +165,12 @@ fn perform(setup: *const Setup, exec: bool) ?Failure {
         if (code != .SUCCESS) return .{ .stage = .credentials, .errno = @intFromEnum(code) };
     }
     if (!exec) return null;
+
+    if (builtin.os.tag == .linux) if (setup.executable_fd) |fd| {
+        const linux = std.os.linux;
+        const rc = linux.syscall5(.execveat, @bitCast(@as(isize, fd)), @intFromPtr(""), @intFromPtr(setup.argv), @intFromPtr(setup.envp), linux.AT.EMPTY_PATH);
+        return .{ .stage = .exec, .errno = @intFromEnum(linux.errno(rc)) };
+    };
 
     var best: posix.E = .NOENT;
     for (setup.candidates) |candidate| {

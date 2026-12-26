@@ -44,6 +44,9 @@ pub const ProcessGroup = union(enum) {
 
 pub const SpawnOptions = struct {
     argv: []const []const u8,
+    /// Linux only: the open file to execute, whatever its path names now. It
+    /// is above the standard descriptors.
+    executable_fd: ?fd_t = null,
     executable: ?[]const u8 = null,
     environ_map: ?*const std.process.Environ.Map = null,
     cwd: ?[]const u8 = null,
@@ -269,6 +272,7 @@ pub const Child = struct {
         const setup = post_fork.Setup{
             .argv = argv.ptr,
             .envp = envp,
+            .executable_fd = options.executable_fd,
             .candidates = candidates,
             .cwd = cwd,
             .report_fd = report_ends[1],

@@ -494,6 +494,7 @@ pub const Call = enum(u32) {
     process_session_id,
     process_new_session,
     process_with_credentials,
+    fs_root_command,
     process_spawn_duplex,
     duplex_write_stdin,
     duplex_close_stdin,
@@ -2102,6 +2103,8 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "max_bytes", .arg = .int },
         .{ .name = "timeout", .arg = .duration, .optional = true },
     } },
+    // The plan is built first, as `process.command_argv` does it.
+    .fs_root_command = .{ .owner = .root_method, .module = "FsRoot", .name = "command", .output = .command, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "command", .arg = .command }} },
     .process_with_credentials = .{ .owner = .module, .module = "process", .name = "with_credentials", .output = .command, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "uid", .arg = .int, .labeled = true },
