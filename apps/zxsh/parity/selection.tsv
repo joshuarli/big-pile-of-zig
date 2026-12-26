@@ -2606,6 +2606,7 @@ local/inferred-record-override-guard	local:cases/inferred-record-override-guard.
 local/map-literal-mixed	local:cases/map-literal-mixed.xsh	[]
 local/map-literal-effects	local:cases/map-literal-effects.xsh	[]
 local/map-literal-defaults	local:cases/map-literal-defaults.xsh	[]
+local/test-process-run-leftover	local:cases/test-process-run-leftover.xsh	["tests/test-process-run-leftover.xsh"]	{}	xsht-test
 local/map-literal-record-spread-reject	local:cases/map-literal-record-spread-reject.xsh	[]
 local/map-literal-key-failure	local:cases/map-literal-key-failure.xsh	[]
 local/map-literal-map-key-reject	local:cases/map-literal-map-key-reject.xsh	[]
