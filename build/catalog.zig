@@ -44,7 +44,7 @@ pub const packages = [_]Package{
         .bench = .portable,
         .fuzz = "fuzz",
     },
-    .{ .name = "html", .dependency = "html", .module = "html", .bench = .portable },
+    .{ .name = "html", .dependency = "html", .module = "html", .bench = .portable, .fuzz = "fuzz" },
     .{ .name = "http", .dependency = "http", .module = "http", .crypto_option = true, .bench = .portable, .fuzz = "fuzz" },
     .{ .name = "image", .dependency = "image", .module = "image", .bench = .portable, .fuzz = "fuzz-zig" },
     .{ .name = "ini", .dependency = "ini", .module = "ini", .fuzz = "fuzz" },
