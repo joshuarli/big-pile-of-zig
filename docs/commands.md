@@ -862,12 +862,13 @@ cannot start, or ends before it has run N inputs. It goes on to the remaining
 targets, names each failed one, and ends with how many targets passed and how
 many inputs ran. A failing input is saved to
 `.work/fuzz/<package>/<target>-<digest>`; its bytes are what the target's
-`.corpus` takes, so a regression test can embed the file as it is.
+`.corpus` takes, so a regression test can embed the file as it is. Keep that
+file: Zig's fuzzer does not repeat a run exactly, even with the same seed.
 
 | Option | Meaning | Default |
 | --- | --- | --- |
 | `-Dfuzz-runs=N` | Inputs per target, with an optional K, M or G | seeds only |
-| `-Dfuzz-seed=N` | Seed of the mutations; a run with the same seed repeats | 0 |
+| `-Dfuzz-seed=N` | Seed of the mutations | 0 |
 | `-Dfuzz-target=TEXT` | Only the tests and targets whose name contains TEXT | all |
 | `-Dfuzz-hang-seconds=N` | Longest wait for one input to finish | 60 |
 

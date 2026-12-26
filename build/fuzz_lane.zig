@@ -31,7 +31,8 @@ const Options = struct {
     out: []const u8 = "",
     /// Inputs per target. Null replays the seeds and mutates nothing.
     runs: ?u64 = null,
-    /// Fixed by default, so a run repeats.
+    /// Where the mutations start. Zig's fuzzer can still take another path from
+    /// the same seed, so only a saved input reproduces a finding.
     seed: u32 = 0,
     target: []const u8 = "",
     hang_seconds: u32 = 60,
