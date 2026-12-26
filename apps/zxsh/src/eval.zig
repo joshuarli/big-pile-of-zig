@@ -3554,7 +3554,6 @@ test "group targets exclude signal broadcasts but permit probes" {
 const Machine = struct {
     cwd: []const u8 = ".",
     process_cwd: []const u8 = ".",
-    executable_cache: std.StringHashMapUnmanaged([:0]const u8) = .empty,
     callable_cache: std.StringHashMapUnmanaged(CachedCall) = .empty,
     scope_failure: ?ScopeFailure = null,
     owned_hosts: usize = 0,
@@ -5474,7 +5473,10 @@ const Machine = struct {
         defer if (holds_hook) {
             _ = shutdown.stages.fetchSub(1, .acq_rel);
         };
-        const threads = try self.heap.alloc(std.Thread, count - @intFromBool(!beside));
+        // A callback may change what only its thread has, such as its priority, so
+        // only one that runs in the script itself runs in the script's thread.
+        const inline_worker = alone and !beside;
+        const threads = try self.heap.alloc(std.Thread, count - @intFromBool(inline_worker));
         defer self.heap.free(threads);
         var started: usize = 0;
         var ended: std.atomic.Value(usize) = .init(0);
@@ -5488,7 +5490,7 @@ const Machine = struct {
                 };
                 started += 1;
             }
-            if (!beside) workers[0].run();
+            if (inline_worker) workers[0].run();
             while (beside and ended.load(.acquire) != started) {
                 if (self.owesSignal()) self.forwardOverdueHook();
                 if (self.pendingHook() != null and self.finishesWork()) {
@@ -15444,7 +15446,7 @@ const Machine = struct {
 
         try self.finishCommandEnvironment(&environment, values, span, null);
         const plan_cwd = if (values[2] == .path) try self.hostPath(scratch, values[2].path.bytes) else self.childCwd();
-        const resolution = try self.resolveExec(scratch, plan_cwd orelse self.cwd, target, environment.get("PATH"));
+        const resolution = try resolveExec(scratch, plan_cwd orelse self.cwd, target, environment.get("PATH"));
         if (resolution != .path) {
             return self.successValue(.{ .process_status = .{ .segments = .namespaced, .term = .exec } });
         }
@@ -15705,7 +15707,7 @@ const Machine = struct {
         env.* = try self.commandEnvironment(scratch, plan, span);
         const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else self.cwd;
         const target = commandWord(plan[0]);
-        const resolution = try self.resolveExec(scratch, cwd, target, env.get("PATH"));
+        const resolution = try resolveExec(scratch, cwd, target, env.get("PATH"));
         if (resolution != .path) return .{ .failure = try self.execResolutionFailure(scratch, resolution, target, span) };
         const words = plan[1].list.items.items;
         const argv = try scratch.alloc([]const u8, words.len);
@@ -18354,7 +18356,7 @@ const Machine = struct {
             .process_which => {
                 const target = commandWord(args.get(0).?);
                 if (target.len == 0 or std.mem.indexOfScalar(u8, target, 0) != null) return self.failureValue("command name cannot be empty or contain NUL", "process-which", span);
-                const resolution = try self.resolveExec(scratch, self.cwd, target, self.activeEnv().get("PATH"));
+                const resolution = try resolveExec(scratch, self.cwd, target, self.activeEnv().get("PATH"));
                 if (resolution != .path) return self.execResolutionFailure(scratch, resolution, target, span);
                 return self.successValue(try self.ownPath(try self.heap.dupe(u8, resolution.path)));
             },
@@ -19086,7 +19088,7 @@ const Machine = struct {
             return self.successValue(.unit);
         }
         const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else try scratch.dupeSentinel(u8, self.cwd, 0);
-        const resolution = try self.resolveExec(scratch, cwd, target, path);
+        const resolution = try resolveExec(scratch, cwd, target, path);
         const executable = if (resolution == .path) resolution.path else return self.execResolutionFailure(scratch, resolution, target, span);
 
         const argv = try scratch.allocSentinel(?[*:0]const u8, words.len, null);
@@ -19248,7 +19250,7 @@ const Machine = struct {
         return failed;
     }
 
-    fn resolveExec(self: *Machine, scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
+    fn resolveExec(scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
         if (std.mem.indexOfScalar(u8, target, 0) != null) return .not_found;
         if (std.mem.indexOfScalar(u8, target, '/') != null) {
             const executable = try absoluteHostPath(scratch, cwd, target);
@@ -19259,9 +19261,8 @@ const Machine = struct {
                 else => |code| .{ .errno = code },
             };
         }
-        // Rust XSH keys successful PATH lookups by PATH and target and reuses them without validating the file again.
-        const key = try std.mem.concat(scratch, u8, &.{ path orelse return .not_found, "\x00", target });
-        if (self.executable_cache.get(key)) |executable| return .{ .path = executable };
+        // Both the working directory and an earlier entry of PATH can have changed since a target was
+        // last found, so every lookup searches in order.
         var found_unusable = false;
         if (path) |value| {
             var directories = std.mem.splitScalar(u8, value, ':');
@@ -19269,11 +19270,7 @@ const Machine = struct {
                 const base = if (directory.len == 0) cwd else try absoluteHostPath(scratch, cwd, directory);
                 const executable = try absoluteHostPath(scratch, base, target);
                 switch (executableStatus(executable)) {
-                    .SUCCESS => {
-                        const cached = try self.arena.dupeSentinel(u8, executable, 0);
-                        try self.executable_cache.put(self.arena, try self.arena.dupe(u8, key), cached);
-                        return .{ .path = cached };
-                    },
+                    .SUCCESS => return .{ .path = executable },
                     .ACCES, .PERM, .NOEXEC => found_unusable = true,
                     else => {},
                 }
@@ -29611,7 +29608,7 @@ const Machine = struct {
         const env = if (environment) |*map| map else self.activeEnv();
         try self.host.out.flush();
         try self.host.err.flush();
-        const resolution = try self.resolveExec(allocator, self.cwd, target, env.get("PATH"));
+        const resolution = try resolveExec(allocator, self.cwd, target, env.get("PATH"));
         if (resolution != .path) {
             self.store(&s[inst.a], try self.execResolutionFailure(allocator, resolution, target, inst.span));
             return;
@@ -30605,7 +30602,7 @@ const Machine = struct {
         defer scratch.deinit();
         const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
         const executable = if (inst.op == .process_run or inst.op == .spawn or background != null) resolved: {
-            const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
+            const resolution = try resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
             if (resolution != .path) {
                 self.store(&s[inst.a], if (background != null or inst.op == .spawn)
                     try self.execResolutionFailure(scratch.allocator(), resolution, target, inst.span)
@@ -31409,7 +31406,7 @@ const Machine = struct {
             }
             const env = if (environment) |*map| map else self.activeEnv();
             const target = argv[0];
-            const executable = try self.resolveExec(allocator, self.cwd, target, env.get("PATH"));
+            const executable = try resolveExec(allocator, self.cwd, target, env.get("PATH"));
             if (executable != .path) {
                 const failure = try execResolutionError(self.arena, executable, target);
                 // Capture policies reject before XSH attaches invocation details.
@@ -31706,7 +31703,7 @@ const Machine = struct {
             })
         else
             null;
-        const executable = try self.resolveExec(scratch.allocator(), self.cwd, target, env.get("PATH"));
+        const executable = try resolveExec(scratch.allocator(), self.cwd, target, env.get("PATH"));
         if (executable != .path) {
             if (unchecked_status) {
                 self.store(&s[inst.a], try self.execStatus(scratch.allocator(), executable, target));
@@ -32257,7 +32254,7 @@ const Machine = struct {
         else
             null;
         const env = if (environment) |*map| map else self.activeEnv();
-        const executable = try self.resolveExec(spliced.allocator(), self.cwd, argv[0], env.get("PATH"));
+        const executable = try resolveExec(spliced.allocator(), self.cwd, argv[0], env.get("PATH"));
         if (executable != .path) {
             const failure = try execResolutionError(self.arena, executable, argv[0]);
             return self.fail(.{ .process = .{ .kind = @tagName(failure.kind), .message = failure.message, .span = inst.span, .missing_executable = executable == .not_found } });
