@@ -19244,7 +19244,7 @@ const Machine = struct {
         return env;
     }
 
-    fn execCommand(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+    fn execCommand(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const inherited = call == .unix_exec;
         const kind: []const u8 = if (inherited) "unix-exec" else "unix-exec-env";
         const plan = args.get(0).?.command.items.items;
@@ -19370,7 +19370,11 @@ const Machine = struct {
         for (plan[4..7], &opened, [_]std.c.O{ .{ .ACCMODE = .RDONLY }, redirectionFlags(stdout_append), redirectionFlags(stderr_append) }, 0..) |value, *fd, flags, index| {
             if (index == 2 and shared_output) continue;
             const redirection = switch (value) {
-                .path => openPlanRedirection(try self.hostPath(scratch, value.path.bytes), flags),
+                .path => switch (try self.openRedirect(value.path.bytes, flags)) {
+                    .fd => |file| HostOpened{ .fd = file },
+                    .errno => |code| HostOpened{ .errno = code },
+                    .changed => return self.failureValue(changed_fifo, "redirection", span),
+                },
                 .bytes => execInput(value.bytes.bytes),
                 else => continue,
             };
@@ -31107,7 +31111,7 @@ const Machine = struct {
         }
     }
 
-    const changed_fifo = "output FIFO changed while waiting for a reader";
+    const changed_fifo = "FIFO changed while waiting for its other end";
     const Redirect = union(enum) { fd: std.posix.fd_t, errno: std.posix.E, changed };
 
     fn openRedirect(self: *Machine, path: []const u8, flags: std.c.O) (Error || error{ Failed, WithinExpired, ShutdownPending })!Redirect {
@@ -31115,8 +31119,8 @@ const Machine = struct {
         defer resolved.deinit(self.heap);
         const name = try self.heap.dupeSentinel(u8, resolved.bytes, 0);
         defer self.heap.free(name);
-        if (builtin.os.tag == .linux and flags.ACCMODE == .WRONLY) switch (hostStat(-1, name, true)) {
-            .stat => |stat| if (stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO) return self.openOutputFifo(name, flags, stat),
+        if (builtin.os.tag == .linux) switch (hostStat(-1, name, true)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO) return self.openFifo(name, flags, stat),
             .errno => {},
         };
         return switch (openPlanRedirection(name, flags)) {
@@ -31128,7 +31132,7 @@ const Machine = struct {
     /// A blocking open would ignore signals and deadlines until a reader
     /// arrives, so poll for one. Neither create nor truncate a file that
     /// replaces the FIFO meanwhile.
-    fn openOutputFifo(self: *Machine, path: [:0]const u8, flags: std.c.O, first: HostStat) (Error || error{ Failed, WithinExpired, ShutdownPending })!Redirect {
+    fn openFifo(self: *Machine, path: [:0]const u8, flags: std.c.O, first: HostStat) (Error || error{ Failed, WithinExpired, ShutdownPending })!Redirect {
         const same = struct {
             fn fifo(a: HostStat, b: HostStat) bool {
                 return a.mode & std.posix.S.IFMT == std.posix.S.IFIFO and a.dev == b.dev and a.ino == b.ino;
@@ -31157,7 +31161,31 @@ const Machine = struct {
                     try self.checkInputWait();
                     return .{ .fd = fd };
                 },
-                .errno => |code| if (code != .NXIO) return .{ .errno = code },
+                .errno => |code| if (reads or code != .NXIO) return .{ .errno = code },
+            }
+            try self.host.io.sleep(.fromMilliseconds(2), .awake);
+        }
+    }
+
+    /// Waits until a writer has opened the FIFO, also one that left without a
+    /// write. The probe copies a byte and consumes none: it finds none to copy
+    /// from an idle writer (AGAIN), and no writer at all otherwise (zero),
+    /// where a hangup tells a writer that left from one yet to come.
+    fn awaitFifoWriter(self: *Machine, fd: std.posix.fd_t) (Error || error{ Failed, WithinExpired, ShutdownPending })!std.posix.E {
+        if (builtin.os.tag != .linux) return .SUCCESS;
+        const linux = std.os.linux;
+        var probe: UnixPipe = .{};
+        defer probe.deinit();
+        const opened = probe.open();
+        if (opened != .SUCCESS) return opened;
+        const splice_nonblock = 2;
+        while (true) {
+            const copied = linux.syscall4(.tee, @bitCast(@as(isize, fd)), @bitCast(@as(isize, probe.writer)), 1, splice_nonblock);
+            switch (linux.errno(copied)) {
+                .SUCCESS => if (copied != 0) return .SUCCESS,
+                .AGAIN => return .SUCCESS,
+                .INTR => {},
+                else => |code| return code,
             }
             try self.host.io.sleep(.fromMilliseconds(2), .awake);
         }
@@ -31186,6 +31214,7 @@ const Machine = struct {
         const record_arena = self.recordArena();
         var overrides: std.ArrayList(InvocationEnvironment) = .empty;
         var environment: ?std.process.Environ.Map = if ((inst.op == .test_script_io and ops[7] != ir.none) or host.module_path != null) try self.activeEnv().clone(self.heap) else null;
+        const reads = flags.ACCMODE == .RDONLY;
         defer if (environment) |*env| env.deinit();
         if (host.module_path) |module_path| try environment.?.put("XSH_MODULE_PATH", module_path);
         if (inst.op == .test_script_io and ops[7] != ir.none) {
@@ -31202,6 +31231,12 @@ const Machine = struct {
                             if (std.mem.indexOfScalar(u8, item.path.bytes, ':') != null) return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{i}), .span = inst.span } });
                             try entries.append(self.heap, item.path.bytes);
                         }
+                    if (reads) {
+                        const waited = try self.awaitFifoWriter(fd);
+                        if (waited != .SUCCESS) return .{ .errno = waited };
+                    }
+                    const code = setBlocking(fd);
+                    if (code != .SUCCESS) return .{ .errno = code };
                         break :blk try std.mem.join(self.arena, ":", entries.items);
                     },
                     else => return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ @tagName(kind), field.name, slotTypeName(value) }), .span = inst.span } }),
