@@ -2470,7 +2470,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
             const result = s.typeOf(inst.a) orelse return "bad process result";
             if (pure or !s.is(inst.b, .command) or !s.table().isProcessResult(result) or
                 s.table().desc(result).typed_result.item != .process_status or inst.span == ir.none or
-                inst.c != 0 or inst.d != ir.none) return "bad process operation";
+                (inst.c != ir.none and !s.is(inst.c, .int)) or inst.d != ir.none) return "bad process operation";
         },
         .process_exit_code => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad process result");
@@ -3016,7 +3016,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .path_mkdir => blk: {
+        .process_run, .path_mkdir => blk: {
             buffer[0] = inst.b;
             if (inst.c == ir.none) break :blk buffer[0..1];
             buffer[1] = inst.c;
@@ -3040,7 +3040,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .enum_field, .enum_is, .map_collect, .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .failure_kind, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .random_bytes, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_run, .process_exit_code, .time_millis, .retry_pause, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_pad, .str_upper, .str_lower, .path_parent, .path_dirname, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_stream, .path_exists, .path_is_dir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .field_get_result, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
+        .enum_field, .enum_is, .map_collect, .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .failure_kind, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .random_bytes, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_exit_code, .time_millis, .retry_pause, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_pad, .str_upper, .str_lower, .path_parent, .path_dirname, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_stream, .path_exists, .path_is_dir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .field_get_result, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },

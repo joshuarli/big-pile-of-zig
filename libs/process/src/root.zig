@@ -25,6 +25,7 @@ comptime {
     if (os != .linux and os != .macos) @compileError("libs/process supports Linux and macOS only");
 }
 
+pub const Credentials = post_fork.Credentials;
 pub const Pid = pid_t;
 pub const Signal = u8;
 
@@ -58,6 +59,9 @@ pub const SpawnOptions = struct {
     gid: ?c.gid_t = null,
     uid: ?c.uid_t = null,
     umask: ?c.mode_t = null,
+    credentials: ?Credentials = null,
+    /// Receives the errno of a launch that failed after the fork.
+    refusal: ?*posix.E = null,
     default_signals: []const Signal = &.{},
     ignored_signals: []const Signal = &.{},
     /// Starts the child with no signal blocked instead of with those that the
@@ -282,6 +286,7 @@ pub const Child = struct {
             .gid = options.gid,
             .uid = options.uid,
             .umask = options.umask,
+            .credentials = options.credentials,
             .default_signals = options.default_signals,
             .ignored_signals = options.ignored_signals,
             .sigpipe_ignored = options.sigpipe_ignored,
@@ -306,6 +311,7 @@ pub const Child = struct {
             if (status_record.stage == .cgroup) if (options.cpu_scope) |scope| {
                 scope.join_failure = .{ .pid = pid, .errno = @fromBackingInt(@intCast(status_record.errno)) };
             };
+            if (options.refusal) |refusal| refusal.* = @fromBackingInt(@intCast(status_record.errno));
             return spawnFailure(status_record);
         }
 

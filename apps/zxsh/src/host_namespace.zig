@@ -27,6 +27,7 @@ pub const Step = enum(u8) {
     setgroups = 12,
     setgid = 13,
     setuid = 14,
+    credentials = 15,
 };
 
 pub const Plan = struct {
@@ -52,6 +53,7 @@ pub const Plan = struct {
     drop_groups: bool = false,
     uid: ?u32 = null,
     gid: ?u32 = null,
+    credentials: ?process.Credentials = null,
 };
 
 pub const Outcome = union(enum) {
@@ -92,6 +94,7 @@ pub fn formatStepMessage(allocator: std.mem.Allocator, step: Step, errno_val: i3
         .setgroups => "setgroups failed",
         .setgid => "setgid() failed",
         .setuid => "setuid() failed",
+        .credentials => "cannot apply the child credentials",
     };
     return std.fmt.allocPrint(allocator, "{s}: {s}", .{ what, strerrorSlice(errno_val) });
 }
@@ -232,6 +235,7 @@ fn runLinux(scratch: std.mem.Allocator, plan: Plan) error{OutOfMemory}!Outcome {
             plan.drop_groups,
             plan.uid,
             plan.gid,
+            plan.credentials,
         );
     }
 
@@ -331,6 +335,7 @@ fn childApplyAndExec(
     drop_groups: bool,
     uid: ?u32,
     gid: ?u32,
+    credentials: ?process.Credentials,
 ) noreturn {
     const linux = std.os.linux;
 
@@ -445,6 +450,11 @@ fn childApplyAndExec(
 
     if (uid) |u| {
         if (std.c.setuid(u) != 0) sendChildError(pipe_fd, .setuid, std.c._errno().*);
+    }
+
+    if (credentials) |identity| {
+        const code = identity.take();
+        if (code != .SUCCESS) sendChildError(pipe_fd, .credentials, @intFromEnum(code));
     }
 
     _ = std.c.execve(exec_z, argv, envp);

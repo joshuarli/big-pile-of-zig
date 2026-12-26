@@ -12,6 +12,8 @@ extern "c" fn getpgrp() c_int;
 extern "c" fn getpgid(pid: pid_t) pid_t;
 extern "c" fn getsid(pid: pid_t) pid_t;
 extern "c" fn setgroups(count: c_int, groups: [*]const c.gid_t) c_int;
+extern "c" fn setresuid(real: c.uid_t, effective: c.uid_t, saved: c.uid_t) c_int;
+extern "c" fn setresgid(real: c.gid_t, effective: c.gid_t, saved: c.gid_t) c_int;
 extern "c" fn getgroups(count: c_int, groups: ?[*]c.gid_t) c_int;
 
 pub const tiocsctty: c_ulong = if (builtin.os.tag == .linux)
@@ -35,6 +37,24 @@ pub const Failure = extern struct {
     errno: u32,
 };
 
+/// The identity a child takes as the last step before it executes.
+pub const Credentials = struct {
+    uid: c.uid_t,
+    gid: c.gid_t,
+    /// The complete supplementary group list, which replaces the inherited one.
+    groups: []const c.gid_t,
+
+    /// Sets the real, effective and saved IDs of the calling process.
+    pub fn take(credentials: Credentials) posix.E {
+        if (builtin.os.tag != .linux) return .OPNOTSUPP;
+        const ids = credentials;
+        if (setgroups(@intCast(ids.groups.len), ids.groups.ptr) != 0 or
+            setresgid(ids.gid, ids.gid, ids.gid) != 0 or
+            setresuid(ids.uid, ids.uid, ids.uid) != 0) return c.errno(@as(c_int, -1));
+        return .SUCCESS;
+    }
+};
+
 pub const Setup = struct {
     argv: [*:null]const ?[*:0]const u8,
     envp: [*:null]const ?[*:0]const u8,
@@ -53,6 +73,7 @@ pub const Setup = struct {
     gid: ?c.gid_t,
     uid: ?c.uid_t,
     umask: ?c.mode_t,
+    credentials: ?Credentials = null,
     default_signals: []const u8,
     ignored_signals: []const u8,
     sigpipe_ignored: bool,
@@ -130,6 +151,10 @@ fn perform(setup: *const Setup, exec: bool) ?Failure {
     }
 
     posix.sigprocmask(posix.SIG.SETMASK, &setup.signal_mask, null);
+    if (setup.credentials) |credentials| {
+        const code = credentials.take();
+        if (code != .SUCCESS) return .{ .stage = .credentials, .errno = @intFromEnum(code) };
+    }
     if (!exec) return null;
 
     var best: posix.E = .NOENT;

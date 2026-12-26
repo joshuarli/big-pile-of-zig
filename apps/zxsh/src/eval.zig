@@ -1577,6 +1577,8 @@ const TypedError = struct {
     process_kind: ?[]const u8 = null,
     /// Original process operation, independent of later propagation sites.
     process_span: ?u32 = null,
+    /// The errno that the kernel refused a process operation with.
+    process_errno: ?i64 = null,
     /// The cause and contexts it carried as a failure, kept when a match
     /// takes it out of an `Err` so a later `Err(value)` restores them.
     annotations: ?*FailureAnnotations = null,
@@ -1964,6 +1966,7 @@ const Slot = union(enum) {
     fs_root: *FsRoot,
     process_handle: *ProcessHandle,
     fs_lock: FsLock,
+    fs_file: FsFile,
     module_handle: *ChildModule,
     module_callable: struct { child: *ChildModule, ty: ir.Type, export_index: u32 },
     function_ref: u32,
@@ -2002,7 +2005,6 @@ fn errorNesting(value: Slot) u8 {
     switch (value) {
         .typed_error => |typed| return typed.nesting + 1,
         .result_fail => |failure| {
-    fs_file: FsFile,
             const inner = if (failure.typed) |typed| typed.nesting else if (failure.typed_payload) |payload| errorNesting(payload) else 0;
             return inner + 1;
         },
@@ -3577,6 +3579,7 @@ const Machine = struct {
     lock_owner: u64 = 0,
     next_lock: u64 = 0,
     locks: std.AutoHashMapUnmanaged(u64, std.posix.fd_t) = .empty,
+    files: std.AutoHashMapUnmanaged(u64, std.posix.fd_t) = .empty,
     cleanups: std.ArrayList(Cleanup) = .empty,
     labeled_scopes: usize = 0,
     unwinds: std.ArrayList(Unwind) = .empty,
@@ -3801,6 +3804,9 @@ const Machine = struct {
         var locks = self.locks.valueIterator();
         while (locks.next()) |fd| _ = std.c.close(fd.*);
         self.locks.deinit(self.heap);
+        var files = self.files.valueIterator();
+        while (files.next()) |fd| _ = std.c.close(fd.*);
+        self.files.deinit(self.heap);
         self.cleanups.deinit(self.heap);
         self.deadlines.deinit(self.heap);
         self.outer_recoveries.deinit(self.heap);
@@ -3840,9 +3846,6 @@ const Machine = struct {
             .tag => |tag| if (tag.payload) |payload| { payload.refs += 1; },
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
-        var files = self.files.valueIterator();
-        while (files.next()) |fd| _ = std.c.close(fd.*);
-        self.files.deinit(self.heap);
             .ssh_session => |session| _ = session.refs.fetchAdd(1, .monotonic),
             .net_job => |job| job.refs += 1,
             .tcp_listener, .tcp_connection, .udp_socket => |socket| socket.refs += 1,
@@ -3928,6 +3931,7 @@ const Machine = struct {
     fn sameResource(value: Slot, owned: Slot) bool {
         return switch (value) {
             .fs_lock => |lock| owned == .fs_lock and lock.owner == owned.fs_lock.owner and lock.id == owned.fs_lock.id,
+            .fs_file => |file| owned == .fs_file and std.meta.eql(file, owned.fs_file),
             .process_handle => |handle| owned == .process_handle and handle == owned.process_handle,
             .stream => |stream| owned == .stream and stream == owned.stream,
             .net_job => |job| owned == .net_job and job == owned.net_job,
@@ -3967,7 +3971,6 @@ const Machine = struct {
 
     fn forgetResource(self: *Machine, value: Slot) void {
         var machine: ?*Machine = self;
-            .fs_file => |file| owned == .fs_file and std.meta.eql(file, owned.fs_file),
         while (machine) |owner| : (machine = owner.inline_caller)
             if (takeOwnedResource(owner.cleanups.items, value)) |node| return owner.discardHost(node);
     }
@@ -4071,6 +4074,9 @@ const Machine = struct {
                         .fs_lock => |lock| if (self.evaluator().locks.fetchRemove(lock.id)) |entry| {
                             _ = std.c.close(entry.value);
                         },
+                        .fs_file => |file| if (self.evaluator().files.fetchRemove(file.id)) |entry| {
+                            _ = std.c.close(entry.value);
+                        },
                         .fs_root => |root| if (self.closeFsRoot(root, true, ir.none)) |closed| self.release(closed) else |_| {},
                         .tcp_listener, .tcp_connection, .udp_socket => |socket| if (builtin.os.tag == .linux) socket.close(self.heap),
                         else => unreachable,
@@ -4110,9 +4116,6 @@ const Machine = struct {
             switch (stream.source) {
                 .producer => |*producer| {
                     for (producer.cleanups.items) |cleanup| switch (cleanup) {
-                        .fs_file => |file| if (self.evaluator().files.fetchRemove(file.id)) |entry| {
-                            _ = std.c.close(entry.value);
-                        },
                         .stream, .suspended_stream, .saved_producer => |child| enqueueReleasedStream(&pending, child),
                         .environment => |saved| {
                             if (saved.previous) |*map| map.deinit();
@@ -4498,6 +4501,7 @@ const Machine = struct {
     }
 
     fn typedErrorErrno(self: *const Machine, value: *const TypedError) ?i64 {
+        if (value.process_errno) |errno| return errno;
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         for (family.variants[value.variant].fields, 0..) |field, index| {
             if (std.mem.eql(u8, field.name, "errno") and value.fields[index] == .int) return value.fields[index].int;
@@ -4543,7 +4547,7 @@ const Machine = struct {
         errdefer if (message) |value| self.release(.{ .str = value });
         const copy = try self.heap.create(TypedError);
         if (failure.annotations) |annotations| annotations.refs += 1;
-        copy.* = .{ .refs = 1, .nesting = typed.nesting, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = typed.process_kind, .annotations = failure.annotations };
+        copy.* = .{ .refs = 1, .nesting = typed.nesting, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_errno = typed.process_errno, .process_kind = typed.process_kind, .annotations = failure.annotations };
         return copy;
     }
 
@@ -5012,7 +5016,7 @@ const Machine = struct {
                 const annotations = if (typed.annotations) |notes| try self.transferAnnotations(notes, span) else null;
                 errdefer if (annotations) |notes| self.releaseAnnotations(notes);
                 const kind = if (typed.process_kind) |label| try self.arena.dupe(u8, label) else null;
-                copy.* = .{ .refs = 1, .nesting = typed.nesting, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_kind = kind, .annotations = annotations };
+                copy.* = .{ .refs = 1, .nesting = typed.nesting, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit, .process_span = typed.process_span, .process_errno = typed.process_errno, .process_kind = kind, .annotations = annotations };
                 break :blk .{ .typed_error = copy };
             },
             .result_fail => |failure| blk: {
@@ -8381,6 +8385,7 @@ const Machine = struct {
             },
             .fs_root => |root| self.closeFsRoot(root, true, span),
             .fs_lock => |lock| self.unlockFile(lock, true, span),
+            .fs_file => |file| self.closeFile(file, true, span),
             else => unreachable,
         };
     }
@@ -8421,7 +8426,6 @@ const Machine = struct {
         var temporary: std.heap.ArenaAllocator = .init(self.heap);
         defer temporary.deinit();
         const detail = (try failure.detail.display(temporary.allocator())).bytes;
-            .fs_file => |file| self.closeFile(file, true, span),
         const contextual = try self.contextMessageAlloc(temporary.allocator(), detail, base);
         if (contextual.ptr == detail.ptr) return;
         switch (failure.detail) {
@@ -8594,7 +8598,7 @@ const Machine = struct {
         for (value.fields, fields) |field, *copy| copy.* = share(field);
         errdefer for (fields) |field| self.release(field);
         const replacement = try self.heap.create(TypedError);
-        replacement.* = .{ .refs = 1, .nesting = value.nesting, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit, .process_span = value.process_span, .process_kind = value.process_kind };
+        replacement.* = .{ .refs = 1, .nesting = value.nesting, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit, .process_span = value.process_span, .process_errno = value.process_errno, .process_kind = value.process_kind };
         self.release(.{ .typed_error = value });
         failure.typed = replacement;
         failure.rendered_trace = null;
@@ -8831,6 +8835,7 @@ const Machine = struct {
             .errno => |code| return self.hostFailure(kind, null, code, span),
         };
         defer _ = std.c.close(source);
+        if (try self.refuseSpecialFile(source, "fs.root_install_file source", kind, span)) |failure| return failure;
         if (rootLeaf(dest_path)) |leaf| {
             if (parents and !std.mem.eql(u8, leaf.parent, ".")) {
                 if (try self.makeRootDirs(dest_root.fd, leaf.parent, null, kind, span)) |failure| return failure;
@@ -8871,7 +8876,6 @@ const Machine = struct {
     fn rootedTempdir(self: *Machine, root: Root, args: HostOperands, span: u32) Error!Slot {
         const kind = "fs-root-tempdir";
         const prefix = if (args.get(1)) |value| value.str.bytes else ".tmp-";
-        if (try self.refuseSpecialFile(source, "fs.root_install_file source", kind, span)) |failure| return failure;
         if (prefix.len == 0 or std.mem.indexOfScalar(u8, prefix, '/') != null or std.mem.indexOfScalar(u8, prefix, 0) != null or std.mem.eql(u8, prefix, ".") or std.mem.eql(u8, prefix, "..")) {
             return self.failureValue("tempdir prefix must name a single directory inside the root", kind, span);
         }
@@ -9367,6 +9371,7 @@ const Machine = struct {
                     .errno => |code| return self.hostFailure(kind, null, code, span),
                 };
                 defer _ = std.c.close(fd);
+                if (try self.refuseSpecialFile(fd, "FsRoot read", kind, span)) |failure| return failure;
                 var bytes: std.ArrayList(u8) = .empty;
                 defer bytes.deinit(self.heap);
                 var chunk: [65536]u8 = undefined;
@@ -9407,7 +9412,6 @@ const Machine = struct {
                 chunks.* = .{ .fd = fd };
                 cursor.* = .{ .refs = 1, .origin = span, .source = .{ .file_chunks = chunks } };
                 opened = true;
-                if (try self.refuseSpecialFile(fd, "FsRoot read", kind, span)) |failure| return failure;
                 return self.successValue(.{ .stream = cursor });
             },
             .root_write => {
@@ -9519,35 +9523,6 @@ const Machine = struct {
         }
     }
 
-    const RootObservationError = union(enum) {
-        invalid_path,
-        errno: std.posix.E,
-
-        fn state(failure: RootObservationError) []const u8 {
-            return switch (failure) {
-                .errno => |code| switch (code) {
-                    .NOENT => "absent",
-                    .ACCES, .PERM => "permission_denied",
-                    else => "read_failure",
-                },
-                .invalid_path => "read_failure",
-            };
-        }
-
-        fn kind(failure: RootObservationError) []const u8 {
-            return switch (failure) {
-                .invalid_path => "invalid_input",
-                .errno => |code| switch (code) {
-                    .NOENT => "not_found",
-                    .ACCES, .PERM => "permission_denied",
-                    .INTR => "interrupted",
-                    .AGAIN => "would_block",
-                    .TIMEDOUT => "timed_out",
-                    .INVAL => "invalid_input",
-                    .NOMEM => "out_of_memory",
-                    else => "other",
-                },
-            };
     const inactive_file = "file handle is not active";
 
     /// `fs.open_file`: the handle keeps the file that the path named, whatever
@@ -9699,8 +9674,50 @@ const Machine = struct {
     const ofd_setlk = if (builtin.os.tag == .macos) 90 else 37;
     const ofd_getlk = if (builtin.os.tag == .macos) 92 else 36;
 
+    const RootObservationError = union(enum) {
+        invalid_path,
+        errno: std.posix.E,
+
+        fn state(failure: RootObservationError) []const u8 {
+            return switch (failure) {
+                .errno => |code| switch (code) {
+                    .NOENT => "absent",
+                    .ACCES, .PERM => "permission_denied",
+                    else => "read_failure",
+                },
+                .invalid_path => "read_failure",
+            };
+        }
+
+        fn kind(failure: RootObservationError) []const u8 {
+            return switch (failure) {
+                .invalid_path => "invalid_input",
+                .errno => |code| switch (code) {
+                    .NOENT => "not_found",
+                    .ACCES, .PERM => "permission_denied",
+                    .INTR => "interrupted",
+                    .AGAIN => "would_block",
+                    .TIMEDOUT => "timed_out",
+                    .INVAL => "invalid_input",
+                    .NOMEM => "out_of_memory",
+                    else => "other",
+                },
+            };
         }
     };
+
+    /// A rooted read opens without waiting, so it must not read a FIFO or a
+    /// device. A directory keeps the error of its read.
+    fn refuseSpecialFile(self: *Machine, fd: std.posix.fd_t, operation: []const u8, kind: []const u8, span: u32) Error!?Slot {
+        const stat = switch (hostStat(fd, null, false)) {
+            .stat => |stat| stat,
+            .errno => |code| return try self.hostFailure(kind, null, code, span),
+        };
+        switch (stat.mode & std.posix.S.IFMT) {
+            std.posix.S.IFREG, std.posix.S.IFDIR => return null,
+            else => return try self.failureValue(try std.fmt.allocPrint(self.arena, "{s} path must name a regular file", .{operation}), "not-regular-file", span),
+        }
+    }
 
     fn rootedRead(self: *Machine, root: *FsRoot, path: []const u8, max_bytes: i64, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         if (max_bytes < 0 or max_bytes > fs_root_contract.max_read_limit) {
@@ -9713,6 +9730,7 @@ const Machine = struct {
             .errno => |code| return self.rootReadRecord(result_type, null, .{ .errno = code }, false),
         };
         defer _ = std.posix.system.close(fd);
+        if (try self.refuseSpecialFile(fd, "FsRoot.read_result", "fs-root-read-result", span)) |failure| return failure;
         var data: std.ArrayList(u8) = .empty;
         defer data.deinit(self.heap);
         var scratch: [8192]u8 = undefined;
@@ -9729,19 +9747,6 @@ const Machine = struct {
                 else => |code| return self.rootReadRecord(result_type, if (data.items.len == 0) null else data.items, .{ .errno = code }, false),
             }
         }
-    /// A rooted read opens without waiting, so it must not read a FIFO or a
-    /// device. A directory keeps the error of its read.
-    fn refuseSpecialFile(self: *Machine, fd: std.posix.fd_t, operation: []const u8, kind: []const u8, span: u32) Error!?Slot {
-        const stat = switch (hostStat(fd, null, false)) {
-            .stat => |stat| stat,
-            .errno => |code| return try self.hostFailure(kind, null, code, span),
-        };
-        switch (stat.mode & std.posix.S.IFMT) {
-            std.posix.S.IFREG, std.posix.S.IFDIR => return null,
-            else => return try self.failureValue(try std.fmt.allocPrint(self.arena, "{s} path must name a regular file", .{operation}), "not-regular-file", span),
-        }
-    }
-
         return self.rootReadRecord(result_type, data.items[0..@min(limit, data.items.len)], null, data.items.len > limit);
     }
 
@@ -9753,7 +9758,6 @@ const Machine = struct {
             .errno = rootObservationErrno(failure),
             .error_kind = if (failure) |problem| staticText(problem.kind()) else .none,
             .state = staticText(if (failure) |problem| problem.state() else "observed"),
-        if (try self.refuseSpecialFile(fd, "FsRoot.read_result", "fs-root-read-result", span)) |failure| return failure;
             .truncated = .{ .boolean = truncated },
         });
         return self.rootObservationRecord(result_type, &values.values);
@@ -10398,11 +10402,14 @@ const Machine = struct {
 
     fn removeManifest(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
         const kind = "fs-remove-manifest";
-        const root = try self.hostPath(scratch, args.path(0));
-        switch (hostStat(-1, root, false)) {
+        const directory = try self.hostPath(scratch, args.path(0));
+        switch (hostStat(-1, directory, false)) {
             .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFDIR) return self.failureValue("root is not a directory", kind, span),
             .errno => |code| return self.hostFailure(kind, null, code, span),
         }
+        // Below it no parent may be a symlink, so nothing outside can go.
+        const root = Root.open(directory) catch |err| return self.rootFileFailure(kind, err, span);
+        defer root.close();
         const missing_ok = args.flag(2, false);
         var counts: struct { missing: i64 = 0, pruned: i64 = 0, removed: i64 = 0 } = .{};
         var parents: std.StringArrayHashMapUnmanaged(usize) = .empty;
@@ -10439,9 +10446,6 @@ const Machine = struct {
                 counts.missing += 1;
                 continue;
             }
-        // Below it no parent may be a symlink, so nothing outside can go.
-        const root = Root.open(directory) catch |err| return self.rootFileFailure(kind, err, span);
-        defer root.close();
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
             counts.removed += 1;
             var parent: []const u8 = clean.items;
@@ -11142,6 +11146,8 @@ const Machine = struct {
                     const child_dest = try std.fs.path.joinZ(tree.scratch, &.{ dest, name });
                     try copyTreeEntry(tree, child_source, child_dest);
                 }
+                const mode_code = std.posix.errno(std.c.chmod(dest, @intCast(stat.mode)));
+                if (mode_code != .SUCCESS) return tree.fail(.{ .errno = mode_code });
             },
             std.posix.S.IFREG => {
                 try copyTreeFile(tree, source, dest, existing, stat.mode);
@@ -11188,8 +11194,6 @@ const Machine = struct {
             if (count == 0) break;
             var written: usize = 0;
             while (written < @as(usize, @intCast(count))) {
-                const mode_code = std.posix.errno(std.c.chmod(dest, @intCast(stat.mode)));
-                if (mode_code != .SUCCESS) return tree.fail(.{ .errno = mode_code });
                 const chunk = std.c.write(output, buffer[written..].ptr, @as(usize, @intCast(count)) - written);
                 if (chunk < 0) {
                     if (std.posix.errno(chunk) == .INTR) continue;
@@ -14546,6 +14550,17 @@ const Machine = struct {
         });
         if (!logged) try fields.append(scratch, .{ .name = "notify_fd", .value = .{ .text = if (notify) pid_text else "-1" } });
         if (call == .unix_spawn_with_tty) try fields.append(scratch, .{ .name = "tty", .value = .{ .text = args.get(1).?.str.bytes } });
+        if (plan.len > ir.process_command_credentials) {
+            const ids = plan[ir.process_command_credentials].list.items.items;
+            for ([_][]const u8{ "uid", "gid", "groups" }, 0..) |name, index| {
+                var text: std.ArrayList(u8) = .empty;
+                for (if (index < 2) ids[index..][0..1] else ids[2..], 0..) |id, position| {
+                    if (position != 0) try text.append(scratch, ',');
+                    try text.print(scratch, "{d}", .{id.int});
+                }
+                try fields.append(scratch, .{ .name = name, .value = .{ .text = text.items } });
+            }
+        }
         try self.unixFakeLog(fake, switch (call) {
             .unix_spawn_with_tty => "spawn_with_tty",
             .unix_spawn_logged_process_group => "spawn_logged_process_group",
@@ -15321,6 +15336,20 @@ const Machine = struct {
                 } else null else null;
                 const raw = args.optionalInt(3) orelse 0;
                 const flags = std.math.cast(u32, raw) orelse return self.socketInvalid(scratch, "flags {d} is out of range", .{raw}, span);
+                const rights: []const Slot = if (args.get(4)) |list| list.list.items.items else &.{};
+                if (rights.len > LinuxSocket.max_rights) return self.failureValue(std.fmt.comptimePrint("rights must carry at most {d} descriptors", .{LinuxSocket.max_rights}), "invalid-argument", span);
+                const credentials = args.flag(5, false);
+                if (rights.len != 0 or credentials) {
+                    const descriptors = try scratch.alloc(i32, rights.len);
+                    for (rights, descriptors) |right, *descriptor| {
+                        if (right.int < 0 or right.int > std.math.maxInt(i32)) return self.failureValue("rights must contain non-negative descriptor numbers", "invalid-argument", span);
+                        descriptor.* = @intCast(right.int);
+                    }
+                    return switch (LinuxSocket.sendControl(fd, data, if (address) |*entry| entry else null, flags, descriptors, credentials)) {
+                        .sent => |count| self.successValue(.{ .int = @intCast(count) }),
+                        .errno => |code| self.hostFailure(kind, null, code, span),
+                    };
+                }
                 return self.socketStatus(LinuxSocket.send(fd, data, if (address) |*entry| entry else null, flags), kind, span);
             },
             .linux_recvfrom => return self.linuxSocketReceive(scratch, fd, args, result_type, kind, span),
@@ -15399,20 +15428,6 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         const fields = view.desc(view.desc(result_type).result).record;
         const control_fields = view.desc(view.desc(fields[1].ty).list).record;
-                const rights: []const Slot = if (args.get(4)) |list| list.list.items.items else &.{};
-                if (rights.len > LinuxSocket.max_rights) return self.failureValue(std.fmt.comptimePrint("rights must carry at most {d} descriptors", .{LinuxSocket.max_rights}), "invalid-argument", span);
-                const credentials = args.flag(5, false);
-                if (rights.len != 0 or credentials) {
-                    const descriptors = try scratch.alloc(i32, rights.len);
-                    for (rights, descriptors) |right, *descriptor| {
-                        if (right.int < 0 or right.int > std.math.maxInt(i32)) return self.failureValue("rights must contain non-negative descriptor numbers", "invalid-argument", span);
-                        descriptor.* = @intCast(right.int);
-                    }
-                    return switch (LinuxSocket.sendControl(fd, data, if (address) |*entry| entry else null, flags, descriptors, credentials)) {
-                        .sent => |count| self.successValue(.{ .int = @intCast(count) }),
-                        .errno => |code| self.hostFailure(kind, null, code, span),
-                    };
-                }
         var values: [6]Slot = @splat(.none);
         defer for (values) |entry| self.release(entry);
         values[0] = try self.socketAddressValue(scratch, &message.address, view.desc(fields[0].ty).record);
@@ -15567,6 +15582,8 @@ const Machine = struct {
         const command = args.get(0) orelse return self.processErrorValue("linux.run_in_namespaces expected a command", invalid, span);
         const values = command.command.items.items;
         const target = commandWordBytes(values[0]);
+        if (values.len > ir.process_command_credentials and (uid != null or gid != null or args.flag(11, false)))
+            return self.processErrorValue("the command has credentials, so uid, gid and drop_groups cannot name another identity", invalid, span);
         const words = values[1].list.items.items;
         if (words.len == 0) return self.processErrorValue("argv must include argv[0]", "argv-empty", span);
         var argv = try scratch.alloc([]const u8, words.len);
@@ -15680,6 +15697,7 @@ const Machine = struct {
             .drop_groups = drop_groups,
             .uid = uid,
             .gid = gid,
+            .credentials = try planCredentials(scratch, values),
         });
         if (observation) |file| switch (outcome) {
             .exited, .signaled => try self.notePreparationRefusal(file, argv, span),
@@ -15691,17 +15709,31 @@ const Machine = struct {
             .exec_failed => return self.successValue(.{ .process_status = .{ .segments = .namespaced, .term = .exec } }),
             .open_failed => |info| {
                 const msg = try host_namespace.formatOpenMessage(scratch, info.path, info.errno);
-                return self.processErrorValue(msg, "spawn", span);
+                return self.refusedLaunch(msg, "spawn", info.errno, span);
             },
             .step_failed => |info| {
+                if (info.step == .credentials) return self.refusedLaunch(
+                    try std.fmt.allocPrint(scratch, "{s}: {s}", .{ credentials_refused, try osErrorMessage(scratch, @fromBackingInt(@intCast(info.errno))) }),
+                    "credentials",
+                    info.errno,
+                    span,
+                );
                 const msg = try host_namespace.formatStepMessage(scratch, info.step, info.errno, mount_proc);
-                return self.processErrorValue(msg, "spawn", span);
+                return self.refusedLaunch(msg, "spawn", info.errno, span);
             },
             .nul_in_path => |path| {
                 const msg = try std.fmt.allocPrint(scratch, "{s}: path contains NUL", .{path});
                 return self.processErrorValue(msg, "spawn", span);
             },
         }
+    }
+
+    /// A `ProcessError` that carries the errno the kernel refused with.
+    fn refusedLaunch(self: *Machine, message: []const u8, kind: []const u8, errno: i64, span: u32) Error!Slot {
+        const failure = try self.processErrorValue(message, kind, span);
+        failure.result_fail.errno = errno;
+        if (failure.result_fail.typed) |typed| typed.process_errno = errno;
+        return failure;
     }
 
     fn processErrorValue(self: *Machine, message: []const u8, kind: []const u8, span: u32) Error!Slot {
@@ -15786,7 +15818,7 @@ const Machine = struct {
         try notifyWriter(scratch, &options, pipe);
         capture.changeMask(std.posix.SIG.BLOCK);
         const io = self.host.io;
-        var child = process.Child.spawn(self.heap, io, options) catch |err| return self.unixSpawnFailure(err, kind, span);
+        var child = process.Child.spawn(self.heap, io, options) catch |err| return self.unixSpawnFailure(err, options, kind, span);
         capture.restoreMask();
         pipe.closeWriter();
         var owned = true;
@@ -15855,6 +15887,27 @@ const Machine = struct {
         }
     };
 
+    const credentials_refused = "cannot apply the child credentials";
+
+    /// The identity that `process.with_credentials` put on a plan.
+    fn planCredentials(scratch: std.mem.Allocator, plan: []const Slot) error{OutOfMemory}!?process.Credentials {
+        if (plan.len <= ir.process_command_credentials) return null;
+        const ids = plan[ir.process_command_credentials].list.items.items;
+        const groups = try scratch.alloc(std.c.gid_t, ids.len - 2);
+        for (ids[2..], groups) |id, *group| group.* = @intCast(id.int);
+        return .{ .uid = @intCast(ids[0].int), .gid = @intCast(ids[1].int), .groups = groups };
+    }
+
+    fn withCredentials(self: *Machine, args: HostOperands, span: u32) Error!Slot {
+        const groups = args.get(3).?.list.items.items;
+        const ids = try self.newList(&.{ &.{ args.get(1).?, args.get(2).? }, groups }, 0);
+        defer self.release(.{ .list = ids });
+        for (ids.items.items) |id| if (id.int < 0 or id.int >= std.math.maxInt(u32))
+            return self.failureValue("uid, gid and groups must be between 0 and 4294967294", "process-credentials", span);
+        const base = args.get(0).?.command.items.items[0..ir.process_command_operands];
+        return self.successValue(.{ .command = try self.newList(&.{ base, &.{.{ .list = ids }} }, 0) });
+    }
+
     fn unixOptions(self: *Machine, scratch: std.mem.Allocator, plan: []const Slot, span: u32) (Error || error{Failed})!union(enum) { options: process.SpawnOptions, failure: Slot } {
         const env = try scratch.create(std.process.Environ.Map);
         env.* = try self.commandEnvironment(scratch, plan, span);
@@ -15875,6 +15928,8 @@ const Machine = struct {
             .stderr = .ignore,
             .default_signals = &.{ @intFromEnum(std.posix.SIG.INT), @intFromEnum(std.posix.SIG.TERM), @intFromEnum(std.posix.SIG.USR1), @intFromEnum(std.posix.SIG.USR2) },
             .ignored_signals = &.{@intFromEnum(std.posix.SIG.HUP)},
+            .credentials = try planCredentials(scratch, plan),
+            .refusal = try scratch.create(std.posix.E),
         } };
     }
 
@@ -16139,6 +16194,17 @@ const Machine = struct {
         return self.hostFailure(kind, null, single, span);
     }
 
+    /// Opens a file that a supervised child appends its output to, creating it
+    /// and its parent directories.
+    fn openChildLog(self: *Machine, scratch: std.mem.Allocator, name: []const u8) Error!HostOpened {
+        const path = try self.hostPath(scratch, name);
+        if (std.fs.path.dirname(path)) |parent| {
+            const made = try makeDirectory(self.heap, parent, true);
+            if (made != .SUCCESS) return .{ .errno = made };
+        }
+        return hostOpen(path, redirectionFlags(true), 0o600);
+    }
+
     fn spawnUnixGroup(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         const io = self.host.io;
         const logged = call == .unix_spawn_logged_process_group;
@@ -16148,6 +16214,10 @@ const Machine = struct {
         var log_fd: std.posix.fd_t = -1;
         defer if (log_fd >= 0) {
             _ = std.c.close(log_fd);
+        };
+        var error_fd: std.posix.fd_t = -1;
+        defer if (error_fd >= 0) {
+            _ = std.c.close(error_fd);
         };
         if (call == .unix_spawn_process_group_log) {
             log_fd = switch (try self.openChildLog(scratch, args.path(1))) {
@@ -16215,7 +16285,7 @@ const Machine = struct {
         for (options.argv) |word| try self.appendString(argv, try lossyUtf8(scratch, word));
         const command = try self.ownStr(try self.heap.dupe(u8, target));
         defer self.release(command);
-        var child = process.Child.spawn(self.heap, io, options) catch |err| return self.unixSpawnFailure(err, "unix-spawn", span);
+        var child = process.Child.spawn(self.heap, io, options) catch |err| return self.unixSpawnFailure(err, options, "unix-spawn", span);
         errdefer child.deinit(io);
         pipe.closeWriter();
         var log_child: ?process.Child = null;
@@ -16224,7 +16294,7 @@ const Machine = struct {
             worker.process_group = .{ .join = child.status.pid };
             worker.stdin = .{ .file = .{ .handle = pipe.reader, .flags = .{ .nonblocking = false } } };
             log_child = process.Child.spawn(self.heap, io, worker.*) catch |err| {
-                const failure = try self.unixSpawnFailure(err, "unix-spawn-logger", span);
+                const failure = try self.unixSpawnFailure(err, worker.*, "unix-spawn-logger", span);
                 child.deinit(io);
                 return failure;
             };
@@ -16233,17 +16303,6 @@ const Machine = struct {
             .{ .list = argv }, command, .{ .boolean = true }, .{ .boolean = true },
             if (log_child) |worker| .{ .int = worker.status.pid } else .{ .boolean = session },
             if (logged) .{ .boolean = false } else .{ .int = pipe.reader }, .{ .int = child.status.pid },
-    /// Opens a file that a supervised child appends its output to, creating it
-    /// and its parent directories.
-    fn openChildLog(self: *Machine, scratch: std.mem.Allocator, name: []const u8) Error!HostOpened {
-        const path = try self.hostPath(scratch, name);
-        if (std.fs.path.dirname(path)) |parent| {
-            const made = try makeDirectory(self.heap, parent, true);
-            if (made != .SUCCESS) return .{ .errno = made };
-        }
-        return hostOpen(path, redirectionFlags(true), 0o600);
-    }
-
         });
         if (notify) pipe.reader = -1;
         if (log_child) |*worker| _ = worker.releasePid(io);
@@ -16251,13 +16310,10 @@ const Machine = struct {
         return result;
     }
 
-    fn unixSpawnFailure(self: *Machine, err: process.SpawnError, kind: []const u8, span: u32) Error!Slot {
+    fn unixSpawnFailure(self: *Machine, err: process.SpawnError, options: process.SpawnOptions, kind: []const u8, span: u32) Error!Slot {
+        if (err == error.CredentialsFailed) return self.hostFailure("unix-credentials", credentials_refused, options.refusal.?.*, span);
         return self.hostFailure(kind, null, switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-        var error_fd: std.posix.fd_t = -1;
-        defer if (error_fd >= 0) {
-            _ = std.c.close(error_fd);
-        };
             error.FileNotFound, error.BadWorkingDirectory => .NOENT,
             error.AccessDenied => .ACCES,
             error.InvalidExe => .NOEXEC,
@@ -16283,6 +16339,12 @@ const Machine = struct {
 
         fn bit(number: u8) u64 {
             return @as(u64, 1) << @intCast(number);
+        }
+
+        /// Whether a captured signal waits for `unix.take_signals`, which ends a
+        /// poll with only what is ready.
+        fn waits() bool {
+            return pending.load(.acquire) != 0;
         }
 
         fn receive(signal: std.posix.SIG) callconv(.c) void {
@@ -16341,12 +16403,6 @@ const Machine = struct {
         }
         return null;
     }
-        /// Whether a captured signal waits for `unix.take_signals`, which ends a
-        /// poll with only what is ready.
-        fn waits() bool {
-            return pending.load(.acquire) != 0;
-        }
-
 
     /// The descriptor is nonblocking and close-on-exec, and belongs to the
     /// script. A listener with a full backlog refuses with `EAGAIN` on Linux
@@ -17230,6 +17286,8 @@ const Machine = struct {
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
             .fs_lock_identity => return self.lockIdentity(args.get(0).?.fs_lock, result_type, span),
             .fs_rewrite_locked => return self.rewriteLockedFile(args.get(0).?.fs_lock, args.get(1).?.bytes.bytes, span),
+            .fs_open_file => return self.openFile(scratch, args, span),
+            .fs_set_range, .fs_range_blocked, .file_close, .file_read_at, .file_write_at, .file_size, .file_identity, .file_resize, .file_sync, .file_sync_data => return self.fileCall(call, args, result_type, span),
             .fs_tempdir => return self.temporaryRoot(span, null),
             .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_read_chunks, .root_write, .root_mkdir, .root_symlink, .root_readlink, .root_chmod, .root_remove, .root_rename, .root_read_regular, .root_write_atomic, .root_children, .root_filesystem_stats, .root_fsync, .root_syncfs, .root_tempdir => return self.rootedHostCall(call, args, result_type, span),
             .fs_stat, .root_stat, .path_kind => {
@@ -17389,8 +17447,6 @@ const Machine = struct {
                 if (fd < 0) return self.hostFailure("fs-fsync", null, std.posix.errno(fd), span);
                 defer _ = std.c.close(fd);
                 return self.hostUnit(syncDurable(fd, durabilityOf(args.get(1))), "fs-fsync", null, span);
-            .fs_open_file => return self.openFile(scratch, args, span),
-            .fs_set_range, .fs_range_blocked, .file_close, .file_read_at, .file_write_at, .file_size, .file_identity, .file_resize, .file_sync, .file_sync_data => return self.fileCall(call, args, result_type, span),
             },
             .fs_sync => {
                 std.c.sync();
@@ -17877,6 +17933,9 @@ const Machine = struct {
                         }
                     },
                     .unix_write_all_fd => {
+                        var turn: WriterTurn = .{ .fd = fd };
+                        turn.take();
+                        defer turn.leave();
                         const original = args.get(1).?.bytes.bytes;
                         var remaining: []const u8 = if (original.len == 0) "" else if (isDirectDescriptor(fd)) blk: {
                             const aligned = try scratch.alignedAlloc(u8, direct_io_alignment, original.len);
@@ -17940,9 +17999,6 @@ const Machine = struct {
                 const code = duplicateDescriptor(source, target);
                 if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
                 self.replacedDescriptor(target);
-                        var turn: WriterTurn = .{ .fd = fd };
-                        turn.take();
-                        defer turn.leave();
                 return self.successValue(.unit);
             },
             .unix_daemon_start => return self.startDaemon(scratch, args, span),
@@ -18558,9 +18614,10 @@ const Machine = struct {
             .system_locale_numeric_info, .system_locale_time_info, .system_parse_long_double, .system_format_long_double => return self.localeNumericCall(scratch, call, args, result_type, span),
             .process_parent_pid => return self.successValue(.{ .int = std.c.getppid() }),
             .process_signals, .process_group_id, .process_set_group_id, .process_session_id, .process_new_session, .process_priority, .process_set_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
+            .process_with_credentials => return self.withCredentials(args, span),
             .process_spawn => {
                 var local = [_]Slot{ .none, args.get(0).? };
-                try self.commandPlan(&local, .{ .op = .host_call, .a = 0, .b = 1, .span = span }, 1, result_type);
+                try self.commandPlan(&local, .{ .op = .host_call, .a = 0, .b = 1, .span = span }, 1, result_type, args.optionalInt(1));
                 return local[0];
             },
             .process_list => return self.processList(scratch, result_type, span),
@@ -19346,6 +19403,10 @@ const Machine = struct {
         if (saved_cwd != null) {
             const code = std.c.errno(std.c.chdir(cwd));
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        }
+        if (try planCredentials(scratch, plan)) |credentials| {
+            const refused = credentials.take();
+            if (refused != .SUCCESS) return self.hostFailure("unix-credentials", credentials_refused, refused, span);
         }
         std.posix.sigprocmask(std.posix.SIG.SETMASK, &blocked, null);
         const code = if (observation) |file| attempt: {
@@ -22600,6 +22661,18 @@ const Machine = struct {
 
     const WriteHow = union(enum) { plain, atomic: host_api.Durability };
 
+    /// The start of `name` that fits `limit` bytes. A UTF-8 character that the
+    /// cut would split goes as a whole.
+    fn cutName(name: []const u8, limit: usize) []const u8 {
+        if (name.len <= limit) return name;
+        for (limit - 3..limit) |start| {
+            const length = std.unicode.utf8ByteSequenceLength(name[start]) catch continue;
+            const end = start + length;
+            if (end > limit and end <= name.len and std.unicode.utf8ValidateSlice(name[start..end])) return name[0..start];
+        }
+        return name[0..limit];
+    }
+
     fn writePath(self: *Machine, path: []const u8, data: []const u8, mode: ?i64, how: WriteHow, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const io = self.host.io;
         const host = try self.scopedPath(path);
@@ -22756,18 +22829,6 @@ const Machine = struct {
             errdefer self.heap.destroy(cursor);
             const lines = try self.heap.create(FileLines);
             errdefer self.heap.destroy(lines);
-    /// The start of `name` that fits `limit` bytes. A UTF-8 character that the
-    /// cut would split goes as a whole.
-    fn cutName(name: []const u8, limit: usize) []const u8 {
-        if (name.len <= limit) return name;
-        for (limit - 3..limit) |start| {
-            const length = std.unicode.utf8ByteSequenceLength(name[start]) catch continue;
-            const end = start + length;
-            if (end > limit and end <= name.len and std.unicode.utf8ValidateSlice(name[start..end])) return name[0..start];
-        }
-        return name[0..limit];
-    }
-
             lines.binary = binary;
             lines.reader = std.Io.File.Reader.initStreaming(file, self.host.io, &lines.buffer);
             cursor.* = .{ .refs = 1, .origin = span, .source = .{ .file_lines = lines } };
@@ -28343,7 +28404,7 @@ const Machine = struct {
                         .spawn => try self.spawnChild(s, inst),
                         .process_run => {
                             if (self.host.trace != null and inst.span != ir.none) try self.traceApi("module.process.run", inst.span);
-                            self.endCommandWait(self.commandPlan(s, inst, inst.b, null)) catch |err| {
+                            self.endCommandWait(self.commandPlan(s, inst, inst.b, null, if (inst.c == ir.none) null else s[inst.c].int)) catch |err| {
                                 try self.traceReturned();
                                 return err;
                             };
@@ -28367,6 +28428,7 @@ const Machine = struct {
                             const payload = try self.messageErrorPayload(family, variant, (try failure.detail.display(self.arena)).bytes);
                             payload.process_kind = failure.kindName();
                             payload.process_span = failure.payload_span;
+                            payload.process_errno = failure.errno;
                             failure.typed = payload;
                         }
                     }
@@ -29156,6 +29218,7 @@ const Machine = struct {
             .fs_root => v == .fs_root,
             .process_handle => v == .process_handle,
             .fs_lock => v == .fs_lock,
+            .fs_file => v == .fs_file,
             .command => v == .command,
             // `canceledWork` stands for the status of a command that a signal ended.
             .process_status => v == .process_status or
@@ -29292,7 +29355,6 @@ const Machine = struct {
         if (view.desc(wanted) == .bounded) return lexicalAtom(view, view.integerBase(wanted), text);
         if (view.desc(wanted) == .optional) {
             if (text.len == 0) return .none;
-            .fs_file => v == .fs_file,
             return lexicalAtom(view, view.desc(wanted).optional, text);
         }
         switch (wanted) {
@@ -29721,7 +29783,7 @@ const Machine = struct {
 
     fn spawnChild(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
         const items = self.operands(inst.b);
-        if (inst.c == ir.none) return self.commandPlan(s, inst, items[0], null);
+        if (inst.c == ir.none) return self.commandPlan(s, inst, items[0], null, null);
         const flags: ir.RunFlags = @bitCast(inst.c);
         const args = items[0 .. items.len - flags.trailing()];
         var trailing = items[args.len..];
@@ -30694,8 +30756,12 @@ const Machine = struct {
         }) };
     }
 
-    fn commandPlan(self: *Machine, s: []Slot, inst: ir.Inst, plan: u32, background: ?ir.Type) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
+    fn commandPlan(self: *Machine, s: []Slot, inst: ir.Inst, plan: u32, background: ?ir.Type, umask: ?i64) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
         const values = s[plan].command.items.items;
+        if (umask) |mask| if (mask < 0 or mask > 0o777) {
+            self.store(&s[inst.a], try self.failureValue("umask must be in 0..=0o777", "spawn", inst.span));
+            return;
+        };
         const target = commandWordBytes(values[0]);
         const words = values[1].list.items.items;
         const accept: ?SpawnAccept = if (values[14] == .list) accept: {
@@ -30806,6 +30872,7 @@ const Machine = struct {
             break :relay try self.relayObservation(scratch.allocator(), &environment);
         };
         const capture_test_output = !spawning and self.host.scripts != null and self.host.stdout_file == null;
+        var refusal: std.posix.E = .SUCCESS;
         const options: process.SpawnOptions = .{
             .argv = argv.items,
             .executable = executable orelse target,
@@ -30822,6 +30889,9 @@ const Machine = struct {
             .stdout = if (output) |file| .{ .file = file } else if (quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
             .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
             .cpu_scope = if (cpu_scope) |*quota| quota else null,
+            .umask = if (umask) |mask| @intCast(mask) else null,
+            .credentials = try planCredentials(scratch.allocator(), values),
+            .refusal = &refusal,
         };
         if (background) |result_type| {
             const text = try self.ownStr(try lossyUtf8(self.heap, target));
@@ -30832,6 +30902,8 @@ const Machine = struct {
             var child = process.Child.spawn(self.host.gpa, self.host.io, options) catch |err| {
                 self.store(&s[inst.a], if (err == error.CgroupJoinFailed)
                     try self.failureValue(try cpu_scope.?.joinMessage(self.arena), "cgroup", inst.span)
+                else if (err == error.CredentialsFailed)
+                    try self.hostFailure("credentials", credentials_refused, refusal, inst.span)
                 else
                     try self.spawnFailure(err, target, inst.span));
                 return;
@@ -30886,6 +30958,7 @@ const Machine = struct {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             switch (err) {
                 error.CgroupJoinFailed => self.store(&s[inst.a], try self.failureValue(try cpu_scope.?.joinMessage(self.arena), "cgroup", inst.span)),
+                error.CredentialsFailed => self.store(&s[inst.a], try self.hostFailure("credentials", credentials_refused, refusal, inst.span)),
                 error.FileNotFound, error.AccessDenied, error.InvalidExe, error.BadWorkingDirectory, error.NameTooLong, error.SymLinkLoop => self.store(&s[inst.a], try self.successValue(.{ .process_status = .{ .segments = .launch, .term = .exec } })),
                 else => self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-spawn", inst.span)),
             }
@@ -30983,7 +31056,7 @@ const Machine = struct {
         const quiet = args.flag(1, false);
         const before = childCpuNs();
         const started = std.Io.Clock.Timestamp.now(self.host.io, .awake);
-        try self.commandPlan(&local, .{ .op = .process_run, .a = 0, .b = 1, .d = @intFromBool(quiet), .span = span }, 1, null);
+        try self.commandPlan(&local, .{ .op = .process_run, .a = 0, .b = 1, .d = @intFromBool(quiet), .span = span }, 1, null, null);
         const elapsed = started.durationTo(std.Io.Clock.Timestamp.now(self.host.io, .awake)).raw.nanoseconds;
         if (local[0] != .result_ok) return local[0];
         defer self.release(local[0]);
@@ -34012,6 +34085,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .fs_root => |root| root == b.fs_root,
         .process_handle => |handle| handle == b.process_handle,
         .fs_lock => |lock| lock.owner == b.fs_lock.owner and lock.id == b.fs_lock.id,
+        .fs_file => |file| std.meta.eql(file, b.fs_file),
         .module_handle => |handle| handle == b.module_handle,
         .module_callable => |callable| callable.child == b.module_callable.child and callable.export_index == b.module_callable.export_index,
         .stream => |stream| stream == b.stream,
@@ -34159,7 +34233,6 @@ fn parseDecimalDigits(text: []const u8) std.fmt.ParseIntError!i64 {
     if (text.len == 0 or (text.len > 1 and text[0] == '0')) return error.InvalidCharacter;
     return parseUnsignedDecimal(text);
 }
-        .fs_file => |file| std.meta.eql(file, b.fs_file),
 
 fn allocNumberError(allocator: std.mem.Allocator, kind: ResultFailureKind, text: []const u8) error{OutOfMemory}![]u8 {
     return std.fmt.allocPrint(allocator, "invalid {s} `{s}`", .{ if (kind == .parse_int) "integer" else "unsigned integer", text });

@@ -482,6 +482,7 @@ pub const Call = enum(u32) {
     process_set_group_id,
     process_session_id,
     process_new_session,
+    process_with_credentials,
     process_spawn,
     process_priority,
     process_set_priority,
@@ -657,8 +658,8 @@ pub const Arg = enum {
     process_status,
     fs_root,
     fs_lock,
-    text_or_bytes,
     fs_file,
+    text_or_bytes,
     storage_data,
     confinement_list,
     duration,
@@ -670,8 +671,8 @@ pub const Arg = enum {
     archive_source,
     byte_stream,
     fs_durability,
-    net_shutdown,
     fs_range_mode,
+    net_shutdown,
     archive_format,
     path_list,
     uint,
@@ -703,8 +704,8 @@ pub const Arg = enum {
     pub fn enumeration(arg: Arg) ?Enumeration {
         return switch (arg) {
             .fs_durability => fs_durability,
-            .net_shutdown => net_shutdown,
             .fs_range_mode => fs_range_mode,
+            .net_shutdown => net_shutdown,
             .archive_format => archive_format,
             .archive_compression => archive_compression,
             .archive_collision => archive_collision,
@@ -729,8 +730,8 @@ pub const Arg = enum {
             .command => .command,
             .fs_root => .fs_root,
             .fs_lock => .fs_lock,
-            .process_status => .process_status,
             .fs_file => .fs_file,
+            .process_status => .process_status,
             .duration => .duration,
             .ssh_session => .ssh_session,
             .any => .any,
@@ -758,8 +759,8 @@ pub const Arg = enum {
             .archive_compression => archive_codec.compressionType(table, arena),
             .archive_collision => archive_codec.collisionType(table, arena),
             .fs_durability => table.enumeration(arena, std.math.maxInt(u32), fs_durability.name, fs_durability.variants, null),
-            .net_shutdown => table.enumeration(arena, std.math.maxInt(u32), net_shutdown.name, net_shutdown.variants, null),
             .fs_range_mode => table.enumeration(arena, std.math.maxInt(u32), fs_range_mode.name, fs_range_mode.variants, null),
+            .net_shutdown => table.enumeration(arena, std.math.maxInt(u32), net_shutdown.name, net_shutdown.variants, null),
             .archive_format => archive_codec.formatType(table, arena),
             .archive_links => archive_extract.policyType(table, arena, archive_extract.Links),
             .archive_special => archive_extract.policyType(table, arena, archive_extract.Special),
@@ -853,9 +854,9 @@ pub const Enumeration = struct { name: []const u8, variants: []const []const u8 
 
 pub const Durability = enum { Barrier, Full };
 pub const fs_durability: Enumeration = .{ .name = "fs.Durability", .variants = std.meta.fieldNames(Durability) };
-pub const net_shutdown: Enumeration = .{ .name = "net.Shutdown", .variants = std.meta.fieldNames(host_net.Shutdown) };
 pub const RangeMode = enum { Shared, Exclusive, Unlocked };
 pub const fs_range_mode: Enumeration = .{ .name = "fs.RangeMode", .variants = std.meta.fieldNames(RangeMode) };
+pub const net_shutdown: Enumeration = .{ .name = "net.Shutdown", .variants = std.meta.fieldNames(host_net.Shutdown) };
 pub const archive_format: Enumeration = .{ .name = archive_codec.format_name, .variants = &archive_codec.format_variants };
 pub const archive_compression: Enumeration = .{ .name = archive_codec.compression_name, .variants = std.meta.fieldNames(archive_codec.Compression) };
 pub const archive_collision: Enumeration = .{ .name = archive_codec.collision_name, .variants = std.meta.fieldNames(archive_codec.Collision) };
@@ -892,6 +893,7 @@ pub const Owner = enum {
     path_type,
     path_method,
     root_method,
+    file_method,
     regex_method,
     bytes_method,
     float_method,
@@ -908,9 +910,9 @@ pub const Owner = enum {
             .module, .path_type => null,
             .path_method => .path,
             .root_method => .fs_root,
+            .file_method => .fs_file,
             .regex_method => .regex,
             .bytes_method => .bytes,
-            .file_method => .fs_file,
             .float_method => .float,
             .str_method => .str,
             .status_method => .process_status,
@@ -1005,6 +1007,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "path", .arg = .path },
         .{ .name = "shared", .arg = .bool, .optional = true },
         .{ .name = "nonblocking", .arg = .bool, .optional = true },
+        .{ .name = "mode", .arg = .int, .optional = true },
     } },
     .fs_unlock = .{ .owner = .module, .module = "fs", .name = "unlock", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "lock", .arg = .fs_lock },
@@ -1048,12 +1051,12 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .fs_lock_identity = .{ .owner = .module, .module = "fs", .name = "lock_identity", .output = .file_identity, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "lock", .arg = .fs_lock }} },
     .fs_rewrite_locked = .{ .owner = .module, .module = "fs", .name = "rewrite_locked", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "lock", .arg = .fs_lock },
-    .root_close = .{ .owner = .root_method, .module = "FsRoot", .name = "close", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
-    .root_path = .{ .owner = .root_method, .module = "FsRoot", .name = "host_path", .output = .path, .effects = fs, .worker_supported = true, .params = &.{} },
-    .root_exists = .{ .owner = .root_method, .module = "FsRoot", .name = "exists", .output = .bool, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "data", .arg = .bytes },
     } },
     .fs_tempdir = .{ .owner = .module, .module = "fs", .name = "tempdir", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{} },
+    .root_close = .{ .owner = .root_method, .module = "FsRoot", .name = "close", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
+    .root_path = .{ .owner = .root_method, .module = "FsRoot", .name = "host_path", .output = .path, .effects = fs, .worker_supported = true, .params = &.{} },
+    .root_exists = .{ .owner = .root_method, .module = "FsRoot", .name = "exists", .output = .bool, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .rel_path },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
@@ -1769,11 +1772,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "data", .arg = .bytes },
         .{ .name = "address", .arg = .optional_socket_address, .optional = true },
         .{ .name = "flags", .arg = .int, .optional = true },
+        .{ .name = "rights", .arg = .int_list, .optional = true },
+        .{ .name = "credentials", .arg = .bool, .optional = true },
     } },
     .linux_shutdown = .{ .owner = .module, .module = "linux", .name = "shutdown", .output = .unit, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "how", .arg = .int } } },
     .linux_getsockname = .{ .owner = .module, .module = "linux", .name = "getsockname", .output = .linux_socket_address, .effects = process, .params = &.{.{ .name = "fd", .arg = .int }} },
-        .{ .name = "rights", .arg = .int_list, .optional = true },
-        .{ .name = "credentials", .arg = .bool, .optional = true },
     .linux_accept = .{ .owner = .module, .module = "linux", .name = "accept", .output = .linux_accepted_socket, .effects = descriptor_io, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "nonblock", .arg = .bool, .optional = true } } },
     .linux_run_confined = .{ .owner = .module, .module = "linux", .name = "run_confined", .output = .process_status, .failure = .process, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },

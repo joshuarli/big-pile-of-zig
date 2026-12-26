@@ -6351,9 +6351,13 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .process_run) {
-                    const plan = try self.expr(m.args[0]);
+                    const given = check.processRunArguments(m).?;
+                    const mask_first = if (given.umask) |mask| mask.span.start < given.command.span.start else false;
+                    const early_mask = if (mask_first) try self.expr(given.umask.?) else ir.none;
+                    const plan = try self.expr(given.command);
+                    const mask = if (mask_first) early_mask else if (given.umask) |mask| try self.expr(mask) else ir.none;
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .process_run, .a = dst, .b = plan, .span = try self.span(e.span) });
+                    try self.emit(.{ .op = .process_run, .a = dst, .b = plan, .c = mask, .span = try self.span(e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .bytes_from_text) {
@@ -7405,15 +7409,15 @@ const Lowerer = struct {
             try self.emit(.{ .op = .failure_message, .a = message, .b = guard.present });
             return self.finishGuardedSelection(guard, message);
         }
-        if (record == .process_handle) {
-            const call: ir.ProcessCall = if (std.mem.eql(u8, name, "pid"))
-                .pid
-            else if (std.mem.eql(u8, name, "command"))
         if (record == .fs_lock) {
             const selected = try self.temp(view.present(returned));
             try self.emit(.{ .op = .fs_lock_field, .a = selected, .b = guard.present });
             return self.finishGuardedSelection(guard, selected);
         }
+        if (record == .process_handle) {
+            const call: ir.ProcessCall = if (std.mem.eql(u8, name, "pid"))
+                .pid
+            else if (std.mem.eql(u8, name, "command"))
                 .command
             else if (std.mem.eql(u8, name, "argv"))
                 .argv

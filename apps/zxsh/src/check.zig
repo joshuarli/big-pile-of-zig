@@ -18001,10 +18001,10 @@ const Checker = struct {
     }
 
     fn opaqueRecordLiteralMessage(expected: Type) ?[]const u8 {
-            .fs_file => "`FsFile` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `fs.open_file`",
         return switch (expected) {
             .process_status => "`Status` is a runtime-only type and cannot be constructed with a record literal; obtain it from `process.run`, `run.status`, or similar",
             .fs_root => "`FsRoot` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from a filesystem root factory",
+            .fs_file => "`FsFile` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `fs.open_file`",
             .sqlite_db => "`SqliteDb` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `sqlite.open` or `sqlite.memory`",
             .ssh_session => "`SshSession` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `ssh.connect`",
             .tcp_listener, .tcp_connection => "TCP handles cannot be constructed with a record literal",
@@ -19713,10 +19713,10 @@ const Checker = struct {
             if (tcpMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
-            if (receiver == .fs_file) return self.fileMethod(e, m);
             if (pathHostMethod(receiver, m)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .digest) return self.digestMethod(e, m);
+            if (receiver == .fs_file) return self.fileMethod(e, m);
             if (receiver == .float) if (host.find(.float_method, "Float", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
             if (receiver == .str) if (host.find(.str_method, "Str", m.name)) |call| return self.strHostCall(e, m, call);
             if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
@@ -20307,10 +20307,10 @@ const Checker = struct {
                     self.facts.builtins[e.id] = builtin;
                     return if (propagated) .int else self.facts.table.result(self.arena, .int);
                 }
-        if (receiver == .fs_file) return self.fileMethod(e, m);
             }
         }
         if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
+        if (receiver == .fs_file) return self.fileMethod(e, m);
         if (receiver == .process_status) if (host.find(.status_method, "ProcessStatus", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (tcpMethod(receiver, m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .net_job) {
@@ -21936,14 +21936,14 @@ const Checker = struct {
         return cursor;
     }
 
-    fn digestMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
-        if (host.find(.digest_method, "Digest", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
     fn fileMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
         if (host.find(.file_method, "FsFile", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on FsFile", .{m.name}), e.span, try self.diags.fmt("`{s}` is not defined for FsFile", .{m.name}));
         return .poison;
     }
 
+    fn digestMethod(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        if (host.find(.digest_method, "Digest", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on Digest", .{m.name}), e.span, try self.diags.fmt("`{s}` is not defined for Digest", .{m.name}));
         return .poison;
     }
@@ -22723,13 +22723,14 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv")) return self.checkCommandArgv(e, m.args, m.named);
         if (std.mem.eql(u8, module, "process")) if (processBuiltin(m.name)) |builtin| return self.processCall(e, m, builtin);
-        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "run") and m.args.len == 1 and m.named.len == 0) {
-            try self.checkArgAs(m.args[0], .command);
+        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "run")) if (processRunArguments(m)) |arguments| {
+            try self.checkArgAs(arguments.command, .command);
+            if (arguments.umask) |mask| try self.checkArgAs(mask, .int);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
             try self.requireEffect(.process, e.span, "`process.run` requires the `process` effect");
             self.facts.builtins[e.id] = .process_run;
             return self.facts.table.typedResult(self.arena, .process_status, try self.facts.table.processError(self.arena));
-        }
+        };
         if (std.mem.eql(u8, module, "module") and std.mem.eql(u8, m.name, "load")) {
             if (self.ctx.in_default) return self.unsupportedTypeExpr(e, "loading a module in a default expression");
             const path = if (m.args.len == 1 and m.named.len == 0) m.args[0]
@@ -34478,6 +34479,19 @@ fn isBuiltinErrorFamilyName(name: []const u8) bool {
         if (std.mem.eql(u8, name, family)) return true;
     }
     return false;
+}
+
+/// The arguments of `process.run(command, umask:)`, or null for others.
+pub fn processRunArguments(m: anytype) ?struct { command: *const ast.Expr, umask: ?*const ast.Expr } {
+    if (m.args.len > 2) return null;
+    var command: ?*const ast.Expr = if (m.args.len > 0) m.args[0] else null;
+    var umask: ?*const ast.Expr = if (m.args.len > 1) m.args[1] else null;
+    for (m.named) |argument| {
+        const slot = if (std.mem.eql(u8, argument.name, "command")) &command else if (std.mem.eql(u8, argument.name, "umask")) &umask else return null;
+        if (slot.* != null) return null;
+        slot.* = argument.value;
+    }
+    return .{ .command = command orelse return null, .umask = umask };
 }
 
 /// XSH's built-in type names and standard record names, which a declared type cannot reuse.
