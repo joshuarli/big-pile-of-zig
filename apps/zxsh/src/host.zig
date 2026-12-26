@@ -4325,6 +4325,39 @@ const linux_records = [_]struct { name: []const u8, fields: []const ShapeField }
     .{ .name = "LinuxUevent", .fields = &linux_uevent_stream_fields },
 };
 
+/// The other standard records are what a call returns, or the items of its list or stream.
+const output_records = std.StaticStringMap(Output).initComptime(.{
+    .{ "ElfInfo", .elf_info },
+    .{ "EnvEntry", .env_list },
+    .{ "EnvPathEntry", .env_path_entries },
+    .{ "EnvRawEntry", .env_entries },
+    .{ "FsCopyFileResult", .copy_file },
+    .{ "FsCopyTreeResult", .copy_tree },
+    .{ "FsDataRange", .data_ranges },
+    .{ "FsFilesystemStats", .filesystem_stats },
+    .{ "FsRemoveManifestResult", .removed_manifest },
+    .{ "FsRootChildrenResult", .root_children },
+    .{ "FsRootFilesystemStats", .root_filesystem_stats },
+    .{ "FsRootRegularRead", .regular_file },
+    .{ "FsStatvfs", .statvfs },
+    .{ "Group", .group_record },
+    .{ "ProcessIoPriority", .process_io_priority },
+    .{ "ProcessScheduler", .process_scheduler },
+    .{ "ProcessSchedulerRange", .process_scheduler_range },
+    .{ "Rlimit", .rlimit },
+    .{ "Signal", .signals },
+    .{ "Spawn", .process_spawned },
+    .{ "SystemExecutionUnits", .system_execution_units },
+    .{ "SystemMemory", .system_memory },
+    .{ "SystemOsRelease", .system_os_release },
+    .{ "TestCall", .test_calls },
+    .{ "TimeCalendar", .calendar },
+    .{ "Uname", .uname },
+    .{ "UnixLoadAverage", .unix_load_average },
+    .{ "UnixWindowSize", .unix_window_size },
+    .{ "User", .user_record },
+});
+
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
     const identity: ?[]const ShapeField = if (std.mem.eql(u8, name, "UnixId")) &unix_id_fields else if (std.mem.eql(u8, name, "UnixGroupId")) &unix_group_id_fields else null;
     if (identity) |fields| {
@@ -4442,6 +4475,13 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
             const shape = try shapeType(record.fields, table, arena);
             return shape;
         }
+    }
+    if (output_records.get(name)) |output| {
+        const returned = try outputType(output, table, arena);
+        return switch (table.desc(returned)) {
+            .list, .stream => |item| item,
+            else => returned,
+        };
     }
     return null;
 }

@@ -1177,6 +1177,8 @@ pub const Facts = struct {
     scalar_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const ScalarPatternBinding) = .empty,
     scalar_pattern_alternative_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, []const ScalarPatternBinding) = .empty,
     scalar_list_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const Ref) = .empty,
+    /// For an alternation whose patterns name different places, the bindings of each pattern.
+    scalar_list_alternatives: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const []const Ref) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
     dynamic_projections: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
@@ -11343,10 +11345,29 @@ const Checker = struct {
                     const item = self.itemOf(subject);
                     for (alternation.patterns) |alternative| if (alternative != .list) return self.unsupportedTypeExpr(match.subject, "this structural alternation");
                     const first = alternation.patterns[0].list;
-                    try self.facts.scalar_list_bindings.put(self.arena, arm, try self.bindListPattern(first, subject, item));
-                    for (alternation.patterns[1..]) |alternative| {
-                        if (!try self.checkListPatternAlternative(alternative.list, first, item)) return self.unsupportedTypeExpr(match.subject, "this structural alternation");
+                    var captures: std.ArrayList(ListPatternCapture) = .empty;
+                    try self.collectListPatternCaptures(first, subject, item, &captures);
+                    const bindings = try self.declareCaptures(captures.items);
+                    try self.facts.scalar_list_bindings.put(self.arena, arm, bindings);
+                    const orders = try self.arena.alloc([]const Ref, alternation.patterns.len);
+                    orders[0] = bindings;
+                    var moved = false;
+                    for (alternation.patterns[1..], orders[1..]) |alternative, *order| {
+                        var others: std.ArrayList(ListPatternCapture) = .empty;
+                        try self.collectListPatternCaptures(alternative.list, subject, item, &others);
+                        // The names of the arm are those of its first pattern, whose errors `declareCaptures` reported.
+                        if (bindings.len != captures.items.len or others.items.len != captures.items.len)
+                            return self.unsupportedTypeExpr(match.subject, "this structural alternation");
+                        const refs = try self.arena.alloc(Ref, bindings.len);
+                        for (others.items, refs) |other, *ref| {
+                            ref.* = for (captures.items, bindings) |known, bound| {
+                                if (std.mem.eql(u8, self.source.slice(known.name), self.source.slice(other.name)) and known.ty == other.ty) break bound;
+                            } else return self.unsupportedTypeExpr(match.subject, "this structural alternation");
+                        }
+                        order.* = refs;
+                        if (!self.samePlaces(alternative.list, first)) moved = true;
                     }
+                    if (moved) try self.facts.scalar_list_alternatives.put(self.arena, arm, orders);
                 },
             };
             if (match.pattern_test) if (arm.pattern) |original| {
@@ -11661,34 +11682,20 @@ const Checker = struct {
         }
     };
 
-    fn checkListPatternAlternative(self: *Checker, pattern: ast.ListPattern, reference: ast.ListPattern, item: Type) error{OutOfMemory}!bool {
-        if (pattern.elements.len != reference.elements.len) return false;
-        if ((pattern.tail != null) != (reference.tail != null)) return false;
-        if (pattern.tail) |tail| if (reference.tail) |other| {
-            if (!std.mem.eql(u8, self.source.slice(tail.name), self.source.slice(other.name))) return false;
+    /// Whether two patterns take their names from the same places of a list.
+    fn samePlaces(self: *Checker, pattern: ast.ListPattern, reference: ast.ListPattern) bool {
+        if (pattern.elements.len != reference.elements.len or (pattern.tail != null) != (reference.tail != null)) return false;
+        if (pattern.tail) |tail| if (!std.mem.eql(u8, self.source.slice(tail.name), self.source.slice(reference.tail.?.name))) return false;
+        for (pattern.elements, reference.elements) |element, expected| switch (element) {
+            .literals, .discard => if (expected != .literals and expected != .discard) return false,
+            .binding => |name| if (expected != .binding or !std.mem.eql(u8, self.source.slice(name), self.source.slice(expected.binding))) return false,
+            .result => |nested| {
+                if (expected != .result or nested.constructor.side != expected.result.constructor.side) return false;
+                if ((nested.binding == null) != (expected.result.binding == null)) return false;
+                if (nested.binding) |name| if (!std.mem.eql(u8, self.source.slice(name), self.source.slice(expected.result.binding.?))) return false;
+            },
+            .list => |nested| if (expected != .list or !self.samePlaces(nested, expected.list)) return false,
         };
-        for (pattern.elements, reference.elements) |element, expected| {
-            switch (element) {
-                .literals => |literals| for (literals) |literal| try self.checkArgAs(literal, item),
-                .binding => |name| {
-                    if (expected != .binding or !std.mem.eql(u8, self.source.slice(name), self.source.slice(expected.binding))) return false;
-                },
-                .discard => if (expected != .discard) return false,
-                .result => |nested| {
-                    if (expected != .result) return false;
-                    if ((nested.binding == null) != (expected.result.binding == null)) return false;
-                    if (nested.binding) |name| if (expected.result.binding) |other| {
-                        if (!std.mem.eql(u8, self.source.slice(name), self.source.slice(other))) return false;
-                    };
-                    if (nested.constructor.side != expected.result.constructor.side) return false;
-                },
-                .list => |nested| {
-                    if (expected != .list) return false;
-                    if (self.facts.table.desc(item) != .list) return false;
-                    if (!try self.checkListPatternAlternative(nested, expected.list, self.itemOf(item))) return false;
-                },
-            }
-        }
         return true;
     }
 
@@ -15303,14 +15310,7 @@ const Checker = struct {
                 } else try self.requireEffect(.fs, e.span, "glob expansion requires the `fs` effect");
                 return self.facts.table.list(self.arena, .path);
             },
-            .env_string => {
-                if (self.ctx.kind == .pure) try self.refusePureEnvLookup(e.span);
-                const message = "environment lookup requires the `env` effect";
-                const reported = self.ctx.kind == .proc and if (self.facts.funcs[self.ctx.func.?].declared) |effects| !allows(effects, .env) else false;
-                if (reported) try self.err("check.effect-violation", message, e.span, message);
-                try self.recordEffect(.{ .effect = .env, .span = e.span, .message = message, .reported = reported });
-                return self.facts.table.result(self.arena, .str);
-            },
+            .env_string => return self.envLookup(e.span),
             .path => |value| {
                 if (std.mem.indexOfScalar(u8, value, 0) != null) {
                     try self.unsupported(e.span, "this path literal");
@@ -23188,6 +23188,16 @@ const Checker = struct {
         return std.mem.eql(u8, module, "error") and (std.mem.eql(u8, name, "failure") or std.mem.eql(u8, name, "fail"));
     }
 
+    /// `e"NAME"` or `env(name)`.
+    fn envLookup(self: *Checker, span: Span) error{OutOfMemory}!Type {
+        if (self.ctx.kind == .pure) try self.refusePureEnvLookup(span);
+        const message = "environment lookup requires the `env` effect";
+        const reported = self.ctx.kind == .proc and if (self.facts.funcs[self.ctx.func.?].declared) |effects| !allows(effects, .env) else false;
+        if (reported) try self.err("check.effect-violation", message, span, message);
+        try self.recordEffect(.{ .effect = .env, .span = span, .message = message, .reported = reported });
+        return self.facts.table.result(self.arena, .str);
+    }
+
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
         if (std.mem.eql(u8, module, "fs")) if (try self.removedFsRootCall(e, m, propagated, result_expected)) |ty| return ty;
@@ -25504,19 +25514,23 @@ const Checker = struct {
     }
 
     fn bindListPattern(self: *Checker, pattern: ast.ListPattern, subject: Type, item: Type) error{OutOfMemory}![]const Ref {
-        var bindings: std.ArrayList(Ref) = .empty;
         var captures: std.ArrayList(ListPatternCapture) = .empty;
         try self.collectListPatternCaptures(pattern, subject, item, &captures);
+        return self.declareCaptures(captures.items);
+    }
+
+    fn declareCaptures(self: *Checker, captures: []const ListPatternCapture) error{OutOfMemory}![]const Ref {
+        var bindings: std.ArrayList(Ref) = .empty;
         var names: std.StringHashMapUnmanaged(void) = .empty;
         var valid = true;
-        for (captures.items) |binding| {
+        for (captures) |binding| {
             const entry = try names.getOrPut(self.arena, self.source.slice(binding.name));
             if (entry.found_existing) {
                 try self.err("check.pattern-binding", "duplicate name in pattern", binding.pattern, "duplicate name in pattern");
                 valid = false;
             }
         }
-        if (valid) for (captures.items) |binding| {
+        if (valid) for (captures) |binding| {
             try bindings.append(self.arena, try self.declare(self.source.slice(binding.name), binding.ty, false, binding.name));
         };
         return bindings.toOwnedSlice(self.arena);
@@ -27006,6 +27020,7 @@ const Checker = struct {
                 (rhs == .null and view.isOptional(lhs)));
         if ((view.containsTypedError(lhs) or view.containsTypedError(rhs)) and
             b.op != .@"and" and b.op != .@"or" and
+            !(b.op == .add and lhs == rhs and view.desc(lhs) == .list) and
             !typed_fallback and
             !typed_map_membership and
             !optional_typed_result_null_test and
@@ -28638,6 +28653,12 @@ const Checker = struct {
                 self.facts.builtins[e.id] = .result_ok;
             }
             return result;
+        }
+        if (std.mem.eql(u8, call.callee, "env") and call.args.len == 1 and call.named.len == 0) {
+            const looked_up = try self.envLookup(e.span);
+            try self.checkArgAs(call.args[0], .str);
+            self.facts.builtins[e.id] = .env_get;
+            return looked_up;
         }
         if (std.mem.eql(u8, call.callee, "Path") and call.args.len == 1 and call.named.len == 0) {
             try self.checkArgAs(call.args[0], .str);

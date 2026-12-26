@@ -5579,6 +5579,12 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (result_constructor == .construct) return self.construct(e, call.args, call.named);
+                if (self.facts.builtins[e.id] == .env_get) {
+                    const name = try self.expr(call.args[0]);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .env_get, .a = dst, .b = name, .c = ir.none, .span = try self.spanPair(e.span, e.span) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .path_construct) {
                     const input = try self.expr(call.args[0]);
                     const dst = try self.temp(.path);
@@ -9171,7 +9177,27 @@ const Lowerer = struct {
                     .alternation => |alternation| alternation.patterns[0].list,
                     .record => unreachable,
                 };
-                try self.bindListPattern(subject, items, bindings);
+                if (self.facts.scalar_list_alternatives.get(arm)) |orders| {
+                    // One of the patterns matched: the first that does gives the names.
+                    const patterns = arm.structural_pattern.?.alternation.patterns;
+                    const exits = try self.arena.alloc(u32, patterns.len - 1);
+                    for (patterns, orders, 0..) |pattern, order, i| {
+                        const next: ?u32 = if (i < exits.len) blk: {
+                            const hit = try self.temp(.bool);
+                            try self.structuralPatternCondition(subject, pattern, hit);
+                            const branch_at = self.here();
+                            try self.emit(.{ .op = .branch, .a = hit, .b = branch_at + 1 });
+                            break :blk branch_at;
+                        } else null;
+                        try self.bindListPattern(subject, pattern.list, order);
+                        if (next) |branch_at| {
+                            exits[i] = self.here();
+                            try self.emit(.{ .op = .jump });
+                            self.body.items[branch_at].c = self.here();
+                        }
+                    }
+                    for (exits) |exit| self.patchTarget(exit, self.here());
+                } else try self.bindListPattern(subject, items, bindings);
             }
             if (self.facts.scalar_match_bindings.get(arm)) |ref| {
                 const bound = if (dynamic_type) |ty| narrowed: {
