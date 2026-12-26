@@ -9,7 +9,6 @@ proc main(...argv: List[Str]) {
 
 Basic development loop:
   xsht check hello.xsh
-  xsht fmt hello.xsh
   xsht lint hello.xsh
   xsh hello.xsh
 

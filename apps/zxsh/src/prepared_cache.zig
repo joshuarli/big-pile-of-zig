@@ -990,9 +990,7 @@ fn positionsInBounds(entry: CachedEntry) bool {
         if (file.first_line >= source.line_starts.len or source.line_starts[file.first_line] != file.start) return false;
         previous_end = file.end;
     }
-    for ([_][]const source_mod.Span{ entry.program.spans, entry.program.map_bodies }) |spans| {
-        for (spans) |span| if (!spanInBounds(span, len)) return false;
-    }
+    for (entry.program.spans) |span| if (!spanInBounds(span, len)) return false;
     for (entry.notes) |note| {
         if (!spanInBounds(note.span, len)) return false;
         for (note.secondary) |secondary| if (!spanInBounds(secondary.span, len)) return false;

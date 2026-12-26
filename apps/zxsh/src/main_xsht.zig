@@ -185,6 +185,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         }
     }
     if (std.mem.eql(u8, command, "api")) return @import("xsht_api.zig").run(arena, io, &out.interface, &err.interface, args);
+    if (std.mem.eql(u8, command, "guide")) return @import("xsht_guide.zig").run(arena, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "grammar")) return xsht_reference.grammar(arena, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "highlight")) return highlight(arena, io, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "ast")) return inspectSyntax(arena, io, &out.interface, &err.interface, args);
@@ -1118,8 +1119,13 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         while (names.next()) |rule_name| {
             for (rules.?) |rule| {
                 if (std.mem.eql(u8, rule.code, rule_name)) break;
-            } else {
-                try err.print("xsht: unknown lint rule '{s}' for `xsht lint --only`\n", .{rule_name});
+            } else if (!std.mem.eql(u8, rule_name, xsht_fix.exact_repairs)) {
+                var nearest: zxsh.NearestName = .{ .unknown = rule_name };
+                for (rules.?) |rule| try nearest.consider(arena, rule.code);
+                try err.print("xsht: unknown lint rule '{s}' for `xsht lint --only`", .{rule_name});
+                if (nearest.name) |nearby| {
+                    try err.print("; did you mean '{s}'?\n", .{nearby});
+                } else try err.print("; '{s}' selects every repair with one meaning\n", .{xsht_fix.exact_repairs});
                 return .{ .status = 2 };
             }
             try only.append(arena, rule_name);
@@ -1161,6 +1167,7 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
     };
     const files = try arena.dupe([]const u8, discovered);
     std.mem.sort([]const u8, files, {}, pathLessThan);
+    if (try repairRejectedFiles(arena, io, err, files, only)) |status| return status;
     var named: std.StringHashMapUnmanaged(void) = .empty;
     for (files) |path| try named.put(arena, std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path, {});
     // Each script of the command goes before the modules that it brings.
@@ -1197,6 +1204,29 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
     const elapsed = inSeconds(elapsedNanos(io, started));
     try err.print("xsht lint: {d} {s} in {d:.2}s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s, fix {d:.2}s)\n", .{ named.count(), if (named.count() == 1) "file" else "files", elapsed, elapsed });
     return @intFromEnum(status);
+}
+
+/// Repairs the rejected spellings on disk before the scripts are loaded. A script with
+/// other errors keeps its repairs, and the run then reports the rest. One under an
+/// invalid config stays as it is, and the run reports that.
+fn repairRejectedFiles(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer, files: []const []const u8, only: []const []const u8) !?u8 {
+    var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer state.deinit();
+    for (files) |path| {
+        _ = state.reset(.retain_capacity);
+        const work = state.allocator();
+        var silent: std.Io.Writer.Discarding = .init(&.{});
+        var discovery = try Discovery.init(work, io, &silent.writer);
+        _ = discovery.keyedRules(path, only) catch |failure| switch (failure) {
+            error.DiscoveryFailed => continue,
+            else => return failure,
+        };
+        const text = std.Io.Dir.cwd().readFileAlloc(io, path, work, .limited(zxsh.max_source_bytes)) catch continue;
+        const repaired = (try xsht_fix.repairSpelling(work, path, text, only)) orelse continue;
+        const result = try handler_tools.install(arena, io, .cwd(), err, path, text, repaired);
+        if (result.status != .ok) return @intFromEnum(result.status);
+    }
+    return null;
 }
 
 fn readExactIds(arena: std.mem.Allocator, io: std.Io, path: []const u8) ![]const u8 {
@@ -1774,8 +1804,7 @@ fn annotationEdit(arena: std.mem.Allocator, discovery: *Discovery, io: std.Io, e
         else
             xsht_annotate.Policy.defaults,
     };
-    const width = try discovery.lineWidth(path);
-    const rewritten = (try xsht_annotate.rewrite(arena, source, analysis, policy, width)) orelse return null;
+    const rewritten = (try xsht_annotate.rewrite(arena, source, analysis, policy)) orelse return null;
     if (std.mem.eql(u8, source.text[0..source.files[0].end], rewritten)) return rewritten;
     const checked = try zxsh.prepareScript(arena, io, env, path, rewritten, .check);
     if (checked != .prepared or checked.prepared != .program) return null;
@@ -1958,21 +1987,11 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
                     } else return refuse(io, env, err, "trace events for this stream producer are not supported by zxsh yet");
                 },
                 .par_map => {
-                    const callback = program.ir.functions[instruction.d].code;
-                    for (program.ir.code[callback.start..callback.end()]) |body| switch (body.op) {
-                        .call, .closed_call, .pure_call, .proc_call, .cli_call, .host_call, .run, .par_map, .result_propagate =>
-                            return refuse(io, env, err, "nested events in parallel callbacks are not supported by zxsh yet"),
-                        else => {},
-                    };
-                    for (program.ir.trace_stages) |stage| {
-                        if (stage.start >= callback.start and stage.start < callback.end())
-                            return refuse(io, env, err, "nested stages in parallel callbacks are not supported by zxsh yet");
-                    }
                     for (program.ir.trace_stages) |stage| {
                         if (stage.kind == .par_map and stage.start == pc and stage.end == pc + 1) break;
                     } else return refuse(io, env, err, "trace events for this parallel stage are not supported by zxsh yet");
                 },
-                .context_register => if (instruction.a != 1) return refuse(io, env, err, "trace events for resource contexts are not supported by zxsh yet"),
+                .tempdir_enter => if (instruction.b != zxsh.ir.none) return refuse(io, env, err, "trace events for a `tempdir` at a given path are not supported by zxsh yet"),
                 else => {},
             };
             const entry = program.source.files[0];

@@ -211,6 +211,10 @@ pub const BinaryOp = enum {
         return op == .eq or op == .ne;
     }
 
+    pub fn isComparison(op: BinaryOp) bool {
+        return op.isEquality() or op.isOrdering() or op.isMembership();
+    }
+
     /// The operators that must be grouped explicitly when mixed.
     pub fn isLogical(op: BinaryOp) bool {
         return op == .@"and" or op == .@"or" or op == .fallback;
@@ -428,7 +432,25 @@ pub const Expr = struct {
         count_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback },
         key_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback, operator: KeyStage },
         shape_pipeline: struct { source: *Expr, stage: Span, operator: ShapeStage },
-        parallel_pipeline: struct { source: *Expr, stage: Span, jobs: ?*Expr, callback: KeyCallback },
+        /// `settle` holds the argument that asked for it. Its callback's body is then
+        /// one `try` around what was written, and an item that fails gives its `Err`.
+        parallel_pipeline: struct {
+            source: *Expr,
+            stage: Span,
+            jobs: ?*Expr,
+            callback: KeyCallback,
+            settle: ?NamedArg = null,
+
+            pub fn settles(self: @This()) bool {
+                const argument = self.settle orelse return false;
+                return argument.value.kind == .boolean and argument.value.kind.boolean;
+            }
+
+            /// The callback's block as it was written.
+            pub fn written(self: @This()) *Block {
+                return if (self.settles()) self.callback.body.stmts[0].kind.expr.kind.recovery else self.callback.body;
+            }
+        },
         fold_pipeline: struct {
             source: *Expr,
             initial: *Expr,

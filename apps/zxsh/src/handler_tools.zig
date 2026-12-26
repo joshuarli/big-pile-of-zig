@@ -34,7 +34,7 @@ pub fn prepareForFix(arena: std.mem.Allocator, io: std.Io, env: *const std.proce
             try err.print("xsht: {s}\n", .{message});
             return null;
         },
-        .loaded => |loaded| return .{ .loaded = loaded, .prepared = try zxsh.prepareLoadedAnalyzed(arena, loaded, .lint, analysis) },
+        .loaded => |loaded| return .{ .loaded = loaded, .prepared = try zxsh.prepareImporting(arena, io, env, cwd, loaded, .lint, analysis) },
     }
 }
 
@@ -341,7 +341,7 @@ test "checked lint preserves a declined pattern test after fixing another findin
         \\let selected = match result {
         \\  # Keep this rationale with the success arm.
         \\  Ok(_) => true,
-        \\  else => false,
+        \\  else => false
         \\}
         \\print $count
         \\

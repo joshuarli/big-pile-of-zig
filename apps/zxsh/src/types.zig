@@ -959,6 +959,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     if (!earlier(f.ty, i) or f.ty == .unit) return "a record field of an invalid type";
                     switch (self.desc(f.ty)) {
                         .function_ref, .callable, .list, .nonempty => {},
+                        .optional => |inner| if (self.desc(inner) != .callable and self.isOpaqueReference(f.ty)) return "a record field of an invalid type",
                         else => if (self.isOpaqueReference(f.ty)) return "a record field of an invalid type",
                     }
                     if (fi != 0 and std.mem.order(u8, fields[fi - 1].name, f.name) != .lt) return "record fields are not sorted and unique";

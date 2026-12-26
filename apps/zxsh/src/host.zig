@@ -1586,7 +1586,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .linux_sample = .{ .owner = .module, .module = "linux", .name = "sample", .output = .linux_sample, .effects = fs, .params = &.{.{ .name = "proc_root", .arg = .optional_path, .optional = true }} },
     .linux_open_files = .{ .owner = .module, .module = "linux", .name = "open_files", .output = .linux_open_files, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .linux_namespaces = .{ .owner = .module, .module = "linux", .name = "namespaces", .output = .linux_namespaces, .effects = process, .params = &.{.{ .name = "pid", .arg = .optional_int, .optional = true }} },
-    .linux_privileges = .{ .owner = .module, .module = "linux", .name = "privileges", .output = .linux_privileges, .effects = process, .params = &.{} },
+    .linux_privileges = .{ .owner = .module, .module = "linux", .name = "privileges", .output = .linux_privileges, .effects = process, .worker_supported = true, .params = &.{} },
     .linux_recvfrom = .{ .owner = .module, .module = "linux", .name = "recvfrom", .output = .linux_received_message, .effects = descriptor_io, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "max_bytes", .arg = .int }, .{ .name = "flags", .arg = .int, .optional = true }, .{ .name = "rights", .arg = .str, .optional = true } } },
     .linux_getpeername = .{ .owner = .module, .module = "linux", .name = "getpeername", .output = .linux_socket_address, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int } } },
     .linux_setsockopt_int = .{ .owner = .module, .module = "linux", .name = "setsockopt_int", .output = .unit, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "level", .arg = .int }, .{ .name = "option", .arg = .int }, .{ .name = "value", .arg = .int } } },
@@ -1760,11 +1760,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .linux_set_securebits = .{ .owner = .module, .module = "linux", .name = "set_securebits", .output = .unit, .effects = process, .params = &.{
         .{ .name = "flags", .arg = .str_list },
     } },
-    .linux_set_no_new_privs = .{ .owner = .module, .module = "linux", .name = "set_no_new_privs", .output = .unit, .effects = process, .params = &.{} },
+    .linux_set_no_new_privs = .{ .owner = .module, .module = "linux", .name = "set_no_new_privs", .output = .unit, .effects = process, .worker_supported = true, .params = &.{} },
     .linux_set_keep_capabilities = .{ .owner = .module, .module = "linux", .name = "set_keep_capabilities", .output = .unit, .effects = process, .params = &.{
         .{ .name = "enabled", .arg = .bool },
     } },
-    .linux_set_parent_death_signal = .{ .owner = .module, .module = "linux", .name = "set_parent_death_signal", .output = .unit, .effects = process, .params = &.{
+    .linux_set_parent_death_signal = .{ .owner = .module, .module = "linux", .name = "set_parent_death_signal", .output = .unit, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "signal", .arg = .int },
     } },
     .linux_set_ptracer = .{ .owner = .module, .module = "linux", .name = "set_ptracer", .output = .unit, .effects = process, .params = &.{
@@ -2165,13 +2165,13 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "command", .arg = .command },
         .{ .name = "umask", .arg = .int, .optional = true },
     } },
-    .process_set_priority = .{ .owner = .module, .module = "process", .name = "set_priority", .output = .unit, .effects = process, .params = &.{
+    .process_set_priority = .{ .owner = .module, .module = "process", .name = "set_priority", .output = .unit, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "pid", .arg = .int },
         .{ .name = "value", .arg = .int },
         .{ .name = "which", .arg = .str, .optional = true },
     } },
     .process_priority = .{ .owner = .module, .module = "process", .name = "priority", .output = .int, .effects = process, .worker_supported = true, .params = &.{ .{ .name = "pid", .arg = .int, .optional = true }, .{ .name = "which", .arg = .str, .optional = true } } },
-    .process_nice = .{ .owner = .module, .module = "process", .name = "nice", .output = .int, .effects = process, .params = &.{.{ .name = "increment", .arg = .int }} },
+    .process_nice = .{ .owner = .module, .module = "process", .name = "nice", .output = .int, .effects = process, .worker_supported = true, .params = &.{.{ .name = "increment", .arg = .int }} },
     .io_write_stderr_bytes = .{ .owner = .module, .module = "io", .name = "write_stderr_bytes", .output = .unit, .effects = &.{.io}, .worker_supported = true, .params = &.{.{ .name = "data", .arg = .bytes }} },
     .system_locale_numeric_info = .{ .owner = .module, .module = "system", .name = "locale_numeric_info", .output = .locale_numeric, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
     .system_locale_time_info = .{ .owner = .module, .module = "system", .name = "locale_time_info", .output = .locale_time, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
@@ -2196,7 +2196,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .process_port = .{ .owner = .module, .module = "process", .name = "port", .output = .process_ports, .effects = process, .params = &.{.{ .name = "port", .arg = .int }} },
     .process_ports = .{ .owner = .module, .module = "process", .name = "ports", .output = .process_ports, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_affinity = .{ .owner = .module, .module = "process", .name = "affinity", .output = .int_list, .effects = process, .worker_supported = true, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
-    .process_set_affinity = .{ .owner = .module, .module = "process", .name = "set_affinity", .output = .unit, .effects = process, .params = &.{ .{ .name = "pid", .arg = .int }, .{ .name = "cpus", .arg = .int_list } } },
+    .process_set_affinity = .{ .owner = .module, .module = "process", .name = "set_affinity", .output = .unit, .effects = process, .worker_supported = true, .params = &.{ .{ .name = "pid", .arg = .int }, .{ .name = "cpus", .arg = .int_list } } },
     .process_scheduler = .{ .owner = .module, .module = "process", .name = "scheduler", .output = .process_scheduler, .effects = process, .worker_supported = true, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_set_scheduler = .{ .owner = .module, .module = "process", .name = "set_scheduler", .output = .unit, .effects = process, .params = &.{
         .{ .name = "pid", .arg = .int },

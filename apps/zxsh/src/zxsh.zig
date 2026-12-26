@@ -9,6 +9,8 @@ pub const eval = @import("eval.zig");
 pub const ir = @import("ir.zig");
 pub const lower = @import("lower.zig");
 pub const loader = @import("loader.zig");
+const missing_import = @import("missing_import.zig");
+pub const NearestName = check.NearestName;
 pub const parser = @import("parser.zig");
 pub const prep_profile = @import("prep_profile.zig");
 pub const prepared_cache = @import("prepared_cache.zig");
@@ -159,7 +161,7 @@ fn prepareCached(arena: std.mem.Allocator, io: std.Io, env: *const std.process.E
                 prep_profile.current.exprs = loaded.expr_count;
                 prep_profile.current.rss_after_load_kib = prep_profile.currentRssKib();
             }
-            const result = try prepareLoadedAnalyzed(arena, loaded, purpose, analysis);
+            const result = try prepareImporting(arena, io, env, cwd, loaded, purpose, analysis);
             if (cache_key) |key| {
                 if (result == .program) {
                     if (prepared_cache.describe(arena, key, loaded, result.program.source, result.program.ir, result.program.notes)) |entry| {
@@ -265,6 +267,13 @@ test "checking an import closure reuses the AST from import discovery" {
     try testing.expectEqual(loaded.parsed[0].program.?.stmts.ptr, analysis.entry.stmts.ptr);
 }
 
+/// `prepareLoadedAnalyzed`, whose diagnostics offer the imports that a file lacks.
+pub fn prepareImporting(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, cwd: []const u8, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+    var prepared = try prepareLoadedAnalyzed(arena, loaded, purpose, analysis);
+    if (prepared == .rejected) prepared.rejected.diagnostics = try missing_import.offer(arena, io, cwd, env.get("XSH_MODULE_PATH"), loaded, prepared.rejected.diagnostics);
+    return prepared;
+}
+
 /// The prepared program and analysis borrow `loaded` and objects allocated in
 /// `arena`; both backing lifetimes must outlive the returned value.
 pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
@@ -364,7 +373,11 @@ pub fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, pu
         prep_profile.current.funcs = facts.funcs.len;
         prep_profile.current.rss_after_check_kib = prep_profile.currentRssKib();
     }
-    if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
+    if (diags.has()) {
+        _ = diags.ordered();
+        try missing_import.note(arena, source, diags.items.items);
+        return .{ .rejected = .{ .source = source, .diagnostics = diags.items.items, .analysis = .{ .entry = modules[0].program, .facts = facts, .loaded = loaded } } };
+    }
     if (purpose != .check and purpose != .lint and purpose != .lint_dead_code and facts.reveals.count() != 0) {
         const reveal = facts.reveals.values()[0];
         const message = "`reveal_type` is available only through `xsht check`";

@@ -179,7 +179,6 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .extra = l.extra.items,
         .captures = captures.items,
         .spans = l.spans.items,
-        .map_bodies = l.map_bodies.items,
         .trace_stages = l.trace_stages.items,
         .assertions = l.assertions.items,
         .cli = l.cli_params,
@@ -351,7 +350,6 @@ const Lowerer = struct {
     strings: std.ArrayList([]const u8) = .empty,
     extra: std.ArrayList(u32) = .empty,
     spans: std.ArrayList(Span) = .empty,
-    map_bodies: std.ArrayList(Span) = .empty,
     trace_stages: std.ArrayList(ir.TraceStage) = .empty,
     trace_terminal: ?struct { input: *const ast.Expr, span: Span, kind: enum { collect, count }, traced: bool = false } = null,
     assertions: std.ArrayList(ir.Assertion) = .empty,
@@ -416,6 +414,7 @@ const Lowerer = struct {
         result: ir.Type,
         enclosing_return: ir.Type,
         recovery: ?ir.Type,
+        settles: bool,
         span: Span,
     };
 
@@ -1335,6 +1334,11 @@ const Lowerer = struct {
         const dropped = if (drop != ir.none) try self.constInt(0) else ir.none;
         const numbers = shaped != null and shaped.?.operator == .enumerate;
         const produced = if (take_count != null or numbers) try self.constInt(0) else ir.none;
+        const maps = for (stages.items) |node| {
+            if (node.kind.pipeline.stage == .map or node.kind.pipeline.stage == .flat_map) break true;
+        } else false;
+        const counted = maps and (streaming or range != null);
+        const reads = if (counted) try self.constInt(0) else if (maps) cursor else ir.none;
         const maximum = if (take_count) |count| blk: {
             const amount = try self.temp(.int);
             try self.copyInto(amount, try self.expr(count));
@@ -1397,8 +1401,6 @@ const Lowerer = struct {
             const item_pc = self.absolutePc();
             const binding = self.facts.map_pipelines.get(node.id).?.item;
             if (binding != value) try self.copyInto(binding, value);
-            if (node.kind.pipeline.stage == .map or node.kind.pipeline.stage == .flat_map)
-                try self.map_bodies.append(self.arena, node.kind.pipeline.body.span);
             const body = node.kind.pipeline.body;
             const mapped = mapped: {
                 if (node.kind.pipeline.stage == .flat_map and body.stmts.len == 1 and body.stmts[0].kind == .expr) {
@@ -1413,6 +1415,7 @@ const Lowerer = struct {
             if (self.absolutePc() != item_pc) {
                 self.trace_stages.items[trace_index].item = item_pc;
                 self.trace_stages.items[trace_index].item_end = self.absolutePc();
+                self.trace_stages.items[trace_index].index = reads;
             }
             switch (node.kind.pipeline.stage) {
                 .map => value = mapped,
@@ -1512,6 +1515,7 @@ const Lowerer = struct {
         for (skipped.items) |skip| if (skip.depth == 0) {
             self.body.items[skip.branch].c = self.here();
         };
+        if (counted) try self.emit(.{ .op = .inc, .a = reads, .b = reads, .span = where });
         if (range != null) {
             try self.emit(.{ .op = .add, .a = cursor, .b = cursor, .c = stride, .span = where });
         } else if (bounded) try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
@@ -1760,6 +1764,7 @@ const Lowerer = struct {
         self.functions.items[function].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(captures.locals.items.len) };
         self.functions.items[function].worker_return = callback.enclosing_return;
         self.functions.items[function].worker_recovery = callback.recovery;
+        self.functions.items[function].worker_settles = callback.settles;
         self.functions.items[function].worker_fatal = if (callback.recovery == null) parent.propagatesFatally(self.facts.table.view()) else .none;
         try self.extra.appendSlice(self.arena, captures.locals.items);
         self.functions.items[function].captures = .{ .start = @intCast(globals.items.len), .len = @intCast(captures.globals.items.len) };
@@ -1802,6 +1807,7 @@ const Lowerer = struct {
                 const desc = self.facts.table.desc(ty);
                 break :blk if (desc == .result or (desc == .typed_result and self.facts.table.desc(desc.typed_result.failure) == .error_family)) ty else null;
             } else null,
+            .settles = stage.settles(),
             .span = expression.span,
         });
     }
@@ -1850,6 +1856,7 @@ const Lowerer = struct {
         try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
         const iteration = try self.beginKeyIteration(input, null, layout.single_worker, where);
         self.trace_stages.items[trace_index].item = self.absolutePc();
+        self.trace_stages.items[trace_index].index = iteration.index.?;
         {
             try self.emit(.{ .op = .scope_enter, .a = iteration.index.?, .b = 1, .span = stage_span });
             self.cleanup_depth += 1;
@@ -3973,12 +3980,21 @@ const Lowerer = struct {
                 const direct_stream = self.facts.for_streams.get(s) orelse if (taken) self.facts.collected_streams.get(pipeline.id) else null;
                 const taken_stream = if (taken and direct_stream == null) self.facts.bound_stream_collections.get(pipeline.id) else null;
                 const bound_stream = self.facts.bound_stream_loops.get(s) orelse taken_stream;
-                const expression_stream = self.facts.expression_stream_loops.get(s);
+                const instance_stream = if (self.instance) |instance| instance.stream_loops.get(s) else null;
+                const expression_stream = instance_stream orelse self.facts.expression_stream_loops.get(s);
                 if (direct_stream != null or bound_stream != null or expression_stream != null) {
                     try self.emit(.{ .op = .scope_enter, .span = iterable_span });
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
                     const work = expression_stream != null and pipeline.kind == .parallel_pipeline;
+                    if (work) {
+                        // A null item would read as the end of the work.
+                        const outcome = self.facts.table.desc(self.typeOf(pipeline)).stream;
+                        if (outcome == .null or outcome == .any or self.facts.table.desc(outcome) == .optional) {
+                            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "a nullable work list item is not supported by zxsh yet", .span = pipeline.span, .label = "unsupported" });
+                            return error.Reported;
+                        }
+                    }
                     const source_pc = self.here();
                     const cursor = if (direct_stream) |stream| blk: {
                         break :blk try self.openStream(stream, iterable_span);
@@ -6603,7 +6619,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (method_builtin == .list_extend) {
-                    const other = try self.expr(m.args[0]);
+                    const other = try self.expr(if (m.args.len == 1) m.args[0] else m.named[0].value);
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .list_concat, .a = dst, .b = try self.listMethodReceiver(receiver, e.span), .c = other });
                     return dst;
@@ -9246,7 +9262,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .branch, .a = cond, .b = at + 1 });
                 break :blk at;
             } else null;
-            if (arm.value.kind == .block and (self.facts.types[arm.value.id] == .poison or blockReturns(arm.value.kind.block))) {
+            if (arm.value.kind == .block and (self.facts.types[arm.value.id] == .poison or blockReturns(arm.value.kind.block) or check.leaves(arm.value.kind.block))) {
                 try self.block(arm.value.kind.block);
             } else {
                 if (dst == ir.none) {
