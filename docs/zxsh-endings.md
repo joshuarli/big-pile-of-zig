@@ -295,6 +295,10 @@ interrupted work takes its time to end. XSH does this:
 
 - A command that is ended by a time limit, or by a stop without a hook, is told so, together with its children, and
   killed if it is still there 150 ms later. The script's cleanup starts only after that. All commands of a pipeline are told.
+- What is left in a command's process group when the command has ended has the same 150 ms and is then killed. A shell
+  starts a background process with SIGINT ignored, so Ctrl-C ends the shell and not that process. **Here zxsh follows
+  newer XSH (63ed0d193), not the target**: 6aa5a740 leaves such a process running, except beside a captured command and
+  beside a job of a work list. `effects.py` has no such process.
 - With a hook, the hook runs first. The interrupted command is told when the hook ends, or already 150 ms after the hook
   began, or after the hook's `--pre-cancel` time if it has one. **As long as the hook runs it isn't killed**, however
   long its own cleanup takes. When the hook has ended, it is told once more, and only then the 150 ms begin. This holds

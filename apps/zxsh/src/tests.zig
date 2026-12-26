@@ -27440,6 +27440,68 @@ test "interrupt cleanup stops background jobs after their group leader exits" {
     try testing.expect(std.mem.startsWith(u8, ran.stderr, "err: canceled: "));
 }
 
+test "a stop signal ends what a command left in the background" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    // A shell starts its background commands with SIGINT ignored, so one that gets it leaves them.
+    const shells = [_]struct { signal: []const u8, script: []const u8 }{
+        .{ .signal = "INT", .script = "sleep 5 >out 2>&1 & echo $! >pid; kill -INT $PPID; wait" },
+        .{ .signal = "TERM", .script = "(trap '' TERM; exec sleep 5 >out 2>&1) & sleep 0.1; echo $! >pid; kill -TERM $PPID; wait" },
+    };
+    const commands = [_][]const u8{
+        "let _ = process.run(process.command_argv(\"sh\", [\"sh\", \"-c\", shell]))?",
+        "run sh -c (shell)",
+        "let _ = run.text sh -c (shell)",
+        "run sh -c (shell) | run cat",
+    };
+    const places = [_][]const u8{
+        "COMMAND\n",
+        "for n in [1] |> par-map(jobs: 2) { |n|\n  COMMAND\n  n\n} { print $n }\n",
+        "for n in [1].to_queue() |> par-map(jobs: 2) { |n|\n  COMMAND\n  n\n} { print $n }\n",
+    };
+    for (shells) |shell| for (commands) |command| for (places) |place| for ([_][]const u8{ "", "on SIGINT [process] { exit 130 }\n" }) |hook| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const body = try std.mem.replaceOwned(u8, arena, place, "COMMAND", command);
+        const source = try std.fmt.allocPrint(arena, "{s}let shell = r\"\"\"{s}\"\"\"\n{s}print \"continued\"\n", .{ hook, shell.script, body });
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "stop.xsh", .data = source });
+        const ran = try std.process.run(arena, testing.io, .{ .argv = &.{ tool, "stop.xsh" }, .cwd = .{ .dir = tmp.dir } });
+        errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
+        // The target fails a pipeline before its hook runs, but not in a work list.
+        const hooked = hook.len != 0 and std.mem.eql(u8, shell.signal, "INT") and
+            (std.mem.indexOfScalar(u8, command, '|') == null or std.mem.indexOf(u8, place, "to_queue") != null);
+        try testing.expectEqual(std.process.Child.Term{ .exited = if (hooked) 130 else 3 }, ran.term);
+        try testing.expectEqualStrings("", ran.stdout);
+        const text = try tmp.dir.readFileAlloc(testing.io, "pid", arena, .unlimited);
+        const pid = try std.fmt.parseInt(std.posix.pid_t, std.mem.trim(u8, text, "\n"), 10);
+        try testing.expect(try endsSoon(arena, pid));
+    };
+}
+
+/// Whether the process is gone within two seconds, or is a zombie, which a container
+/// without a reaper keeps.
+fn endsSoon(arena: std.mem.Allocator, pid: std.posix.pid_t) !bool {
+    const path = try std.fmt.allocPrintSentinel(arena, "/proc/{d}/stat", .{pid}, 0);
+    for (0..200) |_| {
+        // `readFileAlloc` goes by the file's size, which is 0 here.
+        const fd = std.c.open(path, .{ .ACCMODE = .RDONLY });
+        if (fd < 0) return true;
+        defer _ = std.c.close(fd);
+        var buffer: [1024]u8 = undefined;
+        const count = std.c.read(fd, &buffer, buffer.len);
+        if (count < 0) return true;
+        const text = buffer[0..@intCast(count)];
+        const after_name = std.mem.lastIndexOfScalar(u8, text, ')') orelse return error.TestUnexpectedResult;
+        if (text[after_name + 2] == 'Z') return true;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    }
+    _ = std.c.kill(pid, .KILL);
+    return false;
+}
+
 test "a stop signal ends the script even where its failure is caught" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -28626,9 +28688,7 @@ test "a parallel map ends as XSH ends it: cleanup, output, caught failures and s
         errdefer std.debug.print("{s}\nstdout: {s}\nstderr: {s}\n", .{ source, ran.stdout, ran.stderr });
         try testing.expectEqual(std.process.Child.Term{ .exited = 3 }, ran.term);
         const pid = try std.fmt.parseInt(std.posix.pid_t, std.mem.trim(u8, try tmp.dir.readFileAlloc(testing.io, "pid", arena, .limited(32)), "\n"), 10);
-        const stat = std.Io.Dir.cwd().readFileAlloc(testing.io, try std.fmt.allocPrint(arena, "/proc/{d}/stat", .{pid}), arena, .limited(4096)) catch "";
-        // A container without a reaper keeps the killed process as a zombie.
-        try testing.expect(stat.len == 0 or std.mem.indexOf(u8, stat, ") Z ") != null);
+        try testing.expect(try endsSoon(arena, pid));
         try tmp.dir.deleteFile(testing.io, "pid");
     }
     try expectFirstCode(arena, "let r = try { [1, 2] |> par-map(jobs: 2) { |n| within 50ms { time.sleep(1s) }?; n } |> collect() }\n", "zxsh.unsupported");
