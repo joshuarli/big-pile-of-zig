@@ -151,6 +151,7 @@ local/propagate-top-level	local:cases/propagate-top-level.xsh	[]	{"ZXSH_PARITY_S
 local/propagate-statement-call@bad	local:cases/propagate-statement-call.xsh	[]	{"ZXSH_PARITY_SIZE": "x"}
 local/propagate-value-call	local:cases/propagate-value-call.xsh	[]	{"ZXSH_PARITY_SIZE": "x"}
 local/propagate-value-call@ok	local:cases/propagate-value-call.xsh	[]	{"ZXSH_PARITY_SIZE": "41"}
+local/error-list-mixed	local:cases/error-list-mixed.xsh	[]
 local/effects-unknown	local:cases/effects-unknown.xsh	[]
 local/main-arity-after-statement	local:cases/main-arity-after-statement.xsh	["a", "b"]
 local/list-index	local:cases/list-index.xsh	[]
