@@ -468,3 +468,14 @@ test "ported XSH ini cases reproduce their recorded observations" {
     }
     try std.testing.expectEqual(@as(usize, 7), count);
 }
+
+test "a value that spans lines is refused when its first line needs quotes" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for ([_][]const u8{ "a \nb", " a\nb", "a #c\nb", "a ;c\nb", "\"x\"\nb", "'x' ;\nb", "#a\nb", ";a\nb" }) |value| {
+        var document: xsh.Document = .{};
+        try document.putGlobal(arena, "k", .{ .string = value });
+        try std.testing.expectError(error.UnsupportedValue, xsh.encode(arena, &document));
+    }
+}
