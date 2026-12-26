@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 
 pub const post_fork = @import("post_fork.zig");
 pub const descriptors = @import("descriptors.zig");
@@ -65,6 +66,10 @@ pub const SpawnOptions = struct {
     clear_signal_mask: bool = false,
     sigpipe_ignored: bool = false,
     cpu_scope: ?*CpuScope = null,
+    /// A Landlock ruleset (Linux only) that the child enters just before exec,
+    /// with no_new_privs set and no descriptor above standard error left open.
+    /// The caller keeps the descriptor, which must be 3 or more.
+    landlock_ruleset: ?Io.File = null,
     own_cpu_scope: bool = true,
 };
 
@@ -178,6 +183,7 @@ pub const Child = struct {
         if (options.argv.len == 0) return error.EmptyArgv;
         try refuseNul(options);
         if (options.new_session and options.process_group != .new) return error.Unsupported;
+        if (options.landlock_ruleset) |file| if (builtin.os.tag != .linux or file.handle < 3) return error.Unsupported;
 
         var arena_state: std.heap.ArenaAllocator = .init(gpa);
         defer arena_state.deinit();
@@ -286,6 +292,7 @@ pub const Child = struct {
             .ignored_signals = options.ignored_signals,
             .sigpipe_ignored = options.sigpipe_ignored,
             .cpu_scope = if (options.cpu_scope) |scope| .{ .directory = scope.directory, .fixture = scope.fixture } else null,
+            .landlock_fd = if (options.landlock_ruleset) |file| file.handle else null,
             .signal_mask = if (options.clear_signal_mask) posix.sigemptyset() else previous_mask,
         };
 

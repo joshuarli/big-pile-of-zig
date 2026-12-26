@@ -267,6 +267,45 @@ test "spawn passes the supplied name as argv zero" {
     try testing.expectEqualStrings("sh", output.stdout);
 }
 
+test "a child enters its Landlock ruleset and keeps no other descriptor" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    const linux = std.os.linux;
+    const io = testing.io;
+    // Every file right of ABI 1 and no rule, so that nothing can be opened.
+    const handled: u64 = (1 << 13) - 1;
+    const made = linux.syscall3(.landlock_create_ruleset, @intFromPtr(&handled), @sizeOf(u64), 0);
+    if (linux.errno(made) != .SUCCESS) return error.SkipZigTest;
+    const ruleset: std.Io.File = .{ .handle = @intCast(made), .flags = .{ .nonblocking = false } };
+    defer ruleset.close(io);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try tmp.dir.createFile(io, "open", .{});
+    defer file.close(io);
+    try testing.expect(c.fcntl(file.handle, c.F.SETFD, @as(c_int, 0)) >= 0);
+    // The program itself may not be read either: exec is what the ruleset denies.
+    try testing.expectError(error.AccessDenied, process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{"/bin/true"},
+        .landlock_ruleset = ruleset,
+    }));
+
+    const root = linux.open("/", .{ .PATH = true, .CLOEXEC = true }, 0);
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(root));
+    defer _ = linux.close(@intCast(root));
+    const Rule = extern struct { access: u64 align(4), parent: i32 };
+    const rule: Rule = .{ .access = 1 << 0 | 1 << 2 | 1 << 3, .parent = @intCast(root) };
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.syscall4(.landlock_add_rule, @intCast(made), 1, @intFromPtr(&rule), 0)));
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "ls /proc/self/fd | wc -l; echo x 2>/dev/null >made || echo denied; grep NoNewPrivs /proc/self/status" },
+        .cwd = "/tmp",
+        .landlock_ruleset = ruleset,
+    });
+    defer child.deinit(io);
+    var output = try child.output(testing.allocator, io, .{ .timeout = timeout(5000) });
+    defer output.deinit(testing.allocator);
+    // Its three streams, and the directory that `ls` reads.
+    try testing.expectEqualStrings("4\ndenied\nNoNewPrivs:\t1\n", output.stdout);
+}
+
 test "failed spawn returns a typed error and leaves no child" {
     const io = testing.io;
     const result = process.Child.spawn(testing.allocator, io, .{

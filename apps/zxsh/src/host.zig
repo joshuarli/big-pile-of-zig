@@ -1718,7 +1718,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .linux_shutdown = .{ .owner = .module, .module = "linux", .name = "shutdown", .output = .unit, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "how", .arg = .int } } },
     .linux_getsockname = .{ .owner = .module, .module = "linux", .name = "getsockname", .output = .linux_socket_address, .effects = process, .params = &.{.{ .name = "fd", .arg = .int }} },
     .linux_accept = .{ .owner = .module, .module = "linux", .name = "accept", .output = .linux_accepted_socket, .effects = descriptor_io, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "nonblock", .arg = .bool, .optional = true } } },
-    .linux_run_confined = .{ .owner = .module, .module = "linux", .name = "run_confined", .output = .process_status, .failure = .process, .effects = process, .params = &.{
+    .linux_run_confined = .{ .owner = .module, .module = "linux", .name = "run_confined", .output = .process_status, .failure = .process, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "read", .arg = .confinement_list, .optional = true },
         .{ .name = "write", .arg = .confinement_list, .optional = true },
