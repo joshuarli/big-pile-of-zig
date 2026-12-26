@@ -4,6 +4,15 @@ const catalog = @import("build/catalog.zig");
 
 const CryptoBackend = enum { auto, native, openssl, @"aws-lc", boringssl };
 
+/// How `fuzz` mutates. The build runner's own `--fuzz=N` exits 0 when a target
+/// fails, so the lane takes its input count here (see build/fuzz_lane.zig).
+const FuzzOptions = struct {
+    runs: ?[]const u8,
+    seed: u32,
+    target: []const u8,
+    hang_seconds: u32,
+};
+
 const Context = struct {
     b: *std.Build,
     target: std.Build.ResolvedTarget,
@@ -26,6 +35,13 @@ pub fn build(b: *std.Build) void {
         );
     }
     const module_filter = b.option([]const u8, "module", "Select one package and its own steps");
+
+    const fuzz_options: FuzzOptions = .{
+        .runs = b.option([]const u8, "fuzz-runs", "Mutate each fuzz target for N inputs (K, M and G suffixes); default: replay the seeds only"),
+        .seed = b.option(u32, "fuzz-seed", "Seed of the fuzz mutations (default 0)") orelse 0,
+        .target = b.option([]const u8, "fuzz-target", "Run only the fuzz-lane tests whose name contains this text") orelse "",
+        .hang_seconds = b.option(u32, "fuzz-hang-seconds", "Fail a fuzz target that finishes no input for this long (default 60)") orelse 60,
+    };
 
     if (module_filter) |name| {
         if (catalog.find(name) == null) {
@@ -216,6 +232,16 @@ pub fn build(b: *std.Build) void {
     offline_run.setCwd(b.path("."));
     offline_step.dependOn(&offline_run.step);
 
+    const fuzz_lane = b.addExecutable(.{
+        .name = "fuzz-lane",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("build/fuzz_lane.zig"),
+            .target = b.graph.host,
+        }),
+    });
+    const fuzz_lane_test = b.step("test-fuzz-lane", "Prove the fuzz lane fails on a target that fails, crashes, hangs or never starts");
+    addFuzzLaneTests(b, fuzz_lane_test, fuzz_lane);
+
     for (catalog.packages) |pkg| {
         if (module_filter) |only| {
             if (!std.mem.eql(u8, only, pkg.name)) continue;
@@ -251,16 +277,17 @@ pub fn build(b: *std.Build) void {
         if (pkg.bench == .portable or (pkg.bench == .linux and target.result.os.tag == .linux)) {
             attachPackageStep(b, bench, dep, pkg.name);
         }
-        if (pkg.has_fuzz) {
-            attachPackageStep(b, fuzz, dep, pkg.name);
-        }
-        if (std.mem.eql(u8, pkg.name, "http")) {
-            const module_fuzz = b.step("fuzz-http", "Build and run HTTP fuzz entry points");
-            module_fuzz.dependOn(requireDepStep(dep, "fuzz", pkg.name));
+        if (pkg.fuzz) |name| {
+            const step = addPackageFuzz(b, fuzz_lane, requireDepStep(dep, name, pkg.name), pkg.name, fuzz_options);
+            fuzz.dependOn(step);
+            if (std.mem.eql(u8, pkg.name, "http")) {
+                b.step("fuzz-http", "Build and run HTTP fuzz entry points").dependOn(step);
+            }
         }
     }
 
     if (module_filter == null) {
+        component.dependOn(fuzz_lane_test);
         const runner: std.Build.Step.Compile.TestRunner = .{
             .path = ctx.dependencies.get("testingx").?.path("src/runner.zig"),
             .mode = .simple,
@@ -503,6 +530,133 @@ fn attachPackageStep(b: *std.Build, lane: *std.Build.Step, dep: *std.Build.Depen
     const step = depStep(dep, lane.name) orelse
         &b.addFail(b.fmt("{s} advertises {s} but has no registered step", .{ pkg, lane.name })).step;
     lane.dependOn(step);
+}
+
+/// The lane over the test executables that `package_step` runs. Those run steps
+/// must stay out of the graph: `--fuzz=N` mutates any it finds and hides the
+/// failures. With none in it the build runner stops with "no fuzz tests found".
+fn addPackageFuzz(
+    b: *std.Build,
+    lane: *std.Build.Step.Compile,
+    package_step: *std.Build.Step,
+    name: []const u8,
+    options: FuzzOptions,
+) *std.Build.Step {
+    const run = addFuzzRun(b, lane, name, options);
+    run.has_side_effects = true;
+    var found = false;
+    for (package_step.dependencies.items) |dependency| {
+        const package_run = dependency.cast(std.Build.Step.Run) orelse continue;
+        const tests = package_run.producer orelse continue;
+        if (!tests.kind.isTest()) continue;
+        found = true;
+        addFuzzTests(b, run, tests, options);
+        if (package_run.cwd) |cwd| run.setCwd(cwd);
+    }
+    // A lane of its own kind, such as tools/fuzz, already reports its failures.
+    return if (found) &run.step else package_step;
+}
+
+fn addFuzzRun(
+    b: *std.Build,
+    lane: *std.Build.Step.Compile,
+    name: []const u8,
+    options: FuzzOptions,
+) *std.Build.Step.Run {
+    const run = b.addRunArtifact(lane);
+    run.setName(b.fmt("fuzz {s}", .{name}));
+    run.addArgs(&.{ "--package", name, "--out" });
+    run.addDirectoryArg(b.path(".work/fuzz"));
+    run.addArgs(&.{ "--seed", b.fmt("{d}", .{options.seed}) });
+    run.addArgs(&.{ "--target", options.target });
+    run.addArgs(&.{ "--hang-seconds", b.fmt("{d}", .{options.hang_seconds}) });
+    if (options.runs) |runs| run.addArgs(&.{ "--runs", runs });
+    return run;
+}
+
+/// Adds one test executable to a lane twice: as it is, for its seeds and the
+/// list of targets, and instrumented, for the mutations.
+fn addFuzzTests(
+    b: *std.Build,
+    run: *std.Build.Step.Run,
+    tests: *std.Build.Step.Compile,
+    options: FuzzOptions,
+) void {
+    run.addArg("--tests");
+    // Only the built-in runner says which tests are fuzz targets.
+    run.addArtifactArg(if (tests.test_runner == null) tests else b.addTest(.{
+        .name = tests.name,
+        .root_module = tests.root_module,
+        .filters = tests.filters,
+    }));
+    if (options.runs == null) {
+        run.addArg("");
+        return;
+    }
+    const module = b.allocator.create(std.Build.Module) catch @panic("OOM");
+    module.* = tests.root_module.*;
+    module.fuzz = true;
+    // Only LLVM emits the counters the fuzzer reads.
+    run.addArtifactArg(b.addTest(.{
+        .name = b.fmt("{s}-fuzz", .{tests.name}),
+        .root_module = module,
+        .filters = tests.filters,
+        .use_llvm = true,
+    }));
+}
+
+fn addFuzzLaneTests(b: *std.Build, step: *std.Build.Step, lane: *std.Build.Step.Compile) void {
+    step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = lane.root_module })).step);
+
+    const planted = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/fuzz_lane.zig"),
+        .target = b.graph.host,
+    }) });
+    const Case = struct { name: []const u8, target: []const u8, code: u8, expect: []const []const u8 };
+    for ([_]Case{
+        .{ .name = "clean", .target = "mutation: clean", .code = 0, .expect = &.{
+            "1 of 1 tests passed",
+            "ok 'fuzz_lane.test.mutation: clean': ",
+            "mutation: 1 of 1 targets passed, ",
+        } },
+        .{ .name = "planted", .target = "mutation", .code = 1, .expect = &.{
+            "FAILED 'fuzz_lane.test.mutation: returns an error': exited with code 1",
+            "input of 'fuzz_lane.test.mutation: returns an error' saved to ",
+            "FAILED 'fuzz_lane.test.mutation: crashes': terminated with signal ",
+            "input of 'fuzz_lane.test.mutation: crashes' saved to ",
+            "FAILED 'fuzz_lane.test.mutation: hangs': hung: no input finished in 5s",
+            "input of 'fuzz_lane.test.mutation: hangs' saved to ",
+            "FAILED 'fuzz_lane.test.mutation: never starts': ended early after 0 of 200 inputs",
+            "mutation: 1 of 5 targets passed, ",
+        } },
+        .{ .name = "replay", .target = "replay", .code = 1, .expect = &.{
+            "FAILED replay of 'fuzz_lane.test.replay: returns an error'",
+            "FAILED replay of 'fuzz_lane.test.replay: crashes'",
+            "1 of 3 tests passed",
+            "mutation: 1 of 1 targets passed, ",
+            "error: 2 tests failed in replay",
+        } },
+        .{ .name = "unmatched", .target = "absent", .code = 1, .expect = &.{
+            "error: no fuzz target matches 'absent'",
+        } },
+    }) |case| {
+        const options: FuzzOptions = .{ .runs = "200", .seed = 0, .target = case.target, .hang_seconds = 5 };
+        const run = addFuzzRun(b, lane, b.fmt("lane-test-{s}", .{case.name}), options);
+        addFuzzTests(b, run, planted, options);
+        for (case.expect) |text| run.expectStdErrMatch(text);
+        run.expectExitCode(case.code);
+        step.dependOn(&run.step);
+    }
+
+    const options: FuzzOptions = .{ .runs = "200", .seed = 0, .target = "mutation: clean", .hang_seconds = 5 };
+    const unstarted = addFuzzRun(b, lane, "lane-test-unstarted", options);
+    unstarted.addArg("--tests");
+    unstarted.addArtifactArg(planted);
+    unstarted.addFileArg(b.path("tests/fuzz_lane.zig"));
+    unstarted.expectStdErrMatch("FAILED 'fuzz_lane.test.mutation: clean': cannot start ");
+    unstarted.expectStdErrMatch("mutation: 0 of 1 targets passed, 0 inputs ran");
+    unstarted.expectExitCode(1);
+    step.dependOn(&unstarted.step);
 }
 
 fn addLintImports(run: *std.Build.Step.Run, dependency: *std.Build.Dependency) void {

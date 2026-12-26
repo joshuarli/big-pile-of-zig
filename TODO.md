@@ -48,15 +48,6 @@ Next: 334
 - **Fix with:** architect
 - **Effort:** L
 
-### BPOZ-21 · P2 · Fuzz lane exits zero after a mutation failure
-
-- **Area:** HTTP fuzzing
-- **Where:** libs/http/build.zig (the `fuzz` step); docs/commands.md
-- **Problem:** On macOS arm64 with Zig 0.17.1, `./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe --fuzz=10K --summary all` reported a failure in an `h3.frame` fuzz test, saved a crash input, then exited zero and reported 600/600 corpus tests passed. That failure was an error in the test's model, not in the parser; 718971673 fixed it with a regression test. The exit status is still wrong, so an automated fuzz run would miss a real failure.
-- **Recommendation:** Make the mutation lane exit nonzero when a target fails, and prove it with a deliberately failing target. Check that corpus replay still reports its own result.
-- **Fix with:** root-cause
-- **Effort:** M
-
 ### BPOZ-288 · P2 · Types, methods and match forms the corpus uses are refused
 
 - **Area:** XSH campaign Z5
