@@ -651,8 +651,9 @@ const Run = struct {
         while (pending.pop()) |part| {
             if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
             if (std.mem.eql(u8, part, "..")) {
-                // A later extraction could put a link where nothing is now.
-                if (!in_directory) return self.fail(.Unsafe, entry, "symbolic link target has \x60..\x60 after a name that is not a directory", .{});
+                // In a destination that others extract into as well, a link could
+                // later stand where nothing is now. A new one is judged as XSH does.
+                if (!in_directory and self.target == .existing) return self.fail(.Unsafe, entry, "symbolic link target has \x60..\x60 after a name that is not a directory", .{});
                 if (reached.pop() == null) return self.escapesThroughLink(entry);
                 continue;
             }

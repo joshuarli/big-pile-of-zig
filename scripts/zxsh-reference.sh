@@ -43,7 +43,6 @@ run)
     [ $# = 4 ] || fail "usage: run REVISION ROOT NAME"
     checkout "$2" "$3"
     name=$4
-    mkdir -p "$root/scratch"
     # A default container has IPv6 off. A host without it leaves the cases that need it as failures.
     ipv6=
     if [ -e /proc/net/if_inet6 ]; then ipv6="--sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.default.disable_ipv6=0"; fi
@@ -51,6 +50,7 @@ run)
     # shellcheck disable=SC2086
     docker run --rm --init --platform linux/amd64 -v "$root:$root" -w "$root/xsh" $ipv6 "$image" sh -ec "
         apk add --no-cache openssl=3.5.10-r0 >/dev/null
+        mkdir -p '$root/scratch'
         chown -R 1000:1000 '$root'
         exec setpriv --reuid 1000 --regid 1000 --clear-groups env HOME=/home/compat USER=compat LOGNAME=compat TMPDIR='$root/scratch' \
             sh -c 'umask 0022; ./target/$triple/verification/xsht test --events-jsonl $root/$name.jsonl >$root/$name.log 2>&1 || echo \"suite exit \$?\"'"
