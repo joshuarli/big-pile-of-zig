@@ -18081,7 +18081,7 @@ const Checker = struct {
                         try self.err("check.duplicate-record-field", "duplicate record field", field.span, "duplicate record field");
                         poisoned = true;
                     }
-                    if (ty == .null or ty == .unit) {
+                    if (ty == .unit) {
                         try self.unsupported(value.span, "a record field of this type");
                         poisoned = true;
                     }
