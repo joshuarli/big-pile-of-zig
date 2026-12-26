@@ -830,14 +830,29 @@ const Relay = struct {
         return .{ .signal = first };
     }
 
-    /// Ends what a canceled capture left in its group. The leader can exit on
-    /// the signal while a process it started ignores it.
+    /// Ends what a canceled command left in its group.
     fn finishGroup(self: *Relay, status: *process.Status) void {
-        const pgid = status.pgid orelse return;
         if (self.killed or (self.signal == 0 and !self.abandoned)) return;
+        endGroup(self.io, status, self.kill_at);
+    }
+
+    /// Stops a command whose stage has stopped, with everything in its group.
+    fn cancelCommand(io: std.Io, child: *process.Child) !void {
+        const time: std.Io.Duration = if (shutdown.escalated()) .zero else grace;
+        const kill_at = std.Io.Clock.Timestamp.now(io, .awake).addDuration(.{ .raw = time, .clock = .awake });
+        _ = try child.cancelGroup(io, time);
+        endGroup(io, child.status, kill_at);
+    }
+
+    /// The leader can exit on the signal while a process that it started ignores
+    /// it: a shell starts its background commands with SIGINT ignored. What is
+    /// left has until `kill_at`. This is XSH 63ed0d193; the target 6aa5a740 does it
+    /// only for a capture and for a job of a work list.
+    fn endGroup(io: std.Io, status: *process.Status, kill_at: std.Io.Clock.Timestamp) void {
+        const pgid = status.pgid orelse return;
         while (std.posix.system.kill(-pgid, @enumFromInt(0)) == 0) {
-            if (shutdown.escalated() or std.Io.Clock.Timestamp.untilNow(self.kill_at, self.io).raw.nanoseconds >= 0) return status.sendGroupKill();
-            std.Io.sleep(self.io, .fromMilliseconds(5), .awake) catch return status.sendGroupKill();
+            if (shutdown.escalated() or std.Io.Clock.Timestamp.untilNow(kill_at, io).raw.nanoseconds >= 0) return status.sendGroupKill();
+            std.Io.sleep(io, .fromMilliseconds(5), .awake) catch return status.sendGroupKill();
         }
     }
 };
@@ -13848,6 +13863,7 @@ const Machine = struct {
         const scope = self.nearestWithin();
         const timeout = earlierDeadline(self.host.io, if (scope) |active| active.when else null, limit);
         var relay: Relay = .{ .io = self.host.io, .hook_owner = self };
+        defer relay.finishGroup(child.status);
         const term = child.waitChecking(self.host.io, timeout, relay.checkpoint()) catch |err| return self.failureValue(@errorName(err), kind, span);
         if (term == null) {
             if (scope != null) try self.checkWithin();
@@ -30582,6 +30598,7 @@ const Machine = struct {
             if (plan_bounded) timeout = .{ .deadline = end };
         }
         var relay: Relay = .{ .io = self.host.io, .hook_owner = self, .worker = self.stageWorker() };
+        defer relay.finishGroup(child.status);
         var result = child.exchange(self.host.gpa, self.host.io, if (values[4] == .bytes) values[4].bytes.bytes else "", .{
             .timeout = timeout,
             .checkpoint = relay.checkpoint(),
@@ -31310,6 +31327,7 @@ const Machine = struct {
         const deadline = earlierDeadline(io, if (scope) |active| active.when else null, prior);
         const scope_first = if (scope) |active| prior == .none or active.when.compare(.lte, prior.deadline) else false;
         var relay: Relay = .{ .io = io, .hook_owner = self, .worker = self.stageWorker(), .ends_now = self.stopsBody() };
+        defer relay.finishGroup(stages[0].child.status);
         const options: process.CollectOptions = .{
             .max_bytes = capture_limit,
             .timeout = deadline,
@@ -31627,6 +31645,7 @@ const Machine = struct {
         // Uncaptured, the loop below sees the stage stop. A child that failed by
         // itself just before keeps its own failure there.
         var relay: Relay = .{ .io = io, .hook_owner = self, .worker = self.stageWorker(), .follows_stage = capturing or stdin_bytes != null };
+        defer relay.finishGroup(child.status);
         var captured: ?process.Output = null;
         defer if (captured) |*output| output.deinit(self.heap);
         const term: process.Term = if (capturing or stdin_bytes != null) term: {
@@ -31647,7 +31666,6 @@ const Machine = struct {
                 return self.commandFailed(.{ .spawn = err }, argv, inst.span);
             };
             const output = captured.?;
-            relay.finishGroup(child.status);
             if (relay.abandoned) return self.abandonItem(self.parallel_worker.?, inst.span);
             if (relay.signal != 0 and !(scope_first and output.timed_out)) {
                 if (started) |start| try self.traceCancellation(start, target, inst.span, relay.signal);
@@ -31667,13 +31685,13 @@ const Machine = struct {
             if (stage_worker) |worker| {
                 const wake = shutdown.wakeOnNext();
                 if (worker.stopped()) {
-                    _ = child.cancelGroup(io, .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+                    Relay.cancelCommand(io, &child) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                     return self.abandonItem(worker, inst.span);
                 }
                 if (worker.signalEndsCommand()) {
                     const signal = shutdown.primary.load(.acquire);
                     // A second signal leaves no time to end.
-                    _ = child.cancelGroup(io, if (shutdown.escalated()) .zero else .fromMilliseconds(150)) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
+                    Relay.cancelCommand(io, &child) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
                     if (started) |start| try self.traceCancellation(start, target, inst.span, signal);
                     if (keeps_canceled) if (try self.canceledStatus(status_kept, inst.span, signal)) |status| return self.store(&s[inst.a], status);
                     return self.commandCanceled(signal, inst.span);
