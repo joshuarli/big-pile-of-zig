@@ -129,6 +129,8 @@ pub const Findings = struct {
     parent_stmt: ?*const ast.Stmt = null,
     statement_path: bool = false,
     in_item_scope: bool = false,
+    /// The condition of the assertion being walked, which has a rule of its own.
+    asserted_condition: ?*const ast.Expr = null,
     diagnostics: std.ArrayList(zxsh.diag.Diagnostic) = .empty,
     any_lists: std.ArrayList(AnyList) = .empty,
     named_messages: std.ArrayList(struct { family: []const u8, variant: []const u8 }) = .empty,
@@ -1150,6 +1152,8 @@ pub const Findings = struct {
             self.visited[value.id] = true;
             self.statement_path = false;
             if (!self.prefer_conversion and self.sentinels.items.len != 0) try self.emptySentinel(value);
+            if (!self.prefer_conversion and value.kind == .is_result and self.asserted_condition != value)
+                try self.outerTryResult(value.kind.is_result.value, testConstructor(value.kind.is_result));
             if (!self.prefer_conversion and !self.suppress_expression_rules) {
                 if (previous_expr == null or previous_expr.?.kind != .paren) {
                     const core = unparenLocal(value);
@@ -5339,6 +5343,7 @@ pub const Findings = struct {
             const first = stmts[i];
             const second = stmts[i + 1];
             try self.preferOptionalBinding(first, second);
+            try self.boundTryResult(first, second, stmts[i + 1 ..]);
             if (first.kind == .expr and second.kind == .expr) try self.preferWriteMode(first, second);
         }
     }
@@ -6967,6 +6972,105 @@ pub const Findings = struct {
         };
     }
 
+    /// The call that ends a `try` block and returns a Result, which the block
+    /// keeps inside its own `Ok`.
+    fn returnedResultCall(self: *Findings, value: *const ast.Expr) ?Span {
+        const captured = unparenLocal(value);
+        if (captured.kind != .recovery) return null;
+        const body = captured.kind.recovery.stmts;
+        if (body.len == 0 or body[body.len - 1].kind != .expr) return null;
+        const facts = &self.analysis.facts;
+        const inner = switch (facts.table.desc(facts.types[captured.id])) {
+            .result => |item| item,
+            .typed_result => |pair| pair.item,
+            else => return null,
+        };
+        const call = unparenLocal(body[body.len - 1].kind.expr);
+        for ([_]Type{ inner, facts.types[call.id] }) |ty| switch (facts.table.desc(ty)) {
+            .result, .typed_result => {},
+            else => return null,
+        };
+        return switch (call.kind) {
+            .call => |c| if (std.mem.eql(u8, c.callee, "Ok") or std.mem.eql(u8, c.callee, "Err")) null else call.span,
+            .method => call.span,
+            else => null,
+        };
+    }
+
+    /// A `match` with `Ok(_)` and an `Err` arm, on a `try` that keeps the
+    /// Result of its last call.
+    fn discardedTryResult(self: *Findings, value: *const ast.Expr, m: anytype) !void {
+        if (!std.mem.eql(u8, m.success_name, "_") or m.success_pattern_span == null) return;
+        const call = self.returnedResultCall(value) orelse return;
+        try self.diagnostics.append(self.arena, .{
+            .severity = .note,
+            .code = "lint.try-result-match",
+            .message = "this `Ok(_)` arm discards the final call's Result",
+            .label = "a returned Err reaches this match inside Ok",
+            .span = call,
+            .note = "to send the call's error to the `Err` arm, add `?` to the call inside `try`",
+        });
+    }
+
+    /// `Ok` or `Err` where a pattern reads no more than which of them a Result is.
+    fn testConstructor(tested: anytype) ?[]const u8 {
+        return switch (tested.payload) {
+            .ok => if (tested.literal == null and tested.nested_ok == null) "Ok" else null,
+            .err, .err_facet => "Err",
+        };
+    }
+
+    fn ifLetConstructor(tested: anytype) ?[]const u8 {
+        return switch (tested.pattern) {
+            .err, .error_variant => "Err",
+            .ok => if (tested.name == null or std.mem.eql(u8, tested.name.?, "_")) "Ok" else null,
+            else => null,
+        };
+    }
+
+    fn outerTryResult(self: *Findings, value: *const ast.Expr, constructor: ?[]const u8) !void {
+        const name = constructor orelse return;
+        const call = self.returnedResultCall(value) orelse return;
+        try self.diagnostics.append(self.arena, .{
+            .severity = .note,
+            .code = "lint.try-result-match",
+            .message = try std.fmt.allocPrint(self.arena, "this `{s}` test reads the outer Result, not the final call's Result", .{name}),
+            .label = "a returned Err reaches this test inside Ok",
+            .span = call,
+            .note = "to test the call's error, add `?` to the call inside `try`, or test the call without `try`",
+        });
+    }
+
+    /// The same two findings where `first` names the `try` and only `second` reads the name.
+    fn boundTryResult(self: *Findings, first: *const ast.Stmt, second: *const ast.Stmt, rest: []const *const ast.Stmt) !void {
+        if (first.kind != .let) return;
+        const binding = first.kind.let;
+        const name = binding.name orelse return;
+        if (binding.mutable or binding.ty != null) return;
+        const tested: PatternTest = switch (second.kind) {
+            .result_match => |m| .{ .value = m.value, .constructor = null },
+            .if_let => |i| .{ .value = i.value, .constructor = ifLetConstructor(i) },
+            .@"if" => |i| patternTest(i.cond) orelse return,
+            .assert => |a| patternTest(a.cond) orelse return,
+            else => return,
+        };
+        const hole = unparenLocal(tested.value);
+        if (hole.kind != .name or !std.mem.eql(u8, hole.kind.name, name)) return;
+        const text = self.source.slice(.{ .start = second.span.start, .end = rest[rest.len - 1].span.end });
+        if (wordCount(text, name) != 1) return;
+        if (second.kind == .result_match) return self.discardedTryResult(binding.value, second.kind.result_match);
+        try self.outerTryResult(binding.value, tested.constructor);
+    }
+
+    const PatternTest = struct { value: *const ast.Expr, constructor: ?[]const u8 };
+
+    fn patternTest(condition: *const ast.Expr) ?PatternTest {
+        var cond = unparenLocal(condition);
+        while (cond.kind == .unary and cond.kind.unary.op == .not) cond = unparenLocal(cond.kind.unary.operand);
+        if (cond.kind != .is_result) return null;
+        return .{ .value = cond.kind.is_result.value, .constructor = testConstructor(cond.kind.is_result) };
+    }
+
     fn tryResultAssertion(self: *Findings, cond: *const ast.Expr) !void {
         if (cond.kind != .is_result) return;
         const test_result = cond.kind.is_result;
@@ -7049,7 +7153,11 @@ pub const Findings = struct {
     fn statement(self: *Findings, stmt: *const ast.Stmt, parent: ?*const ast.Stmt) !void {
         if (!self.prefer_conversion) try self.redundantScopePropagation(stmt);
         switch (stmt.kind) {
-            .assert => |a| if (!self.prefer_conversion) try self.tryResultAssertion(a.cond),
+            .assert => |a| if (!self.prefer_conversion) {
+                self.asserted_condition = a.cond;
+                try self.tryResultAssertion(a.cond);
+            },
+            .if_let => |test_result| if (!self.prefer_conversion) try self.outerTryResult(test_result.value, ifLetConstructor(test_result)),
             .command => |command| if (!self.prefer_conversion) {
                 try self.splicedVector(command);
                 if (command.kind == .run) try self.redundantRunTry(command, &.{}, stmt.span);
@@ -7117,6 +7225,7 @@ pub const Findings = struct {
             .type_decl => |decl| if (!self.prefer_conversion and !decl.exported and !std.mem.startsWith(u8, decl.name, "_") and decl.value.error_variants.len == 0)
                 try self.type_decls.append(self.arena, .{ .name = decl.name, .span = stmt.span }),
             .result_match => |m| if (!self.prefer_conversion) {
+                try self.discardedTryResult(m.value, m);
                 try self.preferPropagation(stmt);
                 // An arm without braces is a block of its one statement.
                 try self.booleanGuards(&.{m.success});
