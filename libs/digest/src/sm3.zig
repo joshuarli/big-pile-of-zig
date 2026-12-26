@@ -77,14 +77,8 @@ pub const SM3 = struct {
             @memset(d.buf[0..], 0);
         }
 
-        const bcount: u64 = d.total_len / block_length;
-
-        const len = @as(u32, @intCast(bcount >> 23));
-        mem.writeInt(u32, d.buf[56..][0..4], len, .big);
-
-        const nx = @as(u64, @intCast(d.buf_len)) << 3;
-        const len2 = @as(u32, @intCast((bcount << 9) + nx));
-        mem.writeInt(u32, d.buf[60..][0..4], len2, .big);
+        // The message's length in bits, which takes both words from 512 MiB on.
+        mem.writeInt(u64, d.buf[56..64], d.total_len *% 8, .big);
 
         d.round(d.buf[0..]);
 
@@ -281,4 +275,12 @@ test "aligned final" {
     var h = SM3.init(.{});
     h.update(&block);
     h.final(out[0..]);
+}
+
+test "SM3 writes a length past 32 bits" {
+    // Half a gigabyte of zeros, without hashing them all.
+    var state = SM3.init(.{});
+    state.total_len = 1 << 29;
+    _ = state.finalResult();
+    try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 1, 0, 0, 0, 0 }, state.buf[56..64]);
 }

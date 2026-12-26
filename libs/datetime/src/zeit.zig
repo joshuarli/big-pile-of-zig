@@ -634,8 +634,34 @@ pub const Time = struct {
         };
     }
 
+    /// The number in exactly `count` digits at `start`, or null. No field of a
+    /// date has more than nine.
+    fn digitsAt(text: []const u8, start: usize, count: usize) ?u32 {
+        if (count > 9 or start > text.len or text.len - start < count) return null;
+        var number: u32 = 0;
+        for (text[start..][0..count]) |byte| {
+            if (!std.ascii.isDigit(byte)) return null;
+            number = number * 10 + (byte - '0');
+        }
+        return number;
+    }
+
+    fn monthNumber(number: u32) ?Month {
+        return if (number >= 1 and number <= 12) @fromBackingInt(@as(u4, @intCast(number))) else null;
+    }
+
+    /// Fills the hour, minute or second, which a leap second makes 60.
+    fn clockField(comptime T: type, number: ?u32, most: T) ?T {
+        const value = number orelse return null;
+        return if (value <= most) @intCast(value) else null;
+    }
+
+    fn dayField(self: Time, number: ?u32) ?u5 {
+        const value = number orelse return null;
+        return if (value >= 1 and value <= self.month.lastDay(self.year)) @intCast(value) else null;
+    }
+
     pub fn fromISO8601(iso: []const u8) !Time {
-        const parseInt = std.fmt.parseInt;
         var time: Time = .{};
         const State = enum {
             year,
@@ -653,11 +679,11 @@ pub const Time = struct {
                 .year => {
                     if (iso.len <= 4) {
                         // year only data
-                        const int = try parseInt(i32, iso, 10);
+                        const int: i32 = @intCast(digitsAt(iso, 0, iso.len) orelse return error.InvalidISO8601);
                         time.year = int * std.math.pow(i32, 10, @as(i32, @intCast(4 - iso.len)));
                         break;
                     } else {
-                        time.year = try parseInt(i32, iso[0..4], 10);
+                        time.year = @intCast(digitsAt(iso, 0, 4) orelse return error.InvalidISO8601);
                         state = .month_or_ordinal;
                         i += 4;
                         if (iso[i] == '-') i += 1;
@@ -665,33 +691,27 @@ pub const Time = struct {
                 },
                 .month_or_ordinal => {
                     const token_end = std.mem.indexOfAnyPos(u8, iso, i, "- T") orelse iso.len;
+                    const token = digitsAt(iso, i, token_end - i) orelse return error.InvalidISO8601;
                     switch (token_end - i) {
                         2 => {
-                            const m: u4 = try parseInt(u4, iso[i..token_end], 10);
-                            time.month = @fromBackingInt(m);
+                            time.month = monthNumber(token) orelse return error.InvalidISO8601;
                             state = .day;
                         },
                         3 => { // ordinal
-                            const doy = try parseInt(u9, iso[i..token_end], 10);
+                            var days: u32 = 0;
                             var m: u4 = 1;
-                            var days: u9 = 0;
                             while (m <= 12) : (m += 1) {
                                 const month: Month = @fromBackingInt(m);
-
-                                if (days + month.lastDay(time.year) < doy) {
-                                    days += month.lastDay(time.year);
-                                    continue;
-                                }
-                                time.month = month;
-                                time.day = @intCast(doy - days);
-                                break;
+                                if (days + month.lastDay(time.year) >= token) break;
+                                days += month.lastDay(time.year);
                             }
+                            time.month = monthNumber(m) orelse return error.InvalidISO8601;
+                            time.day = time.dayField(token -| days) orelse return error.InvalidISO8601;
                             state = .hour;
                         },
                         4 => { // MMDD
-                            const m: u4 = try parseInt(u4, iso[i .. i + 2], 10);
-                            time.month = @fromBackingInt(m);
-                            time.day = try parseInt(u5, iso[i + 2 .. token_end], 10);
+                            time.month = monthNumber(token / 100) orelse return error.InvalidISO8601;
+                            time.day = time.dayField(token % 100) orelse return error.InvalidISO8601;
                             state = .hour;
                         },
                         else => return error.InvalidISO8601,
@@ -699,20 +719,20 @@ pub const Time = struct {
                     i = token_end + 1;
                 },
                 .day => {
-                    time.day = try parseInt(u5, iso[i .. i + 2], 10);
+                    time.day = time.dayField(digitsAt(iso, i, 2)) orelse return error.InvalidISO8601;
                     // add 3 instead of 2 because we either have a trailing ' ',
                     // 'T', or EOF
                     i += 3;
                     state = .hour;
                 },
                 .hour => {
-                    time.hour = try parseInt(u5, iso[i .. i + 2], 10);
+                    time.hour = clockField(u5, digitsAt(iso, i, 2), 23) orelse return error.InvalidISO8601;
                     i += 2;
                     state = .minute;
                 },
                 .minute => {
                     if (iso[i] == ':') i += 1;
-                    time.minute = try parseInt(u6, iso[i .. i + 2], 10);
+                    time.minute = clockField(u6, digitsAt(iso, i, 2), 59) orelse return error.InvalidISO8601;
                     i += 2;
                     state = .minute_fraction_or_second;
                 },
@@ -720,8 +740,8 @@ pub const Time = struct {
                     const b = iso[i];
                     if (b == '.') return error.UnhandledFormat; // TODO:
                     if (b == ':') i += 1;
-                    if (std.ascii.isDigit(iso[i])) {
-                        time.second = try parseInt(u6, iso[i .. i + 2], 10);
+                    if (b == ':' or std.ascii.isDigit(b)) {
+                        time.second = clockField(u6, digitsAt(iso, i, 2), 60) orelse return error.InvalidISO8601;
                         i += 2;
                     }
                     state = .second_fraction_or_offset;
@@ -732,12 +752,12 @@ pub const Time = struct {
                         '+', '-' => {
                             const sign: i32 = if (iso[i] == '-') -1 else 1;
                             i += 1;
-                            const hour = try parseInt(u5, iso[i .. i + 2], 10);
+                            const hour: i32 = clockField(u5, digitsAt(iso, i, 2), 23) orelse return error.InvalidISO8601;
                             i += 2;
                             time.offset = sign * hour * s_per_hour;
                             if (i >= iso.len - 1) break;
                             if (iso[i] == ':') i += 1;
-                            const minute = try parseInt(u6, iso[i .. i + 2], 10);
+                            const minute: i32 = clockField(u6, digitsAt(iso, i, 2), 59) orelse return error.InvalidISO8601;
                             time.offset += sign * minute * s_per_min;
                             i += 2;
                             break;
@@ -745,16 +765,17 @@ pub const Time = struct {
                         '.' => {
                             i += 1;
                             const frac_end = std.mem.indexOfAnyPos(u8, iso, i, "Z+-") orelse iso.len;
-                            const rhs = try parseInt(u64, iso[i..frac_end], 10);
-                            const sigs = frac_end - i;
-                            // convert sigs to nanoseconds
-                            const pow = std.math.pow(u64, 10, @as(u64, @intCast(9 - sigs)));
-                            var nanos = rhs * pow;
-                            time.millisecond = @intCast(@divFloor(nanos, ns_per_ms));
-                            nanos -= @as(u64, time.millisecond) * ns_per_ms;
-                            time.microsecond = @intCast(@divFloor(nanos, ns_per_us));
-                            nanos -= @as(u64, time.microsecond) * ns_per_us;
-                            time.nanosecond = @intCast(nanos);
+                            if (frac_end == i) return error.InvalidISO8601;
+                            // A time keeps nine digits
+                            var nanos: u32 = 0;
+                            for (iso[i..frac_end], 0..) |byte, position| {
+                                if (!std.ascii.isDigit(byte)) return error.InvalidISO8601;
+                                if (position < 9) nanos = nanos * 10 + (byte - '0');
+                            }
+                            for (@min(frac_end - i, 9)..9) |_| nanos *= 10;
+                            time.millisecond = @intCast(nanos / ns_per_ms);
+                            time.microsecond = @intCast(nanos / ns_per_us % 1000);
+                            time.nanosecond = @intCast(nanos % 1000);
                             i = frac_end;
                         },
                         else => return error.InvalidISO8601,
@@ -893,78 +914,29 @@ pub const Time = struct {
     /// Note: Military timezones use conventional offsets (A=+1, N=-1, etc.) rather than
     /// RFC 5322's recommendation to treat them as "-0000" (unknown offset).
     pub fn fromRFC5322(eml: []const u8) !Time {
-        const parseInt = std.fmt.parseInt;
-        var time: Time = .{};
         var i: usize = 0;
-        // day
-        {
-            // consume until a digit
-            while (i < eml.len and !std.ascii.isDigit(eml[i])) : (i += 1) {}
-            const end = std.mem.indexOfScalarPos(u8, eml, i, ' ') orelse return error.InvalidFormat;
-            time.day = try parseInt(u5, eml[i..end], 10);
-            i = end + 1;
-        }
-
-        // month
-        {
-            // consume until an alpha
-            while (i < eml.len and !std.ascii.isAlphabetic(eml[i])) : (i += 1) {}
-            assert(eml.len >= i + 3);
-            var buf: [3]u8 = undefined;
-            buf[0] = std.ascii.toLower(eml[i]);
-            buf[1] = std.ascii.toLower(eml[i + 1]);
-            buf[2] = std.ascii.toLower(eml[i + 2]);
-            time.month = std.meta.stringToEnum(Month, &buf) orelse return error.InvalidFormat;
-            i += 3;
-        }
-
-        // year
-        {
-            // consume until a digit
-            while (i < eml.len and !std.ascii.isDigit(eml[i])) : (i += 1) {}
-            assert(eml.len >= i + 4);
-            time.year = try parseInt(i32, eml[i .. i + 4], 10);
-            i += 4;
-        }
-
-        // hour
-        {
-            // consume until a digit
-            while (i < eml.len and !std.ascii.isDigit(eml[i])) : (i += 1) {}
-            const end = std.mem.indexOfScalarPos(u8, eml, i, ':') orelse return error.InvalidFormat;
-            time.hour = try parseInt(u5, eml[i..end], 10);
-            i = end + 1;
-        }
-        // minute
-        {
-            // consume until a digit
-            while (i < eml.len and !std.ascii.isDigit(eml[i])) : (i += 1) {}
-            assert(i + 2 < eml.len);
-            time.minute = try parseInt(u6, eml[i .. i + 2], 10);
-            i += 2;
-        }
+        var time = try dateAndMinute(eml, &i);
         // second and zone
         {
-            assert(i < eml.len);
             // seconds are optional
-            if (eml[i] == ':') {
-                i += 1;
-                assert(i + 2 < eml.len);
-                time.second = try parseInt(u6, eml[i .. i + 2], 10);
-                i += 2;
+            if (i < eml.len and eml[i] == ':') {
+                time.second = clockField(u6, digitsAt(eml, i + 1, 2), 60) orelse return error.InvalidFormat;
+                i += 3;
             }
             // consume whitespace
             while (i < eml.len and std.ascii.isWhitespace(eml[i])) : (i += 1) {}
             switch (eml.len - i) {
                 else => {
-                    const hours = try parseInt(i32, eml[i .. i + 3], 10);
-                    const minutes = try parseInt(i32, eml[i + 3 .. i + 5], 10);
-                    const offset_minutes: i32 = if (hours > 0)
-                        hours * 60 + minutes
-                    else
-                        hours * 60 - minutes;
-                    time.offset = offset_minutes * 60;
+                    const hours: i32 = @intCast(digitsAt(eml, i + 1, 2) orelse return error.InvalidFormat);
+                    const minutes: i32 = clockField(u6, digitsAt(eml, i + 3, 2), 59) orelse return error.InvalidFormat;
+                    const offset = (hours * 60 + minutes) * 60;
+                    time.offset = switch (eml[i]) {
+                        '+' => offset,
+                        '-' => -offset,
+                        else => return error.InvalidFormat,
+                    };
                 },
+                0 => return error.InvalidFormat,
                 4 => return error.InvalidFormat, // No formats should have a 4 character zone
                 3 => {
                     const ObsoleteZoneParseState = enum {
@@ -1130,73 +1102,85 @@ pub const Time = struct {
     }
 
     pub fn fromRFC1123(http_date: []const u8) !Time {
-        const parseInt = std.fmt.parseInt;
+        var i: usize = 0;
+        var time = try dateAndMinute(http_date, &i);
+        if (i == http_date.len or http_date[i] != ':') return error.InvalidFormat;
+        time.second = clockField(u6, digitsAt(http_date, i + 1, 2), 60) orelse return error.InvalidFormat;
+        const zone = std.mem.trimStart(u8, http_date[i + 3 ..], &std.ascii.whitespace);
+        if (!std.mem.eql(u8, zone, "GMT")) return error.InvalidFormat;
+        return time;
+    }
+
+    /// The part that RFC 5322 and RFC 1123 share, up to the minute: "Thu, 13
+    /// Feb 1969 23:32". Leaves `position` after it.
+    fn dateAndMinute(text: []const u8, position: *usize) !Time {
         var time: Time = .{};
         var i: usize = 0;
 
-        // day
-        {
-            // consume until a digit
-            while (i < http_date.len and !std.ascii.isDigit(http_date[i])) : (i += 1) {}
-            const end = std.mem.indexOfScalarPos(u8, http_date, i, ' ') orelse return error.InvalidFormat;
-            time.day = try parseInt(u5, http_date[i..end], 10);
-            i = end + 1;
-        }
+        // The day follows the name of the weekday
+        while (i < text.len and !std.ascii.isDigit(text[i])) : (i += 1) {}
+        const day_end = std.mem.indexOfScalarPos(u8, text, i, ' ') orelse return error.InvalidFormat;
+        if (day_end - i > 2) return error.InvalidFormat;
+        const day = digitsAt(text, i, day_end - i);
+        i = day_end + 1;
 
-        // month
-        {
-            // consume until an alpha
-            while (i < http_date.len and !std.ascii.isAlphabetic(http_date[i])) : (i += 1) {}
-            assert(http_date.len >= i + 3);
-            var buf: [3]u8 = undefined;
-            buf[0] = std.ascii.toLower(http_date[i]);
-            buf[1] = std.ascii.toLower(http_date[i + 1]);
-            buf[2] = std.ascii.toLower(http_date[i + 2]);
-            time.month = std.meta.stringToEnum(Month, &buf) orelse return error.InvalidFormat;
-            i += 3;
-        }
+        while (i < text.len and !std.ascii.isAlphabetic(text[i])) : (i += 1) {}
+        if (text.len - i < 3) return error.InvalidFormat;
+        var name: [3]u8 = undefined;
+        time.month = std.meta.stringToEnum(Month, std.ascii.lowerString(&name, text[i..][0..3])) orelse return error.InvalidFormat;
+        i += 3;
 
-        // year
-        {
-            // consume until a digit
-            while (i < http_date.len and !std.ascii.isDigit(http_date[i])) : (i += 1) {}
-            assert(http_date.len >= i + 4);
-            time.year = try parseInt(i32, http_date[i .. i + 4], 10);
-            i += 4;
-        }
+        while (i < text.len and !std.ascii.isDigit(text[i])) : (i += 1) {}
+        time.year = @intCast(digitsAt(text, i, 4) orelse return error.InvalidFormat);
+        time.day = time.dayField(day) orelse return error.InvalidFormat;
+        i += 4;
 
-        // hour
-        {
-            // consume until a digit
-            while (i < http_date.len and !std.ascii.isDigit(http_date[i])) : (i += 1) {}
-            const end = std.mem.indexOfScalarPos(u8, http_date, i, ':') orelse return error.InvalidFormat;
-            time.hour = try parseInt(u5, http_date[i..end], 10);
-            i = end + 1;
-        }
-        // minute
-        {
-            // consume until a digit
-            while (i < http_date.len and !std.ascii.isDigit(http_date[i])) : (i += 1) {}
-            assert(i + 2 < http_date.len);
-            time.minute = try parseInt(u6, http_date[i .. i + 2], 10);
-            i += 2;
-        }
-        // second
-        {
-            assert(i < http_date.len);
-            i += 1;
-            assert(i + 2 < http_date.len);
-            time.second = try parseInt(u6, http_date[i .. i + 2], 10);
-            i += 2;
-        }
-        // zone
-        {
-            // consume whitespace
-            while (i < http_date.len and std.ascii.isWhitespace(http_date[i])) : (i += 1) {}
-            assert(std.mem.eql(u8, http_date[i..], "GMT"));
-            time.offset = 0;
-        }
+        while (i < text.len and !std.ascii.isDigit(text[i])) : (i += 1) {}
+        const hour_end = std.mem.indexOfScalarPos(u8, text, i, ':') orelse return error.InvalidFormat;
+        if (hour_end == i or hour_end - i > 2) return error.InvalidFormat;
+        time.hour = clockField(u5, digitsAt(text, i, hour_end - i), 23) orelse return error.InvalidFormat;
+        i = hour_end + 1;
+
+        while (i < text.len and !std.ascii.isDigit(text[i])) : (i += 1) {}
+        time.minute = clockField(u6, digitsAt(text, i, 2), 59) orelse return error.InvalidFormat;
+        position.* = i + 2;
         return time;
+    }
+
+    test "malformed dates are errors" {
+        for ([_][]const u8{
+            "20241234567890", "2024-00-10", "2024-13-01", "2024-02-30", "2023-02-29",  "2024-000",      "2023-366",      "2024-1",
+            "2024-02-1",  "20240010",   "2024-02-12T24", "2024-02-12T1", "2024-02-12T11:60", "2024-02-12T11:5", "2024-02-12T11:22:",
+            "2024-02-12T11:22:61", "2024-02-12T11:22:33.", "2024-02-12T11:22:33.x", "2024-02-12T11:22:33+", "2024-02-12T11:22:33+1", "2024-02-12T11:22:33+01:6", "+123-01-01",
+        }) |text| {
+            try std.testing.expectError(error.InvalidISO8601, Time.fromISO8601(text));
+        }
+        const email = "Thu, 13 Feb 1969 23:32:54 -0330";
+        for (0..email.len) |length| {
+            try std.testing.expectError(error.InvalidFormat, Time.fromRFC5322(email[0..length]));
+        }
+        const header = "Thu, 13 Feb 1969 23:32:54 GMT";
+        for (0..header.len) |length| {
+            try std.testing.expectError(error.InvalidFormat, Time.fromRFC1123(header[0..length]));
+        }
+        for ([_][]const u8{
+            "31 Feb 1969 23:32:54 GMT", "0 Feb 1969 23:32:54 GMT", "13 Feb 1969 24:32:54 GMT",
+            "13 Feb 1969 23:60:54 GMT", "13 Feb 1969 23:32:61 GMT", "13 Feb 1969 :32:54 GMT",
+        }) |text| {
+            try std.testing.expectError(error.InvalidFormat, Time.fromRFC5322(text));
+            try std.testing.expectError(error.InvalidFormat, Time.fromRFC1123(text));
+        }
+        try std.testing.expectError(error.InvalidFormat, Time.fromRFC5322("13 Feb 1969 23:32:54 12345"));
+        try std.testing.expectError(error.InvalidFormat, Time.fromRFC1123("13 Feb 1969 23:32:54 EST"));
+    }
+
+    test "a fraction keeps nine digits and an offset its sign" {
+        const time = try Time.fromISO8601("2024-02-12T11:12:13.12345678901234Z");
+        try std.testing.expectEqual(123, time.millisecond);
+        try std.testing.expectEqual(456, time.microsecond);
+        try std.testing.expectEqual(789, time.nanosecond);
+        try std.testing.expectEqual(1800, (try Time.fromRFC5322("13 Feb 1969 23:32 +0030")).offset);
+        try std.testing.expectEqual(-1800, (try Time.fromRFC5322("13 Feb 1969 23:32 -0030")).offset);
     }
 
     test "fromRFC1123" {

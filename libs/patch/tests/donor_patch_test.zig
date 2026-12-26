@@ -155,3 +155,26 @@ test "a results slice that is not one slot per hunk is refused, not trusted" {
     try std.testing.expectError(error.InvalidResults, parallax.patch.apply(gpa, &out.writer, "x\n", file, .{}, &slots));
     try std.testing.expectEqual(@as(usize, 0), out.written().len);
 }
+
+test "a hunk far past the end of the text applies at once or is refused" {
+    const gpa = std.testing.allocator;
+    const cases = [_]struct { patch: []const u8, expected: ?[]const u8 }{
+        .{ .patch = "--- a\n+++ b\n@@ -4000000000,1 +4000000000,1 @@\n-b\n+c\n", .expected = "a\nc\n" },
+        .{ .patch = "--- a\n+++ b\n@@ -4294967295,0 +4294967295,1 @@\n+c\n", .expected = "a\nb\nc\n" },
+        // The next hunk looks for its line from far after it.
+        .{ .patch = "--- a\n+++ b\n@@ -4294967295,0 +4294967295,1 @@\n+c\n@@ -1,1 +1,1 @@\n-b\n+d\n", .expected = null },
+        .{ .patch = "--- a\n+++ b\n@@ -4000000000,0 +4000000000,1 @@\n+c\n@@ -4294967295,1 +4294967295,1 @@\n-x\n+d\n", .expected = null },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("{s}\n", .{case.patch});
+        var p = try parallax.patch.parse(gpa, case.patch, .{});
+        defer p.deinit();
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        const result = parallax.patch.apply(gpa, &out.writer, "a\nb\n", p.files[0], .{}, null);
+        if (case.expected) |expected| {
+            try result;
+            try std.testing.expectEqualStrings(expected, out.written());
+        } else try std.testing.expectError(error.HunkFailed, result);
+    }
+}

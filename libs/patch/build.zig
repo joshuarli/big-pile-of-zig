@@ -114,4 +114,12 @@ pub fn build(b: *std.Build) !void {
     replay_run.setCwd(b.path("../.."));
     replay_run.has_side_effects = true;
     test_step.dependOn(&replay_run.step);
+
+    const fuzz_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/fuzz.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "patch", .module = mod }},
+    }) });
+    b.step("fuzz", "Run the fuzz targets over their seeds").dependOn(&b.addRunArtifact(fuzz_tests).step);
 }

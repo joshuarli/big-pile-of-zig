@@ -410,3 +410,16 @@ test "check releases its scratch on allocation failure" {
         }
     }.run, .{pem});
 }
+
+test "parse releases the certificates before a bad section" {
+    const pem = try rootPem(testing.allocator);
+    defer testing.allocator.free(pem);
+    const bad = try std.mem.concat(testing.allocator, u8, &.{ pem, pem, "-----BEGIN CERTIFICATE-----\n" });
+    defer testing.allocator.free(bad);
+    try testing.expectError(error.MissingEnd, trust.bundle.parse(testing.allocator, bad));
+    try testing.checkAllAllocationFailures(testing.allocator, struct {
+        fn run(alloc: std.mem.Allocator, bundle: []const u8) !void {
+            trust.bundle.deinit(alloc, try trust.bundle.parse(alloc, bundle));
+        }
+    }.run, .{bad[0 .. pem.len * 2]});
+}

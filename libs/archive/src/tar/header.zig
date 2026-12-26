@@ -127,6 +127,12 @@ pub fn putOctal(field: []u8, value: u64) void {
     }
 }
 
+/// Whether `value` fits the field in base-256, whose first byte gives a bit
+/// to the form and a bit to the sign.
+pub fn fitsBase256(len: usize, value: u64) bool {
+    return value >> @intCast(@min(8 * len - 2, 63)) == 0;
+}
+
 /// `value` in base-256, filling the field: GNU's form for numbers octal
 /// cannot hold, negative times included.
 pub fn putBase256(field: []u8, value: i64) void {

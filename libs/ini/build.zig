@@ -40,4 +40,12 @@ pub fn build(b: *std.Build) !void {
         run_tests.setCwd(b.path("../.."));
         test_step.dependOn(&run_tests.step);
     }
+
+    const fuzz_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("test/fuzz.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ini", .module = mod }},
+    }) });
+    b.step("fuzz", "Run the fuzz targets over their seeds").dependOn(&b.addRunArtifact(fuzz_tests).step);
 }

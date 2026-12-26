@@ -24,6 +24,9 @@ pub fn build(b: *std.Build) !void {
         "-nostdinc",
         "-include",
         try b.root.joinString(b.allocator, "vendor/musl-regex/shim.h"),
+        // Zig's fuzzer can't read the coverage that Clang records, so a fuzz
+        // build follows the Zig code alone. Other builds record none.
+        "-fno-sanitize-coverage=edge,inline-8bit-counters,trace-cmp,trace-pc-guard,pc-table",
     };
     for ([_][]const u8{ "regcomp.c", "regexec.c", "regerror.c", "tre-mem.c", "locale.c" }) |source| {
         mod.addCSourceFile(.{
@@ -55,4 +58,12 @@ pub fn build(b: *std.Build) !void {
     const run_contract = b.addRunArtifact(contract_tests);
     run_contract.setCwd(b.path("../.."));
     test_step.dependOn(&run_contract.step);
+
+    const fuzz_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("test/fuzz.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "posix-regex", .module = mod }},
+    }) });
+    b.step("fuzz", "Run the fuzz targets over their seeds").dependOn(&b.addRunArtifact(fuzz_tests).step);
 }
