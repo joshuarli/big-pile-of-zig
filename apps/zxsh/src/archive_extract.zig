@@ -1451,7 +1451,7 @@ fn testTar(gpa: Allocator, members: []const struct { []const u8, u8, []const u8,
     for (members) |member| {
         var header: [512]u8 = @splat(0);
         @memcpy(header[0..member[0].len], member[0]);
-        _ = try std.fmt.bufPrint(header[100..108], "{o:0>7}", .{0o644});
+        _ = try std.fmt.bufPrint(header[100..108], "{o:0>7}", .{@as(u32, if (member[1] == '5') 0o755 else 0o644)});
         _ = try std.fmt.bufPrint(header[108..116], "{o:0>7}", .{0});
         _ = try std.fmt.bufPrint(header[116..124], "{o:0>7}", .{0});
         _ = try std.fmt.bufPrint(header[124..136], "{o:0>11}", .{member[3].len});
@@ -1905,7 +1905,9 @@ test "archive extraction that stops while it publishes leaves no part of it" {
             try testing.expectEqualStrings(publish_after, after);
             break;
         } else return error.NeverFinished;
-        try testing.expect(midway >= publish_second.len);
+        // The first of its changes comes after one check, or after two when it
+        // is in a directory.
+        try testing.expect(midway >= publish_second.len - 1);
     }
 }
 
