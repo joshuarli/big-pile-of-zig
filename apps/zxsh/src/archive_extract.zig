@@ -640,9 +640,39 @@ const Run = struct {
             try self.checkpoint();
             try self.checkLink(link, entry);
         }
+        if (self.target == .existing and self.links.count() != 0) try self.checkKeptLinks("", 0);
+    }
+
+    /// Refuses a staged link that would turn a link of the destination outside.
+    /// Each archive was right by itself: `t -> s/..` stays inside while there is
+    /// no `s`, and no longer does once another archive brings `s -> .`.
+    fn checkKeptLinks(self: *Run, relative: []const u8, depth: usize) Error!void {
+        if (depth > max_depth) return;
+        const found = self.children(self.holder, relative) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            // What cannot be listed was there before and is left as it is.
+            error.Failed => return,
+        };
+        for (found) |child| {
+            try self.checkpoint();
+            if (depth == 0) if (self.stage_name) |stage| if (std.mem.eql(u8, stage, child.name)) continue;
+            const path = try joinTwo(self.state(), relative, child.name);
+            if (child.directory) {
+                try self.checkKeptLinks(path, depth + 1);
+            } else if (child.link and try self.leadsOutside(path, path, &.{ self.stage, self.holder }) and
+                !try self.leadsOutside(path, path, &.{self.holder}))
+                return self.fail(.Unsafe, null, "a link of the destination, {s}, would lead outside it through a link of the archive", .{path});
+        }
     }
 
     fn checkLink(self: *Run, link: []const u8, entry: []const u8) Error!void {
+        const both = [_]posix.fd_t{ self.stage, self.holder };
+        if (try self.leadsOutside(link, entry, both[0..if (self.target == .existing) 2 else 1]))
+            return self.fail(.Unsafe, entry, "symbolic link target escapes the extraction root through another link", .{});
+    }
+
+    /// Follows link, looking for each part in roots, the first that has it first.
+    fn leadsOutside(self: *Run, link: []const u8, entry: []const u8, roots: []const posix.fd_t) Error!bool {
         var pending: std.ArrayList([]const u8) = .empty;
         try self.pushParts(&pending, link);
         var reached: std.ArrayList([]const u8) = .empty;
@@ -651,22 +681,19 @@ const Run = struct {
             if (part.len == 0 or std.mem.eql(u8, part, ".")) continue;
             if (std.mem.eql(u8, part, "..")) {
                 // After a name that is not there, or not a directory, this counts against the text, as in XSH.
-                if (reached.pop() == null) return self.escapesThroughLink(entry);
+                if (reached.pop() == null) return true;
                 continue;
             }
             try reached.append(self.state(), part);
-            switch (try self.publishedNode(try joinPath(self.state(), reached.items), entry)) {
-                .other => {},
-                .link => |target| {
-                    // Only a link that was in the destination can be absolute.
-                    if (target.len != 0 and target[0] == '/') return self.escapesThroughLink(entry);
-                    followed += 1;
-                    if (followed > max_followed_links) return;
-                    _ = reached.pop();
-                    try self.pushParts(&pending, target);
-                },
-            }
+            const target = try self.linkAt(roots, try joinPath(self.state(), reached.items), entry) orelse continue;
+            // Only a link that was in the destination can be absolute.
+            if (target.len != 0 and target[0] == '/') return true;
+            followed += 1;
+            if (followed > max_followed_links) return false;
+            _ = reached.pop();
+            try self.pushParts(&pending, target);
         }
+        return false;
     }
 
     /// Pushes a path's parts so that the first one is popped first.
@@ -675,21 +702,11 @@ const Run = struct {
         while (it.next()) |part| try pending.append(self.state(), part);
     }
 
-    fn escapesThroughLink(self: *Run, entry: []const u8) Error {
-        return self.fail(.Unsafe, entry, "symbolic link target escapes the extraction root through another link", .{});
-    }
-
-    const Node = union(enum) { link: []const u8, other };
-
-    /// What path will be once the stage is merged into the destination.
-    fn publishedNode(self: *Run, path: []const u8, entry: []const u8) Error!Node {
-        const roots = [_]posix.fd_t{ self.stage, self.holder };
-        for (roots[0..if (self.target == .existing) 2 else 1]) |root| {
+    /// The target of the link at path, if the first root that has the path holds a link there.
+    fn linkAt(self: *Run, roots: []const posix.fd_t, path: []const u8, entry: []const u8) Error!?[]const u8 {
+        for (roots) |root| {
             switch (try self.metadataPath(root, path)) {
-                .stat => |stat| return switch (stat.mode & posix.S.IFMT) {
-                    posix.S.IFLNK => .{ .link = try self.readLink(root, path, entry) },
-                    else => .other,
-                },
+                .stat => |stat| return if (stat.mode & posix.S.IFMT == posix.S.IFLNK) try self.readLink(root, path, entry) else null,
                 .errno => |code| switch (code) {
                     // The destination can have a link where the stage has a directory.
                     .NOENT, .NOTDIR, .NAMETOOLONG, .LOOP => {},
@@ -697,7 +714,7 @@ const Run = struct {
                 },
             }
         }
-        return .other;
+        return null;
     }
 
     fn readLink(self: *Run, root: posix.fd_t, path: []const u8, entry: []const u8) Error![]const u8 {
@@ -849,7 +866,7 @@ const Run = struct {
         }
     }
 
-    const Child = struct { name: []const u8, directory: bool };
+    const Child = struct { name: []const u8, directory: bool, link: bool };
 
     fn children(self: *Run, base: posix.fd_t, path: []const u8) Error![]Child {
         const at = try self.atPath(base, path);
@@ -866,11 +883,15 @@ const Run = struct {
         while (c.readdir(dir)) |entry| {
             const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&entry.name)), 0);
             if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
-            const kind_directory = if (entry.type == c.DT.UNKNOWN) switch (lstat(fd, try self.state().dupeSentinel(u8, name, 0))) {
-                .stat => |stat| stat.mode & posix.S.IFMT == posix.S.IFDIR,
+            var child: Child = .{ .name = try self.state().dupe(u8, name), .directory = entry.type == c.DT.DIR, .link = entry.type == c.DT.LNK };
+            if (entry.type == c.DT.UNKNOWN) switch (lstat(fd, try self.state().dupeSentinel(u8, name, 0))) {
+                .stat => |stat| {
+                    child.directory = stat.mode & posix.S.IFMT == posix.S.IFDIR;
+                    child.link = stat.mode & posix.S.IFMT == posix.S.IFLNK;
+                },
                 .errno => |code| return self.failOs(.Io, code, null, null),
-            } else entry.type == c.DT.DIR;
-            try list.append(self.state(), .{ .name = try self.state().dupe(u8, name), .directory = kind_directory });
+            };
+            try list.append(self.state(), child);
         }
         return list.items;
     }
@@ -1290,9 +1311,6 @@ test "archive extract resolves a link target through the other links" {
         &.{ .{ "t", '2', "s/../outside", "" }, .{ "s", '2', ".", "" } },
         &.{ .{ "d/up", '2', "..", "" }, .{ "t", '2', "d/up/..", "" } },
         &.{ .{ "d/up", '2', "../d/../d/t/..", "" }, .{ "d/t", '2', "..", "" } },
-        // Another archive could put the link s there later.
-        &.{.{ "t", '2', "s/..", "" }},
-        &.{ .{ "t", '2', "s/..", "" }, .{ "s", '0', "", "1" } },
     };
     for (refused) |members| {
         try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, "out", .Refuse, members)).?);
@@ -1307,6 +1325,9 @@ test "archive extract resolves a link target through the other links" {
         .{ "dangling", '2', "no/such/entry", "" },
         .{ "loop-a", '2', "loop-b", "" },
         .{ "loop-b", '2', "loop-a", "" },
+        // A name that is not there or no directory counts against the text.
+        .{ "missing", '2', "none/../d/data", "" },
+        .{ "through-file", '2', "d/data/../data", "" },
     }));
     try testing.expectEqual(@as(u64, 1), host_stat.at(tmp.dir.handle, "ordinary/d/file", true).stat.size);
 }
@@ -1347,6 +1368,14 @@ test "archive extract resolves a link target through links already in the destin
     }));
     for ([_][*:0]const u8{ "kept/a", "kept/b", "kept/bin/c", "kept/d" }) |path| try testing.expectEqual(@as(u64, 1), host_stat.at(tmp.dir.handle, path, true).stat.size);
 
+    // Another archive cannot turn a link outside by adding the name it goes through.
+    try testing.expectEqual(null, try testLinks(&tmp, "later", .Refuse, &.{ .{ "t", '2', "s/..", "" }, .{ "d/u", '2', "v/../../w", "" } }));
+    for ([_][2][]const u8{ .{ "s", "." }, .{ "d/v", "../." } }) |added| {
+        try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, "later", .Refuse, &.{.{ added[0], '2', added[1], "" }})).?);
+        try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, if (added[0].len == 1) "later/s" else "later/d/v").errno);
+    }
+    try testing.expectEqual(null, try testLinks(&tmp, "later", .Refuse, &.{.{ "s", '2', "d", "" }}));
+
     // A staged directory takes the place of a link, so nothing goes through it.
     try tmp.dir.createDirPath(testing.io, "own");
     try tmp.dir.symLink(testing.io, "../outside", "own/s", .{});
@@ -1366,7 +1395,6 @@ test "archive extract stages under a name that no archive can hold a link throug
         const inside = try std.fmt.bufPrint(&storage[2], "{s}/below", .{name});
         const dest = try std.fmt.bufPrint(&storage[3], "{d}", .{number});
         try tmp.dir.createDirPath(testing.io, dest);
-        try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, dest, .Refuse, &.{.{ "t", '2', climb, "" }})).?);
 
         // A member of that name is an ordinary directory, and it stays.
         try testing.expectEqual(null, try testLinks(&tmp, dest, .Refuse, &.{ .{ inside, '0', "", "1" }, .{ "t", '2', climb, "" } }));
