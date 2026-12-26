@@ -30,7 +30,9 @@ pinned compiler into `.work/toolchain/`. It passes the selected compiler's
 ./zig build bench -Dmodule=fastmem
 ./zig build bench -Dmodule=process -Doptimize=ReleaseFast
 ./zig build fuzz -Dmodule=http
+./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe -Dfuzz-runs=10K
 ./zig build fuzz -Dmodule=fuzz
+./zig build test-fuzz-lane
 ./zig build graph
 ./zig build export
 ./zig build export-check
@@ -838,15 +840,48 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
 | Lane | Command | Requested mutation budget | Result on macOS arm64 |
 | --- | --- | --- | --- |
 | Corpus replay | `./zig build fuzz -Dmodule=http --summary all` | None | 600 tests passed |
-| Mutation | `./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe --fuzz=10K --summary all` | 10,000 iterations | Corpus passed. Mutation found an HTTP/3 frame model mismatch (expected 54, found 42). The build summary still printed success. |
+| Mutation, before the lane below | `./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe --fuzz=10K --summary all` | 10,000 iterations | Corpus passed. Mutation found an HTTP/3 frame model mismatch (expected 54, found 42). The build summary still printed success. |
 
 The mutation failure was the frame model, not the parser: `parse` permits
 bytes after one frame and the model required the frame to end the input. The
 model now accepts trailing input, and unit tests pin trailing bytes after DATA
-and after an extension frame. The pinned compiler can still report a successful
-build after a mutation failure (laputa-systems/zig-build#13): inspect the
-mutation output for failures as well as the exit status until its fuzz runner
-is fixed.
+and after an extension frame.
+
+## Mutation fuzzing
+
+`./zig build fuzz -Dmodule=<package>` runs the package's tests over their seed
+inputs. Add `-Dfuzz-runs=N` to mutate each fuzz target for N inputs too:
+
+```sh
+./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe -Dfuzz-runs=10K
+```
+
+The lane (`build/fuzz_lane.zig`) runs each target in its own process and exits
+nonzero when one returns an error, crashes, finishes no input for 60 seconds,
+cannot start, or ends before it has run N inputs. It goes on to the remaining
+targets, names each failed one, and ends with how many targets passed and how
+many inputs ran. A failing input is saved to
+`.work/fuzz/<package>/<target>-<digest>`; its bytes are what the target's
+`.corpus` takes, so a regression test can embed the file as it is. Keep that
+file: Zig's fuzzer does not repeat a run exactly, even with the same seed.
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `-Dfuzz-runs=N` | Inputs per target, with an optional K, M or G | seeds only |
+| `-Dfuzz-seed=N` | Seed of the mutations | 0 |
+| `-Dfuzz-target=TEXT` | Only the tests and targets whose name contains TEXT | all |
+| `-Dfuzz-hang-seconds=N` | Longest wait for one input to finish | 60 |
+
+Do not use the compiler's own `--fuzz=N`. In the pinned Zig 0.17.1 it exits 0
+after a target fails, because the build runner counts results before it fuzzes
+(ziglang/zig#37167, laputa-systems/zig-build#13). It also waits forever for a
+hung target. The `fuzz` step gives it no tests to mutate, so there it stops with
+`no fuzz tests found` and exit status 1. Other steps, and package `build.zig`
+files run on their own, still have the defect.
+
+`./zig build test-fuzz-lane` runs the lane over targets that fail, crash, hang
+or never start on purpose (`tests/fuzz_lane.zig`) and requires each to be
+reported. `test-component` includes it. `tools/fuzz` keeps its own lane, below.
 
 ## XSH behavior oracle
 

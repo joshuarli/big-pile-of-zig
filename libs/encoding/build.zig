@@ -170,6 +170,23 @@ pub fn build(b: *std.Build) !void {
     });
     b.step("fuzz", "Build the fuzz driver").dependOn(&b.addInstallArtifact(fuzz, .{}).step);
 
+    // The same properties on Zig's coverage-guided fuzzer. It needs the
+    // default test runner, which speaks the fuzzing protocol.
+    const zig_fuzz = b.addTest(.{
+        .name = "fuzz-zig",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("test/fuzz/zig_fuzz.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "encoding", .module = mod },
+                .{ .name = "props", .module = props },
+                .{ .name = "adapters", .module = adapters },
+            },
+        }),
+    });
+    b.step("fuzz-zig", "Run the codec properties on Zig's fuzzer").dependOn(&b.addRunArtifact(zig_fuzz).step);
+
     // The encoding_rs differential (test/oracle/), for `just oracle`; the
     // Rust side is built by cargo.
     const oracle = b.addExecutable(.{

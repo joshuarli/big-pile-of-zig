@@ -300,6 +300,7 @@ pub fn build(b: *Build) !void {
     const run_compress_tests = b.addRunArtifact(compress_tests);
     run_compress_tests.has_side_effects = true; // always run tests, don't cache
     test_step.dependOn(&run_compress_tests.step);
+    b.step("fuzz", "Run the unit tests that hold the fuzz targets").dependOn(&run_compress_tests.step);
 
     // The guide's examples (docs/examples) are real programs against the
     // public module, tested with everything else: a guide page cannot show

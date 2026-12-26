@@ -26,6 +26,7 @@ pub fn addNativeSteps(b: *Build, opts: struct {
     run_tests.has_side_effects = true;
     const test_step = b.step("test", "Run tests with the pure-Zig native backend");
     test_step.dependOn(&run_tests.step);
+    b.step("fuzz", "Run the native tests that hold the fuzz targets").dependOn(&run_tests.step);
 
     if (!opts.fuzz and opts.testingx != null) {
         const core_tests = b.addTest(.{
