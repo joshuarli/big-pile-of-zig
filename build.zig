@@ -543,6 +543,9 @@ fn addPackageFuzz(
     options: FuzzOptions,
 ) *std.Build.Step {
     const run = addFuzzRun(b, lane, name, options);
+    // The Linux record check wants a "run test" step below every test lane, and
+    // the driver fails when it finds no test to run.
+    run.setName(b.fmt("run test {s} fuzz targets", .{name}));
     run.has_side_effects = true;
     var found = false;
     for (package_step.dependencies.items) |dependency| {
