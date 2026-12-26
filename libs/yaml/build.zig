@@ -12,10 +12,11 @@ pub fn build(b: *std.Build) !void {
 
     const test_step = b.step("test", "Run the yaml unit, spec, security and suite tests");
 
-    addTest(b, test_step, .{
+    const unit = addTest(b, test_step, .{
         .root_module = mod,
         .use_llvm = true,
     });
+    b.step("fuzz", "Run the unit tests that hold the fuzz targets").dependOn(unit);
 
     for ([_][]const u8{ "examples/all.zig", "test/main.zig", "test/spec.zig", "test/security/security_test.zig", "test/xsh_contract.zig", "test/xsh_policy.zig" }) |root_file| {
         const test_mod = b.createModule(.{
@@ -24,7 +25,7 @@ pub fn build(b: *std.Build) !void {
             .optimize = optimize,
             .imports = &.{.{ .name = "yaml", .module = mod }},
         });
-        addTest(b, test_step, .{ .root_module = test_mod, .use_llvm = true });
+        _ = addTest(b, test_step, .{ .root_module = test_mod, .use_llvm = true });
     }
 
     const suite_mod = b.createModule(.{
@@ -68,8 +69,9 @@ pub fn build(b: *std.Build) !void {
     suite.dependOn(&suite_run.step);
 }
 
-fn addTest(b: *std.Build, step: *std.Build.Step, options: std.Build.TestOptions) void {
+fn addTest(b: *std.Build, step: *std.Build.Step, options: std.Build.TestOptions) *std.Build.Step {
     const run = b.addRunArtifact(b.addTest(options));
     run.setCwd(b.path("."));
     step.dependOn(&run.step);
+    return &run.step;
 }

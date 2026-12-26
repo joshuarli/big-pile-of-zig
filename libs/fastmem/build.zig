@@ -407,6 +407,7 @@ pub fn build(b: *Build) !void {
 
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&run_mod_tests.step);
+    b.step("fuzz", "Run the unit tests that hold the fuzz targets").dependOn(&run_mod_tests.step);
 
     // The C measurement and correctness binaries read the Linux link map and
     // ELF signal details. They stay in the Linux lane; the pure-Zig module
