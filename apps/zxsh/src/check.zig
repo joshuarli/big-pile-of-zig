@@ -7973,7 +7973,7 @@ const Checker = struct {
             const branch = tail.kind.@"if";
             const other = branch.otherwise orelse return false;
             if (other != .block) return false;
-            return (literalBlockTail(branch.then) and literalBlockTail(other.block)) or
+            return ((literalBlockTail(branch.then) or nameTail(branch.then)) and (literalBlockTail(other.block) or nameTail(other.block))) or
                 (endsInValue(branch.then) and endsInValue(other.block) and
                     (try self.hasNominalErrorTail(branch.then) or try self.hasNominalErrorTail(other.block) or
                         self.blockTailCompletes(info, branch.then) or self.blockTailCompletes(info, other.block)));
@@ -33631,6 +33631,12 @@ fn scopeAtTail(stmt: *const ast.Stmt) ?*const ast.Stmt {
         },
         else => null,
     };
+}
+
+fn nameTail(block: *const ast.Block) bool {
+    if (block.stmts.len == 0) return false;
+    const tail = block.stmts[block.stmts.len - 1];
+    return tail.kind == .expr and unparen(tail.kind.expr).kind == .name;
 }
 
 pub fn endsInValue(block: *const ast.Block) bool {
