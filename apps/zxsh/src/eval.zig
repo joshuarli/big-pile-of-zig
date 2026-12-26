@@ -859,6 +859,15 @@ const Relay = struct {
         }
     }
 
+    /// After `SIGKILL`, waits until the group is empty. A process that the
+    /// kernel cannot end yet keeps nobody waiting for longer than XSH does.
+    fn awaitGroupEnd(io: std.Io, status: *process.Status) void {
+        const limit: std.Io.Clock.Timestamp = std.Io.Clock.Timestamp.now(io, .awake).addDuration(.{ .raw = .fromSeconds(5), .clock = .awake });
+        while (groupLives(io, status.pgid.?) and std.Io.Clock.Timestamp.untilNow(limit, io).raw.nanoseconds < 0) {
+            std.Io.sleep(io, .fromMilliseconds(5), .awake) catch return;
+        }
+    }
+
     /// XSH asks this for a captured command, so there an orphan that has ended
     /// counts until init reaps it, and a `within` around the command can expire.
     fn groupExists(pgid: std.posix.pid_t) bool {
@@ -1049,6 +1058,8 @@ const ProcessHandle = struct {
     command: []const u8 = "",
     argv: []const []const u8 = &.{},
     detached: bool = false,
+    /// Whether the child was started as the leader of its own process group.
+    leads: bool = false,
     /// A copy that crossed a multi-worker par-map stage: it names the child
     /// but cannot act on it.
     foreign: bool = false,
@@ -5088,7 +5099,7 @@ const Machine = struct {
                     .id = handle.id, .pid = handle.pid, .child = null, .clock = null,
                     .group = .{ .pid = handle.pid, .group = false, .next = null },
                     .relay = .{ .io = self.host.io }, .deadline = null, .foreign = true,
-                    .command = description.command, .argv = description.argv, .detached = handle.detached,
+                    .command = description.command, .argv = description.argv, .detached = handle.detached, .leads = handle.leads,
                 };
                 break :blk .{ .process_handle = copy };
             },
@@ -29956,6 +29967,7 @@ const Machine = struct {
             .relay = .{ .io = io }, .deadline = timeoutDeadline(io, policy.timeout),
             .accept = policy.accept, .observation = policy.observation,
             .command = description.command, .argv = description.argv, .detached = policy.detached,
+            .leads = child.status.pgid == child.status.pid,
         };
         keep_description = true;
         if (policy.accept) |accept| _ = share(.{ .str = accept.target });
@@ -30083,10 +30095,14 @@ const Machine = struct {
         }
         if (finished == null) {
             _ = child.killGroup(io) catch null;
+            if (child.status.pgid != null and handle.relay.signal == 0) Relay.awaitGroupEnd(io, child.status);
             return;
         }
+        if (child.status.pgid == null) return;
         // Background jobs may ignore SIGINT even after their group leader exits.
-        if (child.status.pgid != null and (handle.relay.signal != 0 or self.shutdown_handled)) child.status.sendGroupKill();
+        if (handle.relay.signal != 0 or self.shutdown_handled) return child.status.sendGroupKill();
+        Relay.endGroup(io, child.status, grace.deadline, false);
+        Relay.awaitGroupEnd(io, child.status);
     }
 
     /// Ends ownership of a handle nothing refers to any more.
@@ -30481,6 +30497,10 @@ const Machine = struct {
                 self.store(&s[inst.a], .{ .list = list });
             },
             .detached => self.store(&s[inst.a], .{ .boolean = s[args[0]].process_handle.detached }),
+            .group_id => {
+                const handle = s[args[0]].process_handle;
+                self.store(&s[inst.a], if (handle.leads) .{ .int = handle.pid } else .none);
+            },
             .cancel => {
                 const handle = s[args[0]].process_handle;
                 if (handle.foreign) {

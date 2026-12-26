@@ -661,7 +661,7 @@ pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes
 /// comprehension also one whose pull failed, a pipeline stage any.
 pub const StreamReader = enum(u32) { loop, delegate, collect, comprehension, stage };
 
-pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, wait, wait_any, wait_ready, command, argv, detached };
+pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, wait, wait_any, wait_ready, command, argv, detached, group_id };
 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;

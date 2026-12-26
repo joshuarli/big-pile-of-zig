@@ -278,6 +278,7 @@ pub const Builtin = enum {
     process_handle_command,
     process_handle_argv,
     process_handle_detached,
+    process_handle_group_id,
     process_handle_cancel,
     process_kill,
     process_kill_group,
@@ -12991,7 +12992,6 @@ const Checker = struct {
                     if (!denied) try self.unsupported(dup.span, "this descriptor source");
                 }
             }
-            for (cmd.redirects) |redirect| {
             if (stdinRedirects(cmd.redirects) > 1) {
                 for (cmd.redirects) |redirect| if (redirect.stream == .stdin) try self.checkRunWord(redirect.target, .input);
                 for (cmd.redirects) |redirect| {
@@ -13004,6 +13004,7 @@ const Checker = struct {
                 try self.unsupported(span, "redirections and pipelines");
                 return;
             }
+            for (cmd.redirects) |redirect| {
                 if (propagation == .status) try self.checkRunFailure(redirect.span, "a status form's redirection requires the `error` effect", null);
                 const kind: RunWord = if (propagation == .pipeline_statement)
                     .pipeline_output
@@ -21898,6 +21899,11 @@ const Checker = struct {
         if (std.mem.eql(u8, name, "detached")) {
             self.facts.builtins[id] = .process_handle_detached;
             return .bool;
+        }
+        if (std.mem.eql(u8, name, "group_id")) {
+            self.facts.builtins[id] = .process_handle_group_id;
+            const group = try self.facts.table.optional(self.arena, .int);
+            return group;
         }
         return null;
     }
@@ -33711,18 +33717,18 @@ fn propagatingRunStatement(stmt: *const ast.Stmt) bool {
     };
 }
 
-fn statusRunCanFail(command: ast.Command) bool {
-    return command.accept != null or command.timeout != null or command.redirects.len != 0 or command.duplication != null;
-}
-
-fn propagatingRunValue(expression: *const ast.Expr) bool {
-    return switch (expression.kind) {
 fn stdinRedirects(redirects: []const ast.Redirect) usize {
     var count: usize = 0;
     for (redirects) |redirect| count += @intFromBool(redirect.stream == .stdin);
     return count;
 }
 
+fn statusRunCanFail(command: ast.Command) bool {
+    return command.accept != null or command.timeout != null or command.redirects.len != 0 or command.duplication != null;
+}
+
+fn propagatingRunValue(expression: *const ast.Expr) bool {
+    return switch (expression.kind) {
         .run_capture => |run_form| run_form.form != .status and !run_form.captured,
         .@"try" => |inner| unparen(inner).kind == .run_capture and !unparen(inner).kind.run_capture.captured,
         else => false,
