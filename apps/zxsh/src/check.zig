@@ -16468,6 +16468,9 @@ const Checker = struct {
                 if (otherwise == .poison) return then;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
                 if (try self.joinOptionalRecord(then, otherwise, e.span)) |ty| return ty;
+                if (result_expected) |ty| if (view.isOptional(ty) and view.present(ty).isScalar() and
+                    (then == .null and self.facts.table.assignable(otherwise, view.present(ty)) or
+                        otherwise == .null and self.facts.table.assignable(then, view.present(ty)))) return ty;
                 if (then == .null and otherwise != .any and !self.facts.table.isOpen(otherwise)) return self.facts.table.optional(self.arena, otherwise);
                 if (otherwise == .null and then != .any and !self.facts.table.isOpen(then)) return self.facts.table.optional(self.arena, then);
                 if (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise)) {
