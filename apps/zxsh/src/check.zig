@@ -12601,7 +12601,9 @@ const Checker = struct {
         const operand = unparen(value);
         if (operand.kind != .@"try" or !self.facts.plain_propagations.contains(operand.id)) return false;
         const inner = operand.kind.@"try";
-        if (inner.kind != .method or (!infallibleMethod(inner.kind.method) and !std.mem.eql(u8, inner.kind.method.name, "collect"))) return false;
+        if (inner.kind != .method) return false;
+        const regex = self.facts.types[inner.kind.method.receiver.id] == .regex;
+        if (!regex and !infallibleMethod(inner.kind.method) and !std.mem.eql(u8, inner.kind.method.name, "collect")) return false;
         const context = if (self.isResultType(want)) want else try self.facts.table.result(self.arena, want);
         try self.mismatch(inner.span, context, self.facts.types[inner.id]);
         return true;
@@ -20454,7 +20456,7 @@ const Checker = struct {
                 return .bool;
             }
         }
-        if (receiver == .regex and !propagated) {
+        if (receiver == .regex) {
             if (std.mem.eql(u8, m.name, "find")) return self.checkHostCall(e, .regex_find, m.args, m.named);
             const captures = std.mem.eql(u8, m.name, "captures");
             if (!captures and !std.mem.eql(u8, m.name, "matches")) {
@@ -24156,7 +24158,7 @@ const Checker = struct {
             self.facts.range_collections.contains(inner.id) or infallibleMethod(inner.kind.method)) return true;
         if (self.facts.host_calls.get(inner.id)) |call| return !call.signature().fallible;
         return switch (self.facts.builtins[inner.id]) {
-            .status_exited, .status_signaled, .status_exited_with, .int_float, .time_millis => true,
+            .status_exited, .status_signaled, .status_exited_with, .int_float, .time_millis, .regex_matches, .regex_captures => true,
             else => false,
         };
     }
