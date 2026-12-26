@@ -2319,9 +2319,14 @@ test "the input may be split anywhere" {
 }
 
 test "a NUL in a table leaves no text node" {
-    var doc = try parseFragment(testing.allocator, "\x00<tr>", .init(.html, "table"), .{});
+    var doc = try parse(testing.allocator, "<table>\x00<tr>", .{});
     defer doc.deinit();
-    var children = doc.children(.root);
-    try testing.expectEqualStrings("tbody", doc.element(children.next().?).?.name);
-    try testing.expectEqual(null, children.next());
+    var node: Node.Index = .root;
+    for ([_][]const u8{ "html", "body", "table", "tbody", "tr" }) |name| {
+        var children = doc.children(node);
+        if (std.mem.eql(u8, name, "body")) try testing.expectEqualStrings("head", doc.element(children.next().?).?.name);
+        node = children.next().?;
+        try testing.expectEqualStrings(name, (doc.element(node) orelse return error.TextNode).name);
+        try testing.expectEqual(null, children.next());
+    }
 }
