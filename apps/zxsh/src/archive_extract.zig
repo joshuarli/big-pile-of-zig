@@ -640,7 +640,6 @@ const Run = struct {
             try self.checkpoint();
             try self.checkLink(link, entry);
         }
-        if (self.target == .existing and self.links.count() != 0) try self.checkKeptLinks("", 0);
     }
 
     /// Refuses a staged link that would turn a link of the destination outside.
@@ -851,6 +850,7 @@ const Run = struct {
             },
             .existing => {
                 if (self.request.collision == .Refuse) try self.checkConflicts("", 0);
+                if (self.request.links == .Contained and self.links.count() != 0) try self.checkKeptLinks("", 0);
                 var published: u64 = 0;
                 self.merge("", &published, 0) catch |err| {
                     if (err == error.Failed and published > 0)
@@ -869,9 +869,12 @@ const Run = struct {
     const Child = struct { name: []const u8, directory: bool, link: bool };
 
     fn children(self: *Run, base: posix.fd_t, path: []const u8) Error![]Child {
-        const at = try self.atPath(base, path);
-        defer at.close();
-        const fd = openRetry(at.dir, at.leaf, .{ .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true });
+        const flags: c.O = .{ .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true };
+        const fd = if (path.len == 0) openRetry(base, ".", flags) else blk: {
+            const at = try self.atPath(base, path);
+            defer at.close();
+            break :blk openRetry(at.dir, at.leaf, flags);
+        };
         if (fd < 0) return self.failOs(.Io, posix.errno(fd), null, null);
         const dir = c.fdopendir(fd) orelse {
             const code = posix.errno(@as(c_int, -1));
