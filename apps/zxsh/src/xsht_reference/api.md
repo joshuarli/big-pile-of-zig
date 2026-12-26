@@ -1,7 +1,7 @@
 # XSH API reference
 
 The registry and standalone guides come from Linux xsht at the compatibility
-target `6aa5a740ab1fb218bad6ec161c96edbfda9d99c8`. Use the reference binary
+target `b29303014216eda9e3ec3625f37d1b89d9003c34`. Use the reference binary
 from the inventory procedure in `docs/commands.md` as `$xsht`. From this
 directory, regenerate the files together.
 
@@ -15,7 +15,7 @@ directory, regenerate the files together.
   error:ProcessError error:NetError error:AssertionError error:CodecError \
   error:ArchiveError error:SshError error:SqliteError |
   jaq -sc '[.[].matches[]] | sort_by(.id)[]' > api.jsonl
-jaq -s -e 'length == 1095 and (unique | length == 1095)' api.jsonl
+jaq -s -e 'length == 1171 and (unique | length == 1171)' api.jsonl
 ```
 
 Each searchable ID contains a dot. The 1,075 matches for `search:.` cover
