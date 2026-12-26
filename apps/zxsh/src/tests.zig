@@ -13000,6 +13000,50 @@ test "chained map updates of a variable are one instruction, which nothing can s
     }
 }
 
+test "a member goes on after comment lines and blank lines" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\let start: Map[Str] = {a: "b"}
+        \\let chained = start
+        \\  .set("c", "")  # at the end of a line
+        \\  # a note
+        \\  .set("d", "")
+        \\
+        \\  # one more
+        \\  # and another
+        \\
+        \\  .set("f", "")
+        \\print ${chained.len()}
+        \\proc size(m: Map[Str]) -> Int {
+        \\  let n = match m.len() {
+        \\    1 => m
+        \\      # still the first arm
+        \\      .set("c", "")
+        \\      .len()
+        \\    # the second
+        \\    else => 0
+        \\  }
+        \\  n
+        \\}
+        \\print ${size(start)} ${size(chained)}
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("4\n2 0\n", ran.stdout);
+    // The next arm is not a member of the one before, whatever stands between them.
+    try expectFirstCode(state.allocator(),
+        \\error E = A() | B()
+        \\proc f(e: E) -> Int {
+        \\  match e {
+        \\    E.A() => 1
+        \\    # the other
+        \\    .B() => 2
+        \\  }
+        \\}
+    , "parse.inferred-variant-arm");
+}
+
 test "chained map updates change only the chain's own map" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

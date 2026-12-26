@@ -154,6 +154,8 @@ const Parser = struct {
     next_id: u32 = 0,
     parsing_cli_default: bool = false,
     run_capture_head: ?Span = null,
+    /// Where the expression begins that is now read as a word of a command.
+    command_word: ?u32 = null,
     run_stream_form: bool = false,
     atomic_binding_at: ?u32 = null,
     spawn_command: bool = false,
@@ -5287,14 +5289,20 @@ const Parser = struct {
         const saved_lex = self.lex;
         const saved_tok = self.tok;
         const saved_depth = self.bracket_depth;
+        const saved_word = self.command_word;
         defer {
             self.lex = saved_lex;
             self.tok = saved_tok;
             self.bracket_depth = saved_depth;
+            self.command_word = saved_word;
         }
         self.lex = .init(self.source.text, start, limit);
         self.bracket_depth = 0;
         self.advance();
+        self.command_word = switch (mode) {
+            .prefix, .prefix_before_try, .command_argument, .command_word => self.tok.span.start,
+            .splice_group, .unary_prefix, .full, .format => null,
+        };
         if (mode == .format) self.skipNewlines();
         const e = switch (mode) {
             .prefix => try self.parsePostfix(),
@@ -6876,17 +6884,26 @@ const Parser = struct {
         };
     }
 
+    /// Whether no `.name` on a later line belongs to `e`: a command ends with its
+    /// line, and a name that begins a statement is one.
+    fn endsWithLine(self: *const Parser, e: *const ast.Expr) bool {
+        if (self.command_word == e.span.start) return true;
+        const inner = if (e.kind == .@"try") e.kind.@"try" else e;
+        return inner.kind == .run_capture or (e.kind == .name and self.statement_head == e.span.start);
+    }
+
     fn parsePostfixOn(self: *Parser, primary: *ast.Expr, postfix: Postfix) Error!*ast.Expr {
         var e = primary;
         while (true) {
-            if (self.tok.tag == .newline) {
+            if (self.tok.tag == .newline and !self.endsWithLine(e)) {
+                // Blank lines and comment lines may stand before the member.
                 var probe = self.lex;
-                const dot = probe.next();
+                const dot = pastLines(&probe);
                 if (dot.tag == .dot) {
                     const name = probe.next();
                     if (name.tag == .ident and name.span.start == dot.span.end) {
                         if (self.startsMatchArmOnNextLine(probe)) return e;
-                        self.advance();
+                        self.skipNewlines();
                     }
                 }
             }
