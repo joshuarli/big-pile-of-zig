@@ -105,6 +105,9 @@ extern "c" fn log(f64) f64;
 extern "c" fn sin(f64) f64;
 extern "c" fn cos(f64) f64;
 extern "c" fn tan(f64) f64;
+extern "c" fn asin(f64) f64;
+extern "c" fn acos(f64) f64;
+extern "c" fn atan(f64) f64;
 
 const SystemMathUnary = *const fn (f64) callconv(.c) f64;
 
@@ -12588,6 +12591,95 @@ const Machine = struct {
         return self.successValue(.{ .float = value });
     }
 
+    fn packFloat(self: *Machine, args: HostOperands, span: u32) Error!Slot {
+        const kind = "bytes-pack-float";
+        const Format = enum { binary16, bfloat16, binary32, binary64 };
+        const format = std.meta.stringToEnum(Format, args.get(1).?.str.bytes) orelse
+            return self.failureValue("format must be binary16, bfloat16, binary32, or binary64", kind, span);
+        const endian = std.meta.stringToEnum(std.builtin.Endian, args.get(2).?.str.bytes) orelse
+            return self.failureValue("endian must be little or big", kind, span);
+        const value = args.get(0).?.float;
+        const nan = std.math.isNan(value);
+        return switch (format) {
+            .binary16 => self.packBits(narrowFloat(value, 10), 2, endian),
+            .bfloat16 => self.packBits(narrowFloat(value, 7), 2, endian),
+            .binary32 => self.packBits(if (nan) 0x7fc0_0000 else @as(u32, @bitCast(@as(f32, @floatCast(value)))), 4, endian),
+            .binary64 => self.packBits(if (nan) 0x7ff8_0000_0000_0000 else @bitCast(value), 8, endian),
+        };
+    }
+
+    /// The 16-bit float with `fraction_bits` nearest to `value`, ties to even. It rounds once, from
+    /// binary64: through binary32, a value just beside a midpoint would land on the midpoint.
+    fn narrowFloat(value: f64, comptime fraction_bits: u6) u64 {
+        const bits: u64 = @bitCast(value);
+        const sign = (bits >> 48) & 0x8000;
+        const infinity = (@as(u64, 0x7fff) >> fraction_bits) << fraction_bits;
+        if (std.math.isNan(value)) return infinity | (1 << (fraction_bits - 1));
+        const bias = (1 << (14 - fraction_bits)) - 1;
+        const exponent = ((bits >> 52) & 0x7ff) + bias;
+        if (exponent > 1023 + 2 * bias) return sign | infinity;
+        if (exponent + fraction_bits < 1023) return sign;
+        const significand = (bits & ((1 << 52) - 1)) | (1 << 52);
+        const shift: u6 = @intCast(52 - @as(u64, fraction_bits) + (1024 -| exponent));
+        const retained = significand >> shift;
+        const remainder = significand & ((@as(u64, 1) << shift) - 1);
+        const halfway = @as(u64, 1) << (shift - 1);
+        const up = remainder > halfway or (remainder == halfway and retained & 1 != 0);
+        return sign | (((exponent -| 1024) << fraction_bits) + retained + @intFromBool(up));
+    }
+
+    fn packBits(self: *Machine, bits: u64, width: usize, endian: std.builtin.Endian) Error!Slot {
+        var raw: [8]u8 = undefined;
+        std.mem.writeInt(u64, &raw, bits, endian);
+        return self.hostBytes(if (endian == .little) raw[0..width] else raw[8 - width ..]);
+    }
+
+    fn packSigned(self: *Machine, args: HostOperands, span: u32) Error!Slot {
+        const kind = "bytes-pack";
+        const width = switch (try self.intWidth(args.int(1), kind, span)) {
+            .width => |width| width,
+            .failure => |failure| return failure,
+        };
+        const endian = std.meta.stringToEnum(std.builtin.Endian, args.get(2).?.str.bytes) orelse
+            return self.failureValue("endian must be little or big", kind, span);
+        const value = args.int(0);
+        const shift: u6 = @intCast((8 - width) * 8);
+        if (value < @as(i64, std.math.minInt(i64)) >> shift or value > @as(i64, std.math.maxInt(i64)) >> shift)
+            return self.failureValue("signed value does not fit in requested width", kind, span);
+        return self.packBits(@bitCast(value), width, endian);
+    }
+
+    fn unpackSigned(self: *Machine, args: HostOperands, span: u32) Error!Slot {
+        const endian = std.meta.stringToEnum(std.builtin.Endian, args.get(3).?.str.bytes) orelse
+            return self.failureValue("endian must be little or big", "bytes-unpack", span);
+        const width = args.int(2);
+        const unpacked = try self.unpackInt(args.get(0).?.bytes.bytes, args.int(1), width, endian, span);
+        if (unpacked != .result_ok) return unpacked;
+        defer self.release(unpacked);
+        const shift: u6 = @intCast((8 - width) * 8);
+        return self.successValue(.{ .int = (unpacked.result_ok.?.value.int << shift) >> shift });
+    }
+
+    fn pbkdf2(self: *Machine, args: HostOperands, span: u32) Error!Slot {
+        const kind = "crypto-pbkdf2-range";
+        // The most HMAC rounds one key derivation runs, a few seconds of work.
+        const max_rounds = 10_000_000;
+        const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
+        const rounds = std.math.cast(u32, args.int(2)) orelse 0;
+        if (rounds == 0) return self.failureValue(std.fmt.comptimePrint("iterations must be between 1 and {d}", .{max_rounds}), kind, span);
+        const length = std.math.cast(usize, args.int(3)) orelse 0;
+        if (length == 0) return self.failureValue("length must be positive", kind, span);
+        const total = @as(u64, rounds) *| (std.math.divCeil(u64, length, Hmac.mac_length) catch unreachable);
+        if (total > max_rounds) {
+            var buffer: [96]u8 = undefined;
+            return self.failureValue(std.fmt.bufPrint(&buffer, "iterations times 32-byte blocks is {d}, more than {d}", .{ total, max_rounds }) catch unreachable, kind, span);
+        }
+        const key = try self.heap.alloc(u8, length);
+        std.crypto.pwhash.pbkdf2(key, args.get(0).?.bytes.bytes, args.get(1).?.bytes.bytes, rounds, Hmac) catch unreachable;
+        const owned = try self.ownStr(key);
+        return self.successValue(.{ .bytes = owned.str });
+    }
+
     fn floatToInt(self: *Machine, value: f64, span: u32) Error!Slot {
         if (value >= -0x1p63 and value < 0x1p63) return self.successValue(.{ .int = @intFromFloat(value) });
         return self.failureValue("Float value cannot be represented as Int", "float-conversion", span);
@@ -17421,6 +17513,16 @@ const Machine = struct {
                 const view: ir.types.View = .{ .descs = self.p.types };
                 return .{ .record = try self.newRecord(view.desc(result_type).record, &values) };
             },
+            .crypto_hmac_sha256, .crypto_hmac_sha256_verify => {
+                const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
+                var mac: [Hmac.mac_length]u8 = undefined;
+                Hmac.create(&mac, args.get(1).?.bytes.bytes, args.get(0).?.bytes.bytes);
+                if (call == .crypto_hmac_sha256) return self.successValue(try self.digestSlot(&mac));
+                const tag = args.get(2).?.bytes.bytes;
+                return self.successValue(.{ .boolean = tag.len == mac.len and std.crypto.timing_safe.eql([Hmac.mac_length]u8, mac, tag[0..Hmac.mac_length].*) });
+            },
+            .crypto_pbkdf2_hmac_sha256 => return self.pbkdf2(args, span),
+            .random_secure_bytes => return self.randomBytes(args.int(0), .secure, span),
             .crypto_ed25519_verify => {
                 const message = args.get(0).?.bytes.bytes;
                 const public_key = args.get(1).?.bytes.bytes;
@@ -17459,6 +17561,9 @@ const Machine = struct {
             .float_sin => return .{ .float = hostMath("sin", sin, args.get(0).?.float) },
             .float_cos => return .{ .float = hostMath("cos", cos, args.get(0).?.float) },
             .float_tan => return .{ .float = hostMath("tan", tan, args.get(0).?.float) },
+            .float_asin => return .{ .float = hostMath("asin", asin, args.get(0).?.float) },
+            .float_acos => return .{ .float = hostMath("acos", acos, args.get(0).?.float) },
+            .float_atan => return .{ .float = hostMath("atan", atan, args.get(0).?.float) },
             .path_truncate => {
                 const path = try self.hostPath(scratch, args.path(0));
                 const shown = try lossyUtf8(scratch, path);
@@ -18167,6 +18272,9 @@ const Machine = struct {
                 return self.successValue(.{ .bytes = text.str });
             },
             .bytes_unpack_float => return self.unpackFloat(args, span),
+            .bytes_pack_float => return self.packFloat(args, span),
+            .bytes_pack_signed => return self.packSigned(args, span),
+            .bytes_unpack_signed => return self.unpackSigned(args, span),
             .bytes_squeeze => {
                 const target = std.math.cast(u8, args.int(1)) orelse return self.failureValue("byte must be between 0 and 255", "bytes-squeeze", span);
                 const data = args.get(0).?.bytes.bytes;
@@ -19508,19 +19616,30 @@ const Machine = struct {
         return self.successValue(try self.ownStr(try self.heap.dupe(u8, buffer[0..count])));
     }
 
-    fn randomBytes(self: *Machine, count: i64, span: u32) Error!Slot {
-        if (count < 0) return self.failureValue("count cannot be negative", "random-bytes", span);
-        const length = std.math.cast(usize, count) orelse return self.randomAllocationFailure(span);
-        const bytes = self.heap.alloc(u8, length) catch return self.randomAllocationFailure(span);
-        self.host.io.random(bytes);
+    /// `generator` is a process-local generator seeded by the kernel; `secure` asks the kernel for every byte.
+    fn randomBytes(self: *Machine, count: i64, source: enum { generator, secure }, span: u32) Error!Slot {
+        const kind = switch (source) { .generator => "random-bytes", .secure => "random-secure-bytes" };
+        if (count < 0) return self.failureValue("count cannot be negative", kind, span);
+        const length = std.math.cast(usize, count) orelse return self.randomAllocationFailure(kind, span);
+        const bytes = self.heap.alloc(u8, length) catch return self.randomAllocationFailure(kind, span);
+        switch (source) {
+            .generator => self.host.io.random(bytes),
+            .secure => self.host.io.randomSecure(bytes) catch |err| {
+                self.heap.free(bytes);
+                return self.failureValue(switch (err) {
+                    error.EntropyUnavailable => "the kernel has no random bytes",
+                    error.Canceled => "canceled",
+                }, kind, span);
+            },
+        }
         const owned = try self.ownStr(bytes);
         return self.successValue(.{ .bytes = owned.str });
     }
 
-    fn randomAllocationFailure(self: *Machine, span: u32) Error!Slot {
+    fn randomAllocationFailure(self: *Machine, kind: []const u8, span: u32) Error!Slot {
         const message = try osErrorMessage(self.heap, .NOMEM);
         defer self.heap.free(message);
-        const failure = try self.failureValue(message, "random-bytes", span);
+        const failure = try self.failureValue(message, kind, span);
         self.setHostFailureErrno(failure.result_fail, @intFromEnum(std.posix.E.NOMEM));
         return failure;
     }
@@ -26072,15 +26191,20 @@ const Machine = struct {
                     const value = s[inst.b].int;
                     const mask = s[inst.c].int;
                     const operation: ir.IntBitset = @enumFromInt(inst.d);
-                    if (value < 0 or mask < 0) return self.fail(.{ .runtime_error = .{
-                        .kind = "integer-bitset",
-                        .message = "bitset methods require non-negative Int operands",
-                        .span = inst.span,
-                    } });
+                    const refusal: ?[]const u8 = switch (operation) {
+                        .bit_and, .bit_or, .clear_bits => if (value < 0 or mask < 0) "bitset methods require non-negative Int operands" else null,
+                        .word_shl, .word_shr, .word_sar => if (mask < 0 or mask > 63) "word shift count must be between 0 and 63" else null,
+                        .word_and, .word_or, .word_xor => null,
+                    };
+                    if (refusal) |message| return self.fail(.{ .runtime_error = .{ .kind = "integer-bitset", .message = message, .span = inst.span } });
                     self.store(&s[inst.a], .{ .int = switch (operation) {
-                        .bit_and => value & mask,
-                        .bit_or => value | mask,
+                        .bit_and, .word_and => value & mask,
+                        .bit_or, .word_or => value | mask,
                         .clear_bits => value & ~mask,
+                        .word_xor => value ^ mask,
+                        .word_shl => value << @intCast(mask),
+                        .word_shr => @bitCast(@as(u64, @bitCast(value)) >> @intCast(mask)),
+                        .word_sar => value >> @intCast(mask),
                     } });
                 },
                 .float_format_number => {
@@ -26428,7 +26552,7 @@ const Machine = struct {
                     const name = pathName(s[inst.b].path.bytes);
                     self.store(&s[inst.a], try self.ownStr(try lossyUtf8(self.heap, name)));
                 },
-                .random_bytes => self.store(&s[inst.a], try self.randomBytes(s[inst.b].int, inst.span)),
+                .random_bytes => self.store(&s[inst.a], try self.randomBytes(s[inst.b].int, .generator, inst.span)),
                 .io_stdin_bytes => self.store(&s[inst.a], try self.stdinBytes(inst.span)),
                 .path_read_prefix => {
                     const path = s[inst.b].path.bytes;

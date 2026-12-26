@@ -19672,14 +19672,18 @@ const Checker = struct {
                 return if (transform == .str_count_words) .int else .str;
             }
         }
-        if (std.meta.stringToEnum(ir.IntBitset, m.name) != null) bitset: {
+        if (std.meta.stringToEnum(ir.IntBitset, m.name)) |operation| bitset: {
             const receiver = self.solver.resolve(try self.checkReceiver(e, m, propagated));
             if (receiver != .int and receiver != .uint) {
                 if (self.facts.table.desc(receiver) != .variable) break :bitset;
                 try self.unifyTypes(receiver, .int, m.receiver.span);
             }
             try self.redundantParens(m.receiver, .postfix);
-            const params = [_]ast.Param{.{ .name = "mask", .span = e.span, .ty = null }};
+            const params = [_]ast.Param{.{ .name = switch (operation) {
+                .bit_and, .bit_or, .clear_bits => "mask",
+                .word_and, .word_or, .word_xor => "other",
+                .word_shl, .word_shr, .word_sar => "count",
+            }, .span = e.span, .ty = null }};
             const before = self.diags.items.items.len;
             _ = try self.bindNamedArguments(e, &params, &.{.int}, .runtime, m.args, m.named);
             self.finishTextArguments(before, m.args, m.named, &params);
