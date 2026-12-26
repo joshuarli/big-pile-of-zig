@@ -73,15 +73,21 @@ fn putInt(out: []u8, v: u32) usize {
 /// 128. The last octet's unused low bits are 0.
 fn pack(out: []u8, gray: []const u8) void {
     const V = @Vector(64, u8);
+    // Pixel 8j belongs in the top bit of octet j. A big-endian mask holds
+    // lane 0 there; a little-endian one holds it in the bottom bit, so each
+    // octet's lanes are reversed first. Reversing the mask's bits instead
+    // (`@byteSwap(@bitReverse(mask))`) comes out with the octets in the wrong
+    // order from LLVM 23's AVX2 code.
+    const order = comptime blk: {
+        var lanes: [64]i32 = undefined;
+        for (&lanes, 0..) |*lane, k| lane.* = if (native_endian == .little) k ^ 7 else k;
+        break :blk lanes;
+    };
     var i: usize = 0;
     while (gray.len - i >= 64) : (i += 64) {
-        const v: V = gray[i..][0..64].*;
-        const bits: u64 = @bitCast(v >= @as(V, @splat(128)));
-        // Bit k of the mask is pixel k (a bool vector's lanes are in memory
-        // order, so big-endian targets hold them reversed); pixel 8j belongs
-        // in the top bit of octet j.
-        const mask = if (native_endian == .little) bits else @bitReverse(bits);
-        std.mem.writeInt(u64, out[i / 8 ..][0..8], @bitReverse(mask), .big);
+        const v = @shuffle(u8, @as(V, gray[i..][0..64].*), undefined, order);
+        const mask: u64 = @bitCast(v >= @as(V, @splat(128)));
+        std.mem.writeInt(u64, out[i / 8 ..][0..8], mask, native_endian);
     }
     while (i < gray.len) : (i += 8) {
         var b: u8 = 0;

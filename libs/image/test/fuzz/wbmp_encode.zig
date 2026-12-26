@@ -61,6 +61,8 @@ pub fn generate(random: std.Random, buf: []u8) []u8 {
 pub const seeds = [_][]const u8{
     "\x10\x02\x00\xff\x80\x7f",
     "\xff\x2f\x00\x00\x00\xff\xff\xff\x01\x02",
+    // Seven pixels repeated, so no two octets of a 64-pixel block are alike.
+    "\xff\x2f\xff\x00\x00\x80\x7f\x00\xff",
 };
 
 test "wbmp_encode on the coverage-guided fuzzer" {

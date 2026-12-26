@@ -44,6 +44,26 @@ pub fn build(b: *std.Build) !void {
     test_step.dependOn(&run_mod_tests.step);
     b.step("test-unit", "Run the unit tests alone").dependOn(&run_mod_tests.step);
 
+    // The unit tests build Debug by default. This one covers code that LLVM
+    // has compiled wrong only when it optimizes.
+    const image_fast = b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = .fast,
+        .imports = &.{.{ .name = "compress", .module = compress }},
+    });
+    const release_tests = b.addTest(.{
+        .name = "wbmp-release",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("test/wbmp_release.zig"),
+            .target = target,
+            .optimize = .fast,
+            .imports = &.{.{ .name = "image", .module = image_fast }},
+        }),
+        .test_runner = runner,
+    });
+    test_step.dependOn(&b.addRunArtifact(release_tests).step);
+
     // The guide's examples are real programs against the public module,
     // tested with everything else so the guide cannot show code that does
     // not build.
