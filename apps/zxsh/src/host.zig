@@ -961,6 +961,15 @@ pub const Signature = struct {
     }
 };
 
+/// The operand of a call that reads an archive from a path, Bytes or a stream.
+pub fn archiveSource(call: Call) ?usize {
+    return switch (call) {
+        .archive_list, .archive_extract => 0,
+        .root_extract => 1,
+        else => null,
+    };
+}
+
 /// Calls whose stream a pipeline reads without a `?`; a failure to open one
 /// ends the program there.
 pub fn streamCall(call: Call) bool {

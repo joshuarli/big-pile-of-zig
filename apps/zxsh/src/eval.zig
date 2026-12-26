@@ -1556,6 +1556,8 @@ const StreamCursor = struct {
     origin: u32,
     /// What `hash.digest_stream` has hashed so far, while it pulls.
     digest: ?*Machine.NamedDigest = null,
+    /// The archive call that reads this producer of the script.
+    feed: ?*Machine.ArchiveFeed = null,
     /// Intrusive worklist link, used only once the last reference is released.
     release_next: ?*StreamCursor = null,
     remaining: ?u64 = null,
@@ -4126,6 +4128,7 @@ const Machine = struct {
                 .range, .foreign => {},
             }
             if (stream.digest) |digest| self.heap.destroy(digest);
+            if (stream.feed) |feed| feed.abandon();
             self.heap.destroy(stream);
         }
     }
@@ -23030,12 +23033,19 @@ const Machine = struct {
         offset: usize = 0,
         failure: ?Slot = null,
         cause: ?ReadFailure = null,
+        /// Gives the chunks where a producer of the script makes them.
+        feed: ?*ArchiveFeed = null,
+
+        fn next(self: *ArchiveProcessInput) ReadFailure!Slot {
+            const feed = self.feed orelse return self.machine.nextProcessLine(self.cursor);
+            return .{ .bytes = try feed.pull() orelse return .none };
+        }
 
         fn stream(reader: *std.Io.Reader, writer: *std.Io.Writer, limit: std.Io.Limit) std.Io.Reader.StreamError!usize {
             const self: *ArchiveProcessInput = @fieldParentPtr("reader", reader);
             if (limit == .nothing) return 0;
             if (self.chunk == null) {
-                const item = self.machine.nextProcessLine(self.cursor) catch |err| {
+                const item = self.next() catch |err| {
                     self.cause = err;
                     return error.ReadFailed;
                 };
@@ -23074,13 +23084,132 @@ const Machine = struct {
         }
     };
 
+    /// An archive call that reads what a producer of the script yields. The
+    /// archive reader asks for bytes from deep inside the call, and only the
+    /// machine's own loop can run the producer. So the call has its own thread,
+    /// and the two take turns: one always waits while the other runs, and both
+    /// use the machine as one thread would.
+    const ArchiveFeed = struct {
+        const Result = (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot;
+
+        machine: *Machine,
+        cursor: *StreamCursor,
+        call: host_api.Call,
+        values: []Slot,
+        indexes: []u32,
+        result_type: ir.Type,
+        span: u32,
+        thread: std.Thread,
+        mutex: std.Io.Mutex = .init,
+        changed: std.Io.Condition = .init,
+        turn: enum { machine, call } = .call,
+        chunk: ?Str = null,
+        finished: bool = false,
+        abandoned: bool = false,
+        ended: ?Result = null,
+
+        /// Runs the call until it needs the first chunk or has ended.
+        fn begin(machine: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!void {
+            const heap = machine.heap;
+            const feed = try heap.create(ArchiveFeed);
+            errdefer heap.destroy(feed);
+            const values = try heap.alloc(Slot, args.indexes.len);
+            errdefer heap.free(values);
+            const indexes = try heap.alloc(u32, args.indexes.len);
+            errdefer heap.free(indexes);
+            const cursor = args.get(host_api.archiveSource(call).?).?.stream;
+            feed.* = .{ .machine = machine, .cursor = cursor, .call = call, .values = values, .indexes = indexes, .result_type = result_type, .span = span, .thread = undefined };
+            for (values, indexes, 0..) |*operand, *index, i| {
+                const given = args.get(i);
+                index.* = if (given == null) ir.none else @intCast(i);
+                // The stream holds the feed, so the feed can't hold the stream.
+                operand.* = if (given) |value| if (value == .stream) value else share(value) else .none;
+            }
+            errdefer for (values) |operand| if (operand != .stream) machine.release(operand);
+            cursor.feed = feed;
+            errdefer cursor.feed = null;
+            feed.thread = std.Thread.spawn(.{}, ArchiveFeed.run, .{feed}) catch |err| return machine.fail(.{ .adapter_error = .{ .kind = "io", .message = @errorName(err), .span = span } });
+            feed.wait(.machine);
+        }
+
+        fn run(feed: *ArchiveFeed) void {
+            feed.ended = feed.machine.hostCall(feed.call, .{ .slots = feed.values, .indexes = feed.indexes }, feed.result_type, ir.none, feed.span);
+            feed.give(.machine);
+        }
+
+        fn give(feed: *ArchiveFeed, turn: @FieldType(ArchiveFeed, "turn")) void {
+            const io = feed.machine.host.io;
+            feed.mutex.lockUncancelable(io);
+            defer feed.mutex.unlock(io);
+            feed.turn = turn;
+            feed.changed.broadcast(io);
+        }
+
+        fn wait(feed: *ArchiveFeed, turn: @FieldType(ArchiveFeed, "turn")) void {
+            const io = feed.machine.host.io;
+            feed.mutex.lockUncancelable(io);
+            defer feed.mutex.unlock(io);
+            while (feed.turn != turn) feed.changed.waitUncancelable(io, &feed.mutex);
+        }
+
+        /// The next chunk, on the call's side. None at the end of the stream.
+        fn pull(feed: *ArchiveFeed) error{Failed}!?Str {
+            if (!feed.finished and !feed.abandoned) {
+                feed.give(.machine);
+                feed.wait(.call);
+            }
+            if (feed.abandoned) return error.Failed;
+            defer feed.chunk = null;
+            return feed.chunk;
+        }
+
+        /// Gives the call a chunk and runs it until it needs another.
+        fn push(feed: *ArchiveFeed, chunk: ?Str) void {
+            if (chunk) |bytes| feed.chunk = share(.{ .bytes = bytes }).bytes else feed.finished = true;
+            feed.give(.call);
+            feed.wait(.machine);
+        }
+
+        fn take(feed: *ArchiveFeed) Result {
+            const result = feed.ended.?;
+            feed.close();
+            return result;
+        }
+
+        /// Stops the call: its producer failed, or the script leaves it.
+        fn abandon(feed: *ArchiveFeed) void {
+            const machine = feed.machine;
+            const failure = machine.failure;
+            defer machine.failure = failure;
+            if (feed.ended == null) {
+                feed.abandoned = true;
+                feed.give(.call);
+                feed.wait(.machine);
+            }
+            const result = feed.ended.?;
+            feed.close();
+            if (result) |value| machine.release(value) else |_| {}
+        }
+
+        fn close(feed: *ArchiveFeed) void {
+            const machine = feed.machine;
+            feed.thread.join();
+            feed.cursor.feed = null;
+            if (feed.chunk) |chunk| machine.release(.{ .bytes = chunk });
+            for (feed.values) |operand| if (operand != .stream) machine.release(operand);
+            machine.heap.free(feed.values);
+            machine.heap.free(feed.indexes);
+            machine.heap.destroy(feed);
+        }
+    };
+
     fn archiveSource(self: *Machine, scratch: std.mem.Allocator, operand: Slot, input: *?ArchiveProcessInput) (Error || error{Failed})!archive_list.Source {
         switch (operand) {
             .path => |path| return .{ .path = try self.hostPath(scratch, path.bytes) },
             .bytes => |bytes| return .{ .bytes = bytes.bytes },
             .stream => |cursor| {
-                if (cursor.source != .process_lines) return self.fail(.{ .dynamic_unsupported = .{ .message = "an archive read from a byte stream other than a process's is not supported by zxsh yet", .span = cursor.origin } });
-                input.* = .{ .reader = undefined, .machine = self, .cursor = cursor };
+                if (cursor.source != .process_lines and cursor.feed == null) return self.fail(.{ .dynamic_unsupported = .{ .message = "an archive read from a byte stream other than a process's is not supported by zxsh yet", .span = cursor.origin } });
+                input.* = .{ .reader = undefined, .machine = self, .cursor = cursor, .feed = cursor.feed };
                 const state = &input.*.?;
                 state.reader = .{ .vtable = &.{ .stream = ArchiveProcessInput.stream }, .buffer = &state.buffer, .seek = 0, .end = 0 };
                 return .{ .stream = &state.reader };
@@ -24151,6 +24280,7 @@ const Machine = struct {
                         },
                         .suspended_stream => |stream| self.release(.{ .stream = stream }),
                         .stream, .saved_producer => |stream| {
+                            if (stream.feed) |feed| feed.abandon();
                             var owned = true;
                             errdefer if (owned) self.release(.{ .stream = stream });
                             if (stream.source != .producer) {
@@ -27429,6 +27559,19 @@ const Machine = struct {
                     const saved = source.source == .producer and kind != .delegate;
                     try self.cleanups.append(self.heap, if (saved) .{ .saved_producer = stream.stream } else .{ .stream = stream.stream });
                     self.store(&s[inst.a], share(stream));
+                },
+                .stream_scripted => self.store(&s[inst.a], .{ .boolean = s[inst.b].stream.source == .producer }),
+                .feed_begin => {
+                    const call: host_api.Call = @enumFromInt(inst.c);
+                    if (self.host.trace != null) try self.traceApi(call.traceApi(), inst.span);
+                    try ArchiveFeed.begin(self, call, .{ .slots = s, .indexes = self.operands(inst.b) }, self.p.slot_types[f.slots.start + inst.a], inst.span);
+                },
+                .feed_wants => self.store(&s[inst.a], .{ .boolean = if (s[inst.b].stream.feed) |feed| feed.ended == null else false }),
+                .feed_push => if (s[inst.a].stream.feed) |feed| feed.push(if (inst.b == ir.none) null else s[inst.b].bytes),
+                .feed_end => {
+                    const result = if (s[inst.b].stream.feed) |feed| feed.take() else error.Failed;
+                    try self.traceReturned();
+                    self.store(&s[inst.a], try result);
                 },
                 .digest_begin => try self.beginDigest(s[inst.a].stream, s[inst.b].str.bytes, if (inst.c == ir.none) 0 else s[inst.c].int, inst.span),
                 .digest_update => if (s[inst.a].stream.digest) |digest| digest.state.update(s[inst.b].bytes.bytes),
