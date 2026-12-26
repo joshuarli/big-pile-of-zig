@@ -6,15 +6,15 @@ Consolidation resumed 2026-12-22. ZXSH targets `6aa5a740` on native Linux x86-64
 
 Two results are tracked separately. Neither implies the other.
 
-- **Native ratchet promotion: done.** The committed Linux baseline protects **16,591 / 17,829** outcomes, promoted from two agreeing native runs of `b59c8892`. Those runs had 1,236 unsupported outcomes, no differences and 29 cases that the host could not measure. The baseline says which native outcomes may not regress. The frontier was regenerated at `f08f543d`, which merges `main` at `0abb5aae` with these records (581 gaps). A native run there lost no protected case, matched 67 cases that are not promoted yet and had 13 differences, all in cases that were unsupported in the baseline runs.
-- **Full release qualification: done at `a181c6c5`.** That is `b59c8892` plus the two record files, and its three gate binaries are byte-identical to the ones built there. The complete `zxsh-qualify` gate passed, then unchanged Buildlib and all 1,396 Repomod cases passed on the unpacked artifact. It qualifies that revision only, not later commits on `main`. 27 protected cases were not measured, because the host lacks [features they need](commands.md), and stay protected. The release notes list them. That artifact is the published [Linux trial](zxsh-experimental.md).
+- **Native ratchet promotion: done.** The committed Linux baseline protects **16,797 / 17,829** outcomes, promoted from two agreeing native runs (#158). The frontier has 502 gaps. The baseline says which native outcomes may not regress.
+- **Full release qualification: done at `d319a678`.** #166 records the full release check on that commit: 1,307 tests of the own suite, no protected case lost, 2,105 fleet files and 2,481 generated scripts about how a script ends without a difference. Then unchanged Buildlib and all 1,396 Repomod cases passed on the unpacked artifact. It qualifies that revision only, not later commits on `main`. It has no published archive yet: the newest [prerelease](zxsh-experimental.md) is `a181c6c5`, and Buildlib builds `d319a678` from source.
 
-**On `main` since the baseline runs, and not in the qualified artifact:** `xsht lint` and `fmt` no longer stop on one-argument map types and `else if let` (#106), the unix calls that PID 1 programs use (#107), typed scopes that never complete and `Status.usage` (#111), loop bodies that run as their pipeline produces each item (#115), signals that stop a script even inside `try` and exits that leave a `try` past a failing `defer` (#117, merged after the runs at `f08f543d`), cheaper checking and lowering (#110, #113), a cheaper size check for regex patterns (#118, merged after the runs at `f08f543d`), direct path existence checks (#119, also merged after those runs), and a prepared cache that loads only what the selected command can run (#109) and stores smaller entries (#114, #116). Caching stays opt-in, and every prepared-cache hit is still verified independently.
+**On `main` since `d319a678`, and not in the qualified artifact:** signal hooks that run beside the pipeline they interrupt (#167), and `par-map` jobs that end the expression they began, comprehensions in `defer` and comprehensions whose item has no value (#169), among others. `git log --first-parent d319a678..main` lists the rest. The trial stays at `d319a678` and is not moved for each improvement. Caching stays opt-in, and every prepared-cache hit is still verified independently.
 
 **Next:**
 
-1. Try the published `a181c6c5` build on real fleet work, in isolated copies.
-2. Choose the next performance target from a fresh profile. In the [comparison at `803c911d`](zxsh-fleet.md#cache-modes-on-main-with-the-shipped-rust-binary-2026-12-22), type checking is the largest uncached stage. A warm verified run takes 0.28 times the CPU of warm Rust over the four operations, and 1.01 times at the release source.
+1. Use `d319a678` on real fleet work, in isolated copies. Buildlib is the first steady user: its pull requests compare ZXSH with the pinned Rust XSH, which stays the default there.
+2. Choose the next performance target from a fresh profile. In the [comparison at `803c911d`](zxsh-fleet.md#cache-modes-on-main-with-the-shipped-rust-binary-2026-12-22), type checking is the largest uncached stage. A warm verified run takes 0.28 times the CPU of warm Rust over the four operations, and 1.01 times at `a181c6c5`.
 3. Continue semantic closure on the check-blocked files, highest fan-out first.
 
 **Hosts.** `Dockerfile.test` needs `adx`. On overlayfs roots where `stat(dir).st_dev != stat(new_file).st_dev`, the `Linux mountpoint observation` app test fails and pinned Rust gives the same answer. Without IPv6 the native gate reports the [listed cases](commands.md) as not measured (#94).
@@ -166,9 +166,10 @@ Then run the [integration gate](commands.md). If a cleanup tool deletes the refe
 ### Experimental Linux delivery
 
 The [opt-in Linux prerelease](zxsh-experimental.md) at `a181c6c5` keeps
-Rust as the production default. See the [production comparison](zxsh-fleet.md)
-for cold and warm results. The Linux baseline on `main` protects 16,591 of
-17,829 outcomes, with 1,236 unsupported.
+Rust as the production default. The trial revision is `d319a678`, built
+from source. See the [production comparison](zxsh-fleet.md)
+for cold and warm results of earlier builds; the speed of `d319a678` is not
+measured. The Linux baseline on `main` protects 16,797 of 17,829 outcomes.
 
 At `9a0a858d`, 83 files were blocked during checking (1,220 unsupported IDs);
 50 remained after #76. Of the 83, files reporting match typing cover 352 IDs, Result or error-field typing
