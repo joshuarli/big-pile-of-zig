@@ -30420,7 +30420,7 @@ const Machine = struct {
         return if (first_failure != .none) share(first_failure) else try self.successValue(share(.{ .list = values }));
     }
 
-    fn waitSelected(self: *Machine, handles: []const Slot, ready: bool, result_type: ir.Type, span: u32) Error!Slot {
+    fn waitSelected(self: *Machine, handles: []const Slot, ready: bool, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const io = self.host.io;
         const view: ir.types.View = .{ .descs = self.p.types };
         const success = view.desc(result_type).result;
@@ -30459,13 +30459,14 @@ const Machine = struct {
             }
             if (draining) break;
             if (rows.items.items.len != 0 or first_failure != .none) draining = true;
+            if (!draining) try self.checkInputWait();
             try io.sleep(.fromMilliseconds(if (draining) 1 else 2), .awake);
         }
         if (first_failure != .none) return share(first_failure);
         return self.successValue(share(.{ .list = rows }));
     }
 
-    fn processCall(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{ Failed, WithinExpired })!void {
+    fn processCall(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{ Failed, WithinExpired, ShutdownPending })!void {
         const io = self.host.io;
         const args = self.operands(inst.b);
         const view: ir.types.View = .{ .descs = self.p.types };
@@ -30581,6 +30582,7 @@ const Machine = struct {
                         return;
                     }
                     if (deadlineReached(io, deadline)) break;
+                    try self.checkInputWait();
                     io.sleep(.fromMilliseconds(2), .awake) catch break;
                 }
                 self.store(&s[inst.a], try self.successValue(.none));
