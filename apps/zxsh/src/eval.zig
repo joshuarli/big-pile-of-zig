@@ -56,6 +56,7 @@ const ini_lib = @import("ini");
 const yaml_lib = @import("yaml").xsh;
 const toml_lib = @import("toml");
 const host_csv = @import("host_csv.zig");
+const syntax_inspect = @import("syntax_inspect.zig");
 const codec_sequence = @import("host_codec_sequence.zig");
 const BoundedWriter = @import("stdx").BoundedWriter;
 const digest_lib = @import("digest");
@@ -16790,6 +16791,41 @@ const Machine = struct {
         return .{ .result_fail = result };
     }
 
+    fn syntaxSnapshot(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const outcome = syntax_inspect.inspect(scratch, args.get(0).?.str.bytes, args.flag(1, false)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.SourceTooLarge => return self.fail(.{ .dynamic_unsupported = .{ .message = "inspecting a source of 4 GiB is not supported by zxsh yet", .span = span } }),
+        };
+        if (outcome == .refused) return self.fail(.{ .dynamic_unsupported = .{ .message = try self.arena.dupe(u8, outcome.refused), .span = span } });
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(result_type).record;
+        const diagnostics = try self.newList(&.{}, if (outcome == .diagnostics) outcome.diagnostics.len else 0);
+        defer self.release(.{ .list = diagnostics });
+        const findings = try self.newList(&.{}, if (outcome == .findings) outcome.findings.len else 0);
+        defer self.release(.{ .list = findings });
+        switch (outcome) {
+            .diagnostics => |items| for (items) |item| {
+                const code: Slot = if (item.code.len == 0) .none else try self.ownStr(try self.heap.dupe(u8, item.code));
+                defer self.release(code);
+                const message = try self.ownStr(try self.heap.dupe(u8, item.message));
+                defer self.release(message);
+                const severity = staticText(switch (item.severity) { .err => "error", .warn => "warning", .note => "note" });
+                const values = [_]Slot{ code, .{ .int = item.span.end }, message, severity, .{ .int = item.span.start } };
+                diagnostics.items.appendAssumeCapacity(.{ .record = try self.newRecord(view.desc(view.desc(fields[0].ty).list).record, &values) });
+            },
+            .refused => unreachable,
+            .findings => |items| for (items) |item| {
+                const binding: Slot = if (item.import_binding) |text| try self.ownStr(try self.heap.dupe(u8, text)) else .none;
+                defer self.release(binding);
+                const name: Slot = if (item.name) |text| try self.ownStr(try self.heap.dupe(u8, text)) else .none;
+                defer self.release(name);
+                const values = [_]Slot{ .{ .int = @intCast(item.end) }, binding, staticText(item.kind), name, .{ .int = @intCast(item.start) } };
+                findings.items.appendAssumeCapacity(.{ .record = try self.newRecord(view.desc(view.desc(fields[1].ty).list).record, &values) });
+            },
+        }
+        return .{ .record = try self.newRecord(fields, &.{ .{ .list = diagnostics }, .{ .list = findings } }) };
+    }
+
     fn archiveCreate(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         const items = args.get(2).?.list.items.items;
         const entries = try scratch.alloc([]const u8, items.len);
@@ -16863,6 +16899,7 @@ const Machine = struct {
             .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
             .csv_decode, .csv_encode, .csv_read, .csv_write => return self.csvCall(call, scratch, args, span),
             .codec_decode_all, .codec_decode_all_bytes, .codec_read_all => return self.openCodecSequence(scratch, call, args, result_type, span),
+            .syntax_inspect => return self.syntaxSnapshot(scratch, args, result_type, span),
             .codec_decode, .codec_decode_as, .codec_decode_bytes, .codec_encode, .codec_encode_bytes, .codec_encode_all, .codec_encode_all_bytes, .codec_read, .codec_read_as, .codec_write, .codec_formats => return self.codecCall(call, scratch, args, result_type, schema, span),
             .shlex_quote => return self.ownStr(try host_shlex.quote(self.heap, args.get(0).?.str.bytes)),
             .shlex_join => {

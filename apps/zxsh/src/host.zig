@@ -601,6 +601,7 @@ pub const Call = enum(u32) {
     codec_read,
     codec_write,
     codec_formats,
+    syntax_inspect,
     bytes_split,
     time_format_ms,
     process_parent_pid,
@@ -864,7 +865,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, byte_stream, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, udp_socket, udp_received, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_list, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, byte_stream, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, udp_socket, udp_received, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_list, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, syntax_snapshot, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -2627,6 +2628,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .codec_decode_all_bytes = .{ .owner = .module, .module = "codec", .name = "decode_all_bytes", .output = .codec_sequence, .failure = .codec, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
     .codec_read_all = .{ .owner = .module, .module = "codec", .name = "read_all", .output = .codec_sequence, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_formats = .{ .owner = .module, .module = "codec", .name = "formats", .output = .codec_formats, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .syntax_inspect = .{ .owner = .module, .module = "syntax", .name = "inspect", .output = .syntax_snapshot, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{ .{ .name = "source", .arg = .str }, .{ .name = "include_groups", .arg = .bool } } },
 };
 
 const signatures = blk: {
@@ -3901,6 +3903,27 @@ const codec_format_fields = [_]ShapeField{
     .{ .name = "single", .item = .bool },
 };
 
+const syntax_snapshot_fields = [_]ShapeField{
+    .{ .name = "diagnostics", .wrap = .list, .shape = &syntax_diagnostic_fields },
+    .{ .name = "findings", .wrap = .list, .shape = &syntax_finding_fields },
+};
+
+const syntax_diagnostic_fields = [_]ShapeField{
+    .{ .name = "code", .item = .str, .wrap = .optional },
+    .{ .name = "end", .item = .int, .wrap = .optional },
+    .{ .name = "message", .item = .str },
+    .{ .name = "severity", .item = .str },
+    .{ .name = "start", .item = .int, .wrap = .optional },
+};
+
+const syntax_finding_fields = [_]ShapeField{
+    .{ .name = "end", .item = .int },
+    .{ .name = "import_binding", .item = .str, .wrap = .optional },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "name", .item = .str, .wrap = .optional },
+    .{ .name = "start", .item = .int },
+};
+
 const patch_result_fields = [_]ShapeField{
     .{ .name = "files", .item = .int },
     .{ .name = "hunks", .item = .int },
@@ -4213,6 +4236,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .record => .erased_record,
         .codec_sequence => table.stream(arena, try table.typedResult(arena, .any, try codec_sequence.errorType(table, arena))),
         .codec_formats => table.list(arena, try shapeType(&codec_format_fields, table, arena)),
+        .syntax_snapshot => shapeType(&syntax_snapshot_fields, table, arena),
     };
 }
 
@@ -4367,6 +4391,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
             break :blk item == .typed_result and item.typed_result.item == .any and codec_sequence.isErrorFamily(view, item.typed_result.failure);
         },
         .codec_formats => view.desc(ty) == .list and matchesShape(&codec_format_fields, view, view.desc(ty).list),
+        .syntax_snapshot => matchesShape(&syntax_snapshot_fields, view, ty),
     };
 }
 

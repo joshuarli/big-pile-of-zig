@@ -14619,6 +14619,44 @@ test "dynamic module Any returns cannot target a concrete destination in verifie
     try expectRejected(arena, changed.program(), "bad module call result");
 }
 
+test "syntax.inspect reports declarations, groups and diagnostics" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc show(source: Str, groups: Bool) {
+        \\  let snapshot = syntax.inspect(source, groups)
+        \\  for found in snapshot.findings { print f"{found.kind} {found.name ?? "-"} {found.import_binding ?? "-"} {found.start}..{found.end}" }
+        \\  for reported in snapshot.diagnostics { print f"{reported.severity} {reported.code ?? "-"} {reported.start ?? -1}..{reported.end ?? -1}" }
+        \\}
+        \\show("use a.b\nuse c as d\nexport error E = F  \npure p() { [1] }\ntest t { |ctx| }\ncli main x() {}\n", false)
+        \\show("let s = [f\"(\", (1)] # (\n", true)
+        \\show("let = 1\n", true)
+    ;
+    const ran = try runCounted(state.allocator(), source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings(
+        \\use - b 0..7
+        \\use d c 8..18
+        \\error E - 19..37
+        \\pure p - 40..56
+        \\proc t - 57..73
+        \\cli main x - 74..89
+        \\bracket - - 8..19
+        \\paren - - 15..18
+        \\error parse.expected-ident 4..5
+        \\
+    , ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    const program = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+    // What only zxsh or a checker refuses is no answer to what the parser says.
+    for ([_][]const u8{ "let r = retry [10ms] on (is E.A or is E.B) { f()? }", "let r = rx\\\"(\\\"" }) |text| {
+        const refused = try runCounted(state.allocator(), try std.fmt.allocPrint(state.allocator(), "print ${{syntax.inspect(\"{s}\", false).findings.len()}}\n", .{text}), &.{});
+        try testing.expectEqualStrings("", refused.stdout);
+        try testing.expect(std.mem.indexOf(u8, refused.stderr, "is not supported by zxsh yet") != null);
+    }
+}
+
 test "nested module initialization unwinds a cycle and releases a retained chain" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -113,8 +113,9 @@ PASSING = PROGRESS / 'passing.txt'
 CHECK_TIMEOUT = 60.0
 TEST_TIMEOUT = 60.0
 UNSUPPORTED_SUFFIX = ' is not supported by zxsh yet'
-REFUSED_CALL = 'syntax.inspect("", false)'
-REFUSED_NAMED_CALL = 'syntax.inspect(source: "", include_groups: false)'
+REFUSED_CALL = '{a: map.empty()}'
+REFUSED_NAME = 'map.empty'
+REFUSED_NAMED_CALL = 'set.from(items: [1])'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
 # Per stream, enforced while the process runs.
@@ -3628,7 +3629,7 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         failures += not ok
     text_detail_cases = [
         ('assertion failed: "err[check.type-mismatch]" in checked.stderr: '
-         f'err[zxsh.unsupported]: `{refused_call_name()}`{UNSUPPORTED_SUFFIX}', 'unsupported'),
+         f'err[zxsh.unsupported]: `{REFUSED_NAME}`{UNSUPPORTED_SUFFIX}', 'unsupported'),
         ('assertion failed: "err[check.type-mismatch]" in checked.stderr: err[check.unknown-name]', 'differ'),
     ]
     for detail, expected in text_detail_cases:
@@ -4105,18 +4106,15 @@ def native_case_controls(reference: Path, tool: Path, base: Path, source: str, c
     return len(controls), failures
 
 
-def refused_call_name() -> str:
-    return REFUSED_CALL.partition('(')[0]
-
-
 def check_preparation_controls(reference: Path, tool: Path, base: Path) -> tuple[int, int]:
     """The refusal controls here, in preparation_descriptor_controls, preparation_output_control and the
     native text-detail control need a call that Rust XSH accepts with the effects their sources declare and
     that zxsh refuses. REFUSED_CALL is that call, and both authored case files spell it as an escaped byte
     string. Rust checks it clean in a [net, error] proc, an [io, error] proc and an unannotated proc, so it
     needs no effect; every linux.* call, which Z6 owns, requires the process effect and fails the [net, error]
-    proc. When zxsh supports syntax.inspect, change both call forms, the two case files and the
-    exact-id witness to another effect-free call that Rust can also execute successfully."""
+    proc. When zxsh supports an empty map in an inferred record, change it here, in the two case files and
+    in the exact-id witness to another effect-free call that Rust can also execute successfully, and the
+    named form likewise."""
     return native_case_controls(reference, tool, base, 'cases/bpoz202/check-preparation.xsh', {
         'refused_net': 'unsupported',
         'refused_io': 'unsupported',
@@ -4172,8 +4170,8 @@ def preparation_output_control(reference: Path, tool: Path, base: Path) -> bool:
     verdicts, _, _ = native_file_verdicts(reference, path, expected, base, observation)
     ok = (verdicts == {f'{path}::refused': 'unsupported', f'{path}::invalid': 'passed'}
           and b'err[zxsh.unsupported]' not in observation.stderr
-          and f'err[zxsh.unsupported]: `{refused_call_name()}`{UNSUPPORTED_SUFFIX}\n'.encode() in observation.stdout
-          and f'err[zxsh.unsupported]: `{refused_call_name()}` with named arguments{UNSUPPORTED_SUFFIX}\n'.encode()
+          and f'err[zxsh.unsupported]: `{REFUSED_NAME}`{UNSUPPORTED_SUFFIX}\n'.encode() in observation.stdout
+          and f'err[zxsh.unsupported]: `{REFUSED_NAMED_CALL.partition("(")[0]}` with named arguments{UNSUPPORTED_SUFFIX}\n'.encode()
           in observation.stdout
           and b'err[check.type-mismatch]' in observation.stderr)
     print(f'{"ok  " if ok else "FAIL"} control preparation-output: {verdicts}')
