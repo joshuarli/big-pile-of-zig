@@ -151,6 +151,7 @@ local/propagate-top-level	local:cases/propagate-top-level.xsh	[]	{"ZXSH_PARITY_S
 local/propagate-statement-call@bad	local:cases/propagate-statement-call.xsh	[]	{"ZXSH_PARITY_SIZE": "x"}
 local/propagate-value-call	local:cases/propagate-value-call.xsh	[]	{"ZXSH_PARITY_SIZE": "x"}
 local/propagate-value-call@ok	local:cases/propagate-value-call.xsh	[]	{"ZXSH_PARITY_SIZE": "41"}
+local/error-list-mixed	local:cases/error-list-mixed.xsh	[]
 local/effects-unknown	local:cases/effects-unknown.xsh	[]
 local/main-arity-after-statement	local:cases/main-arity-after-statement.xsh	["a", "b"]
 local/list-index	local:cases/list-index.xsh	[]
@@ -433,8 +434,10 @@ local/bpoz121-regex-classes	local:cases/bpoz121-regex-classes.xsh	[]
 local/bpoz121-regex-repetition	local:cases/bpoz121-regex-repetition.xsh	[]
 local/bpoz121-regex-alternation	local:cases/bpoz121-regex-alternation.xsh	[]
 local/bpoz121-regex-group	local:cases/bpoz121-regex-group.xsh	[]
-local/error-list-mixed	local:cases/error-list-mixed.xsh	[]
+local/archive-script-stream	local:cases/archive-script-stream.xsh	[]
 local/regex-captures-text	local:cases/regex-captures-text.xsh	[]
+local/regex-method-try	local:cases/regex-method-try.xsh	[]
+local/regex-method-try-annotated	local:cases/regex-method-try-annotated.xsh	[]
 local/bpoz121-size-uint-list	local:cases/bpoz121-size-uint-list.xsh	[]
 local/bpoz121-size-uint-list-negative	local:cases/bpoz121-size-uint-list-negative.xsh	[]
 local/bpoz121-size-uint-list-order	local:cases/bpoz121-size-uint-list-order.xsh	[]
