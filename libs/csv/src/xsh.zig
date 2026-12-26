@@ -282,13 +282,14 @@ fn needsQuoting(field: []const u8, options: Options) bool {
     if (std.mem.indexOfScalar(u8, field, '"') != null) return true;
     if (std.mem.indexOfScalar(u8, field, '\r') != null) return true;
     if (std.mem.indexOfScalar(u8, field, '\n') != null) return true;
-    if (options.escape_formulas and field.len > 0) {
-        return switch (field[0]) {
-            '=', '+', '-', '@' => true,
-            else => false,
-        };
-    }
-    return false;
+    return options.escape_formulas and isFormula(field);
+}
+
+fn isFormula(field: []const u8) bool {
+    return field.len > 0 and switch (field[0]) {
+        '=', '+', '-', '@', '\t', '\r' => true,
+        else => false,
+    };
 }
 
 fn writeField(out: *std.Io.Writer, field: []const u8, options: Options) Error!void {
@@ -307,11 +308,7 @@ fn writeField(out: *std.Io.Writer, field: []const u8, options: Options) Error!vo
         return;
     }
     try out.writeByte('"');
-    if (options.escape_formulas and field.len > 0 and
-        (field[0] == '=' or field[0] == '+' or field[0] == '-' or field[0] == '@'))
-    {
-        try out.writeByte('\'');
-    }
+    if (options.escape_formulas and isFormula(field)) try out.writeByte('\'');
     for (field) |byte| {
         if (byte == '"') try out.writeByte('"');
         try out.writeByte(byte);
@@ -333,8 +330,9 @@ fn findName(names: []const []const u8, wanted: []const u8) ?usize {
 }
 
 /// Encodes records with optional explicit column order. When columns are
-/// omitted, the first row's names are used, as in XSH. Null fields are written
-/// as an empty field; TSV null markers are not emitted by this writer.
+/// omitted, the first row's names are used, as in XSH. A null is an empty field
+/// in CSV and `\N` in TSV. A row's only field is quoted when it is empty, since
+/// a blank line is not a row. TSV has no quotes, so it can't hold such a row.
 pub fn encode(
     alloc: std.mem.Allocator,
     columns: ?[]const []const u8,
@@ -357,14 +355,16 @@ pub fn encode(
     const output_columns = columns orelse if (rows.len != 0) rows[0].names else &.{};
 
     if (headers) {
+        const start = out.written().len;
         for (output_columns, 0..) |name, i| {
             if (i != 0) try out.writer.writeByte(delim);
             try writeField(&out.writer, name, options);
         }
-        try out.writer.writeByte('\n');
+        try endRow(&out, start, output_columns.len, options);
     }
 
     for (rows) |row| {
+        const start = out.written().len;
         if (row.names.len != row.fields.len) return error.UnsupportedValue;
         if (columns) |names| {
             if (row.names.len != names.len) return error.UnsupportedValue;
@@ -374,9 +374,21 @@ pub fn encode(
             const index = findName(row.names, name) orelse return error.UnsupportedValue;
             if (index >= row.fields.len) return error.UnsupportedValue;
             if (columns == null and row.names.len != output_columns.len) return error.UnsupportedValue;
-            if (row.fields[index]) |text| try writeField(&out.writer, text, options);
+            if (row.fields[index]) |text| {
+                try writeField(&out.writer, text, options);
+            } else if (options.format == .tsv) {
+                try out.writer.writeAll("\\N");
+            }
         }
-        try out.writer.writeByte('\n');
+        try endRow(&out, start, output_columns.len, options);
     }
     return out.toOwnedSlice();
+}
+
+fn endRow(out: *std.Io.Writer.Allocating, start: usize, width: usize, options: Options) Error!void {
+    if (width == 1 and out.written().len == start) {
+        if (options.format == .tsv) return error.UnsupportedValue;
+        try out.writer.writeAll("\"\"");
+    }
+    try out.writer.writeByte('\n');
 }
