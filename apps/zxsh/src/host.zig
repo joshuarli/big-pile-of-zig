@@ -1045,15 +1045,15 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "durability", .arg = .fs_durability, .optional = true },
     } },
     .file_sync_data = .{ .owner = .file_method, .module = "FsFile", .name = "sync_data", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
-        .{ .name = "data", .arg = .bytes },
-    } },
-    .fs_tempdir = .{ .owner = .module, .module = "fs", .name = "tempdir", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{} },
     .fs_lock_identity = .{ .owner = .module, .module = "fs", .name = "lock_identity", .output = .file_identity, .effects = fs, .worker_supported = true, .params = &.{.{ .name = "lock", .arg = .fs_lock }} },
     .fs_rewrite_locked = .{ .owner = .module, .module = "fs", .name = "rewrite_locked", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "lock", .arg = .fs_lock },
     .root_close = .{ .owner = .root_method, .module = "FsRoot", .name = "close", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
     .root_path = .{ .owner = .root_method, .module = "FsRoot", .name = "host_path", .output = .path, .effects = fs, .worker_supported = true, .params = &.{} },
     .root_exists = .{ .owner = .root_method, .module = "FsRoot", .name = "exists", .output = .bool, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+    } },
+    .fs_tempdir = .{ .owner = .module, .module = "fs", .name = "tempdir", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{} },
         .{ .name = "path", .arg = .rel_path },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
@@ -1388,28 +1388,28 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .float_sin = .{ .owner = .float_method, .module = "Float", .name = "sin", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .float_cos = .{ .owner = .float_method, .module = "Float", .name = "cos", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .float_tan = .{ .owner = .float_method, .module = "Float", .name = "tan", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
-    .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .params = &.{
+    .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "write", .arg = .bool, .optional = true },
         .{ .name = "nonblock", .arg = .bool, .optional = true },
         .{ .name = "flags", .arg = .str_list, .optional = true },
     } },
-    .unix_close_fd = .{ .owner = .module, .module = "unix", .name = "close_fd", .output = .unit, .effects = process, .params = &.{
+    .unix_close_fd = .{ .owner = .module, .module = "unix", .name = "close_fd", .output = .unit, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
     } },
-    .unix_read_fd = .{ .owner = .module, .module = "unix", .name = "read_fd", .output = .bytes, .effects = descriptor_io, .params = &.{
+    .unix_read_fd = .{ .owner = .module, .module = "unix", .name = "read_fd", .output = .bytes, .effects = descriptor_io, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "max_bytes", .arg = .int },
     } },
-    .unix_write_fd = .{ .owner = .module, .module = "unix", .name = "write_fd", .output = .int, .effects = descriptor_io, .params = &.{
+    .unix_write_fd = .{ .owner = .module, .module = "unix", .name = "write_fd", .output = .int, .effects = descriptor_io, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "data", .arg = .bytes },
     } },
-    .unix_write_all_fd = .{ .owner = .module, .module = "unix", .name = "write_all_fd", .output = .unit, .effects = descriptor_io, .params = &.{
+    .unix_write_all_fd = .{ .owner = .module, .module = "unix", .name = "write_all_fd", .output = .unit, .effects = descriptor_io, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "data", .arg = .bytes },
     } },
-    .unix_seek_fd = .{ .owner = .module, .module = "unix", .name = "seek_fd", .output = .int, .effects = process, .params = &.{
+    .unix_seek_fd = .{ .owner = .module, .module = "unix", .name = "seek_fd", .output = .int, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "offset", .arg = .int },
         .{ .name = "whence", .arg = .str, .optional = true },
@@ -1796,7 +1796,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "drop_groups", .arg = .bool, .optional = true },
     } },
     .unix_exec = .{ .owner = .module, .module = "unix", .name = "exec", .output = .unit, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },
-    .unix_poll_fds = .{ .owner = .module, .module = "unix", .name = "poll_fds", .output = .poll_entries, .effects = descriptor_io, .params = &.{.{ .name = "entries", .arg = .poll_entries }, .{ .name = "timeout", .arg = .optional_duration, .optional = true }} },
+    .unix_poll_fds = .{ .owner = .module, .module = "unix", .name = "poll_fds", .output = .poll_entries, .effects = descriptor_io, .worker_supported = true, .params = &.{.{ .name = "entries", .arg = .poll_entries }, .{ .name = "timeout", .arg = .optional_duration, .optional = true }} },
     .unix_connect_stream = .{ .owner = .module, .module = "unix", .name = "connect_stream", .output = .int, .effects = descriptor_io, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "timeout", .arg = .duration } } },
     .unix_signal_setup = .{ .owner = .module, .module = "unix", .name = "signal_setup", .output = .unit, .effects = process, .params = &.{.{ .name = "signals", .arg = .str_list }} },
     .unix_take_signals = .{ .owner = .module, .module = "unix", .name = "take_signals", .output = .str_list, .effects = process, .params = &.{} },
@@ -1839,7 +1839,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "source", .arg = .int },
         .{ .name = "target", .arg = .int },
     } },
-    .unix_poll_fd = .{ .owner = .module, .module = "unix", .name = "poll_fd", .output = .str_list, .effects = process, .params = &.{
+    .unix_poll_fd = .{ .owner = .module, .module = "unix", .name = "poll_fd", .output = .str_list, .effects = process, .worker_supported = true, .params = &.{
         .{ .name = "fd", .arg = .int },
         .{ .name = "events", .arg = .str_list },
         .{ .name = "timeout_ms", .arg = .int, .optional = true },
@@ -2045,7 +2045,16 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .process_session_id = .{ .owner = .module, .module = "process", .name = "session_id", .output = .int, .effects = process, .worker_supported = true, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
     .process_new_session = .{ .owner = .module, .module = "process", .name = "new_session", .output = .int, .effects = process, .params = &.{} },
-    .process_spawn = .{ .owner = .module, .module = "process", .name = "spawn", .output = .process_spawned, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },
+    .process_with_credentials = .{ .owner = .module, .module = "process", .name = "with_credentials", .output = .command, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "uid", .arg = .int, .labeled = true },
+        .{ .name = "gid", .arg = .int, .labeled = true },
+        .{ .name = "groups", .arg = .int_list, .labeled = true },
+    } },
+    .process_spawn = .{ .owner = .module, .module = "process", .name = "spawn", .output = .process_spawned, .effects = process, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "umask", .arg = .int, .optional = true },
+    } },
     .process_set_priority = .{ .owner = .module, .module = "process", .name = "set_priority", .output = .unit, .effects = process, .params = &.{
         .{ .name = "pid", .arg = .int },
         .{ .name = "value", .arg = .int },

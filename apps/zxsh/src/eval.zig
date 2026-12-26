@@ -1104,6 +1104,42 @@ const FsFile = struct { owner: u64, id: u64 };
 
 var next_lock_owner: std.atomic.Value(u64) = .init(1);
 
+/// One `unix.write_all_fd` at a time writes to a descriptor number, so that
+/// the records of parallel workers do not mix.
+const WriterTurn = struct {
+    var mutex: std.Io.Mutex = .init;
+    var left: std.Io.Condition = .init;
+    var writing: ?*WriterTurn = null;
+
+    fd: std.posix.fd_t,
+    next: ?*WriterTurn = null,
+
+    fn busy(fd: std.posix.fd_t) bool {
+        var current = writing;
+        while (current) |turn| : (current = turn.next) if (turn.fd == fd) return true;
+        return false;
+    }
+
+    fn take(turn: *WriterTurn) void {
+        const io = ParallelAllocator.sync_io;
+        mutex.lockUncancelable(io);
+        defer mutex.unlock(io);
+        while (busy(turn.fd)) left.waitUncancelable(io, &mutex);
+        turn.next = writing;
+        writing = turn;
+    }
+
+    fn leave(turn: *WriterTurn) void {
+        const io = ParallelAllocator.sync_io;
+        mutex.lockUncancelable(io);
+        defer mutex.unlock(io);
+        var link = &writing;
+        while (link.*.? != turn) link = &link.*.?.next;
+        link.* = turn.next;
+        left.broadcast(io);
+    }
+};
+
 const Database = struct {
     refs: u32,
     connection: ?sqlite.Connection,
@@ -17897,6 +17933,9 @@ const Machine = struct {
                 const code = duplicateDescriptor(source, target);
                 if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
                 self.replacedDescriptor(target);
+                        var turn: WriterTurn = .{ .fd = fd };
+                        turn.take();
+                        defer turn.leave();
                 return self.successValue(.unit);
             },
             .unix_daemon_start => return self.startDaemon(scratch, args, span),
