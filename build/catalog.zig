@@ -55,7 +55,7 @@ pub const packages = [_]Package{
     .{ .name = "pg", .dependency = "pg", .module = "pg", .bench = .portable, .fuzz = "fuzz" },
     .{ .name = "posix-regex", .dependency = "posix_regex", .module = "posix-regex", .fuzz = "fuzz" },
     .{ .name = "process", .dependency = "process", .module = "process", .bench = .portable },
-    .{ .name = "protobuf", .dependency = "protobuf", .module = "protobuf", .bench = .portable },
+    .{ .name = "protobuf", .dependency = "protobuf", .module = "protobuf", .bench = .portable, .fuzz = "fuzz" },
     .{ .name = "quic", .dependency = "quic", .module = "quic-io", .crypto_option = true, .fuzz = "fuzz" },
     .{ .name = "rootfs", .dependency = "rootfs", .module = "rootfs", .bench = .portable },
     .{ .name = "sqlite", .dependency = "sqlite", .module = "sqlite", .fuzz = "fuzz" },
