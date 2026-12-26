@@ -25830,7 +25830,7 @@ test "Linux TCP connections shut down one direction and close" {
     const loopback = try Tcp.resolve(state.allocator(), "127.0.0.1", 0);
     var reserved = try Tcp.listen(loopback.addresses, &cause);
     const port: u16 = @intCast((try reserved.local.decode(state.allocator())).port);
-    reserved.close(testing.allocator);
+    _ = reserved.close(testing.allocator);
     var client: TcpClient = .{ .port = port };
     const thread = try std.Thread.spawn(.{}, TcpClient.run, .{&client});
     const ran = try runCounted(state.allocator(), try std.fmt.allocPrint(state.allocator(),

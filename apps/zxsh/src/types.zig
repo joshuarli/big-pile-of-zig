@@ -39,6 +39,7 @@ pub const Type = enum(u32) {
     tcp_listener,
     tcp_connection,
     udp_socket,
+    http_stream,
     digest,
     fs_tree,
     _,
@@ -50,7 +51,7 @@ pub const Type = enum(u32) {
     }
 
     pub fn isOwnedHandle(t: Type) bool {
-        return t == .process_handle or t == .fs_root or t == .fs_lock or t == .fs_file or t == .net_job or t == .tcp_listener or t == .tcp_connection or t == .udp_socket;
+        return t == .process_handle or t == .fs_root or t == .fs_lock or t == .fs_file or t == .net_job or t == .tcp_listener or t == .tcp_connection or t == .udp_socket or t == .http_stream;
     }
 
     pub fn isSetItem(t: Type) bool {
@@ -1757,7 +1758,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     const scalar: ?[]const u8 = switch (ty) {
                         .unit => "Unit", .int => "Int", .bool => "Bool", .str => "Str",
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
-                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .fs_file => "FsFile", .command => "Command", .process_status => "Status", .process_handle => "ProcessHandle", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .digest => "Digest", .fs_tree => "FsTree", .float => "Float",
+                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .fs_root => "FsRoot", .fs_lock => "FsLock", .fs_file => "FsFile", .command => "Command", .process_status => "Status", .process_handle => "ProcessHandle", .ssh_session => "SshSession", .net_job => "NetJob", .tcp_listener => "TcpListener", .tcp_connection => "TcpConnection", .udp_socket => "UdpSocket", .http_stream => "HttpStream", .digest => "Digest", .fs_tree => "FsTree", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
                         .any => "Any", .erased_record => "Record", .pure_handle => "Pure", .proc_handle => "Proc", .env_path_list => "EnvPathList", _ => null,
                     };

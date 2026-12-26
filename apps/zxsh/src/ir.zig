@@ -43,7 +43,8 @@ pub const process_command_executable = process_command_credentials + 1;
 
 pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, squeeze };
 
-pub const IntBitset = enum(u32) { bit_and, bit_or, clear_bits };
+/// `bit_*` and `clear_bits` work on non-negative sets; `word_*` on all 64 bits.
+pub const IntBitset = enum(u32) { bit_and, bit_or, clear_bits, word_and, word_or, word_xor, word_shl, word_shr, word_sar };
 
 pub const HookSignal = enum(u32) { hangup, interrupt, quit, terminate, user1, user2, alarm, cpu_limit, file_size_limit };
 

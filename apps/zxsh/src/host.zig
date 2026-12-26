@@ -124,8 +124,15 @@ pub const Call = enum(u32) {
     path_rglob,
     bytes_compare,
     crypto_ed25519_verify,
+    crypto_hmac_sha256,
+    crypto_hmac_sha256_verify,
+    crypto_pbkdf2_hmac_sha256,
+    random_secure_bytes,
     bytes_strings,
     float_sqrt,
+    float_asin,
+    float_acos,
+    float_atan,
     unix_open_fd,
     unix_fd_stat,
     unix_close_fd,
@@ -256,6 +263,17 @@ pub const Call = enum(u32) {
     net_job_wait,
     net_listen,
     net_connect,
+    net_wait_ready,
+    net_parse_request_head,
+    net_open,
+    http_status,
+    http_reason,
+    http_headers,
+    http_url,
+    http_effective_url,
+    http_redirect_count,
+    http_read,
+    http_close,
     tcp_host,
     tcp_port,
     tcp_local_host,
@@ -270,8 +288,11 @@ pub const Call = enum(u32) {
     udp_close,
     tcp_accept,
     tcp_tls_accept,
+    tcp_tls_connect,
+    tcp_alpn,
     tcp_recv,
     tcp_send,
+    tcp_send_some,
     tcp_shutdown,
     tcp_listener_close,
     tcp_connection_close,
@@ -422,6 +443,9 @@ pub const Call = enum(u32) {
     bytes_pack_le,
     bytes_pack_be,
     bytes_unpack_le,
+    bytes_pack_signed,
+    bytes_unpack_signed,
+    bytes_pack_float,
     bytes_repeat_prefix_count,
     bytes_human,
     bytes_zero_at,
@@ -694,6 +718,7 @@ pub const Arg = enum {
     fs_durability,
     fs_range_mode,
     net_shutdown,
+    net_tls_version,
     archive_format,
     path_list,
     uint,
@@ -710,6 +735,9 @@ pub const Arg = enum {
     tcp_listener,
     tcp_connection,
     udp_socket,
+    http_stream,
+    tcp_listeners,
+    tcp_connections,
     socket_address,
     optional_socket_address,
     user_record,
@@ -727,6 +755,7 @@ pub const Arg = enum {
             .fs_durability => fs_durability,
             .fs_range_mode => fs_range_mode,
             .net_shutdown => net_shutdown,
+            .net_tls_version => net_tls_version,
             .archive_format => archive_format,
             .archive_compression => archive_compression,
             .archive_collision => archive_collision,
@@ -762,7 +791,8 @@ pub const Arg = enum {
             .tcp_listener => .tcp_listener,
             .tcp_connection => .tcp_connection,
             .udp_socket => .udp_socket,
-            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .byte_stream, .fs_durability, .fs_range_mode, .net_shutdown, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
+            .http_stream => .http_stream,
+            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .byte_stream, .fs_durability, .fs_range_mode, .net_shutdown, .net_tls_version, .tcp_listeners, .tcp_connections, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
             .uint => .uint,
             .digest => .digest,
             .json_value => .any,
@@ -784,6 +814,9 @@ pub const Arg = enum {
             .fs_durability => table.enumeration(arena, std.math.maxInt(u32), fs_durability.name, fs_durability.variants, null),
             .fs_range_mode => table.enumeration(arena, std.math.maxInt(u32), fs_range_mode.name, fs_range_mode.variants, null),
             .net_shutdown => table.enumeration(arena, std.math.maxInt(u32), net_shutdown.name, net_shutdown.variants, null),
+            .net_tls_version => table.enumeration(arena, std.math.maxInt(u32), net_tls_version.name, net_tls_version.variants, null),
+            .tcp_listeners => table.list(arena, .tcp_listener),
+            .tcp_connections => table.list(arena, .tcp_connection),
             .archive_format => archive_codec.formatType(table, arena),
             .archive_links => archive_extract.policyType(table, arena, archive_extract.Links),
             .archive_special => archive_extract.policyType(table, arena, archive_extract.Special),
@@ -835,7 +868,9 @@ pub const Arg = enum {
             .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
             .uint => ty == .uint or ty == .int,
             .int => ty == .int or ty == .uint,
-            .fs_durability, .fs_range_mode, .net_shutdown, .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => {
+            .tcp_listeners => view.isList(ty) and view.item(ty) == .tcp_listener,
+            .tcp_connections => view.isList(ty) and view.item(ty) == .tcp_connection,
+            .fs_durability, .fs_range_mode, .net_shutdown, .net_tls_version, .archive_format, .archive_compression, .archive_collision, .archive_links, .archive_special, .archive_modes, .archive_ownership => {
                 const expected = arg.enumeration().?;
                 return types.matchesHostEnum(desc, expected.name, expected.variants);
             },
@@ -880,6 +915,7 @@ pub const fs_durability: Enumeration = .{ .name = "fs.Durability", .variants = s
 pub const RangeMode = enum { Shared, Exclusive, Unlocked };
 pub const fs_range_mode: Enumeration = .{ .name = "fs.RangeMode", .variants = std.meta.fieldNames(RangeMode) };
 pub const net_shutdown: Enumeration = .{ .name = "net.Shutdown", .variants = std.meta.fieldNames(host_net.Shutdown) };
+pub const net_tls_version: Enumeration = .{ .name = "net.TlsVersion", .variants = std.meta.fieldNames(host_net.TlsVersion) };
 pub const archive_format: Enumeration = .{ .name = archive_codec.format_name, .variants = &archive_codec.format_variants };
 pub const archive_compression: Enumeration = .{ .name = archive_codec.compression_name, .variants = std.meta.fieldNames(archive_codec.Compression) };
 pub const archive_collision: Enumeration = .{ .name = archive_codec.collision_name, .variants = std.meta.fieldNames(archive_codec.Collision) };
@@ -890,7 +926,7 @@ pub const archive_ownership: Enumeration = .{ .name = archive_extract.ownership_
 
 /// The enum a type annotation `module.Name` names.
 pub fn namedEnumeration(module: []const u8, name: []const u8) ?Enumeration {
-    for ([_]Enumeration{ fs_durability, fs_range_mode, net_shutdown, archive_format, archive_compression, archive_collision, archive_links, archive_special, archive_modes, archive_ownership }) |candidate| {
+    for ([_]Enumeration{ fs_durability, fs_range_mode, net_shutdown, net_tls_version, archive_format, archive_compression, archive_collision, archive_links, archive_special, archive_modes, archive_ownership }) |candidate| {
         const dot = std.mem.indexOfScalar(u8, candidate.name, '.').?;
         if (std.mem.eql(u8, candidate.name[0..dot], module) and std.mem.eql(u8, candidate.name[dot + 1 ..], name)) return candidate;
     }
@@ -907,7 +943,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, command, measured_command, process_captured, process_handle, optional_bytes, str_list, bytes_list, byte_stream, fs_root, fs_lock, fs_file, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, found_entries, fs_tree, tree_nodes, tree_removal, tree_summary, tree_removed, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, udp_socket, udp_received, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_list, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, syntax_snapshot, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, command, measured_command, process_captured, process_handle, optional_bytes, str_list, bytes_list, byte_stream, fs_root, fs_lock, fs_file, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, removed_manifest, file_identity, copy_file, temp_file, mount, mounts, statvfs, filesystem_stats, regex_matches, directory_entries, found_entries, fs_tree, tree_nodes, tree_removal, tree_summary, tree_removed, dns_records, dns_hosts, optional_path, optional_str, optional_int, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, tcp_listener, tcp_connection, udp_socket, udp_received, http_stream, net_headers, net_ready, net_request_head, optional_bytes, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_list, process_threads, process_stats, process_ports, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_child_events, unix_pid1_event, unix_pid1_shutdown, unix_kill_all, child_usage, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, yaml_documents, yaml_source_documents, diff_result, patch_result, record, codec_formats, syntax_snapshot, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -928,6 +964,7 @@ pub const Owner = enum {
     tcp_listener_method,
     tcp_connection_method,
     udp_socket_method,
+    http_stream_method,
     digest_method,
 
     pub fn receiver(owner: Owner) ?Arg {
@@ -947,6 +984,7 @@ pub const Owner = enum {
             .tcp_listener_method => .tcp_listener,
             .tcp_connection_method => .tcp_connection,
             .udp_socket_method => .udp_socket,
+            .http_stream_method => .http_stream,
             .digest_method => .digest,
         };
     }
@@ -1422,6 +1460,9 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "min_len", .arg = .int, .optional = true },
     } },
     .float_sqrt = .{ .owner = .float_method, .module = "Float", .name = "sqrt", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .float_asin = .{ .owner = .float_method, .module = "Float", .name = "asin", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .float_acos = .{ .owner = .float_method, .module = "Float", .name = "acos", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
+    .float_atan = .{ .owner = .float_method, .module = "Float", .name = "atan", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .float_ln = .{ .owner = .float_method, .module = "Float", .name = "ln", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .float_exp = .{ .owner = .float_method, .module = "Float", .name = "exp", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
     .float_sin = .{ .owner = .float_method, .module = "Float", .name = "sin", .output = .float, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{} },
@@ -2284,6 +2325,24 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "epoch_ms", .arg = .int },
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },
+    .crypto_hmac_sha256 = .{ .owner = .module, .module = "crypto", .name = "hmac_sha256", .output = .digest, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "key", .arg = .bytes },
+        .{ .name = "message", .arg = .bytes },
+    } },
+    .crypto_hmac_sha256_verify = .{ .owner = .module, .module = "crypto", .name = "hmac_sha256_verify", .output = .bool, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "key", .arg = .bytes },
+        .{ .name = "message", .arg = .bytes },
+        .{ .name = "tag", .arg = .bytes },
+    } },
+    .crypto_pbkdf2_hmac_sha256 = .{ .owner = .module, .module = "crypto", .name = "pbkdf2_hmac_sha256", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "password", .arg = .bytes },
+        .{ .name = "salt", .arg = .bytes },
+        .{ .name = "iterations", .arg = .int },
+        .{ .name = "length", .arg = .int },
+    } },
+    .random_secure_bytes = .{ .owner = .module, .module = "random", .name = "secure_bytes", .output = .bytes, .effects = &.{.env}, .worker_supported = true, .params = &.{
+        .{ .name = "count", .arg = .int },
+    } },
     .crypto_ed25519_verify = .{ .owner = .module, .module = "crypto", .name = "ed25519_verify", .output = .bool, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "message", .arg = .bytes },
         .{ .name = "public_key", .arg = .bytes },
@@ -2422,59 +2481,91 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "ctx", .arg = .test_context },
         .{ .name = "op", .arg = .str, .optional = true },
     } },
-    .net_listen = .{ .owner = .module, .module = "net", .name = "listen", .output = .tcp_listener, .effects = net, .failure = .network, .params = &.{
+    .net_listen = .{ .owner = .module, .module = "net", .name = "listen", .output = .tcp_listener, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
         .{ .name = "host", .arg = .str },
         .{ .name = "port", .arg = .int },
     } },
-    .net_connect = .{ .owner = .module, .module = "net", .name = "connect", .output = .tcp_connection, .effects = net, .failure = .network, .params = &.{
+    .net_connect = .{ .owner = .module, .module = "net", .name = "connect", .output = .tcp_connection, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
         .{ .name = "host", .arg = .str },
         .{ .name = "port", .arg = .int },
         .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
     } },
-    .tcp_host = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "host", .output = .str, .effects = &.{}, .fallible = false, .params = &.{} },
-    .tcp_local_host = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "local_host", .output = .str, .effects = &.{}, .fallible = false, .params = &.{} },
-    .tcp_local_port = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "local_port", .output = .int, .effects = &.{}, .fallible = false, .params = &.{} },
-    .tcp_peer_host = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "peer_host", .output = .str, .effects = &.{}, .fallible = false, .params = &.{} },
-    .tcp_peer_port = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "peer_port", .output = .int, .effects = &.{}, .fallible = false, .params = &.{} },
-    .udp_host = .{ .owner = .udp_socket_method, .module = "UdpSocket", .name = "host", .output = .str, .effects = &.{}, .fallible = false, .params = &.{} },
-    .udp_port = .{ .owner = .udp_socket_method, .module = "UdpSocket", .name = "port", .output = .int, .effects = &.{}, .fallible = false, .params = &.{} },
-    .net_udp_bind = .{ .owner = .module, .module = "net", .name = "udp_bind", .output = .udp_socket, .effects = net, .failure = .network, .params = &.{
+    .tcp_host = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "host", .output = .str, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .tcp_local_host = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "local_host", .output = .str, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .tcp_local_port = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "local_port", .output = .int, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .tcp_peer_host = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "peer_host", .output = .str, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .tcp_peer_port = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "peer_port", .output = .int, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .udp_host = .{ .owner = .udp_socket_method, .module = "UdpSocket", .name = "host", .output = .str, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .udp_port = .{ .owner = .udp_socket_method, .module = "UdpSocket", .name = "port", .output = .int, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .net_udp_bind = .{ .owner = .module, .module = "net", .name = "udp_bind", .output = .udp_socket, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
         .{ .name = "host", .arg = .str },
         .{ .name = "port", .arg = .int },
         .{ .name = "interface", .arg = .str, .optional = true, .labeled = true },
         .{ .name = "broadcast", .arg = .bool, .optional = true, .labeled = true },
     } },
-    .udp_send_to = .{ .owner = .udp_socket_method, .module = "UdpSocket", .name = "send_to", .output = .int, .effects = net, .failure = .network, .params = &.{
+    .udp_send_to = .{ .owner = .udp_socket_method, .module = "UdpSocket", .name = "send_to", .output = .int, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
         .{ .name = "data", .arg = .bytes },
         .{ .name = "host", .arg = .str },
         .{ .name = "port", .arg = .int },
     } },
-    .udp_recv_from = .{ .owner = .udp_socket_method, .module = "UdpSocket", .name = "recv_from", .output = .udp_received, .effects = net, .failure = .network, .params = &.{
+    .udp_recv_from = .{ .owner = .udp_socket_method, .module = "UdpSocket", .name = "recv_from", .output = .udp_received, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
         .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
     } },
-    .udp_close = .{ .owner = .udp_socket_method, .module = "UdpSocket", .name = "close", .output = .unit, .effects = net, .failure = .network, .params = &.{} },
-    .tcp_port = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "port", .output = .int, .effects = &.{}, .fallible = false, .params = &.{} },
-    .tcp_accept = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "accept", .output = .tcp_connection, .effects = net, .failure = .network, .params = &.{
+    .udp_close = .{ .owner = .udp_socket_method, .module = "UdpSocket", .name = "close", .output = .unit, .effects = net, .failure = .network, .worker_supported = true, .params = &.{} },
+    .tcp_port = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "port", .output = .int, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .tcp_accept = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "accept", .output = .tcp_connection, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
         .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
     } },
-    .tcp_tls_accept = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "tls_accept", .output = .unit, .effects = net, .failure = .network, .params = &.{
+    .tcp_tls_accept = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "tls_accept", .output = .unit, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
         .{ .name = "cert_chain", .arg = .path, .labeled = true },
         .{ .name = "key", .arg = .path, .labeled = true },
         .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
+        .{ .name = "version", .arg = .net_tls_version, .optional = true, .labeled = true },
+        .{ .name = "alpn", .arg = .str_list, .optional = true, .labeled = true },
     } },
-    .tcp_recv = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "recv", .output = .bytes, .effects = net, .failure = .network, .params = &.{
-        .{ .name = "max_bytes", .arg = .int },
+    .tcp_tls_connect = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "tls_connect", .output = .unit, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
+        .{ .name = "server_name", .arg = .str },
+        .{ .name = "ca_certificate", .arg = .path, .optional = true, .labeled = true },
         .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
+        .{ .name = "alpn", .arg = .str_list, .optional = true, .labeled = true },
     } },
-    .tcp_send = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "send", .output = .unit, .effects = net, .failure = .network, .params = &.{
+    .tcp_alpn = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "alpn", .output = .optional_str, .effects = net, .failure = .network, .worker_supported = true, .params = &.{} },
+    .tcp_send_some = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "send_some", .output = .int, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
         .{ .name = "data", .arg = .bytes },
         .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
     } },
-    .tcp_shutdown = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "shutdown", .output = .unit, .effects = net, .failure = .network, .params = &.{
+    .net_wait_ready = .{ .owner = .module, .module = "net", .name = "wait_ready", .output = .net_ready, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
+        .{ .name = "readable", .arg = .tcp_connections },
+        .{ .name = "writable", .arg = .tcp_connections, .optional = true, .labeled = true },
+        .{ .name = "listeners", .arg = .tcp_listeners, .optional = true, .labeled = true },
+        .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
+    } },
+    .net_parse_request_head = .{ .owner = .module, .module = "net", .name = "parse_request_head", .output = .net_request_head, .effects = &.{}, .failure = .network, .worker_supported = true, .params = &.{.{ .name = "bytes", .arg = .bytes }} },
+    .net_open = .{ .owner = .module, .module = "net", .name = "open", .output = .http_stream, .effects = net, .failure = .network, .worker_supported = cancellable_lookup, .params = &.{.{ .name = "request", .arg = .record }} },
+    .http_status = .{ .owner = .http_stream_method, .module = "HttpStream", .name = "status", .output = .int, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .http_reason = .{ .owner = .http_stream_method, .module = "HttpStream", .name = "reason", .output = .str, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .http_headers = .{ .owner = .http_stream_method, .module = "HttpStream", .name = "headers", .output = .net_headers, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .http_url = .{ .owner = .http_stream_method, .module = "HttpStream", .name = "url", .output = .str, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .http_effective_url = .{ .owner = .http_stream_method, .module = "HttpStream", .name = "effective_url", .output = .str, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .http_redirect_count = .{ .owner = .http_stream_method, .module = "HttpStream", .name = "redirect_count", .output = .int, .effects = &.{}, .fallible = false, .worker_supported = true, .params = &.{} },
+    .http_read = .{ .owner = .http_stream_method, .module = "HttpStream", .name = "read", .output = .optional_bytes, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
+        .{ .name = "max_bytes", .arg = .int },
+        .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
+    } },
+    .http_close = .{ .owner = .http_stream_method, .module = "HttpStream", .name = "close", .output = .unit, .effects = net, .failure = .network, .worker_supported = true, .params = &.{} },
+    .tcp_recv = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "recv", .output = .bytes, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
+        .{ .name = "max_bytes", .arg = .int },
+        .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
+    } },
+    .tcp_send = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "send", .output = .unit, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "timeout", .arg = .duration, .optional = true, .labeled = true },
+    } },
+    .tcp_shutdown = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "shutdown", .output = .unit, .effects = net, .failure = .network, .worker_supported = true, .params = &.{
         .{ .name = "how", .arg = .net_shutdown, .optional = true },
     } },
-    .tcp_listener_close = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "close", .output = .unit, .effects = net, .failure = .network, .params = &.{} },
-    .tcp_connection_close = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "close", .output = .unit, .effects = net, .failure = .network, .params = &.{} },
+    .tcp_listener_close = .{ .owner = .tcp_listener_method, .module = "TcpListener", .name = "close", .output = .unit, .effects = net, .failure = .network, .worker_supported = true, .params = &.{} },
+    .tcp_connection_close = .{ .owner = .tcp_connection_method, .module = "TcpConnection", .name = "close", .output = .unit, .effects = net, .failure = .network, .worker_supported = true, .params = &.{} },
     .net_start = .{ .owner = .module, .module = "net", .name = "start", .output = .net_job, .effects = net, .worker_supported = true, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_job_wait = .{ .owner = .net_job_method, .module = "NetJob", .name = "wait", .output = .net_response, .effects = net, .worker_supported = true, .params = &.{} },
     .net_job_cancel = .{ .owner = .net_job_method, .module = "NetJob", .name = "cancel", .output = .unit, .effects = net, .worker_supported = true, .params = &.{} },
@@ -2534,6 +2625,22 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "data", .arg = .bytes },
         .{ .name = "width", .arg = .int },
         .{ .name = "offset", .arg = .uint, .optional = true },
+    } },
+    .bytes_pack_signed = .{ .owner = .module, .module = "bytes", .name = "pack_signed", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "value", .arg = .int },
+        .{ .name = "width", .arg = .int },
+        .{ .name = "endian", .arg = .str },
+    } },
+    .bytes_unpack_signed = .{ .owner = .module, .module = "bytes", .name = "unpack_signed", .output = .int, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "data", .arg = .bytes },
+        .{ .name = "offset", .arg = .int },
+        .{ .name = "width", .arg = .int },
+        .{ .name = "endian", .arg = .str },
+    } },
+    .bytes_pack_float = .{ .owner = .module, .module = "bytes", .name = "pack_float", .output = .bytes, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "value", .arg = .float },
+        .{ .name = "format", .arg = .str },
+        .{ .name = "endian", .arg = .str },
     } },
     .bytes_repeat_prefix_count = .{ .owner = .module, .module = "bytes", .name = "repeat_prefix_count", .output = .int, .effects = &.{}, .worker_supported = true, .params = &.{
         .{ .name = "data", .arg = .bytes },
@@ -3119,6 +3226,26 @@ const udp_received_fields = [_]ShapeField{
     .{ .name = "data", .item = .bytes },
     .{ .name = "host", .item = .str },
     .{ .name = "port", .item = .int },
+};
+
+const net_header_fields = [_]ShapeField{
+    .{ .name = "name", .item = .str },
+    .{ .name = "value", .item = .str },
+};
+
+const net_ready_fields = [_]ShapeField{
+    .{ .name = "http2", .item = .int, .wrap = .list },
+    .{ .name = "listeners", .item = .int, .wrap = .list },
+    .{ .name = "readable", .item = .int, .wrap = .list },
+    .{ .name = "writable", .item = .int, .wrap = .list },
+};
+
+const net_request_head_fields = [_]ShapeField{
+    .{ .name = "consumed", .item = .int },
+    .{ .name = "headers", .shape = &net_header_fields, .wrap = .list },
+    .{ .name = "method", .item = .str },
+    .{ .name = "target", .item = .str },
+    .{ .name = "version", .item = .str },
 };
 
 const linux_received_message_fields = [_]ShapeField{
@@ -4322,7 +4449,7 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
 /// The payload type of an operation before any `Result` wrapping.
 pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .fs_tree, .process_handle, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .fs_tree, .process_handle, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .http_stream, .regex, .digest => |scalar| @field(types.Type, @tagName(scalar)),
         .tree_nodes => table.list(arena, try shapeType(&tree_node_fields, table, arena)),
         .tree_removal => shapeType(&tree_removal_fields, table, arena),
         .tree_summary => shapeType(&tree_summary_fields, table, arena),
@@ -4391,6 +4518,10 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .linux_sample => shapeType(&linux_sample_fields, table, arena),
         .linux_namespaces => table.list(arena, try shapeType(&linux_namespace_fields, table, arena)),
         .udp_received => shapeType(&udp_received_fields, table, arena),
+        .net_headers => table.list(arena, try shapeType(&net_header_fields, table, arena)),
+        .net_ready => shapeType(&net_ready_fields, table, arena),
+        .net_request_head => table.optional(arena, try shapeType(&net_request_head_fields, table, arena)),
+        .optional_bytes => table.optional(arena, .bytes),
         .linux_received_message => shapeType(&linux_received_message_fields, table, arena),
         .linux_netlink_messages => table.list(arena, try shapeType(&linux_netlink_message_fields, table, arena)),
         .linux_netlink_ack => shapeType(&linux_netlink_ack_fields, table, arena),
@@ -4478,7 +4609,7 @@ pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allo
 
 pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bool {
     return switch (output) {
-        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .fs_tree, .process_handle, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
+        inline .unit, .process_status, .int, .float, .bool, .path, .bytes, .str, .duration, .command, .fs_root, .fs_lock, .fs_file, .fs_tree, .process_handle, .ssh_session, .net_job, .tcp_listener, .tcp_connection, .udp_socket, .http_stream, .regex, .digest => |scalar| ty == @field(types.Type, @tagName(scalar)),
         .tree_nodes => view.desc(ty) == .list and matchesShape(&tree_node_fields, view, view.desc(ty).list),
         .tree_removal => matchesShape(&tree_removal_fields, view, ty),
         .tree_summary => matchesShape(&tree_summary_fields, view, ty),
@@ -4547,6 +4678,10 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .linux_sample => matchesShape(&linux_sample_fields, view, ty),
         .linux_namespaces => view.desc(ty) == .list and matchesShape(&linux_namespace_fields, view, view.desc(ty).list),
         .udp_received => matchesShape(&udp_received_fields, view, ty),
+        .net_headers => view.desc(ty) == .list and matchesShape(&net_header_fields, view, view.desc(ty).list),
+        .net_ready => matchesShape(&net_ready_fields, view, ty),
+        .net_request_head => view.isOptional(ty) and matchesShape(&net_request_head_fields, view, view.present(ty)),
+        .optional_bytes => view.isOptional(ty) and view.present(ty) == .bytes,
         .linux_received_message => matchesShape(&linux_received_message_fields, view, ty),
         .linux_netlink_messages => view.desc(ty) == .list and matchesShape(&linux_netlink_message_fields, view, view.desc(ty).list),
         .linux_netlink_ack => matchesShape(&linux_netlink_ack_fields, view, ty),

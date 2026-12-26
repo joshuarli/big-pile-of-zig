@@ -1496,6 +1496,11 @@ const Writer = struct {
                 try self.put(out, " as ");
                 try self.writeType(convert.target, out);
             },
+            .json_schema => |schema| {
+                try self.put(out, "json.schema(");
+                try self.writeType(schema, out);
+                try self.put(out, ")");
+            },
             .codec_schema => |codec| {
                 try self.print(out, "codec.{s}(", .{codec.name});
                 try self.writeChild(expr, context, codec.format, out);

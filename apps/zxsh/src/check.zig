@@ -11,6 +11,7 @@ const archive_codec = @import("archive_codec.zig");
 const infer = @import("infer.zig");
 const ir = @import("ir.zig");
 const host = @import("host.zig");
+const json_schema = @import("json_schema.zig");
 const host_net = @import("host_net.zig");
 const host_ssh = @import("host_ssh.zig");
 const sqlite_adapter = @import("sqlite_adapter.zig");
@@ -308,6 +309,7 @@ pub const Builtin = enum {
     record_get,
     json_get,
     json_decode,
+    json_schema,
     json_edit,
     error_fail,
     str_parse_int,
@@ -1024,6 +1026,8 @@ pub const Facts = struct {
     tested: []Type,
     tested_error_variants: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     schema_type_tests: std.AutoHashMapUnmanaged(u32, Type) = .empty,
+    /// The JSON text of each `json.schema` call and the type of its decoding.
+    json_schemas: std.AutoHashMapUnmanaged(u32, struct { text: []const u8, decoded: Type }) = .empty,
     tested_error_facets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     tested_failure_facets: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
     /// Contract parameters when they differ from the static export's signature.
@@ -1834,7 +1838,7 @@ const Checker = struct {
     /// Each module's declared types by name, indexing `type_decls`.
     module_types: []std.StringHashMapUnmanaged(u32) = &.{},
     module_names: []const []const u8 = &.{},
-    template_module: ?u32 = null,
+    embedded_modules: std.EnumArray(loader.Embedded, ?u32) = .initFill(null),
     /// Each module's identity path, which qualifies its type names in
     /// diagnostics as Rust XSH prints them.
     module_paths: []const []const u8 = &.{},
@@ -1992,7 +1996,7 @@ const Checker = struct {
         const names = try self.arena.alloc([]const u8, modules.len);
         const paths = try self.arena.alloc([]const u8, modules.len);
         for (modules, names, paths, 0..) |module, *name, *path, index| {
-            if (module.file.embedded_template) self.template_module = @intCast(index);
+            if (module.file.embedded) |embedded| self.embedded_modules.set(embedded, @intCast(index));
             name.* = std.fs.path.stem(module.file.absolute);
             path.* = module.file.absolute;
         }
@@ -5912,7 +5916,7 @@ const Checker = struct {
     /// one with other field defaults, as pinned XSH's `keeps_schemas_of`
     /// refuses although the record types are the same.
     fn simpleType(name: []const u8) ?Type {
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "FsTree", .fs_tree }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "FsFile", .fs_file }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "UdpSocket", .udp_socket }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "FsTree", .fs_tree }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Proc", .proc_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "FsRoot", .fs_root }, .{ "FsLock", .fs_lock }, .{ "FsFile", .fs_file }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "ProcessHandle", .process_handle }, .{ "SshSession", .ssh_session }, .{ "NetJob", .net_job }, .{ "TcpListener", .tcp_listener }, .{ "TcpConnection", .tcp_connection }, .{ "UdpSocket", .udp_socket }, .{ "HttpStream", .http_stream }, .{ "Digest", .digest }, .{ "Float", .float }, .{ "EnvPathList", .env_path_list } };
         for (simple) |entry| if (std.mem.eql(u8, name, entry[0])) return entry[1];
         return null;
     }
@@ -10226,8 +10230,7 @@ const Checker = struct {
         if ((a.op == .add and self.facts.table.desc(binding.ty) == .map) or (a.op != .set and self.facts.table.view().isOptional(binding.ty)))
             return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
         if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
-            if (self.facts.table.desc(binding.ty) == .bounded or binding.ty == .path or binding.ty == .rel_path) return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
-            return self.unsupported(stmt.span, "this compound assignment");
+            return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
         }
         const found = try self.pathLiteralAs(a.value, value_ty, binding.ty);
         const view = self.facts.table.view();
@@ -10701,7 +10704,7 @@ const Checker = struct {
                 .fs_root, .fs_lock, .fs_file => try self.requireEffect(.fs, stmt.span, "a `with` resource scope requires the `fs` effect"),
                 .sqlite_db => {},
                 .ssh_session => try self.requireEffect(.fs, stmt.span, "`with` requires the `fs` effect"),
-                .tcp_listener, .tcp_connection, .udp_socket => try self.requireEffect(.net, stmt.span, "`with` requires the `net` effect"),
+                .tcp_listener, .tcp_connection, .udp_socket, .http_stream => try self.requireEffect(.net, stmt.span, "`with` requires the `net` effect"),
                 .poison => return .poison,
                 else => {
                     const message = try self.diags.fmt("`with` without `else` binds a resource it releases when the block ends, and `{s}` is not one; the resource types are `FsRoot` and `FsLock` and `FsFile` and `SshSession` and `SqliteDb` and `TcpListener` and `TcpConnection` and `UdpSocket` and `HttpStream` and `Http2Connection`", .{try self.typeName(ty)});
@@ -14494,7 +14497,7 @@ const Checker = struct {
             };
             try self.mismatch(value.span, expected, value_ty);
         } else {
-            if (op != .set and !(target_ty == .int or target_ty == .uint or target_ty == .float or (op == .add and (target_ty == .str or self.isList(target_ty))))) return self.unsupported(stmt.span, "this compound assignment");
+            if (op != .set and !(target_ty == .int or target_ty == .uint or target_ty == .float or (op == .add and (target_ty == .str or self.isList(target_ty))))) return self.rejectCompoundAssignment(assignment_span, op, target_ty);
             if (target_ty == .uint and (value_ty == .int or value_ty == .uint)) {} else if (!self.facts.table.view().recordUintConvertible(value_ty, target_ty)) try self.mismatch(value.span, target_ty, value_ty);
         }
         if (try self.projection(target)) |place| self.invalidateProjection(place) else self.invalidate(binding.ref);
@@ -16089,7 +16092,7 @@ const Checker = struct {
                 if (socketMember(target, f.name)) |call| if (!call.signature().fallible) {
                     self.facts.builtins[e.id] = .host_call;
                     try self.facts.host_calls.put(self.arena, e.id, call);
-                    return if (call.signature().output == .str) .str else .int;
+                    return host.outputType(call.signature().output, &self.facts.table, self.arena);
                 };
                 if (target == .process_handle) {
                     if (try self.processHandleField(e.id, f.name)) |ty| return ty;
@@ -16477,6 +16480,9 @@ const Checker = struct {
                 if (otherwise == .poison) return then;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
                 if (try self.joinOptionalRecord(then, otherwise, e.span)) |ty| return ty;
+                if (result_expected) |ty| if (view.isOptional(ty) and view.present(ty).isScalar() and
+                    (then == .null and self.facts.table.assignable(otherwise, view.present(ty)) or
+                        otherwise == .null and self.facts.table.assignable(then, view.present(ty)))) return ty;
                 if (then == .null and otherwise != .any and !self.facts.table.isOpen(otherwise)) return self.facts.table.optional(self.arena, otherwise);
                 if (otherwise == .null and then != .any and !self.facts.table.isOpen(then)) return self.facts.table.optional(self.arena, then);
                 if (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise)) {
@@ -18024,6 +18030,7 @@ const Checker = struct {
             .sqlite_db => "`SqliteDb` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `sqlite.open` or `sqlite.memory`",
             .ssh_session => "`SshSession` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `ssh.connect`",
             .tcp_listener, .tcp_connection => "TCP handles cannot be constructed with a record literal",
+            .http_stream => "`HttpStream` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `net.open`",
             .udp_socket => "`UdpSocket` is an opaque runtime capability and cannot be constructed with a record literal; obtain it from `net.udp_bind`",
             .net_job => "`NetJob` is a runtime-only type and cannot be constructed with a record literal; obtain it from `net.start`",
             else => null,
@@ -19280,6 +19287,8 @@ const Checker = struct {
             _ = try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
             return self.facts.table.result(self.arena, .any);
         }
+        if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and
+            std.mem.eql(u8, m.name, "schema") and m.args.len == 1 and m.args[0].kind == .schema_type) return self.checkJsonSchema(e, m.args[0]);
         if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and self.lookup("json") == null) {
             if (std.mem.eql(u8, m.name, "set")) return self.checkJsonEdit(e, m, 3);
             if (std.mem.eql(u8, m.name, "remove")) return self.checkJsonEdit(e, m, 2);
@@ -19686,14 +19695,18 @@ const Checker = struct {
                 return if (transform == .str_count_words) .int else .str;
             }
         }
-        if (std.meta.stringToEnum(ir.IntBitset, m.name) != null) bitset: {
+        if (std.meta.stringToEnum(ir.IntBitset, m.name)) |operation| bitset: {
             const receiver = self.solver.resolve(try self.checkReceiver(e, m, propagated));
             if (receiver != .int and receiver != .uint) {
                 if (self.facts.table.desc(receiver) != .variable) break :bitset;
                 try self.unifyTypes(receiver, .int, m.receiver.span);
             }
             try self.redundantParens(m.receiver, .postfix);
-            const params = [_]ast.Param{.{ .name = "mask", .span = e.span, .ty = null }};
+            const params = [_]ast.Param{.{ .name = switch (operation) {
+                .bit_and, .bit_or, .clear_bits => "mask",
+                .word_and, .word_or, .word_xor => "other",
+                .word_shl, .word_shr, .word_sar => "count",
+            }, .span = e.span, .ty = null }};
             const before = self.diags.items.items.len;
             _ = try self.bindNamedArguments(e, &params, &.{.int}, .runtime, m.args, m.named);
             self.finishTextArguments(before, m.args, m.named, &params);
@@ -22102,6 +22115,7 @@ const Checker = struct {
             .tcp_listener => host.find(.tcp_listener_method, "TcpListener", name),
             .tcp_connection => host.find(.tcp_connection_method, "TcpConnection", name),
             .udp_socket => host.find(.udp_socket_method, "UdpSocket", name),
+            .http_stream => host.find(.http_stream_method, "HttpStream", name),
             else => null,
         };
     }
@@ -22236,7 +22250,7 @@ const Checker = struct {
                         if (arg.kind == .named_spread) break true;
                     } else false) break .runtime;
                     switch (param.arg) {
-                        .path, .int, .optional_int, .bool, .str, .bytes, .duration => {},
+                        .path, .int, .optional_int, .bool, .str, .bytes, .duration, .str_list, .net_tls_version => {},
                         else => break .runtime,
                     }
                 } else .{ .host_scalars = signature.params },
@@ -22724,9 +22738,10 @@ const Checker = struct {
             try self.removedVocabulary(m.name_span, m.name_span, "ls", "children", "children", null);
             return self.checkHostCall(e, .fs_children, m.args, m.named);
         }
-        if (std.mem.eql(u8, module, "template") and std.mem.eql(u8, m.name, "render")) {
-            if (self.template_module) |index| {
+        if (loader.Embedded.defining(module, m.name)) |embedded| {
+            if (self.embedded_modules.get(embedded)) |index| {
                 const target = self.exportedFunc(index, m.name).?;
+                if (embedded == .sqlite) return self.embeddedProcCall(e, target, m);
                 const result = try self.checkCall(e, target, m.args, m.named, null, if (propagated) null else result_expected);
                 self.facts.builtins[e.id] = .module_call;
                 return result;
@@ -24526,11 +24541,6 @@ const Checker = struct {
                 if (ty == .poison) return .poison;
                 if (self.facts.builtins[inner.id] == .any_require and try self.rejectErrorPropagation(e.span)) return .poison;
             }
-            if (method.receiver.kind == .name and self.lookup(method.receiver.kind.name) != null and self.lookup(method.receiver.kind.name).?.ty == .sqlite_db) {
-                const ty = try self.methodType(inner, method, true, expected);
-                self.facts.types[inner.id] = ty;
-                if (sqlite_adapter.resultItem(self.facts.table.view(), ty) != null) return self.checkPropagationType(ty, e.span);
-            }
             if (std.mem.eql(u8, method.name, "get") and method.args.len == 1 and method.named.len == 0) {
                 const receiver = try self.checkOperand(method.receiver);
                 if (self.facts.table.desc(receiver) == .map) {
@@ -24544,6 +24554,10 @@ const Checker = struct {
                     }
                 }
             }
+            const ty = try self.methodType(inner, method, true, expected);
+            self.facts.types[inner.id] = ty;
+            if (ty == .poison) return .poison;
+            if (self.facts.table.desc(ty) == .typed_result) return self.checkPropagationType(ty, e.span);
             try self.unsupported(e.span, "propagating this method error into a typed Result");
             return .poison;
         }
@@ -28670,6 +28684,28 @@ const Checker = struct {
         return self.facts.table.result(self.arena, result);
     }
 
+    fn checkJsonSchema(self: *Checker, e: *const ast.Expr, argument: *const ast.Expr) error{OutOfMemory}!Type {
+        const ty = try self.resolveType(argument.kind.schema_type);
+        if (self.lookup("json") != null) {
+            const message = "`json` names a local binding here, so `json.schema` does not reach the standard module; rename the binding";
+            try self.err("check.require-target", message, e.span, message);
+        } else if (ty != .poison) switch (try json_schema.render(self.arena, self.facts.table.view(), ty)) {
+            .text => |text| {
+                try self.facts.json_schemas.put(self.arena, e.id, .{ .text = text, .decoded = try self.facts.table.result(self.arena, .any) });
+                self.facts.builtins[e.id] = .json_schema;
+            },
+            .refusal => |refusal| {
+                const name = try self.typeName(refusal.ty);
+                const message = if (refusal.path.len == 0)
+                    try self.diags.fmt("`{s}` has no JSON form, so the type has no JSON Schema", .{name})
+                else
+                    try self.diags.fmt("`{s}` at `${s}` has no JSON form, so the type has no JSON Schema", .{ name, refusal.path });
+                try self.err("check.json-compatible", message, argument.span, message);
+            },
+        };
+        return self.facts.table.map(self.arena, .str, .any);
+    }
+
     fn checkJsonEdit(self: *Checker, e: *const ast.Expr, m: @FieldType(ast.Expr.Kind, "method"), count: usize) error{OutOfMemory}!Type {
         if (m.args.len + m.named.len != count) {
             const message = "incorrect standard API arity";
@@ -32588,6 +32624,21 @@ const Checker = struct {
         }
     }
 
+    /// A call of an embedded procedure reads as one of a native `sqlite` function: it needs `fs`,
+    /// and its argument diagnostics are those of a module function.
+    fn embeddedProcCall(self: *Checker, e: *const ast.Expr, target: u32, m: anytype) error{OutOfMemory}!Type {
+        const info = self.facts.funcs[target];
+        const before = self.diags.items.items.len;
+        _ = try self.bindNamedArguments(e, info.decl.params, info.params, .{ .caller = .{ .params = info.decl.params } }, m.args, m.named);
+        self.finishTextArguments(before, m.args, m.named, info.decl.params);
+        if (self.diags.items.items.len != before) return .poison;
+        if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+        try self.requireEffect(.fs, e.span, try self.diags.fmt("`sqlite.{s}` requires the `fs` effect", .{m.name}));
+        self.facts.calls[e.id] = target;
+        self.facts.builtins[e.id] = .module_call;
+        return info.ret;
+    }
+
     fn finishTextArguments(self: *Checker, start: usize, args: []const *ast.Expr, named: []const ast.NamedArg, params: []const ast.Param) void {
         for (named) |argument| self.spanNamedArgumentMismatch(start, argument);
         for (self.diags.items.items[start..]) |*diagnostic| {
@@ -33030,7 +33081,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
     const tail = stmts[stmts.len - 1];
     switch (tail.kind) {
         .expr => {},
-        .@"if" => if (!isValueIf(tail)) return false,
+        .@"if", .if_let => if (!isValueIf(tail)) return false,
         .result_match => |match| if (match.value_form == null) return false,
         .env_scope => |scope| if (scope.kind != .env or !scope.propagated or !endsInValue(scope.body)) return false,
         else => return false,

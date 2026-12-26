@@ -162,7 +162,7 @@ fn bindingPower(expr: *const Expr) u8 {
         .pattern_test => syntax.pattern_test_precedence,
         .convert => syntax.conversion_precedence,
         .unary, .spawn_command, .wait => syntax.prefix_precedence,
-        .call, .field, .null_safe_field, .index, .slice, .@"try", .codec_schema, .require => postfix_power,
+        .call, .field, .null_safe_field, .index, .slice, .@"try", .codec_schema, .json_schema, .require => postfix_power,
         else => primary_power,
     };
 }
@@ -313,7 +313,7 @@ fn slotNeeds(expr: *const Expr, context: Context, power: u8) bool {
             (context.slot == .@"try" and commandRun(expr) != null and lastWord(commandRun(expr).?).kind == .typed),
         .command_target => |target| power < @as(u8, if (target.receiver) postfix_power else syntax.prefix_precedence) or
             switch (expr.kind) {
-                .@"try", .null_safe_field, .codec_schema, .require => true,
+                .@"try", .null_safe_field, .codec_schema, .json_schema, .require => true,
                 .index => |index| index.guarded,
                 .slice => |slice| slice.guarded,
                 .run => target.spawn,

@@ -185,6 +185,7 @@ const Run = struct {
         const request = self.request;
         self.listing_open = true;
         self.listing.open(self.gpa, self.io, request.source, request.format, request.compression, &.{}, request.limits) catch |err| return self.fromListing(err, null);
+        self.listing.bodies = true;
         const filters = try self.state().alloc([]const []const u8, request.members.len);
         for (request.members, filters) |member, *filter| filter.* = try self.normalize(member);
         self.filters = filters;
@@ -574,19 +575,18 @@ const Run = struct {
         if (fd < 0) return self.failOs(.Io, posix.errno(fd), meta.name, null);
         defer _ = c.close(fd);
         const buffer = self.buffer.?;
-        while (true) {
-            const count = self.listing.readBody(buffer) catch |err| return self.fromListing(err, meta.name);
-            if (count == 0) break;
-            var written: usize = 0;
-            while (written < count) {
+        if (self.listing.openSparse() catch |err| return self.fromListing(err, meta.name)) |extents| {
+            for (extents) |extent| {
                 try self.checkpoint();
-                const step = c.write(fd, buffer[written..count].ptr, count - written);
-                const code = posix.errno(step);
-                if (code == .INTR) continue;
-                if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
-                written += @intCast(step);
+                if (c.lseek(fd, @intCast(extent.start), c.SEEK.SET) < 0) return self.failOs(.Io, posix.errno(-1), meta.name, null);
+                var left = extent.end - extent.start;
+                while (left != 0) left -= (try self.copyBody(fd, buffer[0..@intCast(@min(left, buffer.len))], meta)) orelse
+                    return self.fail(.Truncated, meta.name, "archive ended inside a sparse extent", .{});
             }
-        }
+            // The file is new, so what no extent covers reads as zeros.
+            const code = posix.errno(c.ftruncate(fd, @intCast(meta.size.?)));
+            if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
+        } else while (try self.copyBody(fd, buffer, meta)) |_| {}
         if (self.request.ownership == .Apply) if (meta.uid) |uid| if (meta.gid) |gid| {
             const code = posix.errno(c.fchown(fd, uid, gid));
             if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
@@ -594,6 +594,22 @@ const Run = struct {
         const code = posix.errno(c.fchmod(fd, @intCast(self.permissionBits(meta.mode orelse 0o644))));
         if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
         try self.files.put(self.state(), try joinPath(self.state(), components), {});
+    }
+
+    /// Copies what one read of the member's body gives; null at its end.
+    fn copyBody(self: *Run, fd: posix.fd_t, buffer: []u8, meta: archive_list.Meta) Error!?usize {
+        const count = self.listing.readBody(buffer) catch |err| return self.fromListing(err, meta.name);
+        if (count == 0) return null;
+        var written: usize = 0;
+        while (written < count) {
+            try self.checkpoint();
+            const step = c.write(fd, buffer[written..count].ptr, count - written);
+            const code = posix.errno(step);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.failOs(.Io, code, meta.name, null);
+            written += @intCast(step);
+        }
+        return count;
     }
 
     fn symlink(self: *Run, meta: archive_list.Meta, components: []const []const u8) Error!void {
@@ -1376,4 +1392,31 @@ test "archive extract reads host paths as Rust's Path does" {
     try std.testing.expect(componentOrder("a/b", "a/c"));
     try std.testing.expect(componentOrder("a", "a/b"));
     try std.testing.expect(!componentOrder("a-b", "a/b"));
+}
+
+test "an old GNU sparse member extracts its holes as zeros and stays inside the limits" {
+    const testing = std.testing;
+    const gpa = testing.allocator;
+    const tar = try testTar(gpa, &.{ .{ "disk.img", 'S', "", &@as([512]u8, @splat('x')) }, .{ "after.txt", '0', "", "tail" } });
+    defer gpa.free(tar);
+    const header = tar[0..512];
+    header[257..265].* = "ustar  \x00".*;
+    _ = try std.fmt.bufPrint(header[386..410], "{o:0>11}\x00{o:0>11}\x00", .{ 1024, 512 });
+    _ = try std.fmt.bufPrint(header[483..495], "{o:0>11}\x00", .{4096});
+    @memset(header[148..156], ' ');
+    var sum: u32 = 0;
+    for (header) |byte| sum += byte;
+    _ = try std.fmt.bufPrint(header[148..156], "{o:0>7}\x00", .{sum});
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dest = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}/out", .{tmp.sub_path});
+    defer gpa.free(dest);
+    const holes = 4096 - 512;
+    const refused = try testExtract(tar, dest, .{ .source = undefined, .format = .tar, .dest = undefined, .limits = .{ .total_output = tar.len + holes - 1 } });
+    try testing.expectEqual(archive_codec.ErrorKind.Limit, refused.?.kind);
+    try testing.expectEqual(null, try testExtract(tar, dest, .{ .source = undefined, .format = .tar, .dest = undefined, .limits = .{ .total_output = tar.len + holes, .entry_output = 4096 } }));
+    const image = try tmp.dir.readFileAlloc(testing.io, "out/disk.img", gpa, .unlimited);
+    defer gpa.free(image);
+    try testing.expectEqualSlices(u8, &(@as([1024]u8, @splat(0)) ++ @as([512]u8, @splat('x')) ++ @as([2560]u8, @splat(0))), image);
 }

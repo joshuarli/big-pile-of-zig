@@ -1344,7 +1344,7 @@ fn lintBundle(arena: std.mem.Allocator, kept: std.mem.Allocator, discovery: *Dis
     var collected: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
     for (analysis.loaded.?.files, 0..) |file, index| {
         // The script itself is linted as one, whoever imports it too.
-        if (file.embedded_template or (index != 0 and linted.get(file.absolute) orelse false)) continue;
+        if (file.embedded != null or (index != 0 and linted.get(file.absolute) orelse false)) continue;
         if (index != 0 or !linted.contains(file.absolute)) try linted.put(kept, try kept.dupe(u8, file.absolute), index != 0);
         const path = file.import_path;
         const infer_returns = (try discovery.inferPureReturns(path)) or (explicit_pure and !try discovery.annotateIncludesReturns(path));

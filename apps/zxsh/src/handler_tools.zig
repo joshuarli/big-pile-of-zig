@@ -61,7 +61,7 @@ fn rewriteModules(arena: std.mem.Allocator, graph: zxsh.loader.Loaded, edits: []
         while (next < edits.len and edits[next].span.start <= range.end) : (next += 1) {
             const span = &edits[next].span;
             if (span.start == range.end and span.end > range.end) break;
-            if (file.embedded_template or span.start < range.start or span.end > range.end or span.end < span.start) return null;
+            if (file.embedded != null or span.start < range.start or span.end > range.end or span.end < span.start) return null;
             span.start -= range.start;
             span.end -= range.start;
         }

@@ -1003,7 +1003,7 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
         .recovery_end => {},
         .resource_enter => {
             const ty = s.typeOf(inst.a) orelse return "bad resource entry";
-            if (pure or inst.span == ir.none or (ty != .sqlite_db and ty != .ssh_session and ty != .fs_root and ty != .fs_lock and ty != .fs_file and ty != .tcp_listener and ty != .tcp_connection and ty != .udp_socket)) return "bad resource entry";
+            if (pure or inst.span == ir.none or (ty != .sqlite_db and ty != .ssh_session and ty != .fs_root and ty != .fs_lock and ty != .fs_file and ty != .tcp_listener and ty != .tcp_connection and ty != .udp_socket and ty != .http_stream)) return "bad resource entry";
         },
         .env_enter, .env_set => {
             const value = s.typeOf(inst.a) orelse return "bad environment scope";
@@ -1398,8 +1398,9 @@ fn checkOp(comptime opcode: ir.Op, patterns: *Patterns, p: *const ir.Program, f:
                     break :blk if (recovery_desc == .result) s.table().desc(source.typed_result.failure) == .error_family else recovery_desc.typed_result.failure == source.typed_result.failure;
                 } else false;
                 const broad_return = target == .result and (s.table().desc(source.typed_result.failure) == .error_family or source.typed_result.failure == .str);
+                const worker_failure = f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and enclosing_return == .unit and (nominal or text);
                 const pure_failure = (inst.d == ir.fatal_propagation or (f.worker_fatal != .none and inst.d == ir.none)) and (nominal or text);
-                if ((inst.d != ir.none and !recovered_failure and !pure_failure) or (source.typed_result.item != .unit and !(f.kind == .entry and enclosing_return == .unit)) or (!broad_return and !outward_failure and !pure_failure and !recovered_failure and !worker_recovery and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
+                if ((inst.d != ir.none and !recovered_failure and !pure_failure) or (source.typed_result.item != .unit and !(f.kind == .entry and enclosing_return == .unit)) or (!broad_return and !outward_failure and !worker_failure and !pure_failure and !recovered_failure and !worker_recovery and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
                 return null;
             }
             if (source != .result or (source.result != .unit and f.kind != .entry)) return "bad result propagation";

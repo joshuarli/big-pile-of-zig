@@ -24,6 +24,8 @@ const variants = [_]Variant{
     .{ .name = "Unsupported" },
     .{ .name = "Write", .facets = &.{"HostIo"} },
     .{ .name = "Io" },
+    .{ .name = "MalformedHead" },
+    .{ .name = "HeadTooLarge" },
     .{ .name = "Other" },
 };
 
@@ -99,6 +101,9 @@ pub fn rootBundleRejection(gpa: std.mem.Allocator, pem: []const u8) error{OutOfM
 /// Which directions of a connection a shutdown ends, in the order XSH declares
 /// `net.Shutdown`.
 pub const Shutdown = enum { Read, Write, Both };
+
+/// The TLS protocol version a server is limited to, in the order XSH declares `net.TlsVersion`.
+pub const TlsVersion = enum { Tls12, Tls13 };
 
 pub const LinuxSocket = struct {
     const linux = std.os.linux;
@@ -178,7 +183,7 @@ pub const LinuxSocket = struct {
                         if (status > 0 or status < -std.math.maxInt(u16)) return .{ .errno = .BADMSG };
                         if (status < 0) {
                             const code: u16 = @intCast(-status);
-                            return .{ .errno = @enumFromInt(code) };
+                            return .{ .errno = @fromBackingInt(@intCast(code)) };
                         }
                     } else if (body.len != 0 or header.kind == netlink.constants.value("NLMSG_ERROR").?) return .{ .errno = .BADMSG };
                     finished = true;

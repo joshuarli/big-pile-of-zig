@@ -6996,6 +6996,8 @@ const Parser = struct {
                     const codec_schema = e.kind == .name and std.mem.eql(u8, e.kind.name, "codec") and eqlAny(name, &.{ "decode_as", "read_as" });
                     const args = if (codec_schema)
                         try self.parseCodecSchemaArgs(name_span, if (std.mem.eql(u8, name, "read_as")) "path" else "text")
+                    else if (e.kind == .name and std.mem.eql(u8, e.kind.name, "json") and std.mem.eql(u8, name, "schema"))
+                        try self.parseSchemaArg(name_span)
                     else
                         try self.parseArgs(name_span);
                     if (e.kind == .@"try" and e.propagation_span != null) e.guarded_method_span = e.span.join(args.close);
@@ -8527,8 +8529,9 @@ const Parser = struct {
         try self.enter(at);
         defer self.leave();
         self.advance();
-        self.bracket_depth += 1;
-        defer self.bracket_depth -= 1;
+        const depth = self.bracket_depth;
+        self.bracket_depth = depth + 1;
+        errdefer self.bracket_depth = depth;
         const args = try self.arena.alloc(*ast.Expr, 3);
         for ([_][]const u8{ "format", input }, args[0..2]) |label, *arg| {
             self.skipNewlines();
@@ -8554,7 +8557,26 @@ const Parser = struct {
         const schema = try self.parseType();
         args[2] = try self.newExpr(schema.span, .{ .schema_type = schema });
         self.skipNewlines();
+        self.bracket_depth = depth;
         const close = try self.expect(.rparen, "`)` after codec schema");
+        return .{ .positional = args, .named = &.{}, .close = close.span };
+    }
+
+    /// `(TYPE)`.
+    fn parseSchemaArg(self: *Parser, at: Span) Error!Args {
+        try self.enter(at);
+        defer self.leave();
+        self.advance();
+        const depth = self.bracket_depth;
+        self.bracket_depth = depth + 1;
+        errdefer self.bracket_depth = depth;
+        self.skipNewlines();
+        const schema = try self.parseType();
+        const args = try self.arena.alloc(*ast.Expr, 1);
+        args[0] = try self.newExpr(schema.span, .{ .schema_type = schema });
+        self.skipNewlines();
+        self.bracket_depth = depth;
+        const close = try self.expect(.rparen, "`)` after the schema type");
         return .{ .positional = args, .named = &.{}, .close = close.span };
     }
 
