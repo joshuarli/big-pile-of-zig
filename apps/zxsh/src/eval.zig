@@ -8835,6 +8835,7 @@ const Machine = struct {
     fn rootedTempdir(self: *Machine, root: Root, args: HostOperands, span: u32) Error!Slot {
         const kind = "fs-root-tempdir";
         const prefix = if (args.get(1)) |value| value.str.bytes else ".tmp-";
+        if (try self.refuseSpecialFile(source, "fs.root_install_file source", kind, span)) |failure| return failure;
         if (prefix.len == 0 or std.mem.indexOfScalar(u8, prefix, '/') != null or std.mem.indexOfScalar(u8, prefix, 0) != null or std.mem.eql(u8, prefix, ".") or std.mem.eql(u8, prefix, "..")) {
             return self.failureValue("tempdir prefix must name a single directory inside the root", kind, span);
         }
@@ -9370,6 +9371,7 @@ const Machine = struct {
                 chunks.* = .{ .fd = fd };
                 cursor.* = .{ .refs = 1, .origin = span, .source = .{ .file_chunks = chunks } };
                 opened = true;
+                if (try self.refuseSpecialFile(fd, "FsRoot read", kind, span)) |failure| return failure;
                 return self.successValue(.{ .stream = cursor });
             },
             .root_write => {
@@ -9704,6 +9706,19 @@ const Machine = struct {
                 else => |code| return self.rootReadRecord(result_type, if (data.items.len == 0) null else data.items, .{ .errno = code }, false),
             }
         }
+    /// A rooted read opens without waiting, so it must not read a FIFO or a
+    /// device. A directory keeps the error of its read.
+    fn refuseSpecialFile(self: *Machine, fd: std.posix.fd_t, operation: []const u8, kind: []const u8, span: u32) Error!?Slot {
+        const stat = switch (hostStat(fd, null, false)) {
+            .stat => |stat| stat,
+            .errno => |code| return try self.hostFailure(kind, null, code, span),
+        };
+        switch (stat.mode & std.posix.S.IFMT) {
+            std.posix.S.IFREG, std.posix.S.IFDIR => return null,
+            else => return try self.failureValue(try std.fmt.allocPrint(self.arena, "{s} path must name a regular file", .{operation}), "not-regular-file", span),
+        }
+    }
+
         return self.rootReadRecord(result_type, data.items[0..@min(limit, data.items.len)], null, data.items.len > limit);
     }
 
@@ -9715,6 +9730,7 @@ const Machine = struct {
             .errno = rootObservationErrno(failure),
             .error_kind = if (failure) |problem| staticText(problem.kind()) else .none,
             .state = staticText(if (failure) |problem| problem.state() else "observed"),
+        if (try self.refuseSpecialFile(fd, "FsRoot.read_result", "fs-root-read-result", span)) |failure| return failure;
             .truncated = .{ .boolean = truncated },
         });
         return self.rootObservationRecord(result_type, &values.values);
