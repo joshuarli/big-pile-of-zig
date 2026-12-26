@@ -20900,7 +20900,8 @@ test "constructor lints preserve typed callbacks, module aliases, field order an
     });
     try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, dual.term);
     try testing.expectEqual(2, std.mem.count(u8, dual.stderr, "warn[lint.prefer-inferred-variant]"));
-    try testing.expectEqual(2, std.mem.count(u8, dual.stderr, "help: select the variant from the expected type"));
+    try testing.expect(std.mem.indexOf(u8, dual.stderr, "help: select `.Binary` from the expected type") != null);
+    try testing.expect(std.mem.indexOf(u8, dual.stderr, "help: select `.File` from the expected type") != null);
     try testing.expectEqualStrings(comparison, try tmp.dir.readFileAlloc(testing.io, "comparison.xsh", arena, .limited(4096)));
     const combined = try std.process.run(arena, testing.io, .{
         .argv = &.{ tool, "lint", "--fix", "--only", rules, "comparison.xsh" },

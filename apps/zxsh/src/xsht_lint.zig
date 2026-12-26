@@ -10179,13 +10179,27 @@ pub const Findings = struct {
         }
     }
 
-    /// The items of a list comprehension, which end its innermost loop.
-    fn expectedItems(self: *Findings, block: *const ast.Block, expected: Type) !void {
+    /// The items that a list comprehension or a `collect` block yields.
+    fn expectedItems(self: *Findings, block: *const ast.Block, expected: Type) error{ OutOfMemory, WriteFailed }!void {
+        for (block.stmts) |stmt| switch (stmt.kind) {
+            .@"for" => |loop| try self.expectedItems(loop.body, expected),
+            .@"while" => |loop| try self.expectedItems(loop.body, expected),
+            .@"if" => |choice| {
+                try self.expectedItems(choice.then, expected);
+                if (choice.otherwise) |otherwise| if (otherwise == .block) try self.expectedItems(otherwise.block, expected);
+            },
+            .yield => |item| if (!item.splice) try self.expectedVariants(item.value, expected),
+            else => {},
+        };
+    }
+
+    /// The value of the entry that a map comprehension yields.
+    fn expectedEntries(self: *Findings, block: *const ast.Block, expected: Type) !void {
         var body = block;
         while (body.stmts.len == 1) switch (body.stmts[0].kind) {
             .@"for" => |loop| body = loop.body,
             .@"if" => |choice| body = choice.then,
-            .expr => |value| return self.expectedVariants(value, expected),
+            .yield => |item| return if (mapEntry(item.value)) |entry| self.expectedVariants(entry[1].value, expected),
             else => return,
         };
     }
@@ -10302,6 +10316,7 @@ pub const Findings = struct {
                 else => {},
             },
             .collect => |block| if (desc == .list) try self.expectedItems(block, desc.list),
+            .map_collect => |rows| if (desc == .map and rows.kind == .collect) try self.expectedEntries(rows.kind.collect, desc.map.value),
             .record => |fields| switch (desc) {
                 .record => |types_of| for (fields) |field| {
                     const index = findFieldIndex(types_of, field.name) orelse continue;
@@ -10416,7 +10431,8 @@ pub const Findings = struct {
                     std.mem.indexOfScalar(u8, "([{,", trimmed[trimmed.len - 1]) == null) return;
                 const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
                 diagnostic.fix_edit = .{ .span = span, .replacement = "" };
-                diagnostic.help = "select the variant from the expected type";
+                const name = if (expr.kind == .field) expr.kind.field.name else expr.kind.method.name;
+                diagnostic.help = try std.fmt.allocPrint(self.arena, "select `.{s}` from the expected type", .{name});
             },
             else => {},
         }
