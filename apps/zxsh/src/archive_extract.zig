@@ -100,8 +100,6 @@ const max_depth = 4096;
 /// Linux resolves at most 40 symbolic links in one path and macOS 32.
 const max_followed_links = 40;
 
-var stage_counter = std.atomic.Value(u64).init(0);
-
 const Target = enum { fresh, existing };
 
 const Run = struct {
@@ -354,7 +352,7 @@ const Run = struct {
     }
 
     fn probeDirectoryMode(self: *Run) Error!u32 {
-        const name = try std.fmt.allocPrintSentinel(self.state(), ".xsh-archive-mode-{d}-{d}", .{ c.getpid(), stage_counter.fetchAdd(1, .monotonic) }, 0);
+        const name = try self.temporaryName("mode-");
         const made = posix.errno(c.mkdirat(self.holder, name, 0o777));
         if (made != .SUCCESS) return self.failOs(.Io, made, null, null);
         const stat = lstat(self.holder, name);
@@ -367,9 +365,21 @@ const Run = struct {
         return @as(u32, mode) & 0o2777;
     }
 
+    /// A name for a directory that goes away again. An archive that could
+    /// guess it could hold a link through it, and a later extraction could
+    /// take the name.
+    fn temporaryName(self: *Run, kind: []const u8) Error![:0]const u8 {
+        var random: [8]u8 = undefined;
+        self.io.randomSecure(&random) catch |err| switch (err) {
+            error.EntropyUnavailable => return self.fail(.Io, null, "the system gave no random bytes for a temporary name", .{}),
+            error.Canceled => return self.fail(.Canceled, null, "operation canceled", .{}),
+        };
+        return std.fmt.allocPrintSentinel(self.state(), ".xsh-archive-{s}{x}", .{ kind, &random }, 0);
+    }
+
     fn openStage(self: *Run) Error!void {
         for (0..16) |_| {
-            const name = try std.fmt.allocPrintSentinel(self.state(), ".xsh-archive-{d}-{d}", .{ c.getpid(), stage_counter.fetchAdd(1, .monotonic) }, 0);
+            const name = try self.temporaryName("");
             const code = posix.errno(c.mkdirat(self.holder, name, 0o700));
             switch (code) {
                 .SUCCESS => {
@@ -1331,6 +1341,30 @@ test "archive extract resolves a link target through links already in the destin
     try testing.expectEqual(null, try testLinks(&tmp, "own", .Replace, &.{ .{ "s/data", '0', "", "1" }, .{ "t", '2', "s/data", "" }, .{ "u", '2', "s/none", "" } }));
     try testing.expectEqual(@as(u64, 1), host_stat.at(tmp.dir.handle, "own/t", true).stat.size);
     try testing.expectEqual(posix.E.NOENT, lstat(tmp.dir.handle, "outside/data").errno);
+}
+
+test "archive extract stages under a name that no archive can hold a link through" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for (0..8) |number| {
+        var storage: [5][96]u8 = undefined;
+        const name = try std.fmt.bufPrint(&storage[0], ".xsh-archive-{d}-{d}", .{ c.getpid(), number });
+        const climb = try std.fmt.bufPrint(&storage[1], "{s}/../data", .{name});
+        const inside = try std.fmt.bufPrint(&storage[2], "{s}/below", .{name});
+        const dest = try std.fmt.bufPrint(&storage[3], "{d}", .{number});
+        try tmp.dir.createDirPath(testing.io, dest);
+        try testing.expectEqual(archive_codec.ErrorKind.Unsafe, (try testLinks(&tmp, dest, .Refuse, &.{.{ "t", '2', climb, "" }})).?);
+
+        // A member of that name is an ordinary directory, and it stays.
+        try testing.expectEqual(null, try testLinks(&tmp, dest, .Refuse, &.{ .{ inside, '0', "", "1" }, .{ "t", '2', climb, "" } }));
+        try testing.expectEqual(null, try testLinks(&tmp, dest, .Refuse, &.{ .{ "data", '0', "", "22" }, .{ "u", '2', climb, "" } }));
+        var out = try tmp.dir.openDir(testing.io, dest, .{});
+        defer out.close(testing.io);
+        const kept = try std.fmt.bufPrintSentinel(&storage[4], "{s}", .{inside}, 0);
+        for ([_][*:0]const u8{ kept, "t", "u" }, [_]u64{ 1, 2, 2 }) |path, size| try testing.expectEqual(size, host_stat.at(out.handle, path, true).stat.size);
+        try testing.expectEqual(archive_codec.ErrorKind.Collision, (try testLinks(&tmp, dest, .Refuse, &.{.{ name, '2', ".", "" }})).?);
+    }
 }
 
 test "archive extract reads host paths as Rust's Path does" {
