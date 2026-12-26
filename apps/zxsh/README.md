@@ -353,8 +353,9 @@ and 8,192 items) and nothing is live at the end.
   Parallel workers accept Bytes and regular files. They open paths in
   nonblocking mode and check the opened descriptor, so a FIFO without a
   writer cannot stall the stage. Extraction polls for cancellation during
-  decoding, before publication and between merge entries. A canceled
-  merge leaves entries already published in the existing destination.
+  decoding, before publication and between merge entries. A merge that
+  stops, canceled or failed, puts back what it changed in the existing
+  destination.
   Allocation failure triggers best-effort cleanup without allocating
   diagnostics.
   The outer decoder runs over the whole compressed input before the TAR or
