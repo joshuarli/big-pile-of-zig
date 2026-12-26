@@ -107,8 +107,14 @@ pub const RouteRequest = struct {
 
     /// Why this call does not send the request, or null.
     pub fn refusal(self: RouteRequest, arena: std.mem.Allocator) error{OutOfMemory}!?[]const u8 {
-        if (self.kind < 16) return try std.fmt.allocPrint(arena, "message_type {d} is a netlink control message, not a route-netlink request", .{self.kind});
-        if (self.flags & ~allowed != 0) return try std.fmt.allocPrint(arena, "flags 0x{x} may only add NLM_F_REPLACE, NLM_F_EXCL, NLM_F_CREATE, or NLM_F_APPEND", .{self.flags});
+        if (self.kind < 16) {
+            const reason = try std.fmt.allocPrint(arena, "message_type {d} is a netlink control message, not a route-netlink request", .{self.kind});
+            return reason;
+        }
+        if (self.flags & ~allowed != 0) {
+            const reason = try std.fmt.allocPrint(arena, "flags 0x{x} may only add NLM_F_REPLACE, NLM_F_EXCL, NLM_F_CREATE, or NLM_F_APPEND", .{self.flags});
+            return reason;
+        }
         const dump = constant(u16, "NLM_F_REPLACE") | constant(u16, "NLM_F_EXCL");
         if (self.flags & dump == dump) return "NLM_F_REPLACE with NLM_F_EXCL selects a dump, whose multipart reply this call rejects; use linux.network_dump";
         if (header_len + self.payload.len > max_len) return std.fmt.comptimePrint("a route-netlink request is limited to {d} bytes", .{max_len});

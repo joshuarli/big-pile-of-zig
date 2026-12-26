@@ -86,6 +86,7 @@ pub const Flow = struct {
 
     pub fn deinit(self: *Flow, gpa: Allocator) void {
         self.buffer.deinit(gpa);
+        self.* = undefined;
     }
 
     fn unread(self: *const Flow) usize {

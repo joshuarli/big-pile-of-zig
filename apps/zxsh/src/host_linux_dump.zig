@@ -314,9 +314,14 @@ const Reader = struct {
 
     /// The text of an address, or null for a family that has none.
     fn ipText(self: *Reader, family: u8, data: []const u8) error{OutOfMemory}!?[]const u8 {
-        if (family == linux.AF.INET and data.len == 4) return try std.fmt.allocPrint(self.arena, "{d}.{d}.{d}.{d}", .{ data[0], data[1], data[2], data[3] });
-        if (family == linux.AF.INET6 and data.len == 16)
-            return try std.fmt.allocPrint(self.arena, "{f}", .{std.Io.net.Ip6Address.Unresolved{ .bytes = data[0..16].*, .interface_name = null }});
+        if (family == linux.AF.INET and data.len == 4) {
+            const v4 = try std.fmt.allocPrint(self.arena, "{d}.{d}.{d}.{d}", .{ data[0], data[1], data[2], data[3] });
+            return v4;
+        }
+        if (family == linux.AF.INET6 and data.len == 16) {
+            const v6 = try std.fmt.allocPrint(self.arena, "{f}", .{std.Io.net.Ip6Address.Unresolved{ .bytes = data[0..16].*, .interface_name = null }});
+            return v6;
+        }
         return null;
     }
 

@@ -28362,7 +28362,8 @@ const Checker = struct {
             }
             try self.diags.add(qualified);
         }
-        return try self.resolveDecl(index, qualifier.span);
+        const found = try self.resolveDecl(index, qualifier.span);
+        return found;
     }
 
     fn followedDirectlyBy(self: *const Checker, end: u32, byte: u8) bool {
@@ -28408,7 +28409,8 @@ const Checker = struct {
                 finding.note = try self.diags.fmt("write `{s}({s})`", .{ written, try std.mem.join(self.arena, ", ", names) });
             }
             try self.diags.add(finding);
-            return try self.resolveDecl(index, e.span);
+            const found = try self.resolveDecl(index, e.span);
+            return found;
         }
         return null;
     }

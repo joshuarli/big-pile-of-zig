@@ -8964,7 +8964,8 @@ const Machine = struct {
             .uninitialized => |unset| .{ .kind = "unknown-name", .message = try std.fmt.allocPrint(self.arena, "unknown captured name `{s}`", .{self.p.global_names[unset.global]}), .span = unset.span },
             else => return null,
         };
-        return try self.failureValue(described.message, described.kind, described.span);
+        const value = try self.failureValue(described.message, described.kind, described.span);
+        return value;
     }
 
     fn overflowMessage(self: *Machine, callee: u32, worker: ?*const WorkerFault) Error![]const u8 {
@@ -9684,6 +9685,7 @@ const Machine = struct {
         // It polls, so that a deadline or a stop signal ends the wait.
         while (status == .AGAIN and !args.flag(2, false)) {
             try self.checkInputWait();
+            // ziglint-ignore: Z026 -- a sleep cut short only polls the lock sooner
             self.host.io.sleep(.fromMilliseconds(10), .awake) catch {};
             status = std.posix.errno(std.c.flock(fd, mode | std.posix.LOCK.NB));
         }
@@ -23704,7 +23706,8 @@ const Machine = struct {
     /// `fs.tempdir` and the root it gives would.
     fn traceTempdirCall(self: *Machine, comptime kind: []const u8, comptime api: []const u8, span: u32) Error!?RuntimeTrace.Start {
         const trace = self.host.trace orelse return null;
-        return try trace.child(kind, api[7..], api, self.host.source, self.scopeSpan(span), self.traceRoot(), .none);
+        const start = try trace.child(kind, api[7..], api, self.host.source, self.scopeSpan(span), self.traceRoot(), .none);
+        return start;
     }
 
     /// The span of a scope statement up to its closing brace.
@@ -26868,7 +26871,8 @@ const Machine = struct {
             },
         }
         defer self.failure = null;
-        return try self.renderFailure();
+        const text = try self.renderFailure();
+        return text;
     }
 
     fn closeHook(self: *Machine, end: HookEnd) Error!void {
@@ -32172,8 +32176,9 @@ const Machine = struct {
         if (self.stageWorker() != null or self.pendingHook() == null or !self.inCleanup()) return null;
         self.stopLiveHandles();
         self.signal_due = true;
-        self.cut = .{ .span = span, .kind = .result };
-        return try self.failureValue("process handle is no longer live", "unknown", span);
+        self.cut = .{ .span = span, .kind = .pause };
+        const failure = try self.failureValue("process handle is no longer live", "unknown", span);
+        return failure;
     }
 
     fn waitSelected(self: *Machine, handles: []const Slot, ready: bool, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
@@ -34727,7 +34732,7 @@ const Machine = struct {
         /// `poll`: a wait that looks for signals itself, such as a sleep. `host`:
         /// one in cleanup that a failed hook gives its error to as a value.
         /// `input`: reading stdin, which does that in the body too.
-        /// `pause`: that before the next attempt of a `retry`.
+        /// `pause`: that before the next attempt of a `retry`, or for handles in cleanup.
         kind: enum { command, stream, map, stage, poll, pause, host, input, status, result, pipeline },
         /// What a parallel stage failed with by itself before the hook could run.
         failure: ?CleanupFailure = null,

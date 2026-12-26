@@ -46,7 +46,7 @@ pub const Uses = struct {
     bindings: std.AutoHashMapUnmanaged(check.Ref, Origin) = .empty,
     reported: std.AutoArrayHashMapUnmanaged(Span, void) = .empty,
 
-    const Error = error{OutOfMemory};
+    pub const Error = error{OutOfMemory};
     const concrete_element = "this use requires a concrete element type";
 
     pub fn visit(self: *Uses, stmts: []const *ast.Stmt) Error!void {

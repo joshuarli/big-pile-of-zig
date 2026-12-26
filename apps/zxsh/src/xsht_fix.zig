@@ -208,7 +208,8 @@ const Fixer = struct {
     fn apply(self: *Fixer, work: std.mem.Allocator, text: []const u8, edits: []diag.SourceEdit) !?[]const u8 {
         var written: std.ArrayList(Span) = .empty;
         const rewritten = (try edited(work, text, edits, &written)) orelse return null;
-        return try self.ungrouped(work, rewritten, written.items);
+        const fixed = try self.ungrouped(work, rewritten, written.items);
+        return fixed;
     }
 
     fn run(self: *Fixer, original: []const u8, prepared: zxsh.Prepared, analysis: *const zxsh.Analysis) !Outcome {

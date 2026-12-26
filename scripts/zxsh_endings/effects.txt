@@ -17,7 +17,7 @@ map-1: body, stop, hook | 3 | a starts / hook / a stopped / defer / errdefer
 command: body, hook exits | 5 | a starts / hook / a stopped / defer / errdefer
 family: body, hook exits | 5 | a starts / a-child starts / hook / a stopped / a-child stopped / defer / errdefer
 stubborn: body, hook exits | 5 | a starts / hook / defer / errdefer
-pipeline: body, hook exits | 3 | a starts / b starts / c starts / hook / a stopped / b stopped / c stopped / defer / errdefer / FILE c.txt: 
+pipeline: body, hook exits | 5 | a starts / b starts / c starts / hook / a stopped / b stopped / c stopped / defer / errdefer / FILE c.txt: 
 spawn: body, hook exits | 5 | a starts / b starts / hook / a stopped / b stopped / defer / errdefer
 wait: body, hook exits | 5 | a starts / hook / a stopped / defer / errdefer
 map: body, hook exits | 5 | a starts / b starts / hook / a stopped / b stopped / defer / errdefer

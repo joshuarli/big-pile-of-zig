@@ -46,6 +46,7 @@ const Session = struct {
                 try self.collect(heap);
                 const event = engine.next() catch |err| {
                     // The alert that names the failure follows it.
+                    // ziglint-ignore: Z026 -- the first failure is the one to report
                     _ = engine.next() catch {};
                     try self.collect(heap);
                     return err;
@@ -464,6 +465,7 @@ pub fn close(self: *Socket, heap: Allocator) bool {
     if (self.secure) |session| {
         // A close cannot wait, and the socket closes either way.
         var ignored: Failure = .{};
+        // ziglint-ignore: Z026 -- a session that cannot say goodbye closes all the same
         session.closeWrite(heap) catch {};
         _ = session.flush(fd, &ignored) catch false;
         session.destroy(heap);
@@ -478,7 +480,7 @@ pub fn close(self: *Socket, heap: Allocator) bool {
 pub fn deinit(self: *Socket, heap: Allocator) void {
     if (!self.foreign) _ = self.close(heap);
     if (self.listener) |listener| listener.release();
-    self.listener = null;
+    self.* = undefined;
 }
 
 /// Reads what has arrived, or null while nothing has.
