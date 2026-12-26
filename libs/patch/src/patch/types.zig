@@ -112,10 +112,10 @@ pub const ApplyOptions = struct {
 pub const HunkResult = union(enum) {
     applied: struct {
         /// 0-based line of the base where the hunk's old lines start.
-        at: u32,
+        at: u63,
         /// Lines from where the hunk said it was, counting what the hunks
         /// before it moved, as GNU patch reports it.
-        offset: i32,
+        offset: i64,
         /// Context lines ignored at each end.
         fuzz: u8,
     },

@@ -101,7 +101,7 @@ pub fn diffUnified(
         .algorithm = options.algorithm,
         .minimal = options.minimal,
     }) catch |err| return diffError(err);
-    const hunk_options: parallax.HunkOptions = .{ .context = @intCast(context) };
+    const hunk_options: parallax.HunkOptions = .{ .context = std.math.lossyCast(u32, context) };
     var count: u64 = 0;
     var it = d.hunks(hunk_options);
     while (it.next(&.{}) != null) count += 1;

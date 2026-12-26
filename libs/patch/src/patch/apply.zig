@@ -26,8 +26,9 @@ const State = struct {
     base: Lines,
     hashes: []const u64,
     options: types.ApplyOptions,
-    /// Base lines, 1-based, already written or deleted.
-    frozen: u32 = 0,
+    /// Base lines, 1-based, already written or deleted. A hunk that only
+    /// adds can say it goes past the last line.
+    frozen: i64 = 0,
     /// How far the hunks so far were from where they said they were.
     offset: i64 = 0,
     /// Whether the output so far ends with a newline.
@@ -69,7 +70,7 @@ const State = struct {
         var prefix_fuzz = fuzz + prefix_context - context;
         const suffix_fuzz = fuzz + suffix_context - context;
         const max_where = s.inputLines() - (pat_lines - suffix_fuzz) + 1;
-        const min_where: i64 = @as(i64, s.frozen) + 1;
+        const min_where = s.frozen + 1;
         const max_pos_offset = max_where - first_guess;
         var max_neg_offset = first_guess - min_where;
         var max_offset = @max(max_pos_offset, max_neg_offset);
@@ -101,7 +102,20 @@ const State = struct {
 
         const min_offset: i64 = if (max_pos_offset < 0) first_guess - max_where else if (max_neg_offset < 0) first_guess - min_where else 0;
         var shift = min_offset;
+        // The first and the last place with the whole pattern in the base. A
+        // guess can be billions of lines from both, so go over the shifts
+        // that reach no place between them at once.
+        const first_place = 1 - prefix_fuzz;
+        const from = @min(first_place - first_guess, first_guess - max_where);
+        const again = @max(first_place - first_guess, first_guess - max_where);
+        const held = pat_lines > prefix_fuzz + suffix_fuzz;
+        const until = @min(max_where - first_guess, first_guess - first_place);
+        if (held) shift = @max(shift, from);
         while (shift <= max_offset) : (shift += 1) {
+            if (held and shift > until and shift < again) {
+                shift = again;
+                if (shift > max_offset) break;
+            }
             if (shift <= max_pos_offset and s.matches(pat, first_guess + shift, prefix_fuzz, suffix_fuzz)) {
                 s.offset += shift;
                 return first_guess + shift;
@@ -129,10 +143,9 @@ const State = struct {
 
     /// Write the base's lines up to and including 1-based line `last`.
     fn copyTill(s: *State, last: i64) Io.Writer.Error!void {
-        while (s.frozen < last) {
-            s.frozen += 1;
-            if (s.frozen <= s.base.len()) try s.write(s.base.get(s.frozen - 1));
-        }
+        const end = @min(last, s.inputLines());
+        while (s.frozen < end) : (s.frozen += 1) try s.write(s.base.get(@intCast(s.frozen)));
+        s.frozen = @max(s.frozen, last);
     }
 };
 
@@ -198,7 +211,7 @@ fn hunk(s: *State, h: Hunk, nonexistent: bool, hint: ?*bool) Allocator.Error!?ty
     if (where == 1 and nonexistent and s.base.text.len != 0) return null;
     // Hunks apply in order; one before the previous one's end garbles.
     if (where - 1 < s.frozen) return null;
-    return .{ .applied = .{ .at = @intCast(where - 1), .offset = @intCast(s.offset), .fuzz = @intCast(fuzz) } };
+    return .{ .applied = .{ .at = @intCast(where - 1), .offset = s.offset, .fuzz = @intCast(fuzz) } };
 }
 
 /// Write the hunk found at 1-based base line `where`.
