@@ -7,13 +7,13 @@ Consolidation resumed 2026-12-22. ZXSH targets `6aa5a740` on native Linux x86-64
 Two results are tracked separately. Neither implies the other.
 
 - **Native ratchet promotion: done.** The committed Linux baseline protects **16,797 / 17,829** outcomes, promoted from two agreeing native runs (#158). The frontier has 502 gaps. The baseline says which native outcomes may not regress.
-- **Full release qualification: done at `d319a678`.** #166 records the full release check on that commit: 1,307 tests of the own suite, no protected case lost, 2,105 fleet files and 2,481 generated scripts about how a script ends without a difference. Then unchanged Buildlib and all 1,396 Repomod cases passed on the unpacked artifact. It qualifies that revision only, not later commits on `main`. That artifact is the published [Linux trial](zxsh-experimental.md), and its release notes list the known issues.
+- **Full release qualification: done at `d319a678`.** #166 records the full release check on that commit: 1,307 tests of the own suite, no protected case lost, 2,105 fleet files and 2,481 generated scripts about how a script ends without a difference. Then unchanged Buildlib and all 1,396 Repomod cases passed on the unpacked artifact. It qualifies that revision only, not later commits on `main`. It has no published archive yet: the newest [prerelease](zxsh-experimental.md) is `a181c6c5`, and Buildlib builds `d319a678` from source.
 
-**On `main` since `d319a678`, and not in the qualified artifact:** signal hooks that run beside the pipeline they interrupt (#167), and `par-map` jobs that end the expression they began, comprehensions in `defer` and comprehensions whose item has no value (#169), among others. `git log --first-parent d319a678..main` lists the rest. The published trial stays at `d319a678` and is not moved for each improvement. Caching stays opt-in, and every prepared-cache hit is still verified independently.
+**On `main` since `d319a678`, and not in the qualified artifact:** signal hooks that run beside the pipeline they interrupt (#167), and `par-map` jobs that end the expression they began, comprehensions in `defer` and comprehensions whose item has no value (#169), among others. `git log --first-parent d319a678..main` lists the rest. The trial stays at `d319a678` and is not moved for each improvement. Caching stays opt-in, and every prepared-cache hit is still verified independently.
 
 **Next:**
 
-1. Use the published `d319a678` build on real fleet work, in isolated copies. Buildlib is the first steady user: its pull requests compare ZXSH with the pinned Rust XSH, which stays the default there.
+1. Use `d319a678` on real fleet work, in isolated copies. Buildlib is the first steady user: its pull requests compare ZXSH with the pinned Rust XSH, which stays the default there.
 2. Choose the next performance target from a fresh profile. In the [comparison at `803c911d`](zxsh-fleet.md#cache-modes-on-main-with-the-shipped-rust-binary-2026-12-22), type checking is the largest uncached stage. A warm verified run takes 0.28 times the CPU of warm Rust over the four operations, and 1.01 times at `a181c6c5`.
 3. Continue semantic closure on the check-blocked files, highest fan-out first.
 
@@ -165,8 +165,9 @@ Then run the [integration gate](commands.md). If a cleanup tool deletes the refe
 
 ### Experimental Linux delivery
 
-The [opt-in Linux prerelease](zxsh-experimental.md) at `d319a678` keeps
-Rust as the production default. See the [production comparison](zxsh-fleet.md)
+The [opt-in Linux prerelease](zxsh-experimental.md) at `a181c6c5` keeps
+Rust as the production default. The trial revision is `d319a678`, built
+from source. See the [production comparison](zxsh-fleet.md)
 for cold and warm results of earlier builds; the speed of `d319a678` is not
 measured. The Linux baseline on `main` protects 16,797 of 17,829 outcomes.
 

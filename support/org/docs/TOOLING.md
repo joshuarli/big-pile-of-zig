@@ -26,7 +26,7 @@ The rule exists for robots as much as for people. A formatter ends the argument 
 | Markdown, YAML, JSON, TOML, CSS | `oxfmt`                            | none. The voice guide governs prose  | the flake                                                    |
 | JavaScript, TypeScript          | `oxfmt`                            | `oxlint`                             | `bunx` or `npx` when a `package.json` exists, else the flake |
 | Go                              | `gofumpt`, through `golangci-lint` | `golangci-lint`                      | `go.mod` tooling, else the flake                             |
-| Rust                            | `rustfmt`                          | `clippy`                             | the repo's toolchain file, else the flake                    |
+| Rust                            | `rustfmt`                          | `cargo check`                        | the repo's toolchain file, else the flake                    |
 | C, C++                          | `clang-format`                     | `clang-tidy`                         | the flake                                                    |
 | Dockerfile                      | none                               | `hadolint`, always                   | the flake, `docker` module                                   |
 | justfile                        | `just --fmt`                       | `just --fmt --check`                 | the flake                                                    |

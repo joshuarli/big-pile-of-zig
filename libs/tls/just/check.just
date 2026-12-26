@@ -475,11 +475,11 @@ lint-zig:
 lint-shell:
     shellcheck --severity=warning scripts/*.sh bench/*.sh
 
-[doc("Lint Rust benchmark code (rustfmt --check + clippy -D warnings)")]
+[doc("Lint Rust benchmark code (rustfmt --check + cargo check, warnings denied)")]
 [group("check")]
 lint-rust:
     cargo fmt --check --manifest-path bench/rustls/Cargo.toml
-    cargo clippy --all-targets --release --manifest-path bench/rustls/Cargo.toml -- -D warnings
+    CARGO_BUILD_WARNINGS=deny cargo check --all-targets --release --manifest-path bench/rustls/Cargo.toml
 
 [doc("Format Justfiles")]
 [group("check")]

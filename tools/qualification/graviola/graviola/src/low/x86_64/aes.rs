@@ -98,7 +98,6 @@ impl Drop for AesKey {
 
 impl low::generic::zeroise::Zeroable for AesKey {}
 
-#[expect(clippy::large_enum_variant)] // 200 bytes is a bad heuristic for large enums
 pub(crate) enum RoundKeys512 {
     Aes128([__m512i; 11]),
     Aes256([__m512i; 15]),

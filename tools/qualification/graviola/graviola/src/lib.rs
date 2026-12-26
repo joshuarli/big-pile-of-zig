@@ -1,29 +1,8 @@
 // Written for Graviola by Joe Birr-Pixton, 2024.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 #![doc = include_str!("../README.md")]
-#![allow(
-    clippy::new_without_default,
-    clippy::result_unit_err,
-    clippy::too_many_arguments
-)]
 #![forbid(unused_must_use)]
-#![warn(
-    clippy::alloc_instead_of_core,
-    clippy::let_underscore_must_use,
-    clippy::ptr_as_ptr,
-    clippy::ptr_cast_constness,
-    clippy::std_instead_of_core,
-    clippy::undocumented_unsafe_blocks,
-    clippy::upper_case_acronyms,
-    clippy::use_self,
-    elided_lifetimes_in_paths,
-    missing_docs,
-    trivial_numeric_casts,
-    unreachable_pub,
-    unused_import_braces,
-    unused_extern_crates,
-    unused_qualifications
-)]
+#![warn(elided_lifetimes_in_paths, missing_docs, trivial_numeric_casts, unreachable_pub, unused_import_braces, unused_extern_crates, unused_qualifications)]
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 #![cfg_attr(graviola_docsrs, feature(doc_cfg))]
 

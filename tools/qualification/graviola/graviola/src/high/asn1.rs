@@ -1101,7 +1101,6 @@ mod tests {
 
     // Discriminants above `u32::MAX / 2` need a 64-bit `isize`.
     #[cfg(target_pointer_width = "64")]
-    #[allow(clippy::enum_clike_unportable_variant)]
     #[test]
     fn test_enum() {
         asn1_enum! {
