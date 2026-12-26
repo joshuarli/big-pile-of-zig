@@ -125,4 +125,12 @@ pub fn build(b: *std.Build) !void {
         const bench_step = b.step("bench", "Run sigv4 benchmarks");
         bench_step.dependOn(&run_bench.step);
     }
+
+    const fuzz_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("test/fuzz.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "sigv4", .module = mod }},
+    }) });
+    b.step("fuzz", "Run the fuzz targets over their seeds").dependOn(&b.addRunArtifact(fuzz_tests).step);
 }
